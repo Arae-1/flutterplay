@@ -8,10 +8,12 @@ import local.arae.araeplay.app
 ListView {
     id: root
 
+    /// The width without the scroll bar. The scroll bar covers the right edge of the view.
+    readonly property real contentAreaWidth: width - (QQC2.ScrollBar.vertical.visible ? QQC2.ScrollBar.vertical.width : 0)
+
     signal genreActivated(string genreName)
 
     clip: true
-    rightMargin: QQC2.ScrollBar.vertical.visible ? QQC2.ScrollBar.vertical.width : 0
     keyNavigationEnabled: true
     activeFocusOnTab: true
     reuseItems: true
@@ -30,7 +32,7 @@ ListView {
         required property int albumCount
         required property int songCount
 
-        width: ListView.view.width
+        width: root.contentAreaWidth
         highlighted: ListView.isCurrentItem && root.activeFocus
         onClicked: {
             root.currentIndex = index;

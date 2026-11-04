@@ -14,11 +14,13 @@ GridView {
     property bool starredOnly: false
     property string sort: "name"
 
-    readonly property int columns: Math.max(1, Math.floor(width / (Kirigami.Units.gridUnit * 10)))
+    /// The width without the scroll bar. The scroll bar covers the right edge of the view.
+    readonly property real contentAreaWidth: width - (QQC2.ScrollBar.vertical.visible ? QQC2.ScrollBar.vertical.width : 0)
+    readonly property int columns: Math.max(1, Math.floor(contentAreaWidth / (Kirigami.Units.gridUnit * 10)))
 
     signal albumActivated(string albumId, string albumName)
 
-    cellWidth: Math.floor(width / columns)
+    cellWidth: Math.floor(contentAreaWidth / columns)
     cellHeight: cellWidth + Kirigami.Units.gridUnit * 3
     clip: true
     keyNavigationEnabled: true
