@@ -23,7 +23,7 @@ int main(int argc, char *argv[])
                          i18nc("@info:credit", "© araeplay contributors"));
     aboutData.addAuthor(i18nc("@info:credit", "araeplay contributors"),
                         i18nc("@info:credit", "Developer"),
-                        QStringLiteral("nova@local"));
+                        QStringLiteral("arae@local"));
     aboutData.setDesktopFileName(QStringLiteral("org.araeplay.araeplay"));
     KAboutData::setApplicationData(aboutData);
     QApplication::setWindowIcon(QIcon::fromTheme(QStringLiteral("multimedia-audio-player")));

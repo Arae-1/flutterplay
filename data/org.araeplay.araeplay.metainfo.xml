@@ -9,7 +9,7 @@
   <developer id="org.araeplay">
     <name>araeplay contributors</name>
   </developer>
-  <update_contact>nova@local</update_contact>
+  <update_contact>arae@local</update_contact>
   <description>
     <p>araeplay plays music from a Navidrome server. It uses the OpenSubsonic API and follows the KDE Human Interface Guidelines.</p>
   </description>
