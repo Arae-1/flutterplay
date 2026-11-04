@@ -2,6 +2,7 @@
 # C++ glue between the core libraries and the QML pages.
 araeplay_add_module(uiglue
     SOURCES
+        coverartimageprovider.cpp
         session.cpp
     PUBLIC_LIBS
         Araeplay::api
@@ -9,6 +10,7 @@ araeplay_add_module(uiglue
         Araeplay::integration
         Qt6::Core
         Qt6::Network
+        Qt6::Quick
         KF6::I18n)
 
 if(BUILD_TESTING)

@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+// Registers the C++ types of the libraries for QML.
+// The libraries do not use QML macros, so the macros are here, with the foreign type mechanism.
+
+#include "core/library/librarymodel.h"
+#include "core/library/libraryservice.h"
+#include "ui/glue/session.h"
+
+#include <QJSEngine>
+#include <QQmlEngine>
+#include <QtQml/qqmlregistration.h>
+
+struct SessionForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Session)
+    QML_NAMED_ELEMENT(Backend)
+    QML_SINGLETON
+
+public:
+    /// The application makes the session and sets it here before it loads the QML.
+    inline static Araeplay::Session *instance = nullptr;
+
+    static Araeplay::Session *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+struct LibraryModelForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::LibraryModel)
+    QML_NAMED_ELEMENT(LibraryModel)
+};
+
+struct LibraryServiceForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::LibraryService)
+    QML_ANONYMOUS
+};

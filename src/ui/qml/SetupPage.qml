@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import QtQuick
+import QtQuick.Controls as QQC2
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+import local.arae.araeplay.app
+
+Kirigami.Page {
+    id: root
+
+    title: i18nc("@title", "Connect to server")
+
+    readonly property bool connecting: Backend.state === Backend.Connecting
+
+    function connectNow(): void {
+        if (!connecting) {
+            Backend.connectToServer(addressField.text, userField.text, passwordField.text);
+        }
+    }
+
+    ColumnLayout {
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: Math.min(parent.width, Kirigami.Units.gridUnit * 28)
+        spacing: Kirigami.Units.largeSpacing
+
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Error
+            visible: Backend.errorMessage.length > 0
+            text: Backend.errorMessage
+        }
+
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Warning
+            visible: addressField.text.length > 0 && Backend.isPlainHttp(addressField.text)
+            text: i18nc("@info", "This address does not use encryption. Other devices on the network can read the music and the login token.")
+        }
+
+        Kirigami.FormLayout {
+            Layout.fillWidth: true
+
+            QQC2.TextField {
+                id: addressField
+                Kirigami.FormData.label: i18nc("@label:textbox", "Server address:")
+                Layout.fillWidth: true
+                text: Backend.serverUrl
+                placeholderText: i18nc("@info:placeholder", "https://music.example.org")
+                inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoPredictiveText
+                enabled: !root.connecting
+                onAccepted: userField.forceActiveFocus()
+            }
+
+            QQC2.TextField {
+                id: userField
+                Kirigami.FormData.label: i18nc("@label:textbox", "User name:")
+                Layout.fillWidth: true
+                text: Backend.userName
+                enabled: !root.connecting
+                onAccepted: passwordField.forceActiveFocus()
+            }
+
+            QQC2.TextField {
+                id: passwordField
+                Kirigami.FormData.label: i18nc("@label:textbox", "Password:")
+                Layout.fillWidth: true
+                echoMode: TextInput.Password
+                enabled: !root.connecting
+                onAccepted: root.connectNow()
+            }
+
+            RowLayout {
+                Kirigami.FormData.label: ""
+                spacing: Kirigami.Units.smallSpacing
+
+                QQC2.Button {
+                    icon.name: "network-connect"
+                    text: i18nc("@action:button", "Connect")
+                    enabled: !root.connecting && addressField.text.length > 0 && userField.text.length > 0 && passwordField.text.length > 0
+                    onClicked: root.connectNow()
+                }
+
+                QQC2.BusyIndicator {
+                    running: root.connecting
+                    visible: root.connecting
+                    implicitHeight: Kirigami.Units.iconSizes.smallMedium
+                    implicitWidth: implicitHeight
+                }
+            }
+        }
+    }
+}

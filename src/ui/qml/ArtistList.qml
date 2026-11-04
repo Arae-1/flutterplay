@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import QtQuick
+import QtQuick.Controls as QQC2
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+import local.arae.araeplay.app
+
+ListView {
+    id: root
+
+    property bool starredOnly: false
+
+    signal artistActivated(string artistId, string artistName)
+
+    clip: true
+    keyNavigationEnabled: true
+    activeFocusOnTab: true
+    reuseItems: true
+
+    model: LibraryModel {
+        id: artists
+        library: Backend.library
+        entity: "artist"
+        starredOnly: root.starredOnly
+    }
+
+    delegate: QQC2.ItemDelegate {
+        id: delegate
+
+        required property int index
+        required property string id
+        required property string name
+        required property int albumCount
+        required property string coverArtId
+
+        width: ListView.view.width
+        highlighted: ListView.isCurrentItem && root.activeFocus
+        onClicked: {
+            root.currentIndex = index;
+            root.artistActivated(id, name);
+        }
+
+        contentItem: RowLayout {
+            spacing: Kirigami.Units.largeSpacing
+
+            CoverArt {
+                implicitWidth: Kirigami.Units.gridUnit * 2.5
+                coverArtId: delegate.coverArtId
+                fallbackIcon: "view-media-artist"
+            }
+            QQC2.Label {
+                Layout.fillWidth: true
+                text: delegate.name
+                elide: Text.ElideRight
+            }
+            QQC2.Label {
+                text: i18ncp("@info number of albums", "%1 album", "%1 albums", delegate.albumCount)
+                opacity: 0.7
+            }
+        }
+    }
+
+    Kirigami.PlaceholderMessage {
+        anchors.centerIn: parent
+        width: parent.width - Kirigami.Units.gridUnit * 4
+        visible: artists.totalCount === 0
+        text: i18nc("@info:placeholder", "No artists")
+    }
+
+    QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
+}

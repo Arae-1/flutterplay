@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import QtQuick
+import QtQuick.Controls as QQC2
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+import local.arae.araeplay.app
+
+/// The albums of the library as a grid of covers. The properties filter the albums.
+GridView {
+    id: root
+
+    property string artistId
+    property string genre
+    property bool starredOnly: false
+    property string sort: "name"
+
+    readonly property int columns: Math.max(1, Math.floor(width / (Kirigami.Units.gridUnit * 10)))
+
+    signal albumActivated(string albumId, string albumName)
+
+    cellWidth: Math.floor(width / columns)
+    cellHeight: cellWidth + Kirigami.Units.gridUnit * 3
+    clip: true
+    keyNavigationEnabled: true
+    activeFocusOnTab: true
+    reuseItems: true
+
+    model: LibraryModel {
+        id: albums
+        library: Backend.library
+        entity: "album"
+        sort: root.sort
+        artistId: root.artistId
+        genre: root.genre
+        starredOnly: root.starredOnly
+    }
+
+    delegate: QQC2.ItemDelegate {
+        id: delegate
+
+        required property int index
+        required property string id
+        required property string name
+        required property string artistName
+        required property string coverArtId
+        required property int year
+
+        width: root.cellWidth
+        height: root.cellHeight
+        highlighted: GridView.isCurrentItem && root.activeFocus
+        onClicked: {
+            root.currentIndex = index;
+            root.albumActivated(id, name);
+        }
+
+        contentItem: ColumnLayout {
+            spacing: Kirigami.Units.smallSpacing
+
+            CoverArt {
+                Layout.fillWidth: true
+                Layout.preferredHeight: width
+                coverArtId: delegate.coverArtId
+            }
+            QQC2.Label {
+                Layout.fillWidth: true
+                text: delegate.name
+                elide: Text.ElideRight
+                font.weight: Font.DemiBold
+            }
+            QQC2.Label {
+                Layout.fillWidth: true
+                text: delegate.artistName
+                elide: Text.ElideRight
+                opacity: 0.7
+            }
+        }
+
+        QQC2.ToolTip.text: delegate.year > 0 ? i18nc("@info:tooltip album name, artist, year", "%1 — %2 (%3)", name, artistName, year) : i18nc("@info:tooltip album name, artist", "%1 — %2", name, artistName)
+        QQC2.ToolTip.visible: hovered
+        QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+    }
+
+    Kirigami.PlaceholderMessage {
+        anchors.centerIn: parent
+        width: parent.width - Kirigami.Units.gridUnit * 4
+        visible: albums.totalCount === 0
+        text: i18nc("@info:placeholder", "No albums")
+    }
+
+    QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
+}

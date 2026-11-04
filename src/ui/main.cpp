@@ -1,4 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "integration/credentialstore.h"
+#include "ui/glue/coverartimageprovider.h"
+#include "ui/glue/session.h"
+#include "ui/qmltypes.h"
+
 #include <KAboutData>
 #include <KIconTheme>
 #include <KLocalizedQmlContext>
@@ -8,6 +13,7 @@
 #include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
+#include <QStandardPaths>
 
 int main(int argc, char *argv[])
 {
@@ -32,11 +38,19 @@ int main(int argc, char *argv[])
         QQuickStyle::setStyle(QStringLiteral("org.kde.desktop"));
     }
 
+    Araeplay::KeychainCredentialStore credentials;
+    Araeplay::Session session(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation),
+                              QStandardPaths::writableLocation(QStandardPaths::CacheLocation),
+                              &credentials);
+    SessionForeign::instance = &session;
+
     QQmlApplicationEngine engine;
+    engine.addImageProvider(QStringLiteral("cover"), new Araeplay::CoverArtImageProvider(&session));
     KLocalization::setupLocalizedContext(&engine);
     engine.loadFromModule("local.arae.araeplay.app", "Main");
     if (engine.rootObjects().isEmpty()) {
         return -1;
     }
+    session.start();
     return app.exec();
 }
