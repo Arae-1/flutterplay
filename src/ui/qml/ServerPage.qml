@@ -41,6 +41,10 @@ Kirigami.Page {
             Layout.fillWidth: true
 
             QQC2.Label {
+                Kirigami.FormData.label: i18nc("@label", "Name:")
+                text: Backend.serverName
+            }
+            QQC2.Label {
                 Kirigami.FormData.label: i18nc("@label", "Address:")
                 text: Backend.serverUrl
             }

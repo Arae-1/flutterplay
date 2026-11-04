@@ -15,6 +15,21 @@
 using namespace Araeplay;
 using namespace Araeplay::Testing;
 
+/// A wallet that never answers, like a wallet that waits for the user to unlock it.
+class SilentCredentialStore : public CredentialStore
+{
+public:
+    void readPassword(const QString &, QObject *, Callback) override
+    {
+    }
+    void writePassword(const QString &, const QString &, QObject *, Callback) override
+    {
+    }
+    void deletePassword(const QString &, QObject *, Callback) override
+    {
+    }
+};
+
 class TestSession : public QObject
 {
     Q_OBJECT
@@ -53,7 +68,7 @@ private:
     /// Connect and confirm the question about plain HTTP, which the servers of the tests need.
     static void connectConfirmed(Session &session, const QString &url, const QString &userName, const QString &password)
     {
-        session.connectToServer(url, userName, password);
+        session.connectToServer(QString(), url, userName, password);
         session.confirmPlainHttp();
     }
 
@@ -84,6 +99,107 @@ private Q_SLOTS:
         QCOMPARE(session->state(), Session::NoServer);
         QVERIFY(session->errorMessage().isEmpty());
         QVERIFY(session->library() == nullptr);
+    }
+
+    void withoutProfileTheStateStaysNoServerWhileTheWalletIsSilent()
+    {
+        // The setup form must show at first start even when the wallet never answers.
+        SilentCredentialStore wallet;
+        Session session(m_data.path(), m_cache.path(), &wallet);
+        QSignalSpy spy(&session, &Session::stateChanged);
+        session.start();
+        QTest::qWait(50);
+        QCOMPARE(session.state(), Session::NoServer);
+        QCOMPARE(spy.count(), 0);
+        QVERIFY(session.library() == nullptr);
+    }
+
+    void profileWithASilentWalletNeverShowsTheLibrary()
+    {
+        FakeNavidrome server(1, 1, 1);
+        QVERIFY(server.start());
+        {
+            auto session = makeSession();
+            session->start();
+            connectConfirmed(*session, server.url().toString(), server.user, server.password);
+            waitForReadyAndSync(*session);
+        }
+        SilentCredentialStore wallet;
+        Session session(m_data.path(), m_cache.path(), &wallet);
+        session.start();
+        QTest::qWait(100);
+        // The state shows that the program waits for the wallet. The library is not reachable.
+        QCOMPARE(session.state(), Session::Connecting);
+        QVERIFY(session.library() == nullptr);
+    }
+
+    void unusableDataFolderShowsAnErrorAndNoLibrary()
+    {
+        QVERIFY(QDir().mkpath(m_data.path()));
+        QFile blocker(m_data.filePath(QStringLiteral("blocker")));
+        QVERIFY(blocker.open(QIODevice::WriteOnly));
+        blocker.close();
+        // A file in place of the data folder: the database cannot be opened.
+        Session session(blocker.fileName(), m_cache.path(), &m_credentials);
+        session.start();
+        QCOMPARE(session.state(), Session::NoServer);
+        QVERIFY(!session.errorMessage().isEmpty());
+        QVERIFY(session.library() == nullptr);
+    }
+
+    void nameIsSavedAndShown()
+    {
+        FakeNavidrome server(1, 1, 1);
+        QVERIFY(server.start());
+        {
+            auto session = makeSession();
+            session->start();
+            session->connectToServer(QStringLiteral("  Home server "), server.url().toString(), server.user, server.password);
+            session->confirmPlainHttp();
+            waitForReadyAndSync(*session);
+            QCOMPARE(session->serverName(), QStringLiteral("Home server"));
+            QCOMPARE(session->profileName(), QStringLiteral("Home server"));
+        }
+        auto session = makeSession();
+        session->start();
+        QCOMPARE(session->serverName(), QStringLiteral("Home server"));
+        QCOMPARE(session->serverUrl(), server.url().toString());
+        waitForReadyAndSync(*session);
+    }
+
+    void emptyNameShowsTheHost()
+    {
+        FakeNavidrome server(1, 1, 1);
+        QVERIFY(server.start());
+        auto session = makeSession();
+        session->start();
+        connectConfirmed(*session, server.url().toString(), server.user, server.password);
+        waitForReadyAndSync(*session);
+        QVERIFY(session->profileName().isEmpty());
+        QCOMPARE(session->serverName(), server.url().host());
+    }
+
+    void connectAgainWithAnotherNameRenamesTheProfile()
+    {
+        FakeNavidrome server(1, 1, 1);
+        QVERIFY(server.start());
+        auto session = makeSession();
+        session->start();
+        session->connectToServer(QStringLiteral("First"), server.url().toString(), server.user, server.password);
+        session->confirmPlainHttp();
+        waitForReadyAndSync(*session);
+
+        session->signInAgain();
+        QCOMPARE(session->profileName(), QStringLiteral("First"));
+        session->connectToServer(QStringLiteral("Second"), server.url().toString(), server.user, server.password);
+        waitForReadyAndSync(*session);
+        QCOMPARE(session->serverName(), QStringLiteral("Second"));
+        QCOMPARE(m_credentials.passwords.size(), 1);
+
+        auto restarted = makeSession();
+        restarted->start();
+        QCOMPARE(restarted->serverName(), QStringLiteral("Second"));
+        waitForReadyAndSync(*restarted);
     }
 
     void successfulConnectSavesProfileAndPasswordAndSyncs()
@@ -309,7 +425,7 @@ private Q_SLOTS:
         connectConfirmed(*session, server.url().toString(), server.user, server.password);
         waitForReadyAndSync(*session);
         session->signInAgain();
-        session->connectToServer(server.url().toString(), server.user, server.password);
+        session->connectToServer(QString(), server.url().toString(), server.user, server.password);
         QVERIFY(!session->isAwaitingPlainHttpConfirmation());
         waitForReadyAndSync(*session);
         QCOMPARE(m_credentials.passwords.size(), 1);
@@ -322,7 +438,7 @@ private Q_SLOTS:
         auto session = makeSession();
         session->start();
         QSignalSpy spy(session.get(), &Session::plainHttpConfirmationChanged);
-        session->connectToServer(server.url().toString(), server.user, server.password);
+        session->connectToServer(QString(), server.url().toString(), server.user, server.password);
         QVERIFY(session->isAwaitingPlainHttpConfirmation());
         QCOMPARE(spy.count(), 1);
         QCOMPARE(session->state(), Session::NoServer);
@@ -340,7 +456,7 @@ private Q_SLOTS:
         QVERIFY(server.start());
         auto session = makeSession();
         session->start();
-        session->connectToServer(server.url().toString(), server.user, server.password);
+        session->connectToServer(QString(), server.url().toString(), server.user, server.password);
         session->cancelPlainHttp();
         QVERIFY(!session->isAwaitingPlainHttpConfirmation());
         QCOMPARE(session->state(), Session::NoServer);
@@ -358,7 +474,7 @@ private Q_SLOTS:
         session->start();
         connectConfirmed(*session, server.url().toString(), server.user, QStringLiteral("wrong"));
         QTRY_COMPARE(session->state(), Session::NoServer);
-        session->connectToServer(server.url().toString(), server.user, server.password);
+        session->connectToServer(QString(), server.url().toString(), server.user, server.password);
         QVERIFY(session->isAwaitingPlainHttpConfirmation());
     }
 
@@ -376,14 +492,14 @@ private Q_SLOTS:
         session->start();
         waitForReadyAndSync(*session);
         session->signInAgain();
-        session->connectToServer(server.url().toString(), server.user, server.password);
+        session->connectToServer(QString(), server.url().toString(), server.user, server.password);
         QVERIFY(!session->isAwaitingPlainHttpConfirmation());
         waitForReadyAndSync(*session);
 
         // Another address is another confirmation, also for the same host.
         session->signInAgain();
         const QString otherAddress = server.url().toString() + QLatin1String("/other");
-        session->connectToServer(otherAddress, server.user, server.password);
+        session->connectToServer(QString(), otherAddress, server.user, server.password);
         QVERIFY(session->isAwaitingPlainHttpConfirmation());
     }
 
@@ -391,7 +507,7 @@ private Q_SLOTS:
     {
         auto session = makeSession();
         session->start();
-        session->connectToServer(QStringLiteral("https://127.0.0.1:1"), QStringLiteral("ann"), QStringLiteral("x"));
+        session->connectToServer(QString(), QStringLiteral("https://127.0.0.1:1"), QStringLiteral("ann"), QStringLiteral("x"));
         QVERIFY(!session->isAwaitingPlainHttpConfirmation());
     }
 };

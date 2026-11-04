@@ -39,8 +39,7 @@ QString Session::serverUrl() const
 
 QString Session::serverName() const
 {
-    const QUrl &url = m_formProfile.baseUrl;
-    return url.host().isEmpty() ? url.toString() : url.host();
+    return m_formProfile.displayName();
 }
 
 bool Session::isSyncing() const
@@ -118,7 +117,7 @@ QString Session::describe(const ApiError &error) const
     return {};
 }
 
-ServerProfile Session::profileFromForm(const QString &url, const QString &userName)
+ServerProfile Session::profileFromForm(const QString &name, const QString &url, const QString &userName)
 {
     QString text = url.trimmed();
     // An address without a scheme is a secure address.
@@ -128,12 +127,13 @@ ServerProfile Session::profileFromForm(const QString &url, const QString &userNa
     ServerProfile profile;
     profile.baseUrl = QUrl(text);
     profile.userName = userName.trimmed();
+    profile.name = name.trimmed();
     return profile;
 }
 
 bool Session::isPlainHttp(const QString &url) const
 {
-    return profileFromForm(url, QString()).usesPlainHttp();
+    return profileFromForm(QString(), url, QString()).usesPlainHttp();
 }
 
 std::unique_ptr<Session::Server> Session::makeServer(const ServerProfile &profile, const QString &password)
@@ -179,10 +179,10 @@ void Session::start()
     });
 }
 
-void Session::connectToServer(const QString &url, const QString &userName, const QString &password)
+void Session::connectToServer(const QString &name, const QString &url, const QString &userName, const QString &password)
 {
     cancelPlainHttp();
-    ServerProfile profile = profileFromForm(url, userName);
+    ServerProfile profile = profileFromForm(name, url, userName);
     m_formProfile = profile;
     Q_EMIT profileChanged();
     setError({});
@@ -199,7 +199,9 @@ void Session::connectToServer(const QString &url, const QString &userName, const
     // The same address and user name give the same profile, so the cache and the confirmation stay.
     for (const ServerProfile &known : m_profiles.profiles()) {
         if (known.baseUrl == profile.baseUrl && known.userName == profile.userName) {
+            const QString formName = profile.name;
             profile = known;
+            profile.name = formName;
         }
     }
     if (profile.needsPlainHttpConfirmation()) {

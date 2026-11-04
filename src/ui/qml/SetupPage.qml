@@ -14,7 +14,7 @@ Kirigami.Page {
 
     function connectNow(): void {
         if (!connecting) {
-            Backend.connectToServer(addressField.text, userField.text, passwordField.text);
+            Backend.connectToServer(nameField.text, addressField.text, userField.text, passwordField.text);
         }
     }
 
@@ -67,6 +67,15 @@ Kirigami.Page {
 
         Kirigami.FormLayout {
             Layout.fillWidth: true
+
+            QQC2.TextField {
+                id: nameField
+                Kirigami.FormData.label: i18nc("@label:textbox", "Name:")
+                Layout.fillWidth: true
+                text: Backend.profileName
+                enabled: !root.connecting
+                onAccepted: addressField.forceActiveFocus()
+            }
 
             QQC2.TextField {
                 id: addressField

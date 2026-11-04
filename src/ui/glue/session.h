@@ -33,7 +33,9 @@ class Session : public QObject
     Q_PROPERTY(State state READ state NOTIFY stateChanged)
     /// The server address and the user name of the saved profile, or of the last form input. For the setup form.
     Q_PROPERTY(QString serverUrl READ serverUrl NOTIFY profileChanged)
-    /// The name of the host of the server, for the title of the sidebar.
+    /// The name that the user gave to the server. Empty when there is none. For the setup form.
+    Q_PROPERTY(QString profileName READ profileName NOTIFY profileChanged)
+    /// The name for the title of the sidebar: the name of the user, or the host of the server when there is none.
     Q_PROPERTY(QString serverName READ serverName NOTIFY profileChanged)
     Q_PROPERTY(QString userName READ userName NOTIFY profileChanged)
     Q_PROPERTY(bool usesPlainHttp READ usesPlainHttp NOTIFY profileChanged)
@@ -72,6 +74,10 @@ public:
         return m_state;
     }
     QString serverUrl() const;
+    QString profileName() const
+    {
+        return m_formProfile.name;
+    }
     QString serverName() const;
     QString userName() const
     {
@@ -114,10 +120,11 @@ public:
     /// Load the saved profile. Call this once after the construction.
     Q_INVOKABLE void start();
 
-    /// Test the login and save the profile and the password. The address may omit the scheme. Then "https" is used.
+    /// Test the login and save the profile and the password. The name may be empty. The address may omit the scheme.
+    /// Then "https" is used.
     /// An http address that the user has not confirmed before does not connect at once. The session waits for
     /// confirmPlainHttp() or cancelPlainHttp().
-    Q_INVOKABLE void connectToServer(const QString &url, const QString &userName, const QString &password);
+    Q_INVOKABLE void connectToServer(const QString &name, const QString &url, const QString &userName, const QString &password);
 
     /// Connect with the waiting attempt and save the confirmation with the profile.
     Q_INVOKABLE void confirmPlainHttp();
@@ -161,7 +168,7 @@ private:
         QString password;
     };
 
-    static ServerProfile profileFromForm(const QString &url, const QString &userName);
+    static ServerProfile profileFromForm(const QString &name, const QString &url, const QString &userName);
 
     void setState(State state);
     void setError(const QString &message);

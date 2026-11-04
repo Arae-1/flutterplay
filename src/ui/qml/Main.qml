@@ -63,9 +63,10 @@ Kirigami.ApplicationWindow {
             Kirigami.Heading {
                 text: Backend.serverName
                 elide: Text.ElideRight
-                // The warning icon stays next to the name. A long name shrinks.
+                // The name takes the width that the sidebar has. A long name does not make the sidebar wider.
                 Layout.fillWidth: true
-                Layout.maximumWidth: implicitWidth
+                Layout.preferredWidth: 0
+                Layout.leftMargin: Kirigami.Units.largeSpacing
 
                 QQC2.ToolTip.text: Backend.serverUrl
                 QQC2.ToolTip.visible: nameHover.hovered
@@ -77,6 +78,7 @@ Kirigami.ApplicationWindow {
 
             Kirigami.Icon {
                 visible: Backend.usesPlainHttp
+                Layout.rightMargin: Kirigami.Units.largeSpacing
                 source: "dialog-warning"
                 implicitWidth: Kirigami.Units.iconSizes.smallMedium
                 implicitHeight: implicitWidth
