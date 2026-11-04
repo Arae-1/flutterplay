@@ -133,12 +133,17 @@ Kirigami.ApplicationWindow {
     }
 
     footer: Item {
+        id: footerItem
+
         implicitHeight: footerColumn.implicitHeight
 
         ColumnLayout {
             id: footerColumn
-            anchors.left: parent.left
-            anchors.right: parent.right
+            // Kirigami moves the footer to the left by the width of the sidebar when the sidebar is open.
+            // The footer item is a child of the root item of the window, not of the content that Kirigami moves to the right.
+            // The bars stay under the whole window when they take back this offset.
+            x: -footerItem.x
+            width: root.width
             spacing: 0
 
             SyncStatusBar {
