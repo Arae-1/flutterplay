@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 araeplay_add_module(integration
-    SOURCES actionids.cpp
+    SOURCES
+        actionids.cpp
+        credentialstore.cpp
     PUBLIC_LIBS
         Araeplay::player
         Araeplay::queue

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 araeplay_add_module(library
     SOURCES
+        librarymodel.cpp
         libraryservice.cpp
         librarystore.cpp
         librarysync.cpp
