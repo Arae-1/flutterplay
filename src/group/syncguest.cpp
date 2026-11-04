@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "group/syncguest.h"
+
+#include "core/player/mpvplayer.h"
+#include "group/syncmath.h"
+
+#include <algorithm>
+#include <chrono>
+
+namespace Araeplay
+{
+SyncGuest::SyncGuest(const Clock &clock, MpvPlayer &player, const Config &config, QObject *parent)
+    : QObject(parent)
+    , m_clock(clock)
+    , m_player(player)
+    , m_config(config)
+    , m_resolveUrl([](const QString &trackId) { return trackId; })
+    , m_clockSync(config.clockSync)
+    , m_drift(config.drift)
+{
+    m_pingTimer.setTimerType(Qt::PreciseTimer);
+    m_controlTimer.setTimerType(Qt::PreciseTimer);
+    m_controlTimer.setInterval(config.controlIntervalMs);
+    m_startTimer.setSingleShot(true);
+    m_startTimer.setTimerType(Qt::PreciseTimer);
+    connect(&m_pingTimer, &QTimer::timeout, this, &SyncGuest::sendPing);
+    connect(&m_controlTimer, &QTimer::timeout, this, &SyncGuest::runControl);
+    connect(&m_startTimer, &QTimer::timeout, this, &SyncGuest::unpause);
+    connect(&m_player, &MpvPlayer::playbackRestarted, this, &SyncGuest::onPlaybackRestarted);
+}
+
+void SyncGuest::start()
+{
+    m_burstSent = 0;
+    m_pingTimer.start(m_config.burstIntervalMs);
+    sendPing();
+}
+
+void SyncGuest::sendPing()
+{
+    // Send a burst of pings first, then one ping at the normal interval.
+    if (m_burstSent < m_config.burstCount) {
+        ++m_burstSent;
+        if (m_burstSent == m_config.burstCount) {
+            m_pingTimer.setInterval(m_config.pingIntervalMs);
+        }
+    }
+    Q_EMIT pingReady(PingMessage{m_clock.nowNs()});
+}
+
+void SyncGuest::handlePong(const PongMessage &pong)
+{
+    const qint64 t4 = m_clock.nowNs();
+    const bool wasSettled = m_clockSync.isSettled();
+    m_clockSync.addSample({pong.t1, pong.t2, pong.t3, t4});
+    if (!wasSettled && m_clockSync.isSettled() && m_state) {
+        applyState();
+    }
+}
+
+void SyncGuest::handleState(const StateMessage &state)
+{
+    m_state = state;
+    if (!m_clockSync.isSettled()) {
+        return;
+    }
+    // A state for the track that already plays is a heartbeat. The controller uses it.
+    if (m_loadedTrack != state.trackId) {
+        applyState();
+    }
+}
+
+qint64 SyncGuest::targetAt(qint64 localTimeNs) const
+{
+    return targetPositionNs(*m_state, m_clockSync.localToHost(localTimeNs), m_config.latencyOffsetNs);
+}
+
+void SyncGuest::applyState()
+{
+    m_controlTimer.stop();
+    m_startTimer.stop();
+    if (m_loadedTrack != m_state->trackId) {
+        m_loadedTrack = m_state->trackId;
+        m_phase = Phase::Loading;
+        m_player.load(m_resolveUrl(m_loadedTrack), true);
+        return;
+    }
+    beginSeek();
+}
+
+void SyncGuest::beginSeek()
+{
+    // Hold the player paused at a position that is a little ahead of the target, and start when the target arrives.
+    const qint64 target = targetAt(m_clock.nowNs());
+    m_heldPositionNs = target <= 0 ? 0 : target + m_config.seekLeadNs;
+    m_phase = Phase::Seeking;
+    m_player.seek(double(m_heldPositionNs) / 1e9);
+}
+
+void SyncGuest::onPlaybackRestarted()
+{
+    // mpv reports a restart after the load of the file and after each seek.
+    if (m_phase == Phase::Loading) {
+        beginSeek();
+    } else if (m_phase == Phase::Seeking) {
+        m_phase = Phase::Starting;
+        scheduleStart();
+    }
+}
+
+void SyncGuest::scheduleStart()
+{
+    const qint64 aheadNs = m_heldPositionNs - targetAt(m_clock.nowNs());
+    if (aheadNs <= 1'000'000) {
+        unpause();
+    } else {
+        m_startTimer.start(std::chrono::milliseconds(qint64(double(aheadNs) / m_state->speed) / 1'000'000));
+    }
+}
+
+void SyncGuest::unpause()
+{
+    m_phase = Phase::Following;
+    m_appliedSpeed = m_state->speed;
+    m_drift.reset();
+    m_player.setSpeed(m_appliedSpeed);
+    m_player.setPaused(false);
+    m_controlTimer.start();
+}
+
+void SyncGuest::runControl()
+{
+    if (m_phase != Phase::Following) {
+        return;
+    }
+    // Read the position first and the clock second, so that the two values belong to the same moment.
+    const std::optional<double> pts = m_player.audioPts();
+    if (!pts) {
+        return;
+    }
+    const qint64 now = m_clock.nowNs();
+    const qint64 target = targetAt(now);
+    const qint64 error = qint64(*pts * 1e9) - target;
+    m_lastErrorNs = error;
+
+    const auto action = m_drift.update(now, error);
+    if (!action) {
+        return;
+    }
+    if (action->kind == DriftController::Action::Kind::Seek) {
+        m_player.seek(double(target) / 1e9);
+    }
+    m_appliedSpeed = m_state->speed * action->speedFactor;
+    m_player.setSpeed(m_appliedSpeed);
+}
+} // namespace Araeplay

@@ -1,6 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 araeplay_add_module(group
-    SOURCES joinkey.cpp
+    SOURCES
+        clock.cpp
+        clocksync.cpp
+        delayedchannel.cpp
+        delaymodel.cpp
+        driftcontroller.cpp
+        joinkey.cpp
+        simulatedlink.cpp
+        syncguest.cpp
+        synchost.cpp
     PUBLIC_LIBS
         Araeplay::player
         Araeplay::queue
@@ -9,6 +18,9 @@ araeplay_add_module(group
         Qt6::WebSockets
         KF6::DNSSD
     PRIVATE_LIBS PkgConfig::SODIUM)
+
+add_executable(araeplay-synctest tools/synctest.cpp)
+target_link_libraries(araeplay-synctest PRIVATE Araeplay::group Araeplay::player Qt6::Core)
 
 if(BUILD_TESTING)
     add_subdirectory(autotests)

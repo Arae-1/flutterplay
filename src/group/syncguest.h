@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "group/clock.h"
+#include "group/clocksync.h"
+#include "group/driftcontroller.h"
+#include "group/syncmessages.h"
+
+#include <QObject>
+#include <QTimer>
+
+#include <functional>
+#include <optional>
+
+namespace Araeplay
+{
+class MpvPlayer;
+
+/// The playback side of a member. It measures the clock offset to the host and keeps its player in step with the host.
+///
+/// The class does not know how the messages travel. The owner connects pingReady() to the host,
+/// and passes each answer to handlePong() and each state to handleState().
+class SyncGuest : public QObject
+{
+    Q_OBJECT
+
+public:
+    struct Config {
+        int burstCount = 16;
+        int burstIntervalMs = 50;
+        int pingIntervalMs = 2000;
+        int controlIntervalMs = 250;
+        /// Manual offset for the audio device of this member. It is added to the target position.
+        qint64 latencyOffsetNs = 0;
+        /// A member that seeks to a position holds the player there and starts a little later.
+        qint64 seekLeadNs = 100'000'000;
+        ClockSyncEstimator::Config clockSync;
+        DriftController::Config drift;
+    };
+
+    /// @param clock the clock of this member
+    /// @param player the player of this member
+    /// @param resolveUrl function that makes the stream address for a track id
+    /// The objects must stay valid as long as this object exists.
+    SyncGuest(const Clock &clock, MpvPlayer &player, const Config &config, QObject *parent = nullptr);
+
+    /// Set the function that makes the address of a track. The default is the track id as it is.
+    using UrlResolver = std::function<QString(const QString &trackId)>;
+    void setUrlResolver(UrlResolver resolver) { m_resolveUrl = std::move(resolver); }
+
+    /// Start the clock sync. The member applies the first state when the clock sync has settled.
+    void start();
+
+    void handlePong(const PongMessage &pong);
+    void handleState(const StateMessage &state);
+
+    const ClockSyncEstimator &clockSync() const { return m_clockSync; }
+    /// The last measured position error in nanoseconds, positive when the member is ahead of the host.
+    std::optional<qint64> lastErrorNs() const { return m_lastErrorNs; }
+
+Q_SIGNALS:
+    void pingReady(const Araeplay::PingMessage &ping);
+
+private:
+    enum class Phase {
+        Idle, ///< no state received yet, or waiting for the clock sync
+        Loading, ///< waiting until the track is loaded and ready
+        Seeking, ///< the player is held paused and a seek is running
+        Starting, ///< the player is held paused until the start time
+        Following, ///< the player plays and the controller keeps it in step
+    };
+
+    void sendPing();
+    void applyState();
+    void beginSeek();
+    void onPlaybackRestarted();
+    void scheduleStart();
+    void unpause();
+    void runControl();
+    qint64 targetAt(qint64 localTimeNs) const;
+
+    const Clock &m_clock;
+    MpvPlayer &m_player;
+    Config m_config;
+    UrlResolver m_resolveUrl;
+    ClockSyncEstimator m_clockSync;
+    DriftController m_drift;
+    QTimer m_pingTimer;
+    QTimer m_controlTimer;
+    QTimer m_startTimer;
+    Phase m_phase = Phase::Idle;
+    int m_burstSent = 0;
+    std::optional<StateMessage> m_state;
+    QString m_loadedTrack;
+    qint64 m_heldPositionNs = 0;
+    double m_appliedSpeed = 1.0;
+    std::optional<qint64> m_lastErrorNs;
+};
+} // namespace Araeplay
