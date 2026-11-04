@@ -56,23 +56,39 @@ Kirigami.ApplicationWindow {
         handleVisible: false
         drawerOpen: root.ready
         showHeaderWhenCollapsed: false
-        title: Backend.serverUrl
 
-        topContent: [
-            RowLayout {
-                visible: Backend.usesPlainHttp
-                Kirigami.Icon {
-                    source: "dialog-warning"
-                    implicitWidth: Kirigami.Units.iconSizes.smallMedium
-                    implicitHeight: implicitWidth
-                    QQC2.ToolTip.text: i18nc("@info:tooltip", "The connection to this server is not encrypted.")
-                    QQC2.ToolTip.visible: hoverHandler.hovered
-                    HoverHandler {
-                        id: hoverHandler
-                    }
+        header: RowLayout {
+            spacing: Kirigami.Units.smallSpacing
+
+            Kirigami.Heading {
+                text: Backend.serverName
+                elide: Text.ElideRight
+                // The warning icon stays next to the name. A long name shrinks.
+                Layout.fillWidth: true
+                Layout.maximumWidth: implicitWidth
+
+                QQC2.ToolTip.text: Backend.serverUrl
+                QQC2.ToolTip.visible: nameHover.hovered
+                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                HoverHandler {
+                    id: nameHover
                 }
             }
-        ]
+
+            Kirigami.Icon {
+                visible: Backend.usesPlainHttp
+                source: "dialog-warning"
+                implicitWidth: Kirigami.Units.iconSizes.smallMedium
+                implicitHeight: implicitWidth
+
+                QQC2.ToolTip.text: i18nc("@info:tooltip", "The connection to this server is not encrypted.")
+                QQC2.ToolTip.visible: warningHover.hovered
+                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                HoverHandler {
+                    id: warningHover
+                }
+            }
+        }
 
         actions: [
             Kirigami.Action {

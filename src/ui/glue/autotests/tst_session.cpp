@@ -187,6 +187,7 @@ private Q_SLOTS:
         auto session = makeSession();
         session->start();
         QCOMPARE(session->serverUrl(), server.url().toString());
+        QCOMPARE(session->serverName(), server.url().host());
         QCOMPARE(session->userName(), server.user);
         waitForReadyAndSync(*session);
         QCOMPARE(songCount(*session), 30);

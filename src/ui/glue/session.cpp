@@ -37,6 +37,12 @@ QString Session::serverUrl() const
     return m_formProfile.baseUrl.toString();
 }
 
+QString Session::serverName() const
+{
+    const QUrl &url = m_formProfile.baseUrl;
+    return url.host().isEmpty() ? url.toString() : url.host();
+}
+
 bool Session::isSyncing() const
 {
     return m_server && m_server->sync && m_server->sync->isRunning();

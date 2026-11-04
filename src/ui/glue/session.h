@@ -33,6 +33,8 @@ class Session : public QObject
     Q_PROPERTY(State state READ state NOTIFY stateChanged)
     /// The server address and the user name of the saved profile, or of the last form input. For the setup form.
     Q_PROPERTY(QString serverUrl READ serverUrl NOTIFY profileChanged)
+    /// The name of the host of the server, for the title of the sidebar.
+    Q_PROPERTY(QString serverName READ serverName NOTIFY profileChanged)
     Q_PROPERTY(QString userName READ userName NOTIFY profileChanged)
     Q_PROPERTY(bool usesPlainHttp READ usesPlainHttp NOTIFY profileChanged)
     /// True when a connect attempt waits for the user to confirm a connection without encryption.
@@ -70,6 +72,7 @@ public:
         return m_state;
     }
     QString serverUrl() const;
+    QString serverName() const;
     QString userName() const
     {
         return m_formProfile.userName;
