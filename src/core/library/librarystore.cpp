@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core/library/librarystore.h"
 
-#include <QDir>
-#include <QFile>
+#include "core/library/sqlmigrations.h"
+
 #include <QSqlError>
 #include <QSet>
 #include <QSqlQuery>
@@ -257,10 +257,10 @@ bool LibraryStore::open(const QString &path)
         close();
         return false;
     }
-    if (!schemaUp()) {
-        const QString message = m_lastError;
+    QString migrationError;
+    if (!applyMigrations(database(), kMigrationDirectory, &migrationError)) {
         close();
-        return fail(message);
+        return fail(migrationError);
     }
     return true;
 }
@@ -289,58 +289,6 @@ bool LibraryStore::exec(const QString &sql, const QVariantList &binds)
     }
     if (!query.exec()) {
         return fail(query.lastError().text());
-    }
-    return true;
-}
-
-bool LibraryStore::schemaUp()
-{
-    QSqlQuery versionQuery(database());
-    if (!versionQuery.exec(QStringLiteral("PRAGMA user_version")) || !versionQuery.next()) {
-        return fail(versionQuery.lastError().text());
-    }
-    const int currentVersion = versionQuery.value(0).toInt();
-    versionQuery.finish();
-
-    const QStringList migrations = QDir(kMigrationDirectory).entryList({QStringLiteral("*.sql")}, QDir::Files, QDir::Name);
-    if (currentVersion > migrations.size()) {
-        return fail(QStringLiteral("The database has schema version %1. This program knows version %2.").arg(currentVersion).arg(migrations.size()));
-    }
-
-    for (int index = currentVersion; index < migrations.size(); ++index) {
-        QFile file(kMigrationDirectory + QLatin1Char('/') + migrations.at(index));
-        if (!file.open(QIODevice::ReadOnly)) {
-            return fail(QStringLiteral("Cannot read the migration %1.").arg(migrations.at(index)));
-        }
-        // Remove the comment lines, then run the statements one by one.
-        QStringList lines;
-        for (const QString &line : QString::fromUtf8(file.readAll()).split(QLatin1Char('\n'))) {
-            if (!line.trimmed().startsWith(QLatin1String("--"))) {
-                lines.append(line);
-            }
-        }
-        const QStringList statements = lines.join(QLatin1Char('\n')).split(QLatin1Char(';'), Qt::SkipEmptyParts);
-
-        QSqlDatabase db = database();
-        if (!db.transaction()) {
-            return fail(db.lastError().text());
-        }
-        bool ok = true;
-        for (const QString &statement : statements) {
-            if (!statement.trimmed().isEmpty() && !exec(statement)) {
-                ok = false;
-                break;
-            }
-        }
-        // PRAGMA user_version does not accept a bound value.
-        ok = ok && exec(QStringLiteral("PRAGMA user_version = %1").arg(index + 1));
-        if (!ok) {
-            db.rollback();
-            return false;
-        }
-        if (!db.commit()) {
-            return fail(db.lastError().text());
-        }
     }
     return true;
 }

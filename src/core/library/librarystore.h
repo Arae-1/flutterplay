@@ -68,7 +68,6 @@ public:
     QStringList playlistIds() const;
 
 private:
-    bool schemaUp();
     bool exec(const QString &sql, const QVariantList &binds = {});
     /// Run the body in a transaction. Roll back when the body returns false.
     bool transaction(const std::function<bool()> &body);
