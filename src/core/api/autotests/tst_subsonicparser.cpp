@@ -104,6 +104,37 @@ private Q_SLOTS:
         QVERIFY(SubsonicParser::parsePlaylists(object(R"({"playlists":{}})")).value().isEmpty());
     }
 
+    void emptyAnswersOfTheRealServerHaveNoListKeys()
+    {
+        // The server leaves out the list when it has no item.
+        const auto albums = SubsonicParser::parseAlbumList(object(R"({"albumList2":{}})"));
+        QVERIFY(albums.ok());
+        QVERIFY(albums.value().isEmpty());
+
+        const auto starred = SubsonicParser::parseStarred(object(R"({"starred2":{}})"));
+        QVERIFY(starred.ok());
+        QVERIFY(starred.value().artists.isEmpty());
+        QVERIFY(starred.value().albums.isEmpty());
+        QVERIFY(starred.value().songs.isEmpty());
+
+        const auto playlist = SubsonicParser::parsePlaylistDetail(
+            object(R"({"playlist":{"id":"p1","name":"Empty","owner":"ann","public":false,"songCount":0,"duration":0,"created":"2026-01-01T00:00:00Z","changed":"2026-01-01T00:00:00Z"}})"));
+        QVERIFY(playlist.ok());
+        QVERIFY(playlist.value().songs.isEmpty());
+        QCOMPARE(playlist.value().playlist.updatedAt, QStringLiteral("2026-01-01T00:00:00Z"));
+
+        const auto artists = SubsonicParser::parseArtists(object(R"({"artists":{"ignoredArticles":"The El La Los Las Le Les","index":[]}})"));
+        QVERIFY(artists.ok());
+        QVERIFY(artists.value().isEmpty());
+    }
+
+    void albumListWithFractionalDuration()
+    {
+        const auto albums = SubsonicParser::parseAlbumList(object(R"({"albumList2":{"album":[{"id":"al1","name":"A","duration":2512.5,"songCount":10}]}})"));
+        QVERIFY(albums.ok());
+        QCOMPARE(albums.value().at(0).durationMs, 2'512'500);
+    }
+
     void missingContainerIsAParseError()
     {
         const auto result = SubsonicParser::parseAlbumList(object(R"({"other":{}})"));
@@ -216,6 +247,29 @@ private Q_SLOTS:
         QCOMPARE(song.replayGainTrackGain, -5.5);
         QVERIFY(qIsNaN(song.replayGainAlbumGain));
         QVERIFY(song.coverArtId.isEmpty());
+    }
+
+    void nativeSongOfTheRealServer()
+    {
+        // A real record: a fractional duration, and no starredAt, rating, or playCount.
+        const Song song = NativeParser::parseSong(object(R"({"id":"s1","title":"One","album":"Blue","albumId":"al1","artist":"Aha","artistId":"ar1",
+            "trackNumber":4,"discNumber":1,"duration":185.43999694,"year":1999,"genre":"","suffix":"flac","bitRate":900,"size":999,"path":"p.flac",
+            "missing":false})"));
+        QCOMPARE(song.durationMs, 185'440);
+        QVERIFY(song.genre.isEmpty());
+        QVERIFY(song.starredAt.isEmpty());
+        QVERIFY(!song.isStarred());
+        QCOMPARE(song.rating, 0);
+        QCOMPARE(song.playCount, 0);
+    }
+
+    void nativeSongWithNullFields()
+    {
+        const Song song = NativeParser::parseSong(object(R"({"id":"s1","genre":null,"starredAt":null,"rating":null,"playCount":null})"));
+        QVERIFY(song.genre.isEmpty());
+        QVERIFY(!song.isStarred());
+        QCOMPARE(song.rating, 0);
+        QCOMPARE(song.playCount, 0);
     }
 
     void nativeSongNotStarred()
