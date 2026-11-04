@@ -29,14 +29,14 @@ Kirigami.Page {
 
         AlbumGrid {
             starredOnly: true
-            onAlbumActivated: (albumId, albumName) => applicationWindow().pageStack.push(Qt.resolvedUrl("SongsPage.qml"), {
+            onAlbumActivated: (albumId, albumName) => applicationWindow().pageStack.push(applicationWindow().pageComponent("SongsPage"), {
                 albumId: albumId,
                 title: albumName
             })
         }
         ArtistList {
             starredOnly: true
-            onArtistActivated: (artistId, artistName) => applicationWindow().pageStack.push(Qt.resolvedUrl("AlbumsPage.qml"), {
+            onArtistActivated: (artistId, artistName) => applicationWindow().pageStack.push(applicationWindow().pageComponent("AlbumsPage"), {
                 artistId: artistId,
                 title: artistName
             })

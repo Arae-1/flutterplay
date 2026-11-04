@@ -16,9 +16,13 @@ Kirigami.ApplicationWindow {
     width: Kirigami.Units.gridUnit * 60
     height: Kirigami.Units.gridUnit * 40
 
+    function pageComponent(page: string): Component {
+        return Qt.createComponent("local.arae.araeplay.app", page.replace(".qml", ""));
+    }
+
     function openPage(page: string): void {
         pageStack.clear();
-        pageStack.push(Qt.resolvedUrl(page));
+        pageStack.push(pageComponent(page));
     }
 
     function showStartPage(): void {
@@ -26,7 +30,7 @@ Kirigami.ApplicationWindow {
             openPage("AlbumsPage.qml");
         } else {
             pageStack.clear();
-            pageStack.push(Qt.resolvedUrl("SetupPage.qml"));
+            pageStack.push(pageComponent("SetupPage"));
         }
     }
 
@@ -43,14 +47,16 @@ Kirigami.ApplicationWindow {
     }
 
     globalDrawer: Kirigami.GlobalDrawer {
-        modal: false
-        collapsible: true
-        collapseButtonVisible: true
+        id: mainDrawer
+
+        // Without a server the sidebar is closed and cannot be opened.
+        modal: !root.ready
+        collapsible: root.ready
+        collapseButtonVisible: root.ready
+        handleVisible: root.ready
+        drawerOpen: root.ready
         showHeaderWhenCollapsed: false
-        enabled: root.ready
-        visible: root.ready
-        title: Backend.userName
-        subtitle: Backend.serverUrl
+        title: Backend.serverUrl
 
         topContent: [
             RowLayout {
@@ -110,14 +116,22 @@ Kirigami.ApplicationWindow {
         ]
     }
 
-    footer: ColumnLayout {
-        spacing: 0
-        SyncStatusBar {
-            Layout.fillWidth: true
-        }
-        NowPlayingBar {
-            Layout.fillWidth: true
-            visible: root.ready
+    footer: Item {
+        implicitHeight: footerColumn.implicitHeight
+
+        ColumnLayout {
+            id: footerColumn
+            anchors.left: parent.left
+            anchors.right: parent.right
+            spacing: 0
+
+            SyncStatusBar {
+                Layout.fillWidth: true
+            }
+            NowPlayingBar {
+                Layout.fillWidth: true
+                visible: root.ready
+            }
         }
     }
 }

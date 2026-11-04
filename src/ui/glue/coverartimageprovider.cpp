@@ -4,6 +4,7 @@
 #include "ui/glue/session.h"
 
 #include <QImage>
+#include <QPointer>
 #include <QQuickImageResponse>
 #include <QQuickTextureFactory>
 
@@ -16,14 +17,25 @@ class CoverArtResponse : public QQuickImageResponse
 public:
     CoverArtResponse(Session *session, const QString &id, int size)
     {
-        CoverArtCache *cache = session->coverArtCache();
-        if (!cache || id.isEmpty()) {
-            finish(QImage());
-            return;
-        }
-        cache->request(id, size, this, [this](ApiResult<QByteArray> result) {
-            finish(result.ok() ? QImage::fromData(result.value()) : QImage());
-        });
+        // Qt Quick calls the provider on a thread of its own. The network access manager
+        // belongs to the main thread, so the request goes there.
+        QPointer<CoverArtResponse> self(this);
+        QMetaObject::invokeMethod(
+            session,
+            [self, session, id, size]() {
+                if (!self) {
+                    return;
+                }
+                CoverArtCache *cache = session->coverArtCache();
+                if (!cache || id.isEmpty()) {
+                    self->finish(QImage());
+                    return;
+                }
+                cache->request(id, size, self, [self](ApiResult<QByteArray> result) {
+                    self->finish(result.ok() ? QImage::fromData(result.value()) : QImage());
+                });
+            },
+            Qt::QueuedConnection);
     }
 
     QQuickTextureFactory *textureFactory() const override
@@ -34,9 +46,9 @@ public:
 private:
     void finish(const QImage &image)
     {
-        m_image = image;
         // Qt Quick reads the image after the signal. An empty image shows the error status of the Image item.
-        QMetaObject::invokeMethod(this, &QQuickImageResponse::finished, Qt::QueuedConnection);
+        m_image = image;
+        Q_EMIT finished();
     }
 
     QImage m_image;

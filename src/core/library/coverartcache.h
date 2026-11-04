@@ -18,6 +18,7 @@ namespace Araeplay
 /// The cache has one file for each pair of cover art id and size. The files hold the image as the server sent it.
 ///
 /// The class does not limit the size of the directory yet.
+/// Use the class on the thread of the network access manager (the main thread). It is not thread safe.
 class CoverArtCache : public QObject
 {
     Q_OBJECT

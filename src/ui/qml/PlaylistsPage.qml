@@ -10,7 +10,7 @@ Kirigami.Page {
 
     PlaylistList {
         anchors.fill: parent
-        onPlaylistActivated: (playlistId, playlistName) => applicationWindow().pageStack.push(Qt.resolvedUrl("SongsPage.qml"), {
+        onPlaylistActivated: (playlistId, playlistName) => applicationWindow().pageStack.push(applicationWindow().pageComponent("SongsPage"), {
             playlistId: playlistId,
             title: playlistName
         })

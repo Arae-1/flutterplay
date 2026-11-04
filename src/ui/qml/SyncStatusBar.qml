@@ -11,6 +11,13 @@ ColumnLayout {
 
     Kirigami.InlineMessage {
         Layout.fillWidth: true
+        type: Kirigami.MessageType.Warning
+        visible: Backend.state === Backend.Ready && Backend.errorMessage.length > 0
+        text: Backend.errorMessage
+    }
+
+    Kirigami.InlineMessage {
+        Layout.fillWidth: true
         type: Kirigami.MessageType.Error
         visible: Backend.state === Backend.Ready && Backend.syncError.length > 0
         text: Backend.syncError

@@ -10,7 +10,7 @@ Kirigami.Page {
 
     ArtistList {
         anchors.fill: parent
-        onArtistActivated: (artistId, artistName) => applicationWindow().pageStack.push(Qt.resolvedUrl("AlbumsPage.qml"), {
+        onArtistActivated: (artistId, artistName) => applicationWindow().pageStack.push(applicationWindow().pageComponent("AlbumsPage"), {
             artistId: artistId,
             title: artistName
         })

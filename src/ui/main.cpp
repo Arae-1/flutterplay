@@ -47,10 +47,16 @@ int main(int argc, char *argv[])
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("cover"), new Araeplay::CoverArtImageProvider(&session));
     KLocalization::setupLocalizedContext(&engine);
+    // A QML error at load time ends the program with an error code and the message of the engine.
+    QObject::connect(
+        &engine,
+        &QQmlApplicationEngine::objectCreationFailed,
+        &app,
+        []() {
+            QCoreApplication::exit(-1);
+        },
+        Qt::QueuedConnection);
     engine.loadFromModule("local.arae.araeplay.app", "Main");
-    if (engine.rootObjects().isEmpty()) {
-        return -1;
-    }
     session.start();
     return app.exec();
 }

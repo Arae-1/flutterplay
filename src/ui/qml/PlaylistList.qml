@@ -11,6 +11,7 @@ ListView {
     signal playlistActivated(string playlistId, string playlistName)
 
     clip: true
+    rightMargin: QQC2.ScrollBar.vertical.visible ? QQC2.ScrollBar.vertical.width : 0
     keyNavigationEnabled: true
     activeFocusOnTab: true
     reuseItems: true

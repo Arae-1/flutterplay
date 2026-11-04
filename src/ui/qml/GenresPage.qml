@@ -10,7 +10,7 @@ Kirigami.Page {
 
     GenreList {
         anchors.fill: parent
-        onGenreActivated: genreName => applicationWindow().pageStack.push(Qt.resolvedUrl("AlbumsPage.qml"), {
+        onGenreActivated: genreName => applicationWindow().pageStack.push(applicationWindow().pageComponent("AlbumsPage"), {
             genre: genreName,
             title: genreName
         })

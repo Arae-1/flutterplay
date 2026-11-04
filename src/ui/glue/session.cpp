@@ -231,18 +231,14 @@ void Session::finishConnect(std::unique_ptr<Server> server, const QString &passw
     server->profile = profile;
     m_formProfile = profile;
 
-    const int run = m_connectRun;
-    auto holder = std::make_shared<std::unique_ptr<Server>>(std::move(server));
-    m_credentials->writePassword(profile.id, password, this, [this, run, holder](CredentialResult result) mutable {
-        if (run != m_connectRun) {
-            return;
-        }
-        openLibrary(std::move(*holder));
+    // The wallet may ask the user for a password. The library does not wait for it.
+    m_credentials->writePassword(profile.id, password, this, [this](CredentialResult result) {
         if (result.status != CredentialResult::Status::Ok) {
             // The session works without the saved password. The next start asks for it again.
             setError(i18nc("@info", "The password could not be saved in the wallet: %1", result.error));
         }
     });
+    openLibrary(std::move(server));
 }
 
 void Session::openLibrary(std::unique_ptr<Server> server)

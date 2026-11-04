@@ -11,6 +11,7 @@ ListView {
     signal genreActivated(string genreName)
 
     clip: true
+    rightMargin: QQC2.ScrollBar.vertical.visible ? QQC2.ScrollBar.vertical.width : 0
     keyNavigationEnabled: true
     activeFocusOnTab: true
     reuseItems: true
