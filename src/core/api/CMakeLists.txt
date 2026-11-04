@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+araeplay_add_module(api
+    SOURCES serverprofile.cpp
+    PUBLIC_LIBS Qt6::Core Qt6::Network)
+
+if(BUILD_TESTING)
+    add_subdirectory(autotests)
+endif()
