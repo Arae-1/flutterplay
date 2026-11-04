@@ -230,6 +230,16 @@ private Q_SLOTS:
         QCOMPARE(env.count(LibraryEntity::Song), 520);
     }
 
+    void albumListThatEndsOnAFullPageEndsWithAnEmptyPage()
+    {
+        // 500 albums fill the first page. The second page is empty and ends the list.
+        Environment env(25, 20, 1);
+        env.server.nativeEnabled = false;
+        QVERIFY(env.runSync());
+        QCOMPARE(env.server.hits(QStringLiteral("/rest/getAlbumList2")), 2);
+        QCOMPARE(env.count(LibraryEntity::Album), 500);
+    }
+
     void libraryOfTenThousandSongs()
     {
         Environment env(100, 10, 10);
@@ -237,7 +247,7 @@ private Q_SLOTS:
         QVERIFY(env.sync->lastSyncUsedNativeSongs());
         QCOMPARE(env.count(LibraryEntity::Song), 10'000);
         QCOMPARE(env.count(LibraryEntity::Album), 1000);
-        QCOMPARE(env.server.hits(QStringLiteral("/api/song")), 20);
+        QCOMPARE(env.server.hits(QStringLiteral("/api/song")), 10);
         QCOMPARE(env.server.hits(QStringLiteral("/rest/getAlbumList2")), 3);
     }
 

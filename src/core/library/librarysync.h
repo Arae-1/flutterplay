@@ -43,8 +43,10 @@ public:
     };
     Q_ENUM(Phase)
 
-    /// The page size for the album and song lists.
-    static constexpr int kPageSize = 500;
+    /// The page size for the album list. The server accepts at most 500 albums in a page.
+    static constexpr int kAlbumPageSize = 500;
+    /// The page size for the song list of the native API. The server accepts at least 5000 songs in a page.
+    static constexpr int kSongPageSize = 1000;
     /// The number of album requests at the same time when the sync reads the songs album by album.
     static constexpr int kParallelAlbumRequests = 4;
 

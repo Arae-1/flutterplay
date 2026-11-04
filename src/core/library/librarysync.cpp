@@ -176,7 +176,7 @@ void LibrarySync::syncAlbums(int offset)
 {
     setPhase(Phase::Albums);
     Q_EMIT progress(offset, -1);
-    m_subsonic->getAlbumList(QStringLiteral("alphabeticalByName"), kPageSize, offset, this, then<QList<Album>>([this, offset](QList<Album> albums) {
+    m_subsonic->getAlbumList(QStringLiteral("alphabeticalByName"), kAlbumPageSize, offset, this, then<QList<Album>>([this, offset](QList<Album> albums) {
                                  const int generation = m_generation;
                                  const int received = albums.size();
                                  write(
@@ -184,7 +184,7 @@ void LibrarySync::syncAlbums(int offset)
                                          return store.upsertAlbums(albums, generation);
                                      },
                                      [this, offset, received]() {
-                                         if (received < kPageSize) {
+                                         if (received < kAlbumPageSize) {
                                              m_library->notifyChanged();
                                              Q_EMIT progress(offset + received, offset + received);
                                              syncSongs();
@@ -214,7 +214,7 @@ void LibrarySync::syncSongsNative(int start)
     NativeListRequest request;
     request.resource = QStringLiteral("song");
     request.start = start;
-    request.end = start + kPageSize;
+    request.end = start + kSongPageSize;
     request.sort = QStringLiteral("id");
     // Without this filter the server also lists the records of files that have gone from the disk.
     request.filters.append({QStringLiteral("missing"), QStringLiteral("false")});
@@ -243,7 +243,7 @@ void LibrarySync::syncSongsNative(int start)
                 songs.append(NativeParser::parseSong(object));
             }
         }
-        const bool lastPage = page.items.size() < kPageSize || (m_nativeTotal >= 0 && m_nativeReceived >= m_nativeTotal);
+        const bool lastPage = page.items.size() < kSongPageSize || (m_nativeTotal >= 0 && m_nativeReceived >= m_nativeTotal);
         const int generation = m_generation;
         write(
             [songs = std::move(songs), generation](LibraryStore &store) {
@@ -252,7 +252,7 @@ void LibrarySync::syncSongsNative(int start)
             [this, start, lastPage]() {
                 Q_EMIT progress(m_nativeReceived, m_nativeTotal);
                 if (!lastPage) {
-                    syncSongsNative(start + kPageSize);
+                    syncSongsNative(start + kSongPageSize);
                     return;
                 }
                 if (m_nativeTotal >= 0 && m_nativeReceived != m_nativeTotal) {
