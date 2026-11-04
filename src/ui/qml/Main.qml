@@ -60,7 +60,7 @@ Kirigami.ApplicationWindow {
 
     function openLibraryPage(pageTitle: string): void {
         pageStack.clear();
-        pageStack.push(Qt.createComponent("org.araeplay.app", "LibraryPage"), {
+        pageStack.push(Qt.createComponent("local.arae.araeplay.app", "LibraryPage"), {
             title: pageTitle
         });
     }

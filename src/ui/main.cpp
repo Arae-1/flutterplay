@@ -24,7 +24,7 @@ int main(int argc, char *argv[])
     aboutData.addAuthor(i18nc("@info:credit", "araeplay contributors"),
                         i18nc("@info:credit", "Developer"),
                         QStringLiteral("arae@local"));
-    aboutData.setDesktopFileName(QStringLiteral("org.araeplay.araeplay"));
+    aboutData.setDesktopFileName(QStringLiteral("local.arae.araeplay"));
     KAboutData::setApplicationData(aboutData);
     QApplication::setWindowIcon(QIcon::fromTheme(QStringLiteral("multimedia-audio-player")));
 
@@ -34,7 +34,7 @@ int main(int argc, char *argv[])
 
     QQmlApplicationEngine engine;
     KLocalization::setupLocalizedContext(&engine);
-    engine.loadFromModule("org.araeplay.app", "Main");
+    engine.loadFromModule("local.arae.araeplay.app", "Main");
     if (engine.rootObjects().isEmpty()) {
         return -1;
     }

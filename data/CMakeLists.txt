@@ -1,3 +1,3 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-install(FILES org.araeplay.araeplay.desktop DESTINATION ${KDE_INSTALL_APPDIR})
-install(FILES org.araeplay.araeplay.metainfo.xml DESTINATION ${KDE_INSTALL_METAINFODIR})
+install(FILES local.arae.araeplay.desktop DESTINATION ${KDE_INSTALL_APPDIR})
+install(FILES local.arae.araeplay.metainfo.xml DESTINATION ${KDE_INSTALL_METAINFODIR})

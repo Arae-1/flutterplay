@@ -2,7 +2,7 @@
 add_executable(araeplay)
 
 ecm_add_qml_module(araeplay
-    URI org.araeplay.app
+    URI local.arae.araeplay.app
     GENERATE_PLUGIN_SOURCE)
 
 target_sources(araeplay PRIVATE main.cpp)

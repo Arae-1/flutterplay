@@ -1,19 +1,19 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- SPDX-License-Identifier: CC0-1.0 -->
 <component type="desktop-application">
-  <id>org.araeplay.araeplay</id>
+  <id>local.arae.araeplay</id>
   <name>araeplay</name>
   <summary>Music player for Navidrome</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
-  <developer id="org.araeplay">
+  <developer id="local.arae">
     <name>araeplay contributors</name>
   </developer>
   <update_contact>arae@local</update_contact>
   <description>
     <p>araeplay plays music from a Navidrome server. It uses the OpenSubsonic API and follows the KDE Human Interface Guidelines.</p>
   </description>
-  <launchable type="desktop-id">org.araeplay.araeplay.desktop</launchable>
+  <launchable type="desktop-id">local.arae.araeplay.desktop</launchable>
   <provides>
     <binary>araeplay</binary>
   </provides>
