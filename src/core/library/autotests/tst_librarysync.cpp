@@ -75,6 +75,15 @@ public:
         });
     }
 
+    int countWithGenre(LibraryEntity entity, const QString &genre)
+    {
+        return read<int>([entity, genre](LibraryStore &store) {
+            LibraryQuery q = query(entity);
+            q.genre = genre;
+            return store.count(q);
+        });
+    }
+
     QString state(const QString &key)
     {
         return read<QString>([key](LibraryStore &store) {
@@ -217,6 +226,35 @@ private Q_SLOTS:
                 QCOMPARE(request.query.queryItemValue(QStringLiteral("missing")), QStringLiteral("false"));
             }
         }
+    }
+
+    void genreTextsThatDifferInCaseBelongToTheSameGenre()
+    {
+        // The albums have the genres "Rock", "pop", "rock", and none.
+        Environment env(1, 4, 2);
+        env.server.messyGenres = true;
+        QVERIFY(env.runSync());
+        QCOMPARE(env.count(LibraryEntity::Album), 4);
+        QCOMPARE(env.count(LibraryEntity::Song), 8);
+        QCOMPARE(env.countWithGenre(LibraryEntity::Album, QStringLiteral("Rock")), 2);
+        QCOMPARE(env.countWithGenre(LibraryEntity::Song, QStringLiteral("Rock")), 4);
+        QCOMPARE(env.countWithGenre(LibraryEntity::Album, QStringLiteral("Pop")), 1);
+        QCOMPARE(env.countWithGenre(LibraryEntity::Song, QStringLiteral("Pop")), 2);
+    }
+
+    void scanDateWithNanosecondsIsStoredAsText()
+    {
+        Environment env(1, 1, 1);
+        QVERIFY(env.runSync());
+        QCOMPARE(env.state(QStringLiteral("last_scan")), QStringLiteral("2026-11-01T10:20:30.123456789Z"));
+        env.server.clearHits();
+        QVERIFY(env.runSync());
+        QCOMPARE(env.server.hits(QStringLiteral("/rest/getAlbumList2")), 0);
+
+        // A change in the last digit is a change.
+        env.server.lastScan = QStringLiteral("2026-11-01T10:20:30.123456788Z");
+        QVERIFY(env.runSync());
+        QCOMPARE(env.server.hits(QStringLiteral("/rest/getAlbumList2")), 1);
     }
 
     void albumsComeInPages()
