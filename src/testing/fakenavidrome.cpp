@@ -19,6 +19,15 @@ MockResponse jsonResponse(const QByteArray &body, int status = 200)
     return response;
 }
 
+/// The server leaves out a list when it is empty.
+QJsonObject withList(QJsonObject object, const QString &key, const QJsonArray &list)
+{
+    if (!list.isEmpty()) {
+        object.insert(key, list);
+    }
+    return object;
+}
+
 QString songId(int artist, int album, int song)
 {
     return QStringLiteral("s%1-%2-%3").arg(artist).arg(album).arg(song);
@@ -44,24 +53,50 @@ bool FakeNavidrome::start()
 
 QJsonObject FakeNavidrome::artistJson(int artist) const
 {
+    const QString name = QStringLiteral("Artist %1").arg(artist, 4, 10, QLatin1Char('0'));
     return QJsonObject{{"id", QStringLiteral("ar%1").arg(artist)},
-                       {"name", QStringLiteral("Artist %1").arg(artist, 4, 10, QLatin1Char('0'))},
+                       {"name", name},
+                       {"sortName", name.toLower()},
                        {"albumCount", m_albumsPerArtist},
-                       {"coverArt", QStringLiteral("ar-ar%1").arg(artist)}};
+                       {"coverArt", QStringLiteral("ar-ar%1").arg(artist)},
+                       {"artistImageUrl", QStringLiteral("%1/rest/getCoverArt?id=ar-ar%2").arg(m_http.url().toString()).arg(artist)},
+                       {"lastModified", QString(QStringLiteral("2026-10-01T00:00:00Z"))}};
+}
+
+QString FakeNavidrome::genreOf(int album) const
+{
+    if (!messyGenres) {
+        return album % 2 == 0 ? QStringLiteral("Rock") : QStringLiteral("Pop");
+    }
+    // The text of the genre of an album or a song can differ in case from the genre list. Some albums have no genre.
+    switch (album % 4) {
+    case 0:
+        return QStringLiteral("Rock");
+    case 1:
+        return QStringLiteral("pop");
+    case 2:
+        return QStringLiteral("rock");
+    default:
+        return {};
+    }
 }
 
 QJsonObject FakeNavidrome::albumJson(int artist, int album) const
 {
-    return QJsonObject{{"id", QStringLiteral("al%1-%2").arg(artist).arg(album)},
+    QJsonObject object{{"id", QStringLiteral("al%1-%2").arg(artist).arg(album)},
                        {"name", QStringLiteral("Album %1-%2").arg(artist, 4, 10, QLatin1Char('0')).arg(album)},
                        {"artist", QStringLiteral("Artist %1").arg(artist, 4, 10, QLatin1Char('0'))},
                        {"artistId", QStringLiteral("ar%1").arg(artist)},
                        {"year", 1990 + album},
-                       {"genre", album % 2 == 0 ? QStringLiteral("Rock") : QStringLiteral("Pop")},
                        {"songCount", m_songsPerAlbum},
                        {"duration", m_songsPerAlbum * 200},
                        {"coverArt", QStringLiteral("al-al%1-%2").arg(artist).arg(album)},
                        {"created", QStringLiteral("2026-%1-01T00:00:00Z").arg(1 + (artist + album) % 9, 2, 10, QLatin1Char('0'))}};
+    // The server leaves out the genre of an album that has none.
+    if (!genreOf(album).isEmpty()) {
+        object.insert(QStringLiteral("genre"), genreOf(album));
+    }
+    return object;
 }
 
 QJsonObject FakeNavidrome::songJson(int artist, int album, int song) const
@@ -76,7 +111,7 @@ QJsonObject FakeNavidrome::songJson(int artist, int album, int song) const
                        {"discNumber", 1},
                        {"duration", 200},
                        {"year", 1990 + album},
-                       {"genre", album % 2 == 0 ? QStringLiteral("Rock") : QStringLiteral("Pop")},
+                       {"genre", genreOf(album)},
                        {"suffix", QStringLiteral("flac")},
                        {"bitRate", 900},
                        {"size", 30'000'000},
@@ -118,10 +153,12 @@ MockResponse FakeNavidrome::errorDocument(const MockRequest &request, int code, 
 MockResponse FakeNavidrome::handle(const MockRequest &request)
 {
     m_hits[request.path]++;
-    if (request.path.startsWith(QLatin1String("/rest/"))) {
-        return handleSubsonic(request);
+    MockResponse response = request.path.startsWith(QLatin1String("/rest/")) ? handleSubsonic(request) : handleNative(request);
+    // The server sends the token again on every answer for a logged in user. The value has no "Bearer " prefix.
+    if (!m_nativeToken.isEmpty() && response.status != 401) {
+        response.headers.append({"X-Nd-Authorization", m_nativeToken});
     }
-    return handleNative(request);
+    return response;
 }
 
 MockResponse FakeNavidrome::handleNative(const MockRequest &request)
@@ -135,7 +172,15 @@ MockResponse FakeNavidrome::handleNative(const MockRequest &request)
             return jsonResponse(R"({"error":"Invalid username or password"})", 401);
         }
         m_nativeToken = "jwt-" + QByteArray::number(m_hits.value(request.path));
-        return jsonResponse(QJsonDocument(QJsonObject{{"token", QString::fromLatin1(m_nativeToken)}, {"username", user}}).toJson(QJsonDocument::Compact));
+        const QString salt = QStringLiteral("fakesalt");
+        return jsonResponse(QJsonDocument(QJsonObject{{"id", QStringLiteral("user-1")},
+                                                      {"isAdmin", false},
+                                                      {"name", user},
+                                                      {"username", user},
+                                                      {"subsonicSalt", salt},
+                                                      {"subsonicToken", SubsonicAuth::makeToken(password, salt)},
+                                                      {"token", QString::fromLatin1(m_nativeToken)}})
+                                .toJson(QJsonDocument::Compact));
     }
     if (request.headers.value("x-nd-authorization") != "Bearer " + m_nativeToken || m_nativeToken.isEmpty()) {
         return jsonResponse(R"({"error":"Not authenticated"})", 401);
@@ -161,8 +206,12 @@ MockResponse FakeNavidrome::handleNative(const MockRequest &request)
     }
     std::sort(ids.begin(), ids.end());
 
+    // The real server ignores "_order" and a "_sort" that it does not know. The list stays in the order of the ids.
     const int start = request.query.queryItemValue(QStringLiteral("_start")).toInt();
     const int end = request.query.queryItemValue(QStringLiteral("_end")).toInt();
+    if (request.query.queryItemValue(QStringLiteral("_sort")) == QLatin1String("id") && start >= kSortedIdOffsetLimit) {
+        return jsonResponse(R"({"error":"ambiguous column name: id"})", 500);
+    }
     const int available = nativeDropsLastSong ? ids.size() - 1 : ids.size();
     QJsonArray items;
     for (int i = start; i < std::min(end, available); ++i) {
@@ -172,6 +221,7 @@ MockResponse FakeNavidrome::handleNative(const MockRequest &request)
         song.insert(QStringLiteral("id"), ids.at(i));
         song.remove(QStringLiteral("coverArt")); // The native API has no cover art id.
         song.insert(QStringLiteral("trackNumber"), song.take(QStringLiteral("track")));
+        song.insert(QStringLiteral("duration"), 200.44000244140625);
         song.insert(QStringLiteral("missing"), missing);
         items.append(song);
     }
@@ -197,14 +247,33 @@ MockResponse FakeNavidrome::handleSubsonic(const MockRequest &request)
         return jsonResponse(subsonicOk({}));
     }
     if (endpoint == QLatin1String("getScanStatus")) {
-        return jsonResponse(subsonicOk({{"scanStatus", QJsonObject{{"scanning", false}, {"count", totalSongs()}, {"lastScan", lastScan}}}}));
+        return jsonResponse(subsonicOk({{"scanStatus",
+                                         QJsonObject{{"scanning", false},
+                                                     {"count", totalSongs()},
+                                                     {"folderCount", m_artists},
+                                                     {"lastScan", lastScan},
+                                                     {"scanType", QStringLiteral("full")}}}}));
+    }
+    if (endpoint == QLatin1String("getOpenSubsonicExtensions")) {
+        QJsonArray extensions;
+        for (const QString &name : {QStringLiteral("formPost"), QStringLiteral("songLyrics"), QStringLiteral("sonicSimilarity"), QStringLiteral("transcodeOffset")}) {
+            extensions.append(QJsonObject{{"name", name}, {"versions", QJsonArray{1}}});
+        }
+        return jsonResponse(subsonicOk({{"openSubsonicExtensions", extensions}}));
+    }
+    if (endpoint == QLatin1String("getLyricsBySongId")) {
+        // A song without lyrics.
+        return jsonResponse(subsonicOk({{"lyricsList", QJsonObject{}}}));
     }
     if (endpoint == QLatin1String("getArtists")) {
         QJsonArray artists;
         for (int i = 0; i < m_artists; ++i) {
             artists.append(artistJson(i));
         }
-        return jsonResponse(subsonicOk({{"artists", QJsonObject{{"index", QJsonArray{QJsonObject{{"name", "A"}, {"artist", artists}}}}}}}));
+        const QJsonObject content{{"ignoredArticles", QString(QStringLiteral("The El La Los Las Le Les"))},
+                                  {"lastModified", static_cast<qint64>(1'793'000'000'000)},
+                                  {"index", QJsonArray{QJsonObject{{"name", "A"}, {"artist", artists}}}}};
+        return jsonResponse(subsonicOk({{"artists", content}}));
     }
     if (endpoint == QLatin1String("getAlbumList2")) {
         const int size = std::min(request.query.queryItemValue(QStringLiteral("size")).toInt(), maxAlbumPageSize);
@@ -213,7 +282,7 @@ MockResponse FakeNavidrome::handleSubsonic(const MockRequest &request)
         for (int i = offset; i < std::min(offset + size, totalAlbums()); ++i) {
             albums.append(albumJson(i / m_albumsPerArtist, i % m_albumsPerArtist));
         }
-        return jsonResponse(subsonicOk({{"albumList2", QJsonObject{{"album", albums}}}}));
+        return jsonResponse(subsonicOk({{"albumList2", withList({}, QStringLiteral("album"), albums)}}));
     }
     if (endpoint == QLatin1String("getAlbum")) {
         const QStringList parts = request.query.queryItemValue(QStringLiteral("id")).mid(2).split(QLatin1Char('-'));
@@ -231,15 +300,27 @@ MockResponse FakeNavidrome::handleSubsonic(const MockRequest &request)
         return jsonResponse(subsonicOk({{"album", albumObject}}));
     }
     if (endpoint == QLatin1String("getGenres")) {
-        return jsonResponse(subsonicOk({{"genres", QJsonObject{{"genre",
-                                                                 QJsonArray{QJsonObject{{"value", "Rock"}, {"songCount", totalSongs() / 2}, {"albumCount", totalAlbums() / 2}},
-                                                                            QJsonObject{{"value", "Pop"}, {"songCount", totalSongs() / 2}, {"albumCount", totalAlbums() / 2}}}}}}}));
+        QJsonArray genres{QJsonObject{{"value", "Rock"}, {"songCount", totalSongs() / 2}, {"albumCount", totalAlbums() / 2}},
+                          QJsonObject{{"value", "Pop"}, {"songCount", totalSongs() / 2}, {"albumCount", totalAlbums() / 2}}};
+        for (int i = 0; i < extraGenres; ++i) {
+            genres.append(QJsonObject{{"value", QStringLiteral("Genre %1").arg(i, 4, 10, QLatin1Char('0'))}, {"songCount", 1}, {"albumCount", 1}});
+        }
+        return jsonResponse(subsonicOk({{"genres", withList({}, QStringLiteral("genre"), genres)}}));
     }
     if (endpoint == QLatin1String("getPlaylists")) {
-        return jsonResponse(subsonicOk({{"playlists",
-                                         QJsonObject{{"playlist",
-                                                      QJsonArray{QJsonObject{{"id", "p1"}, {"name", "Favourites mix"}, {"owner", user}, {"public", false}, {"songCount", 2}, {"duration", 400}},
-                                                                 QJsonObject{{"id", "p2"}, {"name", "Empty"}, {"owner", user}, {"public", true}, {"songCount", 0}, {"duration", 0}}}}}}}));
+        const auto playlist = [this](const QString &id, const QString &name, bool isPublic, int songCount) {
+            return QJsonObject{{"id", id},
+                               {"name", name},
+                               {"owner", user},
+                               {"public", isPublic},
+                               {"songCount", songCount},
+                               {"duration", songCount * 200},
+                               {"created", QStringLiteral("2026-09-01T00:00:00.5Z")},
+                               {"changed", QStringLiteral("2026-10-01T00:00:00.5Z")},
+                               {"coverArt", QStringLiteral("pl-%1").arg(id)}};
+        };
+        const QJsonArray playlists{playlist(QStringLiteral("p1"), QStringLiteral("Favourites mix"), false, 2), playlist(QStringLiteral("p2"), QStringLiteral("Empty"), true, 0)};
+        return jsonResponse(subsonicOk({{"playlists", QJsonObject{{"playlist", playlists}}}}));
     }
     if (endpoint == QLatin1String("getPlaylist")) {
         const bool first = request.query.queryItemValue(QStringLiteral("id")) == QLatin1String("p1");
@@ -250,6 +331,9 @@ MockResponse FakeNavidrome::handleSubsonic(const MockRequest &request)
         return jsonResponse(subsonicOk({{"playlist", playlist}}));
     }
     if (endpoint == QLatin1String("getStarred2")) {
+        if (emptyStarred) {
+            return jsonResponse(subsonicOk({{"starred2", QJsonObject{}}}));
+        }
         QJsonObject song = songJson(0, 0, 0);
         song.insert(QStringLiteral("starred"), QStringLiteral("2026-10-01T00:00:00Z"));
         QJsonObject album = albumJson(0, 0);

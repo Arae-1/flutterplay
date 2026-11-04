@@ -16,3 +16,5 @@ qt_add_resources(araeplay_testing araeplay_testing_certificates
 # A fake Navidrome server for manual runs of the application without a real server.
 add_executable(araeplay-fakeserver fakeserver.cpp)
 target_link_libraries(araeplay-fakeserver PRIVATE Araeplay::testing)
+
+add_subdirectory(autotests)

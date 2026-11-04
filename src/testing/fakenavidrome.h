@@ -33,11 +33,14 @@ public:
     const QString password = QStringLiteral("correct horse");
 
     // Settings that tests can change.
-    QString lastScan = QStringLiteral("2026-11-01T00:00:00Z");
+    QString lastScan = QStringLiteral("2026-11-01T10:20:30.123456789Z"); ///< The server writes nanoseconds. Compare it as text.
     bool nativeEnabled = true; ///< When false, the native API answers 404.
     bool nativeDropsLastSong = false; ///< The native song list has one item less than its X-Total-Count says.
     QString failingEndpoint; ///< An OpenSubsonic endpoint (for example "getAlbum") that answers with an API error.
     int maxAlbumPageSize = 500;
+    bool messyGenres = false; ///< Genre texts differ in case from the genre list, and some albums have no genre.
+    int extraGenres = 0; ///< The number of genres that the genre list holds in addition to "Rock" and "Pop".
+    bool emptyStarred = false; ///< The list of starred items is empty.
     int missingSongs = 0; ///< The number of records of missing files. Only a request without "missing=false" lists them.
 
     int totalAlbums() const
@@ -65,9 +68,13 @@ public:
     }
 
 private:
+    /// The native API fails for an offset from here with "_sort=id".
+    static constexpr int kSortedIdOffsetLimit = 99999;
+
     MockResponse handle(const MockRequest &request);
     MockResponse handleNative(const MockRequest &request);
     MockResponse handleSubsonic(const MockRequest &request);
+    QString genreOf(int album) const;
     QJsonObject songJson(int artist, int album, int song) const;
     QJsonObject albumJson(int artist, int album) const;
     QJsonObject artistJson(int artist) const;

@@ -1,0 +1,295 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// These tests check that the fake server answers like the real server that it copies.
+#include "core/api/subsonicauth.h"
+#include "testing/fakenavidrome.h"
+
+#include <QEventLoop>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QTest>
+
+using namespace Araeplay;
+using namespace Araeplay::Testing;
+
+namespace
+{
+struct Answer {
+    int status = 0;
+    QByteArray body;
+    QString contentType;
+    QList<QPair<QByteArray, QByteArray>> headers;
+
+    QByteArray header(const QByteArray &name) const
+    {
+        for (const auto &header : headers) {
+            if (header.first.toLower() == name.toLower()) {
+                return header.second;
+            }
+        }
+        return {};
+    }
+    QJsonObject json() const
+    {
+        return QJsonDocument::fromJson(body).object();
+    }
+    /// The content of "subsonic-response".
+    QJsonObject subsonic() const
+    {
+        return json().value(QStringLiteral("subsonic-response")).toObject();
+    }
+};
+} // namespace
+
+class TestFakeNavidrome : public QObject
+{
+    Q_OBJECT
+
+private:
+    QNetworkAccessManager m_manager;
+
+    Answer fetch(const QUrl &url, const QByteArray &authorization = {}, const QByteArray &postBody = {})
+    {
+        QNetworkRequest request(url);
+        if (!authorization.isEmpty()) {
+            request.setRawHeader("X-ND-Authorization", authorization);
+        }
+        QNetworkReply *reply = nullptr;
+        if (postBody.isEmpty()) {
+            reply = m_manager.get(request);
+        } else {
+            request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+            reply = m_manager.post(request, postBody);
+        }
+        QEventLoop loop;
+        connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+        loop.exec();
+        Answer answer;
+        answer.status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        answer.body = reply->readAll();
+        answer.contentType = reply->header(QNetworkRequest::ContentTypeHeader).toString();
+        answer.headers = reply->rawHeaderPairs();
+        reply->deleteLater();
+        return answer;
+    }
+
+    QUrl restUrl(const FakeNavidrome &server, const QString &endpoint, const QList<QPair<QString, QString>> &parameters = {}, bool json = true) const
+    {
+        const QString salt = QStringLiteral("abc123");
+        QUrlQuery query;
+        query.addQueryItem(QStringLiteral("u"), server.user);
+        query.addQueryItem(QStringLiteral("s"), salt);
+        query.addQueryItem(QStringLiteral("t"), SubsonicAuth::makeToken(server.password, salt));
+        query.addQueryItem(QStringLiteral("v"), QStringLiteral("1.16.1"));
+        query.addQueryItem(QStringLiteral("c"), QStringLiteral("test"));
+        if (json) {
+            query.addQueryItem(QStringLiteral("f"), QStringLiteral("json"));
+        }
+        for (const auto &parameter : parameters) {
+            query.addQueryItem(parameter.first, parameter.second);
+        }
+        QUrl url(server.url().toString() + QStringLiteral("/rest/") + endpoint);
+        url.setQuery(query);
+        return url;
+    }
+
+    QByteArray login(const FakeNavidrome &server, Answer *loginAnswer = nullptr)
+    {
+        const QByteArray body = QJsonDocument(QJsonObject{{QStringLiteral("username"), server.user}, {QStringLiteral("password"), server.password}}).toJson(QJsonDocument::Compact);
+        const Answer answer = fetch(QUrl(server.url().toString() + QStringLiteral("/auth/login")), {}, body);
+        if (loginAnswer) {
+            *loginAnswer = answer;
+        }
+        return answer.json().value(QStringLiteral("token")).toString().toUtf8();
+    }
+
+    QUrl nativeUrl(const FakeNavidrome &server, const QString &query) const
+    {
+        return QUrl(server.url().toString() + QStringLiteral("/api/song?") + query);
+    }
+
+private Q_SLOTS:
+    void loginAnswerHasTheFieldsOfTheRealServer()
+    {
+        FakeNavidrome server(1, 1, 1);
+        QVERIFY(server.start());
+        Answer answer;
+        QVERIFY(!login(server, &answer).isEmpty());
+        const QJsonObject object = answer.json();
+        for (const QString &key : {QStringLiteral("id"), QStringLiteral("isAdmin"), QStringLiteral("name"), QStringLiteral("subsonicSalt"), QStringLiteral("subsonicToken"), QStringLiteral("token")}) {
+            QVERIFY2(object.contains(key), qPrintable(key));
+        }
+        QVERIFY(object.value(QStringLiteral("isAdmin")).isBool());
+    }
+
+    void everyAnswerCarriesTheTokenWithoutPrefix()
+    {
+        FakeNavidrome server(1, 1, 1);
+        QVERIFY(server.start());
+        const QByteArray token = login(server);
+
+        const Answer native = fetch(nativeUrl(server, QStringLiteral("_start=0&_end=1")), "Bearer " + token);
+        QCOMPARE(native.status, 200);
+        QCOMPARE(native.header("x-nd-authorization"), token);
+
+        const Answer rest = fetch(restUrl(server, QStringLiteral("ping")));
+        QCOMPARE(rest.header("x-nd-authorization"), token);
+    }
+
+    void missingRowsAreListedOnlyWithoutTheFilter()
+    {
+        FakeNavidrome server(2, 2, 3);
+        server.missingSongs = 5;
+        QVERIFY(server.start());
+        const QByteArray token = login(server);
+
+        const Answer all = fetch(nativeUrl(server, QStringLiteral("_start=0&_end=100&_sort=id&_order=ASC")), "Bearer " + token);
+        QCOMPARE(all.header("x-total-count"), QByteArray("17"));
+        int missing = 0;
+        const QJsonArray items = QJsonDocument::fromJson(all.body).array();
+        for (const QJsonValue &item : items) {
+            missing += item.toObject().value(QStringLiteral("missing")).toBool() ? 1 : 0;
+        }
+        QCOMPARE(missing, 5);
+
+        const Answer filtered = fetch(nativeUrl(server, QStringLiteral("_start=0&_end=100&_sort=id&_order=ASC&missing=false")), "Bearer " + token);
+        QCOMPARE(filtered.header("x-total-count"), QByteArray("12"));
+        QCOMPARE(QJsonDocument::fromJson(filtered.body).array().size(), 12);
+    }
+
+    void nativeListIgnoresOrderAndUnknownSort()
+    {
+        FakeNavidrome server(2, 2, 3);
+        QVERIFY(server.start());
+        const QByteArray token = login(server);
+        const QByteArray ascending = fetch(nativeUrl(server, QStringLiteral("_start=0&_end=100&_sort=id&_order=ASC")), "Bearer " + token).body;
+        QCOMPARE(fetch(nativeUrl(server, QStringLiteral("_start=0&_end=100&_sort=id&_order=DESC")), "Bearer " + token).body, ascending);
+        QCOMPARE(fetch(nativeUrl(server, QStringLiteral("_start=0&_end=100&_sort=nothing&_order=DESC")), "Bearer " + token).body, ascending);
+    }
+
+    void nativeOffsetOf99999WithSortByIdFails()
+    {
+        FakeNavidrome server(1, 1, 1);
+        QVERIFY(server.start());
+        const QByteArray token = login(server);
+        const Answer answer = fetch(nativeUrl(server, QStringLiteral("_start=99999&_end=100999&_sort=id&_order=ASC")), "Bearer " + token);
+        QCOMPARE(answer.status, 500);
+        QVERIFY(answer.body.contains("ambiguous column name: id"));
+    }
+
+    void nativeSongsHaveFractionalDurationAndNoStarFields()
+    {
+        FakeNavidrome server(1, 1, 1);
+        QVERIFY(server.start());
+        const QByteArray token = login(server);
+        const QJsonObject song = QJsonDocument::fromJson(fetch(nativeUrl(server, QStringLiteral("_start=0&_end=1")), "Bearer " + token).body).array().first().toObject();
+        QVERIFY(song.value(QStringLiteral("duration")).toDouble() != qFloor(song.value(QStringLiteral("duration")).toDouble()));
+        QVERIFY(!song.contains(QStringLiteral("starredAt")));
+        QVERIFY(!song.contains(QStringLiteral("rating")));
+        QVERIFY(!song.contains(QStringLiteral("playCount")));
+    }
+
+    void albumPagesAreCappedAtFiveHundred()
+    {
+        FakeNavidrome server(26, 20, 1);
+        QVERIFY(server.start());
+        const QJsonObject list = fetch(restUrl(server, QStringLiteral("getAlbumList2"), {{QStringLiteral("type"), QStringLiteral("alphabeticalByName")}, {QStringLiteral("size"), QStringLiteral("1000")}}))
+                                     .subsonic()
+                                     .value(QStringLiteral("albumList2"))
+                                     .toObject();
+        QCOMPARE(list.value(QStringLiteral("album")).toArray().size(), 500);
+    }
+
+    void emptyListsHaveNoKeys()
+    {
+        FakeNavidrome server(1, 2, 1);
+        server.emptyStarred = true;
+        QVERIFY(server.start());
+        const QJsonObject page = fetch(restUrl(server, QStringLiteral("getAlbumList2"), {{QStringLiteral("type"), QStringLiteral("alphabeticalByName")}, {QStringLiteral("size"), QStringLiteral("500")}, {QStringLiteral("offset"), QStringLiteral("2")}}))
+                                     .subsonic();
+        QCOMPARE(page.value(QStringLiteral("albumList2")).toObject(), QJsonObject());
+
+        QCOMPARE(fetch(restUrl(server, QStringLiteral("getStarred2"))).subsonic().value(QStringLiteral("starred2")).toObject(), QJsonObject());
+        QCOMPARE(fetch(restUrl(server, QStringLiteral("getLyricsBySongId"), {{QStringLiteral("id"), QStringLiteral("s0-0-0")}})).subsonic().value(QStringLiteral("lyricsList")).toObject(), QJsonObject());
+
+        const QJsonObject playlist = fetch(restUrl(server, QStringLiteral("getPlaylist"), {{QStringLiteral("id"), QStringLiteral("p2")}})).subsonic().value(QStringLiteral("playlist")).toObject();
+        QVERIFY(!playlist.contains(QStringLiteral("entry")));
+    }
+
+    void genresCanDifferInCaseAndBeMissing()
+    {
+        FakeNavidrome server(1, 4, 1);
+        server.messyGenres = true;
+        server.extraGenres = 300;
+        QVERIFY(server.start());
+        const QJsonArray albums = fetch(restUrl(server, QStringLiteral("getAlbumList2"), {{QStringLiteral("type"), QStringLiteral("alphabeticalByName")}, {QStringLiteral("size"), QStringLiteral("10")}}))
+                                      .subsonic()
+                                      .value(QStringLiteral("albumList2"))
+                                      .toObject()
+                                      .value(QStringLiteral("album"))
+                                      .toArray();
+        QCOMPARE(albums.size(), 4);
+        QStringList genres;
+        for (const QJsonValue &album : albums) {
+            QVERIFY(album.toObject().contains(QStringLiteral("genre")) || album.toObject().value(QStringLiteral("id")).toString() == QStringLiteral("al0-3"));
+            genres.append(album.toObject().value(QStringLiteral("genre")).toString());
+        }
+        QCOMPARE(genres, (QStringList{QStringLiteral("Rock"), QStringLiteral("pop"), QStringLiteral("rock"), QString()}));
+
+        const QJsonObject lastAlbum = fetch(restUrl(server, QStringLiteral("getAlbum"), {{QStringLiteral("id"), QStringLiteral("al0-3")}})).subsonic().value(QStringLiteral("album")).toObject();
+        QCOMPARE(lastAlbum.value(QStringLiteral("song")).toArray().first().toObject().value(QStringLiteral("genre")).toString(), QString());
+
+        const QJsonArray list = fetch(restUrl(server, QStringLiteral("getGenres"))).subsonic().value(QStringLiteral("genres")).toObject().value(QStringLiteral("genre")).toArray();
+        QCOMPARE(list.size(), 302);
+    }
+
+    void coverArtErrorsAreAnswersWithStatus200()
+    {
+        FakeNavidrome server(1, 1, 1);
+        QVERIFY(server.start());
+
+        const Answer json = fetch(restUrl(server, QStringLiteral("getCoverArt"), {{QStringLiteral("id"), QStringLiteral("none-1")}}));
+        QCOMPARE(json.status, 200);
+        QVERIFY(json.contentType.startsWith(QLatin1String("application/json")));
+        QCOMPARE(json.subsonic().value(QStringLiteral("status")).toString(), QStringLiteral("failed"));
+        QCOMPARE(json.subsonic().value(QStringLiteral("error")).toObject().value(QStringLiteral("code")).toInt(), 70);
+
+        const Answer xml = fetch(restUrl(server, QStringLiteral("getCoverArt"), {{QStringLiteral("id"), QStringLiteral("none-1")}}, false));
+        QCOMPARE(xml.status, 200);
+        QVERIFY(xml.contentType.contains(QLatin1String("xml")));
+        QVERIFY(xml.body.contains("status=\"failed\""));
+        QVERIFY(xml.body.contains("code=\"70\""));
+    }
+
+    void metadataHasTheFieldsOfTheRealServer()
+    {
+        FakeNavidrome server(1, 1, 1);
+        QVERIFY(server.start());
+
+        const QJsonObject scan = fetch(restUrl(server, QStringLiteral("getScanStatus"))).subsonic().value(QStringLiteral("scanStatus")).toObject();
+        QCOMPARE(scan.value(QStringLiteral("lastScan")).toString(), server.lastScan);
+        QVERIFY(server.lastScan.contains(QLatin1Char('.')));
+        QVERIFY(scan.contains(QStringLiteral("folderCount")));
+        QVERIFY(scan.contains(QStringLiteral("scanType")));
+
+        const QJsonObject artists = fetch(restUrl(server, QStringLiteral("getArtists"))).subsonic().value(QStringLiteral("artists")).toObject();
+        QVERIFY(artists.contains(QStringLiteral("ignoredArticles")));
+        const QJsonObject artist = artists.value(QStringLiteral("index")).toArray().first().toObject().value(QStringLiteral("artist")).toArray().first().toObject();
+        for (const QString &key : {QStringLiteral("sortName"), QStringLiteral("lastModified"), QStringLiteral("artistImageUrl")}) {
+            QVERIFY2(artist.contains(key), qPrintable(key));
+        }
+
+        const QJsonObject playlist = fetch(restUrl(server, QStringLiteral("getPlaylists"))).subsonic().value(QStringLiteral("playlists")).toObject().value(QStringLiteral("playlist")).toArray().first().toObject();
+        for (const QString &key : {QStringLiteral("changed"), QStringLiteral("created"), QStringLiteral("coverArt")}) {
+            QVERIFY2(playlist.contains(key), qPrintable(key));
+        }
+
+        const Answer extensions = fetch(restUrl(server, QStringLiteral("getOpenSubsonicExtensions")));
+        QCOMPARE(extensions.subsonic().value(QStringLiteral("status")).toString(), QStringLiteral("ok"));
+        QVERIFY(!extensions.subsonic().value(QStringLiteral("openSubsonicExtensions")).toArray().isEmpty());
+    }
+};
+
+QTEST_MAIN(TestFakeNavidrome)
+#include "tst_fakenavidrome.moc"
