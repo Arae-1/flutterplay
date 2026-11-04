@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "core/player/clicktrack.h"
+#include "core/player/mpvplayer.h"
+
+#include <QElapsedTimer>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTest>
+
+#include <clocale>
+#include <memory>
+
+using Araeplay::MpvPlayer;
+using Araeplay::PlaybackState;
+
+// These tests start a real mpv core with the null audio output. The null output plays in real time.
+class TestMpvPlayer : public QObject
+{
+    Q_OBJECT
+
+private:
+    static constexpr int waitMs = 10000;
+
+    std::unique_ptr<MpvPlayer> makePlayer()
+    {
+        auto player = std::make_unique<MpvPlayer>();
+        QString error;
+        MpvPlayer::Options options;
+        options.audioOutput = QStringLiteral("null");
+        if (!player->initialize(options, &error)) {
+            QTest::qFail(qPrintable(error), __FILE__, __LINE__);
+            return nullptr;
+        }
+        return player;
+    }
+
+    QTemporaryDir m_dir;
+    QString m_track;
+    QString m_shortTrack;
+
+private Q_SLOTS:
+    void initTestCase()
+    {
+        // mpv needs the numeric locale "C".
+        std::setlocale(LC_NUMERIC, "C");
+        QVERIFY(m_dir.isValid());
+        m_track = m_dir.filePath(QStringLiteral("long.wav"));
+        m_shortTrack = m_dir.filePath(QStringLiteral("short.wav"));
+        QVERIFY(Araeplay::writeClickTrack(m_track, 30));
+        QVERIFY(Araeplay::writeClickTrack(m_shortTrack, 2));
+    }
+
+    void startsStopped()
+    {
+        auto player = makePlayer();
+        QVERIFY(player);
+        QCOMPARE(player->state(), PlaybackState::Stopped);
+        QVERIFY(!player->audioPts().has_value());
+    }
+
+    void loadsAndPlays()
+    {
+        auto player = makePlayer();
+        QVERIFY(player);
+        QSignalSpy loaded(player.get(), &MpvPlayer::fileLoaded);
+        player->load(m_track);
+        QVERIFY(loaded.wait(waitMs));
+        QTRY_COMPARE_WITH_TIMEOUT(player->state(), PlaybackState::Playing, waitMs);
+        QTRY_VERIFY_WITH_TIMEOUT(player->duration().has_value(), waitMs);
+        QVERIFY(qAbs(*player->duration() - 30.0) < 0.01);
+    }
+
+    void loadsHeldPaused()
+    {
+        auto player = makePlayer();
+        QVERIFY(player);
+        QSignalSpy loaded(player.get(), &MpvPlayer::fileLoaded);
+        player->load(m_track, true);
+        QVERIFY(loaded.wait(waitMs));
+        QTRY_COMPARE_WITH_TIMEOUT(player->state(), PlaybackState::Paused, waitMs);
+    }
+
+    void seeksExactly()
+    {
+        auto player = makePlayer();
+        QVERIFY(player);
+        QSignalSpy loaded(player.get(), &MpvPlayer::fileLoaded);
+        player->load(m_track, true);
+        QVERIFY(loaded.wait(waitMs));
+
+        QSignalSpy restarted(player.get(), &MpvPlayer::playbackRestarted);
+        player->seek(12.345);
+        QVERIFY(restarted.wait(waitMs));
+        const auto position = player->timePos();
+        QVERIFY(position.has_value());
+        QVERIFY2(qAbs(*position - 12.345) < 0.01, qPrintable(QString::number(*position)));
+    }
+
+    void pauseStopsPosition()
+    {
+        auto player = makePlayer();
+        QVERIFY(player);
+        QSignalSpy loaded(player.get(), &MpvPlayer::fileLoaded);
+        player->load(m_track);
+        QVERIFY(loaded.wait(waitMs));
+        QTest::qWait(300);
+
+        player->setPaused(true);
+        QTRY_COMPARE_WITH_TIMEOUT(player->state(), PlaybackState::Paused, waitMs);
+        const auto before = player->audioPts();
+        QTest::qWait(400);
+        const auto after = player->audioPts();
+        QVERIFY(before && after);
+        QVERIFY(qAbs(*after - *before) < 0.02);
+
+        player->setPaused(false);
+        QTRY_COMPARE_WITH_TIMEOUT(player->state(), PlaybackState::Playing, waitMs);
+    }
+
+    void speedChangesRate()
+    {
+        auto player = makePlayer();
+        QVERIFY(player);
+        QSignalSpy loaded(player.get(), &MpvPlayer::fileLoaded);
+        player->load(m_track);
+        QVERIFY(loaded.wait(waitMs));
+        player->setSpeed(2.0);
+        QTest::qWait(300);
+
+        QElapsedTimer timer;
+        const auto start = player->audioPts();
+        timer.start();
+        QTest::qWait(1000);
+        const auto end = player->audioPts();
+        const double wall = timer.nsecsElapsed() / 1e9;
+        QVERIFY(start && end);
+        const double rate = (*end - *start) / wall;
+        QVERIFY2(rate > 1.9 && rate < 2.1, qPrintable(QString::number(rate)));
+    }
+
+    void reportsEndOfFile()
+    {
+        auto player = makePlayer();
+        QVERIFY(player);
+        QSignalSpy ended(player.get(), &MpvPlayer::fileEnded);
+        player->load(m_shortTrack);
+        QVERIFY(ended.wait(waitMs));
+        QCOMPARE(ended.first().first().value<MpvPlayer::EndReason>(), MpvPlayer::EndReason::EndOfFile);
+        QTRY_COMPARE_WITH_TIMEOUT(player->state(), PlaybackState::Stopped, waitMs);
+    }
+
+    void reportsMissingFile()
+    {
+        auto player = makePlayer();
+        QVERIFY(player);
+        QSignalSpy errors(player.get(), &MpvPlayer::errorOccurred);
+        QSignalSpy ended(player.get(), &MpvPlayer::fileEnded);
+        player->load(m_dir.filePath(QStringLiteral("missing.wav")));
+        QVERIFY(ended.wait(waitMs));
+        QCOMPARE(ended.first().first().value<MpvPlayer::EndReason>(), MpvPlayer::EndReason::Error);
+        QVERIFY(!errors.isEmpty());
+        QCOMPARE(player->state(), PlaybackState::Stopped);
+    }
+
+    void playsAppendedFileWithoutStopping()
+    {
+        auto player = makePlayer();
+        QVERIFY(player);
+        QSignalSpy ended(player.get(), &MpvPlayer::fileEnded);
+        QSignalSpy loaded(player.get(), &MpvPlayer::fileLoaded);
+        player->load(m_shortTrack);
+        player->append(m_shortTrack);
+        QVERIFY(loaded.wait(waitMs));
+        // The first file ends, and the second file starts.
+        QTRY_COMPARE_WITH_TIMEOUT(loaded.count(), 2, waitMs);
+        QCOMPARE(ended.count(), 1);
+    }
+};
+
+QTEST_GUILESS_MAIN(TestMpvPlayer)
+#include "tst_mpvplayer.moc"

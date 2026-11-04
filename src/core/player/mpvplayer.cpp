@@ -1,0 +1,257 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "core/player/mpvplayer.h"
+
+#include <QLoggingCategory>
+#include <QMetaObject>
+#include <QVarLengthArray>
+
+#include <mpv/client.h>
+
+Q_LOGGING_CATEGORY(playerLog, "araeplay.player")
+
+namespace Araeplay
+{
+namespace
+{
+// Value of reply_userdata for commands and property changes. A reply with an error is reported to the user.
+constexpr uint64_t commandReplyId = 1;
+
+MpvPlayer::EndReason toEndReason(mpv_end_file_reason reason)
+{
+    switch (reason) {
+    case MPV_END_FILE_REASON_EOF:
+        return MpvPlayer::EndReason::EndOfFile;
+    case MPV_END_FILE_REASON_ERROR:
+        return MpvPlayer::EndReason::Error;
+    default:
+        return MpvPlayer::EndReason::Stopped;
+    }
+}
+} // namespace
+
+MpvPlayer::MpvPlayer(QObject *parent)
+    : QObject(parent)
+{
+}
+
+MpvPlayer::~MpvPlayer()
+{
+    if (m_handle) {
+        mpv_set_wakeup_callback(m_handle, nullptr, nullptr);
+        mpv_terminate_destroy(m_handle);
+    }
+}
+
+bool MpvPlayer::initialize(const Options &options, QString *error)
+{
+    Q_ASSERT(!m_handle);
+    m_handle = mpv_create();
+    if (!m_handle) {
+        if (error) {
+            *error = QStringLiteral("mpv_create failed");
+        }
+        return false;
+    }
+
+    setOption("config", "no");
+    setOption("terminal", "no");
+    setOption("ytdl", "no");
+    setOption("idle", "yes");
+    setOption("vid", "no");
+    setOption("audio-display", "no");
+    setOption("gapless-audio", "yes");
+    setOption("keep-open", "no");
+    setOption("audio-client-name", "araeplay");
+    if (!options.audioOutput.isEmpty()) {
+        setOption("ao", options.audioOutput.toUtf8());
+    }
+    if (!options.audioDevice.isEmpty()) {
+        setOption("audio-device", options.audioDevice.toUtf8());
+    }
+
+    const int status = mpv_initialize(m_handle);
+    if (status < 0) {
+        if (error) {
+            *error = QString::fromUtf8(mpv_error_string(status));
+        }
+        mpv_terminate_destroy(m_handle);
+        m_handle = nullptr;
+        return false;
+    }
+
+    mpv_request_log_messages(m_handle, "warn");
+    mpv_observe_property(m_handle, 0, "pause", MPV_FORMAT_FLAG);
+    mpv_observe_property(m_handle, 0, "duration", MPV_FORMAT_DOUBLE);
+    mpv_observe_property(m_handle, 0, "time-pos", MPV_FORMAT_DOUBLE);
+    mpv_set_wakeup_callback(m_handle, &MpvPlayer::wakeup, this);
+    return true;
+}
+
+void MpvPlayer::load(const QString &url, bool startPaused)
+{
+    // The fourth argument is the index of the playlist entry. -1 means that mpv picks the default.
+    sendCommand({"loadfile", url.toUtf8(), "replace", "-1", startPaused ? "pause=yes" : "pause=no"});
+}
+
+void MpvPlayer::append(const QString &url)
+{
+    sendCommand({"loadfile", url.toUtf8(), "append"});
+}
+
+void MpvPlayer::stop()
+{
+    sendCommand({"stop"});
+}
+
+void MpvPlayer::setPaused(bool paused)
+{
+    int flag = paused ? 1 : 0;
+    mpv_set_property_async(m_handle, commandReplyId, "pause", MPV_FORMAT_FLAG, &flag);
+}
+
+void MpvPlayer::seek(double seconds)
+{
+    sendCommand({"seek", QByteArray::number(seconds, 'f', 6), "absolute+exact"});
+}
+
+void MpvPlayer::setSpeed(double speed)
+{
+    mpv_set_property_async(m_handle, commandReplyId, "speed", MPV_FORMAT_DOUBLE, &speed);
+}
+
+void MpvPlayer::setVolume(double percent)
+{
+    mpv_set_property_async(m_handle, commandReplyId, "volume", MPV_FORMAT_DOUBLE, &percent);
+}
+
+std::optional<double> MpvPlayer::audioPts() const
+{
+    return readDouble("audio-pts");
+}
+
+std::optional<double> MpvPlayer::timePos() const
+{
+    return readDouble("time-pos");
+}
+
+std::optional<double> MpvPlayer::readDouble(const char *name) const
+{
+    double value = 0;
+    if (mpv_get_property(m_handle, name, MPV_FORMAT_DOUBLE, &value) < 0) {
+        return std::nullopt;
+    }
+    return value;
+}
+
+void MpvPlayer::setOption(const char *name, const QByteArray &value)
+{
+    const int status = mpv_set_option_string(m_handle, name, value.constData());
+    if (status < 0) {
+        qCWarning(playerLog) << "Cannot set mpv option" << name << ":" << mpv_error_string(status);
+    }
+}
+
+void MpvPlayer::sendCommand(const std::initializer_list<QByteArray> &arguments)
+{
+    QVarLengthArray<const char *, 8> argv;
+    for (const QByteArray &argument : arguments) {
+        argv.append(argument.constData());
+    }
+    argv.append(nullptr);
+    const int status = mpv_command_async(m_handle, commandReplyId, argv.data());
+    if (status < 0) {
+        Q_EMIT errorOccurred(QString::fromUtf8(mpv_error_string(status)));
+    }
+}
+
+void MpvPlayer::wakeup(void *self)
+{
+    // This function runs in a thread of mpv. It only posts one event to the thread of the player.
+    auto *player = static_cast<MpvPlayer *>(self);
+    if (!player->m_wakeupPending.exchange(true)) {
+        QMetaObject::invokeMethod(player, &MpvPlayer::processEvents, Qt::QueuedConnection);
+    }
+}
+
+void MpvPlayer::processEvents()
+{
+    // Clear the flag first. A wakeup during the loop then posts a new call.
+    m_wakeupPending = false;
+    while (m_handle) {
+        const mpv_event *event = mpv_wait_event(m_handle, 0);
+        if (event->event_id == MPV_EVENT_NONE) {
+            return;
+        }
+        switch (event->event_id) {
+        case MPV_EVENT_START_FILE:
+            m_loading = true;
+            m_fileLoaded = false;
+            setState();
+            break;
+        case MPV_EVENT_FILE_LOADED:
+            m_loading = false;
+            m_fileLoaded = true;
+            setState();
+            Q_EMIT fileLoaded();
+            break;
+        case MPV_EVENT_END_FILE: {
+            const auto *end = static_cast<const mpv_event_end_file *>(event->data);
+            if (end->reason == MPV_END_FILE_REASON_REDIRECT) {
+                break;
+            }
+            m_loading = false;
+            m_fileLoaded = false;
+            setState();
+            if (end->reason == MPV_END_FILE_REASON_ERROR) {
+                Q_EMIT errorOccurred(QString::fromUtf8(mpv_error_string(end->error)));
+            }
+            Q_EMIT fileEnded(toEndReason(end->reason));
+            break;
+        }
+        case MPV_EVENT_PLAYBACK_RESTART:
+            Q_EMIT playbackRestarted();
+            break;
+        case MPV_EVENT_PROPERTY_CHANGE:
+            handlePropertyChange(*static_cast<const mpv_event_property *>(event->data));
+            break;
+        case MPV_EVENT_COMMAND_REPLY:
+        case MPV_EVENT_SET_PROPERTY_REPLY:
+            if (event->error < 0) {
+                Q_EMIT errorOccurred(QString::fromUtf8(mpv_error_string(event->error)));
+            }
+            break;
+        case MPV_EVENT_LOG_MESSAGE: {
+            const auto *message = static_cast<const mpv_event_log_message *>(event->data);
+            qCWarning(playerLog).noquote() << message->prefix << message->text;
+            break;
+        }
+        default:
+            break;
+        }
+    }
+}
+
+void MpvPlayer::handlePropertyChange(const mpv_event_property &property)
+{
+    const QByteArray name = property.name;
+    if (name == "pause" && property.format == MPV_FORMAT_FLAG) {
+        m_paused = *static_cast<const int *>(property.data) != 0;
+        setState();
+    } else if (name == "duration") {
+        m_duration = property.format == MPV_FORMAT_DOUBLE ? std::optional(*static_cast<const double *>(property.data))
+                                                          : std::nullopt;
+        Q_EMIT durationChanged(m_duration);
+    } else if (name == "time-pos" && property.format == MPV_FORMAT_DOUBLE) {
+        Q_EMIT positionChanged(*static_cast<const double *>(property.data));
+    }
+}
+
+void MpvPlayer::setState()
+{
+    const PlaybackState state = derivePlaybackState(m_fileLoaded, m_loading, m_paused);
+    if (state != m_state) {
+        m_state = state;
+        Q_EMIT stateChanged(state);
+    }
+}
+} // namespace Araeplay
