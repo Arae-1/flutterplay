@@ -10,8 +10,10 @@ namespace Araeplay
 {
 namespace
 {
-// The header carries the JWT in a request, and the refreshed JWT in an answer.
+// The header carries the JWT with the prefix "Bearer " in a request.
+// An answer carries the refreshed JWT without the prefix. Qt compares header names without case.
 const QByteArray kAuthorizationHeader = QByteArrayLiteral("X-ND-Authorization");
+const QByteArray kBearerPrefix = QByteArrayLiteral("Bearer ");
 const QByteArray kTotalCountHeader = QByteArrayLiteral("X-Total-Count");
 } // namespace
 
@@ -84,7 +86,7 @@ void NativeClient::list(const NativeListRequest &request, QObject *context, Call
 void NativeClient::sendList(const NativeListRequest &request, bool mayLoginAgain, QObject *context, Callback<NativePage> done)
 {
     QNetworkRequest httpRequest = HttpTransport::makeRequest(listUrl(request));
-    httpRequest.setRawHeader(kAuthorizationHeader, "Bearer " + m_token.toUtf8());
+    httpRequest.setRawHeader(kAuthorizationHeader, kBearerPrefix + m_token.toUtf8());
 
     QNetworkReply *reply = m_transport->get(httpRequest);
     connect(reply, &QNetworkReply::finished, context, [this, reply, request, mayLoginAgain, context, done = std::move(done)]() mutable {
@@ -108,7 +110,7 @@ void NativeClient::sendList(const NativeListRequest &request, bool mayLoginAgain
             return;
         }
         if (!refreshedToken.isEmpty()) {
-            m_token = QString::fromUtf8(refreshedToken);
+            m_token = QString::fromUtf8(refreshedToken.startsWith(kBearerPrefix) ? refreshedToken.mid(kBearerPrefix.size()) : refreshedToken).trimmed();
         }
 
         QJsonParseError jsonError;

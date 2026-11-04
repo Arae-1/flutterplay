@@ -39,6 +39,7 @@ public:
     int logins = 0;
     QByteArray validToken;
     QByteArray refreshedTokenToSend;
+    QByteArray refreshHeaderName = "X-ND-Authorization";
     int totalCount = 5;
 
 private:
@@ -59,7 +60,7 @@ private:
         MockResponse response = json(R"([{"id":"s1"},{"id":"s2"}])");
         response.headers.append({"X-Total-Count", QByteArray::number(totalCount)});
         if (!refreshedTokenToSend.isEmpty()) {
-            response.headers.append({"X-ND-Authorization", refreshedTokenToSend});
+            response.headers.append({refreshHeaderName, refreshedTokenToSend});
         }
         return response;
     }
@@ -234,12 +235,25 @@ private Q_SLOTS:
         QCOMPARE(server.requests().size(), 2);
     }
 
+    void refreshedTokenReplacesTheOldToken_data()
+    {
+        QTest::addColumn<QByteArray>("headerName");
+        QTest::addColumn<QByteArray>("headerValue");
+        QTest::newRow("upper case name, raw token") << QByteArray("X-ND-Authorization") << QByteArray("token-refreshed");
+        QTest::newRow("server name, raw token") << QByteArray("X-Nd-Authorization") << QByteArray("token-refreshed");
+        QTest::newRow("lower case name, raw token") << QByteArray("x-nd-authorization") << QByteArray("token-refreshed");
+        QTest::newRow("bearer token") << QByteArray("X-Nd-Authorization") << QByteArray("Bearer token-refreshed");
+    }
+
     void refreshedTokenReplacesTheOldToken()
     {
+        QFETCH(QByteArray, headerName);
+        QFETCH(QByteArray, headerValue);
         MockHttpServer server;
         QVERIFY(server.start());
         FakeNavidrome navidrome(&server);
-        navidrome.refreshedTokenToSend = "token-refreshed";
+        navidrome.refreshHeaderName = headerName;
+        navidrome.refreshedTokenToSend = headerValue;
 
         NativeClient client(ServerProfile{server.url(), kUser}, kPassword, &m_transport);
         Capture<NativePage> first;
