@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "core/api/apierror.h"
+#include "core/api/records.h"
+
+#include <QByteArray>
+#include <QJsonObject>
+
+namespace Araeplay
+{
+/// Parse the JSON answers of the Subsonic API.
+/// The functions take the object inside "subsonic-response" unless the name says otherwise.
+namespace SubsonicParser
+{
+/// Check the envelope of an answer. Return the "subsonic-response" object when its status is "ok".
+/// Return a Server error (or an Auth error for the codes 40 and 41) when the status is "failed".
+ApiResult<QJsonObject> parseEnvelope(const QByteArray &body);
+
+ServerInfo parseServerInfo(const QJsonObject &response);
+ApiResult<ScanStatus> parseScanStatus(const QJsonObject &response);
+ApiResult<QList<Artist>> parseArtists(const QJsonObject &response);
+ApiResult<QList<Album>> parseAlbumList(const QJsonObject &response);
+ApiResult<AlbumDetail> parseAlbumDetail(const QJsonObject &response);
+ApiResult<QList<Genre>> parseGenres(const QJsonObject &response);
+ApiResult<QList<Playlist>> parsePlaylists(const QJsonObject &response);
+ApiResult<PlaylistDetail> parsePlaylistDetail(const QJsonObject &response);
+ApiResult<StarredItems> parseStarred(const QJsonObject &response);
+
+// Single items. The tests use these directly.
+Artist parseArtist(const QJsonObject &object);
+Album parseAlbum(const QJsonObject &object);
+Song parseSong(const QJsonObject &object);
+Playlist parsePlaylist(const QJsonObject &object);
+} // namespace SubsonicParser
+} // namespace Araeplay

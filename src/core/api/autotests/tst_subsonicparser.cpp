@@ -1,0 +1,228 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "core/api/nativeparser.h"
+#include "core/api/subsonicparser.h"
+
+#include <QJsonDocument>
+#include <QTest>
+
+using namespace Araeplay;
+
+namespace
+{
+QJsonObject object(const char *json)
+{
+    return QJsonDocument::fromJson(json).object();
+}
+
+QByteArray envelope(const char *inner)
+{
+    return QByteArray(R"({"subsonic-response":{"status":"ok","version":"1.16.1",)") + inner + "}}";
+}
+} // namespace
+
+class TestSubsonicParser : public QObject
+{
+    Q_OBJECT
+
+private Q_SLOTS:
+    void envelopeOk()
+    {
+        const auto result = SubsonicParser::parseEnvelope(envelope(R"("type":"navidrome","serverVersion":"0.64.2","openSubsonic":true)"));
+        QVERIFY(result.ok());
+        const ServerInfo info = SubsonicParser::parseServerInfo(result.value());
+        QCOMPARE(info.apiVersion, QStringLiteral("1.16.1"));
+        QCOMPARE(info.serverType, QStringLiteral("navidrome"));
+        QCOMPARE(info.serverVersion, QStringLiteral("0.64.2"));
+        QVERIFY(info.openSubsonic);
+    }
+
+    void envelopeErrors_data()
+    {
+        QTest::addColumn<QByteArray>("body");
+        QTest::addColumn<int>("kind");
+        QTest::addColumn<int>("code");
+
+        const auto failed = [](int code) {
+            return QByteArray(R"({"subsonic-response":{"status":"failed","version":"1.16.1","error":{"code":)") + QByteArray::number(code)
+                + R"(,"message":"text"}}})";
+        };
+        QTest::newRow("wrong credentials") << failed(40) << int(ApiError::Kind::Auth) << 40;
+        QTest::newRow("token not supported") << failed(41) << int(ApiError::Kind::Auth) << 41;
+        QTest::newRow("not found") << failed(70) << int(ApiError::Kind::Server) << 70;
+        QTest::newRow("no json") << QByteArray("<html>") << int(ApiError::Kind::Parse) << 0;
+        QTest::newRow("json array") << QByteArray("[]") << int(ApiError::Kind::Parse) << 0;
+        QTest::newRow("no envelope") << QByteArray("{}") << int(ApiError::Kind::Parse) << 0;
+        QTest::newRow("unknown status") << QByteArray(R"({"subsonic-response":{"status":"maybe"}})") << int(ApiError::Kind::Parse) << 0;
+    }
+
+    void envelopeErrors()
+    {
+        QFETCH(QByteArray, body);
+        QFETCH(int, kind);
+        QFETCH(int, code);
+        const auto result = SubsonicParser::parseEnvelope(body);
+        QVERIFY(!result.ok());
+        QCOMPARE(int(result.error().kind), kind);
+        QCOMPARE(result.error().code, code);
+    }
+
+    void scanStatus()
+    {
+        const auto result = SubsonicParser::parseScanStatus(object(R"({"scanStatus":{"scanning":true,"count":12,"lastScan":"2026-11-01T10:00:00Z"}})"));
+        QVERIFY(result.ok());
+        QVERIFY(result.value().scanning);
+        QCOMPARE(result.value().count, 12);
+        QCOMPARE(result.value().lastScan, QStringLiteral("2026-11-01T10:00:00Z"));
+
+        const auto withoutDate = SubsonicParser::parseScanStatus(object(R"({"scanStatus":{"scanning":false,"count":0}})"));
+        QVERIFY(withoutDate.ok());
+        QVERIFY(withoutDate.value().lastScan.isEmpty());
+    }
+
+    void artistsAcrossIndexes()
+    {
+        const auto result = SubsonicParser::parseArtists(object(R"({"artists":{"ignoredArticles":"The","index":[
+            {"name":"A","artist":[{"id":"ar1","name":"Aha","albumCount":2,"coverArt":"ar-ar1","starred":"2026-01-02T03:04:05Z","userRating":4}]},
+            {"name":"B","artist":[{"id":"ar2","name":"Beck","albumCount":1,"sortName":"beck"}]}]}})"));
+        QVERIFY(result.ok());
+        QCOMPARE(result.value().size(), 2);
+        const Artist &first = result.value().at(0);
+        QCOMPARE(first.id, QStringLiteral("ar1"));
+        QCOMPARE(first.albumCount, 2);
+        QCOMPARE(first.coverArtId, QStringLiteral("ar-ar1"));
+        QVERIFY(first.isStarred());
+        QCOMPARE(first.rating, 4);
+        QVERIFY(!result.value().at(1).isStarred());
+        QCOMPARE(result.value().at(1).sortName, QStringLiteral("beck"));
+    }
+
+    void emptyLibraryHasNoArrays()
+    {
+        QVERIFY(SubsonicParser::parseArtists(object(R"({"artists":{"index":[]}})")).value().isEmpty());
+        QVERIFY(SubsonicParser::parseAlbumList(object(R"({"albumList2":{}})")).value().isEmpty());
+        QVERIFY(SubsonicParser::parseGenres(object(R"({"genres":{}})")).value().isEmpty());
+        QVERIFY(SubsonicParser::parsePlaylists(object(R"({"playlists":{}})")).value().isEmpty());
+    }
+
+    void missingContainerIsAParseError()
+    {
+        const auto result = SubsonicParser::parseAlbumList(object(R"({"other":{}})"));
+        QVERIFY(!result.ok());
+        QCOMPARE(int(result.error().kind), int(ApiError::Kind::Parse));
+    }
+
+    void album()
+    {
+        const Album album = SubsonicParser::parseAlbum(object(R"({"id":"al1","name":"Blue","artist":"Aha","artistId":"ar1","year":1999,
+            "genre":"Pop","songCount":10,"duration":2400,"coverArt":"al-al1","created":"2026-01-01T00:00:00Z"})"));
+        QCOMPARE(album.id, QStringLiteral("al1"));
+        QCOMPARE(album.name, QStringLiteral("Blue"));
+        QCOMPARE(album.artistName, QStringLiteral("Aha"));
+        QCOMPARE(album.year, 1999);
+        QCOMPARE(album.durationMs, 2'400'000);
+        QCOMPARE(album.coverArtId, QStringLiteral("al-al1"));
+        QVERIFY(!album.isStarred());
+    }
+
+    void albumNameFallsBackToTitle()
+    {
+        QCOMPARE(SubsonicParser::parseAlbum(object(R"({"id":"x","title":"T"})")).name, QStringLiteral("T"));
+    }
+
+    void numericIdsBecomeText()
+    {
+        QCOMPARE(SubsonicParser::parseAlbum(object(R"({"id":42})")).id, QStringLiteral("42"));
+    }
+
+    void song()
+    {
+        const Song song = SubsonicParser::parseSong(object(R"({"id":"s1","title":"One","albumId":"al1","album":"Blue","artistId":"ar1","artist":"Aha",
+            "track":3,"discNumber":2,"duration":185,"year":1999,"genre":"Pop","suffix":"flac","bitRate":900,"size":123456,"path":"a/b.flac",
+            "coverArt":"mf-s1","starred":"2026-02-02T00:00:00Z","userRating":5,"playCount":7,
+            "replayGain":{"trackGain":-6.5,"albumGain":-7.0,"trackPeak":0.98}})"));
+        QCOMPARE(song.id, QStringLiteral("s1"));
+        QCOMPARE(song.albumName, QStringLiteral("Blue"));
+        QCOMPARE(song.trackNumber, 3);
+        QCOMPARE(song.discNumber, 2);
+        QCOMPARE(song.durationMs, 185'000);
+        QCOMPARE(song.bitRate, 900);
+        QCOMPARE(song.size, 123456);
+        QVERIFY(song.isStarred());
+        QCOMPARE(song.rating, 5);
+        QCOMPARE(song.playCount, 7);
+        QCOMPARE(song.replayGainTrackGain, -6.5);
+        QCOMPARE(song.replayGainAlbumGain, -7.0);
+        QCOMPARE(song.replayGainTrackPeak, 0.98);
+        QVERIFY(qIsNaN(song.replayGainAlbumPeak));
+    }
+
+    void songWithoutReplayGain()
+    {
+        const Song song = SubsonicParser::parseSong(object(R"({"id":"s1"})"));
+        QVERIFY(qIsNaN(song.replayGainTrackGain));
+    }
+
+    void albumDetailHasSongs()
+    {
+        const auto result = SubsonicParser::parseAlbumDetail(object(R"({"album":{"id":"al1","name":"Blue","song":[{"id":"s1","title":"One"},{"id":"s2","title":"Two"}]}})"));
+        QVERIFY(result.ok());
+        QCOMPARE(result.value().album.id, QStringLiteral("al1"));
+        QCOMPARE(result.value().songs.size(), 2);
+        QCOMPARE(result.value().songs.at(1).title, QStringLiteral("Two"));
+    }
+
+    void genres()
+    {
+        const auto result = SubsonicParser::parseGenres(object(R"({"genres":{"genre":[{"value":"Pop","songCount":5,"albumCount":2}]}})"));
+        QVERIFY(result.ok());
+        QCOMPARE(result.value().at(0).name, QStringLiteral("Pop"));
+        QCOMPARE(result.value().at(0).songCount, 5);
+        QCOMPARE(result.value().at(0).albumCount, 2);
+    }
+
+    void playlists()
+    {
+        const auto list = SubsonicParser::parsePlaylists(object(R"({"playlists":{"playlist":[{"id":"p1","name":"Mix","owner":"ann","public":true,"songCount":2,"duration":300,"changed":"2026-03-03T00:00:00Z"}]}})"));
+        QVERIFY(list.ok());
+        const Playlist &playlist = list.value().at(0);
+        QCOMPARE(playlist.owner, QStringLiteral("ann"));
+        QVERIFY(playlist.isPublic);
+        QCOMPARE(playlist.durationMs, 300'000);
+
+        const auto detail = SubsonicParser::parsePlaylistDetail(object(R"({"playlist":{"id":"p1","name":"Mix","entry":[{"id":"s1"},{"id":"s2"},{"id":"s1"}]}})"));
+        QVERIFY(detail.ok());
+        QCOMPARE(detail.value().songs.size(), 3);
+    }
+
+    void starred()
+    {
+        const auto result = SubsonicParser::parseStarred(object(R"({"starred2":{"artist":[{"id":"ar1"}],"song":[{"id":"s1"},{"id":"s2"}]}})"));
+        QVERIFY(result.ok());
+        QCOMPARE(result.value().artists.size(), 1);
+        QCOMPARE(result.value().albums.size(), 0);
+        QCOMPARE(result.value().songs.size(), 2);
+    }
+
+    void nativeSong()
+    {
+        const Song song = NativeParser::parseSong(object(R"({"id":"s1","title":"One","album":"Blue","albumId":"al1","artist":"Aha","artistId":"ar1",
+            "trackNumber":4,"discNumber":1,"duration":185.4,"year":1999,"genre":"Pop","suffix":"mp3","bitRate":320,"size":999,"path":"p.mp3",
+            "starred":true,"starredAt":"2026-04-04T00:00:00Z","rating":3,"playCount":2,"rgTrackGain":-5.5,"rgAlbumGain":null})"));
+        QCOMPARE(song.albumId, QStringLiteral("al1"));
+        QCOMPARE(song.trackNumber, 4);
+        QCOMPARE(song.durationMs, 185'400);
+        QVERIFY(song.isStarred());
+        QCOMPARE(song.rating, 3);
+        QCOMPARE(song.replayGainTrackGain, -5.5);
+        QVERIFY(qIsNaN(song.replayGainAlbumGain));
+        QVERIFY(song.coverArtId.isEmpty());
+    }
+
+    void nativeSongNotStarred()
+    {
+        QVERIFY(!NativeParser::parseSong(object(R"({"id":"s1"})")).isStarred());
+    }
+};
+
+QTEST_APPLESS_MAIN(TestSubsonicParser)
+#include "tst_subsonicparser.moc"

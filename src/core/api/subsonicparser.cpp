@@ -1,0 +1,287 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "core/api/subsonicparser.h"
+
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonValue>
+
+namespace Araeplay::SubsonicParser
+{
+namespace
+{
+// Error codes of the Subsonic API for a wrong user name or password.
+constexpr int kErrorWrongCredentials = 40;
+constexpr int kErrorTokenAuthNotSupported = 41;
+
+// Some servers send numbers where the specification has a string. Accept both.
+QString text(const QJsonObject &object, const QString &key)
+{
+    const QJsonValue value = object.value(key);
+    if (value.isString()) {
+        return value.toString();
+    }
+    if (value.isDouble()) {
+        return QString::number(value.toInteger());
+    }
+    return {};
+}
+
+QString firstText(const QJsonObject &object, std::initializer_list<const char *> keys)
+{
+    for (const char *key : keys) {
+        const QString value = text(object, QLatin1String(key));
+        if (!value.isEmpty()) {
+            return value;
+        }
+    }
+    return {};
+}
+
+qint64 secondsToMs(const QJsonObject &object, const QString &key)
+{
+    return static_cast<qint64>(object.value(key).toDouble() * 1000.0 + 0.5);
+}
+
+ApiError parseError(const QString &detail)
+{
+    return ApiError{ApiError::Kind::Parse, detail, 0};
+}
+
+ApiResult<QJsonObject> requireObject(const QJsonObject &response, const QString &key)
+{
+    const QJsonValue value = response.value(key);
+    if (!value.isObject()) {
+        return parseError(QStringLiteral("The answer has no \"%1\" element.").arg(key));
+    }
+    return value.toObject();
+}
+
+template<typename T, typename Parser>
+QList<T> parseArray(const QJsonObject &parent, const QString &key, Parser parser)
+{
+    QList<T> items;
+    const QJsonArray array = parent.value(key).toArray();
+    items.reserve(array.size());
+    for (const QJsonValue &value : array) {
+        if (value.isObject()) {
+            items.append(parser(value.toObject()));
+        }
+    }
+    return items;
+}
+} // namespace
+
+ApiResult<QJsonObject> parseEnvelope(const QByteArray &body)
+{
+    QJsonParseError jsonError;
+    const QJsonDocument document = QJsonDocument::fromJson(body, &jsonError);
+    if (document.isNull() || !document.isObject()) {
+        return parseError(QStringLiteral("The answer is not a JSON object (%1).").arg(jsonError.errorString()));
+    }
+    const QJsonValue root = document.object().value(QStringLiteral("subsonic-response"));
+    if (!root.isObject()) {
+        return parseError(QStringLiteral("The answer has no \"subsonic-response\" element."));
+    }
+    const QJsonObject response = root.toObject();
+    const QString status = response.value(QStringLiteral("status")).toString();
+    if (status == QLatin1String("ok")) {
+        return response;
+    }
+    if (status != QLatin1String("failed")) {
+        return parseError(QStringLiteral("The status of the answer is \"%1\".").arg(status));
+    }
+    const QJsonObject error = response.value(QStringLiteral("error")).toObject();
+    const int code = error.value(QStringLiteral("code")).toInt();
+    const QString message = error.value(QStringLiteral("message")).toString();
+    const bool isAuthError = code == kErrorWrongCredentials || code == kErrorTokenAuthNotSupported;
+    return ApiError{isAuthError ? ApiError::Kind::Auth : ApiError::Kind::Server, message, code};
+}
+
+ServerInfo parseServerInfo(const QJsonObject &response)
+{
+    ServerInfo info;
+    info.apiVersion = response.value(QStringLiteral("version")).toString();
+    info.serverType = response.value(QStringLiteral("type")).toString();
+    info.serverVersion = response.value(QStringLiteral("serverVersion")).toString();
+    info.openSubsonic = response.value(QStringLiteral("openSubsonic")).toBool();
+    return info;
+}
+
+ApiResult<ScanStatus> parseScanStatus(const QJsonObject &response)
+{
+    const auto object = requireObject(response, QStringLiteral("scanStatus"));
+    if (!object.ok()) {
+        return object.error();
+    }
+    ScanStatus status;
+    status.scanning = object.value().value(QStringLiteral("scanning")).toBool();
+    status.count = object.value().value(QStringLiteral("count")).toInteger();
+    status.lastScan = text(object.value(), QStringLiteral("lastScan"));
+    return status;
+}
+
+Artist parseArtist(const QJsonObject &object)
+{
+    Artist artist;
+    artist.id = text(object, QStringLiteral("id"));
+    artist.name = text(object, QStringLiteral("name"));
+    artist.sortName = text(object, QStringLiteral("sortName"));
+    artist.albumCount = object.value(QStringLiteral("albumCount")).toInt();
+    artist.coverArtId = text(object, QStringLiteral("coverArt"));
+    artist.starredAt = text(object, QStringLiteral("starred"));
+    artist.rating = object.value(QStringLiteral("userRating")).toInt();
+    return artist;
+}
+
+Album parseAlbum(const QJsonObject &object)
+{
+    Album album;
+    album.id = text(object, QStringLiteral("id"));
+    album.name = firstText(object, {"name", "album", "title"});
+    album.sortName = text(object, QStringLiteral("sortName"));
+    album.artistId = text(object, QStringLiteral("artistId"));
+    album.artistName = text(object, QStringLiteral("artist"));
+    album.year = object.value(QStringLiteral("year")).toInt();
+    album.genre = text(object, QStringLiteral("genre"));
+    album.songCount = object.value(QStringLiteral("songCount")).toInt();
+    album.durationMs = secondsToMs(object, QStringLiteral("duration"));
+    album.coverArtId = text(object, QStringLiteral("coverArt"));
+    album.createdAt = text(object, QStringLiteral("created"));
+    album.starredAt = text(object, QStringLiteral("starred"));
+    album.rating = object.value(QStringLiteral("userRating")).toInt();
+    return album;
+}
+
+Song parseSong(const QJsonObject &object)
+{
+    Song song;
+    song.id = text(object, QStringLiteral("id"));
+    song.title = text(object, QStringLiteral("title"));
+    song.albumId = text(object, QStringLiteral("albumId"));
+    song.albumName = text(object, QStringLiteral("album"));
+    song.artistId = text(object, QStringLiteral("artistId"));
+    song.artistName = text(object, QStringLiteral("artist"));
+    song.trackNumber = object.value(QStringLiteral("track")).toInt();
+    song.discNumber = object.value(QStringLiteral("discNumber")).toInt();
+    song.durationMs = secondsToMs(object, QStringLiteral("duration"));
+    song.year = object.value(QStringLiteral("year")).toInt();
+    song.genre = text(object, QStringLiteral("genre"));
+    song.suffix = text(object, QStringLiteral("suffix"));
+    song.bitRate = object.value(QStringLiteral("bitRate")).toInt();
+    song.size = object.value(QStringLiteral("size")).toInteger();
+    song.path = text(object, QStringLiteral("path"));
+    song.coverArtId = text(object, QStringLiteral("coverArt"));
+    song.starredAt = text(object, QStringLiteral("starred"));
+    song.rating = object.value(QStringLiteral("userRating")).toInt();
+    song.playCount = object.value(QStringLiteral("playCount")).toInteger();
+
+    const QJsonObject gain = object.value(QStringLiteral("replayGain")).toObject();
+    const auto optionalNumber = [&gain](const char *key) {
+        const QJsonValue value = gain.value(QLatin1String(key));
+        return value.isDouble() ? value.toDouble() : qQNaN();
+    };
+    song.replayGainTrackGain = optionalNumber("trackGain");
+    song.replayGainAlbumGain = optionalNumber("albumGain");
+    song.replayGainTrackPeak = optionalNumber("trackPeak");
+    song.replayGainAlbumPeak = optionalNumber("albumPeak");
+    return song;
+}
+
+Playlist parsePlaylist(const QJsonObject &object)
+{
+    Playlist playlist;
+    playlist.id = text(object, QStringLiteral("id"));
+    playlist.name = text(object, QStringLiteral("name"));
+    playlist.owner = text(object, QStringLiteral("owner"));
+    playlist.isPublic = object.value(QStringLiteral("public")).toBool();
+    playlist.songCount = object.value(QStringLiteral("songCount")).toInt();
+    playlist.durationMs = secondsToMs(object, QStringLiteral("duration"));
+    playlist.updatedAt = text(object, QStringLiteral("changed"));
+    playlist.coverArtId = text(object, QStringLiteral("coverArt"));
+    return playlist;
+}
+
+ApiResult<QList<Artist>> parseArtists(const QJsonObject &response)
+{
+    const auto artists = requireObject(response, QStringLiteral("artists"));
+    if (!artists.ok()) {
+        return artists.error();
+    }
+    QList<Artist> result;
+    const QJsonArray indexes = artists.value().value(QStringLiteral("index")).toArray();
+    for (const QJsonValue &index : indexes) {
+        result.append(parseArray<Artist>(index.toObject(), QStringLiteral("artist"), parseArtist));
+    }
+    return result;
+}
+
+ApiResult<QList<Album>> parseAlbumList(const QJsonObject &response)
+{
+    const auto list = requireObject(response, QStringLiteral("albumList2"));
+    if (!list.ok()) {
+        return list.error();
+    }
+    return parseArray<Album>(list.value(), QStringLiteral("album"), parseAlbum);
+}
+
+ApiResult<AlbumDetail> parseAlbumDetail(const QJsonObject &response)
+{
+    const auto object = requireObject(response, QStringLiteral("album"));
+    if (!object.ok()) {
+        return object.error();
+    }
+    AlbumDetail detail;
+    detail.album = parseAlbum(object.value());
+    detail.songs = parseArray<Song>(object.value(), QStringLiteral("song"), parseSong);
+    return detail;
+}
+
+ApiResult<QList<Genre>> parseGenres(const QJsonObject &response)
+{
+    const auto genres = requireObject(response, QStringLiteral("genres"));
+    if (!genres.ok()) {
+        return genres.error();
+    }
+    return parseArray<Genre>(genres.value(), QStringLiteral("genre"), [](const QJsonObject &object) {
+        Genre genre;
+        genre.name = text(object, QStringLiteral("value"));
+        genre.songCount = object.value(QStringLiteral("songCount")).toInt();
+        genre.albumCount = object.value(QStringLiteral("albumCount")).toInt();
+        return genre;
+    });
+}
+
+ApiResult<QList<Playlist>> parsePlaylists(const QJsonObject &response)
+{
+    const auto playlists = requireObject(response, QStringLiteral("playlists"));
+    if (!playlists.ok()) {
+        return playlists.error();
+    }
+    return parseArray<Playlist>(playlists.value(), QStringLiteral("playlist"), parsePlaylist);
+}
+
+ApiResult<PlaylistDetail> parsePlaylistDetail(const QJsonObject &response)
+{
+    const auto object = requireObject(response, QStringLiteral("playlist"));
+    if (!object.ok()) {
+        return object.error();
+    }
+    PlaylistDetail detail;
+    detail.playlist = parsePlaylist(object.value());
+    detail.songs = parseArray<Song>(object.value(), QStringLiteral("entry"), parseSong);
+    return detail;
+}
+
+ApiResult<StarredItems> parseStarred(const QJsonObject &response)
+{
+    const auto starred = requireObject(response, QStringLiteral("starred2"));
+    if (!starred.ok()) {
+        return starred.error();
+    }
+    StarredItems items;
+    items.artists = parseArray<Artist>(starred.value(), QStringLiteral("artist"), parseArtist);
+    items.albums = parseArray<Album>(starred.value(), QStringLiteral("album"), parseAlbum);
+    items.songs = parseArray<Song>(starred.value(), QStringLiteral("song"), parseSong);
+    return items;
+}
+} // namespace Araeplay::SubsonicParser

@@ -1,0 +1,215 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <QList>
+#include <QMetaType>
+#include <QObject>
+#include <QtNumeric>
+#include <QString>
+
+namespace Araeplay
+{
+// The record types below describe library items. The API parsers produce them,
+// the library cache stores them, and the list models show them.
+// Each property name is a role name in the list models.
+
+struct Artist {
+    Q_GADGET
+    Q_PROPERTY(QString id MEMBER id)
+    Q_PROPERTY(QString name MEMBER name)
+    Q_PROPERTY(QString sortName MEMBER sortName)
+    Q_PROPERTY(int albumCount MEMBER albumCount)
+    Q_PROPERTY(QString coverArtId MEMBER coverArtId)
+    Q_PROPERTY(QString starredAt MEMBER starredAt)
+    Q_PROPERTY(bool starred READ isStarred)
+    Q_PROPERTY(int rating MEMBER rating)
+
+public:
+    QString id;
+    QString name;
+    QString sortName;
+    int albumCount = 0;
+    QString coverArtId;
+    QString starredAt; ///< Time stamp text from the server. Empty when the item is not starred.
+    int rating = 0;
+
+    bool isStarred() const
+    {
+        return !starredAt.isEmpty();
+    }
+};
+
+struct Album {
+    Q_GADGET
+    Q_PROPERTY(QString id MEMBER id)
+    Q_PROPERTY(QString name MEMBER name)
+    Q_PROPERTY(QString sortName MEMBER sortName)
+    Q_PROPERTY(QString artistId MEMBER artistId)
+    Q_PROPERTY(QString artistName MEMBER artistName)
+    Q_PROPERTY(int year MEMBER year)
+    Q_PROPERTY(QString genre MEMBER genre)
+    Q_PROPERTY(int songCount MEMBER songCount)
+    Q_PROPERTY(qint64 durationMs MEMBER durationMs)
+    Q_PROPERTY(QString coverArtId MEMBER coverArtId)
+    Q_PROPERTY(QString createdAt MEMBER createdAt)
+    Q_PROPERTY(QString starredAt MEMBER starredAt)
+    Q_PROPERTY(bool starred READ isStarred)
+    Q_PROPERTY(int rating MEMBER rating)
+
+public:
+    QString id;
+    QString name;
+    QString sortName;
+    QString artistId;
+    QString artistName;
+    int year = 0;
+    QString genre;
+    int songCount = 0;
+    qint64 durationMs = 0;
+    QString coverArtId;
+    QString createdAt;
+    QString starredAt;
+    int rating = 0;
+
+    bool isStarred() const
+    {
+        return !starredAt.isEmpty();
+    }
+};
+
+struct Song {
+    Q_GADGET
+    Q_PROPERTY(QString id MEMBER id)
+    Q_PROPERTY(QString title MEMBER title)
+    Q_PROPERTY(QString albumId MEMBER albumId)
+    Q_PROPERTY(QString albumName MEMBER albumName)
+    Q_PROPERTY(QString artistId MEMBER artistId)
+    Q_PROPERTY(QString artistName MEMBER artistName)
+    Q_PROPERTY(int trackNumber MEMBER trackNumber)
+    Q_PROPERTY(int discNumber MEMBER discNumber)
+    Q_PROPERTY(qint64 durationMs MEMBER durationMs)
+    Q_PROPERTY(int year MEMBER year)
+    Q_PROPERTY(QString genre MEMBER genre)
+    Q_PROPERTY(QString suffix MEMBER suffix)
+    Q_PROPERTY(int bitRate MEMBER bitRate)
+    Q_PROPERTY(qint64 size MEMBER size)
+    Q_PROPERTY(QString path MEMBER path)
+    Q_PROPERTY(QString coverArtId MEMBER coverArtId)
+    Q_PROPERTY(QString starredAt MEMBER starredAt)
+    Q_PROPERTY(bool starred READ isStarred)
+    Q_PROPERTY(int rating MEMBER rating)
+    Q_PROPERTY(qint64 playCount MEMBER playCount)
+
+public:
+    QString id;
+    QString title;
+    QString albumId;
+    QString albumName;
+    QString artistId;
+    QString artistName;
+    int trackNumber = 0;
+    int discNumber = 0;
+    qint64 durationMs = 0;
+    int year = 0;
+    QString genre;
+    QString suffix;
+    int bitRate = 0;
+    qint64 size = 0;
+    QString path;
+    QString coverArtId;
+    QString starredAt;
+    int rating = 0;
+    qint64 playCount = 0;
+    // ReplayGain values. NaN means that the server sent no value.
+    double replayGainTrackGain = qQNaN();
+    double replayGainAlbumGain = qQNaN();
+    double replayGainTrackPeak = qQNaN();
+    double replayGainAlbumPeak = qQNaN();
+
+    bool isStarred() const
+    {
+        return !starredAt.isEmpty();
+    }
+};
+
+struct Genre {
+    Q_GADGET
+    Q_PROPERTY(QString name MEMBER name)
+    Q_PROPERTY(int songCount MEMBER songCount)
+    Q_PROPERTY(int albumCount MEMBER albumCount)
+
+public:
+    QString name;
+    int songCount = 0;
+    int albumCount = 0;
+};
+
+struct Playlist {
+    Q_GADGET
+    Q_PROPERTY(QString id MEMBER id)
+    Q_PROPERTY(QString name MEMBER name)
+    Q_PROPERTY(QString owner MEMBER owner)
+    Q_PROPERTY(bool isPublic MEMBER isPublic)
+    Q_PROPERTY(int songCount MEMBER songCount)
+    Q_PROPERTY(qint64 durationMs MEMBER durationMs)
+    Q_PROPERTY(QString updatedAt MEMBER updatedAt)
+    Q_PROPERTY(QString coverArtId MEMBER coverArtId)
+
+public:
+    QString id;
+    QString name;
+    QString owner;
+    bool isPublic = false;
+    int songCount = 0;
+    qint64 durationMs = 0;
+    QString updatedAt;
+    QString coverArtId;
+};
+
+/// An album with its songs, as getAlbum returns it.
+struct AlbumDetail {
+    Album album;
+    QList<Song> songs;
+};
+
+/// A playlist with its songs, as getPlaylist returns it.
+struct PlaylistDetail {
+    Playlist playlist;
+    QList<Song> songs;
+};
+
+/// The starred items of the user, as getStarred2 returns them.
+struct StarredItems {
+    QList<Artist> artists;
+    QList<Album> albums;
+    QList<Song> songs;
+};
+
+/// The state of the library scan on the server.
+struct ScanStatus {
+    bool scanning = false;
+    qint64 count = 0;
+    QString lastScan; ///< Time stamp text. Empty when the server does not report it.
+};
+
+/// What the server tells about itself in the reply to ping.
+struct ServerInfo {
+    QString apiVersion;
+    QString serverType;
+    QString serverVersion;
+    bool openSubsonic = false;
+};
+
+/// One page of a list, with the total number of items on the server (-1 when unknown).
+template<typename T>
+struct Page {
+    QList<T> items;
+    int totalCount = -1;
+};
+} // namespace Araeplay
+
+Q_DECLARE_METATYPE(Araeplay::Artist)
+Q_DECLARE_METATYPE(Araeplay::Album)
+Q_DECLARE_METATYPE(Araeplay::Song)
+Q_DECLARE_METATYPE(Araeplay::Genre)
+Q_DECLARE_METATYPE(Araeplay::Playlist)
