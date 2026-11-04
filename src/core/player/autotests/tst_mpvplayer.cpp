@@ -126,6 +126,7 @@ private Q_SLOTS:
         QVERIFY(loaded.wait(waitMs));
         player->setSpeed(2.0);
         QTest::qWait(300);
+        QCOMPARE(player->speed().value_or(0), 2.0);
 
         QElapsedTimer timer;
         const auto start = player->audioPts();

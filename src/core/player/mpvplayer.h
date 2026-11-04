@@ -71,6 +71,8 @@ public:
     std::optional<double> audioPts() const;
     /// Read the normal playback position in seconds from mpv now.
     std::optional<double> timePos() const;
+    /// Read the playback speed from mpv now.
+    std::optional<double> speed() const;
 
 Q_SIGNALS:
     void stateChanged(Araeplay::PlaybackState state);

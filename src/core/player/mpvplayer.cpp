@@ -134,6 +134,11 @@ std::optional<double> MpvPlayer::timePos() const
     return readDouble("time-pos");
 }
 
+std::optional<double> MpvPlayer::speed() const
+{
+    return readDouble("speed");
+}
+
 std::optional<double> MpvPlayer::readDouble(const char *name) const
 {
     double value = 0;
