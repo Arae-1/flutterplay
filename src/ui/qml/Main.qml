@@ -16,22 +16,20 @@ Kirigami.ApplicationWindow {
     width: Kirigami.Units.gridUnit * 60
     height: Kirigami.Units.gridUnit * 40
 
-    function pageComponent(page: string): Component {
-        return Qt.createComponent("local.arae.araeplay.app", page.replace(".qml", ""));
+    /// Push a page of this module. The page item is created here without a parent. Kirigami would create it with a
+    /// parent that is not an item, and then Qt logs a warning for each page.
+    function pushPage(page: string, properties: var): void {
+        const component = Qt.createComponent("local.arae.araeplay.app", page);
+        pageStack.push(component.createObject(null, properties));
     }
 
     function openPage(page: string): void {
         pageStack.clear();
-        pageStack.push(pageComponent(page));
+        pushPage(page, {});
     }
 
     function showStartPage(): void {
-        if (ready) {
-            openPage("AlbumsPage.qml");
-        } else {
-            pageStack.clear();
-            pageStack.push(pageComponent("SetupPage"));
-        }
+        openPage(ready ? "AlbumsPage" : "SetupPage");
     }
 
     Component.onCompleted: showStartPage()
@@ -78,32 +76,32 @@ Kirigami.ApplicationWindow {
             Kirigami.Action {
                 text: i18nc("@action:button navigation", "Albums")
                 icon.name: "media-optical-audio"
-                onTriggered: root.openPage("AlbumsPage.qml")
+                onTriggered: root.openPage("AlbumsPage")
             },
             Kirigami.Action {
                 text: i18nc("@action:button navigation", "Artists")
                 icon.name: "view-media-artist"
-                onTriggered: root.openPage("ArtistsPage.qml")
+                onTriggered: root.openPage("ArtistsPage")
             },
             Kirigami.Action {
                 text: i18nc("@action:button navigation", "Songs")
                 icon.name: "audio-x-generic"
-                onTriggered: root.openPage("SongsPage.qml")
+                onTriggered: root.openPage("SongsPage")
             },
             Kirigami.Action {
                 text: i18nc("@action:button navigation", "Genres")
                 icon.name: "view-media-genre"
-                onTriggered: root.openPage("GenresPage.qml")
+                onTriggered: root.openPage("GenresPage")
             },
             Kirigami.Action {
                 text: i18nc("@action:button navigation", "Playlists")
                 icon.name: "view-media-playlist"
-                onTriggered: root.openPage("PlaylistsPage.qml")
+                onTriggered: root.openPage("PlaylistsPage")
             },
             Kirigami.Action {
                 text: i18nc("@action:button navigation", "Favorites")
                 icon.name: "starred-symbolic"
-                onTriggered: root.openPage("FavoritesPage.qml")
+                onTriggered: root.openPage("FavoritesPage")
             },
             Kirigami.Action {
                 separator: true
@@ -111,7 +109,7 @@ Kirigami.ApplicationWindow {
             Kirigami.Action {
                 text: i18nc("@action:button navigation", "Server")
                 icon.name: "network-server"
-                onTriggered: root.openPage("ServerPage.qml")
+                onTriggered: root.openPage("ServerPage")
             }
         ]
     }

@@ -10,7 +10,7 @@ Kirigami.Page {
 
     GenreList {
         anchors.fill: parent
-        onGenreActivated: genreName => applicationWindow().pageStack.push(applicationWindow().pageComponent("AlbumsPage"), {
+        onGenreActivated: genreName => applicationWindow().pushPage("AlbumsPage", {
             genre: genreName,
             title: genreName
         })

@@ -21,7 +21,7 @@ Kirigami.Page {
         genre: root.genre
         starredOnly: root.starredOnly
         sort: root.artistId.length > 0 ? "year" : "name"
-        onAlbumActivated: (albumId, albumName) => applicationWindow().pageStack.push(applicationWindow().pageComponent("SongsPage"), {
+        onAlbumActivated: (albumId, albumName) => applicationWindow().pushPage("SongsPage", {
             albumId: albumId,
             title: albumName
         })

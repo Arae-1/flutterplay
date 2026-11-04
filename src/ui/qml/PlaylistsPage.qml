@@ -10,7 +10,7 @@ Kirigami.Page {
 
     PlaylistList {
         anchors.fill: parent
-        onPlaylistActivated: (playlistId, playlistName) => applicationWindow().pageStack.push(applicationWindow().pageComponent("SongsPage"), {
+        onPlaylistActivated: (playlistId, playlistName) => applicationWindow().pushPage("SongsPage", {
             playlistId: playlistId,
             title: playlistName
         })
