@@ -26,6 +26,16 @@ QString CoverArtCache::cachePath(const QString &coverArtId, int size) const
 
 void CoverArtCache::request(const QString &coverArtId, int size, QObject *context, Callback done)
 {
+    if (coverArtId.isEmpty()) {
+        // An album or a song can have no cover art. The server answers a request with an empty id with an error.
+        QMetaObject::invokeMethod(
+            context,
+            [done = std::move(done)]() {
+                done(ApiError{ApiError::Kind::Server, QStringLiteral("There is no cover art id."), 0});
+            },
+            Qt::QueuedConnection);
+        return;
+    }
     const QString key = cachePath(coverArtId, size);
 
     QFile file(key);
@@ -60,7 +70,7 @@ void CoverArtCache::download(const QString &coverArtId, int size, const QString 
             finish(key, body.error());
             return;
         }
-        // On an error the server may answer with a text document and a success status.
+        // On an error the server answers with a JSON or XML document and the HTTP status 200.
         if (!contentType.startsWith(QLatin1String("image/")) || body.value().isEmpty()) {
             finish(key, ApiError{ApiError::Kind::Server, QStringLiteral("The server did not send an image (%1).").arg(contentType), 0});
             return;

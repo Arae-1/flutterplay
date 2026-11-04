@@ -112,6 +112,55 @@ private Q_SLOTS:
         QVERIFY(!QFile::exists(cache.cachePath(QStringLiteral("none-1"), 256)));
     }
 
+    void errorDocumentWithStatus200IsNotCached_data()
+    {
+        QTest::addColumn<QByteArray>("contentType");
+        QTest::addColumn<QByteArray>("body");
+        const QByteArray json = R"({"subsonic-response":{"status":"failed","version":"1.16.1","error":{"code":70,"message":"Artwork not found"}}})";
+        const QByteArray xml = R"(<subsonic-response status="failed"><error code="70" message="Artwork not found"/></subsonic-response>)";
+        QTest::newRow("json") << QByteArray("application/json") << json;
+        QTest::newRow("application xml") << QByteArray("application/xml") << xml;
+        QTest::newRow("text xml") << QByteArray("text/xml") << xml;
+    }
+
+    void errorDocumentWithStatus200IsNotCached()
+    {
+        QFETCH(QByteArray, contentType);
+        QFETCH(QByteArray, body);
+        MockHttpServer server;
+        server.setHandler([&](const MockRequest &) {
+            MockResponse response;
+            response.contentType = contentType;
+            response.body = body;
+            return response;
+        });
+        QVERIFY(server.start());
+        QTemporaryDir directory;
+        SubsonicClient client(ServerProfile{server.url(), QStringLiteral("ann")}, QStringLiteral("x"), &m_transport);
+        CoverArtCache cache(&client, &m_transport, directory.path(), nullptr);
+
+        Capture<QByteArray> capture;
+        cache.request(QStringLiteral("al-1"), 256, this, capture.callback());
+        QTRY_VERIFY(capture.done());
+        QVERIFY(!capture.result().ok());
+        QVERIFY(!QFile::exists(cache.cachePath(QStringLiteral("al-1"), 256)));
+    }
+
+    void emptyIdIsNotRequested()
+    {
+        FakeNavidrome server(1, 1, 1);
+        QVERIFY(server.start());
+        QTemporaryDir directory;
+        SubsonicClient client(ServerProfile{server.url(), server.user}, server.password, &m_transport);
+        CoverArtCache cache(&client, &m_transport, directory.path(), nullptr);
+
+        Capture<QByteArray> capture;
+        cache.request(QString(), 256, this, capture.callback());
+        QTRY_VERIFY(capture.done());
+        QVERIFY(!capture.result().ok());
+        QCOMPARE(server.hits(QStringLiteral("/rest/getCoverArt")), 0);
+    }
+
     void networkErrorIsReported()
     {
         QUrl url;

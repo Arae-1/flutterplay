@@ -73,6 +73,8 @@ private:
     QJsonObject artistJson(int artist) const;
     QByteArray subsonicOk(const QJsonObject &content) const;
     QByteArray subsonicFailed(int code, const QString &message) const;
+    /// An error answer with the HTTP status 200: JSON when the request asks for "f=json", XML otherwise.
+    MockResponse errorDocument(const MockRequest &request, int code, const QString &message) const;
 
     int m_artists;
     int m_albumsPerArtist;

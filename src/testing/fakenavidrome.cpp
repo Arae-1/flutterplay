@@ -101,6 +101,20 @@ QByteArray FakeNavidrome::subsonicFailed(int code, const QString &message) const
     return QJsonDocument(QJsonObject{{"subsonic-response", response}}).toJson(QJsonDocument::Compact);
 }
 
+MockResponse FakeNavidrome::errorDocument(const MockRequest &request, int code, const QString &message) const
+{
+    if (request.query.queryItemValue(QStringLiteral("f")) == QLatin1String("json")) {
+        return jsonResponse(subsonicFailed(code, message));
+    }
+    MockResponse response;
+    response.contentType = "application/xml; charset=utf-8";
+    response.body = QStringLiteral(R"(<subsonic-response xmlns="http://subsonic.org/restapi" status="failed" version="1.16.1" type="navidrome" openSubsonic="true"><error code="%1" message="%2"></error></subsonic-response>)")
+                        .arg(code)
+                        .arg(message.toHtmlEscaped())
+                        .toUtf8();
+    return response;
+}
+
 MockResponse FakeNavidrome::handle(const MockRequest &request)
 {
     m_hits[request.path]++;
@@ -243,11 +257,12 @@ MockResponse FakeNavidrome::handleSubsonic(const MockRequest &request)
         return jsonResponse(subsonicOk({{"starred2", QJsonObject{{"song", QJsonArray{song}}, {"album", QJsonArray{album}}}}}));
     }
     if (endpoint == QLatin1String("getCoverArt")) {
-        if (request.query.queryItemValue(QStringLiteral("id")).startsWith(QLatin1String("none"))) {
-            // Navidrome answers for unknown art in a way that this fake does not know. Use a text document.
-            MockResponse missing = jsonResponse("<error/>");
-            missing.contentType = "text/xml";
-            return missing;
+        const QString id = request.query.queryItemValue(QStringLiteral("id"));
+        if (id.isEmpty() || id.startsWith(QLatin1String("none"))) {
+            // The real server answers an error for cover art with the HTTP status 200 and an error document.
+            const QString message = id.isEmpty() ? QStringLiteral("Missing required parameter \"id\"") : QStringLiteral("Artwork not found");
+            const int code = id.isEmpty() ? 10 : 70;
+            return errorDocument(request, code, message);
         }
         MockResponse response;
         response.contentType = "image/png";
