@@ -17,6 +17,11 @@ struct ServerProfile {
     /// The address for which the user confirmed a connection without encryption. Empty when there is no confirmation.
     /// A confirmation counts only for this exact address. A profile with another address needs a new confirmation.
     QUrl plainHttpConfirmedUrl;
+    /// The name that the user gave to the server. Empty when the user gave none.
+    QString name;
+
+    /// The name for the user interface: the name of the user, else the host of the address, else the address.
+    QString displayName() const;
 
     /// True when the address uses a scheme and a host that the clients can use.
     bool isValid() const;

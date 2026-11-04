@@ -59,6 +59,16 @@ private Q_SLOTS:
         const ServerProfile profile{QUrl(QStringLiteral("https://music.example.org")), QStringLiteral("ann")};
         QVERIFY(!profile.needsPlainHttpConfirmation());
     }
+
+    void displayNameIsTheNameThenTheHostThenTheAddress()
+    {
+        ServerProfile profile{QUrl(QStringLiteral("https://music.example.org/navidrome")), QStringLiteral("ann")};
+        QCOMPARE(profile.displayName(), QStringLiteral("music.example.org"));
+        profile.name = QStringLiteral("Home");
+        QCOMPARE(profile.displayName(), QStringLiteral("Home"));
+        const ServerProfile noHost{QUrl(QStringLiteral("not an address")), QStringLiteral("ann")};
+        QCOMPARE(noHost.displayName(), QStringLiteral("not an address"));
+    }
 };
 
 QTEST_APPLESS_MAIN(TestServerProfile)

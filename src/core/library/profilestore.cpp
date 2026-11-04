@@ -30,20 +30,22 @@ bool ProfileStore::open(const QString &path)
     close();
     m_lastError.clear();
 
-    QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), m_connectionName);
-    db.setDatabaseName(path);
-    if (!db.open()) {
-        m_lastError = db.lastError().text();
-        db = QSqlDatabase();
-        QSqlDatabase::removeDatabase(m_connectionName);
-        return false;
+    bool ready = false;
+    {
+        // The handle must end before close() removes the connection.
+        QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), m_connectionName);
+        m_open = true;
+        db.setDatabaseName(path);
+        if (db.open()) {
+            ready = applyMigrations(db, kMigrationDirectory, &m_lastError);
+        } else {
+            m_lastError = db.lastError().text();
+        }
     }
-    m_open = true;
-    if (!applyMigrations(db, kMigrationDirectory, &m_lastError)) {
+    if (!ready) {
         close();
-        return false;
     }
-    return true;
+    return ready;
 }
 
 void ProfileStore::close()
@@ -63,9 +65,13 @@ QList<ServerProfile> ProfileStore::profiles() const
 {
     QList<ServerProfile> result;
     QSqlQuery query(QSqlDatabase::database(m_connectionName, false));
-    if (query.exec(QStringLiteral("SELECT id, base_url, user_name, plain_http_confirmed_url FROM profile ORDER BY rowid"))) {
+    if (query.exec(QStringLiteral("SELECT id, base_url, user_name, plain_http_confirmed_url, name FROM profile ORDER BY rowid"))) {
         while (query.next()) {
-            result.append(ServerProfile{QUrl(query.value(1).toString()), query.value(2).toString(), query.value(0).toString(), QUrl(query.value(3).toString())});
+            result.append(ServerProfile{QUrl(query.value(1).toString()),
+                                        query.value(2).toString(),
+                                        query.value(0).toString(),
+                                        QUrl(query.value(3).toString()),
+                                        query.value(4).toString()});
         }
     }
     return result;
@@ -77,13 +83,14 @@ bool ProfileStore::save(ServerProfile &profile)
         profile.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
     }
     QSqlQuery query(QSqlDatabase::database(m_connectionName, false));
-    query.prepare(QStringLiteral("INSERT INTO profile(id, base_url, user_name, plain_http_confirmed_url) VALUES(?, ?, ?, ?) "
+    query.prepare(QStringLiteral("INSERT INTO profile(id, base_url, user_name, plain_http_confirmed_url, name) VALUES(?, ?, ?, ?, ?) "
                                  "ON CONFLICT(id) DO UPDATE SET base_url = excluded.base_url, user_name = excluded.user_name, "
-                                 "plain_http_confirmed_url = excluded.plain_http_confirmed_url"));
+                                 "plain_http_confirmed_url = excluded.plain_http_confirmed_url, name = excluded.name"));
     query.addBindValue(profile.id);
     query.addBindValue(profile.baseUrl.toString(QUrl::FullyEncoded));
     query.addBindValue(profile.userName);
     query.addBindValue(profile.plainHttpConfirmedUrl.toString(QUrl::FullyEncoded));
+    query.addBindValue(profile.name);
     if (!query.exec()) {
         m_lastError = query.lastError().text();
         return false;

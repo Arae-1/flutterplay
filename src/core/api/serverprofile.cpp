@@ -9,6 +9,14 @@ bool ServerProfile::isValid() const
     return schemeIsSupported && !baseUrl.host().isEmpty() && !userName.isEmpty();
 }
 
+QString ServerProfile::displayName() const
+{
+    if (!name.isEmpty()) {
+        return name;
+    }
+    return baseUrl.host().isEmpty() ? baseUrl.toString() : baseUrl.host();
+}
+
 bool ServerProfile::usesPlainHttp() const
 {
     return baseUrl.scheme() == QLatin1String("http");
