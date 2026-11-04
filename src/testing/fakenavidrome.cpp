@@ -235,6 +235,12 @@ MockResponse FakeNavidrome::handleSubsonic(const MockRequest &request)
         return jsonResponse(subsonicOk({{"starred2", QJsonObject{{"song", QJsonArray{song}}, {"album", QJsonArray{album}}}}}));
     }
     if (endpoint == QLatin1String("getCoverArt")) {
+        if (request.query.queryItemValue(QStringLiteral("id")).startsWith(QLatin1String("none"))) {
+            // Navidrome answers for unknown art in a way that this fake does not know. Use a text document.
+            MockResponse missing = jsonResponse("<error/>");
+            missing.contentType = "text/xml";
+            return missing;
+        }
         MockResponse response;
         response.contentType = "image/png";
         // A PNG of one pixel.
