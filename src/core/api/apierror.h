@@ -18,6 +18,7 @@ struct ApiError {
         Auth, ///< The server refused the user name or the password.
         Server, ///< The server answered with an API error.
         Parse, ///< The answer is not in the expected format.
+        Storage, ///< The local cache failed.
     };
 
     Kind kind = Kind::None;

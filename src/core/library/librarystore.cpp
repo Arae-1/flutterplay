@@ -355,7 +355,7 @@ QString LibraryStore::syncState(const QString &key) const
 
 bool LibraryStore::setSyncState(const QString &key, const QString &value)
 {
-    return exec(QStringLiteral("INSERT INTO sync_state(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"), {key, value});
+    return exec(QStringLiteral("INSERT INTO sync_state(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"), {text(key), text(value)});
 }
 
 int LibraryStore::nextGeneration()

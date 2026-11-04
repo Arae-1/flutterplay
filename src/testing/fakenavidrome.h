@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "testing/mockhttpserver.h"
+
+#include <QHash>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QObject>
+
+namespace Araeplay::Testing
+{
+/// A fake server that answers like a Navidrome server, with a generated library.
+/// The answers follow the OpenSubsonic documentation and the source of Navidrome v0.64.2.
+/// No real server has checked them.
+///
+/// Library: A artists, each with B albums, each with C songs. The ids are "ar<i>", "al<i>-<j>", "s<i>-<j>-<k>".
+class FakeNavidrome : public QObject
+{
+    Q_OBJECT
+
+public:
+    FakeNavidrome(int artists, int albumsPerArtist, int songsPerAlbum, QObject *parent = nullptr);
+
+    bool start();
+    QUrl url() const
+    {
+        return m_http.url();
+    }
+
+    const QString user = QStringLiteral("ann");
+    const QString password = QStringLiteral("correct horse");
+
+    // Settings that tests can change.
+    QString lastScan = QStringLiteral("2026-11-01T00:00:00Z");
+    bool nativeEnabled = true; ///< When false, the native API answers 404.
+    bool nativeDropsLastSong = false; ///< The native song list has one item less than its X-Total-Count says.
+    QString failingEndpoint; ///< An OpenSubsonic endpoint (for example "getAlbum") that answers with an API error.
+    int maxAlbumPageSize = 500;
+
+    int totalAlbums() const
+    {
+        return m_artists * m_albumsPerArtist;
+    }
+    int totalSongs() const
+    {
+        return totalAlbums() * m_songsPerAlbum;
+    }
+
+    /// The number of requests for a path, for example "/rest/getAlbum".
+    int hits(const QString &path) const
+    {
+        return m_hits.value(path);
+    }
+    void clearHits()
+    {
+        m_hits.clear();
+    }
+
+    MockHttpServer &http()
+    {
+        return m_http;
+    }
+
+private:
+    MockResponse handle(const MockRequest &request);
+    MockResponse handleNative(const MockRequest &request);
+    MockResponse handleSubsonic(const MockRequest &request);
+    QJsonObject songJson(int artist, int album, int song) const;
+    QJsonObject albumJson(int artist, int album) const;
+    QJsonObject artistJson(int artist) const;
+    QByteArray subsonicOk(const QJsonObject &content) const;
+    QByteArray subsonicFailed(int code, const QString &message) const;
+
+    int m_artists;
+    int m_albumsPerArtist;
+    int m_songsPerAlbum;
+    MockHttpServer m_http;
+    QHash<QString, int> m_hits;
+    QByteArray m_nativeToken;
+};
+} // namespace Araeplay::Testing
