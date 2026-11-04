@@ -216,6 +216,8 @@ void LibrarySync::syncSongsNative(int start)
     request.start = start;
     request.end = start + kPageSize;
     request.sort = QStringLiteral("id");
+    // Without this filter the server also lists the records of files that have gone from the disk.
+    request.filters.append({QStringLiteral("missing"), QStringLiteral("false")});
 
     m_native->list(request, this, [this, run, start](ApiResult<NativePage> result) {
         if (run != m_run) {
@@ -236,7 +238,7 @@ void LibrarySync::syncSongsNative(int start)
         songs.reserve(page.items.size());
         for (const QJsonValue &value : page.items) {
             const QJsonObject object = value.toObject();
-            // The server keeps the record of a file that has gone from the disk until the next scan.
+            // The filter should remove these rows. Skip them anyway.
             if (!object.value(QStringLiteral("missing")).toBool()) {
                 songs.append(NativeParser::parseSong(object));
             }

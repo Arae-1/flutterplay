@@ -38,6 +38,7 @@ public:
     bool nativeDropsLastSong = false; ///< The native song list has one item less than its X-Total-Count says.
     QString failingEndpoint; ///< An OpenSubsonic endpoint (for example "getAlbum") that answers with an API error.
     int maxAlbumPageSize = 500;
+    int missingSongs = 0; ///< The number of records of missing files. Only a request without "missing=false" lists them.
 
     int totalAlbums() const
     {

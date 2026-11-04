@@ -205,6 +205,20 @@ private Q_SLOTS:
         QCOMPARE(env.count(LibraryEntity::Song), 36);
     }
 
+    void nativeRequestFiltersMissingSongs()
+    {
+        Environment env(3, 3, 4);
+        env.server.missingSongs = 50;
+        QVERIFY(env.runSync());
+        QVERIFY(env.sync->lastSyncUsedNativeSongs());
+        QCOMPARE(env.count(LibraryEntity::Song), 36);
+        for (const MockRequest &request : env.server.http().requests()) {
+            if (request.path == QLatin1String("/api/song")) {
+                QCOMPARE(request.query.queryItemValue(QStringLiteral("missing")), QStringLiteral("false"));
+            }
+        }
+    }
+
     void albumsComeInPages()
     {
         // 26 artists with 20 albums are 520 albums: one page of 500 and one page of 20.

@@ -131,14 +131,19 @@ MockResponse FakeNavidrome::handleNative(const MockRequest &request)
     }
 
     // The ids sort as text, like the database of the server sorts them.
+    // The records of missing files come first in the list of ids when the request does not filter them.
+    const bool onlyPresent = request.query.queryItemValue(QStringLiteral("missing")) == QLatin1String("false");
     QStringList ids;
-    ids.reserve(totalSongs());
+    ids.reserve(totalSongs() + (onlyPresent ? 0 : missingSongs));
     for (int artist = 0; artist < m_artists; ++artist) {
         for (int album = 0; album < m_albumsPerArtist; ++album) {
             for (int song = 0; song < m_songsPerAlbum; ++song) {
                 ids.append(songId(artist, album, song));
             }
         }
+    }
+    for (int i = 0; !onlyPresent && i < missingSongs; ++i) {
+        ids.append(QStringLiteral("m%1").arg(i, 6, 10, QLatin1Char('0')));
     }
     std::sort(ids.begin(), ids.end());
 
@@ -147,11 +152,13 @@ MockResponse FakeNavidrome::handleNative(const MockRequest &request)
     const int available = nativeDropsLastSong ? ids.size() - 1 : ids.size();
     QJsonArray items;
     for (int i = start; i < std::min(end, available); ++i) {
-        const QStringList parts = ids.at(i).mid(1).split(QLatin1Char('-'));
+        const bool missing = ids.at(i).startsWith(QLatin1Char('m'));
+        const QStringList parts = missing ? QStringList{QStringLiteral("0"), QStringLiteral("0"), QStringLiteral("0")} : ids.at(i).mid(1).split(QLatin1Char('-'));
         QJsonObject song = songJson(parts.at(0).toInt(), parts.at(1).toInt(), parts.at(2).toInt());
+        song.insert(QStringLiteral("id"), ids.at(i));
         song.remove(QStringLiteral("coverArt")); // The native API has no cover art id.
         song.insert(QStringLiteral("trackNumber"), song.take(QStringLiteral("track")));
-        song.insert(QStringLiteral("missing"), false);
+        song.insert(QStringLiteral("missing"), missing);
         items.append(song);
     }
     MockResponse response = jsonResponse(QJsonDocument(items).toJson(QJsonDocument::Compact));
