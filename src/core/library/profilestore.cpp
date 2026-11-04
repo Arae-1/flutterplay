@@ -63,9 +63,9 @@ QList<ServerProfile> ProfileStore::profiles() const
 {
     QList<ServerProfile> result;
     QSqlQuery query(QSqlDatabase::database(m_connectionName, false));
-    if (query.exec(QStringLiteral("SELECT id, base_url, user_name FROM profile ORDER BY rowid"))) {
+    if (query.exec(QStringLiteral("SELECT id, base_url, user_name, plain_http_confirmed_url FROM profile ORDER BY rowid"))) {
         while (query.next()) {
-            result.append(ServerProfile{QUrl(query.value(1).toString()), query.value(2).toString(), query.value(0).toString()});
+            result.append(ServerProfile{QUrl(query.value(1).toString()), query.value(2).toString(), query.value(0).toString(), QUrl(query.value(3).toString())});
         }
     }
     return result;
@@ -77,11 +77,13 @@ bool ProfileStore::save(ServerProfile &profile)
         profile.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
     }
     QSqlQuery query(QSqlDatabase::database(m_connectionName, false));
-    query.prepare(QStringLiteral("INSERT INTO profile(id, base_url, user_name) VALUES(?, ?, ?) "
-                                 "ON CONFLICT(id) DO UPDATE SET base_url = excluded.base_url, user_name = excluded.user_name"));
+    query.prepare(QStringLiteral("INSERT INTO profile(id, base_url, user_name, plain_http_confirmed_url) VALUES(?, ?, ?, ?) "
+                                 "ON CONFLICT(id) DO UPDATE SET base_url = excluded.base_url, user_name = excluded.user_name, "
+                                 "plain_http_confirmed_url = excluded.plain_http_confirmed_url"));
     query.addBindValue(profile.id);
     query.addBindValue(profile.baseUrl.toString(QUrl::FullyEncoded));
     query.addBindValue(profile.userName);
+    query.addBindValue(profile.plainHttpConfirmedUrl.toString(QUrl::FullyEncoded));
     if (!query.exec()) {
         m_lastError = query.lastError().text();
         return false;

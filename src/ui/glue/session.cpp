@@ -175,6 +175,7 @@ void Session::start()
 
 void Session::connectToServer(const QString &url, const QString &userName, const QString &password)
 {
+    cancelPlainHttp();
     ServerProfile profile = profileFromForm(url, userName);
     m_formProfile = profile;
     Q_EMIT profileChanged();
@@ -189,6 +190,42 @@ void Session::connectToServer(const QString &url, const QString &userName, const
         return;
     }
 
+    // The same address and user name give the same profile, so the cache and the confirmation stay.
+    for (const ServerProfile &known : m_profiles.profiles()) {
+        if (known.baseUrl == profile.baseUrl && known.userName == profile.userName) {
+            profile = known;
+        }
+    }
+    if (profile.needsPlainHttpConfirmation()) {
+        m_pendingConnect = PendingConnect{profile, password};
+        Q_EMIT plainHttpConfirmationChanged();
+        return;
+    }
+    startConnect(profile, password);
+}
+
+void Session::confirmPlainHttp()
+{
+    if (!m_pendingConnect) {
+        return;
+    }
+    PendingConnect pending = std::move(*m_pendingConnect);
+    m_pendingConnect.reset();
+    Q_EMIT plainHttpConfirmationChanged();
+    pending.profile.confirmPlainHttp();
+    startConnect(pending.profile, pending.password);
+}
+
+void Session::cancelPlainHttp()
+{
+    if (m_pendingConnect) {
+        m_pendingConnect.reset();
+        Q_EMIT plainHttpConfirmationChanged();
+    }
+}
+
+void Session::startConnect(const ServerProfile &profile, const QString &password)
+{
     discardServer();
     setState(Connecting);
     const int run = ++m_connectRun;
@@ -216,13 +253,7 @@ void Session::connectToServer(const QString &url, const QString &userName, const
 
 void Session::finishConnect(std::unique_ptr<Server> server, const QString &password)
 {
-    // The same address and user name give the same profile, so the cache stays.
     ServerProfile profile = server->profile;
-    for (const ServerProfile &known : m_profiles.profiles()) {
-        if (known.baseUrl == profile.baseUrl && known.userName == profile.userName) {
-            profile.id = known.id;
-        }
-    }
     if (!m_profiles.save(profile)) {
         setState(NoServer);
         setError(i18nc("@info", "The server profile cannot be saved: %1", m_profiles.lastError()));

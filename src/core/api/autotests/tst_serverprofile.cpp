@@ -35,6 +35,30 @@ private Q_SLOTS:
         QCOMPARE(profile.isValid(), valid);
         QCOMPARE(profile.usesPlainHttp(), plainHttp);
     }
+
+    void plainHttpNeedsConfirmationUntilConfirmed()
+    {
+        ServerProfile profile{QUrl(QStringLiteral("http://192.168.1.5:4533")), QStringLiteral("ann")};
+        QVERIFY(profile.needsPlainHttpConfirmation());
+        profile.confirmPlainHttp();
+        QVERIFY(!profile.needsPlainHttpConfirmation());
+    }
+
+    void changedAddressResetsConfirmation()
+    {
+        ServerProfile profile{QUrl(QStringLiteral("http://192.168.1.5:4533")), QStringLiteral("ann")};
+        profile.confirmPlainHttp();
+        profile.baseUrl = QUrl(QStringLiteral("http://192.168.1.6:4533"));
+        QVERIFY(profile.needsPlainHttpConfirmation());
+        profile.baseUrl = QUrl(QStringLiteral("http://192.168.1.5:4533"));
+        QVERIFY(!profile.needsPlainHttpConfirmation());
+    }
+
+    void encryptedAddressNeedsNoConfirmation()
+    {
+        const ServerProfile profile{QUrl(QStringLiteral("https://music.example.org")), QStringLiteral("ann")};
+        QVERIFY(!profile.needsPlainHttpConfirmation());
+    }
 };
 
 QTEST_APPLESS_MAIN(TestServerProfile)

@@ -13,4 +13,14 @@ bool ServerProfile::usesPlainHttp() const
 {
     return baseUrl.scheme() == QLatin1String("http");
 }
+
+bool ServerProfile::needsPlainHttpConfirmation() const
+{
+    return usesPlainHttp() && plainHttpConfirmedUrl != baseUrl;
+}
+
+void ServerProfile::confirmPlainHttp()
+{
+    plainHttpConfirmedUrl = baseUrl;
+}
 } // namespace Araeplay

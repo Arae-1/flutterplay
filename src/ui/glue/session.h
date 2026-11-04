@@ -16,6 +16,7 @@
 #include <QObject>
 
 #include <memory>
+#include <optional>
 
 namespace Araeplay
 {
@@ -34,6 +35,9 @@ class Session : public QObject
     Q_PROPERTY(QString serverUrl READ serverUrl NOTIFY profileChanged)
     Q_PROPERTY(QString userName READ userName NOTIFY profileChanged)
     Q_PROPERTY(bool usesPlainHttp READ usesPlainHttp NOTIFY profileChanged)
+    /// True when a connect attempt waits for the user to confirm a connection without encryption.
+    /// Call confirmPlainHttp() or cancelPlainHttp() to go on.
+    Q_PROPERTY(bool awaitingPlainHttpConfirmation READ isAwaitingPlainHttpConfirmation NOTIFY plainHttpConfirmationChanged)
     /// The reason that the last connect attempt or the start failed. Empty when there is no error.
     Q_PROPERTY(QString errorMessage READ errorMessage NOTIFY errorChanged)
     Q_PROPERTY(bool syncing READ isSyncing NOTIFY syncingChanged)
@@ -74,6 +78,10 @@ public:
     {
         return m_formProfile.usesPlainHttp();
     }
+    bool isAwaitingPlainHttpConfirmation() const
+    {
+        return m_pendingConnect.has_value();
+    }
     QString errorMessage() const
     {
         return m_errorMessage;
@@ -104,7 +112,15 @@ public:
     Q_INVOKABLE void start();
 
     /// Test the login and save the profile and the password. The address may omit the scheme. Then "https" is used.
+    /// An http address that the user has not confirmed before does not connect at once. The session waits for
+    /// confirmPlainHttp() or cancelPlainHttp().
     Q_INVOKABLE void connectToServer(const QString &url, const QString &userName, const QString &password);
+
+    /// Connect with the waiting attempt and save the confirmation with the profile.
+    Q_INVOKABLE void confirmPlainHttp();
+
+    /// Drop the waiting attempt.
+    Q_INVOKABLE void cancelPlainHttp();
 
     /// True when the address (as typed) leads to a connection without TLS.
     Q_INVOKABLE bool isPlainHttp(const QString &url) const;
@@ -126,6 +142,7 @@ Q_SIGNALS:
     void stateChanged();
     void profileChanged();
     void errorChanged();
+    void plainHttpConfirmationChanged();
     void syncingChanged();
     void syncStatusChanged();
     void syncErrorChanged();
@@ -134,6 +151,12 @@ Q_SIGNALS:
 private:
     /// The objects of one set-up server.
     struct Server;
+
+    /// A connect attempt that waits for the confirmation of the user.
+    struct PendingConnect {
+        ServerProfile profile;
+        QString password;
+    };
 
     static ServerProfile profileFromForm(const QString &url, const QString &userName);
 
@@ -149,6 +172,7 @@ private:
     void discardServer();
     void connectSyncSignals();
 
+    void startConnect(const ServerProfile &profile, const QString &password);
     void finishConnect(std::unique_ptr<Server> server, const QString &password);
 
     QString describe(const ApiError &error) const;
@@ -167,6 +191,7 @@ private:
     double m_syncProgress = -1;
     QString m_syncError;
     bool m_syncNeedsSignIn = false;
+    std::optional<PendingConnect> m_pendingConnect;
     std::unique_ptr<Server> m_server;
     int m_connectRun = 0; ///< Changes when a connect attempt starts or ends. Callbacks of an old attempt do nothing.
 };

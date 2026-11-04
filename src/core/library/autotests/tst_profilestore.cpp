@@ -24,7 +24,7 @@ private Q_SLOTS:
         QVERIFY(store.open(QStringLiteral(":memory:")));
         ServerProfile profile{QUrl(QStringLiteral("https://music.example.org/navidrome")), QStringLiteral("ann")};
         QVERIFY(profile.id.isEmpty());
-        QVERIFY(store.save(profile));
+        QVERIFY2(store.save(profile), qPrintable(store.lastError()));
         QVERIFY(!profile.id.isEmpty());
 
         const QList<ServerProfile> profiles = store.profiles();
@@ -39,9 +39,9 @@ private Q_SLOTS:
         ProfileStore store;
         QVERIFY(store.open(QStringLiteral(":memory:")));
         ServerProfile profile{QUrl(QStringLiteral("http://192.168.1.5:4533")), QStringLiteral("ann")};
-        QVERIFY(store.save(profile));
+        QVERIFY2(store.save(profile), qPrintable(store.lastError()));
         profile.userName = QStringLiteral("bob");
-        QVERIFY(store.save(profile));
+        QVERIFY2(store.save(profile), qPrintable(store.lastError()));
         QCOMPARE(store.profiles().size(), 1);
         QCOMPARE(store.profiles().first().userName, QStringLiteral("bob"));
     }
@@ -68,13 +68,43 @@ private Q_SLOTS:
             ProfileStore store;
             QVERIFY(store.open(path));
             ServerProfile profile{QUrl(QStringLiteral("https://a.example.org")), QStringLiteral("ann")};
-            QVERIFY(store.save(profile));
+            QVERIFY2(store.save(profile), qPrintable(store.lastError()));
             id = profile.id;
         }
         ProfileStore store;
         QVERIFY(store.open(path));
         QCOMPARE(store.profiles().size(), 1);
         QCOMPARE(store.profiles().first().id, id);
+    }
+
+    void plainHttpConfirmationIsStored()
+    {
+        QTemporaryDir directory;
+        const QString path = directory.filePath(QStringLiteral("app.sqlite"));
+        {
+            ProfileStore store;
+            QVERIFY(store.open(path));
+            ServerProfile profile{QUrl(QStringLiteral("http://192.168.1.5:4533")), QStringLiteral("ann")};
+            QVERIFY2(store.save(profile), qPrintable(store.lastError()));
+            QVERIFY(store.profiles().first().needsPlainHttpConfirmation());
+            profile.confirmPlainHttp();
+            QVERIFY2(store.save(profile), qPrintable(store.lastError()));
+        }
+        ProfileStore store;
+        QVERIFY(store.open(path));
+        QVERIFY(!store.profiles().first().needsPlainHttpConfirmation());
+    }
+
+    void changedAddressResetsStoredConfirmation()
+    {
+        ProfileStore store;
+        QVERIFY(store.open(QStringLiteral(":memory:")));
+        ServerProfile profile{QUrl(QStringLiteral("http://192.168.1.5:4533")), QStringLiteral("ann")};
+        profile.confirmPlainHttp();
+        QVERIFY2(store.save(profile), qPrintable(store.lastError()));
+        profile.baseUrl = QUrl(QStringLiteral("http://192.168.1.6:4533"));
+        QVERIFY2(store.save(profile), qPrintable(store.lastError()));
+        QVERIFY(store.profiles().first().needsPlainHttpConfirmation());
     }
 
     void databaseTableHasNoPasswordColumn()
@@ -85,7 +115,7 @@ private Q_SLOTS:
         ProfileStore store;
         QVERIFY(store.open(path));
         ServerProfile profile{QUrl(QStringLiteral("https://a.example.org")), QStringLiteral("ann")};
-        QVERIFY(store.save(profile));
+        QVERIFY2(store.save(profile), qPrintable(store.lastError()));
         store.close();
 
         QFile file(path);

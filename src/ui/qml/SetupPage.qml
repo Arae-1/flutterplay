@@ -18,6 +18,34 @@ Kirigami.Page {
         }
     }
 
+    Kirigami.PromptDialog {
+        id: plainHttpDialog
+
+        title: i18nc("@title:dialog", "Connect without encryption?")
+        subtitle: i18nc("@info", "Other devices on the network can read the music and the login token.")
+        standardButtons: Kirigami.Dialog.Cancel
+        customFooterActions: [
+            Kirigami.Action {
+                text: i18nc("@action:button", "Connect")
+                icon.name: "network-connect"
+                onTriggered: {
+                    Backend.confirmPlainHttp();
+                    plainHttpDialog.close();
+                }
+            }
+        ]
+        onClosed: Backend.cancelPlainHttp()
+    }
+
+    Connections {
+        target: Backend
+        function onPlainHttpConfirmationChanged(): void {
+            if (Backend.awaitingPlainHttpConfirmation) {
+                plainHttpDialog.open();
+            }
+        }
+    }
+
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter
         width: Math.min(parent.width, Kirigami.Units.gridUnit * 28)

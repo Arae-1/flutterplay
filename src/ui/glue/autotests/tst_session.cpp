@@ -50,6 +50,13 @@ private:
         return count.value_or(-1);
     }
 
+    /// Connect and confirm the question about plain HTTP, which the servers of the tests need.
+    static void connectConfirmed(Session &session, const QString &url, const QString &userName, const QString &password)
+    {
+        session.connectToServer(url, userName, password);
+        session.confirmPlainHttp();
+    }
+
     static void waitForReadyAndSync(Session &session)
     {
         QTRY_COMPARE_WITH_TIMEOUT(session.state(), Session::Ready, 15'000);
@@ -85,7 +92,7 @@ private Q_SLOTS:
         QVERIFY(server.start());
         auto session = makeSession();
         session->start();
-        session->connectToServer(server.url().toString(), server.user, server.password);
+        connectConfirmed(*session, server.url().toString(), server.user, server.password);
         QCOMPARE(session->state(), Session::Connecting);
         waitForReadyAndSync(*session);
 
@@ -111,7 +118,7 @@ private Q_SLOTS:
         QVERIFY(server.start());
         auto session = makeSession();
         session->start();
-        session->connectToServer(server.url().toString(), server.user, QStringLiteral("wrong"));
+        connectConfirmed(*session, server.url().toString(), server.user, QStringLiteral("wrong"));
         QTRY_COMPARE(session->state(), Session::NoServer);
         QVERIFY(!session->errorMessage().isEmpty());
         QVERIFY(m_credentials.passwords.isEmpty());
@@ -131,7 +138,7 @@ private Q_SLOTS:
         QVERIFY(server.start());
         auto session = makeSession();
         session->start();
-        session->connectToServer(server.url().toString(), server.user, server.password);
+        connectConfirmed(*session, server.url().toString(), server.user, server.password);
         QTRY_COMPARE_WITH_TIMEOUT(session->state(), Session::NoServer, 15'000);
         QVERIFY2(session->errorMessage().contains(QLatin1String("certificate")), qPrintable(session->errorMessage()));
         QVERIFY(!session->usesPlainHttp());
@@ -148,7 +155,7 @@ private Q_SLOTS:
         }
         auto session = makeSession();
         session->start();
-        session->connectToServer(url.toString(), QStringLiteral("ann"), QStringLiteral("x"));
+        connectConfirmed(*session, url.toString(), QStringLiteral("ann"), QStringLiteral("x"));
         QTRY_COMPARE(session->state(), Session::NoServer);
         QVERIFY(session->errorMessage().contains(QLatin1String("Cannot reach")));
     }
@@ -159,9 +166,9 @@ private Q_SLOTS:
         QVERIFY(server.start());
         auto session = makeSession();
         session->start();
-        session->connectToServer(QString(), QStringLiteral("ann"), QStringLiteral("x"));
+        connectConfirmed(*session, QString(), QStringLiteral("ann"), QStringLiteral("x"));
         QVERIFY(!session->errorMessage().isEmpty());
-        session->connectToServer(server.url().toString(), QStringLiteral("ann"), QString());
+        connectConfirmed(*session, server.url().toString(), QStringLiteral("ann"), QString());
         QVERIFY(!session->errorMessage().isEmpty());
         QCOMPARE(session->state(), Session::NoServer);
         QCOMPARE(server.http().requests().size(), 0);
@@ -174,7 +181,7 @@ private Q_SLOTS:
         {
             auto session = makeSession();
             session->start();
-            session->connectToServer(server.url().toString(), server.user, server.password);
+            connectConfirmed(*session, server.url().toString(), server.user, server.password);
             waitForReadyAndSync(*session);
         }
         auto session = makeSession();
@@ -193,7 +200,7 @@ private Q_SLOTS:
         {
             auto session = makeSession();
             session->start();
-            session->connectToServer(server.url().toString(), server.user, server.password);
+            connectConfirmed(*session, server.url().toString(), server.user, server.password);
             waitForReadyAndSync(*session);
         }
         m_credentials.passwords.clear();
@@ -211,7 +218,7 @@ private Q_SLOTS:
         {
             auto session = makeSession();
             session->start();
-            session->connectToServer(server.url().toString(), server.user, server.password);
+            connectConfirmed(*session, server.url().toString(), server.user, server.password);
             waitForReadyAndSync(*session);
         }
         m_credentials.failure = QStringLiteral("no wallet");
@@ -228,7 +235,7 @@ private Q_SLOTS:
         m_credentials.failure = QStringLiteral("no wallet");
         auto session = makeSession();
         session->start();
-        session->connectToServer(server.url().toString(), server.user, server.password);
+        connectConfirmed(*session, server.url().toString(), server.user, server.password);
         waitForReadyAndSync(*session);
         QVERIFY(session->errorMessage().contains(QLatin1String("no wallet")));
         QVERIFY(m_credentials.passwords.isEmpty());
@@ -240,7 +247,7 @@ private Q_SLOTS:
         QVERIFY(server.start());
         auto session = makeSession();
         session->start();
-        session->connectToServer(server.url().toString(), server.user, server.password);
+        connectConfirmed(*session, server.url().toString(), server.user, server.password);
         waitForReadyAndSync(*session);
 
         server.failingEndpoint = QStringLiteral("getPlaylists");
@@ -258,7 +265,7 @@ private Q_SLOTS:
         {
             auto session = makeSession();
             session->start();
-            session->connectToServer(server.url().toString(), server.user, server.password);
+            connectConfirmed(*session, server.url().toString(), server.user, server.password);
             waitForReadyAndSync(*session);
         }
         m_credentials.passwords[m_credentials.passwords.constBegin().key()] = QStringLiteral("old password");
@@ -278,7 +285,7 @@ private Q_SLOTS:
         QVERIFY(server.start());
         auto session = makeSession();
         session->start();
-        session->connectToServer(server.url().toString(), server.user, server.password);
+        connectConfirmed(*session, server.url().toString(), server.user, server.password);
         waitForReadyAndSync(*session);
 
         session->forgetServer();
@@ -298,12 +305,93 @@ private Q_SLOTS:
         QVERIFY(server.start());
         auto session = makeSession();
         session->start();
-        session->connectToServer(server.url().toString(), server.user, server.password);
+        connectConfirmed(*session, server.url().toString(), server.user, server.password);
         waitForReadyAndSync(*session);
         session->signInAgain();
         session->connectToServer(server.url().toString(), server.user, server.password);
+        QVERIFY(!session->isAwaitingPlainHttpConfirmation());
         waitForReadyAndSync(*session);
         QCOMPARE(m_credentials.passwords.size(), 1);
+    }
+
+    void plainHttpWaitsForConfirmation()
+    {
+        FakeNavidrome server(1, 1, 1);
+        QVERIFY(server.start());
+        auto session = makeSession();
+        session->start();
+        QSignalSpy spy(session.get(), &Session::plainHttpConfirmationChanged);
+        session->connectToServer(server.url().toString(), server.user, server.password);
+        QVERIFY(session->isAwaitingPlainHttpConfirmation());
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(session->state(), Session::NoServer);
+        QVERIFY(m_credentials.passwords.isEmpty());
+
+        session->confirmPlainHttp();
+        QVERIFY(!session->isAwaitingPlainHttpConfirmation());
+        QCOMPARE(session->state(), Session::Connecting);
+        waitForReadyAndSync(*session);
+    }
+
+    void cancelledPlainHttpDoesNotConnect()
+    {
+        FakeNavidrome server(1, 1, 1);
+        QVERIFY(server.start());
+        auto session = makeSession();
+        session->start();
+        session->connectToServer(server.url().toString(), server.user, server.password);
+        session->cancelPlainHttp();
+        QVERIFY(!session->isAwaitingPlainHttpConfirmation());
+        QCOMPARE(session->state(), Session::NoServer);
+        QVERIFY(m_credentials.passwords.isEmpty());
+        // A later confirm has nothing to do.
+        session->confirmPlainHttp();
+        QCOMPARE(session->state(), Session::NoServer);
+    }
+
+    void failedConnectDoesNotStoreTheConfirmation()
+    {
+        FakeNavidrome server(1, 1, 1);
+        QVERIFY(server.start());
+        auto session = makeSession();
+        session->start();
+        connectConfirmed(*session, server.url().toString(), server.user, QStringLiteral("wrong"));
+        QTRY_COMPARE(session->state(), Session::NoServer);
+        session->connectToServer(server.url().toString(), server.user, server.password);
+        QVERIFY(session->isAwaitingPlainHttpConfirmation());
+    }
+
+    void confirmationSurvivesRestartAndEndsWithAnotherAddress()
+    {
+        FakeNavidrome server(1, 1, 1);
+        QVERIFY(server.start());
+        {
+            auto session = makeSession();
+            session->start();
+            connectConfirmed(*session, server.url().toString(), server.user, server.password);
+            waitForReadyAndSync(*session);
+        }
+        auto session = makeSession();
+        session->start();
+        waitForReadyAndSync(*session);
+        session->signInAgain();
+        session->connectToServer(server.url().toString(), server.user, server.password);
+        QVERIFY(!session->isAwaitingPlainHttpConfirmation());
+        waitForReadyAndSync(*session);
+
+        // Another address is another confirmation, also for the same host.
+        session->signInAgain();
+        const QString otherAddress = server.url().toString() + QLatin1String("/other");
+        session->connectToServer(otherAddress, server.user, server.password);
+        QVERIFY(session->isAwaitingPlainHttpConfirmation());
+    }
+
+    void encryptedAddressNeedsNoConfirmation()
+    {
+        auto session = makeSession();
+        session->start();
+        session->connectToServer(QStringLiteral("https://127.0.0.1:1"), QStringLiteral("ann"), QStringLiteral("x"));
+        QVERIFY(!session->isAwaitingPlainHttpConfirmation());
     }
 };
 
