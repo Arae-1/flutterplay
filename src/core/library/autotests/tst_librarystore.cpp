@@ -185,6 +185,34 @@ private Q_SLOTS:
         QCOMPARE(store.count(q), 1);
     }
 
+    void genreFilterIgnoresCase()
+    {
+        LibraryStore store;
+        QVERIFY(store.open(QStringLiteral(":memory:")));
+        Album a = makeAlbum(QStringLiteral("a"), QStringLiteral("A"));
+        a.genre = QStringLiteral("electronic");
+        Album b = makeAlbum(QStringLiteral("b"), QStringLiteral("B"));
+        b.genre = QStringLiteral("Electronic");
+        Album none = makeAlbum(QStringLiteral("n"), QStringLiteral("N"));
+        QVERIFY(store.upsertAlbums({a, b, none}, 1));
+        Song s = makeSong(QStringLiteral("s1"), QStringLiteral("S1"), QStringLiteral("a"));
+        s.genre = QStringLiteral("IDM");
+        Song t = makeSong(QStringLiteral("s2"), QStringLiteral("S2"), QStringLiteral("a"));
+        t.genre = QStringLiteral("Idm");
+        Song empty = makeSong(QStringLiteral("s3"), QStringLiteral("S3"), QStringLiteral("a"));
+        empty.genre = QString();
+        QVERIFY(store.upsertSongs({s, t, empty}, 1));
+
+        LibraryQuery q = query(LibraryEntity::Album);
+        q.genre = QStringLiteral("Electronic");
+        QCOMPARE(ids<Album>(store.fetch(q, 0, 10)), list({"a", "b"}));
+        QCOMPARE(store.count(q), 2);
+        q = query(LibraryEntity::Song);
+        q.genre = QStringLiteral("Idm");
+        QCOMPARE(ids<Song>(store.fetch(q, 0, 10)), list({"s1", "s2"}));
+        QCOMPARE(store.count(q), 2);
+    }
+
     void filterValuesAreNotInterpretedAsSql()
     {
         LibraryStore store;

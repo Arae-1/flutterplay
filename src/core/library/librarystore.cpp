@@ -146,6 +146,15 @@ void addFilter(SelectParts &parts, const QString &column, const QString &value)
     }
 }
 
+/// The server writes a genre in different cases, for example "Electronic" and "electronic". Compare without case.
+void addGenreFilter(SelectParts &parts, const QString &value)
+{
+    if (!value.isEmpty()) {
+        parts.where.append(QStringLiteral("genre = ? COLLATE NOCASE"));
+        parts.binds.append(value);
+    }
+}
+
 SelectParts selectParts(const LibraryQuery &query)
 {
     SelectParts parts;
@@ -154,7 +163,7 @@ SelectParts selectParts(const LibraryQuery &query)
         parts.columns = QLatin1String(kAlbumColumns);
         parts.from = QStringLiteral("album");
         addFilter(parts, QStringLiteral("artist_id"), query.artistId);
-        addFilter(parts, QStringLiteral("genre"), query.genre);
+        addGenreFilter(parts, query.genre);
         if (query.starredOnly) {
             parts.where.append(QStringLiteral("starred_at <> ''"));
         }
@@ -181,7 +190,7 @@ SelectParts selectParts(const LibraryQuery &query)
         parts.from = QStringLiteral("song");
         addFilter(parts, QStringLiteral("album_id"), query.albumId);
         addFilter(parts, QStringLiteral("artist_id"), query.artistId);
-        addFilter(parts, QStringLiteral("genre"), query.genre);
+        addGenreFilter(parts, query.genre);
         if (query.starredOnly) {
             parts.where.append(QStringLiteral("starred_at <> ''"));
         }
