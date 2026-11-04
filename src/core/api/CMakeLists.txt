@@ -4,6 +4,7 @@ araeplay_add_module(api
         httptransport.cpp
         nativeclient.cpp
         nativeparser.cpp
+        records.h
         serverprofile.cpp
         subsonicauth.cpp
         subsonicclient.cpp

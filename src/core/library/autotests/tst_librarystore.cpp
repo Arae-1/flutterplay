@@ -1,0 +1,418 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "core/library/librarystore.h"
+
+#include <QSqlDatabase>
+#include <QSqlQuery>
+#include <QTemporaryDir>
+#include <QTest>
+
+using namespace Araeplay;
+
+namespace
+{
+Artist makeArtist(const QString &id, const QString &name)
+{
+    Artist artist;
+    artist.id = id;
+    artist.name = name;
+    return artist;
+}
+
+Album makeAlbum(const QString &id, const QString &name, const QString &artistId = {}, int year = 2000)
+{
+    Album album;
+    album.id = id;
+    album.name = name;
+    album.artistId = artistId;
+    album.artistName = artistId.toUpper();
+    album.year = year;
+    return album;
+}
+
+Song makeSong(const QString &id, const QString &title, const QString &albumId = {}, int disc = 1, int track = 1)
+{
+    Song song;
+    song.id = id;
+    song.title = title;
+    song.albumId = albumId;
+    song.albumName = QStringLiteral("album ") + albumId;
+    song.discNumber = disc;
+    song.trackNumber = track;
+    return song;
+}
+
+QStringList list(std::initializer_list<const char *> items)
+{
+    QStringList result;
+    for (const char *item : items) {
+        result.append(QString::fromLatin1(item));
+    }
+    return result;
+}
+
+template<typename T>
+QStringList ids(const QVariantList &rows)
+{
+    QStringList result;
+    for (const QVariant &row : rows) {
+        result.append(row.value<T>().id);
+    }
+    return result;
+}
+
+LibraryQuery query(LibraryEntity entity, const QString &sort = {})
+{
+    LibraryQuery q;
+    q.entity = entity;
+    q.sort = sort;
+    return q;
+}
+} // namespace
+
+class TestLibraryStore : public QObject
+{
+    Q_OBJECT
+
+private Q_SLOTS:
+    void opensInMemoryAndStartsEmpty()
+    {
+        LibraryStore store;
+        QVERIFY2(store.open(QStringLiteral(":memory:")), qPrintable(store.lastError()));
+        for (auto entity : {LibraryEntity::Album, LibraryEntity::Artist, LibraryEntity::Song, LibraryEntity::Genre, LibraryEntity::Playlist}) {
+            QCOMPARE(store.count(query(entity)), 0);
+            QVERIFY(store.fetch(query(entity), 0, 10).isEmpty());
+        }
+    }
+
+    void fileSurvivesReopen()
+    {
+        QTemporaryDir directory;
+        const QString path = directory.filePath(QStringLiteral("library.sqlite"));
+        {
+            LibraryStore store;
+            QVERIFY(store.open(path));
+            QVERIFY2(store.upsertAlbums({makeAlbum(QStringLiteral("a1"), QStringLiteral("One"))}, 1), qPrintable(store.lastError()));
+            QVERIFY(store.setSyncState(QStringLiteral("last_scan"), QStringLiteral("T")));
+        }
+        LibraryStore store;
+        QVERIFY(store.open(path));
+        QCOMPARE(store.count(query(LibraryEntity::Album)), 1);
+        QCOMPARE(store.syncState(QStringLiteral("last_scan")), QStringLiteral("T"));
+        QCOMPARE(store.syncState(QStringLiteral("missing")), QString());
+    }
+
+    void databaseOfANewerVersionIsRefused()
+    {
+        QTemporaryDir directory;
+        const QString path = directory.filePath(QStringLiteral("library.sqlite"));
+        {
+            LibraryStore store;
+            QVERIFY(store.open(path));
+        }
+        {
+            QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("test-version"));
+            db.setDatabaseName(path);
+            QVERIFY(db.open());
+            QVERIFY(QSqlQuery(db).exec(QStringLiteral("PRAGMA user_version = 99")));
+            db.close();
+        }
+        QSqlDatabase::removeDatabase(QStringLiteral("test-version"));
+
+        LibraryStore store;
+        QVERIFY(!store.open(path));
+        QVERIFY(!store.lastError().isEmpty());
+    }
+
+    void generationsCountUp()
+    {
+        LibraryStore store;
+        QVERIFY(store.open(QStringLiteral(":memory:")));
+        QCOMPARE(store.nextGeneration(), 1);
+        QCOMPARE(store.nextGeneration(), 2);
+    }
+
+    void upsertUpdatesExistingRows()
+    {
+        LibraryStore store;
+        QVERIFY(store.open(QStringLiteral(":memory:")));
+        QVERIFY(store.upsertAlbums({makeAlbum(QStringLiteral("a1"), QStringLiteral("Old"))}, 1));
+        QVERIFY(store.upsertAlbums({makeAlbum(QStringLiteral("a1"), QStringLiteral("New"))}, 2));
+        const QVariantList rows = store.fetch(query(LibraryEntity::Album), 0, 10);
+        QCOMPARE(rows.size(), 1);
+        QCOMPARE(rows.first().value<Album>().name, QStringLiteral("New"));
+    }
+
+    void albumSortOrders()
+    {
+        LibraryStore store;
+        QVERIFY(store.open(QStringLiteral(":memory:")));
+        Album b = makeAlbum(QStringLiteral("b"), QStringLiteral("beta"), QStringLiteral("z"), 2010);
+        b.createdAt = QStringLiteral("2026-01-01");
+        Album a = makeAlbum(QStringLiteral("a"), QStringLiteral("Alpha"), QStringLiteral("y"), 1990);
+        a.createdAt = QStringLiteral("2026-03-01");
+        Album c = makeAlbum(QStringLiteral("c"), QStringLiteral("Gamma"), QStringLiteral("x"), 2020);
+        c.createdAt = QStringLiteral("2026-02-01");
+        c.sortName = QStringLiteral("aaa gamma"); // The sort name wins over the name.
+        QVERIFY(store.upsertAlbums({b, a, c}, 1));
+
+        QCOMPARE(ids<Album>(store.fetch(query(LibraryEntity::Album), 0, 10)), list({"c", "a", "b"}));
+        QCOMPARE(ids<Album>(store.fetch(query(LibraryEntity::Album, QStringLiteral("year")), 0, 10)), list({"c", "b", "a"}));
+        QCOMPARE(ids<Album>(store.fetch(query(LibraryEntity::Album, QStringLiteral("newest")), 0, 10)), list({"a", "c", "b"}));
+        QCOMPARE(ids<Album>(store.fetch(query(LibraryEntity::Album, QStringLiteral("artist")), 0, 10)), list({"c", "a", "b"}));
+        QCOMPARE(ids<Album>(store.fetch(query(LibraryEntity::Album, QStringLiteral("unknown")), 0, 10)), list({"c", "a", "b"}));
+    }
+
+    void albumFilters()
+    {
+        LibraryStore store;
+        QVERIFY(store.open(QStringLiteral(":memory:")));
+        Album a = makeAlbum(QStringLiteral("a"), QStringLiteral("A"), QStringLiteral("ar1"));
+        a.genre = QStringLiteral("Pop");
+        a.starredAt = QStringLiteral("T");
+        Album b = makeAlbum(QStringLiteral("b"), QStringLiteral("B"), QStringLiteral("ar2"));
+        b.genre = QStringLiteral("Rock");
+        QVERIFY(store.upsertAlbums({a, b}, 1));
+
+        LibraryQuery q = query(LibraryEntity::Album);
+        q.artistId = QStringLiteral("ar2");
+        QCOMPARE(ids<Album>(store.fetch(q, 0, 10)), list({"b"}));
+        q = query(LibraryEntity::Album);
+        q.genre = QStringLiteral("Pop");
+        QCOMPARE(ids<Album>(store.fetch(q, 0, 10)), list({"a"}));
+        q = query(LibraryEntity::Album);
+        q.starredOnly = true;
+        QCOMPARE(ids<Album>(store.fetch(q, 0, 10)), list({"a"}));
+        QCOMPARE(store.count(q), 1);
+    }
+
+    void filterValuesAreNotInterpretedAsSql()
+    {
+        LibraryStore store;
+        QVERIFY(store.open(QStringLiteral(":memory:")));
+        Album a = makeAlbum(QStringLiteral("a"), QStringLiteral("A"));
+        a.genre = QStringLiteral("Rock' OR '1'='1");
+        QVERIFY(store.upsertAlbums({a, makeAlbum(QStringLiteral("b"), QStringLiteral("B"))}, 1));
+        LibraryQuery q = query(LibraryEntity::Album);
+        q.genre = QStringLiteral("x' OR '1'='1");
+        QVERIFY(store.fetch(q, 0, 10).isEmpty());
+        q.genre = a.genre;
+        QCOMPARE(store.count(q), 1);
+    }
+
+    void songOrderInAlbum()
+    {
+        LibraryStore store;
+        QVERIFY(store.open(QStringLiteral(":memory:")));
+        QVERIFY(store.upsertSongs({makeSong(QStringLiteral("s3"), QStringLiteral("A"), QStringLiteral("al"), 2, 1),
+                                   makeSong(QStringLiteral("s2"), QStringLiteral("B"), QStringLiteral("al"), 1, 2),
+                                   makeSong(QStringLiteral("s1"), QStringLiteral("C"), QStringLiteral("al"), 1, 1),
+                                   makeSong(QStringLiteral("x"), QStringLiteral("D"), QStringLiteral("other"))},
+                                  1));
+        LibraryQuery q = query(LibraryEntity::Song);
+        q.albumId = QStringLiteral("al");
+        QCOMPARE(ids<Song>(store.fetch(q, 0, 10)), list({"s1", "s2", "s3"}));
+        QCOMPARE(store.count(q), 3);
+        q.sort = QStringLiteral("title");
+        QCOMPARE(ids<Song>(store.fetch(q, 0, 10)), list({"s3", "s2", "s1"}));
+    }
+
+    void songFieldsRoundTrip()
+    {
+        LibraryStore store;
+        QVERIFY(store.open(QStringLiteral(":memory:")));
+        Song song = makeSong(QStringLiteral("s1"), QStringLiteral("Title"), QStringLiteral("al"), 2, 5);
+        song.artistId = QStringLiteral("ar");
+        song.artistName = QStringLiteral("Artist");
+        song.durationMs = 185'000;
+        song.year = 1999;
+        song.genre = QStringLiteral("Pop");
+        song.suffix = QStringLiteral("flac");
+        song.bitRate = 900;
+        song.size = 5'000'000'000LL;
+        song.path = QStringLiteral("a/b.flac");
+        song.coverArtId = QStringLiteral("mf-s1");
+        song.starredAt = QStringLiteral("T");
+        song.rating = 4;
+        song.playCount = 9;
+        song.replayGainTrackGain = -6.5;
+        QVERIFY(store.upsertSongs({song}, 1));
+
+        const Song loaded = store.fetch(query(LibraryEntity::Song), 0, 1).first().value<Song>();
+        QCOMPARE(loaded.title, song.title);
+        QCOMPARE(loaded.artistName, song.artistName);
+        QCOMPARE(loaded.discNumber, 2);
+        QCOMPARE(loaded.trackNumber, 5);
+        QCOMPARE(loaded.durationMs, song.durationMs);
+        QCOMPARE(loaded.size, song.size);
+        QCOMPARE(loaded.coverArtId, song.coverArtId);
+        QVERIFY(loaded.isStarred());
+        QCOMPARE(loaded.rating, 4);
+        QCOMPARE(loaded.playCount, 9);
+        QCOMPARE(loaded.replayGainTrackGain, -6.5);
+        QVERIFY(qIsNaN(loaded.replayGainAlbumGain));
+    }
+
+    void pagingOfTenThousandSongs()
+    {
+        LibraryStore store;
+        QVERIFY(store.open(QStringLiteral(":memory:")));
+        constexpr int kSongs = 10'000;
+        constexpr int kBatch = 500;
+        for (int start = 0; start < kSongs; start += kBatch) {
+            QList<Song> batch;
+            for (int i = start; i < start + kBatch; ++i) {
+                // The title has the same text for ten songs, so the order depends on the tie breaker.
+                batch.append(makeSong(QStringLiteral("id%1").arg(i, 5, 10, QLatin1Char('0')), QStringLiteral("Title %1").arg(i / 10), QStringLiteral("al%1").arg(i / 12)));
+            }
+            QVERIFY(store.upsertSongs(batch, 1));
+        }
+        const LibraryQuery q = query(LibraryEntity::Song);
+        QCOMPARE(store.count(q), kSongs);
+
+        QSet<QString> seen;
+        constexpr int kPage = 100;
+        for (int offset = 0; offset < kSongs; offset += kPage) {
+            const QVariantList page = store.fetch(q, offset, kPage);
+            QCOMPARE(page.size(), kPage);
+            for (const QString &id : ids<Song>(page)) {
+                QVERIFY2(!seen.contains(id), qPrintable(id));
+                seen.insert(id);
+            }
+        }
+        QCOMPARE(seen.size(), kSongs);
+        QVERIFY(store.fetch(q, kSongs, kPage).isEmpty());
+        QCOMPARE(store.fetch(q, kSongs - 30, kPage).size(), 30);
+    }
+
+    void pruneRemovesRowsOfOlderSyncs()
+    {
+        LibraryStore store;
+        QVERIFY(store.open(QStringLiteral(":memory:")));
+        QVERIFY(store.upsertArtists({makeArtist(QStringLiteral("ar1"), QStringLiteral("One")), makeArtist(QStringLiteral("ar2"), QStringLiteral("Two"))}, 1));
+        QVERIFY(store.upsertAlbums({makeAlbum(QStringLiteral("a1"), QStringLiteral("One")), makeAlbum(QStringLiteral("a2"), QStringLiteral("Two"))}, 1));
+        QVERIFY(store.upsertSongs({makeSong(QStringLiteral("s1"), QStringLiteral("One")), makeSong(QStringLiteral("s2"), QStringLiteral("Two"))}, 1));
+
+        QVERIFY(store.upsertArtists({makeArtist(QStringLiteral("ar1"), QStringLiteral("One"))}, 2));
+        QVERIFY(store.upsertAlbums({makeAlbum(QStringLiteral("a2"), QStringLiteral("Two"))}, 2));
+        QVERIFY(store.upsertSongs({makeSong(QStringLiteral("s1"), QStringLiteral("One"))}, 2));
+        QVERIFY(store.prune(2));
+
+        QCOMPARE(ids<Artist>(store.fetch(query(LibraryEntity::Artist), 0, 10)), list({"ar1"}));
+        QCOMPARE(ids<Album>(store.fetch(query(LibraryEntity::Album), 0, 10)), list({"a2"}));
+        QCOMPARE(ids<Song>(store.fetch(query(LibraryEntity::Song), 0, 10)), list({"s1"}));
+    }
+
+    void replaceStarredSetsAndClears()
+    {
+        LibraryStore store;
+        QVERIFY(store.open(QStringLiteral(":memory:")));
+        Album a1 = makeAlbum(QStringLiteral("a1"), QStringLiteral("One"));
+        a1.starredAt = QStringLiteral("old");
+        QVERIFY(store.upsertAlbums({a1, makeAlbum(QStringLiteral("a2"), QStringLiteral("Two"))}, 1));
+        QVERIFY(store.upsertSongs({makeSong(QStringLiteral("s1"), QStringLiteral("One"))}, 1));
+        QVERIFY(store.upsertArtists({makeArtist(QStringLiteral("ar1"), QStringLiteral("One"))}, 1));
+
+        StarredItems starred;
+        starred.albums.append(makeAlbum(QStringLiteral("a2"), QStringLiteral("Two")));
+        starred.songs.append(makeSong(QStringLiteral("s1"), QStringLiteral("One")));
+        QVERIFY(store.replaceStarred(starred));
+
+        LibraryQuery q = query(LibraryEntity::Album);
+        q.starredOnly = true;
+        QCOMPARE(ids<Album>(store.fetch(q, 0, 10)), list({"a2"}));
+        q = query(LibraryEntity::Song);
+        q.starredOnly = true;
+        QCOMPARE(store.count(q), 1);
+        q = query(LibraryEntity::Artist);
+        q.starredOnly = true;
+        QCOMPARE(store.count(q), 0);
+    }
+
+    void genresAreReplaced()
+    {
+        LibraryStore store;
+        QVERIFY(store.open(QStringLiteral(":memory:")));
+        Genre pop;
+        pop.name = QStringLiteral("Pop");
+        pop.songCount = 5;
+        Genre ambient;
+        ambient.name = QStringLiteral("ambient");
+        QVERIFY(store.replaceGenres({pop, ambient}));
+        QVERIFY(store.replaceGenres({pop}));
+        const QVariantList rows = store.fetch(query(LibraryEntity::Genre), 0, 10);
+        QCOMPARE(rows.size(), 1);
+        QCOMPARE(rows.first().value<Genre>().songCount, 5);
+    }
+
+    void playlistKeepsOrderAndDuplicates()
+    {
+        LibraryStore store;
+        QVERIFY(store.open(QStringLiteral(":memory:")));
+        QVERIFY(store.upsertSongs({makeSong(QStringLiteral("s1"), QStringLiteral("A")), makeSong(QStringLiteral("s2"), QStringLiteral("B"))}, 1));
+        Playlist playlist;
+        playlist.id = QStringLiteral("p1");
+        playlist.name = QStringLiteral("Mix");
+        QVERIFY(store.replacePlaylists({playlist}));
+        QVERIFY(store.setPlaylistSongs(QStringLiteral("p1"), {QStringLiteral("s2"), QStringLiteral("s1"), QStringLiteral("s2")}));
+
+        LibraryQuery q = query(LibraryEntity::Song);
+        q.playlistId = QStringLiteral("p1");
+        QCOMPARE(ids<Song>(store.fetch(q, 0, 10)), list({"s2", "s1", "s2"}));
+        QCOMPARE(store.count(q), 3);
+
+        QVERIFY(store.setPlaylistSongs(QStringLiteral("p1"), {QStringLiteral("s1")}));
+        QCOMPARE(ids<Song>(store.fetch(q, 0, 10)), list({"s1"}));
+    }
+
+    void replacePlaylistsRemovesMissingPlaylistsAndTheirSongs()
+    {
+        LibraryStore store;
+        QVERIFY(store.open(QStringLiteral(":memory:")));
+        Playlist one;
+        one.id = QStringLiteral("p1");
+        one.name = QStringLiteral("One");
+        Playlist two;
+        two.id = QStringLiteral("p2");
+        two.name = QStringLiteral("Two");
+        QVERIFY(store.replacePlaylists({one, two}));
+        QVERIFY(store.setPlaylistSongs(QStringLiteral("p1"), {QStringLiteral("s1")}));
+        QVERIFY(store.setPlaylistSongs(QStringLiteral("p2"), {QStringLiteral("s1")}));
+
+        two.name = QStringLiteral("Renamed");
+        QVERIFY(store.replacePlaylists({two}));
+        QCOMPARE(store.playlistIds(), list({"p2"}));
+        QCOMPARE(store.fetch(query(LibraryEntity::Playlist), 0, 10).first().value<Playlist>().name, QStringLiteral("Renamed"));
+
+        // The songs of the kept playlist stay. The songs of the removed playlist go.
+        LibraryQuery q = query(LibraryEntity::Song);
+        q.playlistId = QStringLiteral("p2");
+        QVERIFY(store.upsertSongs({makeSong(QStringLiteral("s1"), QStringLiteral("A"))}, 1));
+        QCOMPARE(store.count(q), 1);
+        q.playlistId = QStringLiteral("p1");
+        QCOMPARE(store.count(q), 0);
+    }
+
+    void songCoverArtComesFromTheAlbum()
+    {
+        LibraryStore store;
+        QVERIFY(store.open(QStringLiteral(":memory:")));
+        Album album = makeAlbum(QStringLiteral("al"), QStringLiteral("Album"));
+        album.coverArtId = QStringLiteral("al-al");
+        QVERIFY(store.upsertAlbums({album}, 1));
+        Song own = makeSong(QStringLiteral("s1"), QStringLiteral("A"), QStringLiteral("al"));
+        own.coverArtId = QStringLiteral("mf-s1");
+        QVERIFY(store.upsertSongs({own, makeSong(QStringLiteral("s2"), QStringLiteral("B"), QStringLiteral("al")), makeSong(QStringLiteral("s3"), QStringLiteral("C"))}, 1));
+        QVERIFY(store.fillSongCoverArtFromAlbums());
+
+        QHash<QString, QString> cover;
+        for (const QVariant &row : store.fetch(query(LibraryEntity::Song), 0, 10)) {
+            cover.insert(row.value<Song>().id, row.value<Song>().coverArtId);
+        }
+        QCOMPARE(cover.value(QStringLiteral("s1")), QStringLiteral("mf-s1"));
+        QCOMPARE(cover.value(QStringLiteral("s2")), QStringLiteral("al-al"));
+        QCOMPARE(cover.value(QStringLiteral("s3")), QString());
+    }
+};
+
+QTEST_MAIN(TestLibraryStore)
+#include "tst_librarystore.moc"

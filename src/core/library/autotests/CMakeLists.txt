@@ -1,2 +1,3 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 araeplay_add_test(tst_song SOURCE tst_song.cpp LIBS Araeplay::library)
+araeplay_add_test(tst_librarystore SOURCE tst_librarystore.cpp LIBS Araeplay::library)

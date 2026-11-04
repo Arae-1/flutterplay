@@ -11,6 +11,9 @@ namespace Araeplay
 struct ServerProfile {
     QUrl baseUrl;
     QString userName;
+    /// Identifier of the stored profile. It names the data directory and the credential entry.
+    /// Empty until the profile store saves the profile.
+    QString id;
 
     /// True when the address uses a scheme and a host that the clients can use.
     bool isValid() const;

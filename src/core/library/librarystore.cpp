@@ -1,0 +1,693 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "core/library/librarystore.h"
+
+#include <QDir>
+#include <QFile>
+#include <QSqlError>
+#include <QSet>
+#include <QSqlQuery>
+#include <QUuid>
+
+#include <functional>
+
+namespace Araeplay
+{
+namespace
+{
+const QString kMigrationDirectory = QStringLiteral(":/araeplay/library/migrations");
+
+const char *const kArtistColumns = "id, name, sort_name, album_count, cover_art_id, starred_at, rating";
+const char *const kAlbumColumns = "id, name, sort_name, artist_id, artist_name, year, genre, song_count, duration_ms, cover_art_id, created_at, starred_at, rating";
+const char *const kSongColumns =
+    "id, album_id, album_name, artist_id, artist_name, title, track_no, disc_no, duration_ms, year, genre, suffix, bitrate, size, path, "
+    "cover_art_id, starred_at, rating, play_count, rg_track_gain, rg_album_gain, rg_track_peak, rg_album_peak";
+const char *const kGenreColumns = "name, song_count, album_count";
+const char *const kPlaylistColumns = "id, name, owner, public, song_count, duration_ms, updated_at, cover_art_id";
+
+// A null QString is stored as NULL. The columns for text do not allow NULL, so bind a QString as a value that is never null.
+QString text(const QString &value)
+{
+    return value.isNull() ? QString(QLatin1String("")) : value;
+}
+
+QString sortKey(const QString &sortName, const QString &name)
+{
+    return text((sortName.isEmpty() ? name : sortName).toCaseFolded());
+}
+
+QVariant nullableDouble(double value)
+{
+    return qIsNaN(value) ? QVariant(QMetaType::fromType<double>()) : QVariant(value);
+}
+
+double doubleOrNaN(const QVariant &value)
+{
+    return value.isNull() ? qQNaN() : value.toDouble();
+}
+
+Artist artistFromRow(const QSqlQuery &q)
+{
+    Artist artist;
+    artist.id = q.value(0).toString();
+    artist.name = q.value(1).toString();
+    artist.sortName = q.value(2).toString();
+    artist.albumCount = q.value(3).toInt();
+    artist.coverArtId = q.value(4).toString();
+    artist.starredAt = q.value(5).toString();
+    artist.rating = q.value(6).toInt();
+    return artist;
+}
+
+Album albumFromRow(const QSqlQuery &q)
+{
+    Album album;
+    album.id = q.value(0).toString();
+    album.name = q.value(1).toString();
+    album.sortName = q.value(2).toString();
+    album.artistId = q.value(3).toString();
+    album.artistName = q.value(4).toString();
+    album.year = q.value(5).toInt();
+    album.genre = q.value(6).toString();
+    album.songCount = q.value(7).toInt();
+    album.durationMs = q.value(8).toLongLong();
+    album.coverArtId = q.value(9).toString();
+    album.createdAt = q.value(10).toString();
+    album.starredAt = q.value(11).toString();
+    album.rating = q.value(12).toInt();
+    return album;
+}
+
+Song songFromRow(const QSqlQuery &q)
+{
+    Song song;
+    song.id = q.value(0).toString();
+    song.albumId = q.value(1).toString();
+    song.albumName = q.value(2).toString();
+    song.artistId = q.value(3).toString();
+    song.artistName = q.value(4).toString();
+    song.title = q.value(5).toString();
+    song.trackNumber = q.value(6).toInt();
+    song.discNumber = q.value(7).toInt();
+    song.durationMs = q.value(8).toLongLong();
+    song.year = q.value(9).toInt();
+    song.genre = q.value(10).toString();
+    song.suffix = q.value(11).toString();
+    song.bitRate = q.value(12).toInt();
+    song.size = q.value(13).toLongLong();
+    song.path = q.value(14).toString();
+    song.coverArtId = q.value(15).toString();
+    song.starredAt = q.value(16).toString();
+    song.rating = q.value(17).toInt();
+    song.playCount = q.value(18).toLongLong();
+    song.replayGainTrackGain = doubleOrNaN(q.value(19));
+    song.replayGainAlbumGain = doubleOrNaN(q.value(20));
+    song.replayGainTrackPeak = doubleOrNaN(q.value(21));
+    song.replayGainAlbumPeak = doubleOrNaN(q.value(22));
+    return song;
+}
+
+Genre genreFromRow(const QSqlQuery &q)
+{
+    Genre genre;
+    genre.name = q.value(0).toString();
+    genre.songCount = q.value(1).toInt();
+    genre.albumCount = q.value(2).toInt();
+    return genre;
+}
+
+Playlist playlistFromRow(const QSqlQuery &q)
+{
+    Playlist playlist;
+    playlist.id = q.value(0).toString();
+    playlist.name = q.value(1).toString();
+    playlist.owner = q.value(2).toString();
+    playlist.isPublic = q.value(3).toBool();
+    playlist.songCount = q.value(4).toInt();
+    playlist.durationMs = q.value(5).toLongLong();
+    playlist.updatedAt = q.value(6).toString();
+    playlist.coverArtId = q.value(7).toString();
+    return playlist;
+}
+
+/// The parts of a SELECT statement for a query. Every value goes through a bound parameter.
+struct SelectParts {
+    QString columns;
+    QString from;
+    QStringList where;
+    QVariantList binds;
+    QString orderBy;
+};
+
+void addFilter(SelectParts &parts, const QString &column, const QString &value)
+{
+    if (!value.isEmpty()) {
+        parts.where.append(column + QStringLiteral(" = ?"));
+        parts.binds.append(value);
+    }
+}
+
+SelectParts selectParts(const LibraryQuery &query)
+{
+    SelectParts parts;
+    switch (query.entity) {
+    case LibraryEntity::Album:
+        parts.columns = QLatin1String(kAlbumColumns);
+        parts.from = QStringLiteral("album");
+        addFilter(parts, QStringLiteral("artist_id"), query.artistId);
+        addFilter(parts, QStringLiteral("genre"), query.genre);
+        if (query.starredOnly) {
+            parts.where.append(QStringLiteral("starred_at <> ''"));
+        }
+        if (query.sort == QLatin1String("artist")) {
+            parts.orderBy = QStringLiteral("artist_name COLLATE NOCASE, year, sort_key, id");
+        } else if (query.sort == QLatin1String("year")) {
+            parts.orderBy = QStringLiteral("year DESC, sort_key, id");
+        } else if (query.sort == QLatin1String("newest")) {
+            parts.orderBy = QStringLiteral("created_at DESC, sort_key, id");
+        } else {
+            parts.orderBy = QStringLiteral("sort_key, id");
+        }
+        break;
+    case LibraryEntity::Artist:
+        parts.columns = QLatin1String(kArtistColumns);
+        parts.from = QStringLiteral("artist");
+        if (query.starredOnly) {
+            parts.where.append(QStringLiteral("starred_at <> ''"));
+        }
+        parts.orderBy = QStringLiteral("sort_key, id");
+        break;
+    case LibraryEntity::Song:
+        parts.columns = QLatin1String(kSongColumns);
+        parts.from = QStringLiteral("song");
+        addFilter(parts, QStringLiteral("album_id"), query.albumId);
+        addFilter(parts, QStringLiteral("artist_id"), query.artistId);
+        addFilter(parts, QStringLiteral("genre"), query.genre);
+        if (query.starredOnly) {
+            parts.where.append(QStringLiteral("starred_at <> ''"));
+        }
+        if (!query.playlistId.isEmpty()) {
+            parts.from = QStringLiteral("playlist_song JOIN song ON song.id = playlist_song.song_id");
+            addFilter(parts, QStringLiteral("playlist_song.playlist_id"), query.playlistId);
+            parts.orderBy = QStringLiteral("playlist_song.position");
+        } else if (query.sort == QLatin1String("album") || (query.sort != QLatin1String("title") && !query.albumId.isEmpty())) {
+            parts.orderBy = QStringLiteral("album_name COLLATE NOCASE, album_id, disc_no, track_no, id");
+        } else {
+            parts.orderBy = QStringLiteral("sort_key, id");
+        }
+        break;
+    case LibraryEntity::Genre:
+        parts.columns = QLatin1String(kGenreColumns);
+        parts.from = QStringLiteral("genre");
+        parts.orderBy = QStringLiteral("sort_key, name");
+        break;
+    case LibraryEntity::Playlist:
+        parts.columns = QLatin1String(kPlaylistColumns);
+        parts.from = QStringLiteral("playlist");
+        parts.orderBy = QStringLiteral("sort_key, id");
+        break;
+    }
+    return parts;
+}
+
+QString whereClause(const SelectParts &parts)
+{
+    return parts.where.isEmpty() ? QString() : QStringLiteral(" WHERE ") + parts.where.join(QStringLiteral(" AND "));
+}
+} // namespace
+
+LibraryStore::LibraryStore()
+    : m_connectionName(QStringLiteral("araeplay-library-") + QUuid::createUuid().toString(QUuid::WithoutBraces))
+{
+}
+
+LibraryStore::~LibraryStore()
+{
+    close();
+}
+
+QSqlDatabase LibraryStore::database() const
+{
+    return QSqlDatabase::database(m_connectionName, false);
+}
+
+bool LibraryStore::fail(const QString &message)
+{
+    m_lastError = message;
+    return false;
+}
+
+bool LibraryStore::open(const QString &path)
+{
+    close();
+    m_lastError.clear();
+
+    QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), m_connectionName);
+    db.setDatabaseName(path);
+    if (!db.open()) {
+        const QString message = db.lastError().text();
+        db = QSqlDatabase();
+        QSqlDatabase::removeDatabase(m_connectionName);
+        return fail(message);
+    }
+    m_open = true;
+
+    // WAL gives fast writes and lets other connections read during a write.
+    // The pragma returns a row, so run it as a query. A database in memory ignores it.
+    if (!exec(QStringLiteral("PRAGMA journal_mode = WAL")) || !exec(QStringLiteral("PRAGMA synchronous = NORMAL"))) {
+        close();
+        return false;
+    }
+    if (!schemaUp()) {
+        const QString message = m_lastError;
+        close();
+        return fail(message);
+    }
+    return true;
+}
+
+void LibraryStore::close()
+{
+    if (!m_open) {
+        return;
+    }
+    m_open = false;
+    {
+        QSqlDatabase db = database();
+        db.close();
+    }
+    QSqlDatabase::removeDatabase(m_connectionName);
+}
+
+bool LibraryStore::exec(const QString &sql, const QVariantList &binds)
+{
+    QSqlQuery query(database());
+    if (!query.prepare(sql)) {
+        return fail(query.lastError().text());
+    }
+    for (const QVariant &value : binds) {
+        query.addBindValue(value);
+    }
+    if (!query.exec()) {
+        return fail(query.lastError().text());
+    }
+    return true;
+}
+
+bool LibraryStore::schemaUp()
+{
+    QSqlQuery versionQuery(database());
+    if (!versionQuery.exec(QStringLiteral("PRAGMA user_version")) || !versionQuery.next()) {
+        return fail(versionQuery.lastError().text());
+    }
+    const int currentVersion = versionQuery.value(0).toInt();
+    versionQuery.finish();
+
+    const QStringList migrations = QDir(kMigrationDirectory).entryList({QStringLiteral("*.sql")}, QDir::Files, QDir::Name);
+    if (currentVersion > migrations.size()) {
+        return fail(QStringLiteral("The database has schema version %1. This program knows version %2.").arg(currentVersion).arg(migrations.size()));
+    }
+
+    for (int index = currentVersion; index < migrations.size(); ++index) {
+        QFile file(kMigrationDirectory + QLatin1Char('/') + migrations.at(index));
+        if (!file.open(QIODevice::ReadOnly)) {
+            return fail(QStringLiteral("Cannot read the migration %1.").arg(migrations.at(index)));
+        }
+        // Remove the comment lines, then run the statements one by one.
+        QStringList lines;
+        for (const QString &line : QString::fromUtf8(file.readAll()).split(QLatin1Char('\n'))) {
+            if (!line.trimmed().startsWith(QLatin1String("--"))) {
+                lines.append(line);
+            }
+        }
+        const QStringList statements = lines.join(QLatin1Char('\n')).split(QLatin1Char(';'), Qt::SkipEmptyParts);
+
+        QSqlDatabase db = database();
+        if (!db.transaction()) {
+            return fail(db.lastError().text());
+        }
+        bool ok = true;
+        for (const QString &statement : statements) {
+            if (!statement.trimmed().isEmpty() && !exec(statement)) {
+                ok = false;
+                break;
+            }
+        }
+        // PRAGMA user_version does not accept a bound value.
+        ok = ok && exec(QStringLiteral("PRAGMA user_version = %1").arg(index + 1));
+        if (!ok) {
+            db.rollback();
+            return false;
+        }
+        if (!db.commit()) {
+            return fail(db.lastError().text());
+        }
+    }
+    return true;
+}
+
+QString LibraryStore::syncState(const QString &key) const
+{
+    QSqlQuery query(database());
+    query.prepare(QStringLiteral("SELECT value FROM sync_state WHERE key = ?"));
+    query.addBindValue(key);
+    return query.exec() && query.next() ? query.value(0).toString() : QString();
+}
+
+bool LibraryStore::setSyncState(const QString &key, const QString &value)
+{
+    return exec(QStringLiteral("INSERT INTO sync_state(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"), {key, value});
+}
+
+int LibraryStore::nextGeneration()
+{
+    const int generation = syncState(QStringLiteral("generation")).toInt() + 1;
+    return setSyncState(QStringLiteral("generation"), QString::number(generation)) ? generation : 0;
+}
+
+bool LibraryStore::transaction(const std::function<bool()> &body)
+{
+    QSqlDatabase db = database();
+    if (!db.transaction()) {
+        return fail(db.lastError().text());
+    }
+    if (!body()) {
+        db.rollback();
+        return false;
+    }
+    if (!db.commit()) {
+        return fail(db.lastError().text());
+    }
+    return true;
+}
+
+bool LibraryStore::upsertArtists(const QList<Artist> &artists, int generation)
+{
+    return transaction([&]() {
+        QSqlQuery query(database());
+        query.prepare(QStringLiteral(
+            "INSERT INTO artist(id, name, sort_name, sort_key, album_count, cover_art_id, starred_at, rating, seen) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(id) DO UPDATE SET name = excluded.name, sort_name = excluded.sort_name, sort_key = excluded.sort_key, "
+            "album_count = excluded.album_count, cover_art_id = excluded.cover_art_id, starred_at = excluded.starred_at, "
+            "rating = excluded.rating, seen = excluded.seen"));
+        for (const Artist &artist : artists) {
+            int column = 0;
+            query.bindValue(column++, text(artist.id));
+            query.bindValue(column++, text(artist.name));
+            query.bindValue(column++, text(artist.sortName));
+            query.bindValue(column++, sortKey(artist.sortName, artist.name));
+            query.bindValue(column++, artist.albumCount);
+            query.bindValue(column++, text(artist.coverArtId));
+            query.bindValue(column++, text(artist.starredAt));
+            query.bindValue(column++, artist.rating);
+            query.bindValue(column++, generation);
+            if (!query.exec()) {
+                return fail(query.lastError().text());
+            }
+        }
+        return true;
+    });
+}
+
+bool LibraryStore::upsertAlbums(const QList<Album> &albums, int generation)
+{
+    return transaction([&]() {
+        QSqlQuery query(database());
+        query.prepare(QStringLiteral(
+            "INSERT INTO album(id, name, sort_name, sort_key, artist_id, artist_name, year, genre, song_count, duration_ms, cover_art_id, "
+            "created_at, starred_at, rating, seen) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(id) DO UPDATE SET name = excluded.name, sort_name = excluded.sort_name, sort_key = excluded.sort_key, "
+            "artist_id = excluded.artist_id, artist_name = excluded.artist_name, year = excluded.year, genre = excluded.genre, "
+            "song_count = excluded.song_count, duration_ms = excluded.duration_ms, cover_art_id = excluded.cover_art_id, "
+            "created_at = excluded.created_at, starred_at = excluded.starred_at, rating = excluded.rating, seen = excluded.seen"));
+        for (const Album &album : albums) {
+            int column = 0;
+            query.bindValue(column++, text(album.id));
+            query.bindValue(column++, text(album.name));
+            query.bindValue(column++, text(album.sortName));
+            query.bindValue(column++, sortKey(album.sortName, album.name));
+            query.bindValue(column++, text(album.artistId));
+            query.bindValue(column++, text(album.artistName));
+            query.bindValue(column++, album.year);
+            query.bindValue(column++, text(album.genre));
+            query.bindValue(column++, album.songCount);
+            query.bindValue(column++, album.durationMs);
+            query.bindValue(column++, text(album.coverArtId));
+            query.bindValue(column++, text(album.createdAt));
+            query.bindValue(column++, text(album.starredAt));
+            query.bindValue(column++, album.rating);
+            query.bindValue(column++, generation);
+            if (!query.exec()) {
+                return fail(query.lastError().text());
+            }
+        }
+        return true;
+    });
+}
+
+bool LibraryStore::upsertSongs(const QList<Song> &songs, int generation)
+{
+    return transaction([&]() {
+        QSqlQuery query(database());
+        query.prepare(QStringLiteral(
+            "INSERT INTO song(id, album_id, album_name, artist_id, artist_name, title, sort_key, track_no, disc_no, duration_ms, year, genre, "
+            "suffix, bitrate, size, path, cover_art_id, starred_at, rating, play_count, rg_track_gain, rg_album_gain, rg_track_peak, "
+            "rg_album_peak, seen) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(id) DO UPDATE SET album_id = excluded.album_id, album_name = excluded.album_name, artist_id = excluded.artist_id, "
+            "artist_name = excluded.artist_name, title = excluded.title, sort_key = excluded.sort_key, track_no = excluded.track_no, "
+            "disc_no = excluded.disc_no, duration_ms = excluded.duration_ms, year = excluded.year, genre = excluded.genre, "
+            "suffix = excluded.suffix, bitrate = excluded.bitrate, size = excluded.size, path = excluded.path, "
+            "cover_art_id = excluded.cover_art_id, starred_at = excluded.starred_at, rating = excluded.rating, "
+            "play_count = excluded.play_count, rg_track_gain = excluded.rg_track_gain, rg_album_gain = excluded.rg_album_gain, "
+            "rg_track_peak = excluded.rg_track_peak, rg_album_peak = excluded.rg_album_peak, seen = excluded.seen"));
+        for (const Song &song : songs) {
+            int column = 0;
+            query.bindValue(column++, text(song.id));
+            query.bindValue(column++, text(song.albumId));
+            query.bindValue(column++, text(song.albumName));
+            query.bindValue(column++, text(song.artistId));
+            query.bindValue(column++, text(song.artistName));
+            query.bindValue(column++, text(song.title));
+            query.bindValue(column++, text(song.title.toCaseFolded()));
+            query.bindValue(column++, song.trackNumber);
+            query.bindValue(column++, song.discNumber);
+            query.bindValue(column++, song.durationMs);
+            query.bindValue(column++, song.year);
+            query.bindValue(column++, text(song.genre));
+            query.bindValue(column++, text(song.suffix));
+            query.bindValue(column++, song.bitRate);
+            query.bindValue(column++, song.size);
+            query.bindValue(column++, text(song.path));
+            query.bindValue(column++, text(song.coverArtId));
+            query.bindValue(column++, text(song.starredAt));
+            query.bindValue(column++, song.rating);
+            query.bindValue(column++, song.playCount);
+            query.bindValue(column++, nullableDouble(song.replayGainTrackGain));
+            query.bindValue(column++, nullableDouble(song.replayGainAlbumGain));
+            query.bindValue(column++, nullableDouble(song.replayGainTrackPeak));
+            query.bindValue(column++, nullableDouble(song.replayGainAlbumPeak));
+            query.bindValue(column++, generation);
+            if (!query.exec()) {
+                return fail(query.lastError().text());
+            }
+        }
+        return true;
+    });
+}
+
+bool LibraryStore::replaceGenres(const QList<Genre> &genres)
+{
+    return transaction([&]() {
+        if (!exec(QStringLiteral("DELETE FROM genre"))) {
+            return false;
+        }
+        QSqlQuery query(database());
+        query.prepare(QStringLiteral("INSERT OR REPLACE INTO genre(name, sort_key, song_count, album_count) VALUES(?, ?, ?, ?)"));
+        for (const Genre &genre : genres) {
+            int column = 0;
+            query.bindValue(column++, text(genre.name));
+            query.bindValue(column++, text(genre.name.toCaseFolded()));
+            query.bindValue(column++, genre.songCount);
+            query.bindValue(column++, genre.albumCount);
+            if (!query.exec()) {
+                return fail(query.lastError().text());
+            }
+        }
+        return true;
+    });
+}
+
+bool LibraryStore::replacePlaylists(const QList<Playlist> &playlists)
+{
+    return transaction([&]() {
+        QSet<QString> keep;
+        for (const Playlist &playlist : playlists) {
+            keep.insert(playlist.id);
+        }
+        for (const QString &id : playlistIds()) {
+            if (!keep.contains(id)
+                && (!exec(QStringLiteral("DELETE FROM playlist WHERE id = ?"), {id}) || !exec(QStringLiteral("DELETE FROM playlist_song WHERE playlist_id = ?"), {id}))) {
+                return false;
+            }
+        }
+        QSqlQuery query(database());
+        query.prepare(QStringLiteral(
+            "INSERT INTO playlist(id, name, sort_key, owner, public, song_count, duration_ms, updated_at, cover_art_id) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(id) DO UPDATE SET name = excluded.name, sort_key = excluded.sort_key, owner = excluded.owner, public = excluded.public, "
+            "song_count = excluded.song_count, duration_ms = excluded.duration_ms, updated_at = excluded.updated_at, cover_art_id = excluded.cover_art_id"));
+        for (const Playlist &playlist : playlists) {
+            int column = 0;
+            query.bindValue(column++, text(playlist.id));
+            query.bindValue(column++, text(playlist.name));
+            query.bindValue(column++, text(playlist.name.toCaseFolded()));
+            query.bindValue(column++, text(playlist.owner));
+            query.bindValue(column++, playlist.isPublic ? 1 : 0);
+            query.bindValue(column++, playlist.songCount);
+            query.bindValue(column++, playlist.durationMs);
+            query.bindValue(column++, text(playlist.updatedAt));
+            query.bindValue(column++, text(playlist.coverArtId));
+            if (!query.exec()) {
+                return fail(query.lastError().text());
+            }
+        }
+        return true;
+    });
+}
+
+bool LibraryStore::setPlaylistSongs(const QString &playlistId, const QStringList &songIds)
+{
+    return transaction([&]() {
+        if (!exec(QStringLiteral("DELETE FROM playlist_song WHERE playlist_id = ?"), {playlistId})) {
+            return false;
+        }
+        QSqlQuery query(database());
+        query.prepare(QStringLiteral("INSERT INTO playlist_song(playlist_id, position, song_id) VALUES(?, ?, ?)"));
+        int position = 0;
+        for (const QString &songId : songIds) {
+            query.bindValue(0, text(playlistId));
+            query.bindValue(1, position++);
+            query.bindValue(2, text(songId));
+            if (!query.exec()) {
+                return fail(query.lastError().text());
+            }
+        }
+        return true;
+    });
+}
+
+bool LibraryStore::replaceStarred(const StarredItems &starred)
+{
+    const auto mark = [this](const QString &table, const auto &items) {
+        if (!exec(QStringLiteral("UPDATE %1 SET starred_at = ''").arg(table))) {
+            return false;
+        }
+        QSqlQuery query(database());
+        query.prepare(QStringLiteral("UPDATE %1 SET starred_at = ? WHERE id = ?").arg(table));
+        for (const auto &item : items) {
+            // A server that gives no time stamp still marks the item as starred.
+            query.bindValue(0, text(item.starredAt.isEmpty() ? QStringLiteral("1") : item.starredAt));
+            query.bindValue(1, text(item.id));
+            if (!query.exec()) {
+                return fail(query.lastError().text());
+            }
+        }
+        return true;
+    };
+    return transaction([&]() {
+        return mark(QStringLiteral("artist"), starred.artists) && mark(QStringLiteral("album"), starred.albums)
+            && mark(QStringLiteral("song"), starred.songs);
+    });
+}
+
+bool LibraryStore::prune(int generation)
+{
+    return transaction([&]() {
+        for (const QString &table : {QStringLiteral("artist"), QStringLiteral("album"), QStringLiteral("song")}) {
+            if (!exec(QStringLiteral("DELETE FROM %1 WHERE seen < ?").arg(table), {generation})) {
+                return false;
+            }
+        }
+        return true;
+    });
+}
+
+bool LibraryStore::fillSongCoverArtFromAlbums()
+{
+    return exec(QStringLiteral("UPDATE song SET cover_art_id = (SELECT cover_art_id FROM album WHERE album.id = song.album_id) "
+                               "WHERE cover_art_id = '' AND album_id <> ''"));
+}
+
+QVariantList LibraryStore::fetch(const LibraryQuery &query, int offset, int limit) const
+{
+    const SelectParts parts = selectParts(query);
+    const QString sql = QStringLiteral("SELECT %1 FROM %2%3 ORDER BY %4 LIMIT ? OFFSET ?").arg(parts.columns, parts.from, whereClause(parts), parts.orderBy);
+
+    QSqlQuery q(database());
+    q.setForwardOnly(true);
+    q.prepare(sql);
+    for (const QVariant &value : parts.binds) {
+        q.addBindValue(value);
+    }
+    q.addBindValue(limit);
+    q.addBindValue(offset);
+
+    QVariantList rows;
+    if (!q.exec()) {
+        return rows;
+    }
+    while (q.next()) {
+        switch (query.entity) {
+        case LibraryEntity::Album:
+            rows.append(QVariant::fromValue(albumFromRow(q)));
+            break;
+        case LibraryEntity::Artist:
+            rows.append(QVariant::fromValue(artistFromRow(q)));
+            break;
+        case LibraryEntity::Song:
+            rows.append(QVariant::fromValue(songFromRow(q)));
+            break;
+        case LibraryEntity::Genre:
+            rows.append(QVariant::fromValue(genreFromRow(q)));
+            break;
+        case LibraryEntity::Playlist:
+            rows.append(QVariant::fromValue(playlistFromRow(q)));
+            break;
+        }
+    }
+    return rows;
+}
+
+int LibraryStore::count(const LibraryQuery &query) const
+{
+    const SelectParts parts = selectParts(query);
+    QSqlQuery q(database());
+    q.prepare(QStringLiteral("SELECT COUNT(*) FROM %1%2").arg(parts.from, whereClause(parts)));
+    for (const QVariant &value : parts.binds) {
+        q.addBindValue(value);
+    }
+    return q.exec() && q.next() ? q.value(0).toInt() : 0;
+}
+
+QStringList LibraryStore::albumIds() const
+{
+    QStringList ids;
+    QSqlQuery q(database());
+    if (q.exec(QStringLiteral("SELECT id FROM album ORDER BY id"))) {
+        while (q.next()) {
+            ids.append(q.value(0).toString());
+        }
+    }
+    return ids;
+}
+
+QStringList LibraryStore::playlistIds() const
+{
+    QStringList ids;
+    QSqlQuery q(database());
+    if (q.exec(QStringLiteral("SELECT id FROM playlist ORDER BY id"))) {
+        while (q.next()) {
+            ids.append(q.value(0).toString());
+        }
+    }
+    return ids;
+}
+} // namespace Araeplay
