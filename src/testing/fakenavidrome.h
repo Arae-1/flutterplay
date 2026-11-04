@@ -20,7 +20,8 @@ class FakeNavidrome : public QObject
     Q_OBJECT
 
 public:
-    FakeNavidrome(int artists, int albumsPerArtist, int songsPerAlbum, QObject *parent = nullptr);
+    /// With "useTls" the server speaks HTTPS with the self-signed test certificate.
+    FakeNavidrome(int artists, int albumsPerArtist, int songsPerAlbum, bool useTls = false, QObject *parent = nullptr);
 
     bool start();
     QUrl url() const

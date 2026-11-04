@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+add_subdirectory(glue)
+
 add_executable(araeplay)
 
 ecm_add_qml_module(araeplay
@@ -23,6 +25,7 @@ target_link_libraries(araeplay PRIVATE
     Araeplay::scrobble
     Araeplay::lyrics
     Araeplay::integration
+    Araeplay::uiglue
     Qt6::Quick
     Qt6::Qml
     Qt6::Gui

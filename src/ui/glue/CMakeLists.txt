@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# C++ glue between the core libraries and the QML pages.
+araeplay_add_module(uiglue
+    SOURCES
+        session.cpp
+    PUBLIC_LIBS
+        Araeplay::api
+        Araeplay::library
+        Araeplay::integration
+        Qt6::Core
+        Qt6::Network
+        KF6::I18n)
+
+if(BUILD_TESTING)
+    add_subdirectory(autotests)
+endif()

@@ -25,11 +25,12 @@ QString songId(int artist, int album, int song)
 }
 } // namespace
 
-FakeNavidrome::FakeNavidrome(int artists, int albumsPerArtist, int songsPerAlbum, QObject *parent)
+FakeNavidrome::FakeNavidrome(int artists, int albumsPerArtist, int songsPerAlbum, bool useTls, QObject *parent)
     : QObject(parent)
     , m_artists(artists)
     , m_albumsPerArtist(albumsPerArtist)
     , m_songsPerAlbum(songsPerAlbum)
+    , m_http(useTls)
 {
     m_http.setHandler([this](const MockRequest &request) {
         return handle(request);

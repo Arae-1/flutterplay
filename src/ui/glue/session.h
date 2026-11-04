@@ -1,0 +1,173 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "core/api/apierror.h"
+#include "core/api/httptransport.h"
+#include "core/api/nativeclient.h"
+#include "core/api/serverprofile.h"
+#include "core/api/subsonicclient.h"
+#include "core/library/coverartcache.h"
+#include "core/library/libraryservice.h"
+#include "core/library/librarysync.h"
+#include "core/library/profilestore.h"
+#include "integration/credentialstore.h"
+
+#include <QNetworkAccessManager>
+#include <QObject>
+
+#include <memory>
+
+namespace Araeplay
+{
+/// The connection of the application to one Navidrome server.
+///
+/// The session loads the saved server profile at start, reads its password from the credential store,
+/// opens the library cache, and syncs the library in the background. The user interface shows the cache
+/// at once and the sync adds the changes. The session also makes a new profile from the setup form.
+///
+/// All texts that the properties give to the user interface are translated.
+class Session : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(State state READ state NOTIFY stateChanged)
+    /// The server address and the user name of the saved profile, or of the last form input. For the setup form.
+    Q_PROPERTY(QString serverUrl READ serverUrl NOTIFY profileChanged)
+    Q_PROPERTY(QString userName READ userName NOTIFY profileChanged)
+    Q_PROPERTY(bool usesPlainHttp READ usesPlainHttp NOTIFY profileChanged)
+    /// The reason that the last connect attempt or the start failed. Empty when there is no error.
+    Q_PROPERTY(QString errorMessage READ errorMessage NOTIFY errorChanged)
+    Q_PROPERTY(bool syncing READ isSyncing NOTIFY syncingChanged)
+    /// A short text for the step of the sync. Empty when no sync runs.
+    Q_PROPERTY(QString syncStatus READ syncStatus NOTIFY syncStatusChanged)
+    /// Progress of the step from 0 to 1, or -1 when it is not known.
+    Q_PROPERTY(double syncProgress READ syncProgress NOTIFY syncStatusChanged)
+    /// The reason that the last sync failed. The cache stays usable. Empty when the last sync worked.
+    Q_PROPERTY(QString syncError READ syncError NOTIFY syncErrorChanged)
+    /// True when the last sync failed because the server refused the user name or the password.
+    Q_PROPERTY(bool syncNeedsSignIn READ syncNeedsSignIn NOTIFY syncErrorChanged)
+    /// The cache of the library. Null until a server is set up.
+    Q_PROPERTY(Araeplay::LibraryService *library READ library NOTIFY libraryChanged)
+
+public:
+    enum State {
+        NoServer, ///< The setup form is needed.
+        Connecting, ///< A connect attempt runs.
+        Ready, ///< A server is set up. The library is available.
+    };
+    Q_ENUM(State)
+
+    /// "dataDirectory" holds app.sqlite and the library cache of each profile. "cacheDirectory" holds the cover art.
+    /// The credential store must outlive the session.
+    Session(const QString &dataDirectory, const QString &cacheDirectory, CredentialStore *credentials, QObject *parent = nullptr);
+    ~Session() override;
+
+    State state() const
+    {
+        return m_state;
+    }
+    QString serverUrl() const;
+    QString userName() const
+    {
+        return m_formProfile.userName;
+    }
+    bool usesPlainHttp() const
+    {
+        return m_formProfile.usesPlainHttp();
+    }
+    QString errorMessage() const
+    {
+        return m_errorMessage;
+    }
+    bool isSyncing() const;
+    QString syncStatus() const
+    {
+        return m_syncStatus;
+    }
+    double syncProgress() const
+    {
+        return m_syncProgress;
+    }
+    QString syncError() const
+    {
+        return m_syncError;
+    }
+    bool syncNeedsSignIn() const
+    {
+        return m_syncNeedsSignIn;
+    }
+    LibraryService *library() const;
+
+    /// The cover art cache of the active server. Null when no server is set up.
+    CoverArtCache *coverArtCache() const;
+
+    /// Load the saved profile. Call this once after the construction.
+    Q_INVOKABLE void start();
+
+    /// Test the login and save the profile and the password. The address may omit the scheme. Then "https" is used.
+    Q_INVOKABLE void connectToServer(const QString &url, const QString &userName, const QString &password);
+
+    /// True when the address (as typed) leads to a connection without TLS.
+    Q_INVOKABLE bool isPlainHttp(const QString &url) const;
+
+    /// Read the library from the server again. With "force" the sync also reads the albums and songs
+    /// when the server reports no change.
+    Q_INVOKABLE void refresh(bool force = false);
+
+    /// Go back to the setup form with the address and user name of the saved profile. The profile and the cache stay.
+    Q_INVOKABLE void signInAgain();
+
+    /// Delete the profile, the saved password, and the cache.
+    Q_INVOKABLE void forgetServer();
+
+    /// Format a duration as "m:ss" or "h:mm:ss".
+    Q_INVOKABLE static QString formatDuration(qint64 durationMs);
+
+Q_SIGNALS:
+    void stateChanged();
+    void profileChanged();
+    void errorChanged();
+    void syncingChanged();
+    void syncStatusChanged();
+    void syncErrorChanged();
+    void libraryChanged();
+
+private:
+    /// The objects of one set-up server.
+    struct Server;
+
+    static ServerProfile profileFromForm(const QString &url, const QString &userName);
+
+    void setState(State state);
+    void setError(const QString &message);
+    void setSyncError(const QString &message, bool needsSignIn);
+    void setSyncStatus(const QString &status, double progress);
+
+    /// Create the clients for a profile and password.
+    std::unique_ptr<Server> makeServer(const ServerProfile &profile, const QString &password);
+    /// Open the library cache of the server, show it, and start a sync.
+    void openLibrary(std::unique_ptr<Server> server);
+    void discardServer();
+    void connectSyncSignals();
+
+    void finishConnect(std::unique_ptr<Server> server, const QString &password);
+
+    QString describe(const ApiError &error) const;
+
+    QString m_dataDirectory;
+    QString m_cacheDirectory;
+    CredentialStore *m_credentials;
+    QNetworkAccessManager m_manager;
+    HttpTransport m_transport;
+    ProfileStore m_profiles;
+
+    State m_state = NoServer;
+    ServerProfile m_formProfile; ///< The profile for the setup form.
+    QString m_errorMessage;
+    QString m_syncStatus;
+    double m_syncProgress = -1;
+    QString m_syncError;
+    bool m_syncNeedsSignIn = false;
+    std::unique_ptr<Server> m_server;
+    int m_connectRun = 0; ///< Changes when a connect attempt starts or ends. Callbacks of an old attempt do nothing.
+};
+} // namespace Araeplay
