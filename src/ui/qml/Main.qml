@@ -48,10 +48,12 @@ Kirigami.ApplicationWindow {
         id: mainDrawer
 
         // Without a server the sidebar is closed and cannot be opened.
+        // With a server the sidebar stays open next to the page. The button "Close Sidebar" collapses it.
+        // A handle at the top would show a second close button.
         modal: !root.ready
         collapsible: root.ready
         collapseButtonVisible: root.ready
-        handleVisible: root.ready
+        handleVisible: false
         drawerOpen: root.ready
         showHeaderWhenCollapsed: false
         title: Backend.serverUrl
