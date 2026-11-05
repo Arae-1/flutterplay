@@ -8,6 +8,8 @@
 #include <QJsonObject>
 #include <QObject>
 
+#include <optional>
+
 namespace Araeplay::Testing
 {
 /// A fake server that answers like a Navidrome server, with a generated library.
@@ -57,6 +59,18 @@ public:
     };
     StoredPlayQueue playQueue;
     int playQueueSaves = 0; ///< The number of successful save calls.
+
+    /// The ReplayGain values of a generated song. A song has none when its index in the album, plus 1, is a multiple of 4.
+    /// Then the song has the empty object "replayGain" (OpenSubsonic: the object must be there, and a missing value is left out).
+    /// The Subsonic answers hold "baseGain" and "fallbackGain" too. The native answers hold only the four values with the prefix "rg".
+    struct ReplayGain {
+        double trackGain;
+        double albumGain;
+        double trackPeak;
+        double albumPeak;
+    };
+    static std::optional<ReplayGain> replayGainOf(int album, int song);
+    static constexpr double kFallbackGain = -8.0;
 
     int totalAlbums() const
     {

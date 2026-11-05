@@ -170,7 +170,7 @@ private Q_SLOTS:
         const Song song = SubsonicParser::parseSong(object(R"({"id":"s1","title":"One","albumId":"al1","album":"Blue","artistId":"ar1","artist":"Aha",
             "track":3,"discNumber":2,"duration":185,"year":1999,"genre":"Pop","suffix":"flac","bitRate":900,"size":123456,"path":"a/b.flac",
             "coverArt":"mf-s1","starred":"2026-02-02T00:00:00Z","userRating":5,"playCount":7,
-            "replayGain":{"trackGain":-6.5,"albumGain":-7.0,"trackPeak":0.98}})"));
+            "replayGain":{"trackGain":-6.5,"albumGain":-7.0,"trackPeak":0.98,"baseGain":1.5,"fallbackGain":-8.1}})"));
         QCOMPARE(song.id, QStringLiteral("s1"));
         QCOMPARE(song.albumName, QStringLiteral("Blue"));
         QCOMPARE(song.trackNumber, 3);
@@ -185,12 +185,16 @@ private Q_SLOTS:
         QCOMPARE(song.replayGainAlbumGain, -7.0);
         QCOMPARE(song.replayGainTrackPeak, 0.98);
         QVERIFY(qIsNaN(song.replayGainAlbumPeak));
+        QCOMPARE(song.replayGainBaseGain, 1.5);
+        QCOMPARE(song.replayGainFallbackGain, -8.1);
     }
 
     void songWithoutReplayGain()
     {
         const Song song = SubsonicParser::parseSong(object(R"({"id":"s1"})"));
         QVERIFY(qIsNaN(song.replayGainTrackGain));
+        QVERIFY(qIsNaN(song.replayGainBaseGain));
+        QVERIFY(qIsNaN(song.replayGainFallbackGain));
     }
 
     void albumDetailHasSongs()

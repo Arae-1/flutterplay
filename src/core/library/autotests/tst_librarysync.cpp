@@ -158,6 +158,35 @@ private Q_SLOTS:
         QCOMPARE(songs.first().value<Song>().trackNumber, 1);
     }
 
+    void replayGainValuesOfTheServerAreStored()
+    {
+        // The native API and the OpenSubsonic API give the same four values. A song without data has no value.
+        for (const bool native : {true, false}) {
+            Environment env(2, 2, 4);
+            env.server.nativeEnabled = native;
+            QVERIFY(env.runSync());
+            const QVariantList songs = env.read<QVariantList>([](LibraryStore &store) {
+                LibraryQuery q = query(LibraryEntity::Song);
+                q.albumId = QStringLiteral("al1-1");
+                return store.fetch(q, 0, 100);
+            });
+            QCOMPARE(songs.size(), 4);
+            for (int index = 0; index < songs.size(); ++index) {
+                const Song song = songs.at(index).value<Song>();
+                const auto expected = FakeNavidrome::replayGainOf(1, song.trackNumber - 1);
+                if (!expected) {
+                    QVERIFY(qIsNaN(song.replayGainTrackGain) && qIsNaN(song.replayGainAlbumGain));
+                    QVERIFY(qIsNaN(song.replayGainTrackPeak) && qIsNaN(song.replayGainAlbumPeak));
+                    continue;
+                }
+                QCOMPARE(song.replayGainTrackGain, expected->trackGain);
+                QCOMPARE(song.replayGainAlbumGain, expected->albumGain);
+                QCOMPARE(song.replayGainTrackPeak, expected->trackPeak);
+                QCOMPARE(song.replayGainAlbumPeak, expected->albumPeak);
+            }
+        }
+    }
+
     void playlistsAndStarredItemsAreStored()
     {
         Environment env(2, 2, 3);

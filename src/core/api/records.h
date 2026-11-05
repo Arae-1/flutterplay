@@ -125,6 +125,10 @@ public:
     double replayGainAlbumGain = qQNaN();
     double replayGainTrackPeak = qQNaN();
     double replayGainAlbumPeak = qQNaN();
+    /// Only the OpenSubsonic answers hold these two values. The native API of Navidrome, which fills the library cache, holds none.
+    /// So the library cache does not store them, and the player does not use them.
+    double replayGainBaseGain = qQNaN();
+    double replayGainFallbackGain = qQNaN();
 
     bool isStarred() const
     {

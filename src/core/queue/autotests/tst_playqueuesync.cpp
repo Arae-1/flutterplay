@@ -88,6 +88,13 @@ private Q_SLOTS:
         const auto stored = restored.first().first().value<ServerPlayQueue>();
         QCOMPARE(stored.songs.size(), 3);
         QCOMPARE(stored.songs.at(1).id, QStringLiteral("s0-0-1"));
+        // The OpenSubsonic answer holds the ReplayGain object of the fake server, with the base gain and the fallback gain.
+        const auto gain = FakeNavidrome::replayGainOf(0, 1);
+        QVERIFY(gain.has_value());
+        QCOMPARE(stored.songs.at(1).replayGainTrackGain, gain->trackGain);
+        QCOMPARE(stored.songs.at(1).replayGainAlbumPeak, gain->albumPeak);
+        QCOMPARE(stored.songs.at(1).replayGainBaseGain, 0.0);
+        QCOMPARE(stored.songs.at(1).replayGainFallbackGain, FakeNavidrome::kFallbackGain);
         QCOMPARE(stored.currentIndex, 1);
         QCOMPARE(stored.positionMs, 42000);
         QCOMPARE(stored.changedBy, QStringLiteral("other app"));

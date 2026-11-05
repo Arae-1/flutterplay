@@ -184,6 +184,8 @@ Song parseSong(const QJsonObject &object)
     song.replayGainAlbumGain = optionalNumber("albumGain");
     song.replayGainTrackPeak = optionalNumber("trackPeak");
     song.replayGainAlbumPeak = optionalNumber("albumPeak");
+    song.replayGainBaseGain = optionalNumber("baseGain");
+    song.replayGainFallbackGain = optionalNumber("fallbackGain");
     return song;
 }
 

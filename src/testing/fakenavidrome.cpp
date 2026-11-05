@@ -100,9 +100,26 @@ QJsonObject FakeNavidrome::albumJson(int artist, int album) const
     return object;
 }
 
+std::optional<FakeNavidrome::ReplayGain> FakeNavidrome::replayGainOf(int album, int song)
+{
+    if (song % 4 == 3) {
+        return std::nullopt;
+    }
+    return ReplayGain{-4.5 - song, -6.0 - album, 0.8 + 0.05 * song, 0.95};
+}
+
 QJsonObject FakeNavidrome::songJson(int artist, int album, int song) const
 {
-    return QJsonObject{{"id", songId(artist, album, song)},
+    QJsonObject gain{{"fallbackGain", kFallbackGain}};
+    if (const auto values = replayGainOf(album, song)) {
+        gain.insert(QStringLiteral("trackGain"), values->trackGain);
+        gain.insert(QStringLiteral("albumGain"), values->albumGain);
+        gain.insert(QStringLiteral("trackPeak"), values->trackPeak);
+        gain.insert(QStringLiteral("albumPeak"), values->albumPeak);
+        gain.insert(QStringLiteral("baseGain"), 0.0);
+    }
+    return QJsonObject{{"replayGain", gain},
+                       {"id", songId(artist, album, song)},
                        {"title", QStringLiteral("Song %1-%2-%3").arg(artist, 4, 10, QLatin1Char('0')).arg(album).arg(song, 2, 10, QLatin1Char('0'))},
                        {"albumId", QStringLiteral("al%1-%2").arg(artist).arg(album)},
                        {"album", QStringLiteral("Album %1-%2").arg(artist, 4, 10, QLatin1Char('0')).arg(album)},
@@ -332,6 +349,15 @@ MockResponse FakeNavidrome::handleNative(const MockRequest &request)
         QJsonObject song = songJson(parts.at(0).toInt(), parts.at(1).toInt(), parts.at(2).toInt());
         song.insert(QStringLiteral("id"), ids.at(i));
         song.remove(QStringLiteral("coverArt")); // The native API has no cover art id.
+        // The native API has the values of the song with the prefix "rg", and holds no base gain and no fallback gain.
+        const QJsonObject gain = song.take(QStringLiteral("replayGain")).toObject();
+        for (const char *name : {"trackGain", "albumGain", "trackPeak", "albumPeak"}) {
+            if (gain.contains(QLatin1String(name))) {
+                QString key = QLatin1String(name);
+                key[0] = key[0].toUpper();
+                song.insert(QStringLiteral("rg") + key, gain.value(QLatin1String(name)));
+            }
+        }
         song.insert(QStringLiteral("trackNumber"), song.take(QStringLiteral("track")));
         song.insert(QStringLiteral("duration"), 200.44000244140625);
         song.insert(QStringLiteral("missing"), missing);
