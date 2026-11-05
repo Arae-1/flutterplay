@@ -9,6 +9,7 @@
 #include <QApplication>
 #include <QIcon>
 #include <QJSValue>
+#include <QQmlComponent>
 #include <QQmlProperty>
 #include <QQuickItem>
 #include <QQuickStyle>
@@ -328,6 +329,54 @@ private Q_SLOTS:
         row->forceActiveFocus();
         QTest::keyClick(window, Qt::Key_Return);
         QTRY_COMPARE_WITH_TIMEOUT(fixture.playback.queue()->count(), 1, 5'000);
+    }
+
+    void barTextBoxHasOneFixedWidth()
+    {
+        UiFixture fixture(configFile("barwidth"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(fixture.activate());
+        QQuickWindow *window = fixture.window;
+        fixture.playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 1);
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.playback.controller()->hasSong(), 15'000);
+        QTest::qWait(700);
+
+        QQuickItem *box = nullptr;
+        QQuickItem *buttons = nullptr;
+        QQuickItem *title = nullptr;
+        QTRY_VERIFY((box = itemNamed(window->contentItem(), QStringLiteral("barTextBox"))) != nullptr);
+        QVERIFY((buttons = itemNamed(window->contentItem(), QStringLiteral("barButtons"))) != nullptr);
+        QVERIFY((title = itemNamed(window->contentItem(), QStringLiteral("barTitle"))) != nullptr);
+        const auto buttonsX = [&]() { return buttons->mapToScene(QPointF(0, 0)).x(); };
+        const auto boxRight = [&]() { return box->mapToScene(QPointF(box->width(), 0)).x(); };
+
+
+        QQmlComponent units(&fixture.engine);
+        units.setData("import QtQml\nimport org.kde.kirigami as Kirigami\nQtObject { property real gridUnit: Kirigami.Units.gridUnit }", QUrl());
+        std::unique_ptr<QObject> unitObject(units.create());
+        QVERIFY2(unitObject, qPrintable(units.errorString()));
+        const qreal gridUnit = unitObject->property("gridUnit").toReal();
+        // A short title and a very long title: the box and the buttons stay at the same place.
+        const QString original = title->property("text").toString();
+        QVERIFY(title->setProperty("text", QStringLiteral("Short")));
+        QTest::qWait(300);
+        const qreal shortWidth = box->width();
+        const qreal shortButtonsX = buttonsX();
+        QVERIFY(title->setProperty("text", QString(original + QStringLiteral(" and a very long ending that does not fit in the box of the text"))));
+        QTest::qWait(300);
+        // A window that is too narrow makes the box smaller, and all the buttons stay inside the window.
+        const int wideWidth = window->width();
+        window->resize(window->minimumWidth(), window->height());
+        QTRY_VERIFY(box->width() < shortWidth);
+        QVERIFY(box->width() >= 3 * gridUnit);
+        window->resize(wideWidth, window->height());
+        QTRY_COMPARE(box->width(), shortWidth);
+        QCOMPARE(buttonsX(), shortButtonsX);
+        // The box is 11 grid units wide, and the buttons follow after a gap of 1.5 grid units.
+        QCOMPARE(shortWidth, 11 * gridUnit);
+        QCOMPARE(buttonsX() - boxRight(), 1.5 * gridUnit);
+        QVERIFY(title->property("overflow").toReal() > 0);
     }
 
     void barButtonsChangeTheModesAndThePanel()

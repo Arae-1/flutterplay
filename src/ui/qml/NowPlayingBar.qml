@@ -72,17 +72,22 @@ ColumnLayout {
                     coverArtId: root.controller.hasSong ? root.song.coverArtId : ""
                 }
 
-                // The track, the album, and the artist. The box is as wide as the longest line, up to the maximum.
-                // A longer line scrolls. The box does not fill the free space, so the buttons stay next to it.
+                // The track, the album, and the artist. The box has one fixed width, so the buttons never move when the song
+                // changes. A line that is wider than the box scrolls. Only a narrow window makes the box smaller.
                 ColumnLayout {
+                    objectName: "barTextBox"
+                    // The box takes at most its fixed width. Only a row that is too narrow makes it smaller, down to the minimum.
+                    Layout.fillWidth: true
                     Layout.alignment: Qt.AlignVCenter
-                    Layout.rightMargin: Kirigami.Units.gridUnit * 2 - Kirigami.Units.largeSpacing
-                    // A narrow window makes the box smaller, down to the minimum.
-                    Layout.maximumWidth: Kirigami.Units.gridUnit * 16
+                    // The gap to the buttons: the spacing of the row and this margin.
+                    Layout.rightMargin: Kirigami.Units.gridUnit * 1.5 - Kirigami.Units.largeSpacing
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 11
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 11
                     Layout.minimumWidth: Kirigami.Units.gridUnit * 3
                     spacing: 0
 
                     ScrollingText {
+                        objectName: "barTitle"
                         Layout.fillWidth: true
                         text: root.controller.hasSong ? root.song.title : i18nc("@info:status", "Not playing")
                         font.bold: root.controller.hasSong
@@ -107,6 +112,7 @@ ColumnLayout {
                 GridLayout {
                     id: buttons
 
+                    objectName: "barButtons"
                     columns: 3
                     rowSpacing: 0
                     columnSpacing: 0

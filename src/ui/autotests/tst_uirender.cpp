@@ -135,6 +135,16 @@ private Q_SLOTS:
         window->resize(window->minimumWidth(), wideSize.height());
         checkPage(window, QStringLiteral("NowPlayingNarrow"));
         window->resize(wideSize);
+        // A very long title scrolls in the box. The box and the buttons stay where they are.
+        QQuickItem *barTitle = itemNamed(window, QStringLiteral("barTitle"));
+        QVERIFY(barTitle);
+        const QString shortTitle = barTitle->property("text").toString();
+        QVERIFY(barTitle->setProperty("text", QStringLiteral("A very long title that does not fit in the box of the text")));
+        checkPage(window, QStringLiteral("NowPlayingLongTitle"));
+        window->resize(window->minimumWidth(), wideSize.height());
+        checkPage(window, QStringLiteral("NowPlayingLongTitleNarrow"));
+        window->resize(wideSize);
+        QVERIFY(barTitle->setProperty("text", shortTitle));
         // The modes that are on, and the menu of the play modes.
         playback.queue()->setShuffle(true);
         playback.queue()->setRepeat(PlayQueueModel::RepeatOne);
