@@ -373,9 +373,9 @@ private Q_SLOTS:
         window->resize(wideWidth, window->height());
         QTRY_COMPARE(box->width(), shortWidth);
         QCOMPARE(buttonsX(), shortButtonsX);
-        // The box is 11 grid units wide, and the buttons follow after a gap of 1.5 grid units.
-        QCOMPARE(shortWidth, 11 * gridUnit);
-        QCOMPARE(buttonsX() - boxRight(), 1.5 * gridUnit);
+        // The box is 8.5 grid units wide, and the buttons follow after a gap of 1 grid unit.
+        QCOMPARE(shortWidth, 8.5 * gridUnit);
+        QCOMPARE(buttonsX() - boxRight(), gridUnit);
         QVERIFY(title->property("overflow").toReal() > 0);
     }
 

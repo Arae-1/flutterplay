@@ -64,7 +64,8 @@ ColumnLayout {
 
             RowLayout {
                 Layout.fillWidth: true
-                spacing: Kirigami.Units.largeSpacing
+                // The buttons have their own padding, so a small spacing gives a visible gap of about one grid unit.
+                spacing: Kirigami.Units.smallSpacing
 
                 CoverArt {
                     Layout.preferredWidth: root.coverSize
@@ -79,10 +80,11 @@ ColumnLayout {
                     // The box takes at most its fixed width. Only a row that is too narrow makes it smaller, down to the minimum.
                     Layout.fillWidth: true
                     Layout.alignment: Qt.AlignVCenter
-                    // The gap to the buttons: the spacing of the row and this margin.
-                    Layout.rightMargin: Kirigami.Units.gridUnit * 1.5 - Kirigami.Units.largeSpacing
-                    Layout.preferredWidth: Kirigami.Units.gridUnit * 11
-                    Layout.maximumWidth: Kirigami.Units.gridUnit * 11
+                    // The gap to the cover is the large spacing. The gap to the buttons is one grid unit. Both include the spacing of the row.
+                    Layout.leftMargin: Kirigami.Units.largeSpacing - Kirigami.Units.smallSpacing
+                    Layout.rightMargin: Kirigami.Units.gridUnit - Kirigami.Units.smallSpacing
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 8.5
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 8.5
                     Layout.minimumWidth: Kirigami.Units.gridUnit * 3
                     spacing: 0
 
