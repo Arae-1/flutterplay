@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+// The window of the application with a fake server, for the tests of the user interface.
+// The fixture uses only the fake server. No test talks to a real server.
+
+#include "core/player/clicktrack.h"
+#include "testing/fakenavidrome.h"
+#include "testing/memorycredentialstore.h"
+#include "ui/glue/appsettings.h"
+#include "ui/glue/coverartimageprovider.h"
+#include "ui/glue/playback.h"
+#include "ui/glue/search.h"
+#include "ui/glue/session.h"
+#include "ui/qmltypes.h"
+
+#include <KLocalizedQmlContext>
+
+#include <QFile>
+#include <QQmlApplicationEngine>
+#include <QQuickWindow>
+#include <QTemporaryDir>
+#include <QTest>
+
+namespace Araeplay
+{
+class UiFixture
+{
+public:
+    /// The window keeps its settings in "configFile".
+    explicit UiFixture(const QString &configFile)
+        : server(6, 3, 5)
+        , session(data.path(), cache.path(), &credentials)
+        , playback(&session)
+        , search(&session)
+        , settings(KSharedConfig::openConfig(configFile, KConfig::SimpleConfig))
+    {
+    }
+
+    ~UiFixture()
+    {
+        SessionForeign::instance = nullptr;
+        PlaybackForeign::instance = nullptr;
+        SearchForeign::instance = nullptr;
+        AppSettingsForeign::instance = nullptr;
+    }
+
+    /// Start the server and the player, and load the window. The window shows the setup page.
+    bool load()
+    {
+        if (!server.start() || !audioDir.isValid()) {
+            return false;
+        }
+        // The songs of the fake server are a click track of 30 seconds. The audio output is the null output.
+        const QString track = audioDir.filePath(QStringLiteral("click.wav"));
+        if (!writeClickTrack(track, 30)) {
+            return false;
+        }
+        QFile file(track);
+        if (!file.open(QIODevice::ReadOnly)) {
+            return false;
+        }
+        server.streamData = file.readAll();
+
+        MpvPlayer::Options playerOptions;
+        playerOptions.audioOutput = QStringLiteral("null");
+        if (!playback.initialize(playerOptions)) {
+            return false;
+        }
+        SessionForeign::instance = &session;
+        PlaybackForeign::instance = &playback;
+        SearchForeign::instance = &search;
+        AppSettingsForeign::instance = &settings;
+
+        engine.addImageProvider(QStringLiteral("cover"), new CoverArtImageProvider(&session));
+        KLocalization::setupLocalizedContext(&engine);
+        engine.loadFromModule("local.arae.araeplay.app", "Main");
+        if (engine.rootObjects().isEmpty()) {
+            return false;
+        }
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+        session.start();
+        return window != nullptr;
+    }
+
+    /// Sign in to the fake server and wait until the library is there.
+    bool connectToServer()
+    {
+        session.connectToServer(QStringLiteral("Home"), server.url().toString(), server.user, server.password);
+        session.confirmPlainHttp();
+        return QTest::qWaitFor([this]() { return session.state() == Session::Ready; }, 15'000)
+            && QTest::qWaitFor([this]() { return !session.isSyncing(); }, 30'000);
+    }
+
+    /// Give the window the keyboard focus, as the window manager does for a window that the user opened.
+    bool activate()
+    {
+        window->requestActivate();
+        return QTest::qWaitFor([this]() { return window->isActive(); }, 5'000);
+    }
+
+    Testing::FakeNavidrome server;
+    QTemporaryDir data;
+    QTemporaryDir cache;
+    QTemporaryDir audioDir;
+    Testing::MemoryCredentialStore credentials;
+    Session session;
+    Playback playback;
+    Search search;
+    AppSettings settings;
+    QQmlApplicationEngine engine;
+    QQuickWindow *window = nullptr;
+};
+} // namespace Araeplay

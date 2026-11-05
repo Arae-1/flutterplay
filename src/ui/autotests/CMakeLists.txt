@@ -15,3 +15,18 @@ target_link_libraries(tst_uirender PRIVATE
 add_test(NAME tst_uirender COMMAND tst_uirender)
 set_tests_properties(tst_uirender PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent")
+
+# Acts as a user does: key presses and clicks in the window, and the navigation between pages.
+add_executable(tst_uinavigation tst_uinavigation.cpp)
+araeplay_add_app_qml(tst_uinavigation)
+target_link_libraries(tst_uinavigation PRIVATE
+    Araeplay::testing
+    Araeplay::integration
+    Qt6::Test
+    Qt6::Widgets
+    KF6::I18n
+    KF6::I18nQml
+    KF6::IconThemes)
+add_test(NAME tst_uinavigation COMMAND tst_uinavigation)
+set_tests_properties(tst_uinavigation PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent")

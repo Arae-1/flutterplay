@@ -1,24 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "testing/fakenavidrome.h"
-#include "testing/memorycredentialstore.h"
-#include "core/player/clicktrack.h"
-#include "ui/glue/coverartimageprovider.h"
-#include "ui/glue/playback.h"
-#include "ui/glue/search.h"
-#include "ui/glue/session.h"
-#include "ui/qmltypes.h"
+#include "uifixture.h"
 
 #include <KIconTheme>
-#include <KLocalizedQmlContext>
 #include <KLocalizedString>
 
 #include <QApplication>
 #include <QDir>
-#include <QFile>
 #include <QIcon>
-#include <QQmlApplicationEngine>
 #include <QQuickStyle>
-#include <QQuickWindow>
 #include <QSet>
 #include <QTemporaryDir>
 #include <QTest>
@@ -26,7 +15,6 @@
 #include <clocale>
 
 using namespace Araeplay;
-using namespace Araeplay::Testing;
 
 /// Loads the real QML of the application with a fake server and grabs an image of each page.
 class TestUiRender : public QObject
@@ -34,9 +22,7 @@ class TestUiRender : public QObject
     Q_OBJECT
 
 private:
-    QTemporaryDir m_data;
-    QTemporaryDir m_cache;
-    MemoryCredentialStore m_credentials;
+    QTemporaryDir m_config;
 
     /// The number of different colours in a sparse sample of the image. A page that did not draw has very few.
     static int colourCount(const QImage &image)
@@ -84,43 +70,18 @@ private Q_SLOTS:
 
     void rendersEveryPage()
     {
-        FakeNavidrome server(6, 3, 5);
-        QVERIFY(server.start());
-
-        // The songs of the fake server are a click track of 30 seconds. The audio output is the null output.
-        QTemporaryDir audioDir;
-        QVERIFY(audioDir.isValid());
-        QVERIFY(writeClickTrack(audioDir.filePath(QStringLiteral("click.wav")), 30));
-        QFile audioFile(audioDir.filePath(QStringLiteral("click.wav")));
-        QVERIFY(audioFile.open(QIODevice::ReadOnly));
-        server.streamData = audioFile.readAll();
-
-        Session session(m_data.path(), m_cache.path(), &m_credentials);
-        SessionForeign::instance = &session;
-        Playback playback(&session);
-        MpvPlayer::Options playerOptions;
-        playerOptions.audioOutput = QStringLiteral("null");
-        QVERIFY(playback.initialize(playerOptions));
-        PlaybackForeign::instance = &playback;
-        Search search(&session);
-        SearchForeign::instance = &search;
-
-        QQmlApplicationEngine engine;
-        engine.addImageProvider(QStringLiteral("cover"), new CoverArtImageProvider(&session));
-        KLocalization::setupLocalizedContext(&engine);
-        engine.loadFromModule("local.arae.araeplay.app", "Main");
-        QVERIFY(!engine.rootObjects().isEmpty());
-        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
-        QVERIFY(window);
+        UiFixture fixture(m_config.filePath(QStringLiteral("araeplayrc")));
+        QVERIFY(fixture.load());
+        QQuickWindow *window = fixture.window;
         qInfo() << "graphics API" << window->rendererInterface()->graphicsApi();
-        session.start();
+        Testing::FakeNavidrome &server = fixture.server;
+        Session &session = fixture.session;
+        Playback &playback = fixture.playback;
+        Search &search = fixture.search;
 
         checkPage(window, QStringLiteral("setup"));
 
-        session.connectToServer(QStringLiteral("Home"), server.url().toString(), server.user, server.password);
-        session.confirmPlainHttp();
-        QTRY_COMPARE_WITH_TIMEOUT(session.state(), Session::Ready, 15'000);
-        QTRY_VERIFY_WITH_TIMEOUT(!session.isSyncing(), 30'000);
+        QVERIFY(fixture.connectToServer());
 
         const QStringList pages{QStringLiteral("AlbumsPage"),
                                 QStringLiteral("ArtistsPage"),
@@ -166,7 +127,7 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(window, "search", Q_ARG(QString, QStringLiteral("0001"))));
         QTRY_COMPARE_WITH_TIMEOUT(search.state(), Search::Done, 15'000);
         QCOMPARE(search.artists().size(), 1);
-        QCOMPARE(window->property("currentPage").toString(), QStringLiteral("SearchPage"));
+        QCOMPARE(window->property("currentSection").toString(), QStringLiteral("SearchPage"));
         checkPage(window, QStringLiteral("SearchResults"));
 
         QVERIFY(QMetaObject::invokeMethod(window, "search", Q_ARG(QString, QStringLiteral("no such music"))));

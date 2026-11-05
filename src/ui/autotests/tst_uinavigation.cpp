@@ -1,0 +1,289 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Tests of the window that act as a user does: key presses, clicks, and the navigation between pages.
+// The tests use the real QML of the application with the fake server, on the offscreen platform.
+#include "uifixture.h"
+
+#include <KIconTheme>
+#include <KLocalizedString>
+
+#include <QApplication>
+#include <QIcon>
+#include <QJSValue>
+#include <QQuickItem>
+#include <QQuickStyle>
+#include <QTemporaryDir>
+#include <QTest>
+
+#include <clocale>
+
+using namespace Araeplay;
+
+class TestUiNavigation : public QObject
+{
+    Q_OBJECT
+
+private:
+    QTemporaryDir m_config;
+
+    QString configFile(const char *name) const
+    {
+        return m_config.filePath(QString::fromLatin1(name));
+    }
+
+    static QString sectionOf(QQuickWindow *window)
+    {
+        return window->property("currentSection").toString();
+    }
+
+    /// The texts of the actions that the sidebar shows as selected.
+    static QStringList selectedSidebarActions(QQmlApplicationEngine &engine, QQuickWindow *window)
+    {
+        engine.globalObject().setProperty(QStringLiteral("testWindow"), engine.newQObject(window));
+        const QJSValue result = engine.evaluate(QStringLiteral(
+            "(function() {"
+            "  var actions = testWindow.globalDrawer.actions;"
+            "  var selected = [];"
+            "  for (var i = 0; i < actions.length; ++i) {"
+            "    if (actions[i].checked) { selected.push(actions[i].text); }"
+            "  }"
+            "  return selected.join('|');"
+            "})()"));
+        Q_ASSERT(!result.isError());
+        const QString text = result.toString();
+        return text.isEmpty() ? QStringList() : text.split(QLatin1Char('|'));
+    }
+
+    static QQuickItem *searchField(QQuickWindow *window)
+    {
+        return window->findChild<QQuickItem *>(QStringLiteral("searchField"));
+    }
+
+    static QString focusedName(QQuickWindow *window)
+    {
+        QQuickItem *item = window->activeFocusItem();
+        return item ? item->objectName() : QStringLiteral("(none)");
+    }
+
+    /// All items below an item, also the ones that the item does not own as QObject children.
+    static QList<QQuickItem *> itemsBelow(QQuickItem *root)
+    {
+        QList<QQuickItem *> items;
+        for (QQuickItem *child : root->childItems()) {
+            items.append(child);
+            items.append(itemsBelow(child));
+        }
+        return items;
+    }
+
+    /// Press the keys for the characters of a text, one after the other.
+    static void typeText(QQuickWindow *window, const QString &text)
+    {
+        for (const QChar character : text) {
+            QTest::keyClick(window, character.toLatin1());
+        }
+    }
+
+    static void click(QQuickWindow *window, QQuickItem *item)
+    {
+        const QPoint point = item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint();
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, point);
+    }
+
+private Q_SLOTS:
+    void initTestCase()
+    {
+        KLocalizedString::setApplicationDomain("araeplay");
+        QIcon::setThemeName(QStringLiteral("breeze"));
+    }
+
+    void sidebarShowsTheSection()
+    {
+        UiFixture fixture(configFile("section"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QQuickWindow *window = fixture.window;
+        auto call = [&](const char *function, const QString &page, const QVariantMap &properties = {}) {
+            return QMetaObject::invokeMethod(window, function, Q_ARG(QString, page), Q_ARG(QVariant, properties));
+        };
+        QObject *pageStack = window->property("pageStack").value<QObject *>();
+        QVERIFY(pageStack);
+
+        // The start page.
+        QCOMPARE(sectionOf(window), QStringLiteral("AlbumsPage"));
+        QCOMPARE(selectedSidebarActions(fixture.engine, window), QStringList{QStringLiteral("Albums")});
+
+        QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("GenresPage"))));
+        QCOMPARE(selectedSidebarActions(fixture.engine, window), QStringList{QStringLiteral("Genres")});
+
+        // A page from a link stays in the section. The way back does too.
+        QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("AlbumsPage"))));
+        QVERIFY(call("pushPage", QStringLiteral("SongsPage"), {{QStringLiteral("albumId"), QStringLiteral("al0-0")}}));
+        QCOMPARE(pageStack->property("depth").toInt(), 2);
+        QCOMPARE(selectedSidebarActions(fixture.engine, window), QStringList{QStringLiteral("Albums")});
+        QVERIFY(QMetaObject::invokeMethod(pageStack, "pop", Q_ARG(QVariant, QVariant())));
+        QTRY_COMPARE(pageStack->property("depth").toInt(), 1);
+        QCOMPARE(selectedSidebarActions(fixture.engine, window), QStringList{QStringLiteral("Albums")});
+
+        // The queue page is not in the sidebar. No entry is selected.
+        QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("QueuePage"))));
+        QVERIFY(selectedSidebarActions(fixture.engine, window).isEmpty());
+
+        // The result of a search is not in the sidebar. An album from the results stays outside too.
+        QVERIFY(QMetaObject::invokeMethod(window, "search", Q_ARG(QString, QStringLiteral("0001"))));
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.search.state(), Search::Done, 15'000);
+        QCOMPARE(sectionOf(window), QStringLiteral("SearchPage"));
+        QVERIFY(selectedSidebarActions(fixture.engine, window).isEmpty());
+        QVERIFY(call("pushPage", QStringLiteral("SongsPage"), {{QStringLiteral("albumId"), QStringLiteral("al1-0")}}));
+        QVERIFY(selectedSidebarActions(fixture.engine, window).isEmpty());
+        QVERIFY(QMetaObject::invokeMethod(pageStack, "pop", Q_ARG(QVariant, QVariant())));
+        QTRY_COMPARE(pageStack->property("depth").toInt(), 1);
+        QVERIFY(selectedSidebarActions(fixture.engine, window).isEmpty());
+
+        // A click on an entry of the sidebar selects it.
+        QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("ServerPage"))));
+        QCOMPARE(selectedSidebarActions(fixture.engine, window), QStringList{QStringLiteral("Server")});
+    }
+
+    void searchWaitsForThreeCharactersAndAPause()
+    {
+        UiFixture fixture(configFile("trigger"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(fixture.activate());
+        QQuickWindow *window = fixture.window;
+        QQuickItem *field = searchField(window);
+        QVERIFY(field);
+        QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
+        QCOMPARE(focusedName(window), QStringLiteral("searchField"));
+
+        // Two characters do not start a search, also not after a long pause.
+        typeText(window, QStringLiteral("00"));
+        QTest::qWait(800);
+        QCOMPARE(fixture.search.state(), Search::Idle);
+
+        // Enter starts a search with two characters at once.
+        QTest::keyClick(window, Qt::Key_Return);
+        QCOMPARE(fixture.search.state(), Search::Searching);
+        QCOMPARE(fixture.search.query(), QStringLiteral("00"));
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.search.state(), Search::Done, 15'000);
+
+        // The third character starts a search only after the pause.
+        typeText(window, QStringLiteral("0"));
+        QTest::qWait(150);
+        QCOMPARE(fixture.search.query(), QStringLiteral("00"));
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.search.query(), QStringLiteral("000"), 2'000);
+
+        // A key inside the pause moves the start of the search back. One search runs for the text at the end.
+        typeText(window, QStringLiteral("1"));
+        QTest::qWait(300);
+        QCOMPARE(fixture.search.query(), QStringLiteral("000"));
+        typeText(window, QStringLiteral("1"));
+        QTest::qWait(300);
+        QCOMPARE(fixture.search.query(), QStringLiteral("000"));
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.search.query(), QStringLiteral("00011"), 2'000);
+
+        // An empty field clears the results at once. Enter in an empty field does nothing.
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.search.state(), Search::Done, 15'000);
+        QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier);
+        QTest::keyClick(window, Qt::Key_Backspace);
+        QCOMPARE(field->property("text").toString(), QString());
+        QCOMPARE(fixture.search.state(), Search::Idle);
+        QVERIFY(fixture.search.query().isEmpty());
+        QTest::keyClick(window, Qt::Key_Return);
+        QCOMPARE(fixture.search.state(), Search::Idle);
+
+        // White space is not a text.
+        typeText(window, QStringLiteral("   "));
+        QTest::keyClick(window, Qt::Key_Return);
+        QTest::qWait(600);
+        QCOMPARE(fixture.search.state(), Search::Idle);
+    }
+
+    void searchKeepsTheFocusInTheField()
+    {
+        UiFixture fixture(configFile("focus"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(fixture.activate());
+        QQuickWindow *window = fixture.window;
+        QQuickItem *field = searchField(window);
+        QVERIFY(field);
+        QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
+        QCOMPARE(focusedName(window), QStringLiteral("searchField"));
+
+        // The first search opens the result page. Wait until the page is there and has settled.
+        typeText(window, QStringLiteral("0001"));
+        QTRY_COMPARE_WITH_TIMEOUT(sectionOf(window), QStringLiteral("SearchPage"), 5'000);
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.search.state(), Search::Done, 15'000);
+        QTest::qWait(1'000);
+        QCOMPARE(focusedName(window), QStringLiteral("searchField"));
+
+        // The user goes on to type. All keys reach the field, and the next search replaces the results.
+        typeText(window, QStringLiteral("0"));
+        QCOMPARE(field->property("text").toString(), QStringLiteral("00010"));
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.search.query(), QStringLiteral("00010"), 2'000);
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.search.state(), Search::Done, 15'000);
+        QCOMPARE(focusedName(window), QStringLiteral("searchField"));
+
+        // A search from another page, with the page stack deeper than one page, also keeps the focus.
+        QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("AlbumsPage"))));
+        QTest::qWait(500);
+        QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE_WITH_TIMEOUT(sectionOf(window), QStringLiteral("SearchPage"), 5'000);
+        QTest::qWait(1'000);
+        QCOMPARE(focusedName(window), QStringLiteral("searchField"));
+    }
+
+    void songRowsPlayOnDoubleClickAndEnterOnly()
+    {
+        UiFixture fixture(configFile("rows"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(fixture.activate());
+        QQuickWindow *window = fixture.window;
+
+        // A result of a search: one click selects, a double click plays.
+        QVERIFY(QMetaObject::invokeMethod(window, "search", Q_ARG(QString, QStringLiteral("Song 0001-0-02"))));
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.search.state(), Search::Done, 15'000);
+        QVERIFY(!fixture.search.songs().isEmpty());
+        QTest::qWait(700);
+        const QString title = fixture.search.songs().constFirst().value<Song>().title;
+        QQuickItem *row = nullptr;
+        const auto items = itemsBelow(window->contentItem());
+        for (QQuickItem *item : items) {
+            if (item->isVisible() && item->metaObject()->indexOfSignal("activated()") >= 0 && item->property("modelData").isValid()
+                && item->property("modelData").value<Song>().title == title) {
+                row = item;
+            }
+        }
+        QVERIFY2(row, "no row for the song in the result page");
+        QVERIFY(fixture.playback.queue()->count() == 0);
+        click(window, row);
+        QTest::qWait(500);
+        QCOMPARE(fixture.playback.queue()->count(), 0);
+
+        QTest::mouseDClick(window, Qt::LeftButton, Qt::NoModifier, row->mapToScene(QPointF(row->width() / 2, row->height() / 2)).toPoint());
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.playback.queue()->count(), 1, 5'000);
+        QCOMPARE(fixture.playback.queue()->currentSong().title, title);
+
+        // Enter on a focused row plays too.
+        fixture.playback.queue()->clear();
+        row->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.playback.queue()->count(), 1, 5'000);
+    }
+};
+
+int main(int argc, char *argv[])
+{
+    KIconTheme::initTheme();
+    QApplication app(argc, argv);
+    std::setlocale(LC_NUMERIC, "C"); // mpv needs the numeric locale "C".
+    QQuickStyle::setStyle(QStringLiteral("org.kde.desktop"));
+    QTEST_SET_MAIN_SOURCE_PATH
+    TestUiNavigation test;
+    return QTest::qExec(&test, argc, argv);
+}
+
+#include "tst_uinavigation.moc"

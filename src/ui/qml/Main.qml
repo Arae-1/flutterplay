@@ -9,8 +9,11 @@ Kirigami.ApplicationWindow {
     id: root
 
     readonly property bool ready: Backend.state === Backend.Ready
-    /// The name of the page that the last openPage() call opened.
-    property string currentPage
+    /// The section of the sidebar that the user is in: the name of the page that the last openPage() call opened.
+    /// It is the first page of the stack. The pages that pushPage() adds stay in the section, and the stack never
+    /// removes the first page. So the section is right after a way back, and for a page that opens from a link or
+    /// from the result of a search. The result page and the queue page are sections that the sidebar does not list.
+    property string currentSection
 
     title: i18nc("@title:window", "araeplay")
     minimumWidth: Kirigami.Units.gridUnit * 20
@@ -26,7 +29,7 @@ Kirigami.ApplicationWindow {
     }
 
     function openPage(page: string): void {
-        currentPage = page;
+        currentSection = page;
         pageStack.clear();
         pushPage(page, {});
     }
@@ -36,10 +39,16 @@ Kirigami.ApplicationWindow {
     }
 
     /// Search the server for the text of the search field. The result page shows the answer.
+    /// Kirigami gives the keyboard focus to each page that it opens. A search must not take the focus from the
+    /// search field, because the user goes on to type. So the field gets the focus back when it had it.
     function search(text: string): void {
         Search.search(text);
-        if (Search.query.length > 0 && !(currentPage === "SearchPage" && pageStack.depth === 1)) {
+        if (Search.query.length > 0 && !(currentSection === "SearchPage" && pageStack.depth === 1)) {
+            const fieldHadFocus = searchField.activeFocus;
             openPage("SearchPage");
+            if (fieldHadFocus) {
+                searchField.forceActiveFocus();
+            }
         }
     }
 
@@ -107,31 +116,37 @@ Kirigami.ApplicationWindow {
             Kirigami.Action {
                 text: i18nc("@action:button navigation", "Albums")
                 icon.name: "media-optical-audio"
+                checked: root.currentSection === "AlbumsPage"
                 onTriggered: root.openPage("AlbumsPage")
             },
             Kirigami.Action {
                 text: i18nc("@action:button navigation", "Artists")
                 icon.name: "view-media-artist"
+                checked: root.currentSection === "ArtistsPage"
                 onTriggered: root.openPage("ArtistsPage")
             },
             Kirigami.Action {
                 text: i18nc("@action:button navigation", "Songs")
                 icon.name: "audio-x-generic"
+                checked: root.currentSection === "SongsPage"
                 onTriggered: root.openPage("SongsPage")
             },
             Kirigami.Action {
                 text: i18nc("@action:button navigation", "Genres")
                 icon.name: "view-media-genre"
+                checked: root.currentSection === "GenresPage"
                 onTriggered: root.openPage("GenresPage")
             },
             Kirigami.Action {
                 text: i18nc("@action:button navigation", "Playlists")
                 icon.name: "view-media-playlist"
+                checked: root.currentSection === "PlaylistsPage"
                 onTriggered: root.openPage("PlaylistsPage")
             },
             Kirigami.Action {
                 text: i18nc("@action:button navigation", "Favorites")
                 icon.name: "starred-symbolic"
+                checked: root.currentSection === "FavoritesPage"
                 onTriggered: root.openPage("FavoritesPage")
             },
             Kirigami.Action {
@@ -140,6 +155,7 @@ Kirigami.ApplicationWindow {
             Kirigami.Action {
                 text: i18nc("@action:button navigation", "Server")
                 icon.name: "network-server"
+                checked: root.currentSection === "ServerPage"
                 onTriggered: root.openPage("ServerPage")
             }
         ]
@@ -161,10 +177,12 @@ Kirigami.ApplicationWindow {
                 Item {
                     Layout.fillWidth: true
                 }
-                Kirigami.SearchField {
+                SearchBox {
                     id: searchField
+                    objectName: "searchField"
                     Layout.preferredWidth: Kirigami.Units.gridUnit * 18
-                    onAccepted: root.search(text)
+                    onSearchRequested: text => root.search(text)
+                    onCleared: Search.clear()
                 }
             }
         }
