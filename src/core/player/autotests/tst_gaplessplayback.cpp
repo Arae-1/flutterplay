@@ -123,6 +123,45 @@ private Q_SLOTS:
         QVERIFY(!f->player.hasNext());
     }
 
+    void everySongOfAGaplessChangeIsAPlay()
+    {
+        auto f = makeFixture();
+        f->queue.append(songs({QStringLiteral("t1"), QStringLiteral("t2")}));
+        QStringList began;
+        int ended = 0;
+        connect(f->controller.get(), &PlaybackController::playBegan, this, [&began](const Song &song) {
+            began.append(song.id);
+        });
+        connect(f->controller.get(), &PlaybackController::playEnded, this, [&ended]() {
+            ++ended;
+        });
+        f->controller->play();
+        QTRY_COMPARE_WITH_TIMEOUT(f->queue.currentIndex(), 1, waitMs);
+        // The second song began without a gap, and the first play did not end on its own: only the next play ends it.
+        QCOMPARE(began, (QStringList{QStringLiteral("t1"), QStringLiteral("t2")}));
+        QCOMPARE(ended, 0);
+        QVERIFY(!hasGap(*f));
+        // The queue ends.
+        QTRY_COMPARE_WITH_TIMEOUT(ended, 1, waitMs);
+        QCOMPARE(began.size(), 2);
+    }
+
+    void aGaplessRepeatIsANewPlayOfTheSameSong()
+    {
+        auto f = makeFixture();
+        f->queue.append(songs({QStringLiteral("t1"), QStringLiteral("t2")}));
+        QStringList began;
+        connect(f->controller.get(), &PlaybackController::playBegan, this, [&began](const Song &song) {
+            began.append(song.id);
+        });
+        f->controller->play();
+        f->queue.setRepeat(PlayQueueModel::RepeatOne);
+        QTRY_VERIFY_WITH_TIMEOUT(f->continues.size() == 2, waitMs);
+        // t1, t1 again (repeat once), then t2.
+        QCOMPARE(began, (QStringList{QStringLiteral("t1"), QStringLiteral("t1"), QStringLiteral("t2")}));
+        QVERIFY(!hasGap(*f));
+    }
+
     void theNextFileIsSetForTheSongThatFollows()
     {
         auto f = makeFixture();

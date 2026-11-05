@@ -175,6 +175,79 @@ private Q_SLOTS:
         QTRY_COMPARE_WITH_TIMEOUT(f->player.state(), PlaybackState::Stopped, waitMs);
     }
 
+    void aPlayBeginsWhenTheSongLoadsAndEndsWhenThePlaybackStops()
+    {
+        auto f = makeFixture();
+        f->queue.append(songs({QStringLiteral("long"), QStringLiteral("a")}, 30000));
+        QSignalSpy began(f->controller.get(), &PlaybackController::playBegan);
+        QSignalSpy ended(f->controller.get(), &PlaybackController::playEnded);
+        f->controller->play();
+        QCOMPARE(began.count(), 1);
+        QCOMPARE(began.first().at(0).value<Song>().id, QStringLiteral("long"));
+        QTRY_VERIFY_WITH_TIMEOUT(f->controller->positionMs() > 200, waitMs);
+
+        // A pause, a resume, and a seek are no new play.
+        f->controller->pause();
+        f->controller->play();
+        f->controller->seek(5000);
+        QCOMPARE(began.count(), 1);
+        QCOMPARE(ended.count(), 0);
+
+        f->controller->stop();
+        QCOMPARE(ended.count(), 1);
+        // The next start of the same song is a new play.
+        f->controller->play();
+        QCOMPARE(began.count(), 2);
+        QCOMPARE(began.last().at(0).value<Song>().id, QStringLiteral("long"));
+    }
+
+    void aJumpIsANewPlayAndTheEndOfTheQueueEndsThePlay()
+    {
+        auto f = makeFixture();
+        f->queue.append(songs({QStringLiteral("long"), QStringLiteral("a")}, 30000));
+        QSignalSpy began(f->controller.get(), &PlaybackController::playBegan);
+        QSignalSpy ended(f->controller.get(), &PlaybackController::playEnded);
+        f->controller->play();
+        f->controller->next();
+        QCOMPARE(began.count(), 2);
+        QCOMPARE(began.last().at(0).value<Song>().id, QStringLiteral("a"));
+        // The last song ends and nothing follows.
+        QTRY_COMPARE_WITH_TIMEOUT(ended.count(), 1, waitMs);
+        QVERIFY(!f->controller->isPlaying());
+    }
+
+    void clearingTheQueueEndsThePlay()
+    {
+        auto f = makeFixture();
+        f->queue.append(songs({QStringLiteral("long")}, 30000));
+        QSignalSpy ended(f->controller.get(), &PlaybackController::playEnded);
+        f->controller->play();
+        f->queue.clear();
+        QCOMPARE(ended.count(), 1);
+    }
+
+    void aSongThatFailsToLoadIsAPlayThatEnds()
+    {
+        auto f = makeFixture();
+        f->queue.append(songs({QStringLiteral("missing")}, 30000));
+        QSignalSpy began(f->controller.get(), &PlaybackController::playBegan);
+        QSignalSpy ended(f->controller.get(), &PlaybackController::playEnded);
+        f->controller->play();
+        QCOMPARE(began.count(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(ended.count(), 1, waitMs);
+    }
+
+    void aRepeatThatIsNotGaplessIsANewPlay()
+    {
+        auto f = makeFixture();
+        f->queue.setRepeat(PlayQueueModel::RepeatAll);
+        f->queue.append(songs({QStringLiteral("a")}, 1000));
+        QSignalSpy began(f->controller.get(), &PlaybackController::playBegan);
+        f->controller->play();
+        QTRY_VERIFY_WITH_TIMEOUT(began.count() >= 2, waitMs);
+        QCOMPARE(began.at(1).at(0).value<Song>().id, QStringLiteral("a"));
+    }
+
     void repeatAllStartsAgain()
     {
         auto f = makeFixture();

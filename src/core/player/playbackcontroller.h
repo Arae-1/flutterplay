@@ -40,6 +40,8 @@ namespace Araeplay
 /// for the current song (MpvPlayer::load()) and for the next song (MpvPlayer::setNext()). With the same triggers as the next
 /// file, the controller checks again which gain the playing song and the next song must have. So a change of the options, of
 /// the queue, or of the shuffle mode reaches the playing song live, and it reaches the next song before that song starts.
+/// Plays: the signals playBegan() and playEnded() tell the start and the end of each play of a song (see there). The controller
+/// does not count the time of a play. A listener does that with the state of the controller.
 /// Not gapless: a jump of the user (next, previous, a row of the queue), a song that follows after "stop after current song",
 /// and the songs that "auto continue" adds.
 class PlaybackController : public QObject
@@ -146,6 +148,14 @@ Q_SIGNALS:
     void volumeChanged();
     /// A song cannot play. The text is in English and can hold details of the player. It holds no login token.
     void errorOccurred(const QString &message);
+    /// A new play of a song begins. This is the case when the controller loads a song (the user plays it, jumps to it, or the
+    /// song replaces another song, or a repeat that is not gapless starts it again), and when the player goes on with the next
+    /// file or the same file again without a gap. A seek is no new play. The earlier play, if there is one, is over.
+    /// The audio of the song may not run yet. The state of the controller (isPlaying(), isLoading()) tells when it runs.
+    void playBegan(const Song &song);
+    /// The play that began last is over, and no other play follows: the playback was stopped or halted, the end of the queue
+    /// came, or the controller waits for more songs.
+    void playEnded();
     /// The last song of the queue has ended and the play mode "auto continue" is on. The application answers
     /// with continueWith(). The playback stays in the state "playing" until it does.
     void moreSongsNeeded(const Song &lastSong);

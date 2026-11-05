@@ -149,6 +149,7 @@ void PlaybackController::loadCurrent()
     forgetPrefetch(); // A load replaces the playlist of the player.
     m_player->load(url, !m_wantPlaying, gainFor(m_queue->currentIndex()));
     updatePrefetch();
+    Q_EMIT playBegan(song);
 }
 
 PlaybackController::Continuation PlaybackController::continuation() const
@@ -219,6 +220,7 @@ void PlaybackController::halt()
         m_wasLoading = false;
         Q_EMIT loadingChanged();
     }
+    Q_EMIT playEnded();
 }
 
 void PlaybackController::haltAtNext()
@@ -438,13 +440,16 @@ void PlaybackController::processSongEnd(MpvPlayer::EndReason reason, bool contin
         }
         m_pendingSeekMs = 0;
         setPosition(0);
-        if (!playerFollows) {
+        if (playerFollows) {
+            Q_EMIT playBegan(m_queue->currentSong());
+        } else {
             loadCurrent();
         }
         return;
     case Kind::Next:
         if (playerFollows) {
             followPlayer();
+            Q_EMIT playBegan(m_queue->currentSong());
         } else {
             step(true);
         }
@@ -457,6 +462,7 @@ void PlaybackController::processSongEnd(MpvPlayer::EndReason reason, bool contin
         haltAtNext();
     } else if (modes->autoContinue()) {
         m_waitingForSongs = true;
+        Q_EMIT playEnded();
         Q_EMIT moreSongsNeeded(m_queue->currentSong());
     } else {
         halt();
