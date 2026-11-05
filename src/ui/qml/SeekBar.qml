@@ -11,10 +11,14 @@ RowLayout {
 
     readonly property var controller: Player.controller
 
+    /// The time labels have the width of the widest time of the song: "00:00" or, for a song of one hour or more, "0:00:00".
+    /// So the labels have no empty space, and the slider does not move while the song plays.
+    readonly property real timeWidth: (root.controller.durationMs >= 3600000 ? longTimeMetrics : timeMetrics).advanceWidth
+
     spacing: Kirigami.Units.smallSpacing
 
     QQC2.Label {
-        Layout.preferredWidth: timeMetrics.advanceWidth
+        Layout.preferredWidth: root.timeWidth
         horizontalAlignment: Text.AlignRight
         text: Backend.formatDuration(root.controller.positionMs)
         opacity: 0.7
@@ -40,12 +44,16 @@ RowLayout {
         when: !slider.pressed
     }
     QQC2.Label {
-        Layout.preferredWidth: timeMetrics.advanceWidth
+        Layout.preferredWidth: root.timeWidth
         text: Backend.formatDuration(root.controller.durationMs)
         opacity: 0.7
     }
     TextMetrics {
         id: timeMetrics
-        text: "00:00:00"
+        text: "00:00"
+    }
+    TextMetrics {
+        id: longTimeMetrics
+        text: "0:00:00"
     }
 }
