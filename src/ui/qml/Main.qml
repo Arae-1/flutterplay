@@ -166,7 +166,7 @@ Kirigami.ApplicationWindow {
             },
             Kirigami.Action {
                 text: i18nc("@action:button navigation", "Favorites")
-                icon.source: "qrc:/icons/araeplay-favorite.svg"
+                icon.name: "emblem-favorite-symbolic"
                 checked: root.currentSection === "FavoritesPage"
                 onTriggered: root.openPage("FavoritesPage")
             },

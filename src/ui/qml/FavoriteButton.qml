@@ -27,12 +27,7 @@ QQC2.ToolButton {
     QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
     onClicked: Annotations.setStarred(root.item, !root.starred)
 
-    contentItem: Kirigami.Icon {
-        implicitWidth: Kirigami.Units.iconSizes.smallMedium
-        implicitHeight: Kirigami.Units.iconSizes.smallMedium
-        source: root.starred ? "qrc:/icons/araeplay-favorite.svg" : "qrc:/icons/araeplay-unfavorite-symbolic.svg"
-        // The full heart has its own colour. The empty heart takes the colour of the text.
-        isMask: !root.starred
-        color: Kirigami.Theme.textColor
+    contentItem: HeartIcon {
+        starred: root.starred
     }
 }
