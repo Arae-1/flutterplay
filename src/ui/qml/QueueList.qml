@@ -59,6 +59,7 @@ ListView {
         required property string artistName
         required property real durationMs
         required property bool isCurrent
+        required property bool starred
 
         width: root.contentAreaWidth
         highlighted: ListView.isCurrentItem && root.activeFocus
@@ -127,6 +128,11 @@ ListView {
                 text: delegate.artistName
                 opacity: 0.7
                 elide: Text.ElideRight
+            }
+            FavoriteButton {
+                item: Player.queue.item(delegate.index)
+                starred: delegate.starred
+                revealed: delegate.hovered || delegate.highlighted
             }
             QQC2.Label {
                 visible: !root.compact

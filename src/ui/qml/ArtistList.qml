@@ -31,12 +31,19 @@ ListView {
         id: menu
 
         property string artistId
+        /// The artist as a value, for the favorite item.
+        property var artist
 
         // The songs of an artist play in the order of their albums.
         onPlayRequested: Player.play({artistId: artistId, sort: "album"})
         onShufflePlayRequested: Player.shufflePlay({artistId: artistId})
         onPlayNextRequested: Player.playNext({artistId: artistId, sort: "album"})
         onAddToQueueRequested: Player.addToQueue({artistId: artistId, sort: "album"})
+
+        QQC2.MenuSeparator {}
+        FavoriteMenuItem {
+            item: menu.artist
+        }
     }
 
     delegate: QQC2.ItemDelegate {
@@ -56,6 +63,7 @@ ListView {
         }
         Keys.onMenuPressed: {
             menu.artistId = id;
+            menu.artist = artists.item(index);
             menu.popup();
         }
 
@@ -64,6 +72,7 @@ ListView {
             onTapped: {
                 root.currentIndex = delegate.index;
                 menu.artistId = delegate.id;
+                menu.artist = artists.item(delegate.index);
                 menu.popup();
             }
         }

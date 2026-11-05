@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
+import QtQuick.Controls as QQC2
 import local.arae.araeplay.app
 
 /// The menu of a song row in every list of songs. "Play next" and "Add to queue" act on the song.
 /// "Play" depends on the list, so the list reacts to playRequested(). A list can add more items.
 PlayMenu {
     id: root
+
+    objectName: "songMenu"
 
     /// The song of the row that the menu is for, as a Song value.
     property var song
@@ -23,4 +26,32 @@ PlayMenu {
 
     onPlayNextRequested: Player.playSongNext(song)
     onAddToQueueRequested: Player.addSongToQueue(song)
+
+    QQC2.MenuSeparator {}
+    FavoriteMenuItem {
+        objectName: "favoriteMenuItem"
+        item: root.song
+    }
+    QQC2.Menu {
+        title: i18nc("@title:menu rating of a song", "Rating")
+
+        Repeater {
+            model: [5, 4, 3, 2, 1]
+
+            ModeMenuItem {
+                required property int modelData
+
+                objectName: "ratingMenuItem" + modelData
+                active: root.song !== undefined && root.song.rating === modelData
+                text: i18ncp("@action:inmenu", "%1 star", "%1 stars", modelData)
+                onActivated: Annotations.setRating(root.song, modelData)
+            }
+        }
+        QQC2.MenuSeparator {}
+        QQC2.MenuItem {
+            enabled: root.song !== undefined && root.song.rating > 0
+            text: i18nc("@action:inmenu", "No rating")
+            onTriggered: Annotations.setRating(root.song, 0)
+        }
+    }
 }

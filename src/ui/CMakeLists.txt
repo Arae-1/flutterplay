@@ -19,6 +19,11 @@ function(araeplay_add_app_qml target)
         ${dir}/qml/PlaybackModeButton.qml
         ${dir}/qml/NowPlayingBar.qml
         ${dir}/qml/EqualizerModule.qml
+        ${dir}/qml/FavoriteButton.qml
+        ${dir}/qml/FavoriteMenuItem.qml
+        ${dir}/qml/PlaybackPage.qml
+        ${dir}/qml/PlaybackSettings.qml
+        ${dir}/qml/StarRating.qml
         ${dir}/qml/NowPlayingModule.qml
         ${dir}/qml/PanelModule.qml
         ${dir}/qml/QueueList.qml

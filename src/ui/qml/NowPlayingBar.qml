@@ -40,6 +40,18 @@ ColumnLayout {
         }
     }
 
+    Kirigami.InlineMessage {
+        Layout.fillWidth: true
+        type: Kirigami.MessageType.Error
+        visible: Annotations.errorMessage.length > 0
+        text: Annotations.errorMessage
+        actions: Kirigami.Action {
+            text: i18nc("@action:button", "Dismiss")
+            icon.name: "dialog-close"
+            onTriggered: Annotations.dismissError()
+        }
+    }
+
     QQC2.ToolBar {
         Layout.fillWidth: true
         position: QQC2.ToolBar.Footer
@@ -95,6 +107,13 @@ ColumnLayout {
                         elide: Text.ElideRight
                         onClicked: root.artistRequested(root.song.artistId, root.song.artistName)
                     }
+                }
+
+                FavoriteButton {
+                    objectName: "barFavoriteButton"
+                    visible: root.controller.hasSong
+                    item: root.song
+                    starred: root.controller.hasSong && root.song.starred
                 }
 
                 GridLayout {

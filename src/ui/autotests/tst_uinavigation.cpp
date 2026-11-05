@@ -9,6 +9,7 @@
 #include <QApplication>
 #include <QIcon>
 #include <QJSValue>
+#include <QQmlProperty>
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QTemporaryDir>
@@ -85,6 +86,25 @@ private:
             }
         }
         return nullptr;
+    }
+
+    /// The item with an object name in a menu or in one of its submenus. The items of a menu are not children of the menu in the
+    /// tree of objects, so the function asks the menu.
+    static QObject *menuItemNamed(QQmlApplicationEngine &engine, QObject *menu, const QString &name)
+    {
+        const QJSValue find = engine.evaluate(QStringLiteral(
+            "(function(menu, name) {"
+            "  function visit(m) {"
+            "    for (var i = 0; i < m.count; ++i) {"
+            "      var item = m.itemAt(i);"
+            "      if (item.objectName === name) { return item; }"
+            "      if (item.subMenu) { var found = visit(item.subMenu); if (found) { return found; } }"
+            "    }"
+            "    return null;"
+            "  }"
+            "  return visit(menu);"
+            "})"));
+        return find.call({engine.newQObject(menu), name}).toQObject();
     }
 
     /// The item with a button text that the user can click, for example a tab of the side panel.
@@ -478,6 +498,127 @@ private Q_SLOTS:
         QCOMPARE(fixture.playback.controller()->replayGain().mode, ReplayGainSettings::Mode::Auto);
         QCOMPARE(fixture.playback.controller()->replayGain().preampDb, 1.5);
         QVERIFY(!fixture.playback.controller()->replayGain().preventClipping);
+    }
+
+    void theHeartAndTheStarsOfTheNowPlayingModuleMarkTheSong()
+    {
+        UiFixture fixture(configFile("marks"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(fixture.activate());
+        QQuickWindow *window = fixture.window;
+        fixture.playback.play({{QStringLiteral("albumId"), QStringLiteral("al1-0")}}, 2);
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.playback.controller()->isPlaying(), 15'000);
+        const QString id = fixture.playback.queue()->currentSong().id;
+        QCOMPARE(id, QStringLiteral("s1-0-2"));
+        fixture.settings.setSidePanelModule(QStringLiteral("nowplaying"));
+        fixture.settings.setSidePanelVisible(true);
+
+        // The heart of the bar and the heart of the module are two views of one mark.
+        QQuickItem *barHeart = nullptr;
+        QQuickItem *moduleHeart = nullptr;
+        QTRY_VERIFY((barHeart = itemNamed(window->contentItem(), QStringLiteral("barFavoriteButton"))) != nullptr);
+        QTRY_VERIFY((moduleHeart = itemNamed(window->contentItem(), QStringLiteral("moduleFavoriteButton"))) != nullptr);
+        QVERIFY(!barHeart->property("starred").toBool());
+        click(window, barHeart);
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.server.starredIds.contains(id), 5'000);
+        QVERIFY(barHeart->property("starred").toBool());
+        QVERIFY(moduleHeart->property("starred").toBool());
+        click(window, moduleHeart);
+        QTRY_VERIFY_WITH_TIMEOUT(!fixture.server.starredIds.contains(id), 5'000);
+        QVERIFY(!barHeart->property("starred").toBool());
+
+        // A click on a star sets the rating, and a click on the star of the rating takes it away.
+        QQuickItem *third = nullptr;
+        QTRY_VERIFY((third = itemNamed(window->contentItem(), QStringLiteral("ratingStar3"))) != nullptr);
+        click(window, third);
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.server.ratings.value(id), 3, 5'000);
+        QCOMPARE(fixture.playback.queue()->currentSong().rating, 3);
+        QCOMPARE(QQmlProperty(third, QStringLiteral("icon.name")).read().toString(), QStringLiteral("starred-symbolic"));
+        QQuickItem *fourth = itemNamed(window->contentItem(), QStringLiteral("ratingStar4"));
+        QVERIFY(fourth);
+        QCOMPARE(QQmlProperty(fourth, QStringLiteral("icon.name")).read().toString(), QStringLiteral("non-starred-symbolic"));
+        click(window, third);
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.server.ratings.value(id), 0, 5'000);
+        QCOMPARE(fixture.playback.queue()->currentSong().rating, 0);
+        QVERIFY(fixture.annotations->errorMessage().isEmpty());
+    }
+
+    void theMenuOfASongHasTheFavoriteAndTheRatingItems()
+    {
+        UiFixture fixture(configFile("songmenu"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(fixture.activate());
+        QQuickWindow *window = fixture.window;
+        QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("SongsPage"))));
+        QTest::qWait(700);
+
+        QQuickItem *list = nullptr;
+        QTRY_VERIFY((list = itemNamed(window->contentItem(), QStringLiteral("songList"))) != nullptr);
+        QObject *menu = list->findChild<QObject *>(QStringLiteral("songMenu"));
+        QVERIFY(menu);
+        Song song;
+        song.id = QStringLiteral("s2-0-1");
+        song.title = QStringLiteral("A song");
+        QVERIFY(QMetaObject::invokeMethod(menu, "openFor", Q_ARG(QVariant, QVariant::fromValue(song)), Q_ARG(int, 0)));
+        QObject *favorite = menuItemNamed(fixture.engine, menu, QStringLiteral("favoriteMenuItem"));
+        QObject *fourStars = menuItemNamed(fixture.engine, menu, QStringLiteral("ratingMenuItem4"));
+        QVERIFY(favorite);
+        QVERIFY(fourStars);
+        QCOMPARE(favorite->property("text").toString(), QStringLiteral("Add to favorites"));
+        QVERIFY(QMetaObject::invokeMethod(favorite, "triggered"));
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.server.starredIds.contains(song.id), 5'000);
+        QVERIFY(QMetaObject::invokeMethod(fourStars, "triggered"));
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.server.ratings.value(song.id), 4, 5'000);
+
+        // The menu of a song that has a mark shows the state.
+        song.starredAt = QStringLiteral("2026-11-05T10:00:00Z");
+        song.rating = 4;
+        QVERIFY(QMetaObject::invokeMethod(menu, "openFor", Q_ARG(QVariant, QVariant::fromValue(song)), Q_ARG(int, 0)));
+        QCOMPARE(favorite->property("text").toString(), QStringLiteral("Remove from favorites"));
+        QVERIFY(fourStars->property("checked").toBool());
+        QVERIFY(!menuItemNamed(fixture.engine, menu, QStringLiteral("ratingMenuItem5"))->property("checked").toBool());
+    }
+
+    void thePlaybackPageAndTheBarMenuControlScrobbling()
+    {
+        UiFixture fixture(configFile("scrobbling"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(fixture.activate());
+        QQuickWindow *window = fixture.window;
+        Scrobbler *scrobbler = fixture.scrobbler.get();
+        QVERIFY(scrobbler->isEnabled());
+        QVERIFY(!scrobbler->isPrivateMode());
+
+        QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("PlaybackPage"))));
+        QQuickItem *scrobbleBox = nullptr;
+        QQuickItem *privateBox = nullptr;
+        QTRY_VERIFY((scrobbleBox = itemNamed(window->contentItem(), QStringLiteral("scrobbleBox"))) != nullptr);
+        QTRY_VERIFY((privateBox = itemNamed(window->contentItem(), QStringLiteral("privateModeBox"))) != nullptr);
+        QVERIFY(scrobbleBox->property("checked").toBool());
+        QVERIFY(!privateBox->property("checked").toBool());
+        click(window, privateBox);
+        QVERIFY(scrobbler->isPrivateMode());
+        click(window, scrobbleBox);
+        QVERIFY(!scrobbler->isEnabled());
+        click(window, scrobbleBox);
+        click(window, privateBox);
+        QVERIFY(scrobbler->isEnabled());
+        QVERIFY(!scrobbler->isPrivateMode());
+
+        // The menu of the play modes in the bar has a switch for the private mode.
+        auto *modeButton = window->findChild<QObject *>(QStringLiteral("playbackModeButton"));
+        QVERIFY(modeButton);
+        QObject *item = modeButton->findChild<QObject *>(QStringLiteral("privateModeItem"));
+        QVERIFY(item);
+        QVERIFY(!item->property("checked").toBool());
+        QVERIFY(QMetaObject::invokeMethod(item, "activated"));
+        QVERIFY(scrobbler->isPrivateMode());
+        QVERIFY(item->property("checked").toBool());
+        QVERIFY(QMetaObject::invokeMethod(item, "activated"));
+        QVERIFY(!scrobbler->isPrivateMode());
     }
 
     void sidePanelOpensAndRemembersItsState()

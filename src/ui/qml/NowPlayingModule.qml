@@ -54,6 +54,21 @@ PanelModule {
                     opacity: 0.7
                     text: view.hasSong ? view.song.albumName : ""
                 }
+                RowLayout {
+                    Layout.leftMargin: Kirigami.Units.largeSpacing
+                    Layout.rightMargin: Kirigami.Units.largeSpacing
+                    spacing: Kirigami.Units.largeSpacing
+
+                    FavoriteButton {
+                        objectName: "moduleFavoriteButton"
+                        item: view.song
+                        starred: view.hasSong && view.song.starred
+                    }
+                    StarRating {
+                        song: view.song
+                        rating: view.hasSong ? view.song.rating : 0
+                    }
+                }
                 Kirigami.FormLayout {
                     Layout.fillWidth: true
                     Layout.leftMargin: Kirigami.Units.largeSpacing

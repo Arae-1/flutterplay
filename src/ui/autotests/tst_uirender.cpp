@@ -7,6 +7,7 @@
 #include <QApplication>
 #include <QDir>
 #include <QIcon>
+#include <QQuickItem>
 #include <QQuickStyle>
 #include <QSet>
 #include <QTemporaryDir>
@@ -50,6 +51,28 @@ private:
             QDir().mkpath(directory);
             QVERIFY(image.save(QDir(directory).filePath(name + QStringLiteral(".png"))));
         }
+    }
+
+    /// All items below an item.
+    static QList<QQuickItem *> itemsBelow(QQuickItem *root)
+    {
+        QList<QQuickItem *> items;
+        for (QQuickItem *child : root->childItems()) {
+            items.append(child);
+            items.append(itemsBelow(child));
+        }
+        return items;
+    }
+
+    static QQuickItem *itemNamed(QQuickWindow *window, const QString &name)
+    {
+        const auto items = itemsBelow(window->contentItem());
+        for (QQuickItem *item : items) {
+            if (item->objectName() == name) {
+                return item;
+            }
+        }
+        return nullptr;
     }
 
     void checkPage(QQuickWindow *window, const QString &name)
@@ -128,6 +151,21 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("SongsPage"))));
         checkPage(window, QStringLiteral("SongsWithPlayingSong"));
 
+        // A favorite and a rating on the song that plays: hearts in the rows and in the bar. The first song is a favorite on the
+        // fake server from the start.
+        fixture.annotations->setStarred(playback.queue()->item(playback.queue()->currentIndex()), true);
+        fixture.annotations->setRating(playback.queue()->item(playback.queue()->currentIndex()), 4);
+        QTRY_VERIFY_WITH_TIMEOUT(server.starredIds.contains(playback.queue()->currentSong().id), 15'000);
+        checkPage(window, QStringLiteral("SongsWithHearts"));
+        // The menu of a song, with the favorite item and the rating.
+        auto *songList = itemNamed(window, QStringLiteral("songList"));
+        QVERIFY(songList);
+        auto *songMenu = songList->findChild<QObject *>(QStringLiteral("songMenu"));
+        QVERIFY(songMenu);
+        QVERIFY(QMetaObject::invokeMethod(songMenu, "openFor", Q_ARG(QVariant, playback.queue()->item(playback.queue()->currentIndex())), Q_ARG(int, 0)));
+        checkPage(window, QStringLiteral("SongMenu"));
+        QTest::keyClick(window, Qt::Key_Escape);
+
         // The side panel with the queue and with the song that plays. Closed again for the next images.
         fixture.settings.setSidePanelVisible(true);
         checkPage(window, QStringLiteral("PanelQueue"));
@@ -152,6 +190,13 @@ private Q_SLOTS:
         fixture.playback.replayGain()->setFallbackDb(-6.0);
         checkPage(window, QStringLiteral("AudioReplayGain"));
         fixture.playback.replayGain()->setSettings({});
+
+        // The playback page, with a play that waits and with the private mode on.
+        QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("PlaybackPage"))));
+        checkPage(window, QStringLiteral("PlaybackSettings"));
+        fixture.scrobbler->setPrivateMode(true);
+        checkPage(window, QStringLiteral("PlaybackSettingsPrivate"));
+        fixture.scrobbler->setPrivateMode(false);
 
         // The pointer over a row of a list.
         QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("ArtistsPage"))));

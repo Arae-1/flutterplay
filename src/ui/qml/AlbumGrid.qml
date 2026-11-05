@@ -41,11 +41,18 @@ GridView {
         id: menu
 
         property string albumId
+        /// The album as a value, for the favorite item.
+        property var album
 
         onPlayRequested: Player.play({albumId: albumId})
         onShufflePlayRequested: Player.shufflePlay({albumId: albumId})
         onPlayNextRequested: Player.playNext({albumId: albumId})
         onAddToQueueRequested: Player.addToQueue({albumId: albumId})
+
+        QQC2.MenuSeparator {}
+        FavoriteMenuItem {
+            item: menu.album
+        }
     }
 
     delegate: QQC2.ItemDelegate {
@@ -67,6 +74,7 @@ GridView {
         }
         Keys.onMenuPressed: {
             menu.albumId = id;
+            menu.album = albums.item(index);
             menu.popup();
         }
 
@@ -75,6 +83,7 @@ GridView {
             onTapped: {
                 root.currentIndex = delegate.index;
                 menu.albumId = delegate.id;
+                menu.album = albums.item(delegate.index);
                 menu.popup();
             }
         }

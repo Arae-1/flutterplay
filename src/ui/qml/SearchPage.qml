@@ -169,6 +169,11 @@ Kirigami.ScrollablePage {
                         elide: Text.ElideRight
                         opacity: 0.7
                     }
+                    FavoriteButton {
+                        item: songDelegate.modelData
+                        starred: songDelegate.modelData.starred
+                        revealed: songDelegate.hovered || songDelegate.highlighted
+                    }
                     QQC2.Label {
                         text: Backend.formatDuration(songDelegate.modelData.durationMs)
                         opacity: 0.7

@@ -33,6 +33,12 @@ QQC2.ToolButton {
             text: i18nc("@action:inmenu", "Add similar songs at the end")
             onActivated: root.modes.autoContinue = !active
         }
+        ModeMenuItem {
+            objectName: "privateModeItem"
+            active: Scrobbler.privateMode
+            text: i18nc("@action:inmenu", "Private mode (no scrobbling)")
+            onActivated: Scrobbler.privateMode = !active
+        }
         QQC2.MenuSeparator {}
 
         QQC2.Menu {

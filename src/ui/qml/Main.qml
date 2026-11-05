@@ -180,6 +180,12 @@ Kirigami.ApplicationWindow {
                 onTriggered: root.openPage("AudioPage")
             },
             Kirigami.Action {
+                text: i18nc("@action:button navigation", "Playback")
+                icon.name: "media-playback-start"
+                checked: root.currentSection === "PlaybackPage"
+                onTriggered: root.openPage("PlaybackPage")
+            },
+            Kirigami.Action {
                 text: i18nc("@action:button navigation", "Server")
                 icon.name: "network-server"
                 checked: root.currentSection === "ServerPage"

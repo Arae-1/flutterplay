@@ -8,6 +8,8 @@ import local.arae.araeplay.app
 ListView {
     id: root
 
+    objectName: "songList"
+
     /// The width without the scroll bar. The scroll bar covers the right edge of the view.
     readonly property real contentAreaWidth: width - (QQC2.ScrollBar.vertical.visible ? QQC2.ScrollBar.vertical.width : 0)
 
@@ -65,6 +67,7 @@ ListView {
         required property string albumName
         required property int trackNumber
         required property real durationMs
+        required property bool starred
 
         /// The song of this row is the current song of the queue.
         readonly property bool isCurrentSong: Player.controller.hasSong && Player.controller.currentSong.id === id
@@ -113,6 +116,11 @@ ListView {
                 text: root.showAlbum ? i18nc("@item artist and album", "%1 — %2", delegate.artistName, delegate.albumName) : delegate.artistName
                 elide: Text.ElideRight
                 opacity: 0.7
+            }
+            FavoriteButton {
+                item: songs.item(delegate.index)
+                starred: delegate.starred
+                revealed: delegate.hovered || delegate.highlighted
             }
             QQC2.Label {
                 text: Backend.formatDuration(delegate.durationMs)
