@@ -1,0 +1,427 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "core/queue/playqueuemodel.h"
+
+#include <QAbstractItemModelTester>
+#include <QSet>
+#include <QSignalSpy>
+#include <QTest>
+
+using namespace Araeplay;
+
+namespace
+{
+/// A list of one-letter ids from a text, for example "abc".
+QStringList ids(const QString &letters)
+{
+    QStringList result;
+    for (const QChar letter : letters) {
+        result.append(QString(letter));
+    }
+    return result;
+}
+
+QList<Song> makeSongs(const QStringList &ids)
+{
+    QList<Song> songs;
+    for (const QString &id : ids) {
+        Song song;
+        song.id = id;
+        song.title = QStringLiteral("Title ") + id;
+        songs.append(song);
+    }
+    return songs;
+}
+
+QStringList idsOf(const PlayQueueModel &queue)
+{
+    QStringList ids;
+    for (const Song &song : queue.songs()) {
+        ids.append(song.id);
+    }
+    return ids;
+}
+
+QString currentId(const PlayQueueModel &queue)
+{
+    return queue.currentSong().id;
+}
+
+/// Follow the play order from the current song to its end. Returns the ids, the current song first.
+QStringList walkForward(PlayQueueModel &queue)
+{
+    QStringList ids{currentId(queue)};
+    while (queue.goToNext()) {
+        ids.append(currentId(queue));
+    }
+    return ids;
+}
+} // namespace
+
+class TestPlayQueueModel : public QObject
+{
+    Q_OBJECT
+
+private Q_SLOTS:
+    void startsEmpty()
+    {
+        PlayQueueModel queue;
+        QCOMPARE(queue.count(), 0);
+        QCOMPARE(queue.currentIndex(), -1);
+        QVERIFY(queue.currentSong().id.isEmpty());
+        QCOMPARE(queue.nextIndex(), -1);
+        QCOMPARE(queue.previousIndex(), -1);
+        QVERIFY(!queue.goToNext());
+    }
+
+    void appendToEmptyQueueSelectsFirstSong()
+    {
+        PlayQueueModel queue;
+        QSignalSpy currentSong(&queue, &PlayQueueModel::currentSongChanged);
+        QSignalSpy content(&queue, &PlayQueueModel::contentChanged);
+        queue.append(makeSongs({QStringLiteral("a"), QStringLiteral("b")}));
+        QCOMPARE(queue.currentIndex(), 0);
+        QCOMPARE(currentId(queue), QStringLiteral("a"));
+        QCOMPARE(currentSong.count(), 1);
+        QCOMPARE(content.count(), 1);
+    }
+
+    void appendKeepsCurrentSong()
+    {
+        PlayQueueModel queue;
+        queue.append(makeSongs({QStringLiteral("a")}));
+        QSignalSpy currentSong(&queue, &PlayQueueModel::currentSongChanged);
+        queue.append(makeSongs({QStringLiteral("b"), QStringLiteral("c")}));
+        QCOMPARE(idsOf(queue), (QStringList{QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}));
+        QCOMPARE(currentId(queue), QStringLiteral("a"));
+        QCOMPARE(currentSong.count(), 0);
+    }
+
+    void playNextGoesAfterCurrentSong()
+    {
+        PlayQueueModel queue;
+        queue.append(makeSongs({QStringLiteral("a"), QStringLiteral("b")}));
+        queue.playNext(makeSongs({QStringLiteral("x"), QStringLiteral("y")}));
+        QCOMPARE(idsOf(queue), (QStringList{QStringLiteral("a"), QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("b")}));
+        QCOMPARE(currentId(queue), QStringLiteral("a"));
+        QCOMPARE(queue.nextIndex(), 1);
+    }
+
+    void playNextInEmptyQueueSelectsSong()
+    {
+        PlayQueueModel queue;
+        queue.playNext(makeSongs({QStringLiteral("x")}));
+        QCOMPARE(currentId(queue), QStringLiteral("x"));
+    }
+
+    void insertBeforeCurrentKeepsCurrentSong()
+    {
+        PlayQueueModel queue;
+        queue.replace(makeSongs({QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}), 2);
+        queue.playNext(makeSongs({QStringLiteral("x")}));
+        QCOMPARE(currentId(queue), QStringLiteral("c"));
+        QCOMPARE(queue.currentIndex(), 2);
+    }
+
+    void replaceSetsCurrentSong()
+    {
+        PlayQueueModel queue;
+        queue.append(makeSongs({QStringLiteral("old")}));
+        queue.replace(makeSongs({QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}), 1);
+        QCOMPARE(idsOf(queue), (QStringList{QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}));
+        QCOMPARE(queue.currentIndex(), 1);
+        queue.replace(makeSongs({QStringLiteral("a")}), 7);
+        QCOMPARE(queue.currentIndex(), 0);
+        queue.replace({});
+        QCOMPARE(queue.currentIndex(), -1);
+    }
+
+    void removeBeforeCurrentKeepsCurrentSong()
+    {
+        PlayQueueModel queue;
+        queue.replace(makeSongs({QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}), 2);
+        QSignalSpy currentSong(&queue, &PlayQueueModel::currentSongChanged);
+        QVERIFY(queue.removeAt(0));
+        QCOMPARE(currentId(queue), QStringLiteral("c"));
+        QCOMPARE(queue.currentIndex(), 1);
+        QCOMPARE(currentSong.count(), 0);
+    }
+
+    void removeCurrentSelectsNextSong()
+    {
+        PlayQueueModel queue;
+        queue.replace(makeSongs({QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}), 1);
+        QSignalSpy currentSong(&queue, &PlayQueueModel::currentSongChanged);
+        QVERIFY(queue.removeAt(1));
+        QCOMPARE(currentId(queue), QStringLiteral("c"));
+        QCOMPARE(queue.currentIndex(), 1);
+        QCOMPARE(currentSong.count(), 1);
+    }
+
+    void removeLastCurrentSelectsPreviousSong()
+    {
+        PlayQueueModel queue;
+        queue.replace(makeSongs({QStringLiteral("a"), QStringLiteral("b")}), 1);
+        QVERIFY(queue.removeAt(1));
+        QCOMPARE(currentId(queue), QStringLiteral("a"));
+    }
+
+    void removeOnlySongEmptiesQueue()
+    {
+        PlayQueueModel queue;
+        queue.append(makeSongs({QStringLiteral("a")}));
+        QSignalSpy currentSong(&queue, &PlayQueueModel::currentSongChanged);
+        QVERIFY(queue.removeAt(0));
+        QCOMPARE(queue.currentIndex(), -1);
+        QCOMPARE(currentSong.count(), 1);
+    }
+
+    void removeOutsideQueueFails()
+    {
+        PlayQueueModel queue;
+        queue.append(makeSongs({QStringLiteral("a")}));
+        QVERIFY(!queue.removeAt(3));
+        QVERIFY(!queue.removeAt(-1));
+    }
+
+    void removeUsesTheEntryNotTheSongId()
+    {
+        PlayQueueModel queue;
+        queue.replace(makeSongs({QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("a")}), 2);
+        QVERIFY(queue.removeAt(0));
+        QCOMPARE(idsOf(queue), (QStringList{QStringLiteral("b"), QStringLiteral("a")}));
+        QCOMPARE(queue.currentIndex(), 1);
+    }
+
+    void moveKeepsCurrentSong_data()
+    {
+        QTest::addColumn<int>("from");
+        QTest::addColumn<int>("to");
+        QTest::addColumn<int>("current");
+        QTest::addColumn<QStringList>("expected");
+
+        QTest::newRow("current down") << 1 << 3 << 1 << ids(QStringLiteral("acdb"));
+        QTest::newRow("before to after current") << 0 << 2 << 1 << ids(QStringLiteral("bcad"));
+        QTest::newRow("after to before current") << 3 << 0 << 1 << ids(QStringLiteral("dabc"));
+        QTest::newRow("before to before current") << 0 << 0 << 1 << ids(QStringLiteral("abcd"));
+        QTest::newRow("current up") << 2 << 0 << 2 << ids(QStringLiteral("cabd"));
+    }
+
+    void moveKeepsCurrentSong()
+    {
+        QFETCH(int, from);
+        QFETCH(int, to);
+        QFETCH(int, current);
+        QFETCH(QStringList, expected);
+
+        PlayQueueModel queue;
+        QAbstractItemModelTester tester(&queue);
+        queue.replace(makeSongs({QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c"), QStringLiteral("d")}), current);
+        const QString before = currentId(queue);
+        QVERIFY(queue.move(from, to));
+        QCOMPARE(idsOf(queue), expected);
+        QCOMPARE(currentId(queue), before);
+        QCOMPARE(queue.songAt(queue.currentIndex()).id, before);
+    }
+
+    void moveOutsideQueueFails()
+    {
+        PlayQueueModel queue;
+        queue.append(makeSongs({QStringLiteral("a"), QStringLiteral("b")}));
+        QVERIFY(!queue.move(0, 2));
+        QVERIFY(!queue.move(-1, 0));
+    }
+
+    void clearEmptiesQueue()
+    {
+        PlayQueueModel queue;
+        queue.append(makeSongs({QStringLiteral("a"), QStringLiteral("b")}));
+        QSignalSpy count(&queue, &PlayQueueModel::countChanged);
+        queue.clear();
+        QCOMPARE(queue.count(), 0);
+        QCOMPARE(queue.currentIndex(), -1);
+        QCOMPARE(count.count(), 1);
+    }
+
+    void setCurrentIndexChecksRange()
+    {
+        PlayQueueModel queue;
+        queue.append(makeSongs({QStringLiteral("a"), QStringLiteral("b")}));
+        QVERIFY(queue.setCurrentIndex(1));
+        QCOMPARE(currentId(queue), QStringLiteral("b"));
+        QVERIFY(!queue.setCurrentIndex(2));
+        QCOMPARE(currentId(queue), QStringLiteral("b"));
+    }
+
+    void rolesGiveSongFieldsAndCurrentFlag()
+    {
+        PlayQueueModel queue;
+        QAbstractItemModelTester tester(&queue);
+        queue.replace(makeSongs({QStringLiteral("a"), QStringLiteral("b")}), 1);
+        const QHash<int, QByteArray> names = queue.roleNames();
+        const int title = names.key("title");
+        const int isCurrent = names.key("isCurrent");
+        QVERIFY(title != 0);
+        QVERIFY(isCurrent != 0);
+        QCOMPARE(queue.data(queue.index(0), title).toString(), QStringLiteral("Title a"));
+        QCOMPARE(queue.data(queue.index(0), isCurrent).toBool(), false);
+        QCOMPARE(queue.data(queue.index(1), isCurrent).toBool(), true);
+
+        QSignalSpy changed(&queue, &QAbstractItemModel::dataChanged);
+        queue.setCurrentIndex(0);
+        QCOMPARE(changed.count(), 2);
+        QCOMPARE(queue.data(queue.index(0), isCurrent).toBool(), true);
+        QCOMPARE(queue.data(queue.index(1), isCurrent).toBool(), false);
+    }
+
+    void repeatModesDecideAtTheEnd()
+    {
+        PlayQueueModel queue;
+        queue.replace(makeSongs({QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}), 2);
+        QCOMPARE(queue.nextIndex(), -1);
+        QCOMPARE(queue.previousIndex(), 1);
+
+        queue.setRepeat(PlayQueueModel::RepeatAll);
+        QCOMPARE(queue.nextIndex(), 0);
+        queue.setCurrentIndex(0);
+        QCOMPARE(queue.previousIndex(), 2);
+
+        // Repeat one does not change the choice of the next song. The player handles it.
+        queue.setRepeat(PlayQueueModel::RepeatOne);
+        QCOMPARE(queue.nextIndex(), 1);
+        queue.setCurrentIndex(2);
+        QCOMPARE(queue.nextIndex(), -1);
+
+        queue.setRepeat(PlayQueueModel::RepeatOff);
+        queue.setCurrentIndex(0);
+        QCOMPARE(queue.previousIndex(), -1);
+    }
+
+    void goToNextAndPreviousFollowTheRows()
+    {
+        PlayQueueModel queue;
+        queue.replace(makeSongs({QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}), 0);
+        QVERIFY(queue.goToNext());
+        QCOMPARE(currentId(queue), QStringLiteral("b"));
+        QVERIFY(queue.goToNext());
+        QVERIFY(!queue.goToNext());
+        QCOMPARE(currentId(queue), QStringLiteral("c"));
+        QVERIFY(queue.goToPrevious());
+        QCOMPARE(currentId(queue), QStringLiteral("b"));
+    }
+
+    void shuffleKeepsRowsAndPlaysEverySongOnce()
+    {
+        PlayQueueModel queue;
+        QAbstractItemModelTester tester(&queue);
+        queue.seedRandom(7);
+        const QStringList ids{QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c"), QStringLiteral("d"), QStringLiteral("e"), QStringLiteral("f")};
+        queue.replace(makeSongs(ids), 2);
+        queue.setShuffle(true);
+        QCOMPARE(idsOf(queue), ids);
+        QCOMPARE(currentId(queue), QStringLiteral("c"));
+
+        const QStringList walked = walkForward(queue);
+        QCOMPARE(walked.size(), ids.size());
+        QCOMPARE(walked.first(), QStringLiteral("c"));
+        QCOMPARE(QSet<QString>(walked.begin(), walked.end()).size(), ids.size());
+        // The walk back reverses the walk forward.
+        QStringList back{currentId(queue)};
+        while (queue.goToPrevious()) {
+            back.append(currentId(queue));
+        }
+        QCOMPARE(QStringList(back.crbegin(), back.crend()), walked);
+    }
+
+    void shuffleOffGivesRowOrderAgain()
+    {
+        PlayQueueModel queue;
+        queue.seedRandom(3);
+        queue.replace(makeSongs({QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c"), QStringLiteral("d")}), 1);
+        queue.setShuffle(true);
+        queue.setShuffle(false);
+        QCOMPARE(walkForward(queue), (QStringList{QStringLiteral("b"), QStringLiteral("c"), QStringLiteral("d")}));
+    }
+
+    void shuffleRepeatAllWrapsToTheFirstSong()
+    {
+        PlayQueueModel queue;
+        queue.seedRandom(11);
+        queue.replace(makeSongs({QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}), 0);
+        queue.setShuffle(true);
+        queue.setRepeat(PlayQueueModel::RepeatAll);
+        // Without repeat the walk would end here. With repeat all it goes on with the first song of the play order.
+        QStringList walked{currentId(queue)};
+        for (int i = 0; i < 3; ++i) {
+            QVERIFY(queue.goToNext());
+            walked.append(currentId(queue));
+        }
+        QCOMPARE(walked.size(), 4);
+        QCOMPARE(walked.last(), walked.first());
+        QCOMPARE(QSet<QString>(walked.begin(), walked.end()).size(), 3);
+    }
+
+    void shuffleAppendedSongPlaysBeforeTheEnd()
+    {
+        PlayQueueModel queue;
+        queue.seedRandom(5);
+        queue.replace(makeSongs({QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}), 0);
+        queue.setShuffle(true);
+        queue.append(makeSongs({QStringLiteral("x")}));
+        const QStringList walked = walkForward(queue);
+        QCOMPARE(walked.size(), 4);
+        QVERIFY(walked.contains(QStringLiteral("x")));
+    }
+
+    void shufflePlayNextIsTheNextSong()
+    {
+        PlayQueueModel queue;
+        queue.seedRandom(9);
+        queue.replace(makeSongs({QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c"), QStringLiteral("d")}), 0);
+        queue.setShuffle(true);
+        queue.playNext(makeSongs({QStringLiteral("x"), QStringLiteral("y")}));
+        QVERIFY(queue.goToNext());
+        QCOMPARE(currentId(queue), QStringLiteral("x"));
+        QVERIFY(queue.goToNext());
+        QCOMPARE(currentId(queue), QStringLiteral("y"));
+    }
+
+    void shuffleJumpKeepsUnplayedSongsAndHistory()
+    {
+        PlayQueueModel queue;
+        queue.seedRandom(13);
+        queue.replace(makeSongs({QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c"), QStringLiteral("d"), QStringLiteral("e")}), 0);
+        queue.setShuffle(true);
+        QVERIFY(queue.goToNext());
+        const QString second = currentId(queue);
+        // The user picks a song that is far away in the play order.
+        int pick = -1;
+        for (int row = 0; row < queue.count(); ++row) {
+            if (queue.songAt(row).id != QStringLiteral("a") && queue.songAt(row).id != second) {
+                pick = row;
+            }
+        }
+        const QString picked = queue.songAt(pick).id;
+        QVERIFY(queue.setCurrentIndex(pick));
+        QVERIFY(queue.goToPrevious());
+        QCOMPARE(currentId(queue), second);
+        QVERIFY(queue.goToNext());
+        QCOMPARE(currentId(queue), picked);
+        // Every song plays once in the rest of the order.
+        QCOMPARE(walkForward(queue).size(), 3);
+    }
+
+    void shuffleRemoveCurrentSelectsNextSongInOrder()
+    {
+        PlayQueueModel queue;
+        queue.seedRandom(21);
+        queue.replace(makeSongs({QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c"), QStringLiteral("d")}), 0);
+        queue.setShuffle(true);
+        const int next = queue.nextIndex();
+        const QString expected = queue.songAt(next).id;
+        QVERIFY(queue.removeAt(queue.currentIndex()));
+        QCOMPARE(currentId(queue), expected);
+    }
+};
+
+QTEST_APPLESS_MAIN(TestPlayQueueModel)
+#include "tst_playqueuemodel.moc"

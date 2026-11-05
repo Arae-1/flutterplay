@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "core/api/records.h"
+
+#include <QAbstractListModel>
+#include <QList>
+#include <QRandomGenerator>
+#include <QVariant>
+
+namespace Araeplay
+{
+/// The play queue: an ordered list of songs with a current song, a shuffle mode, and a repeat mode.
+///
+/// The rows are in the order that the user sees. The same song can be in the queue more than once.
+/// The role names are the property names of Song (see records.h), plus "isCurrent".
+///
+/// With shuffle on, the model keeps a play order next to the rows. The rows do not change.
+/// The next and the previous song follow the play order. A song that is added later goes to a
+/// random place in the part of the play order that has not played yet.
+///
+/// The current index is -1 when the queue is empty. A queue that has songs always has a current song.
+/// The model does not play anything. It only says which song is next.
+class PlayQueueModel : public QAbstractListModel
+{
+    Q_OBJECT
+    Q_PROPERTY(int count READ count NOTIFY countChanged)
+    Q_PROPERTY(int currentIndex READ currentIndex NOTIFY currentIndexChanged)
+    Q_PROPERTY(bool shuffle READ shuffle WRITE setShuffle NOTIFY shuffleChanged)
+    Q_PROPERTY(RepeatMode repeat READ repeat WRITE setRepeat NOTIFY repeatChanged)
+
+public:
+    enum RepeatMode {
+        RepeatOff,
+        RepeatAll,
+        RepeatOne,
+    };
+    Q_ENUM(RepeatMode)
+
+    explicit PlayQueueModel(QObject *parent = nullptr);
+
+    int count() const
+    {
+        return static_cast<int>(m_entries.size());
+    }
+    int currentIndex() const
+    {
+        return m_current;
+    }
+    bool shuffle() const
+    {
+        return m_shuffle;
+    }
+    void setShuffle(bool shuffle);
+    RepeatMode repeat() const
+    {
+        return m_repeat;
+    }
+    void setRepeat(RepeatMode repeat);
+
+    /// The songs in the order of the rows.
+    QList<Song> songs() const;
+    /// The song in a row. An empty song for a row outside the queue.
+    Song songAt(int row) const;
+    /// The current song. An empty song when the queue is empty.
+    Song currentSong() const
+    {
+        return songAt(m_current);
+    }
+
+    /// The row of the song that follows the current song in the play order. -1 when there is none.
+    /// At the end of the play order the result is the first row when the repeat mode is RepeatAll.
+    /// The repeat mode RepeatOne does not change the result. The player handles it.
+    int nextIndex() const;
+    /// The row of the song before the current song in the play order. -1 when there is none.
+    int previousIndex() const;
+
+    /// Set the current song. Return false when the row is outside the queue.
+    Q_INVOKABLE bool setCurrentIndex(int row);
+    /// Make the song after the current song the current song. Return false when there is none.
+    bool goToNext();
+    /// Make the song before the current song the current song. Return false when there is none.
+    bool goToPrevious();
+
+    /// Add songs at the end of the queue.
+    void append(const QList<Song> &songs);
+    /// Add songs after the current song. With shuffle on, they also play next.
+    void playNext(const QList<Song> &songs);
+    /// Replace the whole queue. The song in the row "startRow" becomes the current song.
+    /// An empty list or a row outside the list gives the current row 0 (or -1 for an empty list).
+    void replace(const QList<Song> &songs, int startRow = 0);
+    /// Remove one song. When it is the current song, the next song in the play order becomes the current song.
+    /// When there is no next song, the previous song becomes the current song.
+    Q_INVOKABLE bool removeAt(int row);
+    /// Move one song to the row "to". The current song stays the same song.
+    Q_INVOKABLE bool move(int from, int to);
+    Q_INVOKABLE void clear();
+
+    /// The song in a row as a QVariant that holds the Song. Invalid for a wrong row.
+    Q_INVOKABLE QVariant item(int row) const;
+
+    /// Make the shuffle reproducible. For tests.
+    void seedRandom(quint32 seed)
+    {
+        m_random.seed(seed);
+    }
+
+    int rowCount(const QModelIndex &parent = {}) const override;
+    QVariant data(const QModelIndex &index, int role) const override;
+    QHash<int, QByteArray> roleNames() const override;
+
+Q_SIGNALS:
+    void countChanged();
+    void currentIndexChanged();
+    /// The current song is another entry than before. This includes the loss of the current song.
+    /// The signal also comes when the new current song has the same row or the same song id.
+    void currentSongChanged();
+    /// Songs were added, removed, moved, or replaced. The current song alone does not cause this signal.
+    void contentChanged();
+    void shuffleChanged();
+    void repeatChanged();
+
+private:
+    struct Entry {
+        quint64 uid = 0; ///< Identifies the entry for its whole life, also when the same song is in the queue twice.
+        Song song;
+    };
+
+    int rowOfUid(quint64 uid) const;
+    quint64 currentUid() const;
+    /// The position of the current entry in the play order, or -1.
+    int orderPosition() const;
+    /// Build the play order again from the rows (shuffle off) or at random (shuffle on).
+    /// With shuffle on, the current entry comes first.
+    void rebuildOrder();
+    void insertEntries(int row, const QList<Song> &songs, bool playNextInOrder);
+    /// Make a row the current row without a change of the play order. Used to follow the play order.
+    bool moveCursor(int row);
+    /// Emit the signals for a change of the current row from "previousUid" and "previousRow".
+    void announceCurrent(int previousRow, quint64 previousUid);
+
+    QList<Entry> m_entries;
+    QList<quint64> m_order; ///< The uids of all entries in the play order.
+    int m_current = -1;
+    bool m_shuffle = false;
+    RepeatMode m_repeat = RepeatOff;
+    quint64 m_nextUid = 1;
+    QRandomGenerator m_random;
+    int m_isCurrentRole = 0;
+};
+} // namespace Araeplay

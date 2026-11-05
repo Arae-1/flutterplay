@@ -1,0 +1,357 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "core/queue/playqueuemodel.h"
+
+#include <QMetaProperty>
+
+#include <algorithm>
+
+namespace Araeplay
+{
+PlayQueueModel::PlayQueueModel(QObject *parent)
+    : QAbstractListModel(parent)
+    , m_isCurrentRole(Qt::UserRole + Song::staticMetaObject.propertyCount())
+{
+}
+
+int PlayQueueModel::rowCount(const QModelIndex &parent) const
+{
+    return parent.isValid() ? 0 : count();
+}
+
+QVariant PlayQueueModel::data(const QModelIndex &index, int role) const
+{
+    if (!checkIndex(index, CheckIndexOption::IndexIsValid | CheckIndexOption::ParentIsInvalid)) {
+        return {};
+    }
+    if (role == m_isCurrentRole) {
+        return index.row() == m_current;
+    }
+    const int propertyIndex = role - Qt::UserRole;
+    if (propertyIndex < 0 || propertyIndex >= Song::staticMetaObject.propertyCount()) {
+        return {};
+    }
+    const Song &song = m_entries.at(index.row()).song;
+    return Song::staticMetaObject.property(propertyIndex).readOnGadget(&song);
+}
+
+QHash<int, QByteArray> PlayQueueModel::roleNames() const
+{
+    QHash<int, QByteArray> names;
+    for (int i = 0; i < Song::staticMetaObject.propertyCount(); ++i) {
+        names.insert(Qt::UserRole + i, Song::staticMetaObject.property(i).name());
+    }
+    names.insert(m_isCurrentRole, "isCurrent");
+    return names;
+}
+
+QList<Song> PlayQueueModel::songs() const
+{
+    QList<Song> result;
+    result.reserve(m_entries.size());
+    for (const Entry &entry : m_entries) {
+        result.append(entry.song);
+    }
+    return result;
+}
+
+Song PlayQueueModel::songAt(int row) const
+{
+    return row >= 0 && row < count() ? m_entries.at(row).song : Song();
+}
+
+QVariant PlayQueueModel::item(int row) const
+{
+    return row >= 0 && row < count() ? QVariant::fromValue(m_entries.at(row).song) : QVariant();
+}
+
+int PlayQueueModel::rowOfUid(quint64 uid) const
+{
+    for (int row = 0; row < count(); ++row) {
+        if (m_entries.at(row).uid == uid) {
+            return row;
+        }
+    }
+    return -1;
+}
+
+quint64 PlayQueueModel::currentUid() const
+{
+    return m_current >= 0 && m_current < count() ? m_entries.at(m_current).uid : 0;
+}
+
+int PlayQueueModel::orderPosition() const
+{
+    return static_cast<int>(m_order.indexOf(currentUid()));
+}
+
+void PlayQueueModel::rebuildOrder()
+{
+    m_order.clear();
+    m_order.reserve(m_entries.size());
+    for (const Entry &entry : std::as_const(m_entries)) {
+        m_order.append(entry.uid);
+    }
+    if (!m_shuffle) {
+        return;
+    }
+    // Fisher-Yates over the entries after the current entry. The current entry goes first.
+    const quint64 current = currentUid();
+    if (current != 0) {
+        m_order.removeOne(current);
+    }
+    for (qsizetype i = m_order.size() - 1; i > 0; --i) {
+        std::swap(m_order[i], m_order[m_random.bounded(static_cast<quint32>(i + 1))]);
+    }
+    if (current != 0) {
+        m_order.prepend(current);
+    }
+}
+
+void PlayQueueModel::announceCurrent(int previousRow, quint64 previousUid)
+{
+    const quint64 uid = currentUid();
+    if (uid != previousUid) {
+        const int oldRow = rowOfUid(previousUid);
+        if (oldRow >= 0) {
+            Q_EMIT dataChanged(index(oldRow), index(oldRow), {m_isCurrentRole});
+        }
+        if (m_current >= 0) {
+            Q_EMIT dataChanged(index(m_current), index(m_current), {m_isCurrentRole});
+        }
+    }
+    if (m_current != previousRow) {
+        Q_EMIT currentIndexChanged();
+    }
+    if (uid != previousUid) {
+        Q_EMIT currentSongChanged();
+    }
+}
+
+int PlayQueueModel::nextIndex() const
+{
+    const int position = orderPosition();
+    if (position < 0) {
+        return -1;
+    }
+    if (position + 1 < m_order.size()) {
+        return rowOfUid(m_order.at(position + 1));
+    }
+    return m_repeat == RepeatAll ? rowOfUid(m_order.first()) : -1;
+}
+
+int PlayQueueModel::previousIndex() const
+{
+    const int position = orderPosition();
+    if (position < 0) {
+        return -1;
+    }
+    if (position > 0) {
+        return rowOfUid(m_order.at(position - 1));
+    }
+    return m_repeat == RepeatAll ? rowOfUid(m_order.last()) : -1;
+}
+
+bool PlayQueueModel::setCurrentIndex(int row)
+{
+    if (row < 0 || row >= count()) {
+        return false;
+    }
+    if (row == m_current) {
+        return true;
+    }
+    const int previousRow = m_current;
+    const quint64 previousUid = currentUid();
+    if (m_shuffle) {
+        // A song that the user picks plays now. The songs that did not play yet stay in the play order after it.
+        const quint64 picked = m_entries.at(row).uid;
+        m_order.removeOne(picked);
+        m_order.insert(orderPosition() + 1, picked);
+    }
+    m_current = row;
+    announceCurrent(previousRow, previousUid);
+    return true;
+}
+
+bool PlayQueueModel::goToNext()
+{
+    const int row = nextIndex();
+    return row >= 0 && moveCursor(row);
+}
+
+bool PlayQueueModel::goToPrevious()
+{
+    const int row = previousIndex();
+    return row >= 0 && moveCursor(row);
+}
+
+bool PlayQueueModel::moveCursor(int row)
+{
+    const int previousRow = m_current;
+    const quint64 previousUid = currentUid();
+    m_current = row;
+    announceCurrent(previousRow, previousUid);
+    return true;
+}
+
+void PlayQueueModel::insertEntries(int row, const QList<Song> &songs, bool playNextInOrder)
+{
+    if (songs.isEmpty()) {
+        return;
+    }
+    const int previousRow = m_current;
+    const quint64 previousUid = currentUid();
+    const bool wasEmpty = m_entries.isEmpty();
+    const int last = row + static_cast<int>(songs.size()) - 1;
+
+    beginInsertRows({}, row, last);
+    QList<Entry> added;
+    added.reserve(songs.size());
+    for (const Song &song : songs) {
+        added.append(Entry{m_nextUid++, song});
+    }
+    for (int i = 0; i < added.size(); ++i) {
+        m_entries.insert(row + i, added.at(i));
+    }
+    if (wasEmpty) {
+        m_current = 0;
+    } else if (row <= m_current) {
+        m_current += static_cast<int>(songs.size());
+    }
+    if (wasEmpty || !m_shuffle) {
+        rebuildOrder();
+    } else {
+        // The new songs go into the part of the play order that has not played yet.
+        const int firstFree = orderPosition() + 1;
+        for (int i = 0; i < added.size(); ++i) {
+            const int place = playNextInOrder ? firstFree + i : firstFree + static_cast<int>(m_random.bounded(static_cast<quint32>(m_order.size() - firstFree + 1)));
+            m_order.insert(place, added.at(i).uid);
+        }
+    }
+    endInsertRows();
+
+    Q_EMIT countChanged();
+    Q_EMIT contentChanged();
+    announceCurrent(previousRow, previousUid);
+}
+
+void PlayQueueModel::append(const QList<Song> &songs)
+{
+    insertEntries(count(), songs, false);
+}
+
+void PlayQueueModel::playNext(const QList<Song> &songs)
+{
+    insertEntries(m_current + 1, songs, true);
+}
+
+void PlayQueueModel::replace(const QList<Song> &songs, int startRow)
+{
+    const int previousRow = m_current;
+    const quint64 previousUid = currentUid();
+    beginResetModel();
+    m_entries.clear();
+    m_entries.reserve(songs.size());
+    for (const Song &song : songs) {
+        m_entries.append(Entry{m_nextUid++, song});
+    }
+    if (songs.isEmpty()) {
+        m_current = -1;
+    } else {
+        m_current = startRow >= 0 && startRow < songs.size() ? startRow : 0;
+    }
+    rebuildOrder();
+    endResetModel();
+
+    Q_EMIT countChanged();
+    Q_EMIT contentChanged();
+    announceCurrent(previousRow, previousUid);
+}
+
+bool PlayQueueModel::removeAt(int row)
+{
+    if (row < 0 || row >= count()) {
+        return false;
+    }
+    const int previousRow = m_current;
+    const quint64 previousUid = currentUid();
+    const bool removesCurrent = row == m_current;
+
+    // The song that replaces the current song: the next one in the play order, or else the previous one.
+    quint64 replacement = 0;
+    if (removesCurrent) {
+        const int position = orderPosition();
+        if (position + 1 < m_order.size()) {
+            replacement = m_order.at(position + 1);
+        } else if (position > 0) {
+            replacement = m_order.at(position - 1);
+        }
+    }
+
+    beginRemoveRows({}, row, row);
+    m_order.removeOne(m_entries.at(row).uid);
+    m_entries.removeAt(row);
+    if (m_entries.isEmpty()) {
+        m_current = -1;
+    } else if (removesCurrent) {
+        m_current = rowOfUid(replacement);
+    } else if (row < m_current) {
+        --m_current;
+    }
+    endRemoveRows();
+
+    Q_EMIT countChanged();
+    Q_EMIT contentChanged();
+    announceCurrent(previousRow, previousUid);
+    return true;
+}
+
+bool PlayQueueModel::move(int from, int to)
+{
+    if (from < 0 || from >= count() || to < 0 || to >= count()) {
+        return false;
+    }
+    if (from == to) {
+        return true;
+    }
+    const int previousRow = m_current;
+    const quint64 previousUid = currentUid();
+
+    // The destination of beginMoveRows is the row before which the entry goes. Moving down needs one more.
+    beginMoveRows({}, from, from, {}, to > from ? to + 1 : to);
+    m_entries.move(from, to);
+    m_current = rowOfUid(previousUid);
+    if (!m_shuffle) {
+        rebuildOrder();
+    }
+    endMoveRows();
+
+    Q_EMIT contentChanged();
+    announceCurrent(previousRow, previousUid);
+    return true;
+}
+
+void PlayQueueModel::clear()
+{
+    if (!m_entries.isEmpty()) {
+        replace({});
+    }
+}
+
+void PlayQueueModel::setShuffle(bool shuffle)
+{
+    if (m_shuffle == shuffle) {
+        return;
+    }
+    m_shuffle = shuffle;
+    rebuildOrder();
+    Q_EMIT shuffleChanged();
+}
+
+void PlayQueueModel::setRepeat(RepeatMode repeat)
+{
+    if (m_repeat != repeat) {
+        m_repeat = repeat;
+        Q_EMIT repeatChanged();
+    }
+}
+} // namespace Araeplay
