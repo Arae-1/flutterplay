@@ -150,10 +150,6 @@ private Q_SLOTS:
         QTRY_COMPARE(pageStack->property("depth").toInt(), 1);
         QCOMPARE(selectedSidebarActions(fixture.engine, window), QStringList{QStringLiteral("Albums")});
 
-        // The queue page is not in the sidebar. No entry is selected.
-        QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("QueuePage"))));
-        QVERIFY(selectedSidebarActions(fixture.engine, window).isEmpty());
-
         // The result of a search is not in the sidebar. An album from the results stays outside too.
         QVERIFY(QMetaObject::invokeMethod(window, "search", Q_ARG(QString, QStringLiteral("0001"))));
         QTRY_COMPARE_WITH_TIMEOUT(fixture.search.state(), Search::Done, 15'000);

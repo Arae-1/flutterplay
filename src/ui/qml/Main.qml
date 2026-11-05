@@ -12,7 +12,7 @@ Kirigami.ApplicationWindow {
     /// The section of the sidebar that the user is in: the name of the page that the last openPage() call opened.
     /// It is the first page of the stack. The pages that pushPage() adds stay in the section, and the stack never
     /// removes the first page. So the section is right after a way back, and for a page that opens from a link or
-    /// from the result of a search. The result page and the queue page are sections that the sidebar does not list.
+    /// from the result of a search. The result page of a search is a section that the sidebar does not list.
     property string currentSection
 
     title: i18nc("@title:window", "araeplay")

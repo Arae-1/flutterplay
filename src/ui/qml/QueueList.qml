@@ -5,7 +5,7 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import local.arae.araeplay.app
 
-/// The list of the songs in the play queue. The queue page and the side panel show it.
+/// The list of the songs in the play queue. The side panel shows it.
 ListView {
     id: root
 

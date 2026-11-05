@@ -89,7 +89,6 @@ private Q_SLOTS:
                                 QStringLiteral("GenresPage"),
                                 QStringLiteral("PlaylistsPage"),
                                 QStringLiteral("FavoritesPage"),
-                                QStringLiteral("QueuePage"),
                                 QStringLiteral("ServerPage")};
         for (const QString &page : pages) {
             QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, page)));
@@ -101,7 +100,7 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(window, "pushPage", Q_ARG(QString, QStringLiteral("SongsPage")), Q_ARG(QVariant, albumProperties)));
         checkPage(window, QStringLiteral("AlbumSongs"));
 
-        // A queue with a song that plays, and the queue page.
+        // A queue with a song that plays.
         playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 1);
         QTRY_VERIFY_WITH_TIMEOUT(playback.controller()->positionMs() > 600, 15'000);
         checkPage(window, QStringLiteral("NowPlaying"));
@@ -126,8 +125,6 @@ private Q_SLOTS:
         playback.queue()->setShuffle(false);
         playback.queue()->setRepeat(PlayQueueModel::RepeatOff);
         playback.queue()->modes()->setStopAfterCurrent(false);
-        QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("QueuePage"))));
-        checkPage(window, QStringLiteral("QueuePlaying"));
         QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("SongsPage"))));
         checkPage(window, QStringLiteral("SongsWithPlayingSong"));
 

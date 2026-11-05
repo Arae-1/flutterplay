@@ -40,7 +40,6 @@ function(araeplay_add_app_qml target)
         ${dir}/qml/PlaylistList.qml
         ${dir}/qml/RefreshAction.qml
         ${dir}/qml/PlaylistsPage.qml
-        ${dir}/qml/QueuePage.qml
         ${dir}/qml/SearchPage.qml
         ${dir}/qml/ServerPage.qml
         ${dir}/qml/SetupPage.qml
