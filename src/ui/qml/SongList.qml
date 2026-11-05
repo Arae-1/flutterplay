@@ -49,17 +49,13 @@ ListView {
         starredOnly: root.starredOnly
     }
 
-    PlayMenu {
+    SongMenu {
         id: menu
 
-        property int row: -1
-
         onPlayRequested: root.playRow(row)
-        onPlayNextRequested: Player.playSongNext(songs.item(row))
-        onAddToQueueRequested: Player.addSongToQueue(songs.item(row))
     }
 
-    delegate: QQC2.ItemDelegate {
+    delegate: SongDelegate {
         id: delegate
 
         required property int index
@@ -76,21 +72,10 @@ ListView {
         width: root.contentAreaWidth
         highlighted: ListView.isCurrentItem && root.activeFocus
         onClicked: root.currentIndex = index
-        onDoubleClicked: root.playRow(index)
-        Keys.onReturnPressed: root.playRow(index)
-        Keys.onEnterPressed: root.playRow(index)
-        Keys.onMenuPressed: {
-            menu.row = index;
-            menu.popup();
-        }
-
-        TapHandler {
-            acceptedButtons: Qt.RightButton
-            onTapped: {
-                root.currentIndex = delegate.index;
-                menu.row = delegate.index;
-                menu.popup();
-            }
+        onActivated: root.playRow(index)
+        onMenuRequested: {
+            root.currentIndex = index;
+            menu.openFor(songs.item(index), index);
         }
 
         contentItem: RowLayout {

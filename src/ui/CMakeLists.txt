@@ -15,6 +15,9 @@ function(araeplay_add_app_qml target)
     ecm_target_qml_sources(${target} SOURCES
         ${dir}/qml/Main.qml
         ${dir}/qml/NowPlayingBar.qml
+        ${dir}/qml/QueueList.qml
+        ${dir}/qml/SongDelegate.qml
+        ${dir}/qml/SongMenu.qml
         ${dir}/qml/AlbumGrid.qml
         ${dir}/qml/AlbumsPage.qml
         ${dir}/qml/ArtistList.qml

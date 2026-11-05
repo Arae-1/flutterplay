@@ -14,14 +14,10 @@ Kirigami.ScrollablePage {
     title: Search.query.length > 0 ? i18nc("@title %1 is the text of the search", "Search: %1", Search.query) : i18nc("@title", "Search")
     padding: 0
 
-    PlayMenu {
+    SongMenu {
         id: menu
 
-        property var song
-
         onPlayRequested: Player.playSong(song)
-        onPlayNextRequested: Player.playSongNext(song)
-        onAddToQueueRequested: Player.addSongToQueue(song)
     }
 
     ColumnLayout {
@@ -143,26 +139,15 @@ Kirigami.ScrollablePage {
         Repeater {
             model: Search.songs
 
-            delegate: QQC2.ItemDelegate {
+            delegate: SongDelegate {
                 id: songDelegate
 
+                required property int index
                 required property var modelData
 
                 Layout.fillWidth: true
-                // A click plays the song. The menu puts it into the queue instead.
-                onClicked: Player.playSong(modelData)
-                Keys.onMenuPressed: {
-                    menu.song = modelData;
-                    menu.popup();
-                }
-
-                TapHandler {
-                    acceptedButtons: Qt.RightButton
-                    onTapped: {
-                        menu.song = songDelegate.modelData;
-                        menu.popup();
-                    }
-                }
+                onActivated: Player.playSong(modelData)
+                onMenuRequested: menu.openFor(modelData, index)
 
                 contentItem: RowLayout {
                     spacing: Kirigami.Units.largeSpacing
