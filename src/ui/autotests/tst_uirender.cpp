@@ -88,7 +88,7 @@ private Q_SLOTS:
     void initTestCase()
     {
         KLocalizedString::setApplicationDomain("araeplay");
-        QIcon::setThemeName(QStringLiteral("breeze"));
+        QIcon::setThemeName(qEnvironmentVariable("ARAEPLAY_ICON_THEME", QStringLiteral("breeze")));
     }
 
     void rendersEveryPage()

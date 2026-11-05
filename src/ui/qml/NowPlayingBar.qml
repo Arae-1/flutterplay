@@ -7,7 +7,8 @@ import local.arae.araeplay.app
 
 /// The song that plays with its cover and names, the buttons of the player, the position, and the volume.
 /// From left to right: the cover, the three lines of text, the buttons (shuffle, repeat, and the play modes above
-/// the previous, play, and next buttons), the seek bar, the volume, and the button of the queue.
+/// the previous, play, and next buttons), the seek bar, the volume, the heart, and the button of the queue.
+/// All items except the cover have the same centre line.
 ColumnLayout {
     id: root
 
@@ -71,49 +72,36 @@ ColumnLayout {
                     coverArtId: root.controller.hasSong ? root.song.coverArtId : ""
                 }
 
-                // The track, the album, and the artist. A long text is cut at the end.
+                // The track, the album, and the artist. The box has a fixed width. A longer text scrolls.
                 ColumnLayout {
+                    Layout.alignment: Qt.AlignVCenter
                     Layout.fillWidth: true
-                    // The text takes the room that the other items leave. Its own length does not ask for room.
-                    Layout.preferredWidth: Kirigami.Units.gridUnit * 8
+                    // A narrow window makes the box smaller, down to the minimum.
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 16
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 16
                     Layout.minimumWidth: Kirigami.Units.gridUnit * 3
-                    Layout.maximumWidth: Kirigami.Units.gridUnit * 12
                     spacing: 0
 
-                    QQC2.Label {
+                    ScrollingText {
                         Layout.fillWidth: true
                         text: root.controller.hasSong ? root.song.title : i18nc("@info:status", "Not playing")
                         font.bold: root.controller.hasSong
                         opacity: root.controller.hasSong ? 1 : 0.7
-                        elide: Text.ElideRight
                     }
-                    Kirigami.LinkButton {
+                    ScrollingText {
                         Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        Layout.maximumWidth: implicitWidth
-                        Layout.alignment: Qt.AlignLeft
                         visible: !root.narrow && text.length > 0 && root.song.albumId.length > 0
+                        clickable: true
                         text: root.controller.hasSong ? root.song.albumName : ""
-                        elide: Text.ElideRight
                         onClicked: root.albumRequested(root.song.albumId, root.song.albumName)
                     }
-                    Kirigami.LinkButton {
+                    ScrollingText {
                         Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        Layout.maximumWidth: implicitWidth
-                        Layout.alignment: Qt.AlignLeft
                         visible: text.length > 0 && root.song.artistId.length > 0
+                        clickable: true
                         text: root.controller.hasSong ? root.song.artistName : ""
-                        elide: Text.ElideRight
                         onClicked: root.artistRequested(root.song.artistId, root.song.artistName)
                     }
-                }
-
-                FavoriteButton {
-                    objectName: "barFavoriteButton"
-                    visible: root.controller.hasSong
-                    item: root.song
-                    starred: root.controller.hasSong && root.song.starred
                 }
 
                 GridLayout {
@@ -173,6 +161,7 @@ ColumnLayout {
 
                 SeekBar {
                     visible: !root.narrow
+                    Layout.alignment: Qt.AlignVCenter
                     Layout.fillWidth: true
                     Layout.preferredWidth: Kirigami.Units.gridUnit * 12
                     Layout.minimumWidth: Kirigami.Units.gridUnit * 8
@@ -185,6 +174,7 @@ ColumnLayout {
                     property int volumeBeforeMute: 50
 
                     visible: !root.narrow
+                    Layout.alignment: Qt.AlignVCenter
                     icon.name: root.controller.volume === 0 ? "audio-volume-muted" : root.controller.volume < 34 ? "audio-volume-low" : root.controller.volume < 67 ? "audio-volume-medium" : "audio-volume-high"
                     display: QQC2.AbstractButton.IconOnly
                     text: root.controller.volume === 0 ? i18nc("@action:button", "Unmute") : i18nc("@action:button", "Mute")
@@ -202,6 +192,7 @@ ColumnLayout {
                 }
                 QQC2.Slider {
                     visible: !root.narrow && !root.compact
+                    Layout.alignment: Qt.AlignVCenter
                     Layout.preferredWidth: Kirigami.Units.gridUnit * 6
                     from: 0
                     to: 100
@@ -213,8 +204,17 @@ ColumnLayout {
                     QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
                 }
 
+                FavoriteButton {
+                    objectName: "barFavoriteButton"
+                    Layout.alignment: Qt.AlignVCenter
+                    visible: root.controller.hasSong
+                    item: root.song
+                    starred: root.controller.hasSong && root.song.starred
+                }
+
                 // The queue is in the side panel. The button opens the panel with the queue, and closes it again.
                 ModeToggle {
+                    Layout.alignment: Qt.AlignVCenter
                     Layout.rightMargin: Kirigami.Units.smallSpacing
                     active: root.queueShown
                     icon.name: "view-media-playlist"

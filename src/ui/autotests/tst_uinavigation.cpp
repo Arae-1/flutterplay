@@ -120,13 +120,15 @@ private:
         return nullptr;
     }
 
-    /// The visible link (a Kirigami.LinkButton) with a text.
+    /// The visible link (a Kirigami.LinkButton, or a clickable ScrollingText) with a text.
     static QQuickItem *linkWithText(QQuickWindow *window, const QString &text)
     {
         const auto items = itemsBelow(window->contentItem());
         for (QQuickItem *item : items) {
-            if (item->isVisible() && QLatin1String(item->metaObject()->className()).startsWith(QLatin1String("LinkButton"))
-                && item->property("text").toString() == text) {
+            const QLatin1String className(item->metaObject()->className());
+            const bool isLink = className.startsWith(QLatin1String("LinkButton"))
+                || (className.startsWith(QLatin1String("ScrollingText")) && item->property("clickable").toBool());
+            if (item->isVisible() && isLink && item->property("text").toString() == text) {
                 return item;
             }
         }
