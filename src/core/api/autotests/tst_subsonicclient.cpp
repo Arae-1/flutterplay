@@ -309,6 +309,32 @@ private Q_SLOTS:
         QCOMPARE(scan.result().value().lastScan, QStringLiteral("2026-11-01T00:00:00Z"));
     }
 
+    void searchSendsTheQueryAndTheCounts()
+    {
+        MockHttpServer server;
+        QVERIFY(server.start());
+        server.setHandler([](const MockRequest &request) {
+            Q_UNUSED(request);
+            return json(okBody(R"("searchResult3":{"artist":[{"id":"ar1","name":"Aha"}],"song":[{"id":"s1"},{"id":"s2"}]})"));
+        });
+
+        SubsonicClient client(profileFor(server.url()), kPassword, &m_transport);
+        Capture<SearchResults> found;
+        client.search(QStringLiteral("a b&c"), 7, this, found.callback());
+        QTRY_VERIFY(found.done());
+        QCOMPARE(found.result().value().artists.size(), 1);
+        QCOMPARE(found.result().value().albums.size(), 0);
+        QCOMPARE(found.result().value().songs.size(), 2);
+
+        const MockRequest request = server.requests().last();
+        QCOMPARE(request.path.section(QLatin1Char('/'), -1), QStringLiteral("search3"));
+        const QUrlQuery query(request.query);
+        QCOMPARE(query.queryItemValue(QStringLiteral("query"), QUrl::FullyDecoded), QStringLiteral("a b&c"));
+        QCOMPARE(query.queryItemValue(QStringLiteral("artistCount")), QStringLiteral("7"));
+        QCOMPARE(query.queryItemValue(QStringLiteral("albumCount")), QStringLiteral("7"));
+        QCOMPARE(query.queryItemValue(QStringLiteral("songCount")), QStringLiteral("7"));
+    }
+
     void streamUrlAsksForTheOriginalFile()
     {
         SubsonicClient client(profileFor(QUrl(QStringLiteral("http://host/nd"))), kPassword, &m_transport);

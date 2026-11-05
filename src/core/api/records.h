@@ -185,6 +185,13 @@ struct StarredItems {
     QList<Song> songs;
 };
 
+/// The result of a search3 call: the artists, albums, and songs that match.
+struct SearchResults {
+    QList<Artist> artists;
+    QList<Album> albums;
+    QList<Song> songs;
+};
+
 /// The play queue that the server stores for the user.
 struct ServerPlayQueue {
     QList<Song> songs;

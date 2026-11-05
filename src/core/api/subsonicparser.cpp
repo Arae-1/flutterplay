@@ -285,6 +285,19 @@ ApiResult<StarredItems> parseStarred(const QJsonObject &response)
     return items;
 }
 
+ApiResult<SearchResults> parseSearchResults(const QJsonObject &response)
+{
+    const auto found = requireObject(response, QStringLiteral("searchResult3"));
+    if (!found.ok()) {
+        return found.error();
+    }
+    SearchResults results;
+    results.artists = parseArray<Artist>(found.value(), QStringLiteral("artist"), parseArtist);
+    results.albums = parseArray<Album>(found.value(), QStringLiteral("album"), parseAlbum);
+    results.songs = parseArray<Song>(found.value(), QStringLiteral("song"), parseSong);
+    return results;
+}
+
 ApiResult<ServerCapabilities> parseCapabilities(const QJsonObject &response)
 {
     ServerCapabilities capabilities;

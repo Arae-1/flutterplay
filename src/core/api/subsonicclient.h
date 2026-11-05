@@ -65,6 +65,9 @@ public:
     void getPlaylists(QObject *context, Callback<QList<Playlist>> done);
     void getPlaylist(const QString &playlistId, QObject *context, Callback<PlaylistDetail> done);
     void getStarred(QObject *context, Callback<StarredItems> done);
+    /// Search the artists, albums, and songs on the server. "count" is the largest number of results of each kind.
+    /// The call only reads. An empty query returns everything on Navidrome, so callers send a query with text.
+    void search(const QString &query, int count, QObject *context, Callback<SearchResults> done);
     void getOpenSubsonicExtensions(QObject *context, Callback<ServerCapabilities> done);
 
     /// Read the play queue that the server stores. The call uses the index based endpoint when the server has it.

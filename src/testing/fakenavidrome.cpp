@@ -6,6 +6,7 @@
 #include <QJsonDocument>
 
 #include <algorithm>
+#include <functional>
 
 namespace Araeplay::Testing
 {
@@ -126,6 +127,56 @@ QJsonObject FakeNavidrome::songJsonById(const QString &id) const
         return {};
     }
     return songJson(parts.at(0).toInt(), parts.at(1).toInt(), parts.at(2).toInt());
+}
+
+MockResponse FakeNavidrome::handleSearch(const QUrlQuery &parameters)
+{
+    // Like Navidrome: the match ignores case, the counts default to 20, and an empty query matches everything.
+    const QString needle = parameters.queryItemValue(QStringLiteral("query"), QUrl::FullyDecoded);
+    const auto matches = [&needle](const QJsonObject &object, const QString &key) {
+        return object.value(key).toString().contains(needle, Qt::CaseInsensitive);
+    };
+    const auto number = [&parameters](const QString &name, int fallback) {
+        const QString text = parameters.queryItemValue(name);
+        return text.isEmpty() ? fallback : text.toInt();
+    };
+    // Collect the matches from the offset on, at most "count" of them.
+    const auto collect = [&](const QString &kind, int total, const std::function<QJsonObject(int)> &item, const QString &key) {
+        const int count = number(kind + QStringLiteral("Count"), 20);
+        int skip = number(kind + QStringLiteral("Offset"), 0);
+        QJsonArray found;
+        for (int i = 0; i < total && found.size() < count; ++i) {
+            const QJsonObject object = item(i);
+            if (!matches(object, key)) {
+                continue;
+            }
+            if (skip > 0) {
+                --skip;
+                continue;
+            }
+            found.append(object);
+        }
+        return found;
+    };
+
+    QJsonObject result;
+    const auto add = [&result](const QString &key, const QJsonArray &found) {
+        // The server leaves out a list without matches.
+        if (!found.isEmpty()) {
+            result.insert(key, found);
+        }
+    };
+    add(QStringLiteral("artist"), collect(QStringLiteral("artist"), m_artists, [this](int i) {
+            return artistJson(i);
+        }, QStringLiteral("name")));
+    add(QStringLiteral("album"), collect(QStringLiteral("album"), totalAlbums(), [this](int i) {
+            return albumJson(i / m_albumsPerArtist, i % m_albumsPerArtist);
+        }, QStringLiteral("name")));
+    add(QStringLiteral("song"), collect(QStringLiteral("song"), totalSongs(), [this](int i) {
+            const int album = i / m_songsPerAlbum;
+            return songJson(album / m_albumsPerArtist, album % m_albumsPerArtist, i % m_songsPerAlbum);
+        }, QStringLiteral("title")));
+    return jsonResponse(subsonicOk({{"searchResult3", result}}));
 }
 
 MockResponse FakeNavidrome::handlePlayQueue(const QString &endpoint, const QUrlQuery &parameters)
@@ -406,6 +457,9 @@ MockResponse FakeNavidrome::handleSubsonic(const MockRequest &request)
         QJsonObject album = albumJson(0, 0);
         album.insert(QStringLiteral("starred"), QStringLiteral("2026-10-02T00:00:00Z"));
         return jsonResponse(subsonicOk({{"starred2", QJsonObject{{"song", QJsonArray{song}}, {"album", QJsonArray{album}}}}}));
+    }
+    if (endpoint == QLatin1String("search3")) {
+        return handleSearch(request.query);
     }
     if (endpoint.endsWith(QLatin1String("PlayQueue")) || endpoint.endsWith(QLatin1String("PlayQueueByIndex"))) {
         return handlePlayQueue(endpoint, parameters);

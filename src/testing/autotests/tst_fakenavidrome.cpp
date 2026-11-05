@@ -201,6 +201,36 @@ private Q_SLOTS:
         QCOMPARE(list.value(QStringLiteral("album")).toArray().size(), 500);
     }
 
+    void searchMatchesWithoutCaseAndPages()
+    {
+        FakeNavidrome server(3, 2, 2);
+        QVERIFY(server.start());
+        const auto search = [&](const QString &query, const QList<QPair<QString, QString>> &extra = {}) {
+            QList<QPair<QString, QString>> parameters{{QStringLiteral("query"), query}};
+            parameters.append(extra);
+            return fetch(restUrl(server, QStringLiteral("search3"), parameters)).subsonic().value(QStringLiteral("searchResult3")).toObject();
+        };
+
+        const QJsonObject artist = search(QStringLiteral("artist 0001"));
+        QCOMPARE(artist.value(QStringLiteral("artist")).toArray().size(), 1);
+        QVERIFY(!artist.contains(QStringLiteral("album")));
+        QVERIFY(!artist.contains(QStringLiteral("song")));
+
+        const QJsonObject song = search(QStringLiteral("SONG 0002-1"));
+        QVERIFY(!song.contains(QStringLiteral("artist")));
+        QCOMPARE(song.value(QStringLiteral("song")).toArray().size(), 2);
+
+        QCOMPARE(search(QStringLiteral("nothing like this")), QJsonObject());
+
+        // An empty query matches everything. The counts and the offsets page each kind.
+        const QJsonObject all = search(QString());
+        QCOMPARE(all.value(QStringLiteral("artist")).toArray().size(), 3);
+        QCOMPARE(all.value(QStringLiteral("song")).toArray().size(), 12);
+        const QJsonObject page = search(QString(), {{QStringLiteral("songCount"), QStringLiteral("5")}, {QStringLiteral("songOffset"), QStringLiteral("10")}, {QStringLiteral("artistCount"), QStringLiteral("1")}});
+        QCOMPARE(page.value(QStringLiteral("song")).toArray().size(), 2);
+        QCOMPARE(page.value(QStringLiteral("artist")).toArray().size(), 1);
+    }
+
     void emptyListsHaveNoKeys()
     {
         FakeNavidrome server(1, 2, 1);

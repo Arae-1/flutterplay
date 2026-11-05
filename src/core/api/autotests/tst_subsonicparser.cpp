@@ -234,6 +234,26 @@ private Q_SLOTS:
         QCOMPARE(result.value().songs.size(), 2);
     }
 
+    void searchResults()
+    {
+        const auto result = SubsonicParser::parseSearchResults(
+            object(R"({"searchResult3":{"artist":[{"id":"ar1"}],"album":[{"id":"al1"},{"id":"al2"}],"song":[{"id":"s1"},{"id":"s2"},{"id":"s3"}]}})"));
+        QVERIFY(result.ok());
+        QCOMPARE(result.value().artists.size(), 1);
+        QCOMPARE(result.value().albums.size(), 2);
+        QCOMPARE(result.value().songs.size(), 3);
+    }
+
+    void searchWithoutMatchesIsEmpty()
+    {
+        const auto result = SubsonicParser::parseSearchResults(object(R"({"searchResult3":{}})"));
+        QVERIFY(result.ok());
+        QVERIFY(result.value().artists.isEmpty());
+        QVERIFY(result.value().albums.isEmpty());
+        QVERIFY(result.value().songs.isEmpty());
+        QVERIFY(!SubsonicParser::parseSearchResults(object(R"({})")).ok());
+    }
+
     void nativeSong()
     {
         const Song song = NativeParser::parseSong(object(R"({"id":"s1","title":"One","album":"Blue","albumId":"al1","artist":"Aha","artistId":"ar1",

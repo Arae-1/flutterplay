@@ -145,6 +145,17 @@ void SubsonicClient::getStarred(QObject *context, Callback<StarredItems> done)
     call<StarredItems>(QStringLiteral("getStarred2"), {}, context, SubsonicParser::parseStarred, std::move(done));
 }
 
+void SubsonicClient::search(const QString &query, int count, QObject *context, Callback<SearchResults> done)
+{
+    QUrlQuery parameters;
+    parameters.addQueryItem(QStringLiteral("query"), query);
+    const QString countText = QString::number(count);
+    parameters.addQueryItem(QStringLiteral("artistCount"), countText);
+    parameters.addQueryItem(QStringLiteral("albumCount"), countText);
+    parameters.addQueryItem(QStringLiteral("songCount"), countText);
+    call<SearchResults>(QStringLiteral("search3"), parameters, context, SubsonicParser::parseSearchResults, std::move(done));
+}
+
 void SubsonicClient::getOpenSubsonicExtensions(QObject *context, Callback<ServerCapabilities> done)
 {
     call<ServerCapabilities>(QStringLiteral("getOpenSubsonicExtensions"), {}, context, SubsonicParser::parseCapabilities, std::move(done));

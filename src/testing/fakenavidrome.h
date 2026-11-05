@@ -91,6 +91,8 @@ private:
     QJsonObject songJson(int artist, int album, int song) const;
     /// The song with an id of the form "s<artist>-<album>-<song>". An empty object for any other id.
     QJsonObject songJsonById(const QString &id) const;
+    /// search3: the artists, albums, and songs whose name or title holds the query.
+    MockResponse handleSearch(const QUrlQuery &parameters);
     MockResponse handlePlayQueue(const QString &endpoint, const QUrlQuery &parameters);
     QJsonObject albumJson(int artist, int album) const;
     QJsonObject artistJson(int artist) const;
