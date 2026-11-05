@@ -57,6 +57,11 @@ CoverArtCache *Session::coverArtCache() const
     return m_server ? m_server->coverArt.get() : nullptr;
 }
 
+QString Session::profileId() const
+{
+    return m_server ? m_server->profile.id : QString();
+}
+
 SubsonicClient *Session::subsonic() const
 {
     return m_server ? m_server->subsonic.get() : nullptr;

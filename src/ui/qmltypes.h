@@ -8,6 +8,7 @@
 #include "core/library/libraryservice.h"
 #include "ui/glue/appsettings.h"
 #include "ui/glue/playback.h"
+#include "ui/glue/scrobbler.h"
 #include "ui/glue/search.h"
 #include "ui/glue/session.h"
 
@@ -93,6 +94,23 @@ struct PlaybackModesForeign {
     QML_FOREIGN(Araeplay::PlaybackModes)
     QML_NAMED_ELEMENT(PlaybackModes)
     QML_UNCREATABLE("The play modes belong to the play queue.")
+};
+
+struct ScrobblerForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Scrobbler)
+    QML_NAMED_ELEMENT(Scrobbler)
+    QML_SINGLETON
+
+public:
+    /// The application makes the scrobbler and sets it here before it loads the QML.
+    inline static Araeplay::Scrobbler *instance = nullptr;
+
+    static Araeplay::Scrobbler *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
 };
 
 struct SearchForeign {

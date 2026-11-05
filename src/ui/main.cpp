@@ -3,6 +3,7 @@
 #include "ui/glue/appsettings.h"
 #include "ui/glue/coverartimageprovider.h"
 #include "ui/glue/playback.h"
+#include "ui/glue/scrobbler.h"
 #include "ui/glue/search.h"
 #include "ui/glue/session.h"
 #include "ui/qmltypes.h"
@@ -64,11 +65,15 @@ int main(int argc, char *argv[])
     Araeplay::Search search(&session);
     SearchForeign::instance = &search;
 
+    Araeplay::Scrobbler scrobbler(&session, &playback);
+    ScrobblerForeign::instance = &scrobbler;
+
     Araeplay::AppSettings settings(KSharedConfig::openConfig());
     AppSettingsForeign::instance = &settings;
     settings.bindPlayback(playback.controller());
     settings.bindEqualizer(playback.equalizer());
     settings.bindReplayGain(playback.replayGain());
+    settings.bindScrobbler(&scrobbler);
 
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("cover"), new Araeplay::CoverArtImageProvider(&session));

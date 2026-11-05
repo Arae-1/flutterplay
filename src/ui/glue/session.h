@@ -117,6 +117,14 @@ public:
     /// The cover art cache of the active server. Null when no server is set up.
     CoverArtCache *coverArtCache() const;
 
+    /// The folder with app.sqlite. The application database holds the profiles and the plays that wait for the server.
+    QString dataDirectory() const
+    {
+        return m_dataDirectory;
+    }
+    /// The id of the profile of the active server. Empty when no server is set up.
+    QString profileId() const;
+
     /// The client of the active server. Null when no server is set up. The pointer is valid until the next
     /// libraryChanged() signal.
     SubsonicClient *subsonic() const;

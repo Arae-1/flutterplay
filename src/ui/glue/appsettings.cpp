@@ -16,6 +16,9 @@ const QString kRepeatKey = QStringLiteral("Repeat");
 const QString kShuffleStyleKey = QStringLiteral("ShuffleStyle");
 const QString kAutoContinueKey = QStringLiteral("AutoContinue");
 const QString kRepeatCountKey = QStringLiteral("RepeatCount");
+const QString kScrobbleGroup = QStringLiteral("Scrobbling");
+const QString kScrobbleEnabledKey = QStringLiteral("Enabled");
+const QString kPrivateModeKey = QStringLiteral("PrivateMode");
 const QString kEqualizerGroup = QStringLiteral("Equalizer");
 const QString kEnabledKey = QStringLiteral("Enabled");
 const QString kAutoHeadroomKey = QStringLiteral("AutoHeadroom");
@@ -211,6 +214,25 @@ void AppSettings::bindReplayGain(ReplayGain *replayGain)
     connect(replayGain, &ReplayGain::settingsChanged, this, [this]() {
         m_replayGainPending = true;
         m_writeTimer.start();
+    });
+}
+
+void AppSettings::bindScrobbler(Scrobbler *scrobbler)
+{
+    const KConfigGroup stored(m_config, kScrobbleGroup);
+    scrobbler->setEnabled(stored.readEntry(kScrobbleEnabledKey, true));
+    scrobbler->setPrivateMode(stored.readEntry(kPrivateModeKey, false));
+
+    const auto write = [this](const QString &key, bool value) {
+        KConfigGroup group(m_config, kScrobbleGroup);
+        group.writeEntry(key, value);
+        m_config->sync();
+    };
+    connect(scrobbler, &Scrobbler::enabledChanged, this, [=]() {
+        write(kScrobbleEnabledKey, scrobbler->isEnabled());
+    });
+    connect(scrobbler, &Scrobbler::privateModeChanged, this, [=]() {
+        write(kPrivateModeKey, scrobbler->isPrivateMode());
     });
 }
 

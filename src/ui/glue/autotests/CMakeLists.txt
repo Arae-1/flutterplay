@@ -5,3 +5,4 @@ araeplay_add_test(tst_playback SOURCE tst_playback.cpp LIBS Araeplay::uiglue Ara
 araeplay_add_test(tst_search SOURCE tst_search.cpp LIBS Araeplay::uiglue Araeplay::testing)
 araeplay_add_test(tst_equalizerobject SOURCE tst_equalizerobject.cpp LIBS Araeplay::uiglue)
 araeplay_add_test(tst_replaygainobject SOURCE tst_replaygainobject.cpp LIBS Araeplay::uiglue)
+araeplay_add_test(tst_scrobbler SOURCE tst_scrobbler.cpp LIBS Araeplay::uiglue Araeplay::testing)

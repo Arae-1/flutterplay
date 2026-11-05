@@ -4,6 +4,7 @@
 #include "core/player/playbackcontroller.h"
 #include "ui/glue/equalizer.h"
 #include "ui/glue/replaygain.h"
+#include "ui/glue/scrobbler.h"
 
 #include <KConfigGroup>
 #include <KSharedConfig>
@@ -54,6 +55,10 @@ public:
     /// Set the ReplayGain options to the stored values, and store each later change like bindEqualizer() does.
     /// The object must outlive the object of the settings.
     void bindReplayGain(ReplayGain *replayGain);
+
+    /// Set the switches "Scrobble plays" (on by default) and the private mode (off by default) to the stored values, and store
+    /// each later change at once. The object must outlive the object of the settings.
+    void bindScrobbler(Scrobbler *scrobbler);
 
 Q_SIGNALS:
     void sidePanelVisibleChanged();

@@ -10,6 +10,7 @@
 #include "ui/glue/appsettings.h"
 #include "ui/glue/coverartimageprovider.h"
 #include "ui/glue/playback.h"
+#include "ui/glue/scrobbler.h"
 #include "ui/glue/search.h"
 #include "ui/glue/session.h"
 #include "ui/qmltypes.h"
@@ -21,6 +22,8 @@
 #include <QQuickWindow>
 #include <QTemporaryDir>
 #include <QTest>
+
+#include <memory>
 
 namespace Araeplay
 {
@@ -42,6 +45,7 @@ public:
         SessionForeign::instance = nullptr;
         PlaybackForeign::instance = nullptr;
         SearchForeign::instance = nullptr;
+        ScrobblerForeign::instance = nullptr;
         AppSettingsForeign::instance = nullptr;
     }
 
@@ -68,9 +72,11 @@ public:
         if (!playback.initialize(playerOptions)) {
             return false;
         }
+        scrobbler = std::make_unique<Scrobbler>(&session, &playback);
         SessionForeign::instance = &session;
         PlaybackForeign::instance = &playback;
         SearchForeign::instance = &search;
+        ScrobblerForeign::instance = scrobbler.get();
         AppSettingsForeign::instance = &settings;
 
         engine.addImageProvider(QStringLiteral("cover"), coverProvider ? coverProvider : new CoverArtImageProvider(&session));
@@ -108,6 +114,7 @@ public:
     Session session;
     Playback playback;
     Search search;
+    std::unique_ptr<Scrobbler> scrobbler; ///< Made in load(), when the playback object is ready.
     AppSettings settings;
     QQmlApplicationEngine engine;
     QQuickWindow *window = nullptr;

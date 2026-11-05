@@ -7,6 +7,7 @@ araeplay_add_module(uiglue
         equalizer.cpp
         playback.cpp
         replaygain.cpp
+        scrobbler.cpp
         search.cpp
         session.cpp
     PUBLIC_LIBS
@@ -15,6 +16,7 @@ araeplay_add_module(uiglue
         Araeplay::integration
         Araeplay::queue
         Araeplay::player
+        Araeplay::scrobble
         Qt6::Core
         Qt6::Network
         Qt6::Quick
