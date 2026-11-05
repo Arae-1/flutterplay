@@ -10,8 +10,28 @@ Item {
     property string coverArtId
     property string fallbackIcon: "media-optical-audio"
 
+    /// The side of the image in device pixels, rounded up to a power of two between 64 and 1024. The provider
+    /// asks the server for these sizes. It is 0 while the item has no size.
+    readonly property int imageSize: {
+        const pixels = Math.max(width, height) * Screen.devicePixelRatio;
+        return pixels > 0 ? Math.min(1024, Math.max(64, Math.pow(2, Math.ceil(Math.log2(pixels))))) : 0;
+    }
+    /// The size of the loaded image. It follows imageSize after the layout has been still for a short time. A size
+    /// that follows the layout at once would load the image again at each step of the first layout, of a resize,
+    /// and of an animation.
+    property int loadedSize: 0
+
+    onImageSizeChanged: settle.restart()
+
     implicitWidth: Kirigami.Units.gridUnit * 3
     implicitHeight: implicitWidth
+
+    Timer {
+        id: settle
+
+        interval: 50
+        onTriggered: root.loadedSize = root.imageSize
+    }
 
     Rectangle {
         anchors.fill: parent
@@ -33,7 +53,7 @@ Item {
         asynchronous: true
         cache: true
         fillMode: Image.PreserveAspectCrop
-        sourceSize: Qt.size(root.width * Screen.devicePixelRatio, root.height * Screen.devicePixelRatio)
-        source: root.coverArtId.length > 0 ? "image://cover/" + encodeURIComponent(root.coverArtId) : ""
+        sourceSize: Qt.size(root.loadedSize, root.loadedSize)
+        source: root.coverArtId.length > 0 && root.loadedSize > 0 ? "image://cover/" + encodeURIComponent(root.coverArtId) : ""
     }
 }

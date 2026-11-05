@@ -46,7 +46,8 @@ public:
     }
 
     /// Start the server and the player, and load the window. The window shows the setup page.
-    bool load()
+    /// A test can give its own provider for the images "image://cover/". The engine owns it.
+    bool load(QQuickAsyncImageProvider *coverProvider = nullptr)
     {
         if (!server.start() || !audioDir.isValid()) {
             return false;
@@ -72,7 +73,7 @@ public:
         SearchForeign::instance = &search;
         AppSettingsForeign::instance = &settings;
 
-        engine.addImageProvider(QStringLiteral("cover"), new CoverArtImageProvider(&session));
+        engine.addImageProvider(QStringLiteral("cover"), coverProvider ? coverProvider : new CoverArtImageProvider(&session));
         KLocalization::setupLocalizedContext(&engine);
         engine.loadFromModule("local.arae.araeplay.app", "Main");
         if (engine.rootObjects().isEmpty()) {
