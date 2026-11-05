@@ -27,7 +27,7 @@ option(ARAEPLAY_BUILD_GROUP "Build the group playing module (needs libsodium)" O
 find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS
     Core DBus Gui Network Qml Quick QuickControls2 Sql Test Widgets WebSockets)
 find_package(KF6 ${KF_MIN_VERSION} REQUIRED COMPONENTS
-    CoreAddons DNSSD GlobalAccel I18n IconThemes Notifications StatusNotifierItem)
+    Config CoreAddons DNSSD GlobalAccel I18n IconThemes Notifications StatusNotifierItem)
 find_package(KF6KirigamiAddons 1.8.0 REQUIRED)
 find_package(Qt6Keychain 0.14.0 REQUIRED)
 

@@ -6,6 +6,7 @@
 
 #include "core/library/librarymodel.h"
 #include "core/library/libraryservice.h"
+#include "ui/glue/appsettings.h"
 #include "ui/glue/playback.h"
 #include "ui/glue/search.h"
 #include "ui/glue/session.h"
@@ -83,6 +84,23 @@ public:
     inline static Araeplay::Search *instance = nullptr;
 
     static Araeplay::Search *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+struct AppSettingsForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::AppSettings)
+    QML_NAMED_ELEMENT(AppSettings)
+    QML_SINGLETON
+
+public:
+    /// The application makes the settings object and sets it here before it loads the QML.
+    inline static Araeplay::AppSettings *instance = nullptr;
+
+    static Araeplay::AppSettings *create(QQmlEngine *, QJSEngine *)
     {
         QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
         return instance;

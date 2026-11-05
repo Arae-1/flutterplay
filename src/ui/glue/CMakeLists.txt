@@ -2,6 +2,7 @@
 # C++ glue between the core libraries and the QML pages.
 araeplay_add_module(uiglue
     SOURCES
+        appsettings.cpp
         coverartimageprovider.cpp
         playback.cpp
         search.cpp
@@ -15,6 +16,7 @@ araeplay_add_module(uiglue
         Qt6::Core
         Qt6::Network
         Qt6::Quick
+        KF6::ConfigCore
         KF6::I18n)
 
 if(BUILD_TESTING)

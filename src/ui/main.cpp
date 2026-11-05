@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "integration/credentialstore.h"
+#include "ui/glue/appsettings.h"
 #include "ui/glue/coverartimageprovider.h"
 #include "ui/glue/playback.h"
 #include "ui/glue/search.h"
@@ -62,6 +63,9 @@ int main(int argc, char *argv[])
 
     Araeplay::Search search(&session);
     SearchForeign::instance = &search;
+
+    Araeplay::AppSettings settings(KSharedConfig::openConfig());
+    AppSettingsForeign::instance = &settings;
 
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("cover"), new Araeplay::CoverArtImageProvider(&session));
