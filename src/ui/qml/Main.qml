@@ -2,29 +2,35 @@
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
+import Aero
 import local.arae.araeplay.app
 
-Kirigami.ApplicationWindow {
+QQC2.ApplicationWindow {
     id: root
 
     readonly property bool ready: Backend.state === Backend.Ready
+    /// The name of the page that the sidebar shows as current.
+    property string currentPage: "AlbumsPage"
+    /// The action that reads the library again. All pages use it, so that its shortcut exists once.
+    readonly property QQC2.Action refreshAction: RefreshAction {}
+    property bool sidebarOpen: true
 
+    visible: true
     title: i18nc("@title:window", "araeplay")
-    minimumWidth: Kirigami.Units.gridUnit * 20
-    minimumHeight: Kirigami.Units.gridUnit * 20
-    width: Kirigami.Units.gridUnit * 60
-    height: Kirigami.Units.gridUnit * 40
+    minimumWidth: 640
+    minimumHeight: 480
+    width: 1100
+    height: 720
 
-    /// Push a page of this module. The page item is created here without a parent. Kirigami would create it with a
-    /// parent that is not an item, and then Qt logs a warning for each page.
+    /// Push a page of this module on the stack.
     function pushPage(page: string, properties: var): void {
         const component = Qt.createComponent("local.arae.araeplay.app", page);
-        pageStack.push(component.createObject(null, properties));
+        stack.push(component, properties);
     }
 
     function openPage(page: string): void {
-        pageStack.clear();
+        currentPage = page;
+        stack.clear();
         pushPage(page, {});
     }
 
@@ -44,117 +50,81 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    globalDrawer: Kirigami.GlobalDrawer {
-        id: mainDrawer
+    Shortcut {
+        sequences: [StandardKey.Back]
+        enabled: stack.depth > 1
+        onActivated: stack.pop()
+    }
 
-        // Without a server the sidebar is closed and cannot be opened.
-        // With a server the sidebar stays open next to the page. The button "Close Sidebar" collapses it.
-        // A handle at the top would show a second close button.
-        modal: !root.ready
-        collapsible: root.ready
-        collapseButtonVisible: root.ready
-        handleVisible: false
-        drawerOpen: root.ready
-        showHeaderWhenCollapsed: false
+    ColumnLayout {
+        anchors.fill: parent
+        anchors.margins: Theme.margin
+        spacing: Theme.margin
 
-        header: RowLayout {
-            spacing: Kirigami.Units.smallSpacing
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: Theme.margin
 
-            Kirigami.Heading {
-                text: Backend.serverName
-                elide: Text.ElideRight
-                // The name takes the width that the sidebar has. A long name does not make the sidebar wider.
-                Layout.fillWidth: true
-                Layout.preferredWidth: 0
-                Layout.leftMargin: Kirigami.Units.largeSpacing
-
-                QQC2.ToolTip.text: Backend.serverUrl
-                QQC2.ToolTip.visible: nameHover.hovered
-                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
-                HoverHandler {
-                    id: nameHover
-                }
+            Sidebar {
+                visible: root.ready && root.sidebarOpen
+                Layout.preferredWidth: Theme.sidebarWidth
+                Layout.fillHeight: true
+                currentPage: root.currentPage
+                onPageRequested: page => root.openPage(page)
             }
 
-            Kirigami.Icon {
-                visible: Backend.usesPlainHttp
-                Layout.rightMargin: Kirigami.Units.largeSpacing
-                source: "dialog-warning"
-                implicitWidth: Kirigami.Units.iconSizes.smallMedium
-                implicitHeight: implicitWidth
+            QQC2.StackView {
+                id: stack
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: false
 
-                QQC2.ToolTip.text: i18nc("@info:tooltip", "The connection to this server is not encrypted.")
-                QQC2.ToolTip.visible: warningHover.hovered
-                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
-                HoverHandler {
-                    id: warningHover
+                pushEnter: Transition {
+                    NumberAnimation {
+                        property: "opacity"
+                        from: 0
+                        to: 1
+                        duration: Theme.durationNormal
+                    }
                 }
+                pushExit: Transition {
+                    NumberAnimation {
+                        property: "opacity"
+                        from: 1
+                        to: 0
+                        duration: Theme.durationNormal
+                    }
+                }
+                popEnter: Transition {
+                    NumberAnimation {
+                        property: "opacity"
+                        from: 0
+                        to: 1
+                        duration: Theme.durationNormal
+                    }
+                }
+                popExit: Transition {
+                    NumberAnimation {
+                        property: "opacity"
+                        from: 1
+                        to: 0
+                        duration: Theme.durationNormal
+                    }
+                }
+                replaceEnter: pushEnter
+                replaceExit: pushExit
             }
         }
 
-        actions: [
-            Kirigami.Action {
-                text: i18nc("@action:button navigation", "Albums")
-                icon.name: "media-optical-audio"
-                onTriggered: root.openPage("AlbumsPage")
-            },
-            Kirigami.Action {
-                text: i18nc("@action:button navigation", "Artists")
-                icon.name: "view-media-artist"
-                onTriggered: root.openPage("ArtistsPage")
-            },
-            Kirigami.Action {
-                text: i18nc("@action:button navigation", "Songs")
-                icon.name: "audio-x-generic"
-                onTriggered: root.openPage("SongsPage")
-            },
-            Kirigami.Action {
-                text: i18nc("@action:button navigation", "Genres")
-                icon.name: "view-media-genre"
-                onTriggered: root.openPage("GenresPage")
-            },
-            Kirigami.Action {
-                text: i18nc("@action:button navigation", "Playlists")
-                icon.name: "view-media-playlist"
-                onTriggered: root.openPage("PlaylistsPage")
-            },
-            Kirigami.Action {
-                text: i18nc("@action:button navigation", "Favorites")
-                icon.name: "starred-symbolic"
-                onTriggered: root.openPage("FavoritesPage")
-            },
-            Kirigami.Action {
-                separator: true
-            },
-            Kirigami.Action {
-                text: i18nc("@action:button navigation", "Server")
-                icon.name: "network-server"
-                onTriggered: root.openPage("ServerPage")
-            }
-        ]
-    }
+        SyncStatusBar {
+            Layout.fillWidth: true
+            Layout.fillHeight: false
+        }
 
-    footer: Item {
-        id: footerItem
-
-        implicitHeight: footerColumn.implicitHeight
-
-        ColumnLayout {
-            id: footerColumn
-            // Kirigami moves the footer to the left by the width of the sidebar when the sidebar is open.
-            // The footer item is a child of the root item of the window, not of the content that Kirigami moves to the right.
-            // The bars stay under the whole window when they take back this offset.
-            x: -footerItem.x
-            width: root.width
-            spacing: 0
-
-            SyncStatusBar {
-                Layout.fillWidth: true
-            }
-            NowPlayingBar {
-                Layout.fillWidth: true
-                visible: root.ready
-            }
+        NowPlayingBar {
+            Layout.fillWidth: true
+            visible: root.ready
         }
     }
 }

@@ -2,47 +2,57 @@
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
+import Aero
 import local.arae.araeplay.app
 
-Kirigami.Page {
+AppPage {
+    id: root
+
     title: i18nc("@title", "Favorites")
-    padding: 0
-    actions: RefreshAction {}
 
-    header: QQC2.TabBar {
-        id: tabs
-        QQC2.TabButton {
-            text: i18nc("@title:tab", "Albums")
-        }
-        QQC2.TabButton {
-            text: i18nc("@title:tab", "Artists")
-        }
-        QQC2.TabButton {
-            text: i18nc("@title:tab", "Songs")
-        }
-    }
-
-    StackLayout {
+    ColumnLayout {
         anchors.fill: parent
-        currentIndex: tabs.currentIndex
+        spacing: 0
 
-        AlbumGrid {
-            starredOnly: true
-            onAlbumActivated: (albumId, albumName) => applicationWindow().pushPage("SongsPage", {
-                albumId: albumId,
-                title: albumName
-            })
+        QQC2.TabBar {
+            id: tabs
+            Layout.fillWidth: false
+            Layout.margins: Theme.spacingSmall
+            Layout.bottomMargin: 0
+
+            QQC2.TabButton {
+                text: i18nc("@title:tab", "Albums")
+            }
+            QQC2.TabButton {
+                text: i18nc("@title:tab", "Artists")
+            }
+            QQC2.TabButton {
+                text: i18nc("@title:tab", "Songs")
+            }
         }
-        ArtistList {
-            starredOnly: true
-            onArtistActivated: (artistId, artistName) => applicationWindow().pushPage("AlbumsPage", {
-                artistId: artistId,
-                title: artistName
-            })
-        }
-        SongList {
-            starredOnly: true
+
+        StackLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            currentIndex: tabs.currentIndex
+
+            AlbumGrid {
+                starredOnly: true
+                onAlbumActivated: (albumId, albumName) => root.shell.pushPage("SongsPage", {
+                    albumId: albumId,
+                    title: albumName
+                })
+            }
+            ArtistList {
+                starredOnly: true
+                onArtistActivated: (artistId, artistName) => root.shell.pushPage("AlbumsPage", {
+                    artistId: artistId,
+                    title: artistName
+                })
+            }
+            SongList {
+                starredOnly: true
+            }
         }
     }
 }

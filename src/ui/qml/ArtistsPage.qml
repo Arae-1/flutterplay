@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
-import org.kde.kirigami as Kirigami
 import local.arae.araeplay.app
 
-Kirigami.Page {
+AppPage {
+    id: root
+
     title: i18nc("@title", "Artists")
-    padding: 0
-    actions: RefreshAction {}
 
     ArtistList {
         anchors.fill: parent
-        onArtistActivated: (artistId, artistName) => applicationWindow().pushPage("AlbumsPage", {
+        onArtistActivated: (artistId, artistName) => root.shell.pushPage("AlbumsPage", {
             artistId: artistId,
             title: artistName
         })

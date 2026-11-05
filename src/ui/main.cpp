@@ -34,8 +34,9 @@ int main(int argc, char *argv[])
     KAboutData::setApplicationData(aboutData);
     QApplication::setWindowIcon(QIcon::fromTheme(QStringLiteral("multimedia-audio-player")));
 
+    // The look of the application is its own style. Only a developer sets another style, for tests.
     if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE")) {
-        QQuickStyle::setStyle(QStringLiteral("org.kde.desktop"));
+        QQuickStyle::setStyle(QStringLiteral("AeroStyle"));
     }
 
     Araeplay::KeychainCredentialStore credentials;

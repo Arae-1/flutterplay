@@ -2,7 +2,7 @@
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
+import Aero
 import local.arae.araeplay.app
 
 /// The albums of the library as a grid of covers. The properties filter the albums.
@@ -16,12 +16,12 @@ GridView {
 
     /// The width without the scroll bar. The scroll bar covers the right edge of the view.
     readonly property real contentAreaWidth: width - (QQC2.ScrollBar.vertical.visible ? QQC2.ScrollBar.vertical.width : 0)
-    readonly property int columns: Math.max(1, Math.floor(contentAreaWidth / (Kirigami.Units.gridUnit * 10)))
+    readonly property int columns: Math.max(1, Math.floor(contentAreaWidth / Theme.coverCell))
 
     signal albumActivated(string albumId, string albumName)
 
     cellWidth: Math.floor(contentAreaWidth / columns)
-    cellHeight: cellWidth + Kirigami.Units.gridUnit * 3
+    cellHeight: cellWidth + 48
     clip: true
     keyNavigationEnabled: true
     activeFocusOnTab: true
@@ -49,6 +49,7 @@ GridView {
 
         width: root.cellWidth
         height: root.cellHeight
+        padding: Theme.spacingMedium
         highlighted: GridView.isCurrentItem && root.activeFocus
         onClicked: {
             root.currentIndex = index;
@@ -56,7 +57,7 @@ GridView {
         }
 
         contentItem: ColumnLayout {
-            spacing: Kirigami.Units.smallSpacing
+            spacing: Theme.spacingSmall
 
             CoverArt {
                 Layout.fillWidth: true
@@ -73,18 +74,18 @@ GridView {
                 Layout.fillWidth: true
                 text: delegate.artistName
                 elide: Text.ElideRight
-                opacity: 0.7
+                color: Theme.textMuted
             }
         }
 
         QQC2.ToolTip.text: delegate.year > 0 ? i18nc("@info:tooltip album name, artist, year", "%1 — %2 (%3)", name, artistName, year) : i18nc("@info:tooltip album name, artist", "%1 — %2", name, artistName)
         QQC2.ToolTip.visible: hovered
-        QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+        QQC2.ToolTip.delay: 500
     }
 
-    Kirigami.PlaceholderMessage {
+    Placeholder {
         anchors.centerIn: parent
-        width: parent.width - Kirigami.Units.gridUnit * 4
+        width: parent.width - Theme.sidebarWidth
         visible: albums.totalCount === 0
         text: i18nc("@info:placeholder", "No albums")
     }

@@ -3,33 +3,57 @@ add_subdirectory(glue)
 add_subdirectory(aero)
 add_subdirectory(aerostyle)
 
+# Add the QML module of the application to an executable. The executable and the test of the UI share the module.
+function(araeplay_add_app_qml target)
+    ecm_add_qml_module(${target}
+        URI local.arae.araeplay.app
+        OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/qml/${target}/local/arae/araeplay/app
+        GENERATE_PLUGIN_SOURCE)
+
+    set(dir ${CMAKE_CURRENT_FUNCTION_LIST_DIR})
+    target_sources(${target} PRIVATE ${dir}/qmltypes.h)
+    target_include_directories(${target} PRIVATE ${dir})
+
+    ecm_target_qml_sources(${target} SOURCES
+        ${dir}/qml/Main.qml
+        ${dir}/qml/AppPage.qml
+        ${dir}/qml/Sidebar.qml
+        ${dir}/qml/NowPlayingBar.qml
+        ${dir}/qml/AlbumGrid.qml
+        ${dir}/qml/AlbumsPage.qml
+        ${dir}/qml/ArtistList.qml
+        ${dir}/qml/ArtistsPage.qml
+        ${dir}/qml/CoverArt.qml
+        ${dir}/qml/FavoritesPage.qml
+        ${dir}/qml/GenreList.qml
+        ${dir}/qml/GenresPage.qml
+        ${dir}/qml/Message.qml
+        ${dir}/qml/Placeholder.qml
+        ${dir}/qml/PlaylistList.qml
+        ${dir}/qml/RefreshAction.qml
+        ${dir}/qml/PlaylistsPage.qml
+        ${dir}/qml/ServerPage.qml
+        ${dir}/qml/SetupPage.qml
+        ${dir}/qml/SongList.qml
+        ${dir}/qml/SongsPage.qml
+        ${dir}/qml/SyncStatusBar.qml)
+
+    # The style modules are static. The plugin targets register them.
+    target_link_libraries(${target} PRIVATE
+        Araeplay::uiglue
+        araeplay_aero
+        araeplay_aeroplugin
+        araeplay_aerostyle
+        araeplay_aerostyleplugin
+        Qt6::Quick
+        Qt6::Qml
+        Qt6::QuickControls2)
+endfunction()
+
 add_executable(araeplay)
+araeplay_add_app_qml(araeplay)
 
-ecm_add_qml_module(araeplay
-    URI local.arae.araeplay.app
-    GENERATE_PLUGIN_SOURCE)
-
-target_sources(araeplay PRIVATE main.cpp qmltypes.h)
-
-ecm_target_qml_sources(araeplay SOURCES
-    qml/Main.qml
-    qml/NowPlayingBar.qml
-    qml/AlbumGrid.qml
-    qml/AlbumsPage.qml
-    qml/ArtistList.qml
-    qml/ArtistsPage.qml
-    qml/CoverArt.qml
-    qml/FavoritesPage.qml
-    qml/GenreList.qml
-    qml/GenresPage.qml
-    qml/PlaylistList.qml
-    qml/RefreshAction.qml
-    qml/PlaylistsPage.qml
-    qml/ServerPage.qml
-    qml/SetupPage.qml
-    qml/SongList.qml
-    qml/SongsPage.qml
-    qml/SyncStatusBar.qml)
+target_sources(araeplay PRIVATE main.cpp)
 
 target_compile_definitions(araeplay PRIVATE ARAEPLAY_VERSION="${PROJECT_VERSION}")
 
@@ -42,11 +66,7 @@ target_link_libraries(araeplay PRIVATE
     Araeplay::scrobble
     Araeplay::lyrics
     Araeplay::integration
-    Araeplay::uiglue
-    Qt6::Quick
-    Qt6::Qml
     Qt6::Gui
-    Qt6::QuickControls2
     Qt6::Widgets
     KF6::CoreAddons
     KF6::I18n

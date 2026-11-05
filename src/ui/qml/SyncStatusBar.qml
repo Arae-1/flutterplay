@@ -2,52 +2,56 @@
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
+import Aero
 import local.arae.araeplay.app
 
 /// Shows the progress of the sync, or the reason that it failed.
 ColumnLayout {
-    spacing: 0
+    spacing: Theme.spacingSmall
 
-    Kirigami.InlineMessage {
+    Message {
         Layout.fillWidth: true
-        type: Kirigami.MessageType.Warning
+        kind: Message.Warning
         visible: Backend.state === Backend.Ready && Backend.errorMessage.length > 0
         text: Backend.errorMessage
     }
 
-    Kirigami.InlineMessage {
+    Message {
         Layout.fillWidth: true
-        type: Kirigami.MessageType.Error
+        kind: Message.Error
         visible: Backend.state === Backend.Ready && Backend.syncError.length > 0
         text: Backend.syncError
-        actions: [
-            Kirigami.Action {
-                text: i18nc("@action:button", "Sign in again")
-                icon.name: "network-connect"
-                visible: Backend.syncNeedsSignIn
-                onTriggered: Backend.signInAgain()
-            },
-            Kirigami.Action {
-                text: i18nc("@action:button", "Try again")
-                icon.name: "view-refresh"
-                onTriggered: Backend.refresh()
-            }
-        ]
+
+        QQC2.Button {
+            visible: Backend.syncNeedsSignIn
+            text: i18nc("@action:button", "Sign in again")
+            icon.name: "network-connect"
+            onClicked: Backend.signInAgain()
+        }
+        QQC2.Button {
+            text: i18nc("@action:button", "Try again")
+            icon.name: "view-refresh"
+            onClicked: Backend.refresh()
+        }
     }
 
-    QQC2.ToolBar {
+    GlassPanel {
         Layout.fillWidth: true
+        Layout.preferredHeight: 36
         visible: Backend.syncing
-        position: QQC2.ToolBar.Footer
+        topColor: Theme.barTop
+        bottomColor: Theme.barBottom
 
-        contentItem: RowLayout {
-            spacing: Kirigami.Units.smallSpacing
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: Theme.spacingLarge
+            anchors.rightMargin: Theme.spacingLarge
+            spacing: Theme.spacingMedium
 
             QQC2.BusyIndicator {
                 running: Backend.syncing
-                implicitHeight: Kirigami.Units.iconSizes.small
-                implicitWidth: implicitHeight
+                Layout.preferredWidth: Theme.iconSmall + 4
+                Layout.preferredHeight: Theme.iconSmall + 4
             }
             QQC2.Label {
                 text: Backend.syncStatus

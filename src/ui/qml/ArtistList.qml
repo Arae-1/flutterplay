@@ -2,7 +2,7 @@
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
+import Aero
 import local.arae.araeplay.app
 
 ListView {
@@ -44,10 +44,10 @@ ListView {
         }
 
         contentItem: RowLayout {
-            spacing: Kirigami.Units.largeSpacing
+            spacing: Theme.spacingLarge
 
             CoverArt {
-                implicitWidth: Kirigami.Units.gridUnit * 2.5
+                implicitWidth: Theme.coverSmall
                 coverArtId: delegate.coverArtId
                 fallbackIcon: "view-media-artist"
             }
@@ -58,14 +58,14 @@ ListView {
             }
             QQC2.Label {
                 text: i18ncp("@info number of albums", "%1 album", "%1 albums", delegate.albumCount)
-                opacity: 0.7
+                color: Theme.textMuted
             }
         }
     }
 
-    Kirigami.PlaceholderMessage {
+    Placeholder {
         anchors.centerIn: parent
-        width: parent.width - Kirigami.Units.gridUnit * 4
+        width: parent.width - Theme.sidebarWidth
         visible: artists.totalCount === 0
         text: i18nc("@info:placeholder", "No artists")
     }

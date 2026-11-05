@@ -2,72 +2,128 @@
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
+import Aero
 import local.arae.araeplay.app
 
-Kirigami.Page {
+AppPage {
     title: i18nc("@title", "Server")
+    padding: Theme.spacingLarge
+    refreshable: false
 
-    Kirigami.PromptDialog {
+    QQC2.Dialog {
         id: forgetDialog
+
+        parent: QQC2.Overlay.overlay
+        width: 420
         title: i18nc("@title:dialog", "Remove server")
-        subtitle: i18nc("@info", "The saved password and the library cache are deleted.")
-        standardButtons: Kirigami.Dialog.Cancel
-        customFooterActions: [
-            Kirigami.Action {
-                text: i18nc("@action:button", "Remove")
+
+        contentItem: QQC2.Label {
+            text: i18nc("@info", "The saved password and the library cache are deleted.")
+            wrapMode: Text.Wrap
+        }
+
+        footer: RowLayout {
+            spacing: Theme.spacingMedium
+
+            Item {
+                Layout.fillWidth: true
+            }
+            QQC2.Button {
+                text: i18nc("@action:button", "Cancel")
+                onClicked: forgetDialog.close()
+            }
+            QQC2.Button {
+                highlighted: true
                 icon.name: "edit-delete"
-                onTriggered: {
+                text: i18nc("@action:button", "Remove")
+                onClicked: {
                     forgetDialog.close();
                     Backend.forgetServer();
                 }
             }
-        ]
+            Item {
+                implicitWidth: Theme.spacingSmall
+            }
+        }
     }
 
-    ColumnLayout {
-        anchors.horizontalCenter: parent.horizontalCenter
-        width: Math.min(parent.width, Kirigami.Units.gridUnit * 28)
-        spacing: Kirigami.Units.largeSpacing
+    GlassPanel {
+        anchors.centerIn: parent
+        width: Math.min(parent.width, 480)
+        height: form.implicitHeight + Theme.spacingLarge * 2
+        topColor: Theme.cardTop
+        bottomColor: Theme.cardBottom
 
-        Kirigami.InlineMessage {
-            Layout.fillWidth: true
-            type: Kirigami.MessageType.Warning
-            visible: Backend.usesPlainHttp
-            text: i18nc("@info", "The connection to this server is not encrypted.")
-        }
+        ColumnLayout {
+            id: form
+            anchors.fill: parent
+            anchors.margins: Theme.spacingLarge
+            spacing: Theme.spacingLarge
 
-        Kirigami.FormLayout {
-            Layout.fillWidth: true
+            Message {
+                Layout.fillWidth: true
+                kind: Message.Warning
+                visible: Backend.usesPlainHttp
+                text: i18nc("@info", "The connection to this server is not encrypted.")
+            }
 
-            QQC2.Label {
-                Kirigami.FormData.label: i18nc("@label", "Name:")
-                text: Backend.serverName
+            GridLayout {
+                Layout.fillWidth: true
+                columns: 2
+                columnSpacing: Theme.spacingLarge
+                rowSpacing: Theme.spacingMedium
+
+                QQC2.Label {
+                    text: i18nc("@label", "Name:")
+                    Layout.alignment: Qt.AlignRight
+                }
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    text: Backend.serverName
+                    elide: Text.ElideRight
+                }
+
+                QQC2.Label {
+                    text: i18nc("@label", "Address:")
+                    Layout.alignment: Qt.AlignRight
+                }
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    text: Backend.serverUrl
+                    elide: Text.ElideRight
+                }
+
+                QQC2.Label {
+                    text: i18nc("@label", "User name:")
+                    Layout.alignment: Qt.AlignRight
+                }
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    text: Backend.userName
+                    elide: Text.ElideRight
+                }
             }
-            QQC2.Label {
-                Kirigami.FormData.label: i18nc("@label", "Address:")
-                text: Backend.serverUrl
-            }
-            QQC2.Label {
-                Kirigami.FormData.label: i18nc("@label", "User name:")
-                text: Backend.userName
-            }
-            QQC2.Button {
-                Kirigami.FormData.label: ""
-                icon.name: "view-refresh"
-                text: i18nc("@action:button", "Refresh library")
-                enabled: !Backend.syncing
-                onClicked: Backend.refresh(true)
-            }
-            QQC2.Button {
-                icon.name: "network-connect"
-                text: i18nc("@action:button", "Sign in again…")
-                onClicked: Backend.signInAgain()
-            }
-            QQC2.Button {
-                icon.name: "edit-delete"
-                text: i18nc("@action:button", "Remove server…")
-                onClicked: forgetDialog.open()
+
+            RowLayout {
+                Layout.alignment: Qt.AlignHCenter
+                spacing: Theme.spacingMedium
+
+                QQC2.Button {
+                    icon.name: "view-refresh"
+                    text: i18nc("@action:button", "Refresh library")
+                    enabled: !Backend.syncing
+                    onClicked: Backend.refresh(true)
+                }
+                QQC2.Button {
+                    icon.name: "network-connect"
+                    text: i18nc("@action:button", "Sign in again…")
+                    onClicked: Backend.signInAgain()
+                }
+                QQC2.Button {
+                    icon.name: "edit-delete"
+                    text: i18nc("@action:button", "Remove server…")
+                    onClicked: forgetDialog.open()
+                }
             }
         }
     }

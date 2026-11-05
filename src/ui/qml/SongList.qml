@@ -2,7 +2,7 @@
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
+import Aero
 import local.arae.araeplay.app
 
 ListView {
@@ -50,13 +50,13 @@ ListView {
         onClicked: root.currentIndex = index
 
         contentItem: RowLayout {
-            spacing: Kirigami.Units.largeSpacing
+            spacing: Theme.spacingLarge
 
             QQC2.Label {
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 2
+                Layout.preferredWidth: 36
                 horizontalAlignment: Text.AlignRight
                 text: delegate.trackNumber > 0 ? delegate.trackNumber : ""
-                opacity: 0.7
+                color: Theme.textMuted
                 visible: !root.playlistId
             }
             QQC2.Label {
@@ -70,18 +70,18 @@ ListView {
                 Layout.preferredWidth: 2
                 text: root.showAlbum ? i18nc("@item artist and album", "%1 — %2", delegate.artistName, delegate.albumName) : delegate.artistName
                 elide: Text.ElideRight
-                opacity: 0.7
+                color: Theme.textMuted
             }
             QQC2.Label {
                 text: Backend.formatDuration(delegate.durationMs)
-                opacity: 0.7
+                color: Theme.textMuted
             }
         }
     }
 
-    Kirigami.PlaceholderMessage {
+    Placeholder {
         anchors.centerIn: parent
-        width: parent.width - Kirigami.Units.gridUnit * 4
+        width: parent.width - Theme.sidebarWidth
         visible: songs.totalCount === 0
         text: i18nc("@info:placeholder", "No songs")
     }
