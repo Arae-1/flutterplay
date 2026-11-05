@@ -67,6 +67,12 @@ struct PlaybackControllerForeign {
     QML_ANONYMOUS
 };
 
+struct EqualizerForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Equalizer)
+    QML_ANONYMOUS
+};
+
 /// The queue is not made in QML. The name gives QML the enum of the repeat modes.
 struct PlayQueueModelForeign {
     Q_GADGET

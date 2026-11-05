@@ -67,6 +67,7 @@ int main(int argc, char *argv[])
     Araeplay::AppSettings settings(KSharedConfig::openConfig());
     AppSettingsForeign::instance = &settings;
     settings.bindPlayback(playback.controller());
+    settings.bindEqualizer(playback.equalizer());
 
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("cover"), new Araeplay::CoverArtImageProvider(&session));

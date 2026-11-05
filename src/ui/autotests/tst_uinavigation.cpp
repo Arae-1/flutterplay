@@ -75,6 +75,18 @@ private:
         return items;
     }
 
+    /// The item with an object name below an item. This also finds the items that a Repeater makes.
+    static QQuickItem *itemNamed(QQuickItem *root, const QString &name)
+    {
+        const auto items = itemsBelow(root);
+        for (QQuickItem *item : items) {
+            if (item->objectName() == name) {
+                return item;
+            }
+        }
+        return nullptr;
+    }
+
     /// The item with a button text that the user can click, for example a tab of the side panel.
     static QQuickItem *buttonWithText(QQuickWindow *window, const QString &text)
     {
@@ -367,6 +379,51 @@ private Q_SLOTS:
         QTRY_VERIFY((artist = linkWithText(window, QStringLiteral("Artist 0000"))) != nullptr);
         click(window, artist);
         QTRY_COMPARE(window->property("pageStack").value<QObject *>()->property("depth").toInt(), depth + 2);
+    }
+
+    void equalizerModuleControlsTheEqualizer()
+    {
+        UiFixture fixture(configFile("equalizer"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(fixture.activate());
+        QQuickWindow *window = fixture.window;
+        Equalizer *equalizer = fixture.playback.equalizer();
+        QObject *panel = window->property("contextDrawer").value<QObject *>();
+        QTest::keyClick(window, Qt::Key_F9);
+        QTRY_COMPARE(panel->property("position").toDouble(), 1.0);
+        QQuickItem *tab = nullptr;
+        QTRY_VERIFY((tab = buttonWithText(window, QStringLiteral("Equalizer"))) != nullptr);
+        click(window, tab);
+        QCOMPARE(fixture.settings.sidePanelModule(), QStringLiteral("equalizer"));
+
+        // The switch turns the equalizer on.
+        QQuickItem *toggle = nullptr;
+        QTRY_VERIFY((toggle = window->findChild<QQuickItem *>(QStringLiteral("equalizerSwitch"))) != nullptr);
+        QVERIFY(!equalizer->enabled());
+        click(window, toggle);
+        QVERIFY(equalizer->enabled());
+
+        // The keys change the gain of a band. Each step is half a decibel.
+        QQuickItem *band = nullptr;
+        QTRY_VERIFY((band = itemNamed(window->contentItem(), QStringLiteral("bandSlider3"))) != nullptr);
+        QQuickItem *slider = itemNamed(band, QStringLiteral("gainSlider"));
+        QVERIFY(slider);
+        slider->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_Up);
+        QTest::keyClick(window, Qt::Key_Up);
+        QCOMPARE(equalizer->settings().gainsDb[3], 1.0);
+        QVERIFY(equalizer->currentPreset().isEmpty());
+        // A double click on the slider puts it back to 0 dB.
+        const QPointF centre = slider->mapToScene(QPointF(slider->width() / 2, slider->height() / 2));
+        QTest::mouseDClick(window, Qt::LeftButton, Qt::NoModifier, centre.toPoint());
+        QCOMPARE(equalizer->settings().gainsDb[3], 0.0);
+
+        // The box of the presets sets the gains of a preset.
+        QQuickItem *presets = window->findChild<QQuickItem *>(QStringLiteral("equalizerPresetBox"));
+        QVERIFY(presets);
+        QVERIFY(QMetaObject::invokeMethod(presets, "activated", Q_ARG(int, 1)));
+        QCOMPARE(equalizer->currentPreset(), QStringLiteral("bass-boost"));
     }
 
     void sidePanelOpensAndRemembersItsState()

@@ -69,6 +69,9 @@ bool MpvPlayer::initialize(const Options &options, QString *error)
     if (!options.audioDevice.isEmpty()) {
         setOption("audio-device", options.audioDevice.toUtf8());
     }
+    for (auto it = options.extraOptions.cbegin(); it != options.extraOptions.cend(); ++it) {
+        setOption(it.key().toUtf8().constData(), it.value().toUtf8());
+    }
 
     const int status = mpv_initialize(m_handle);
     if (status < 0) {
@@ -85,6 +88,9 @@ bool MpvPlayer::initialize(const Options &options, QString *error)
     mpv_observe_property(m_handle, 0, "duration", MPV_FORMAT_DOUBLE);
     mpv_observe_property(m_handle, 0, "time-pos", MPV_FORMAT_DOUBLE);
     mpv_set_wakeup_callback(m_handle, &MpvPlayer::wakeup, this);
+    if (m_equalizer.enabled) {
+        writeEqualizerChain();
+    }
     return true;
 }
 
@@ -139,6 +145,60 @@ void MpvPlayer::setSpeed(double speed)
 void MpvPlayer::setVolume(double percent)
 {
     mpv_set_property_async(m_handle, CommandReply, "volume", MPV_FORMAT_DOUBLE, &percent);
+}
+
+void MpvPlayer::setEqualizer(const EqualizerSettings &settings)
+{
+    m_equalizer = settings.clamped();
+    if (!m_handle) {
+        return; // initialize() writes the equalizer.
+    }
+    if (m_fileLoaded) {
+        updateEqualizerLive();
+    } else {
+        // No chain plays. mpv can build the new chain without a break in the audio.
+        writeEqualizerChain();
+    }
+}
+
+void MpvPlayer::writeEqualizerChain()
+{
+    m_equalizerChain = m_equalizer.filterSpec();
+    m_equalizerValues = m_equalizer.filterValues();
+    // The value is the new list of audio filters. An empty value removes all filters.
+    sendCommand({"set", "af", m_equalizerChain.toUtf8()}, EqualizerChainReply);
+}
+
+void MpvPlayer::updateEqualizerLive()
+{
+    if (m_equalizerChain.isEmpty()) {
+        // mpv has no equalizer in its chain. Only a switch on needs one.
+        if (m_equalizer.enabled) {
+            writeEqualizerChain();
+        }
+        return;
+    }
+    const auto values = m_equalizer.filterValues();
+    for (int index = 0; index < EqualizerSettings::kValues; ++index) {
+        if (values[index] == m_equalizerValues[index]) {
+            continue;
+        }
+        const bool isBand = index < EqualizerSettings::kBands;
+        const QString target = isBand ? EqualizerSettings::bandFilterName(index) : EqualizerSettings::volumeFilterName();
+        const QString value = QString::number(values[index], 'f', 2);
+        // The commands of FFmpeg: "gain" of the filter "equalizer" in dB, and "volume" of the filter "volume".
+        if (sendCommand({"af-command", EqualizerSettings::filterLabel().toUtf8(), isBand ? "gain" : "volume", isBand ? value.toUtf8() : (value + QStringLiteral("dB")).toUtf8(), target.toUtf8()},
+                        EqualizerLiveReply)) {
+            ++m_equalizerCommandsPending;
+        } else {
+            m_equalizerCommandFailed = true;
+        }
+    }
+    m_equalizerValues = values;
+    if (m_equalizerCommandsPending == 0 && m_equalizerCommandFailed) {
+        m_equalizerCommandFailed = false;
+        writeEqualizerChain();
+    }
 }
 
 std::optional<double> MpvPlayer::audioPts() const
@@ -218,6 +278,10 @@ void MpvPlayer::processEvents()
             m_loading = false;
             m_fileLoaded = true;
             setState();
+            // The chain of this file came from the value of "af" that mpv had when the file started.
+            if (m_equalizerChain != m_equalizer.filterSpec()) {
+                writeEqualizerChain();
+            }
             Q_EMIT fileLoaded();
             break;
         case MPV_EVENT_END_FILE: {
@@ -274,6 +338,21 @@ void MpvPlayer::handleReply(const mpv_event &event)
     case StopReply:
     case ClearReply:
         m_nextInMpv.reset();
+        break;
+    case EqualizerLiveReply:
+        // A live filter that does not exist or does not take the value makes the chain wrong. Build it again.
+        m_equalizerCommandFailed = m_equalizerCommandFailed || event.error < 0;
+        if (--m_equalizerCommandsPending == 0) {
+            if (m_equalizerCommandFailed) {
+                m_equalizerCommandFailed = false;
+                writeEqualizerChain();
+            } else {
+                Q_EMIT equalizerUpdated(true);
+            }
+        }
+        return; // A failed live command is not an error for the user. The chain is built again.
+    case EqualizerChainReply:
+        Q_EMIT equalizerUpdated(false);
         break;
     case AppendReply: {
         const QString name = m_appendNames.takeFirst();

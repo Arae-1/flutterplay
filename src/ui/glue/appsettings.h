@@ -2,12 +2,14 @@
 #pragma once
 
 #include "core/player/playbackcontroller.h"
+#include "ui/glue/equalizer.h"
 
 #include <KConfigGroup>
 #include <KSharedConfig>
 
 #include <QObject>
 #include <QString>
+#include <QTimer>
 
 namespace Araeplay
 {
@@ -24,6 +26,7 @@ class AppSettings : public QObject
 public:
     /// The settings are in the file of "config".
     explicit AppSettings(KSharedConfig::Ptr config, QObject *parent = nullptr);
+    ~AppSettings() override;
 
     bool sidePanelVisible() const
     {
@@ -42,14 +45,24 @@ public:
     /// is not stored either.
     void bindPlayback(PlaybackController *controller);
 
+    /// Set the values and the user presets of an equalizer to the stored values, and store each later change.
+    /// The file gets the values a short time after the last change, so that a slider does not write the file at every step.
+    /// The equalizer must outlive the object.
+    void bindEqualizer(Equalizer *equalizer);
+
 Q_SIGNALS:
     void sidePanelVisibleChanged();
     void sidePanelModuleChanged();
 
 private:
+    /// Write the values and the user presets of the equalizer to the file.
+    void writeEqualizer();
+
     KSharedConfig::Ptr m_config;
     KConfigGroup m_sidePanel;
     bool m_sidePanelVisible;
     QString m_sidePanelModule;
+    Equalizer *m_equalizer = nullptr;
+    QTimer m_equalizerTimer;
 };
 } // namespace Araeplay

@@ -2,6 +2,8 @@
 #include "core/player/mpvplayer.h"
 #include "ui/glue/appsettings.h"
 
+#include <KLocalizedString>
+
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -36,6 +38,7 @@ private Q_SLOTS:
     void initTestCase()
     {
         std::setlocale(LC_NUMERIC, "C"); // mpv needs the numeric locale "C".
+        KLocalizedString::setApplicationDomain("araeplay");
     }
 
     void playbackKeepsItsDefaultsWithoutAFile()
@@ -116,6 +119,95 @@ private Q_SLOTS:
         QCOMPARE(parts.queue.modes()->shuffleStyle(), PlaybackModes::ShuffleRandom);
         QCOMPARE(parts.controller->volume(), 100);
         QCOMPARE(parts.queue.modes()->repeatCount(), 1);
+    }
+
+    void equalizerKeepsItsDefaultsWithoutAFile()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        AppSettings settings(KSharedConfig::openConfig(dir.filePath(QStringLiteral("rc")), KConfig::SimpleConfig));
+        MpvPlayer player;
+        Equalizer equalizer(&player);
+        settings.bindEqualizer(&equalizer);
+        QVERIFY(!equalizer.enabled());
+        QVERIFY(equalizer.autoHeadroom());
+        QCOMPARE(equalizer.preampDb(), 0.0);
+        QCOMPARE(equalizer.currentPreset(), QStringLiteral("flat"));
+        QVERIFY(equalizer.userPresets().isEmpty());
+    }
+
+    void remembersTheEqualizerAndItsPresets()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(QStringLiteral("rc"));
+        {
+            MpvPlayer player;
+            Equalizer equalizer(&player);
+            AppSettings settings(KSharedConfig::openConfig(file, KConfig::SimpleConfig));
+            settings.bindEqualizer(&equalizer);
+            equalizer.setEnabled(true);
+            equalizer.setAutoHeadroom(false);
+            equalizer.setPreampDb(-3.5);
+            equalizer.setGain(0, 6.0);
+            equalizer.setGain(9, -4.25);
+            QVERIFY(equalizer.savePreset(QStringLiteral("Warm")));
+            equalizer.applyPreset(QStringLiteral("rock"));
+            QVERIFY(equalizer.savePreset(QStringLiteral("Names = with [odd] characters")));
+            QVERIFY(equalizer.savePreset(QStringLiteral("To delete")));
+            equalizer.deletePreset(QStringLiteral("user:To delete"));
+            equalizer.setGain(4, 1.5);
+            // The settings object writes the file when it ends.
+        }
+        KSharedConfig::Ptr second = KSharedConfig::openConfig(file, KConfig::SimpleConfig);
+        second->reparseConfiguration();
+        MpvPlayer player;
+        Equalizer equalizer(&player);
+        AppSettings settings(second);
+        settings.bindEqualizer(&equalizer);
+        QVERIFY(equalizer.enabled());
+        QVERIFY(!equalizer.autoHeadroom());
+        QCOMPARE(equalizer.preampDb(), 0.0); // The preset "rock" has no preamp. It replaced the preamp.
+        QCOMPARE(equalizer.gainsDb().at(0).toDouble(), 4.0);
+        QCOMPARE(equalizer.gainsDb().at(4).toDouble(), 1.5);
+        QCOMPARE(player.equalizer(), equalizer.settings());
+        QCOMPARE(equalizer.userPresets().size(), 2);
+        QCOMPARE(equalizer.userPresets().at(0).name, QStringLiteral("Warm"));
+        QCOMPARE(equalizer.userPresets().at(0).preampDb, -3.5);
+        QCOMPARE(equalizer.userPresets().at(0).gainsDb[0], 6.0);
+        QCOMPARE(equalizer.userPresets().at(0).gainsDb[9], -4.25);
+        QCOMPARE(equalizer.userPresets().at(1).name, QStringLiteral("Names = with [odd] characters"));
+    }
+
+    void equalizerIgnoresBadValues()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(QStringLiteral("rc"));
+        KSharedConfig::Ptr config = KSharedConfig::openConfig(file, KConfig::SimpleConfig);
+        KConfigGroup group(config, QStringLiteral("Equalizer"));
+        group.writeEntry("Preamp", 99.0);
+        group.writeEntry("Gains", QStringList{QStringLiteral("50"), QStringLiteral("-50"), QStringLiteral("x")});
+        KConfigGroup bad = group.group(QStringLiteral("Preset0"));
+        bad.writeEntry("Name", QStringLiteral("Flat")); // The name of a built-in preset.
+        KConfigGroup unnamed = group.group(QStringLiteral("Preset1"));
+        unnamed.writeEntry("Preamp", 1.0);
+        KConfigGroup short1 = group.group(QStringLiteral("Preset2"));
+        short1.writeEntry("Name", QStringLiteral("Short"));
+        short1.writeEntry("Gains", QStringList{QStringLiteral("1")});
+        config->sync();
+
+        MpvPlayer player;
+        Equalizer equalizer(&player);
+        AppSettings settings(config);
+        settings.bindEqualizer(&equalizer);
+        QCOMPARE(equalizer.preampDb(), EqualizerSettings::kMaxPreampDb);
+        // A list of the wrong length gives flat gains.
+        QCOMPARE(equalizer.gainsDb().at(0).toDouble(), 0.0);
+        // Only the preset with a usable name stays. Its list of the wrong length is flat.
+        QCOMPARE(equalizer.userPresets().size(), 1);
+        QCOMPARE(equalizer.userPresets().first().name, QStringLiteral("Short"));
+        QCOMPARE(equalizer.userPresets().first().gainsDb[0], 0.0);
     }
 
     void defaults()

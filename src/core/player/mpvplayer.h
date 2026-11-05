@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "core/player/equalizer.h"
 #include "core/player/playbackstate.h"
 
 #include <QByteArray>
-#include <QObject>
 #include <QList>
+#include <QMap>
+#include <QObject>
 #include <QString>
 
 #include <atomic>
@@ -41,6 +43,8 @@ public:
         QString audioOutput;
         /// Value for the mpv option "audio-device". An empty value selects the default device.
         QString audioDevice;
+        /// More mpv options by name. This is for tests: an option set here wins over the options that the wrapper sets.
+        QMap<QString, QString> extraOptions;
     };
 
     /// Why a file ended.
@@ -76,6 +80,14 @@ public:
     /// Set the volume. 0 is silent and 100 is the volume of the file.
     void setVolume(double percent);
 
+    /// Set the equalizer. A change while a file plays goes to the live filters of mpv, so the stream does not restart
+    /// and the audio does not break. Only a change that cannot go to a live filter makes mpv build the filter chain again:
+    /// the first switch on while no equalizer is in the chain, and a change when no file is loaded.
+    /// The settings can be set before initialize(). A file that starts later gets the chain of the settings that were stored at that time. When these settings are
+    /// older than the settings now, the player writes the new settings in the first moment of the new file.
+    void setEqualizer(const EqualizerSettings &settings);
+    const EqualizerSettings &equalizer() const { return m_equalizer; }
+
     PlaybackState state() const { return m_state; }
     /// Duration of the current file in seconds, or no value when it is not known.
     std::optional<double> duration() const { return m_duration; }
@@ -101,6 +113,9 @@ Q_SIGNALS:
     void fileEnded(Araeplay::MpvPlayer::EndReason reason, bool continues, const QString &nextId);
     void positionChanged(double seconds);
     void errorOccurred(const QString &message);
+    /// A change of the equalizer reached mpv. @p live is true when the live filters took it, and false when mpv built the
+    /// filter chain again. A failed live change ends with a new chain, so this signal comes once for each change.
+    void equalizerUpdated(bool live);
 
 private:
     /// Values of reply_userdata. A reply with an error is reported to the user.
@@ -111,10 +126,17 @@ private:
         StopReply,
         ClearReply,
         AppendReply,
+        /// The replies of the commands that set the equalizer.
+        EqualizerLiveReply,
+        EqualizerChainReply,
     };
 
     void processEvents();
     void handleReply(const mpv_event &event);
+    /// Write the equalizer as the mpv option "af". mpv builds the filter chain again.
+    void writeEqualizerChain();
+    /// Send the changed values of the equalizer to the filters of the chain that plays.
+    void updateEqualizerLive();
     void handlePropertyChange(const mpv_event_property &property);
     void setState();
     /// Send a command to mpv. The reply comes as an event. Return false when mpv did not take the command.
@@ -131,6 +153,11 @@ private:
     bool m_nextRequested = false; ///< setNext() gave an address, and no later call removed it.
     std::optional<QString> m_nextInMpv; ///< The name of the next file in the playlist of mpv, as the replies of mpv say.
     QList<QString> m_appendNames; ///< The names of the append commands that have no reply yet.
+    EqualizerSettings m_equalizer;
+    QString m_equalizerChain; ///< The value of "af" that mpv has. Empty when mpv has no equalizer.
+    std::array<double, EqualizerSettings::kValues> m_equalizerValues{}; ///< The values that the live filters have.
+    int m_equalizerCommandsPending = 0; ///< The live commands that have no reply yet.
+    bool m_equalizerCommandFailed = false;
     bool m_transition = false; ///< A file ended and mpv goes on with the next file. Its start is not a new load.
     PlaybackState m_state = PlaybackState::Stopped;
     std::optional<double> m_duration;

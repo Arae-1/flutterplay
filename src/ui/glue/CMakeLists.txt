@@ -4,6 +4,7 @@ araeplay_add_module(uiglue
     SOURCES
         appsettings.cpp
         coverartimageprovider.cpp
+        equalizer.cpp
         playback.cpp
         search.cpp
         session.cpp

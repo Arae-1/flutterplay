@@ -17,7 +17,8 @@ Kirigami.OverlayDrawer {
 
     readonly property list<PanelModule> modules: [
         QueueModule {},
-        NowPlayingModule {}
+        NowPlayingModule {},
+        EqualizerModule {}
     ]
 
     /// The position of the module that the settings name. 0 when the settings have no name or an unknown name.

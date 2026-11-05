@@ -133,6 +133,14 @@ private Q_SLOTS:
         checkPage(window, QStringLiteral("PanelQueue"));
         fixture.settings.setSidePanelModule(QStringLiteral("nowplaying"));
         checkPage(window, QStringLiteral("PanelNowPlaying"));
+        // The equalizer with a preset, and with the switch off.
+        fixture.settings.setSidePanelModule(QStringLiteral("equalizer"));
+        checkPage(window, QStringLiteral("PanelEqualizerOff"));
+        fixture.playback.equalizer()->setEnabled(true);
+        fixture.playback.equalizer()->applyPreset(QStringLiteral("rock"));
+        checkPage(window, QStringLiteral("PanelEqualizer"));
+        fixture.playback.equalizer()->applyPreset(QStringLiteral("flat"));
+        fixture.playback.equalizer()->setEnabled(false);
         fixture.settings.setSidePanelVisible(false);
         fixture.settings.setSidePanelModule(QString());
 

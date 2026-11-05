@@ -18,6 +18,7 @@ function(araeplay_add_app_qml target)
         ${dir}/qml/ModeToggle.qml
         ${dir}/qml/PlaybackModeButton.qml
         ${dir}/qml/NowPlayingBar.qml
+        ${dir}/qml/EqualizerModule.qml
         ${dir}/qml/NowPlayingModule.qml
         ${dir}/qml/PanelModule.qml
         ${dir}/qml/QueueList.qml

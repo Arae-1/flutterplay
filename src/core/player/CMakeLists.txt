@@ -2,6 +2,7 @@
 araeplay_add_module(player
     SOURCES
         clicktrack.cpp
+        equalizer.cpp
         logredaction.cpp
         playbackcontroller.cpp
         mpvplayer.cpp
