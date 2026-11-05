@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "core/queue/playqueuesync.h"
+
+namespace Araeplay
+{
+PlayQueueSync::PlayQueueSync(SubsonicClient *client, PlayQueueModel *queue, QObject *parent)
+    : PlayQueueSync(client, queue, Timing(), parent)
+{
+}
+
+PlayQueueSync::PlayQueueSync(SubsonicClient *client, PlayQueueModel *queue, const Timing &timing, QObject *parent)
+    : QObject(parent)
+    , m_client(client)
+    , m_queue(queue)
+{
+    m_saveTimer.setSingleShot(true);
+    m_saveTimer.setInterval(timing.saveDelayMs);
+    connect(&m_saveTimer, &QTimer::timeout, this, &PlayQueueSync::saveNow);
+    m_positionTimer.setInterval(timing.positionIntervalMs);
+    connect(&m_positionTimer, &QTimer::timeout, this, &PlayQueueSync::saveNow);
+
+    connect(m_queue, &PlayQueueModel::contentChanged, this, &PlayQueueSync::handleQueueChange);
+    connect(m_queue, &PlayQueueModel::currentSongChanged, this, [this]() {
+        m_positionMs = 0;
+        handleQueueChange();
+    });
+}
+
+void PlayQueueSync::handleQueueChange()
+{
+    if (m_applying) {
+        return;
+    }
+    if (!m_enabled) {
+        m_localChange = true;
+        return;
+    }
+    m_saveTimer.start();
+}
+
+void PlayQueueSync::restore()
+{
+    m_client->detectCapabilities(this, [this]() {
+        m_client->getPlayQueue(this, [this](ApiResult<ServerPlayQueue> result) {
+            if (!result.ok()) {
+                Q_EMIT restoreFailed(result.error());
+                return;
+            }
+            m_enabled = true;
+            if (m_localChange) {
+                m_localChange = false;
+                m_saveTimer.start();
+                return;
+            }
+            if (result.value().songs.isEmpty()) {
+                return;
+            }
+            m_applying = true;
+            Q_EMIT restored(result.value());
+            m_applying = false;
+        });
+    });
+}
+
+void PlayQueueSync::setPlaying(bool playing)
+{
+    if (playing == m_positionTimer.isActive()) {
+        return;
+    }
+    if (playing) {
+        m_positionTimer.start();
+    } else {
+        m_positionTimer.stop();
+        saveNow();
+    }
+}
+
+void PlayQueueSync::flush()
+{
+    if (m_saveTimer.isActive()) {
+        saveNow();
+    }
+}
+
+void PlayQueueSync::saveNow()
+{
+    m_saveTimer.stop();
+    if (!m_enabled) {
+        return;
+    }
+    if (m_saving) {
+        m_savePending = true;
+        return;
+    }
+    QStringList ids;
+    ids.reserve(m_queue->count());
+    for (const Song &song : m_queue->songs()) {
+        ids.append(song.id);
+    }
+    m_saving = true;
+    m_client->savePlayQueue(ids, m_queue->currentIndex(), m_positionMs, this, [this](ApiResult<Nothing> result) {
+        m_saving = false;
+        if (!result.ok()) {
+            Q_EMIT saveFailed(result.error());
+        }
+        Q_EMIT saveFinished();
+        if (m_savePending) {
+            m_savePending = false;
+            saveNow();
+        }
+    });
+}
+} // namespace Araeplay

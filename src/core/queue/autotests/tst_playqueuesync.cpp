@@ -1,0 +1,354 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// These tests use the fake server only. No test talks to a real server.
+#include "core/api/httptransport.h"
+#include "core/queue/playqueuesync.h"
+#include "testing/fakenavidrome.h"
+
+#include <QNetworkAccessManager>
+#include <QSignalSpy>
+#include <QTest>
+
+using namespace Araeplay;
+using namespace Araeplay::Testing;
+
+Q_DECLARE_METATYPE(Araeplay::ServerPlayQueue)
+Q_DECLARE_METATYPE(Araeplay::ApiError)
+
+namespace
+{
+QList<Song> songs(const QStringList &ids)
+{
+    QList<Song> result;
+    for (const QString &id : ids) {
+        Song song;
+        song.id = id;
+        song.title = id;
+        result.append(song);
+    }
+    return result;
+}
+
+const QStringList kIds{QStringLiteral("s0-0-0"), QStringLiteral("s0-0-1"), QStringLiteral("s0-0-2")};
+} // namespace
+
+class TestPlayQueueSync : public QObject
+{
+    Q_OBJECT
+
+private:
+    QNetworkAccessManager m_manager;
+    HttpTransport m_transport{&m_manager};
+
+    // A short delay keeps the tests fast. The default delays are 2 s and 15 s.
+    static PlayQueueSync::Timing fastTiming()
+    {
+        return PlayQueueSync::Timing{80, 250};
+    }
+
+    std::unique_ptr<SubsonicClient> makeClient(const FakeNavidrome &server)
+    {
+        return std::make_unique<SubsonicClient>(ServerProfile{server.url(), server.user}, server.password, &m_transport);
+    }
+
+private Q_SLOTS:
+    void initTestCase()
+    {
+        qRegisterMetaType<Araeplay::ServerPlayQueue>();
+        qRegisterMetaType<Araeplay::ApiError>();
+    }
+
+    void defaultTimingFollowsTheDesign()
+    {
+        const PlayQueueSync::Timing timing;
+        QCOMPARE(timing.saveDelayMs, 2000);
+        QCOMPARE(timing.positionIntervalMs, 15000);
+    }
+
+    void restoreGivesTheStoredQueue_data()
+    {
+        QTest::addColumn<bool>("indexBased");
+        QTest::newRow("index based") << true;
+        QTest::newRow("by song id") << false;
+    }
+
+    void restoreGivesTheStoredQueue()
+    {
+        QFETCH(bool, indexBased);
+        FakeNavidrome server(1, 1, 3);
+        server.indexBasedQueue = indexBased;
+        server.playQueue = {kIds, 1, 42000, QStringLiteral("2026-11-05T00:00:00Z"), QStringLiteral("other app")};
+        QVERIFY(server.start());
+        auto client = makeClient(server);
+        PlayQueueModel queue;
+        PlayQueueSync sync(client.get(), &queue, fastTiming());
+
+        QSignalSpy restored(&sync, &PlayQueueSync::restored);
+        sync.restore();
+        QVERIFY(restored.wait(10000));
+        const auto stored = restored.first().first().value<ServerPlayQueue>();
+        QCOMPARE(stored.songs.size(), 3);
+        QCOMPARE(stored.songs.at(1).id, QStringLiteral("s0-0-1"));
+        QCOMPARE(stored.currentIndex, 1);
+        QCOMPARE(stored.positionMs, 42000);
+        QCOMPARE(stored.changedBy, QStringLiteral("other app"));
+        QCOMPARE(server.hits(indexBased ? QStringLiteral("/rest/getPlayQueueByIndex") : QStringLiteral("/rest/getPlayQueue")), 1);
+        QCOMPARE(server.playQueueSaves, 0);
+    }
+
+    void applyingTheRestoredQueueDoesNotWriteItBack()
+    {
+        FakeNavidrome server(1, 1, 3);
+        server.playQueue = {kIds, 2, 1000, {}, {}};
+        QVERIFY(server.start());
+        auto client = makeClient(server);
+        PlayQueueModel queue;
+        PlayQueueSync sync(client.get(), &queue, fastTiming());
+        connect(&sync, &PlayQueueSync::restored, &queue, [&queue](const ServerPlayQueue &stored) {
+            queue.replace(stored.songs, stored.currentIndex);
+        });
+
+        QSignalSpy restored(&sync, &PlayQueueSync::restored);
+        sync.restore();
+        QVERIFY(restored.wait(10000));
+        QCOMPARE(queue.count(), 3);
+        QCOMPARE(queue.currentIndex(), 2);
+        QTest::qWait(400);
+        QCOMPARE(server.playQueueSaves, 0);
+    }
+
+    void aQueueChangeIsWrittenOnceAfterTheDelay()
+    {
+        FakeNavidrome server(1, 1, 3);
+        QVERIFY(server.start());
+        auto client = makeClient(server);
+        PlayQueueModel queue;
+        PlayQueueSync sync(client.get(), &queue, fastTiming());
+        sync.restore();
+        QTRY_VERIFY_WITH_TIMEOUT(server.hits(QStringLiteral("/rest/getPlayQueueByIndex")) == 1, 10000);
+        QTest::qWait(50);
+
+        queue.append(songs({kIds.at(0)}));
+        queue.append(songs({kIds.at(1)}));
+        queue.append(songs({kIds.at(2)}));
+        QCOMPARE(server.playQueueSaves, 0);
+        QTRY_COMPARE_WITH_TIMEOUT(server.playQueueSaves, 1, 10000);
+        QTest::qWait(300);
+        QCOMPARE(server.playQueueSaves, 1);
+        QCOMPARE(server.playQueue.ids, kIds);
+        QCOMPARE(server.playQueue.current, 0);
+        QCOMPARE(server.playQueue.changedBy, QStringLiteral("araeplay"));
+    }
+
+    void aChangeOfTheCurrentSongIsWritten()
+    {
+        FakeNavidrome server(1, 1, 3);
+        server.playQueue = {kIds, 0, 0, {}, {}};
+        QVERIFY(server.start());
+        auto client = makeClient(server);
+        PlayQueueModel queue;
+        PlayQueueSync sync(client.get(), &queue, fastTiming());
+        connect(&sync, &PlayQueueSync::restored, &queue, [&queue](const ServerPlayQueue &stored) {
+            queue.replace(stored.songs, stored.currentIndex);
+        });
+        QSignalSpy restored(&sync, &PlayQueueSync::restored);
+        sync.restore();
+        QVERIFY(restored.wait(10000));
+
+        sync.setPositionMs(9000);
+        queue.setCurrentIndex(2);
+        QTRY_COMPARE_WITH_TIMEOUT(server.playQueueSaves, 1, 10000);
+        QCOMPARE(server.playQueue.current, 2);
+        // A new current song starts at the beginning.
+        QCOMPARE(server.playQueue.position, 0);
+    }
+
+    void pauseWritesThePositionAtOnce()
+    {
+        FakeNavidrome server(1, 1, 3);
+        server.playQueue = {kIds, 1, 0, {}, {}};
+        QVERIFY(server.start());
+        auto client = makeClient(server);
+        PlayQueueModel queue;
+        PlayQueueSync sync(client.get(), &queue, PlayQueueSync::Timing{60000, 60000});
+        connect(&sync, &PlayQueueSync::restored, &queue, [&queue](const ServerPlayQueue &stored) {
+            queue.replace(stored.songs, stored.currentIndex);
+        });
+        QSignalSpy restored(&sync, &PlayQueueSync::restored);
+        sync.restore();
+        QVERIFY(restored.wait(10000));
+
+        sync.setPlaying(true);
+        sync.setPositionMs(12345);
+        QCOMPARE(server.playQueueSaves, 0);
+        sync.setPlaying(false);
+        QTRY_COMPARE_WITH_TIMEOUT(server.playQueueSaves, 1, 10000);
+        QCOMPARE(server.playQueue.position, 12345);
+        QCOMPARE(server.playQueue.current, 1);
+    }
+
+    void playbackWritesThePositionAtAnInterval()
+    {
+        FakeNavidrome server(1, 1, 3);
+        server.playQueue = {kIds, 0, 0, {}, {}};
+        QVERIFY(server.start());
+        auto client = makeClient(server);
+        PlayQueueModel queue;
+        PlayQueueSync sync(client.get(), &queue, PlayQueueSync::Timing{60000, 150});
+        connect(&sync, &PlayQueueSync::restored, &queue, [&queue](const ServerPlayQueue &stored) {
+            queue.replace(stored.songs, stored.currentIndex);
+        });
+        QSignalSpy restored(&sync, &PlayQueueSync::restored);
+        sync.restore();
+        QVERIFY(restored.wait(10000));
+
+        sync.setPlaying(true);
+        sync.setPositionMs(5000);
+        QTRY_VERIFY_WITH_TIMEOUT(server.playQueueSaves >= 2, 10000);
+        QCOMPARE(server.playQueue.position, 5000);
+        // After the stop of the playback, the writes at the interval end.
+        sync.setPlaying(false);
+        QTRY_VERIFY_WITH_TIMEOUT(!sync.isSaving(), 10000);
+        const int saves = server.playQueueSaves;
+        QTest::qWait(500);
+        QCOMPARE(server.playQueueSaves, saves);
+    }
+
+    void clearingTheQueueClearsTheStoredQueue()
+    {
+        FakeNavidrome server(1, 1, 3);
+        server.playQueue = {kIds, 0, 0, {}, {}};
+        QVERIFY(server.start());
+        auto client = makeClient(server);
+        PlayQueueModel queue;
+        PlayQueueSync sync(client.get(), &queue, fastTiming());
+        connect(&sync, &PlayQueueSync::restored, &queue, [&queue](const ServerPlayQueue &stored) {
+            queue.replace(stored.songs, stored.currentIndex);
+        });
+        QSignalSpy restored(&sync, &PlayQueueSync::restored);
+        sync.restore();
+        QVERIFY(restored.wait(10000));
+
+        queue.clear();
+        QTRY_COMPARE_WITH_TIMEOUT(server.playQueueSaves, 1, 10000);
+        QVERIFY(server.playQueue.ids.isEmpty());
+    }
+
+    void nothingIsWrittenBeforeTheRestoreHasWorked()
+    {
+        FakeNavidrome server(1, 1, 3);
+        server.playQueue = {kIds, 0, 0, {}, {}};
+        server.failingEndpoint = QStringLiteral("getPlayQueueByIndex");
+        QVERIFY(server.start());
+        auto client = makeClient(server);
+        PlayQueueModel queue;
+        PlayQueueSync sync(client.get(), &queue, fastTiming());
+
+        QSignalSpy failed(&sync, &PlayQueueSync::restoreFailed);
+        sync.restore();
+        QVERIFY(failed.wait(10000));
+        // The queue is empty. A write would erase the stored queue.
+        queue.append(songs({QStringLiteral("s0-0-0")}));
+        sync.setPlaying(true);
+        sync.setPlaying(false);
+        QTest::qWait(400);
+        QCOMPARE(server.playQueueSaves, 0);
+        QCOMPARE(server.playQueue.ids, kIds);
+    }
+
+    void aLocalChangeBeforeTheAnswerWins()
+    {
+        FakeNavidrome server(1, 1, 3);
+        server.playQueue = {kIds, 0, 0, {}, {}};
+        QVERIFY(server.start());
+        auto client = makeClient(server);
+        PlayQueueModel queue;
+        PlayQueueSync sync(client.get(), &queue, fastTiming());
+
+        QSignalSpy restored(&sync, &PlayQueueSync::restored);
+        sync.restore();
+        queue.append(songs({QStringLiteral("s0-0-2")}));
+        QTRY_COMPARE_WITH_TIMEOUT(server.playQueueSaves, 1, 10000);
+        QCOMPARE(restored.count(), 0);
+        QCOMPARE(server.playQueue.ids, (QStringList{QStringLiteral("s0-0-2")}));
+    }
+
+    void anEmptyStoredQueueGivesNoSignalAndAllowsWrites()
+    {
+        FakeNavidrome server(1, 1, 3);
+        QVERIFY(server.start());
+        auto client = makeClient(server);
+        PlayQueueModel queue;
+        PlayQueueSync sync(client.get(), &queue, fastTiming());
+
+        QSignalSpy restored(&sync, &PlayQueueSync::restored);
+        sync.restore();
+        QTRY_COMPARE_WITH_TIMEOUT(server.hits(QStringLiteral("/rest/getPlayQueueByIndex")), 1, 10000);
+        QTest::qWait(100);
+        queue.append(songs({QStringLiteral("s0-0-1")}));
+        QTRY_COMPARE_WITH_TIMEOUT(server.playQueueSaves, 1, 10000);
+        QCOMPARE(restored.count(), 0);
+    }
+
+    void aFailedWriteIsSentAgainAtTheNextChange()
+    {
+        FakeNavidrome server(1, 1, 3);
+        QVERIFY(server.start());
+        auto client = makeClient(server);
+        PlayQueueModel queue;
+        PlayQueueSync sync(client.get(), &queue, fastTiming());
+        sync.restore();
+        QTRY_COMPARE_WITH_TIMEOUT(server.hits(QStringLiteral("/rest/getPlayQueueByIndex")), 1, 10000);
+        QTest::qWait(100);
+
+        server.failingEndpoint = QStringLiteral("savePlayQueueByIndex");
+        QSignalSpy failed(&sync, &PlayQueueSync::saveFailed);
+        queue.append(songs({QStringLiteral("s0-0-0")}));
+        QVERIFY(failed.wait(10000));
+        QCOMPARE(server.playQueueSaves, 0);
+
+        server.failingEndpoint.clear();
+        queue.append(songs({QStringLiteral("s0-0-1")}));
+        QTRY_COMPARE_WITH_TIMEOUT(server.playQueueSaves, 1, 10000);
+        QCOMPARE(server.playQueue.ids.size(), 2);
+    }
+
+    void flushWritesAWaitingChangeAtOnce()
+    {
+        FakeNavidrome server(1, 1, 3);
+        QVERIFY(server.start());
+        auto client = makeClient(server);
+        PlayQueueModel queue;
+        PlayQueueSync sync(client.get(), &queue, PlayQueueSync::Timing{60000, 60000});
+        sync.restore();
+        QTRY_COMPARE_WITH_TIMEOUT(server.hits(QStringLiteral("/rest/getPlayQueueByIndex")), 1, 10000);
+        QTest::qWait(100);
+
+        queue.append(songs({QStringLiteral("s0-0-1")}));
+        QCOMPARE(server.playQueueSaves, 0);
+        sync.flush();
+        QTRY_COMPARE_WITH_TIMEOUT(server.playQueueSaves, 1, 10000);
+    }
+
+    void changesDuringAWriteGiveOneMoreWrite()
+    {
+        FakeNavidrome server(1, 1, 3);
+        QVERIFY(server.start());
+        auto client = makeClient(server);
+        PlayQueueModel queue;
+        PlayQueueSync sync(client.get(), &queue, PlayQueueSync::Timing{60000, 60000});
+        sync.restore();
+        QTRY_COMPARE_WITH_TIMEOUT(server.hits(QStringLiteral("/rest/getPlayQueueByIndex")), 1, 10000);
+        QTest::qWait(100);
+
+        queue.append(songs({QStringLiteral("s0-0-0")}));
+        sync.flush();
+        QVERIFY(sync.isSaving());
+        queue.append(songs({QStringLiteral("s0-0-1")}));
+        sync.flush(); // The first write is still on its way.
+        QTRY_COMPARE_WITH_TIMEOUT(server.playQueueSaves, 2, 10000);
+        QCOMPARE(server.playQueue.ids.size(), 2);
+    }
+};
+
+QTEST_MAIN(TestPlayQueueSync)
+#include "tst_playqueuesync.moc"

@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "core/api/apierror.h"
+#include "core/api/records.h"
+#include "core/api/subsonicclient.h"
+#include "core/queue/playqueuemodel.h"
+
+#include <QObject>
+#include <QTimer>
+
+namespace Araeplay
+{
+/// Keeps the play queue in step with the play queue that the server stores for the user.
+///
+/// restore() reads the stored queue once. The sync does not write before this read has worked, because an
+/// empty local queue would erase the stored queue. A queue that the user changes before the answer comes wins:
+/// the sync then keeps the local queue and writes it.
+///
+/// After the read, the sync writes the queue after each change of the queue or of the current song
+/// (after a short delay, so that a burst of changes gives one write), on pause, and at an interval
+/// while a song plays. A write replaces the stored queue of the user, also for other apps.
+/// A write that fails is sent again at the next trigger.
+///
+/// The position of the current song comes from setPositionMs(). The sync does not know the player.
+class PlayQueueSync : public QObject
+{
+    Q_OBJECT
+
+public:
+    struct Timing {
+        int saveDelayMs = 2000; ///< The wait after a change of the queue before the write.
+        int positionIntervalMs = 15000; ///< The interval of the writes while a song plays.
+    };
+
+    /// The client and the queue must outlive the sync.
+    PlayQueueSync(SubsonicClient *client, PlayQueueModel *queue, QObject *parent = nullptr);
+    PlayQueueSync(SubsonicClient *client, PlayQueueModel *queue, const Timing &timing, QObject *parent = nullptr);
+
+    /// Read the stored queue. The signal restored() comes when the local queue is still untouched
+    /// and the stored queue has songs.
+    void restore();
+
+    /// The position in the current song, in milliseconds. A change of the current song sets it to 0.
+    void setPositionMs(qint64 positionMs)
+    {
+        m_positionMs = positionMs;
+    }
+    /// Tell the sync whether a song plays. A change to "not playing" writes the queue at once.
+    void setPlaying(bool playing);
+
+    /// Write the queue now when a write waits for its delay. Use it when the application quits.
+    void flush();
+    /// True while a write is on its way to the server.
+    bool isSaving() const
+    {
+        return m_saving;
+    }
+
+Q_SIGNALS:
+    /// The stored queue is to replace the local queue. The sync ignores the changes that the slots make.
+    void restored(const Araeplay::ServerPlayQueue &queue);
+    void restoreFailed(const Araeplay::ApiError &error);
+    void saveFailed(const Araeplay::ApiError &error);
+    /// A write has finished, with success or with an error.
+    void saveFinished();
+
+private:
+    /// A change of the queue or of the current song.
+    void handleQueueChange();
+    void saveNow();
+
+    SubsonicClient *m_client;
+    PlayQueueModel *m_queue;
+    QTimer m_saveTimer;
+    QTimer m_positionTimer;
+    qint64 m_positionMs = 0;
+    bool m_enabled = false; ///< The stored queue has been read. Writes are allowed.
+    bool m_localChange = false; ///< The queue changed before the read ended.
+    bool m_applying = false;
+    bool m_saving = false;
+    bool m_savePending = false; ///< A write was due while another write was on its way.
+};
+} // namespace Araeplay
