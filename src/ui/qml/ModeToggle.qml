@@ -3,12 +3,12 @@ import QtQuick
 import QtQuick.Controls as QQC2
 import org.kde.kirigami as Kirigami
 
-/// A button of the bar that turns a mode on or off. The button shows the state of the model, not its own state.
-/// The owner changes the model when the signal "activated" comes.
+/// A button of the bar that shows a state of the model, for example a mode that is on or off. The button does not
+/// keep a state of its own. The owner changes the model when the signal "activated" comes.
 QQC2.ToolButton {
     id: root
 
-    /// The mode is on.
+    /// The state is on.
     property bool active: false
 
     signal activated

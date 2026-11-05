@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import QtQuick
+import QtQuick.Controls as QQC2
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+import local.arae.araeplay.app
+
+/// The position in the song: the elapsed time at the left end, the slider, and the total time at the right end.
+RowLayout {
+    id: root
+
+    readonly property var controller: Player.controller
+
+    spacing: Kirigami.Units.smallSpacing
+
+    QQC2.Label {
+        Layout.preferredWidth: timeMetrics.advanceWidth
+        horizontalAlignment: Text.AlignRight
+        text: Backend.formatDuration(root.controller.positionMs)
+        opacity: 0.7
+    }
+    QQC2.Slider {
+        id: slider
+
+        Layout.fillWidth: true
+        enabled: root.controller.hasSong
+        from: 0
+        to: Math.max(1, root.controller.durationMs)
+        // The slider follows the player, except while the user drags it. The seek happens when the user lets go.
+        onPressedChanged: {
+            if (!pressed) {
+                root.controller.seek(value);
+            }
+        }
+    }
+    Binding {
+        target: slider
+        property: "value"
+        value: root.controller.positionMs
+        when: !slider.pressed
+    }
+    QQC2.Label {
+        Layout.preferredWidth: timeMetrics.advanceWidth
+        text: Backend.formatDuration(root.controller.durationMs)
+        opacity: 0.7
+    }
+    TextMetrics {
+        id: timeMetrics
+        text: "00:00:00"
+    }
+}

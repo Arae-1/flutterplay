@@ -105,21 +105,21 @@ private Q_SLOTS:
         playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 1);
         QTRY_VERIFY_WITH_TIMEOUT(playback.controller()->positionMs() > 600, 15'000);
         checkPage(window, QStringLiteral("NowPlaying"));
-        // The narrowest window that the application allows. The bar must still show the song and the buttons.
+        // A medium window (no volume slider) and the narrowest window that the application allows (no album line, and the
+        // seek bar in a row of its own). The bar must still show the song and the buttons.
         const QSize wideSize = window->size();
+        window->resize(760, wideSize.height());
+        checkPage(window, QStringLiteral("NowPlayingMedium"));
         window->resize(window->minimumWidth(), wideSize.height());
         checkPage(window, QStringLiteral("NowPlayingNarrow"));
-        // The menu of the play modes in the narrow bar, with the modes that are on.
+        window->resize(wideSize);
+        // The modes that are on, and the menu of the play modes.
         playback.queue()->setShuffle(true);
-        playback.queue()->setRepeat(PlayQueueModel::RepeatAll);
+        playback.queue()->setRepeat(PlayQueueModel::RepeatOne);
         playback.queue()->modes()->setStopAfterCurrent(true);
+        checkPage(window, QStringLiteral("NowPlayingModesOn"));
         auto *modeButton = window->findChild<QObject *>(QStringLiteral("playbackModeButton"));
         QVERIFY(modeButton);
-        QVERIFY(QMetaObject::invokeMethod(modeButton, "clicked"));
-        checkPage(window, QStringLiteral("PlaybackModeMenuNarrow"));
-        QTest::keyClick(window, Qt::Key_Escape);
-        window->resize(wideSize);
-        checkPage(window, QStringLiteral("NowPlayingModesOn"));
         QVERIFY(QMetaObject::invokeMethod(modeButton, "clicked"));
         checkPage(window, QStringLiteral("PlaybackModeMenu"));
         QTest::keyClick(window, Qt::Key_Escape);

@@ -8,9 +8,6 @@ import local.arae.araeplay.app
 QQC2.ToolButton {
     id: root
 
-    /// The menu also holds the repeat and shuffle switches. The bar sets this when it has no room for their buttons.
-    property bool showToggles: false
-
     readonly property var modes: Player.queue.modes
 
     objectName: "playbackModeButton"
@@ -25,31 +22,6 @@ QQC2.ToolButton {
 
     QQC2.Menu {
         id: menu
-
-        ModeMenuItem {
-            visible: root.showToggles
-            active: Player.queue.repeat === PlayQueue.RepeatAll
-            icon.name: "media-playlist-repeat"
-            text: i18nc("@action:inmenu", "Repeat all")
-            onActivated: Player.queue.repeat = active ? PlayQueue.RepeatOff : PlayQueue.RepeatAll
-        }
-        ModeMenuItem {
-            visible: root.showToggles
-            active: Player.queue.repeat === PlayQueue.RepeatOne
-            icon.name: "media-playlist-repeat-song"
-            text: root.modes.repeatCount === 1 ? i18nc("@action:inmenu", "Repeat once") : i18ncp("@action:inmenu", "Repeat %1 time", "Repeat %1 times", root.modes.repeatCount)
-            onActivated: Player.queue.repeat = active ? PlayQueue.RepeatOff : PlayQueue.RepeatOne
-        }
-        ModeMenuItem {
-            visible: root.showToggles
-            active: Player.queue.shuffle
-            icon.name: "media-playlist-shuffle"
-            text: i18nc("@action:inmenu", "Shuffle")
-            onActivated: Player.queue.shuffle = !active
-        }
-        QQC2.MenuSeparator {
-            visible: root.showToggles
-        }
 
         ModeMenuItem {
             active: root.modes.stopAfterCurrent

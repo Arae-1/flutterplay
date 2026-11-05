@@ -88,6 +88,19 @@ private:
         return nullptr;
     }
 
+    /// The visible link (a Kirigami.LinkButton) with a text.
+    static QQuickItem *linkWithText(QQuickWindow *window, const QString &text)
+    {
+        const auto items = itemsBelow(window->contentItem());
+        for (QQuickItem *item : items) {
+            if (item->isVisible() && QLatin1String(item->metaObject()->className()).startsWith(QLatin1String("LinkButton"))
+                && item->property("text").toString() == text) {
+                return item;
+            }
+        }
+        return nullptr;
+    }
+
     /// Press the keys for the characters of a text, one after the other.
     static void typeText(QQuickWindow *window, const QString &text)
     {
@@ -285,6 +298,79 @@ private Q_SLOTS:
         row->forceActiveFocus();
         QTest::keyClick(window, Qt::Key_Return);
         QTRY_COMPARE_WITH_TIMEOUT(fixture.playback.queue()->count(), 1, 5'000);
+    }
+
+    void barButtonsChangeTheModesAndThePanel()
+    {
+        UiFixture fixture(configFile("bar"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(fixture.activate());
+        QQuickWindow *window = fixture.window;
+        PlayQueueModel *queue = fixture.playback.queue();
+        QTest::qWait(700);
+
+        // One repeat button goes through the modes: off, all, once, off. The text names the mode.
+        QQuickItem *repeat = nullptr;
+        QTRY_VERIFY((repeat = buttonWithText(window, QStringLiteral("Repeat: off"))) != nullptr);
+        click(window, repeat);
+        QCOMPARE(queue->repeat(), PlayQueueModel::RepeatAll);
+        QTRY_VERIFY((repeat = buttonWithText(window, QStringLiteral("Repeat: all"))) != nullptr);
+        click(window, repeat);
+        QCOMPARE(queue->repeat(), PlayQueueModel::RepeatOne);
+        QTRY_VERIFY((repeat = buttonWithText(window, QStringLiteral("Repeat: once"))) != nullptr);
+        click(window, repeat);
+        QCOMPARE(queue->repeat(), PlayQueueModel::RepeatOff);
+        QTRY_VERIFY(buttonWithText(window, QStringLiteral("Repeat: off")) != nullptr);
+
+        QQuickItem *shuffle = nullptr;
+        QTRY_VERIFY((shuffle = buttonWithText(window, QStringLiteral("Shuffle: off"))) != nullptr);
+        click(window, shuffle);
+        QVERIFY(queue->shuffle());
+        QTRY_VERIFY((shuffle = buttonWithText(window, QStringLiteral("Shuffle: on"))) != nullptr);
+        click(window, shuffle);
+        QVERIFY(!queue->shuffle());
+
+        // The mute button keeps the volume and brings it back.
+        fixture.playback.controller()->setVolume(40);
+        QQuickItem *mute = nullptr;
+        QTRY_VERIFY((mute = buttonWithText(window, QStringLiteral("Mute"))) != nullptr);
+        click(window, mute);
+        QCOMPARE(fixture.playback.controller()->volume(), 0);
+        QTRY_VERIFY((mute = buttonWithText(window, QStringLiteral("Unmute"))) != nullptr);
+        click(window, mute);
+        QCOMPARE(fixture.playback.controller()->volume(), 40);
+
+        // The queue button opens the side panel on the queue, and closes it again.
+        QQuickItem *queueButton = nullptr;
+        QTRY_VERIFY((queueButton = buttonWithText(window, QStringLiteral("Queue"))) != nullptr);
+        click(window, queueButton);
+        QVERIFY(fixture.settings.sidePanelVisible());
+        QCOMPARE(fixture.settings.sidePanelModule(), QStringLiteral("queue"));
+        click(window, queueButton);
+        QVERIFY(!fixture.settings.sidePanelVisible());
+    }
+
+    void artistAndAlbumOfTheSongOpenTheirPages()
+    {
+        UiFixture fixture(configFile("links"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(fixture.activate());
+        QQuickWindow *window = fixture.window;
+        fixture.playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}});
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.playback.queue()->count(), 5, 10'000);
+        QTest::qWait(700);
+
+        QQuickItem *album = nullptr;
+        QTRY_VERIFY((album = linkWithText(window, QStringLiteral("Album 0000-0"))) != nullptr);
+        const int depth = window->property("pageStack").value<QObject *>()->property("depth").toInt();
+        click(window, album);
+        QTRY_COMPARE(window->property("pageStack").value<QObject *>()->property("depth").toInt(), depth + 1);
+        QQuickItem *artist = nullptr;
+        QTRY_VERIFY((artist = linkWithText(window, QStringLiteral("Artist 0000"))) != nullptr);
+        click(window, artist);
+        QTRY_COMPARE(window->property("pageStack").value<QObject *>()->property("depth").toInt(), depth + 2);
     }
 
     void sidePanelOpensAndRemembersItsState()

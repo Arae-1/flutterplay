@@ -236,7 +236,6 @@ Kirigami.ApplicationWindow {
             NowPlayingBar {
                 Layout.fillWidth: true
                 visible: root.ready
-                onQueueRequested: root.openPage("QueuePage")
                 onArtistRequested: (artistId, artistName) => root.pushPage("AlbumsPage", {
                     artistId: artistId,
                     title: artistName
