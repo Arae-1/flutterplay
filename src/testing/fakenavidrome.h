@@ -7,6 +7,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QObject>
+#include <QSet>
 
 #include <optional>
 
@@ -43,6 +44,7 @@ public:
     bool messyGenres = false; ///< Genre texts differ in case from the genre list, and some albums have no genre.
     int extraGenres = 0; ///< The number of genres that the genre list holds in addition to "Rock" and "Pop".
     bool emptyStarred = false; ///< The list of starred items is empty.
+    bool offline = false; ///< Every OpenSubsonic call answers with the HTTP status 503, like a proxy in front of a server that is down.
     bool indexBasedQueue = true; ///< The extension list has "indexBasedQueue" and the ByIndex endpoints answer.
     QByteArray streamData; ///< The body of the "stream" endpoint. The endpoint answers with an error when it is empty.
     /// Like Navidrome without Last.fm: getSimilarSongs2 answers with an empty list. When true, it answers with songs.
@@ -59,6 +61,20 @@ public:
     };
     StoredPlayQueue playQueue;
     int playQueueSaves = 0; ///< The number of successful save calls.
+
+    /// The calls of the endpoint "scrobble" that the server accepted, in order.
+    struct ScrobbleCall {
+        QString songId;
+        qint64 playedAtMs = 0; ///< The argument "time". 0 when the call had none.
+        bool submission = true;
+    };
+    QList<ScrobbleCall> scrobbles;
+    /// The ids of the starred songs, albums, and artists. getStarred2 lists them, and the endpoints "star" and "unstar" change them.
+    QSet<QString> starredIds{QStringLiteral("s0-0-0"), QStringLiteral("al0-0")};
+    /// The ratings of songs by id. The endpoint "setRating" changes them. A song without an entry has no rating.
+    QHash<QString, int> ratings;
+    /// The number of plays of a song by id. A scrobble with "submission=true" raises it.
+    QHash<QString, qint64> playCounts;
 
     /// The ReplayGain values of a generated song. A song has none when its index in the album, plus 1, is a multiple of 4.
     /// Then the song has the empty object "replayGain" (OpenSubsonic: the object must be there, and a missing value is left out).
@@ -110,6 +126,12 @@ private:
     /// search3: the artists, albums, and songs whose name or title holds the query.
     MockResponse handleSearch(const QUrlQuery &parameters);
     MockResponse handlePlayQueue(const QString &endpoint, const QUrlQuery &parameters);
+    /// The endpoints "scrobble", "star", "unstar", and "setRating".
+    MockResponse handleAnnotation(const QString &endpoint, const QUrlQuery &parameters);
+    /// True when the id belongs to a generated song, album, or artist.
+    bool knows(const QString &id) const;
+    /// Add the state of the user (starred, rating, plays) to the object of a song.
+    QJsonObject withUserState(QJsonObject song) const;
     QJsonObject albumJson(int artist, int album) const;
     QJsonObject artistJson(int artist) const;
     QByteArray subsonicOk(const QJsonObject &content) const;

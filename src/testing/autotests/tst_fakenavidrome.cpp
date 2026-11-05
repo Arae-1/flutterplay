@@ -181,6 +181,7 @@ private Q_SLOTS:
     void nativeSongsHaveFractionalDurationAndNoStarFields()
     {
         FakeNavidrome server(1, 1, 1);
+        server.starredIds.clear(); // The server leaves out the user state that is empty.
         QVERIFY(server.start());
         const QByteArray token = login(server);
         const QJsonObject song = QJsonDocument::fromJson(fetch(nativeUrl(server, QStringLiteral("_start=0&_end=1")), "Bearer " + token).body).array().first().toObject();
@@ -376,6 +377,70 @@ private Q_SLOTS:
         url.setPath(QStringLiteral("/rest/getPlayQueueByIndex"));
         url.setQuery(QStringLiteral("u=ann&s=%1&t=%2&f=json").arg(salt, SubsonicAuth::makeToken(server.password, salt)));
         QCOMPARE(fetch(url).subsonic().value(QStringLiteral("status")).toString(), QStringLiteral("failed"));
+    }
+
+    void annotationEndpointsChangeTheStateOfTheUser()
+    {
+        FakeNavidrome server(2, 2, 3);
+        QVERIFY(server.start());
+        const QString salt = QStringLiteral("fakesalt");
+        const auto call = [&](const QString &endpoint, const QString &arguments) {
+            QUrl url = server.url();
+            url.setPath(QStringLiteral("/rest/") + endpoint);
+            url.setQuery(QStringLiteral("u=ann&s=%1&t=%2&f=json&%3").arg(salt, SubsonicAuth::makeToken(server.password, salt), arguments));
+            return fetch(url).subsonic().value(QStringLiteral("status")).toString();
+        };
+        QCOMPARE(call(QStringLiteral("scrobble"), QStringLiteral("id=s1-0-2&time=1234&submission=false")), QStringLiteral("ok"));
+        QCOMPARE(call(QStringLiteral("scrobble"), QStringLiteral("id=s1-0-2&time=5678")), QStringLiteral("ok"));
+        QCOMPARE(server.scrobbles.size(), 2);
+        QVERIFY(!server.scrobbles.at(0).submission);
+        QCOMPARE(server.scrobbles.at(0).playedAtMs, qint64(1234));
+        QVERIFY(server.scrobbles.at(1).submission);
+        // Only a submission is a play.
+        QCOMPARE(server.playCounts.value(QStringLiteral("s1-0-2")), qint64(1));
+        QCOMPARE(call(QStringLiteral("scrobble"), QStringLiteral("id=s9-9-9")), QStringLiteral("failed"));
+
+        QCOMPARE(call(QStringLiteral("star"), QStringLiteral("id=s1-0-2&albumId=al1-1&artistId=ar1")), QStringLiteral("ok"));
+        QVERIFY(server.starredIds.contains(QStringLiteral("s1-0-2")));
+        QVERIFY(server.starredIds.contains(QStringLiteral("al1-1")));
+        QVERIFY(server.starredIds.contains(QStringLiteral("ar1")));
+        QCOMPARE(call(QStringLiteral("unstar"), QStringLiteral("albumId=al1-1")), QStringLiteral("ok"));
+        QVERIFY(!server.starredIds.contains(QStringLiteral("al1-1")));
+        QCOMPARE(call(QStringLiteral("star"), QStringLiteral("id=nothing")), QStringLiteral("failed"));
+
+        QCOMPARE(call(QStringLiteral("setRating"), QStringLiteral("id=s1-0-2&rating=4")), QStringLiteral("ok"));
+        QCOMPARE(server.ratings.value(QStringLiteral("s1-0-2")), 4);
+        QCOMPARE(call(QStringLiteral("setRating"), QStringLiteral("id=s1-0-2&rating=6")), QStringLiteral("failed"));
+        QCOMPARE(server.ratings.value(QStringLiteral("s1-0-2")), 4);
+
+        // The state shows in the list of starred items and in the song.
+        QUrl url = server.url();
+        url.setPath(QStringLiteral("/rest/getStarred2"));
+        url.setQuery(QStringLiteral("u=ann&s=%1&t=%2&f=json").arg(salt, SubsonicAuth::makeToken(server.password, salt)));
+        const QJsonObject starred = fetch(url).subsonic().value(QStringLiteral("starred2")).toObject();
+        QCOMPARE(starred.value(QStringLiteral("artist")).toArray().size(), 1);
+        QCOMPARE(starred.value(QStringLiteral("album")).toArray().size(), 1); // al0-0 from the start
+        bool found = false;
+        for (const QJsonValue &value : starred.value(QStringLiteral("song")).toArray()) {
+            if (value.toObject().value(QStringLiteral("id")).toString() == QLatin1String("s1-0-2")) {
+                found = true;
+                QCOMPARE(value.toObject().value(QStringLiteral("userRating")).toInt(), 4);
+                QCOMPARE(value.toObject().value(QStringLiteral("playCount")).toInt(), 1);
+            }
+        }
+        QVERIFY(found);
+    }
+
+    void offlineAnswersWithServiceUnavailable()
+    {
+        FakeNavidrome server(1, 1, 1);
+        server.offline = true;
+        QVERIFY(server.start());
+        const QString salt = QStringLiteral("fakesalt");
+        QUrl url = server.url();
+        url.setPath(QStringLiteral("/rest/ping"));
+        url.setQuery(QStringLiteral("u=ann&s=%1&t=%2&f=json").arg(salt, SubsonicAuth::makeToken(server.password, salt)));
+        QCOMPARE(fetch(url).status, 503);
     }
 
     void streamAnswersWithTheConfiguredBody()

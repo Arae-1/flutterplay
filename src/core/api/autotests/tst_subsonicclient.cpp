@@ -509,6 +509,137 @@ private Q_SLOTS:
         QCOMPARE(int(capture.result().error().kind), int(ApiError::Kind::Server));
     }
 
+    void scrobbleSendsTheSongTheTimeAndTheKind()
+    {
+        MockHttpServer server;
+        QVERIFY(server.start());
+        server.setHandler([](const MockRequest &) {
+            return json(okBody());
+        });
+        SubsonicClient client(profileFor(server.url()), kPassword, &m_transport);
+        Capture<Nothing> nowPlaying;
+        client.scrobble(QStringLiteral("s1"), 1'700'000'000'123, false, this, nowPlaying.callback());
+        QTRY_VERIFY(nowPlaying.done());
+        QVERIFY(nowPlaying.result().ok());
+        Capture<Nothing> submission;
+        client.scrobble(QStringLiteral("s1"), 1'700'000'000'123, true, this, submission.callback());
+        QTRY_VERIFY(submission.done());
+
+        const QList<MockRequest> requests = server.requests();
+        QCOMPARE(requests.size(), 2);
+        QCOMPARE(requests.at(0).path, QStringLiteral("/rest/scrobble"));
+        QCOMPARE(requests.at(0).query.queryItemValue(QStringLiteral("id")), QStringLiteral("s1"));
+        QCOMPARE(requests.at(0).query.queryItemValue(QStringLiteral("time")), QStringLiteral("1700000000123"));
+        QCOMPARE(requests.at(0).query.queryItemValue(QStringLiteral("submission")), QStringLiteral("false"));
+        QCOMPARE(requests.at(1).query.queryItemValue(QStringLiteral("submission")), QStringLiteral("true"));
+    }
+
+    void scrobbleReportsAnError()
+    {
+        MockHttpServer server;
+        QVERIFY(server.start());
+        server.setHandler([](const MockRequest &) {
+            return json(failedBody(70, "Data not found"));
+        });
+        SubsonicClient client(profileFor(server.url()), kPassword, &m_transport);
+        Capture<Nothing> capture;
+        client.scrobble(QStringLiteral("gone"), 1, true, this, capture.callback());
+        QTRY_VERIFY(capture.done());
+        QVERIFY(!capture.result().ok());
+        QCOMPARE(int(capture.result().error().kind), int(ApiError::Kind::Server));
+        QCOMPARE(capture.result().error().code, 70);
+    }
+
+    void starUsesTheArgumentOfTheKind_data()
+    {
+        QTest::addColumn<int>("kind");
+        QTest::addColumn<bool>("starred");
+        QTest::addColumn<QString>("endpoint");
+        QTest::addColumn<QString>("argument");
+
+        QTest::newRow("star song") << int(ItemKind::Song) << true << QStringLiteral("/rest/star") << QStringLiteral("id");
+        QTest::newRow("unstar song") << int(ItemKind::Song) << false << QStringLiteral("/rest/unstar") << QStringLiteral("id");
+        QTest::newRow("star album") << int(ItemKind::Album) << true << QStringLiteral("/rest/star") << QStringLiteral("albumId");
+        QTest::newRow("unstar album") << int(ItemKind::Album) << false << QStringLiteral("/rest/unstar") << QStringLiteral("albumId");
+        QTest::newRow("star artist") << int(ItemKind::Artist) << true << QStringLiteral("/rest/star") << QStringLiteral("artistId");
+        QTest::newRow("unstar artist") << int(ItemKind::Artist) << false << QStringLiteral("/rest/unstar") << QStringLiteral("artistId");
+    }
+
+    void starUsesTheArgumentOfTheKind()
+    {
+        QFETCH(int, kind);
+        QFETCH(bool, starred);
+        QFETCH(QString, endpoint);
+        QFETCH(QString, argument);
+        MockHttpServer server;
+        QVERIFY(server.start());
+        server.setHandler([](const MockRequest &) {
+            return json(okBody());
+        });
+        SubsonicClient client(profileFor(server.url()), kPassword, &m_transport);
+        Capture<Nothing> capture;
+        client.setStarred(static_cast<ItemKind>(kind), QStringLiteral("x1"), starred, this, capture.callback());
+        QTRY_VERIFY(capture.done());
+        QVERIFY(capture.result().ok());
+        const MockRequest request = server.requests().first();
+        QCOMPARE(request.path, endpoint);
+        QCOMPARE(request.query.queryItemValue(argument), QStringLiteral("x1"));
+        // Only the argument of the kind is there.
+        for (const QString &other : {QStringLiteral("id"), QStringLiteral("albumId"), QStringLiteral("artistId")}) {
+            QCOMPARE(request.query.hasQueryItem(other), other == argument);
+        }
+    }
+
+    void setRatingSendsTheRatingAndLimitsIt()
+    {
+        MockHttpServer server;
+        QVERIFY(server.start());
+        server.setHandler([](const MockRequest &) {
+            return json(okBody());
+        });
+        SubsonicClient client(profileFor(server.url()), kPassword, &m_transport);
+        for (const int rating : {4, 0, 9}) {
+            Capture<Nothing> capture;
+            client.setRating(QStringLiteral("s7"), rating, this, capture.callback());
+            QTRY_VERIFY(capture.done());
+            QVERIFY(capture.result().ok());
+        }
+        const QList<MockRequest> requests = server.requests();
+        QCOMPARE(requests.size(), 3);
+        QCOMPARE(requests.at(0).path, QStringLiteral("/rest/setRating"));
+        QCOMPARE(requests.at(0).query.queryItemValue(QStringLiteral("id")), QStringLiteral("s7"));
+        QCOMPARE(requests.at(0).query.queryItemValue(QStringLiteral("rating")), QStringLiteral("4"));
+        QCOMPARE(requests.at(1).query.queryItemValue(QStringLiteral("rating")), QStringLiteral("0"));
+        QCOMPARE(requests.at(2).query.queryItemValue(QStringLiteral("rating")), QStringLiteral("5"));
+    }
+
+    void annotationCallsUseAPostBodyWhenTheServerHasFormPost()
+    {
+        MockHttpServer server;
+        QVERIFY(server.start());
+        server.setHandler([](const MockRequest &request) {
+            return json(request.path == QLatin1String("/rest/getOpenSubsonicExtensions")
+                            ? okBody(R"("openSubsonicExtensions":[{"name":"formPost","versions":[1]}])")
+                            : okBody());
+        });
+        SubsonicClient client(profileFor(server.url()), kPassword, &m_transport);
+        bool detected = false;
+        client.detectCapabilities(this, [&detected]() {
+            detected = true;
+        });
+        QTRY_VERIFY(detected);
+
+        Capture<Nothing> capture;
+        client.scrobble(QStringLiteral("s1"), 5, true, this, capture.callback());
+        QTRY_VERIFY(capture.done());
+        const MockRequest request = server.requests().last();
+        QCOMPARE(request.method, QByteArray("POST"));
+        QVERIFY(request.query.isEmpty());
+        const QUrlQuery body(QString::fromUtf8(request.body));
+        QCOMPARE(body.queryItemValue(QStringLiteral("id")), QStringLiteral("s1"));
+        QCOMPARE(body.queryItemValue(QStringLiteral("time")), QStringLiteral("5"));
+    }
+
     void getPlayQueueUsesTheEndpointOfTheServer()
     {
         MockHttpServer server;

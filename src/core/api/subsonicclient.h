@@ -84,10 +84,22 @@ public:
     /// The call uses the index based endpoint and a POST body when the server supports them.
     void savePlayQueue(const QStringList &songIds, int currentIndex, qint64 positionMs, QObject *context, Callback<Nothing> done);
 
+    /// Tell the server about a play of a song (scrobble). "playedAtMs" is the time at which the play started, in
+    /// milliseconds since 1 January 1970. With "submission" false the call only tells the server that the song plays now.
+    /// With "submission" true the server counts a play. The call changes data on the server.
+    void scrobble(const QString &songId, qint64 playedAtMs, bool submission, QObject *context, Callback<Nothing> done);
+    /// Star or unstar a song, an album, or an artist.
+    void setStarred(ItemKind kind, const QString &id, bool starred, QObject *context, Callback<Nothing> done);
+    /// Set the rating of a song, from 1 to 5. A rating of 0 removes it.
+    void setRating(const QString &songId, int rating, QObject *context, Callback<Nothing> done);
+
 private:
     using EnvelopeCallback = std::function<void(ApiResult<QJsonObject>)>;
     /// With "post" the arguments, also the login token, go in the body of a POST request and not in the address.
     void send(const QString &endpoint, const QUrlQuery &parameters, QObject *context, EnvelopeCallback done, bool post = false);
+
+    /// Send a call that changes data and returns no data. The arguments go in a POST body when the server supports it.
+    void sendAction(const QString &endpoint, const QUrlQuery &parameters, QObject *context, Callback<Nothing> done);
 
     template<typename T>
     void call(const QString &endpoint,

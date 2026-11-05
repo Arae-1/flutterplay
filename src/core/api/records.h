@@ -9,6 +9,13 @@
 
 namespace Araeplay
 {
+/// The kinds of library item that a user can star. Only a song has a rating and a play count that the user sets.
+enum class ItemKind {
+    Song,
+    Album,
+    Artist,
+};
+
 // The record types below describe library items. The API parsers produce them,
 // the library cache stores them, and the list models show them.
 // Each property name is a role name in the list models.

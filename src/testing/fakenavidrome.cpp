@@ -118,7 +118,7 @@ QJsonObject FakeNavidrome::songJson(int artist, int album, int song) const
         gain.insert(QStringLiteral("albumPeak"), values->albumPeak);
         gain.insert(QStringLiteral("baseGain"), 0.0);
     }
-    return QJsonObject{{"replayGain", gain},
+    return withUserState(QJsonObject{{"replayGain", gain},
                        {"id", songId(artist, album, song)},
                        {"title", QStringLiteral("Song %1-%2-%3").arg(artist, 4, 10, QLatin1Char('0')).arg(album).arg(song, 2, 10, QLatin1Char('0'))},
                        {"albumId", QStringLiteral("al%1-%2").arg(artist).arg(album)},
@@ -134,7 +134,101 @@ QJsonObject FakeNavidrome::songJson(int artist, int album, int song) const
                        {"bitRate", 900},
                        {"size", 30'000'000},
                        {"path", QStringLiteral("a/b/c.flac")},
-                       {"coverArt", QString(QStringLiteral("mf-") + songId(artist, album, song))}};
+                       {"coverArt", QString(QStringLiteral("mf-") + songId(artist, album, song))}});
+}
+
+QJsonObject FakeNavidrome::withUserState(QJsonObject song) const
+{
+    const QString id = song.value(QStringLiteral("id")).toString();
+    if (starredIds.contains(id)) {
+        song.insert(QStringLiteral("starred"), QStringLiteral("2026-10-01T00:00:00Z"));
+    }
+    // The server leaves out a rating of 0, and a play count of 0 is left out as well.
+    if (ratings.value(id) > 0) {
+        song.insert(QStringLiteral("userRating"), ratings.value(id));
+    }
+    if (playCounts.value(id) > 0) {
+        song.insert(QStringLiteral("playCount"), playCounts.value(id));
+    }
+    return song;
+}
+
+bool FakeNavidrome::knows(const QString &id) const
+{
+    const QStringList parts = id.mid(id.startsWith(QLatin1String("al")) ? 2 : id.startsWith(QLatin1String("ar")) ? 2 : 1).split(QLatin1Char('-'));
+    const auto inRange = [&parts](int index, int limit) {
+        bool ok = false;
+        const int value = parts.value(index).toInt(&ok);
+        return ok && value >= 0 && value < limit;
+    };
+    if (id.startsWith(QLatin1String("ar"))) {
+        return parts.size() == 1 && inRange(0, m_artists);
+    }
+    if (id.startsWith(QLatin1String("al"))) {
+        return parts.size() == 2 && inRange(0, m_artists) && inRange(1, m_albumsPerArtist);
+    }
+    return id.startsWith(QLatin1Char('s')) && parts.size() == 3 && inRange(0, m_artists) && inRange(1, m_albumsPerArtist) && inRange(2, m_songsPerAlbum);
+}
+
+MockResponse FakeNavidrome::handleAnnotation(const QString &endpoint, const QUrlQuery &parameters)
+{
+    if (endpoint == QLatin1String("scrobble")) {
+        const QStringList ids = parameters.allQueryItemValues(QStringLiteral("id"));
+        if (ids.isEmpty()) {
+            return jsonResponse(subsonicFailed(10, QStringLiteral("Required parameter is missing: id")));
+        }
+        for (const QString &id : ids) {
+            if (!knows(id) || !id.startsWith(QLatin1Char('s'))) {
+                return jsonResponse(subsonicFailed(70, QStringLiteral("Data not found")));
+            }
+        }
+        // Like the documentation: "submission" is true when it is left out.
+        const bool submission = parameters.queryItemValue(QStringLiteral("submission")) != QLatin1String("false");
+        const QStringList times = parameters.allQueryItemValues(QStringLiteral("time"));
+        for (int i = 0; i < ids.size(); ++i) {
+            scrobbles.append({ids.at(i), times.value(i).toLongLong(), submission});
+            if (submission) {
+                ++playCounts[ids.at(i)];
+            }
+        }
+        return jsonResponse(subsonicOk({}));
+    }
+    if (endpoint == QLatin1String("setRating")) {
+        const QString id = parameters.queryItemValue(QStringLiteral("id"));
+        bool ok = false;
+        const int rating = parameters.queryItemValue(QStringLiteral("rating")).toInt(&ok);
+        if (id.isEmpty() || !ok) {
+            return jsonResponse(subsonicFailed(10, QStringLiteral("Required parameter is missing")));
+        }
+        if (!knows(id) || !id.startsWith(QLatin1Char('s'))) {
+            return jsonResponse(subsonicFailed(70, QStringLiteral("Data not found")));
+        }
+        if (rating < 0 || rating > 5) {
+            return jsonResponse(subsonicFailed(0, QStringLiteral("Invalid rating")));
+        }
+        ratings.insert(id, rating);
+        return jsonResponse(subsonicOk({}));
+    }
+    // star and unstar: the arguments "id", "albumId", and "artistId" can repeat.
+    QStringList ids = parameters.allQueryItemValues(QStringLiteral("id"));
+    ids += parameters.allQueryItemValues(QStringLiteral("albumId"));
+    ids += parameters.allQueryItemValues(QStringLiteral("artistId"));
+    if (ids.isEmpty()) {
+        return jsonResponse(subsonicFailed(10, QStringLiteral("Required parameter is missing")));
+    }
+    for (const QString &id : std::as_const(ids)) {
+        if (!knows(id)) {
+            return jsonResponse(subsonicFailed(70, QStringLiteral("Data not found")));
+        }
+    }
+    for (const QString &id : std::as_const(ids)) {
+        if (endpoint == QLatin1String("star")) {
+            starredIds.insert(id);
+        } else {
+            starredIds.remove(id);
+        }
+    }
+    return jsonResponse(subsonicOk({}));
 }
 
 QJsonObject FakeNavidrome::songJsonById(const QString &id) const
@@ -359,6 +453,13 @@ MockResponse FakeNavidrome::handleNative(const MockRequest &request)
             }
         }
         song.insert(QStringLiteral("trackNumber"), song.take(QStringLiteral("track")));
+        // The native API names the user state differently, and it lists the state of every song.
+        if (song.contains(QStringLiteral("userRating"))) {
+            song.insert(QStringLiteral("rating"), song.take(QStringLiteral("userRating")));
+        }
+        if (song.contains(QStringLiteral("starred"))) {
+            song.insert(QStringLiteral("starredAt"), song.take(QStringLiteral("starred")));
+        }
         song.insert(QStringLiteral("duration"), 200.44000244140625);
         song.insert(QStringLiteral("missing"), missing);
         items.append(song);
@@ -372,6 +473,9 @@ MockResponse FakeNavidrome::handleSubsonic(const MockRequest &request)
 {
     const QString endpoint = request.path.mid(QStringLiteral("/rest/").size());
     // The extension "formPost": a POST request carries the arguments in the body.
+    if (offline) {
+        return jsonResponse("Service Unavailable", 503);
+    }
     const QUrlQuery parameters = request.method == "POST" ? QUrlQuery(QString::fromUtf8(request.body)) : request.query;
     const QString salt = parameters.queryItemValue(QStringLiteral("s"));
     const bool authenticated = parameters.queryItemValue(QStringLiteral("u")) == user && !salt.isEmpty()
@@ -381,6 +485,9 @@ MockResponse FakeNavidrome::handleSubsonic(const MockRequest &request)
     }
     if (endpoint == failingEndpoint) {
         return jsonResponse(subsonicFailed(0, QStringLiteral("A generic error")));
+    }
+    if (endpoint == QLatin1String("scrobble") || endpoint == QLatin1String("star") || endpoint == QLatin1String("unstar") || endpoint == QLatin1String("setRating")) {
+        return handleAnnotation(endpoint, parameters);
     }
 
     if (endpoint == QLatin1String("ping")) {
@@ -478,11 +585,34 @@ MockResponse FakeNavidrome::handleSubsonic(const MockRequest &request)
         if (emptyStarred) {
             return jsonResponse(subsonicOk({{"starred2", QJsonObject{}}}));
         }
-        QJsonObject song = songJson(0, 0, 0);
-        song.insert(QStringLiteral("starred"), QStringLiteral("2026-10-01T00:00:00Z"));
-        QJsonObject album = albumJson(0, 0);
-        album.insert(QStringLiteral("starred"), QStringLiteral("2026-10-02T00:00:00Z"));
-        return jsonResponse(subsonicOk({{"starred2", QJsonObject{{"song", QJsonArray{song}}, {"album", QJsonArray{album}}}}}));
+        QJsonObject starred;
+        QJsonArray songs;
+        QJsonArray albums;
+        QJsonArray artists;
+        // The set has no order. Sort the ids so that the answer is stable.
+        QStringList ids(starredIds.cbegin(), starredIds.cend());
+        ids.sort();
+        for (const QString &id : std::as_const(ids)) {
+            if (!knows(id)) {
+                continue;
+            }
+            const QStringList parts = id.mid(id.startsWith(QLatin1Char('s')) ? 1 : 2).split(QLatin1Char('-'));
+            if (id.startsWith(QLatin1Char('s'))) {
+                songs.append(songJson(parts.at(0).toInt(), parts.at(1).toInt(), parts.at(2).toInt()));
+            } else if (id.startsWith(QLatin1String("al"))) {
+                QJsonObject album = albumJson(parts.at(0).toInt(), parts.at(1).toInt());
+                album.insert(QStringLiteral("starred"), QStringLiteral("2026-10-02T00:00:00Z"));
+                albums.append(album);
+            } else {
+                QJsonObject artist = artistJson(parts.at(0).toInt());
+                artist.insert(QStringLiteral("starred"), QStringLiteral("2026-10-03T00:00:00Z"));
+                artists.append(artist);
+            }
+        }
+        starred = withList(starred, QStringLiteral("song"), songs);
+        starred = withList(starred, QStringLiteral("album"), albums);
+        starred = withList(starred, QStringLiteral("artist"), artists);
+        return jsonResponse(subsonicOk({{"starred2", starred}}));
     }
     if (endpoint == QLatin1String("search3")) {
         return handleSearch(request.query);

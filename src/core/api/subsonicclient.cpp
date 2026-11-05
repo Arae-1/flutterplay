@@ -208,7 +208,11 @@ void SubsonicClient::savePlayQueue(const QStringList &songIds, int currentIndex,
         }
         parameters.addQueryItem(QStringLiteral("position"), QString::number(positionMs));
     }
-    const QString endpoint = m_capabilities.indexBasedQueue ? QStringLiteral("savePlayQueueByIndex") : QStringLiteral("savePlayQueue");
+    sendAction(m_capabilities.indexBasedQueue ? QStringLiteral("savePlayQueueByIndex") : QStringLiteral("savePlayQueue"), parameters, context, std::move(done));
+}
+
+void SubsonicClient::sendAction(const QString &endpoint, const QUrlQuery &parameters, QObject *context, Callback<Nothing> done)
+{
     send(
         endpoint,
         parameters,
@@ -221,5 +225,41 @@ void SubsonicClient::savePlayQueue(const QStringList &songIds, int currentIndex,
             done(Nothing());
         },
         m_capabilities.formPost);
+}
+
+void SubsonicClient::scrobble(const QString &songId, qint64 playedAtMs, bool submission, QObject *context, Callback<Nothing> done)
+{
+    QUrlQuery parameters;
+    parameters.addQueryItem(QStringLiteral("id"), songId);
+    parameters.addQueryItem(QStringLiteral("time"), QString::number(playedAtMs));
+    parameters.addQueryItem(QStringLiteral("submission"), submission ? QStringLiteral("true") : QStringLiteral("false"));
+    sendAction(QStringLiteral("scrobble"), parameters, context, std::move(done));
+}
+
+void SubsonicClient::setStarred(ItemKind kind, const QString &id, bool starred, QObject *context, Callback<Nothing> done)
+{
+    // A song is a file. An album and an artist have their own arguments, for clients that browse by tags.
+    QString argument = QStringLiteral("id");
+    switch (kind) {
+    case ItemKind::Song:
+        break;
+    case ItemKind::Album:
+        argument = QStringLiteral("albumId");
+        break;
+    case ItemKind::Artist:
+        argument = QStringLiteral("artistId");
+        break;
+    }
+    QUrlQuery parameters;
+    parameters.addQueryItem(argument, id);
+    sendAction(starred ? QStringLiteral("star") : QStringLiteral("unstar"), parameters, context, std::move(done));
+}
+
+void SubsonicClient::setRating(const QString &songId, int rating, QObject *context, Callback<Nothing> done)
+{
+    QUrlQuery parameters;
+    parameters.addQueryItem(QStringLiteral("id"), songId);
+    parameters.addQueryItem(QStringLiteral("rating"), QString::number(qBound(0, rating, 5)));
+    sendAction(QStringLiteral("setRating"), parameters, context, std::move(done));
 }
 } // namespace Araeplay
