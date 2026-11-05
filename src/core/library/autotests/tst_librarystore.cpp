@@ -244,6 +244,29 @@ private Q_SLOTS:
         QCOMPARE(ids<Song>(store.fetch(q, 0, 10)), list({"s3", "s2", "s1"}));
     }
 
+    void songRandomOrderHoldsEverySongOnce()
+    {
+        LibraryStore store;
+        QVERIFY(store.open(QStringLiteral(":memory:")));
+        QList<Song> songs;
+        QStringList expected;
+        for (int i = 0; i < 30; ++i) {
+            const QString id = QStringLiteral("s%1").arg(i, 2, 10, QLatin1Char('0'));
+            songs.append(makeSong(id, id, QStringLiteral("al")));
+            expected.append(id);
+        }
+        QVERIFY(store.upsertSongs(songs, 1));
+        const LibraryQuery q = query(LibraryEntity::Song, QStringLiteral("random"));
+        QStringList first = ids<Song>(store.fetch(q, 0, 100));
+        QCOMPARE(first.size(), 30);
+        // The chance that two random orders of 30 songs are both the sorted order is nearly zero.
+        QStringList second = ids<Song>(store.fetch(q, 0, 100));
+        QVERIFY(first != expected || second != expected);
+        first.sort();
+        QCOMPARE(first, expected);
+        QCOMPARE(ids<Song>(store.fetch(q, 0, 5)).size(), 5);
+    }
+
     void songFieldsRoundTrip()
     {
         LibraryStore store;

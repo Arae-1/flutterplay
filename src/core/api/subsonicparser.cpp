@@ -285,6 +285,24 @@ ApiResult<StarredItems> parseStarred(const QJsonObject &response)
     return items;
 }
 
+ApiResult<QList<Song>> parseSimilarSongs(const QJsonObject &response)
+{
+    const auto similar = requireObject(response, QStringLiteral("similarSongs2"));
+    if (!similar.ok()) {
+        return similar.error();
+    }
+    return parseArray<Song>(similar.value(), QStringLiteral("song"), parseSong);
+}
+
+ApiResult<QList<Song>> parseRandomSongs(const QJsonObject &response)
+{
+    const auto random = requireObject(response, QStringLiteral("randomSongs"));
+    if (!random.ok()) {
+        return random.error();
+    }
+    return parseArray<Song>(random.value(), QStringLiteral("song"), parseSong);
+}
+
 ApiResult<SearchResults> parseSearchResults(const QJsonObject &response)
 {
     const auto found = requireObject(response, QStringLiteral("searchResult3"));

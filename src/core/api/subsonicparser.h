@@ -28,6 +28,10 @@ ApiResult<PlaylistDetail> parsePlaylistDetail(const QJsonObject &response);
 ApiResult<StarredItems> parseStarred(const QJsonObject &response);
 /// The reply of search3.
 ApiResult<SearchResults> parseSearchResults(const QJsonObject &response);
+/// The reply of getSimilarSongs2. The list is empty when the server has no similar songs.
+ApiResult<QList<Song>> parseSimilarSongs(const QJsonObject &response);
+/// The reply of getRandomSongs.
+ApiResult<QList<Song>> parseRandomSongs(const QJsonObject &response);
 ApiResult<ServerCapabilities> parseCapabilities(const QJsonObject &response);
 /// The reply of getPlayQueue. The current song is a song id. The first entry with this id is the current song.
 ApiResult<ServerPlayQueue> parsePlayQueue(const QJsonObject &response);

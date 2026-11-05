@@ -254,6 +254,24 @@ private Q_SLOTS:
         QVERIFY(!SubsonicParser::parseSearchResults(object(R"({})")).ok());
     }
 
+    void parsesSimilarAndRandomSongs()
+    {
+        const auto similar = SubsonicParser::parseSimilarSongs(object(R"({"similarSongs2":{"song":[{"id":"s1","userRating":4,"playCount":9}]}})"));
+        QVERIFY(similar.ok());
+        QCOMPARE(similar.value().size(), 1);
+        QCOMPARE(similar.value().first().rating, 4);
+        QCOMPARE(similar.value().first().playCount, 9);
+        // Navidrome answers an empty element when it has nothing similar.
+        const auto none = SubsonicParser::parseSimilarSongs(object(R"({"similarSongs2":{}})"));
+        QVERIFY(none.ok());
+        QVERIFY(none.value().isEmpty());
+        QVERIFY(!SubsonicParser::parseSimilarSongs(object(R"({})")).ok());
+        const auto random = SubsonicParser::parseRandomSongs(object(R"({"randomSongs":{"song":[{"id":"s1"},{"id":"s2"}]}})"));
+        QVERIFY(random.ok());
+        QCOMPARE(random.value().size(), 2);
+        QVERIFY(!SubsonicParser::parseRandomSongs(object(R"({"similarSongs2":{}})")).ok());
+    }
+
     void nativeSong()
     {
         const Song song = NativeParser::parseSong(object(R"({"id":"s1","title":"One","album":"Blue","albumId":"al1","artist":"Aha","artistId":"ar1",

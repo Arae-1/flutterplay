@@ -20,7 +20,8 @@ struct LibraryQuery {
     LibraryEntity entity = LibraryEntity::Album;
 
     /// Sort order. An unknown name selects the default order of the entity.
-    /// Album: "name", "artist", "year", "newest". Song: "title", "album". Others: "name".
+    /// Album: "name", "artist", "year", "newest". Song: "title", "album", "random". Others: "name".
+    /// The order "random" is new for each fetch. A list of songs that it makes cannot be read in pages.
     /// The songs of a playlist always keep the order of the playlist.
     QString sort;
 

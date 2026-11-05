@@ -43,6 +43,8 @@ public:
     bool emptyStarred = false; ///< The list of starred items is empty.
     bool indexBasedQueue = true; ///< The extension list has "indexBasedQueue" and the ByIndex endpoints answer.
     QByteArray streamData; ///< The body of the "stream" endpoint. The endpoint answers with an error when it is empty.
+    /// Like Navidrome without Last.fm: getSimilarSongs2 answers with an empty list. When true, it answers with songs.
+    bool similarSongsAvailable = false;
     int missingSongs = 0; ///< The number of records of missing files. Only a request without "missing=false" lists them.
 
     /// The play queue that the server stores for the user. A test can set it before a client reads it.

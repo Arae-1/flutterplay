@@ -198,6 +198,8 @@ SelectParts selectParts(const LibraryQuery &query)
             parts.from = QStringLiteral("playlist_song JOIN song ON song.id = playlist_song.song_id");
             addFilter(parts, QStringLiteral("playlist_song.playlist_id"), query.playlistId);
             parts.orderBy = QStringLiteral("playlist_song.position");
+        } else if (query.sort == QLatin1String("random")) {
+            parts.orderBy = QStringLiteral("RANDOM()");
         } else if (query.sort == QLatin1String("album") || (query.sort != QLatin1String("title") && !query.albumId.isEmpty())) {
             parts.orderBy = QStringLiteral("album_name COLLATE NOCASE, album_id, disc_no, track_no, id");
         } else {

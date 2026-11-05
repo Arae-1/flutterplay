@@ -461,6 +461,21 @@ MockResponse FakeNavidrome::handleSubsonic(const MockRequest &request)
     if (endpoint == QLatin1String("search3")) {
         return handleSearch(request.query);
     }
+    if (endpoint == QLatin1String("getSimilarSongs2") || endpoint == QLatin1String("getRandomSongs")) {
+        // Navidrome answers an empty element when it has no similar songs. "Random" here is the last songs first.
+        const bool similar = endpoint == QLatin1String("getSimilarSongs2");
+        const int wanted = parameters.queryItemValue(similar ? QStringLiteral("count") : QStringLiteral("size")).toInt();
+        QJsonArray songs;
+        for (int i = totalSongs() - 1; i >= 0 && songs.size() < wanted && (!similar || similarSongsAvailable); --i) {
+            const int perArtist = m_albumsPerArtist * m_songsPerAlbum;
+            songs.append(songJson(i / perArtist, (i % perArtist) / m_songsPerAlbum, i % m_songsPerAlbum));
+        }
+        QJsonObject list;
+        if (!songs.isEmpty()) {
+            list.insert(QStringLiteral("song"), songs);
+        }
+        return jsonResponse(subsonicOk({{similar ? "similarSongs2" : "randomSongs", list}}));
+    }
     if (endpoint.endsWith(QLatin1String("PlayQueue")) || endpoint.endsWith(QLatin1String("PlayQueueByIndex"))) {
         return handlePlayQueue(endpoint, parameters);
     }

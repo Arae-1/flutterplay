@@ -309,6 +309,33 @@ private Q_SLOTS:
         QCOMPARE(scan.result().value().lastScan, QStringLiteral("2026-11-01T00:00:00Z"));
     }
 
+    void similarAndRandomSongsSendTheirArguments()
+    {
+        MockHttpServer server;
+        QVERIFY(server.start());
+        QStringList requests;
+        server.setHandler([&requests](const MockRequest &request) {
+            requests.append(request.path.section(QLatin1Char('/'), -1) + QLatin1Char('?') + request.query.toString(QUrl::FullyDecoded));
+            if (request.path.endsWith(QLatin1String("getSimilarSongs2"))) {
+                return json(okBody(R"("similarSongs2":{})"));
+            }
+            return json(okBody(R"("randomSongs":{"song":[{"id":"s1"},{"id":"s2"}]})"));
+        });
+        SubsonicClient client(profileFor(server.url()), kPassword, &m_transport);
+        Capture<QList<Song>> similar;
+        Capture<QList<Song>> random;
+        client.getSimilarSongs(QStringLiteral("ar7"), 30, this, similar.callback());
+        client.getRandomSongs(100000, this, random.callback());
+        QTRY_VERIFY(similar.done() && random.done());
+        QVERIFY(similar.result().value().isEmpty());
+        QCOMPARE(random.result().value().size(), 2);
+        QVERIFY(requests.at(0).startsWith(QStringLiteral("getSimilarSongs2?")));
+        QVERIFY(requests.at(0).contains(QStringLiteral("id=ar7")));
+        QVERIFY(requests.at(0).contains(QStringLiteral("count=30")));
+        // The size is limited to the maximum of the API.
+        QVERIFY(requests.at(1).contains(QStringLiteral("size=500")));
+    }
+
     void searchSendsTheQueryAndTheCounts()
     {
         MockHttpServer server;

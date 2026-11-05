@@ -27,6 +27,8 @@ public:
 
     /// The largest page size that Navidrome accepts for getAlbumList2.
     static constexpr int kMaxAlbumPageSize = 500;
+    /// The most songs that getRandomSongs gives, from the documentation of the API.
+    static constexpr int kMaxRandomSongs = 500;
 
     SubsonicClient(const ServerProfile &profile, const QString &password, HttpTransport *transport, QObject *parent = nullptr);
 
@@ -68,6 +70,11 @@ public:
     /// Search the artists, albums, and songs on the server. "count" is the largest number of results of each kind.
     /// The call only reads. An empty query returns everything on Navidrome, so callers send a query with text.
     void search(const QString &query, int count, QObject *context, Callback<SearchResults> done);
+    /// Songs that are like the songs of an artist (getSimilarSongs2). The call takes an artist id.
+    /// Navidrome needs an external source for this (Last.fm). Without it, the list is empty.
+    void getSimilarSongs(const QString &artistId, int count, QObject *context, Callback<QList<Song>> done);
+    /// Random songs from the whole library (getRandomSongs). "size" is at most kMaxRandomSongs.
+    void getRandomSongs(int size, QObject *context, Callback<QList<Song>> done);
     void getOpenSubsonicExtensions(QObject *context, Callback<ServerCapabilities> done);
 
     /// Read the play queue that the server stores. The call uses the index based endpoint when the server has it.
