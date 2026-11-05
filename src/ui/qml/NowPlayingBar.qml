@@ -7,7 +7,7 @@ import local.arae.araeplay.app
 
 /// The song that plays with its cover and names, the buttons of the player, the position, and the volume.
 /// From left to right: the cover, the three lines of text, the buttons (shuffle, repeat, and the play modes above
-/// the previous, play, and next buttons), the seek bar, the volume, the heart, and the button of the queue.
+/// the previous, play, and next buttons), the heart, the seek bar, the volume, and the button of the queue.
 /// All items except the cover have the same centre line.
 ColumnLayout {
     id: root
@@ -72,12 +72,12 @@ ColumnLayout {
                     coverArtId: root.controller.hasSong ? root.song.coverArtId : ""
                 }
 
-                // The track, the album, and the artist. The box has a fixed width. A longer text scrolls.
+                // The track, the album, and the artist. The box is as wide as the longest line, up to the maximum.
+                // A longer line scrolls. The box does not fill the free space, so the buttons stay next to it.
                 ColumnLayout {
                     Layout.alignment: Qt.AlignVCenter
-                    Layout.fillWidth: true
+                    Layout.rightMargin: Kirigami.Units.gridUnit * 2 - Kirigami.Units.largeSpacing
                     // A narrow window makes the box smaller, down to the minimum.
-                    Layout.preferredWidth: Kirigami.Units.gridUnit * 16
                     Layout.maximumWidth: Kirigami.Units.gridUnit * 16
                     Layout.minimumWidth: Kirigami.Units.gridUnit * 3
                     spacing: 0
@@ -159,6 +159,14 @@ ColumnLayout {
                     }
                 }
 
+                FavoriteButton {
+                    objectName: "barFavoriteButton"
+                    Layout.alignment: Qt.AlignVCenter
+                    visible: root.controller.hasSong
+                    item: root.song
+                    starred: root.controller.hasSong && root.song.starred
+                }
+
                 SeekBar {
                     visible: !root.narrow
                     Layout.alignment: Qt.AlignVCenter
@@ -202,14 +210,6 @@ ColumnLayout {
                     QQC2.ToolTip.text: i18nc("@info:tooltip volume in percent", "Volume: %1%", Math.round(value))
                     QQC2.ToolTip.visible: hovered || pressed
                     QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
-                }
-
-                FavoriteButton {
-                    objectName: "barFavoriteButton"
-                    Layout.alignment: Qt.AlignVCenter
-                    visible: root.controller.hasSong
-                    item: root.song
-                    starred: root.controller.hasSong && root.song.starred
                 }
 
                 // The queue is in the side panel. The button opens the panel with the queue, and closes it again.
