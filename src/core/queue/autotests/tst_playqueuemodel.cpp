@@ -421,6 +421,70 @@ private Q_SLOTS:
         QVERIFY(queue.removeAt(queue.currentIndex()));
         QCOMPARE(currentId(queue), expected);
     }
+
+    void shuffleByAlbumPlaysAlbumsInTrackOrder()
+    {
+        PlayQueueModel queue;
+        QAbstractItemModelTester tester(&queue);
+        queue.seedRandom(4);
+        QList<Song> songs;
+        for (int track = 2; track >= 1; --track) {
+            for (const QString &album : {QStringLiteral("x"), QStringLiteral("y"), QStringLiteral("z")}) {
+                Song song;
+                song.id = album + QString::number(track);
+                song.albumId = album;
+                song.trackNumber = track;
+                songs.append(song);
+            }
+        }
+        queue.modes()->setShuffleStyle(PlaybackModes::ShuffleByAlbum);
+        queue.replace(songs, 0);
+        queue.setShuffle(true);
+        // The current song goes first. The other albums follow, each in track order.
+        const QStringList walked = walkForward(queue);
+        QCOMPARE(walked.size(), 6);
+        QCOMPARE(walked.first(), QStringLiteral("x2"));
+        const QStringList rest = walked.mid(1);
+        // The songs of each other album come together, in the order of the tracks.
+        for (const QString &album : {QStringLiteral("y"), QStringLiteral("z")}) {
+            QCOMPARE(rest.indexOf(album + QLatin1Char('2')), rest.indexOf(album + QLatin1Char('1')) + 1);
+        }
+    }
+
+    void changeOfShuffleStyleBuildsANewOrderAndKeepsTheCurrentSong()
+    {
+        QList<Song> songs;
+        for (int i = 0; i < 12; ++i) {
+            Song song;
+            song.id = QString::number(i);
+            song.albumId = QString::number(i / 4);
+            song.trackNumber = i % 4;
+            songs.append(song);
+        }
+        // Two queues with the same seed get the same shuffle. Only the second one changes its style.
+        PlayQueueModel unchanged;
+        unchanged.seedRandom(8);
+        unchanged.replace(songs, 5);
+        unchanged.setShuffle(true);
+        PlayQueueModel changed;
+        changed.seedRandom(8);
+        changed.replace(songs, 5);
+        changed.setShuffle(true);
+        changed.modes()->setShuffleStyle(PlaybackModes::ShuffleByAlbum);
+        QCOMPARE(currentId(changed), QStringLiteral("5"));
+        const QStringList after = walkForward(changed);
+        QCOMPARE(after.first(), QStringLiteral("5"));
+        QCOMPARE(QSet<QString>(after.begin(), after.end()).size(), 12);
+        QVERIFY(after != walkForward(unchanged));
+    }
+
+    void styleDoesNotChangeTheRowsWithShuffleOff()
+    {
+        PlayQueueModel queue;
+        queue.replace(makeSongs(ids(QStringLiteral("abcd"))), 0);
+        queue.modes()->setShuffleStyle(PlaybackModes::ShuffleByAlbum);
+        QCOMPARE(walkForward(queue), ids(QStringLiteral("abcd")));
+    }
 };
 
 QTEST_APPLESS_MAIN(TestPlayQueueModel)

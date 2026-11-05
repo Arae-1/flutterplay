@@ -15,13 +15,18 @@ namespace Araeplay
 /// Plays the songs of a play queue through an MpvPlayer.
 ///
 /// The controller loads the current song of the queue into the player. It moves to the next song when a
-/// song ends, and it follows the shuffle and repeat modes of the queue. Its state is what the user sees:
+/// song ends, and it follows the shuffle and repeat modes of the queue and the play modes (PlaybackModes).
+/// Its state is what the user sees:
 /// "playing" is the wish of the user, and "loading" tells that the player has no audio yet.
 ///
 /// The controller does not know the network. The application sets a function that gives the address of
 /// a song. The controller never logs the address, because it holds the login token.
 ///
 /// The player and the queue must outlive the controller. The player must be initialized.
+/// The repeat mode "one song" plays the current song again as often as the play modes say, and then sets
+/// the repeat mode to "off". "Stop after the current song" stops the playback when the current song has
+/// ended, makes the next song the current song, and clears itself. With "auto continue", the controller asks
+/// for more songs when the last song of the queue ends (see moreSongsNeeded()).
 /// A song that cannot play is skipped. The controller stops when the queue has no song that plays.
 /// Gapless playback is not built: the next song loads when the current song has ended.
 class PlaybackController : public QObject
@@ -105,6 +110,9 @@ public:
 
     /// Replace the queue and play from the song in "startRow".
     void playSongs(const QList<Song> &songs, int startRow = 0);
+    /// The answer to moreSongsNeeded(): add the songs to the queue and play the first of them.
+    /// An empty list stops the playback. The call does nothing when the controller does not wait for songs.
+    void continueWith(const QList<Song> &songs);
     /// Replace the queue and make a song current, without audio. A play command then continues at the position.
     void restore(const QList<Song> &songs, int currentRow, qint64 positionMs);
 
@@ -118,12 +126,19 @@ Q_SIGNALS:
     void volumeChanged();
     /// A song cannot play. The text is in English and can hold details of the player. It holds no login token.
     void errorOccurred(const QString &message);
+    /// The last song of the queue has ended and the play mode "auto continue" is on. The application answers
+    /// with continueWith(). The playback stays in the state "playing" until it does.
+    void moreSongsNeeded(const Song &lastSong);
 
 private:
     /// Load the current song of the queue into the player.
     void loadCurrent();
     /// Stop the audio and clear the wish to play.
     void halt();
+    /// Stop the audio, and make the next song of the queue the current song. The playback does not start.
+    void haltAtNext();
+    /// The current song has ended and no repeat holds it. Go on with the next song, or stop.
+    void advanceAfterEnd();
     /// Go to the row that the queue gives as next or previous. "forward" selects the direction.
     void step(bool forward);
     void handleSongEnded(MpvPlayer::EndReason reason);
@@ -146,6 +161,8 @@ private:
     qint64 m_durationMs = 0;
     qint64 m_pendingSeekMs = 0; ///< A position to seek to when the song has loaded.
     int m_consecutiveErrors = 0;
+    int m_repeatsDone = 0; ///< The repeats of the current song so far, for the repeat mode "one song".
+    bool m_waitingForSongs = false; ///< The signal moreSongsNeeded() is out and has no answer.
     int m_volume = 100;
     bool m_hasNext = false;
     bool m_wasLoading = false;

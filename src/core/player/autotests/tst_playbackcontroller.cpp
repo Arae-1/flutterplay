@@ -197,7 +197,7 @@ private Q_SLOTS:
         QVERIFY(f->controller->isPlaying());
     }
 
-    void repeatOneKeepsTheSong()
+    void repeatOneKeepsTheSongForTheRepeat()
     {
         auto f = makeFixture();
         f->queue.setRepeat(PlayQueueModel::RepeatOne);
@@ -209,6 +209,120 @@ private Q_SLOTS:
         // The button for the next song still goes to the next song.
         f->controller->next();
         QCOMPARE(f->queue.currentIndex(), 1);
+    }
+
+    void repeatOneRepeatsOnceThenGoesOn()
+    {
+        auto f = makeFixture();
+        f->queue.setRepeat(PlayQueueModel::RepeatOne);
+        f->queue.append(songs({QStringLiteral("a"), QStringLiteral("b")}, 1000));
+        QSignalSpy loaded(&f->player, &MpvPlayer::fileLoaded);
+        f->controller->play();
+        // The song "a" plays twice. Then the mode is off and the queue goes to "b".
+        QTRY_COMPARE_WITH_TIMEOUT(f->queue.currentIndex(), 1, waitMs);
+        QCOMPARE(f->queue.repeat(), PlayQueueModel::RepeatOff);
+        QTRY_COMPARE_WITH_TIMEOUT(loaded.count(), 3, waitMs);
+        QVERIFY(f->controller->isPlaying());
+    }
+
+    void repeatOneUsesTheCountOfTheModes()
+    {
+        auto f = makeFixture();
+        f->queue.modes()->setRepeatCount(2);
+        f->queue.setRepeat(PlayQueueModel::RepeatOne);
+        f->queue.append(songs({QStringLiteral("a"), QStringLiteral("b")}, 1000));
+        QSignalSpy loaded(&f->player, &MpvPlayer::fileLoaded);
+        f->controller->play();
+        QTRY_COMPARE_WITH_TIMEOUT(f->queue.currentIndex(), 1, waitMs);
+        // Three plays of "a" and the first load of "b".
+        QTRY_COMPARE_WITH_TIMEOUT(loaded.count(), 4, waitMs);
+    }
+
+    void stopAfterCurrentStopsAtTheNextSongAndClearsItself()
+    {
+        auto f = makeFixture();
+        f->queue.append(songs({QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}, 1000));
+        f->queue.modes()->setStopAfterCurrent(true);
+        f->controller->play();
+        QTRY_VERIFY_WITH_TIMEOUT(!f->controller->isPlaying(), waitMs);
+        QCOMPARE(f->queue.currentIndex(), 1);
+        QVERIFY(!f->queue.modes()->stopAfterCurrent());
+        QCOMPARE(f->controller->positionMs(), 0);
+        // The play command goes on with the next song, and then the playback runs on.
+        f->controller->play();
+        QTRY_COMPARE_WITH_TIMEOUT(f->queue.currentIndex(), 2, waitMs);
+        QVERIFY(f->controller->isPlaying());
+    }
+
+    void stopAfterCurrentWaitsForTheRepeats()
+    {
+        auto f = makeFixture();
+        f->queue.setRepeat(PlayQueueModel::RepeatOne);
+        f->queue.append(songs({QStringLiteral("a"), QStringLiteral("b")}, 1000));
+        f->queue.modes()->setStopAfterCurrent(true);
+        QSignalSpy loaded(&f->player, &MpvPlayer::fileLoaded);
+        f->controller->play();
+        QTRY_VERIFY_WITH_TIMEOUT(!f->controller->isPlaying(), waitMs);
+        QCOMPARE(loaded.count(), 2);
+        QCOMPARE(f->queue.currentIndex(), 1);
+    }
+
+    void autoContinueAsksForSongsAtTheEndOfTheQueue()
+    {
+        auto f = makeFixture();
+        f->queue.append(songs({QStringLiteral("a")}, 1000));
+        f->queue.modes()->setAutoContinue(true);
+        QSignalSpy wanted(f->controller.get(), &PlaybackController::moreSongsNeeded);
+        f->controller->play();
+        QTRY_COMPARE_WITH_TIMEOUT(wanted.count(), 1, waitMs);
+        QCOMPARE(wanted.first().first().value<Song>().id, QStringLiteral("a"));
+        // The controller waits and still counts as playing.
+        QVERIFY(f->controller->isPlaying());
+        f->controller->continueWith(songs({QStringLiteral("b"), QStringLiteral("c")}, 1000));
+        QCOMPARE(f->queue.count(), 3);
+        QCOMPARE(f->queue.currentIndex(), 1);
+        QVERIFY(f->controller->isPlaying());
+        // A second answer has no effect.
+        f->controller->continueWith(songs({QStringLiteral("d")}, 1000));
+        QCOMPARE(f->queue.count(), 3);
+    }
+
+    void autoContinueWithoutSongsStops()
+    {
+        auto f = makeFixture();
+        f->queue.append(songs({QStringLiteral("a")}, 1000));
+        f->queue.modes()->setAutoContinue(true);
+        QSignalSpy wanted(f->controller.get(), &PlaybackController::moreSongsNeeded);
+        f->controller->play();
+        QTRY_COMPARE_WITH_TIMEOUT(wanted.count(), 1, waitMs);
+        f->controller->continueWith({});
+        QVERIFY(!f->controller->isPlaying());
+        QCOMPARE(f->queue.count(), 1);
+    }
+
+    void autoContinueWaitEndsWhenTheUserPicksAnotherSong()
+    {
+        auto f = makeFixture();
+        f->queue.append(songs({QStringLiteral("a")}, 1000));
+        f->queue.modes()->setAutoContinue(true);
+        QSignalSpy wanted(f->controller.get(), &PlaybackController::moreSongsNeeded);
+        f->controller->play();
+        QTRY_COMPARE_WITH_TIMEOUT(wanted.count(), 1, waitMs);
+        f->controller->stop();
+        f->controller->continueWith(songs({QStringLiteral("b")}, 1000));
+        QCOMPARE(f->queue.count(), 1);
+        QVERIFY(!f->controller->isPlaying());
+    }
+
+    void autoContinueDoesNotAskWhileSongsFollow()
+    {
+        auto f = makeFixture();
+        f->queue.append(songs({QStringLiteral("a"), QStringLiteral("b")}, 1000));
+        f->queue.modes()->setAutoContinue(true);
+        QSignalSpy wanted(f->controller.get(), &PlaybackController::moreSongsNeeded);
+        f->controller->play();
+        QTRY_COMPARE_WITH_TIMEOUT(f->queue.currentIndex(), 1, waitMs);
+        QCOMPARE(wanted.count(), 0);
     }
 
     void nextAndPreviousMoveTheQueue()

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "core/api/records.h"
+#include "core/queue/playbackmodes.h"
 
 #include <QAbstractListModel>
 #include <QList>
@@ -16,6 +17,8 @@ namespace Araeplay
 /// The role names are the property names of Song (see records.h), plus "isCurrent".
 ///
 /// With shuffle on, the model keeps a play order next to the rows. The rows do not change.
+/// The shuffle style of the play modes selects how the play order is random. The play order
+/// is new when the shuffle turns on and when the style changes.
 /// The next and the previous song follow the play order. A song that is added later goes to a
 /// random place in the part of the play order that has not played yet.
 ///
@@ -28,11 +31,14 @@ class PlayQueueModel : public QAbstractListModel
     Q_PROPERTY(int currentIndex READ currentIndex NOTIFY currentIndexChanged)
     Q_PROPERTY(bool shuffle READ shuffle WRITE setShuffle NOTIFY shuffleChanged)
     Q_PROPERTY(RepeatMode repeat READ repeat WRITE setRepeat NOTIFY repeatChanged)
+    Q_PROPERTY(Araeplay::PlaybackModes *modes READ modes CONSTANT)
 
 public:
     enum RepeatMode {
         RepeatOff,
         RepeatAll,
+        /// Play the current song again. The count of repeats is in the play modes. The playback controller
+        /// counts the repeats and then sets the mode back to RepeatOff.
         RepeatOne,
     };
     Q_ENUM(RepeatMode)
@@ -57,6 +63,10 @@ public:
         return m_repeat;
     }
     void setRepeat(RepeatMode repeat);
+    PlaybackModes *modes() const
+    {
+        return m_modes;
+    }
 
     /// The songs in the order of the rows.
     QList<Song> songs() const;
@@ -131,7 +141,7 @@ private:
     /// The position of the current entry in the play order, or -1.
     int orderPosition() const;
     /// Build the play order again from the rows (shuffle off) or at random (shuffle on).
-    /// With shuffle on, the current entry comes first.
+    /// With shuffle on, the current entry comes first and the other entries follow in the shuffle style.
     void rebuildOrder();
     void insertEntries(int row, const QList<Song> &songs, bool playNextInOrder);
     /// Make a row the current row without a change of the play order. Used to follow the play order.
@@ -146,6 +156,7 @@ private:
     RepeatMode m_repeat = RepeatOff;
     quint64 m_nextUid = 1;
     QRandomGenerator m_random;
+    PlaybackModes *m_modes;
     int m_isCurrentRole = 0;
 };
 } // namespace Araeplay

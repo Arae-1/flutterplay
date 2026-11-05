@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core/queue/playqueuemodel.h"
 
+#include "core/queue/shuffle.h"
+
 #include <QMetaProperty>
 
 #include <algorithm>
@@ -9,8 +11,14 @@ namespace Araeplay
 {
 PlayQueueModel::PlayQueueModel(QObject *parent)
     : QAbstractListModel(parent)
+    , m_modes(new PlaybackModes(this))
     , m_isCurrentRole(Qt::UserRole + Song::staticMetaObject.propertyCount())
 {
+    connect(m_modes, &PlaybackModes::shuffleStyleChanged, this, [this]() {
+        if (m_shuffle) {
+            rebuildOrder();
+        }
+    });
 }
 
 int PlayQueueModel::rowCount(const QModelIndex &parent) const
@@ -88,22 +96,27 @@ void PlayQueueModel::rebuildOrder()
 {
     m_order.clear();
     m_order.reserve(m_entries.size());
-    for (const Entry &entry : std::as_const(m_entries)) {
-        m_order.append(entry.uid);
-    }
     if (!m_shuffle) {
+        for (const Entry &entry : std::as_const(m_entries)) {
+            m_order.append(entry.uid);
+        }
         return;
     }
-    // Fisher-Yates over the entries after the current entry. The current entry goes first.
+    // The current entry goes first. The other entries follow in the shuffle style.
     const quint64 current = currentUid();
-    if (current != 0) {
-        m_order.removeOne(current);
+    QList<quint64> others;
+    QList<Song> songs;
+    for (const Entry &entry : std::as_const(m_entries)) {
+        if (entry.uid != current) {
+            others.append(entry.uid);
+            songs.append(entry.song);
+        }
     }
-    for (qsizetype i = m_order.size() - 1; i > 0; --i) {
-        std::swap(m_order[i], m_order[m_random.bounded(static_cast<quint32>(i + 1))]);
-    }
     if (current != 0) {
-        m_order.prepend(current);
+        m_order.append(current);
+    }
+    for (const int index : shuffledOrder(songs, m_modes->shuffleStyle(), m_random)) {
+        m_order.append(others.at(index));
     }
 }
 

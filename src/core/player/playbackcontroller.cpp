@@ -32,6 +32,9 @@ PlaybackController::PlaybackController(MpvPlayer *player, PlayQueueModel *queue,
     connect(m_player, &MpvPlayer::durationChanged, this, &PlaybackController::handlePlayerDuration);
 
     connect(m_queue, &PlayQueueModel::currentSongChanged, this, &PlaybackController::handleQueueSongChanged);
+    connect(m_queue, &PlayQueueModel::repeatChanged, this, [this]() {
+        m_repeatsDone = 0;
+    });
     for (auto signal : {&PlayQueueModel::contentChanged, &PlayQueueModel::repeatChanged, &PlayQueueModel::shuffleChanged, &PlayQueueModel::currentIndexChanged}) {
         connect(m_queue, signal, this, &PlaybackController::updateHasNext);
     }
@@ -121,6 +124,7 @@ void PlaybackController::halt()
     const bool wasPlaying = isPlaying();
     m_active = false;
     m_wantPlaying = false;
+    m_waitingForSongs = false;
     m_pendingSeekMs = 0;
     m_player->stop();
     setPosition(0);
@@ -131,6 +135,13 @@ void PlaybackController::halt()
         m_wasLoading = false;
         Q_EMIT loadingChanged();
     }
+}
+
+void PlaybackController::haltAtNext()
+{
+    halt();
+    // The queue sees a change of the current song. The controller is not active, so it loads nothing.
+    m_queue->goToNext();
 }
 
 void PlaybackController::play()
@@ -230,6 +241,7 @@ void PlaybackController::playIndex(int row)
         return;
     }
     m_pendingSeekMs = 0;
+    m_repeatsDone = 0;
     setWantPlaying(true);
     if (row == m_queue->currentIndex()) {
         loadCurrent();
@@ -262,6 +274,8 @@ void PlaybackController::restore(const QList<Song> &songs, int currentRow, qint6
 
 void PlaybackController::handleQueueSongChanged()
 {
+    m_repeatsDone = 0;
+    m_waitingForSongs = false;
     updateHasNext();
     Q_EMIT currentSongChanged();
     if (!hasSong()) {
@@ -305,15 +319,51 @@ void PlaybackController::handleSongEnded(MpvPlayer::EndReason reason)
         step(true);
         return;
     }
+    PlaybackModes *modes = m_queue->modes();
     if (m_queue->repeat() == PlayQueueModel::RepeatOne) {
-        setPosition(0);
-        loadCurrent();
+        if (m_repeatsDone < modes->repeatCount()) {
+            ++m_repeatsDone;
+            setPosition(0);
+            loadCurrent();
+            return;
+        }
+        // The repeats are done. The mode is for one song only.
+        m_queue->setRepeat(PlayQueueModel::RepeatOff);
+    }
+    advanceAfterEnd();
+}
+
+void PlaybackController::advanceAfterEnd()
+{
+    PlaybackModes *modes = m_queue->modes();
+    if (modes->stopAfterCurrent()) {
+        modes->setStopAfterCurrent(false);
+        haltAtNext();
         return;
     }
-    if (m_queue->nextIndex() < 0) {
+    if (m_queue->nextIndex() >= 0) {
+        step(true);
+        return;
+    }
+    if (modes->autoContinue()) {
+        m_waitingForSongs = true;
+        Q_EMIT moreSongsNeeded(m_queue->currentSong());
+        return;
+    }
+    halt();
+}
+
+void PlaybackController::continueWith(const QList<Song> &songs)
+{
+    if (!m_waitingForSongs) {
+        return;
+    }
+    m_waitingForSongs = false;
+    if (songs.isEmpty()) {
         halt();
         return;
     }
+    m_queue->append(songs);
     step(true);
 }
 
