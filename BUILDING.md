@@ -1,0 +1,79 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+# Building araeplay
+
+Build araeplay on your own machine. The program needs the same Qt minor version that you build it with.
+A binary from another machine, or from another Qt version, can fail to start.
+The source code contains no server address, no account, and no personal data.
+
+## Requirements
+
+- CMake 3.24 or newer, Ninja, and a C++20 compiler
+- Qt 6.8 or newer (Core, DBus, Gui, Network, Qml, Quick, QuickControls2, Sql, Test, Widgets, WebSockets)
+- KDE Frameworks 6.10 or newer (Config, CoreAddons, DNSSD, GlobalAccel, I18n, IconThemes, Notifications, StatusNotifierItem)
+- Extra CMake Modules, Kirigami, and Kirigami Addons 1.8 or newer
+- QtKeychain for Qt 6, version 0.14 or newer
+- mpv development files (libmpv)
+- libsodium development files. Group playing needs libsodium. To build without it, add `-DARAEPLAY_BUILD_GROUP=OFF` to the configure command.
+- The Qt SVG runtime plugin, for the icons
+
+Install the packages with the command for your distribution.
+
+Fedora:
+
+```sh
+sudo dnf install cmake ninja-build gcc-c++ extra-cmake-modules \
+    qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtwebsockets-devel qt6-qtsvg \
+    kf6-kconfig-devel kf6-kcoreaddons-devel kf6-kdnssd-devel kf6-kglobalaccel-devel \
+    kf6-ki18n-devel kf6-kiconthemes-devel kf6-knotifications-devel \
+    kf6-kstatusnotifieritem-devel kf6-kirigami-devel kf6-kirigami-addons-devel \
+    qtkeychain-qt6-devel mpv-devel libsodium-devel
+```
+
+Debian and Ubuntu (use a release that has Qt 6.8 and KDE Frameworks 6.10 or newer):
+
+```sh
+sudo apt install cmake ninja-build g++ pkgconf extra-cmake-modules \
+    qt6-base-dev qt6-declarative-dev qt6-websockets-dev qt6-svg-plugins \
+    libkf6config-dev libkf6coreaddons-dev libkf6dnssd-dev libkf6globalaccel-dev \
+    libkf6i18n-dev libkf6iconthemes-dev libkf6notifications-dev \
+    libkf6statusnotifieritem-dev libkirigami-dev kirigami-addons-dev \
+    qtkeychain-qt6-dev libmpv-dev libsodium-dev
+```
+
+Arch Linux:
+
+```sh
+sudo pacman -S --needed cmake ninja gcc pkgconf extra-cmake-modules \
+    qt6-base qt6-declarative qt6-websockets qt6-svg \
+    kconfig kcoreaddons kdnssd kglobalaccel ki18n kiconthemes knotifications \
+    kstatusnotifieritem kirigami kirigami-addons qtkeychain-qt6 mpv libsodium
+```
+
+## Build
+
+Run these commands in the directory that holds this file.
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+```
+
+If CMake reports a missing package, install it and run the first command again.
+
+Optional: run the tests.
+
+```sh
+ctest --test-dir build --output-on-failure
+```
+
+## Run
+
+```sh
+build/bin/araeplay
+```
+
+## Install (optional)
+
+```sh
+sudo cmake --install build
+```
