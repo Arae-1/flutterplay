@@ -94,15 +94,45 @@ bool MpvPlayer::initialize(const Options &options, QString *error)
     return true;
 }
 
-void MpvPlayer::load(const QString &url, bool startPaused)
+namespace
+{
+/// The mpv option of the gain of one file. The text has two decimals. The format "f" does not depend on the locale.
+QByteArray gainOption(double gainDb)
+{
+    return "volume-gain=" + QByteArray::number(gainDb, 'f', 2);
+}
+} // namespace
+
+void MpvPlayer::load(const QString &url, bool startPaused, double gainDb)
 {
     m_nextRequested = false;
     m_transition = false;
+    m_gainDb = m_fileGainDb = gainDb;
     // The fourth argument is the index of the playlist entry. -1 means that mpv picks the default.
-    sendCommand({"loadfile", url.toUtf8(), "replace", "-1", startPaused ? "pause=yes" : "pause=no"}, LoadReply);
+    // The fifth argument is the list of options of this file only.
+    const QByteArray options = QByteArray(startPaused ? "pause=yes," : "pause=no,") + gainOption(gainDb);
+    sendCommand({"loadfile", url.toUtf8(), "replace", "-1", options}, LoadReply);
 }
 
-void MpvPlayer::setNext(const QString &url, const QString &id)
+void MpvPlayer::setGain(double db)
+{
+    m_gainDb = db;
+    if (m_fileLoaded) {
+        writeGain();
+    }
+}
+
+void MpvPlayer::writeGain()
+{
+    if (m_gainDb == m_fileGainDb) {
+        return;
+    }
+    m_fileGainDb = m_gainDb;
+    // The property sets the option for the file that plays. mpv resets it when the file stops.
+    sendCommand({"set", "file-local-options/volume-gain", QByteArray::number(m_gainDb, 'f', 2)}, GainReply);
+}
+
+void MpvPlayer::setNext(const QString &url, const QString &id, double gainDb)
 {
     if (!m_nextRequested && url.isEmpty()) {
         return;
@@ -111,8 +141,8 @@ void MpvPlayer::setNext(const QString &url, const QString &id)
     sendCommand({"playlist-clear"}, ClearReply);
     m_nextRequested = !url.isEmpty();
     if (m_nextRequested) {
-        m_appendNames.append(id);
-        if (!sendCommand({"loadfile", url.toUtf8(), "append"}, AppendReply)) {
+        m_appendNames.append({id, gainDb});
+        if (!sendCommand({"loadfile", url.toUtf8(), "append", "-1", gainOption(gainDb)}, AppendReply)) {
             m_appendNames.removeLast();
             m_nextRequested = false;
         }
@@ -201,6 +231,11 @@ void MpvPlayer::updateEqualizerLive()
     }
 }
 
+std::optional<double> MpvPlayer::appliedGain() const
+{
+    return readDouble("volume-gain");
+}
+
 std::optional<double> MpvPlayer::audioPts() const
 {
     return readDouble("audio-pts");
@@ -278,6 +313,7 @@ void MpvPlayer::processEvents()
             m_loading = false;
             m_fileLoaded = true;
             setState();
+            writeGain(); // The gain may have changed while the file loaded.
             // The chain of this file came from the value of "af" that mpv had when the file started.
             if (m_equalizerChain != m_equalizer.filterSpec()) {
                 writeEqualizerChain();
@@ -294,7 +330,8 @@ void MpvPlayer::processEvents()
             QString nextId;
             if (continues) {
                 // mpv starts the next file now. The state stays as it is, so that no stop shows between the songs.
-                nextId = *m_nextInMpv;
+                nextId = m_nextInMpv->id;
+                m_gainDb = m_fileGainDb = m_nextInMpv->gainDb; // mpv sets the options of the next file when it starts it.
                 m_nextInMpv.reset();
                 m_nextRequested = false;
                 m_transition = true;
@@ -354,10 +391,16 @@ void MpvPlayer::handleReply(const mpv_event &event)
     case EqualizerChainReply:
         Q_EMIT equalizerUpdated(false);
         break;
+    case GainReply:
+        if (event.error < 0) {
+            // The file ended in the moment of the command. The gain of the next file comes with that file.
+            qCWarning(playerLog) << "Cannot set the gain of the file:" << mpv_error_string(event.error);
+        }
+        return;
     case AppendReply: {
-        const QString name = m_appendNames.takeFirst();
+        const NextFile file = m_appendNames.takeFirst();
         if (event.error >= 0) {
-            m_nextInMpv = name;
+            m_nextInMpv = file;
         }
         break;
     }

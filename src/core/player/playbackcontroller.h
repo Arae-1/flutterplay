@@ -3,6 +3,7 @@
 
 #include "core/api/records.h"
 #include "core/player/mpvplayer.h"
+#include "core/player/replaygain.h"
 #include "core/queue/playqueuemodel.h"
 
 #include <QObject>
@@ -35,6 +36,10 @@ namespace Araeplay
 /// When the player goes on with the next file by itself, the controller moves the queue to that song and loads nothing.
 /// If the next song of the queue is not the file that the player started, the controller stops that file and loads the right
 /// song. This happens only when a change of the queue comes in the moment that the song ends.
+/// ReplayGain: the controller gives each song a gain (ReplayGainSettings::gainDb()) and passes it to the player with the song,
+/// for the current song (MpvPlayer::load()) and for the next song (MpvPlayer::setNext()). With the same triggers as the next
+/// file, the controller checks again which gain the playing song and the next song must have. So a change of the options, of
+/// the queue, or of the shuffle mode reaches the playing song live, and it reaches the next song before that song starts.
 /// Not gapless: a jump of the user (next, previous, a row of the queue), a song that follows after "stop after current song",
 /// and the songs that "auto continue" adds.
 class PlaybackController : public QObject
@@ -66,6 +71,13 @@ public:
     PlaybackController(MpvPlayer *player, PlayQueueModel *queue, QObject *parent = nullptr);
 
     void setStreamUrlProvider(StreamUrlProvider provider);
+
+    /// Set the ReplayGain options. The gain of the song that plays and of the next song follows at once.
+    void setReplayGain(const ReplayGainSettings &settings);
+    const ReplayGainSettings &replayGain() const
+    {
+        return m_replayGain;
+    }
 
     bool isPlaying() const
     {
@@ -158,6 +170,12 @@ private:
         int row = -1;
     };
     Continuation continuation() const;
+    /// The player has no next file that the controller knows of. This is the record only, and it does not talk to the player.
+    void forgetPrefetch();
+    /// The ReplayGain of the song in a row of the queue, in dB.
+    double gainFor(int row) const;
+    /// True when the queue plays the album of a row in its order: the shuffle is off and a neighbour row has a song of the same album.
+    bool playsAlbumInOrder(int row) const;
     /// Set the next file of the player to the song that continuation() gives. Nothing happens when it is that file already.
     void updatePrefetch();
     void handleSongEnded(MpvPlayer::EndReason reason, bool continues, const QString &nextId);
@@ -188,7 +206,9 @@ private:
     int m_volume = 100;
     bool m_hasNext = false;
     bool m_wasLoading = false;
+    ReplayGainSettings m_replayGain;
     QString m_prefetchedSongId; ///< The id of the song that is the next file of the player. Empty when there is none.
+    double m_prefetchedGainDb = 0.0; ///< The gain of that file. 0 when there is none.
     bool m_prefetchLocked = false; ///< A change of the queue is under way. updatePrefetch() waits until it is done.
     bool m_followingPlayer = false; ///< The queue moves to the song that the player plays already.
 };

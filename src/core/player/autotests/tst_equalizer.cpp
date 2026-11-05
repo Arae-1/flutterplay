@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core/player/equalizer.h"
 #include "core/player/mpvplayer.h"
+#include "wavsupport.h"
 
 #include <QFile>
 #include <QSignalSpy>
@@ -23,69 +24,14 @@ private:
 
     QTemporaryDir m_dir;
 
-    /// A mono WAV file with a sine of the frequency "hz" and the peak amplitude 0.25.
     QString writeSine(const QString &name, double hz, double seconds, int sampleRate = rate)
     {
-        const QString path = m_dir.filePath(name);
-        QFile file(path);
-        if (!file.open(QIODevice::WriteOnly)) {
-            qFatal("cannot write %s", qPrintable(path));
-        }
-        const quint32 samples = static_cast<quint32>(seconds * sampleRate);
-        QByteArray header;
-        const auto put32 = [&header](quint32 value) {
-            for (int i = 0; i < 4; ++i) {
-                header.append(static_cast<char>((value >> (8 * i)) & 0xff));
-            }
-        };
-        const auto put16 = [&header](quint16 value) {
-            header.append(static_cast<char>(value & 0xff));
-            header.append(static_cast<char>(value >> 8));
-        };
-        header.append("RIFF");
-        put32(36 + samples * 2);
-        header.append("WAVEfmt ");
-        put32(16);
-        put16(1); // PCM
-        put16(1); // mono
-        put32(sampleRate);
-        put32(sampleRate * 2);
-        put16(2);
-        put16(16);
-        header.append("data");
-        put32(samples * 2);
-        file.write(header);
-        QByteArray data(static_cast<qsizetype>(samples) * 2, '\0');
-        for (quint32 i = 0; i < samples; ++i) {
-            const auto value = static_cast<qint16>(std::lround(0.25 * 32767.0 * std::sin(2.0 * std::numbers::pi * hz * i / sampleRate)));
-            data[i * 2] = static_cast<char>(value & 0xff);
-            data[i * 2 + 1] = static_cast<char>((value >> 8) & 0xff);
-        }
-        file.write(data);
-        return path;
+        return Wav::writeSine(m_dir.filePath(name), hz, seconds, 0.25, sampleRate);
     }
 
-    /// The RMS of the mono 16 bit WAV file that the mpv output "pcm" wrote, between two times. The file has the rate "rate".
     static double rms(const QString &path, double fromSeconds, double toSeconds)
     {
-        QFile file(path);
-        if (!file.open(QIODevice::ReadOnly)) {
-            return -1.0;
-        }
-        const QByteArray bytes = file.readAll();
-        const qsizetype headerSize = 44;
-        double sum = 0.0;
-        qsizetype count = 0;
-        for (qsizetype frame = static_cast<qsizetype>(fromSeconds * rate); frame < static_cast<qsizetype>(toSeconds * rate); ++frame) {
-            const qsizetype at = headerSize + frame * 2;
-            if (at + 2 > bytes.size()) {
-                break;
-            }
-            const auto sample = static_cast<qint16>(static_cast<quint8>(bytes[at]) | (static_cast<quint8>(bytes[at + 1]) << 8));
-            sum += static_cast<double>(sample) * sample;
-            ++count;
-        }
-        return count > 0 ? std::sqrt(sum / count) : -1.0;
+        return Wav::rms(path, fromSeconds, toSeconds, rate);
     }
 
     /// Play a file through the equalizer with the output "pcm", which is faster than real time, and measure the level.

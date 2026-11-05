@@ -63,11 +63,13 @@ public:
     bool initialize(const Options &options, QString *error = nullptr);
 
     /// Replace the current file with @p url and start to play it, or hold it paused.
-    void load(const QString &url, bool startPaused = false);
+    /// @p gainDb is the gain of this file in dB (see setGain()).
+    void load(const QString &url, bool startPaused = false, double gainDb = 0.0);
     /// Set the file that mpv plays without a gap after the current file. This replaces an earlier next file.
     /// An empty @p url removes the next file. The call has no effect when no file is loaded.
     /// @p id is a name for the next file. fileEnded() gives it back when mpv goes on with that file.
-    void setNext(const QString &url, const QString &id = QString());
+    /// @p gainDb is the gain of that file. mpv sets it when it starts the file, so the gain of the next song starts with the song.
+    void setNext(const QString &url, const QString &id = QString(), double gainDb = 0.0);
     /// True after setNext() with an address, until the next file is removed, replaced, or played.
     bool hasNext() const { return m_nextRequested; }
     void stop();
@@ -79,6 +81,14 @@ public:
     void setSpeed(double speed);
     /// Set the volume. 0 is silent and 100 is the volume of the file.
     void setVolume(double percent);
+    /// Set the gain of the file that plays now, in dB. It is the mpv option "volume-gain", which mpv applies on top of the
+    /// volume, and it is only for this file: mpv sets the old value again when the file ends. The gain of the next file comes with
+    /// setNext(). A change while the file plays is live, so the stream does not restart. When no file is loaded, the player
+    /// writes the gain when the file has loaded.
+    void setGain(double db);
+    double gain() const { return m_gainDb; }
+    /// Read the gain that mpv applies to the current file from mpv now, in dB. The function waits for mpv.
+    std::optional<double> appliedGain() const;
 
     /// Set the equalizer. A change while a file plays goes to the live filters of mpv, so the stream does not restart
     /// and the audio does not break. Only a change that cannot go to a live filter makes mpv build the filter chain again:
@@ -129,12 +139,15 @@ private:
         /// The replies of the commands that set the equalizer.
         EqualizerLiveReply,
         EqualizerChainReply,
+        GainReply,
     };
 
     void processEvents();
     void handleReply(const mpv_event &event);
     /// Write the equalizer as the mpv option "af". mpv builds the filter chain again.
     void writeEqualizerChain();
+    /// Send the gain of the current file to mpv when it is not the gain that mpv has.
+    void writeGain();
     /// Send the changed values of the equalizer to the filters of the chain that plays.
     void updateEqualizerLive();
     void handlePropertyChange(const mpv_event_property &property);
@@ -151,8 +164,15 @@ private:
     bool m_loading = false;
     bool m_paused = false;
     bool m_nextRequested = false; ///< setNext() gave an address, and no later call removed it.
-    std::optional<QString> m_nextInMpv; ///< The name of the next file in the playlist of mpv, as the replies of mpv say.
-    QList<QString> m_appendNames; ///< The names of the append commands that have no reply yet.
+    /// A file after the current file, as the player knows it: the name that the user of the player gave, and the gain of the file.
+    struct NextFile {
+        QString id;
+        double gainDb = 0.0;
+    };
+    std::optional<NextFile> m_nextInMpv; ///< The next file in the playlist of mpv, as the replies of mpv say.
+    QList<NextFile> m_appendNames; ///< The append commands that have no reply yet.
+    double m_gainDb = 0.0; ///< The gain that the current file must have.
+    double m_fileGainDb = 0.0; ///< The gain that mpv has for the current file: the value that it got when the file started, or a later live value.
     EqualizerSettings m_equalizer;
     QString m_equalizerChain; ///< The value of "af" that mpv has. Empty when mpv has no equalizer.
     std::array<double, EqualizerSettings::kValues> m_equalizerValues{}; ///< The values that the live filters have.

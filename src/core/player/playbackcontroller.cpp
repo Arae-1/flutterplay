@@ -56,6 +56,29 @@ void PlaybackController::setStreamUrlProvider(StreamUrlProvider provider)
     m_streamUrl = std::move(provider);
 }
 
+void PlaybackController::setReplayGain(const ReplayGainSettings &settings)
+{
+    const ReplayGainSettings clamped = settings.clamped();
+    if (clamped != m_replayGain) {
+        m_replayGain = clamped;
+        updatePrefetch();
+    }
+}
+
+bool PlaybackController::playsAlbumInOrder(int row) const
+{
+    const QString albumId = m_queue->songAt(row).albumId;
+    if (m_queue->shuffle() || albumId.isEmpty()) {
+        return false;
+    }
+    return m_queue->songAt(row - 1).albumId == albumId || m_queue->songAt(row + 1).albumId == albumId;
+}
+
+double PlaybackController::gainFor(int row) const
+{
+    return m_replayGain.gainDb(m_queue->songAt(row), playsAlbumInOrder(row));
+}
+
 QVariant PlaybackController::currentSongVariant() const
 {
     return QVariant::fromValue(m_queue->currentSong());
@@ -123,8 +146,8 @@ void PlaybackController::loadCurrent()
     m_durationMs = song.durationMs;
     Q_EMIT durationChanged();
     setPosition(m_pendingSeekMs);
-    m_prefetchedSongId.clear(); // A load replaces the playlist of the player.
-    m_player->load(url, !m_wantPlaying);
+    forgetPrefetch(); // A load replaces the playlist of the player.
+    m_player->load(url, !m_wantPlaying, gainFor(m_queue->currentIndex()));
     updatePrefetch();
 }
 
@@ -146,24 +169,36 @@ PlaybackController::Continuation PlaybackController::continuation() const
     return {row == m_queue->currentIndex() ? Kind::Again : Kind::Next, row};
 }
 
+void PlaybackController::forgetPrefetch()
+{
+    m_prefetchedSongId.clear();
+    m_prefetchedGainDb = 0.0;
+}
+
 void PlaybackController::updatePrefetch()
 {
     if (m_prefetchLocked || !m_active || !m_streamUrl) {
         return;
     }
+    // The gain of the playing song depends on the queue and on the options. The player does nothing when the gain is the same.
+    m_player->setGain(gainFor(m_queue->currentIndex()));
+
     const Continuation next = continuation();
     QString songId;
     QString url;
+    double gainDb = 0.0;
     if (next.kind != Continuation::Kind::Stop) {
         const Song song = m_queue->songAt(next.row);
         url = song.id.isEmpty() ? QString() : m_streamUrl(song);
         if (!url.isEmpty()) {
             songId = song.id;
+            gainDb = gainFor(next.row);
         }
     }
-    if (songId != m_prefetchedSongId) {
+    if (songId != m_prefetchedSongId || gainDb != m_prefetchedGainDb) {
         m_prefetchedSongId = songId;
-        m_player->setNext(url, songId);
+        m_prefetchedGainDb = gainDb;
+        m_player->setNext(url, songId, gainDb);
     }
 }
 
@@ -174,7 +209,7 @@ void PlaybackController::halt()
     m_wantPlaying = false;
     m_waitingForSongs = false;
     m_pendingSeekMs = 0;
-    m_prefetchedSongId.clear();
+    forgetPrefetch();
     m_player->stop();
     setPosition(0);
     if (wasPlaying) {
@@ -391,7 +426,7 @@ void PlaybackController::processSongEnd(MpvPlayer::EndReason reason, bool contin
     }
     // The player went on by itself. Its file is right only when it is the file of the song that follows now.
     const bool playerFollows = continues && next.kind != Kind::Stop && m_queue->songAt(next.row).id == nextId;
-    m_prefetchedSongId.clear();
+    forgetPrefetch();
     if (continues && !playerFollows) {
         m_player->stop();
     }

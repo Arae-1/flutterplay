@@ -5,6 +5,7 @@ araeplay_add_module(player
         equalizer.cpp
         logredaction.cpp
         playbackcontroller.cpp
+        replaygain.cpp
         mpvplayer.cpp
         playbackstate.cpp
     PUBLIC_LIBS Araeplay::queue Qt6::Core
