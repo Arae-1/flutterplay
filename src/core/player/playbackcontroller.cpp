@@ -1,0 +1,342 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "core/player/playbackcontroller.h"
+
+#include <QtGlobal>
+
+#include <algorithm>
+
+namespace Araeplay
+{
+namespace
+{
+/// The position changes that are smaller than this do not reach the user interface.
+constexpr qint64 kPositionStepMs = 250;
+} // namespace
+
+PlaybackController::PlaybackController(MpvPlayer *player, PlayQueueModel *queue, QObject *parent)
+    : QObject(parent)
+    , m_player(player)
+    , m_queue(queue)
+{
+    connect(m_player, &MpvPlayer::fileLoaded, this, &PlaybackController::handleFileLoaded);
+    connect(m_player, &MpvPlayer::fileEnded, this, &PlaybackController::handleSongEnded);
+    connect(m_player, &MpvPlayer::errorOccurred, this, &PlaybackController::errorOccurred);
+    connect(m_player, &MpvPlayer::stateChanged, this, [this]() {
+        const bool loading = isLoading();
+        if (loading != m_wasLoading) {
+            m_wasLoading = loading;
+            Q_EMIT loadingChanged();
+        }
+    });
+    connect(m_player, &MpvPlayer::positionChanged, this, &PlaybackController::handlePlayerPosition);
+    connect(m_player, &MpvPlayer::durationChanged, this, &PlaybackController::handlePlayerDuration);
+
+    connect(m_queue, &PlayQueueModel::currentSongChanged, this, &PlaybackController::handleQueueSongChanged);
+    for (auto signal : {&PlayQueueModel::contentChanged, &PlayQueueModel::repeatChanged, &PlayQueueModel::shuffleChanged, &PlayQueueModel::currentIndexChanged}) {
+        connect(m_queue, signal, this, &PlaybackController::updateHasNext);
+    }
+
+    m_durationMs = m_queue->currentSong().durationMs;
+    m_player->setVolume(m_volume);
+    updateHasNext();
+}
+
+void PlaybackController::setStreamUrlProvider(StreamUrlProvider provider)
+{
+    m_streamUrl = std::move(provider);
+}
+
+QVariant PlaybackController::currentSongVariant() const
+{
+    return QVariant::fromValue(m_queue->currentSong());
+}
+
+void PlaybackController::setVolume(int percent)
+{
+    percent = std::clamp(percent, 0, 100);
+    if (percent != m_volume) {
+        m_volume = percent;
+        m_player->setVolume(percent);
+        Q_EMIT volumeChanged();
+    }
+}
+
+void PlaybackController::setPosition(qint64 positionMs)
+{
+    if (m_positionMs != positionMs) {
+        m_positionMs = positionMs;
+        Q_EMIT positionChanged();
+    }
+}
+
+void PlaybackController::setActive(bool active)
+{
+    if (m_active != active) {
+        const bool wasPlaying = isPlaying();
+        m_active = active;
+        if (wasPlaying != isPlaying()) {
+            Q_EMIT playingChanged();
+        }
+    }
+}
+
+void PlaybackController::setWantPlaying(bool wantPlaying)
+{
+    if (m_wantPlaying != wantPlaying) {
+        const bool wasPlaying = isPlaying();
+        m_wantPlaying = wantPlaying;
+        if (wasPlaying != isPlaying()) {
+            Q_EMIT playingChanged();
+        }
+    }
+}
+
+void PlaybackController::updateHasNext()
+{
+    const bool hasNext = m_queue->nextIndex() >= 0;
+    if (hasNext != m_hasNext) {
+        m_hasNext = hasNext;
+        Q_EMIT hasNextChanged();
+    }
+}
+
+void PlaybackController::loadCurrent()
+{
+    const Song song = m_queue->currentSong();
+    const QString url = song.id.isEmpty() || !m_streamUrl ? QString() : m_streamUrl(song);
+    if (url.isEmpty()) {
+        halt();
+        Q_EMIT errorOccurred(QStringLiteral("There is no song that can play."));
+        return;
+    }
+    setActive(true);
+    m_durationMs = song.durationMs;
+    Q_EMIT durationChanged();
+    setPosition(m_pendingSeekMs);
+    m_player->load(url, !m_wantPlaying);
+}
+
+void PlaybackController::halt()
+{
+    const bool wasPlaying = isPlaying();
+    m_active = false;
+    m_wantPlaying = false;
+    m_pendingSeekMs = 0;
+    m_player->stop();
+    setPosition(0);
+    if (wasPlaying) {
+        Q_EMIT playingChanged();
+    }
+    if (m_wasLoading) {
+        m_wasLoading = false;
+        Q_EMIT loadingChanged();
+    }
+}
+
+void PlaybackController::play()
+{
+    if (m_active) {
+        setWantPlaying(true);
+        m_player->setPaused(false);
+        return;
+    }
+    if (!hasSong()) {
+        return;
+    }
+    setWantPlaying(true);
+    loadCurrent();
+}
+
+void PlaybackController::pause()
+{
+    if (m_active) {
+        setWantPlaying(false);
+        m_player->setPaused(true);
+    }
+}
+
+void PlaybackController::togglePlayPause()
+{
+    if (isPlaying()) {
+        pause();
+    } else {
+        play();
+    }
+}
+
+void PlaybackController::stop()
+{
+    halt();
+}
+
+void PlaybackController::step(bool forward)
+{
+    const int row = forward ? m_queue->nextIndex() : m_queue->previousIndex();
+    if (row < 0) {
+        return;
+    }
+    m_pendingSeekMs = 0;
+    if (row == m_queue->currentIndex()) {
+        // A queue with one song and repeat all: the queue sees no change, so the song loads again here.
+        setPosition(0);
+        if (m_active) {
+            loadCurrent();
+        }
+        return;
+    }
+    if (forward) {
+        m_queue->goToNext();
+    } else {
+        m_queue->goToPrevious();
+    }
+}
+
+void PlaybackController::next()
+{
+    step(true);
+}
+
+void PlaybackController::previous()
+{
+    if (!hasSong()) {
+        return;
+    }
+    if (m_positionMs > kRestartThresholdMs || m_queue->previousIndex() < 0) {
+        seek(0);
+        return;
+    }
+    step(false);
+}
+
+void PlaybackController::seek(qint64 positionMs)
+{
+    if (!hasSong()) {
+        return;
+    }
+    positionMs = std::clamp<qint64>(positionMs, 0, m_durationMs > 0 ? m_durationMs : positionMs);
+    const PlaybackState state = m_player->state();
+    if (m_active && (state == PlaybackState::Playing || state == PlaybackState::Paused)) {
+        m_player->seek(static_cast<double>(positionMs) / 1000.0);
+    } else {
+        // The song is not ready, or it does not play. The seek happens when the song has loaded.
+        m_pendingSeekMs = positionMs;
+    }
+    setPosition(positionMs);
+}
+
+void PlaybackController::playIndex(int row)
+{
+    if (row < 0 || row >= m_queue->count()) {
+        return;
+    }
+    m_pendingSeekMs = 0;
+    setWantPlaying(true);
+    if (row == m_queue->currentIndex()) {
+        loadCurrent();
+        return;
+    }
+    // The load happens in handleQueueSongChanged(). It needs the active state.
+    setActive(true);
+    m_queue->setCurrentIndex(row);
+}
+
+void PlaybackController::playSongs(const QList<Song> &songs, int startRow)
+{
+    if (songs.isEmpty()) {
+        return;
+    }
+    m_pendingSeekMs = 0;
+    setWantPlaying(true);
+    // The new queue has other entries, so the queue always reports a new current song.
+    setActive(true);
+    m_queue->replace(songs, startRow);
+}
+
+void PlaybackController::restore(const QList<Song> &songs, int currentRow, qint64 positionMs)
+{
+    halt();
+    m_queue->replace(songs, currentRow);
+    m_pendingSeekMs = hasSong() ? std::max<qint64>(positionMs, 0) : 0;
+    setPosition(m_pendingSeekMs);
+}
+
+void PlaybackController::handleQueueSongChanged()
+{
+    updateHasNext();
+    Q_EMIT currentSongChanged();
+    if (!hasSong()) {
+        halt();
+        m_durationMs = 0;
+        Q_EMIT durationChanged();
+        return;
+    }
+    if (m_active) {
+        loadCurrent();
+        return;
+    }
+    m_pendingSeekMs = 0;
+    setPosition(0);
+    m_durationMs = m_queue->currentSong().durationMs;
+    Q_EMIT durationChanged();
+}
+
+void PlaybackController::handleFileLoaded()
+{
+    m_consecutiveErrors = 0;
+    if (m_pendingSeekMs > 0) {
+        m_player->seek(static_cast<double>(m_pendingSeekMs) / 1000.0);
+        m_pendingSeekMs = 0;
+    }
+}
+
+void PlaybackController::handleSongEnded(MpvPlayer::EndReason reason)
+{
+    if (!m_active || reason == MpvPlayer::EndReason::Stopped) {
+        // The player reports this reason when the controller replaces or stops the song itself.
+        return;
+    }
+    if (reason == MpvPlayer::EndReason::Error) {
+        // A song that cannot play is skipped. Stop when every song of the queue failed in a row.
+        ++m_consecutiveErrors;
+        if (m_consecutiveErrors >= m_queue->count() || m_queue->nextIndex() < 0) {
+            halt();
+            return;
+        }
+        step(true);
+        return;
+    }
+    if (m_queue->repeat() == PlayQueueModel::RepeatOne) {
+        setPosition(0);
+        loadCurrent();
+        return;
+    }
+    if (m_queue->nextIndex() < 0) {
+        halt();
+        return;
+    }
+    step(true);
+}
+
+void PlaybackController::handlePlayerPosition(double seconds)
+{
+    if (!m_active) {
+        return;
+    }
+    const qint64 positionMs = static_cast<qint64>(seconds * 1000.0);
+    if (positionMs < m_positionMs || positionMs - m_positionMs >= kPositionStepMs) {
+        setPosition(positionMs);
+    }
+}
+
+void PlaybackController::handlePlayerDuration(std::optional<double> seconds)
+{
+    if (!m_active) {
+        return;
+    }
+    const qint64 durationMs = seconds ? static_cast<qint64>(*seconds * 1000.0) : m_queue->currentSong().durationMs;
+    if (durationMs != m_durationMs) {
+        m_durationMs = durationMs;
+        Q_EMIT durationChanged();
+    }
+}
+} // namespace Araeplay

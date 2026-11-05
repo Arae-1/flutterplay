@@ -1,0 +1,383 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "core/player/clicktrack.h"
+#include "core/player/mpvplayer.h"
+#include "core/player/playbackcontroller.h"
+
+#include <QHash>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTest>
+
+#include <clocale>
+#include <memory>
+
+using namespace Araeplay;
+
+// These tests start a real mpv core with the null audio output. The songs are WAV files in a temporary folder.
+// The stream address of a song is the path of its file.
+class TestPlaybackController : public QObject
+{
+    Q_OBJECT
+
+private:
+    static constexpr int waitMs = 15000;
+
+    QTemporaryDir m_dir;
+    QHash<QString, QString> m_files; ///< song id -> file path
+
+    struct Fixture {
+        MpvPlayer player;
+        PlayQueueModel queue;
+        std::unique_ptr<PlaybackController> controller;
+    };
+
+    static Song song(const QString &id, qint64 durationMs)
+    {
+        Song result;
+        result.id = id;
+        result.title = id;
+        result.durationMs = durationMs;
+        return result;
+    }
+
+    QString addTrack(const QString &id, int seconds)
+    {
+        const QString path = m_dir.filePath(id + QStringLiteral(".wav"));
+        QString error;
+        if (!writeClickTrack(path, seconds, &error)) {
+            qFatal("%s", qPrintable(error));
+        }
+        m_files.insert(id, path);
+        return id;
+    }
+
+    std::unique_ptr<Fixture> makeFixture()
+    {
+        auto fixture = std::make_unique<Fixture>();
+        MpvPlayer::Options options;
+        options.audioOutput = QStringLiteral("null");
+        QString error;
+        if (!fixture->player.initialize(options, &error)) {
+            qFatal("%s", qPrintable(error));
+        }
+        fixture->controller = std::make_unique<PlaybackController>(&fixture->player, &fixture->queue);
+        fixture->controller->setStreamUrlProvider([this](const Song &song) {
+            // A song without a file gets the path of a file that does not exist. The player then reports an error.
+            return m_files.value(song.id, m_dir.filePath(song.id + QStringLiteral(".wav")));
+        });
+        return fixture;
+    }
+
+    static QList<Song> songs(const QStringList &ids, qint64 durationMs)
+    {
+        QList<Song> result;
+        for (const QString &id : ids) {
+            result.append(song(id, durationMs));
+        }
+        return result;
+    }
+
+private Q_SLOTS:
+    void initTestCase()
+    {
+        std::setlocale(LC_NUMERIC, "C"); // mpv needs the numeric locale "C".
+        QVERIFY(m_dir.isValid());
+        addTrack(QStringLiteral("a"), 1);
+        addTrack(QStringLiteral("b"), 1);
+        addTrack(QStringLiteral("c"), 1);
+        addTrack(QStringLiteral("long"), 30);
+    }
+
+    void startsStopped()
+    {
+        auto f = makeFixture();
+        QVERIFY(!f->controller->isPlaying());
+        QVERIFY(!f->controller->hasSong());
+        QVERIFY(!f->controller->hasNext());
+        QCOMPARE(f->controller->positionMs(), 0);
+        QCOMPARE(f->controller->volume(), 100);
+        f->controller->play();
+        QVERIFY(!f->controller->isPlaying());
+    }
+
+    void playsTheCurrentSong()
+    {
+        auto f = makeFixture();
+        f->queue.append(songs({QStringLiteral("long")}, 30000));
+        QSignalSpy playing(f->controller.get(), &PlaybackController::playingChanged);
+        f->controller->play();
+        QVERIFY(f->controller->isPlaying());
+        QCOMPARE(playing.count(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(f->player.state(), PlaybackState::Playing, waitMs);
+        QTRY_VERIFY_WITH_TIMEOUT(f->controller->positionMs() > 300, waitMs);
+        QVERIFY(qAbs(f->controller->durationMs() - 30000) < 50);
+        QVERIFY(!f->controller->isLoading());
+    }
+
+    void pauseAndResume()
+    {
+        auto f = makeFixture();
+        f->queue.append(songs({QStringLiteral("long")}, 30000));
+        f->controller->play();
+        QTRY_VERIFY_WITH_TIMEOUT(f->controller->positionMs() > 300, waitMs);
+        f->controller->togglePlayPause();
+        QVERIFY(!f->controller->isPlaying());
+        QTRY_COMPARE_WITH_TIMEOUT(f->player.state(), PlaybackState::Paused, waitMs);
+        f->controller->togglePlayPause();
+        QVERIFY(f->controller->isPlaying());
+        QTRY_COMPARE_WITH_TIMEOUT(f->player.state(), PlaybackState::Playing, waitMs);
+    }
+
+    void stopResetsThePosition()
+    {
+        auto f = makeFixture();
+        f->queue.append(songs({QStringLiteral("long")}, 30000));
+        f->controller->play();
+        QTRY_VERIFY_WITH_TIMEOUT(f->controller->positionMs() > 300, waitMs);
+        f->controller->stop();
+        QVERIFY(!f->controller->isPlaying());
+        QCOMPARE(f->controller->positionMs(), 0);
+        QTRY_COMPARE_WITH_TIMEOUT(f->player.state(), PlaybackState::Stopped, waitMs);
+        QVERIFY(f->controller->hasSong());
+    }
+
+    void seekMovesThePosition()
+    {
+        auto f = makeFixture();
+        f->queue.append(songs({QStringLiteral("long")}, 30000));
+        f->controller->play();
+        QTRY_COMPARE_WITH_TIMEOUT(f->player.state(), PlaybackState::Playing, waitMs);
+        f->controller->seek(12000);
+        QCOMPARE(f->controller->positionMs(), 12000);
+        QTRY_VERIFY_WITH_TIMEOUT(qAbs(f->controller->positionMs() - 12000) < 1500 && f->player.timePos().value_or(0) > 11.5, waitMs);
+    }
+
+    void seekBeforeTheSongHasLoadedHappensAfterTheLoad()
+    {
+        auto f = makeFixture();
+        f->queue.append(songs({QStringLiteral("long")}, 30000));
+        f->controller->seek(9000);
+        f->controller->play();
+        QTRY_VERIFY_WITH_TIMEOUT(f->player.timePos().value_or(0) > 8.9, waitMs);
+    }
+
+    void songEndsAndTheNextSongPlays()
+    {
+        auto f = makeFixture();
+        f->queue.append(songs({QStringLiteral("a"), QStringLiteral("b")}, 1000));
+        f->controller->play();
+        QTRY_COMPARE_WITH_TIMEOUT(f->queue.currentIndex(), 1, waitMs);
+        QVERIFY(f->controller->isPlaying());
+        // The last song ends. The queue ends and the player stops.
+        QTRY_VERIFY_WITH_TIMEOUT(!f->controller->isPlaying(), waitMs);
+        QCOMPARE(f->queue.currentIndex(), 1);
+        QCOMPARE(f->controller->positionMs(), 0);
+        QTRY_COMPARE_WITH_TIMEOUT(f->player.state(), PlaybackState::Stopped, waitMs);
+    }
+
+    void repeatAllStartsAgain()
+    {
+        auto f = makeFixture();
+        f->queue.setRepeat(PlayQueueModel::RepeatAll);
+        f->queue.append(songs({QStringLiteral("a"), QStringLiteral("b")}, 1000));
+        f->queue.setCurrentIndex(1);
+        f->controller->play();
+        QTRY_COMPARE_WITH_TIMEOUT(f->queue.currentIndex(), 0, waitMs);
+        QVERIFY(f->controller->isPlaying());
+    }
+
+    void repeatAllWithOneSongPlaysItAgain()
+    {
+        auto f = makeFixture();
+        f->queue.setRepeat(PlayQueueModel::RepeatAll);
+        f->queue.append(songs({QStringLiteral("a")}, 1000));
+        QSignalSpy loaded(&f->player, &MpvPlayer::fileLoaded);
+        f->controller->play();
+        QTRY_VERIFY_WITH_TIMEOUT(loaded.count() >= 2, waitMs);
+        QVERIFY(f->controller->isPlaying());
+    }
+
+    void repeatOneKeepsTheSong()
+    {
+        auto f = makeFixture();
+        f->queue.setRepeat(PlayQueueModel::RepeatOne);
+        f->queue.append(songs({QStringLiteral("a"), QStringLiteral("b")}, 1000));
+        QSignalSpy loaded(&f->player, &MpvPlayer::fileLoaded);
+        f->controller->play();
+        QTRY_VERIFY_WITH_TIMEOUT(loaded.count() >= 2, waitMs);
+        QCOMPARE(f->queue.currentIndex(), 0);
+        // The button for the next song still goes to the next song.
+        f->controller->next();
+        QCOMPARE(f->queue.currentIndex(), 1);
+    }
+
+    void nextAndPreviousMoveTheQueue()
+    {
+        auto f = makeFixture();
+        f->queue.append(songs({QStringLiteral("long"), QStringLiteral("a"), QStringLiteral("b")}, 30000));
+        QVERIFY(f->controller->hasNext());
+        f->controller->play();
+        QTRY_COMPARE_WITH_TIMEOUT(f->player.state(), PlaybackState::Playing, waitMs);
+        f->controller->next();
+        QCOMPARE(f->queue.currentIndex(), 1);
+        QVERIFY(f->controller->isPlaying());
+        f->controller->next();
+        QCOMPARE(f->queue.currentIndex(), 2);
+        QVERIFY(!f->controller->hasNext());
+        f->controller->next();
+        QCOMPARE(f->queue.currentIndex(), 2);
+    }
+
+    void previousRestartsALongPlayedSong()
+    {
+        auto f = makeFixture();
+        f->queue.append(songs({QStringLiteral("a"), QStringLiteral("long")}, 30000));
+        f->queue.setCurrentIndex(1);
+        f->controller->play();
+        QTRY_COMPARE_WITH_TIMEOUT(f->player.state(), PlaybackState::Playing, waitMs);
+        f->controller->seek(10000);
+        QTRY_VERIFY_WITH_TIMEOUT(f->controller->positionMs() >= 9900, waitMs);
+        f->controller->previous();
+        QCOMPARE(f->queue.currentIndex(), 1);
+        QCOMPARE(f->controller->positionMs(), 0);
+        // Now the song has played shortly, so the next press goes to the previous song.
+        f->controller->previous();
+        QCOMPARE(f->queue.currentIndex(), 0);
+    }
+
+    void playIndexStartsThatSong()
+    {
+        auto f = makeFixture();
+        f->queue.append(songs({QStringLiteral("long"), QStringLiteral("a"), QStringLiteral("b")}, 30000));
+        QSignalSpy loaded(&f->player, &MpvPlayer::fileLoaded);
+        f->controller->playIndex(2);
+        QCOMPARE(f->queue.currentIndex(), 2);
+        QVERIFY(f->controller->isPlaying());
+        QTRY_COMPARE_WITH_TIMEOUT(loaded.count(), 1, waitMs);
+        // The same row again starts the song again.
+        f->controller->playIndex(2);
+        QTRY_COMPARE_WITH_TIMEOUT(loaded.count(), 2, waitMs);
+    }
+
+    void playSongsReplacesTheQueue()
+    {
+        auto f = makeFixture();
+        f->queue.append(songs({QStringLiteral("a")}, 1000));
+        f->controller->playSongs(songs({QStringLiteral("long"), QStringLiteral("b")}, 30000), 1);
+        QCOMPARE(f->queue.count(), 2);
+        QCOMPARE(f->queue.currentSong().id, QStringLiteral("b"));
+        QVERIFY(f->controller->isPlaying());
+        QTRY_COMPARE_WITH_TIMEOUT(f->player.state(), PlaybackState::Playing, waitMs);
+    }
+
+    void removingThePlayingSongPlaysTheNextSong()
+    {
+        auto f = makeFixture();
+        f->queue.append(songs({QStringLiteral("long"), QStringLiteral("a")}, 30000));
+        f->controller->play();
+        QTRY_COMPARE_WITH_TIMEOUT(f->player.state(), PlaybackState::Playing, waitMs);
+        QSignalSpy loaded(&f->player, &MpvPlayer::fileLoaded);
+        f->queue.removeAt(0);
+        QCOMPARE(f->queue.currentSong().id, QStringLiteral("a"));
+        QTRY_COMPARE_WITH_TIMEOUT(loaded.count(), 1, waitMs);
+        QVERIFY(f->controller->isPlaying());
+    }
+
+    void clearingTheQueueStops()
+    {
+        auto f = makeFixture();
+        f->queue.append(songs({QStringLiteral("long")}, 30000));
+        f->controller->play();
+        QTRY_COMPARE_WITH_TIMEOUT(f->player.state(), PlaybackState::Playing, waitMs);
+        f->queue.clear();
+        QVERIFY(!f->controller->isPlaying());
+        QVERIFY(!f->controller->hasSong());
+        QTRY_COMPARE_WITH_TIMEOUT(f->player.state(), PlaybackState::Stopped, waitMs);
+    }
+
+    void changingTheSongWhilePausedKeepsThePause()
+    {
+        auto f = makeFixture();
+        f->queue.append(songs({QStringLiteral("long"), QStringLiteral("a")}, 30000));
+        f->controller->play();
+        QTRY_COMPARE_WITH_TIMEOUT(f->player.state(), PlaybackState::Playing, waitMs);
+        f->controller->pause();
+        f->controller->next();
+        QTRY_COMPARE_WITH_TIMEOUT(f->player.state(), PlaybackState::Paused, waitMs);
+        QVERIFY(!f->controller->isPlaying());
+    }
+
+    void unplayableSongIsSkipped()
+    {
+        auto f = makeFixture();
+        f->queue.append(songs({QStringLiteral("missing"), QStringLiteral("long")}, 30000));
+        QSignalSpy errors(f->controller.get(), &PlaybackController::errorOccurred);
+        f->controller->play();
+        QTRY_COMPARE_WITH_TIMEOUT(f->queue.currentIndex(), 1, waitMs);
+        QVERIFY(!errors.isEmpty());
+        QTRY_COMPARE_WITH_TIMEOUT(f->player.state(), PlaybackState::Playing, waitMs);
+        QVERIFY(f->controller->isPlaying());
+    }
+
+    void stopsWhenNoSongPlays()
+    {
+        auto f = makeFixture();
+        f->queue.setRepeat(PlayQueueModel::RepeatAll);
+        f->queue.append(songs({QStringLiteral("missing1"), QStringLiteral("missing2")}, 1000));
+        f->controller->play();
+        // With repeat all the queue would loop for ever. The controller gives up after one round.
+        QTRY_VERIFY_WITH_TIMEOUT(!f->controller->isPlaying(), waitMs);
+    }
+
+    void withoutAStreamAddressNothingPlays()
+    {
+        auto f = makeFixture();
+        f->controller->setStreamUrlProvider({});
+        f->queue.append(songs({QStringLiteral("a")}, 1000));
+        QSignalSpy errors(f->controller.get(), &PlaybackController::errorOccurred);
+        f->controller->play();
+        QCOMPARE(errors.count(), 1);
+        QVERIFY(!f->controller->isPlaying());
+    }
+
+    void restoreHoldsTheSongUntilPlay()
+    {
+        auto f = makeFixture();
+        f->controller->restore(songs({QStringLiteral("a"), QStringLiteral("long")}, 30000), 1, 8000);
+        QCOMPARE(f->queue.currentSong().id, QStringLiteral("long"));
+        QCOMPARE(f->controller->positionMs(), 8000);
+        QVERIFY(!f->controller->isPlaying());
+        QCOMPARE(f->player.state(), PlaybackState::Stopped);
+
+        f->controller->play();
+        QTRY_VERIFY_WITH_TIMEOUT(f->player.timePos().value_or(0) > 7.9, waitMs);
+        QVERIFY(f->controller->positionMs() >= 7900);
+    }
+
+    void restoreOfAnEmptyQueueClearsTheQueue()
+    {
+        auto f = makeFixture();
+        f->queue.append(songs({QStringLiteral("a")}, 1000));
+        f->controller->restore({}, -1, 5000);
+        QCOMPARE(f->queue.count(), 0);
+        QCOMPARE(f->controller->positionMs(), 0);
+    }
+
+    void volumeStaysInRange()
+    {
+        auto f = makeFixture();
+        QSignalSpy changed(f->controller.get(), &PlaybackController::volumeChanged);
+        f->controller->setVolume(40);
+        QCOMPARE(f->controller->volume(), 40);
+        f->controller->setVolume(250);
+        QCOMPARE(f->controller->volume(), 100);
+        f->controller->setVolume(-5);
+        QCOMPARE(f->controller->volume(), 0);
+        QCOMPARE(changed.count(), 3);
+        f->controller->setVolume(0);
+        QCOMPARE(changed.count(), 3);
+    }
+};
+
+QTEST_GUILESS_MAIN(TestPlaybackController)
+#include "tst_playbackcontroller.moc"

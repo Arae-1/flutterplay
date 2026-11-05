@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core/player/mpvplayer.h"
 
+#include "core/player/logredaction.h"
+
 #include <QLoggingCategory>
 #include <QMetaObject>
 #include <QVarLengthArray>
@@ -227,7 +229,8 @@ void MpvPlayer::processEvents()
             break;
         case MPV_EVENT_LOG_MESSAGE: {
             const auto *message = static_cast<const mpv_event_log_message *>(event->data);
-            qCWarning(playerLog).noquote() << message->prefix << message->text;
+            // The text can hold a stream address with the login token.
+            qCWarning(playerLog).noquote() << message->prefix << redactUrlQueries(QString::fromUtf8(message->text));
             break;
         }
         default:
