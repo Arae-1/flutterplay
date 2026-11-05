@@ -120,7 +120,7 @@ Kirigami.ApplicationWindow {
             Kirigami.Icon {
                 visible: Backend.usesPlainHttp
                 Layout.rightMargin: Kirigami.Units.largeSpacing
-                source: "dialog-warning"
+                source: "security-low-symbolic"
                 implicitWidth: Kirigami.Units.iconSizes.smallMedium
                 implicitHeight: implicitWidth
 
@@ -136,7 +136,7 @@ Kirigami.ApplicationWindow {
         actions: [
             Kirigami.Action {
                 text: i18nc("@action:button navigation", "Albums")
-                icon.name: "media-optical-audio"
+                icon.name: "view-media-album-cover"
                 checked: root.currentSection === "AlbumsPage"
                 onTriggered: root.openPage("AlbumsPage")
             },
@@ -148,13 +148,13 @@ Kirigami.ApplicationWindow {
             },
             Kirigami.Action {
                 text: i18nc("@action:button navigation", "Songs")
-                icon.name: "audio-x-generic"
+                icon.name: "view-media-track"
                 checked: root.currentSection === "SongsPage"
                 onTriggered: root.openPage("SongsPage")
             },
             Kirigami.Action {
                 text: i18nc("@action:button navigation", "Genres")
-                icon.name: "view-media-genre"
+                icon.name: "tag-symbolic"
                 checked: root.currentSection === "GenresPage"
                 onTriggered: root.openPage("GenresPage")
             },
@@ -166,7 +166,7 @@ Kirigami.ApplicationWindow {
             },
             Kirigami.Action {
                 text: i18nc("@action:button navigation", "Favorites")
-                icon.name: "starred-symbolic"
+                icon.source: "qrc:/icons/araeplay-favorite.svg"
                 checked: root.currentSection === "FavoritesPage"
                 onTriggered: root.openPage("FavoritesPage")
             },
@@ -187,7 +187,7 @@ Kirigami.ApplicationWindow {
             },
             Kirigami.Action {
                 text: i18nc("@action:button navigation", "Server")
-                icon.name: "network-server"
+                icon.name: "network-server-symbolic"
                 checked: root.currentSection === "ServerPage"
                 onTriggered: root.openPage("ServerPage")
             }
