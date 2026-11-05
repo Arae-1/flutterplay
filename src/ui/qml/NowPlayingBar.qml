@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
-import QtQuick.Controls as QQC2
 import QtQuick.Layouts
-import Aero
+import QtQuick.Controls as QQC2
+import org.kde.kirigami as Kirigami
 import local.arae.araeplay.app
 
 /// The song that plays, the transport buttons, the position, and the volume.
@@ -14,92 +14,81 @@ ColumnLayout {
 
     signal queueRequested
 
-    spacing: Theme.spacingSmall
+    spacing: 0
 
-    Message {
+    Kirigami.InlineMessage {
         Layout.fillWidth: true
-        kind: Message.Error
+        type: Kirigami.MessageType.Error
         visible: Player.errorMessage.length > 0
         text: Player.errorMessage
-
-        QQC2.ToolButton {
-            icon.name: "window-close"
-            display: QQC2.AbstractButton.IconOnly
+        actions: Kirigami.Action {
             text: i18nc("@action:button", "Dismiss")
-            QQC2.ToolTip.text: text
-            QQC2.ToolTip.visible: hovered
-            QQC2.ToolTip.delay: 500
-            onClicked: Player.dismissError()
+            icon.name: "dialog-close"
+            onTriggered: Player.dismissError()
         }
     }
 
-    GlassPanel {
+    QQC2.ToolBar {
         Layout.fillWidth: true
-        implicitHeight: 72
-        topColor: Theme.barTop
-        bottomColor: Theme.barBottom
+        position: QQC2.ToolBar.Footer
 
-        RowLayout {
-            anchors.fill: parent
-            anchors.leftMargin: Theme.spacingLarge
-            anchors.rightMargin: Theme.spacingLarge
-            spacing: Theme.spacingMedium
+        contentItem: RowLayout {
+            spacing: Kirigami.Units.smallSpacing
 
             CoverArt {
-                implicitWidth: 48
+                implicitWidth: Kirigami.Units.gridUnit * 2.5
                 coverArtId: root.controller.hasSong ? root.song.coverArtId : ""
             }
 
             ColumnLayout {
-                Layout.preferredWidth: 200
-                Layout.maximumWidth: 260
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 12
+                Layout.maximumWidth: Kirigami.Units.gridUnit * 16
                 spacing: 0
 
                 QQC2.Label {
                     Layout.fillWidth: true
                     text: root.controller.hasSong ? root.song.title : i18nc("@info:status", "Not playing")
                     font.bold: root.controller.hasSong
-                    color: root.controller.hasSong ? Theme.text : Theme.textMuted
+                    opacity: root.controller.hasSong ? 1 : 0.7
                     elide: Text.ElideRight
                 }
                 QQC2.Label {
                     Layout.fillWidth: true
                     visible: root.controller.hasSong
                     text: root.controller.hasSong ? root.song.artistName : ""
-                    color: Theme.textMuted
+                    opacity: 0.7
                     elide: Text.ElideRight
                 }
             }
 
-            QQC2.RoundButton {
+            QQC2.ToolButton {
                 icon.name: "media-skip-backward"
                 enabled: root.controller.hasSong
                 display: QQC2.AbstractButton.IconOnly
                 text: i18nc("@action:button", "Previous")
                 QQC2.ToolTip.text: text
                 QQC2.ToolTip.visible: hovered
-                QQC2.ToolTip.delay: 500
+                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
                 onClicked: root.controller.previous()
             }
-            QQC2.RoundButton {
-                highlighted: true
+            QQC2.ToolButton {
                 icon.name: root.controller.playing ? "media-playback-pause" : "media-playback-start"
                 enabled: root.controller.hasSong
                 display: QQC2.AbstractButton.IconOnly
                 text: root.controller.playing ? i18nc("@action:button", "Pause") : i18nc("@action:button", "Play")
                 QQC2.ToolTip.text: text
                 QQC2.ToolTip.visible: hovered
-                QQC2.ToolTip.delay: 500
+                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
                 onClicked: root.controller.togglePlayPause()
             }
-            QQC2.RoundButton {
+            QQC2.ToolButton {
                 icon.name: "media-skip-forward"
                 enabled: root.controller.hasNext
                 display: QQC2.AbstractButton.IconOnly
                 text: i18nc("@action:button", "Next")
                 QQC2.ToolTip.text: text
                 QQC2.ToolTip.visible: hovered
-                QQC2.ToolTip.delay: 500
+                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
                 onClicked: root.controller.next()
             }
 
@@ -107,7 +96,7 @@ ColumnLayout {
                 Layout.preferredWidth: positionMetrics.advanceWidth
                 horizontalAlignment: Text.AlignRight
                 text: Backend.formatDuration(root.controller.positionMs)
-                color: Theme.textMuted
+                opacity: 0.7
             }
             QQC2.Slider {
                 id: seekSlider
@@ -131,18 +120,20 @@ ColumnLayout {
             QQC2.Label {
                 Layout.preferredWidth: positionMetrics.advanceWidth
                 text: Backend.formatDuration(root.controller.durationMs)
-                color: Theme.textMuted
+                opacity: 0.7
             }
             TextMetrics {
                 id: positionMetrics
                 text: "00:00:00"
             }
 
-            Glyph {
-                name: root.controller.volume === 0 ? "audio-volume-muted" : root.controller.volume < 34 ? "audio-volume-low" : root.controller.volume < 67 ? "audio-volume-medium" : "audio-volume-high"
+            Kirigami.Icon {
+                implicitWidth: Kirigami.Units.iconSizes.small
+                implicitHeight: implicitWidth
+                source: root.controller.volume === 0 ? "audio-volume-muted" : root.controller.volume < 34 ? "audio-volume-low" : root.controller.volume < 67 ? "audio-volume-medium" : "audio-volume-high"
             }
             QQC2.Slider {
-                Layout.preferredWidth: 110
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 6
                 from: 0
                 to: 100
                 stepSize: 1
@@ -150,7 +141,7 @@ ColumnLayout {
                 onMoved: root.controller.volume = value
                 QQC2.ToolTip.text: i18nc("@info:tooltip volume in percent", "Volume: %1%", Math.round(value))
                 QQC2.ToolTip.visible: hovered || pressed
-                QQC2.ToolTip.delay: 500
+                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
             }
 
             QQC2.ToolButton {
@@ -159,7 +150,7 @@ ColumnLayout {
                 text: i18nc("@action:button", "Queue")
                 QQC2.ToolTip.text: text
                 QQC2.ToolTip.visible: hovered
-                QQC2.ToolTip.delay: 500
+                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
                 onClicked: root.queueRequested()
             }
         }

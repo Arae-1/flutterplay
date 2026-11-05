@@ -4,6 +4,7 @@
 #include "core/player/clicktrack.h"
 #include "ui/glue/coverartimageprovider.h"
 #include "ui/glue/playback.h"
+#include "ui/glue/search.h"
 #include "ui/glue/session.h"
 #include "ui/qmltypes.h"
 
@@ -101,6 +102,8 @@ private Q_SLOTS:
         playerOptions.audioOutput = QStringLiteral("null");
         QVERIFY(playback.initialize(playerOptions));
         PlaybackForeign::instance = &playback;
+        Search search(&session);
+        SearchForeign::instance = &search;
 
         QQmlApplicationEngine engine;
         engine.addImageProvider(QStringLiteral("cover"), new CoverArtImageProvider(&session));
@@ -158,8 +161,18 @@ private Q_SLOTS:
         QTRY_VERIFY_WITH_TIMEOUT(!session.syncError().isEmpty(), 15'000);
         checkPage(window, QStringLiteral("SyncError"));
 
-        window->setProperty("sidebarOpen", false);
-        checkPage(window, QStringLiteral("SidebarClosed"));
+        // A search from the field in the header opens the page with the results.
+        server.failingEndpoint.clear();
+        QVERIFY(QMetaObject::invokeMethod(window, "search", Q_ARG(QString, QStringLiteral("0001"))));
+        QTRY_COMPARE_WITH_TIMEOUT(search.state(), Search::Done, 15'000);
+        QCOMPARE(search.artists().size(), 1);
+        QCOMPARE(window->property("currentPage").toString(), QStringLiteral("SearchPage"));
+        checkPage(window, QStringLiteral("SearchResults"));
+
+        QVERIFY(QMetaObject::invokeMethod(window, "search", Q_ARG(QString, QStringLiteral("no such music"))));
+        QTRY_COMPARE_WITH_TIMEOUT(search.state(), Search::Done, 15'000);
+        QVERIFY(search.songs().isEmpty());
+        checkPage(window, QStringLiteral("SearchWithoutResults"));
     }
 };
 
@@ -168,7 +181,7 @@ int main(int argc, char *argv[])
     KIconTheme::initTheme();
     QApplication app(argc, argv);
     std::setlocale(LC_NUMERIC, "C"); // mpv needs the numeric locale "C".
-    QQuickStyle::setStyle(QStringLiteral("AeroStyle"));
+    QQuickStyle::setStyle(QStringLiteral("org.kde.desktop"));
     // The offscreen platform uses the software backend. A developer can select a GPU backend (for example
     // "vulkan" with a software driver) to check the pages that need shader effects.
     const QString api = qEnvironmentVariable("ARAEPLAY_SHOT_API");

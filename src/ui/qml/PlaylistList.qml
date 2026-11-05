@@ -2,7 +2,7 @@
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
-import Aero
+import org.kde.kirigami as Kirigami
 import local.arae.araeplay.app
 
 ListView {
@@ -64,9 +64,10 @@ ListView {
         }
 
         contentItem: RowLayout {
-            Glyph {
-                name: "view-media-playlist"
-                size: Theme.iconMedium
+            Kirigami.Icon {
+                source: "view-media-playlist"
+                implicitWidth: Kirigami.Units.iconSizes.medium
+                implicitHeight: implicitWidth
             }
             QQC2.Label {
                 Layout.fillWidth: true
@@ -75,18 +76,18 @@ ListView {
             }
             QQC2.Label {
                 text: i18ncp("@info number of songs", "%1 song", "%1 songs", delegate.songCount)
-                color: Theme.textMuted
+                opacity: 0.7
             }
             QQC2.Label {
                 text: Backend.formatDuration(delegate.durationMs)
-                color: Theme.textMuted
+                opacity: 0.7
             }
         }
     }
 
-    Placeholder {
+    Kirigami.PlaceholderMessage {
         anchors.centerIn: parent
-        width: parent.width - Theme.sidebarWidth
+        width: parent.width - Kirigami.Units.gridUnit * 4
         visible: playlists.totalCount === 0
         text: i18nc("@info:placeholder", "No playlists")
     }

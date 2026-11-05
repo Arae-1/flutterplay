@@ -2,7 +2,7 @@
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
-import Aero
+import org.kde.kirigami as Kirigami
 import local.arae.araeplay.app
 
 ListView {
@@ -94,24 +94,26 @@ ListView {
         }
 
         contentItem: RowLayout {
-            spacing: Theme.spacingLarge
+            spacing: Kirigami.Units.largeSpacing
 
             Item {
-                Layout.preferredWidth: 36
-                Layout.preferredHeight: Theme.iconSmall
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 2
+                Layout.preferredHeight: Kirigami.Units.iconSizes.small
                 visible: !root.playlistId || delegate.isCurrentSong
 
-                Glyph {
+                Kirigami.Icon {
                     anchors.centerIn: parent
+                    width: Kirigami.Units.iconSizes.small
+                    height: width
                     visible: delegate.isCurrentSong
-                    name: "media-playback-start"
+                    source: "media-playback-start"
                 }
                 QQC2.Label {
                     anchors.fill: parent
-                    visible: !delegate.isCurrentSong
                     horizontalAlignment: Text.AlignRight
                     text: delegate.trackNumber > 0 ? delegate.trackNumber : ""
-                    color: Theme.textMuted
+                    opacity: 0.7
+                    visible: !delegate.isCurrentSong
                 }
             }
             QQC2.Label {
@@ -125,18 +127,18 @@ ListView {
                 Layout.preferredWidth: 2
                 text: root.showAlbum ? i18nc("@item artist and album", "%1 — %2", delegate.artistName, delegate.albumName) : delegate.artistName
                 elide: Text.ElideRight
-                color: Theme.textMuted
+                opacity: 0.7
             }
             QQC2.Label {
                 text: Backend.formatDuration(delegate.durationMs)
-                color: Theme.textMuted
+                opacity: 0.7
             }
         }
     }
 
-    Placeholder {
+    Kirigami.PlaceholderMessage {
         anchors.centerIn: parent
-        width: parent.width - Theme.sidebarWidth
+        width: parent.width - Kirigami.Units.gridUnit * 4
         visible: songs.totalCount === 0
         text: i18nc("@info:placeholder", "No songs")
     }

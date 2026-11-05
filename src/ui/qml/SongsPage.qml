@@ -1,26 +1,43 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
+import org.kde.kirigami as Kirigami
 import local.arae.araeplay.app
 
 /// A list of songs. The properties select the songs: one album, one playlist, one genre, or all.
-AppPage {
+Kirigami.Page {
     id: root
 
     property string albumId
     property string playlistId
     property string genre
+    readonly property bool limited: albumId.length > 0 || playlistId.length > 0 || genre.length > 0
+    readonly property var songList: ({
+            albumId: albumId,
+            playlistId: playlistId,
+            genre: genre
+        })
 
     title: i18nc("@title", "Songs")
-
-    // The buttons are for a list with a limit. The list of all songs is too long for the queue.
-    barContent: PlayButtons {
-        visible: root.albumId.length > 0 || root.playlistId.length > 0 || root.genre.length > 0
-        list: ({
-                albumId: root.albumId,
-                playlistId: root.playlistId,
-                genre: root.genre
-            })
-    }
+    padding: 0
+    // The actions are for a list with a limit. The list of all songs is too long for the queue.
+    actions: [
+        PlayAction {
+            visible: root.limited
+            mode: PlayAction.Mode.Play
+            list: root.songList
+        },
+        PlayAction {
+            visible: root.limited
+            mode: PlayAction.Mode.PlayNext
+            list: root.songList
+        },
+        PlayAction {
+            visible: root.limited
+            mode: PlayAction.Mode.AddToQueue
+            list: root.songList
+        },
+        RefreshAction {}
+    ]
 
     SongList {
         anchors.fill: parent

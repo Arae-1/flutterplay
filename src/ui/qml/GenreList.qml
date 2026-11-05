@@ -2,7 +2,7 @@
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
-import Aero
+import org.kde.kirigami as Kirigami
 import local.arae.araeplay.app
 
 ListView {
@@ -47,18 +47,18 @@ ListView {
             }
             QQC2.Label {
                 text: i18ncp("@info number of albums", "%1 album", "%1 albums", delegate.albumCount)
-                color: Theme.textMuted
+                opacity: 0.7
             }
             QQC2.Label {
                 text: i18ncp("@info number of songs", "%1 song", "%1 songs", delegate.songCount)
-                color: Theme.textMuted
+                opacity: 0.7
             }
         }
     }
 
-    Placeholder {
+    Kirigami.PlaceholderMessage {
         anchors.centerIn: parent
-        width: parent.width - Theme.sidebarWidth
+        width: parent.width - Kirigami.Units.gridUnit * 4
         visible: genres.totalCount === 0
         text: i18nc("@info:placeholder", "No genres")
     }

@@ -1,7 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 add_subdirectory(glue)
-add_subdirectory(aero)
-add_subdirectory(aerostyle)
 
 # Add the QML module of the application to an executable. The executable and the test of the UI share the module.
 function(araeplay_add_app_qml target)
@@ -16,8 +14,6 @@ function(araeplay_add_app_qml target)
 
     ecm_target_qml_sources(${target} SOURCES
         ${dir}/qml/Main.qml
-        ${dir}/qml/AppPage.qml
-        ${dir}/qml/Sidebar.qml
         ${dir}/qml/NowPlayingBar.qml
         ${dir}/qml/AlbumGrid.qml
         ${dir}/qml/AlbumsPage.qml
@@ -27,27 +23,21 @@ function(araeplay_add_app_qml target)
         ${dir}/qml/FavoritesPage.qml
         ${dir}/qml/GenreList.qml
         ${dir}/qml/GenresPage.qml
-        ${dir}/qml/Message.qml
-        ${dir}/qml/Placeholder.qml
-        ${dir}/qml/PlayButtons.qml
+        ${dir}/qml/PlayAction.qml
         ${dir}/qml/PlayMenu.qml
         ${dir}/qml/PlaylistList.qml
         ${dir}/qml/RefreshAction.qml
         ${dir}/qml/PlaylistsPage.qml
         ${dir}/qml/QueuePage.qml
+        ${dir}/qml/SearchPage.qml
         ${dir}/qml/ServerPage.qml
         ${dir}/qml/SetupPage.qml
         ${dir}/qml/SongList.qml
         ${dir}/qml/SongsPage.qml
         ${dir}/qml/SyncStatusBar.qml)
 
-    # The style modules are static. The plugin targets register them.
     target_link_libraries(${target} PRIVATE
         Araeplay::uiglue
-        araeplay_aero
-        araeplay_aeroplugin
-        araeplay_aerostyle
-        araeplay_aerostyleplugin
         Qt6::Quick
         Qt6::Qml
         Qt6::QuickControls2)

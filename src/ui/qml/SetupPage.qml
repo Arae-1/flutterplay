@@ -2,15 +2,13 @@
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
-import Aero
+import org.kde.kirigami as Kirigami
 import local.arae.araeplay.app
 
-AppPage {
+Kirigami.Page {
     id: root
 
     title: i18nc("@title", "Connect to server")
-    padding: Theme.spacingLarge
-    refreshable: false
 
     readonly property bool connecting: Backend.state === Backend.Connecting
 
@@ -20,42 +18,23 @@ AppPage {
         }
     }
 
-    QQC2.Dialog {
+    Kirigami.PromptDialog {
         id: plainHttpDialog
 
-        parent: QQC2.Overlay.overlay
-        width: 420
         title: i18nc("@title:dialog", "Connect without encryption?")
-        onClosed: Backend.cancelPlainHttp()
-
-        contentItem: QQC2.Label {
-            text: i18nc("@info", "Other devices on the network can read the music and the login token.")
-            wrapMode: Text.Wrap
-        }
-
-        footer: RowLayout {
-            spacing: Theme.spacingMedium
-
-            Item {
-                Layout.fillWidth: true
-            }
-            QQC2.Button {
-                text: i18nc("@action:button", "Cancel")
-                onClicked: plainHttpDialog.close()
-            }
-            QQC2.Button {
-                highlighted: true
-                icon.name: "network-connect"
+        subtitle: i18nc("@info", "Other devices on the network can read the music and the login token.")
+        standardButtons: Kirigami.Dialog.Cancel
+        customFooterActions: [
+            Kirigami.Action {
                 text: i18nc("@action:button", "Connect")
-                onClicked: {
+                icon.name: "network-connect"
+                onTriggered: {
                     Backend.confirmPlainHttp();
                     plainHttpDialog.close();
                 }
             }
-            Item {
-                implicitWidth: Theme.spacingSmall
-            }
-        }
+        ]
+        onClosed: Backend.cancelPlainHttp()
     }
 
     Connections {
@@ -67,107 +46,82 @@ AppPage {
         }
     }
 
-    GlassPanel {
-        anchors.centerIn: parent
-        width: Math.min(parent.width, 480)
-        height: form.implicitHeight + Theme.spacingLarge * 2
-        topColor: Theme.cardTop
-        bottomColor: Theme.cardBottom
+    ColumnLayout {
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: Math.min(parent.width, Kirigami.Units.gridUnit * 28)
+        spacing: Kirigami.Units.largeSpacing
 
-        ColumnLayout {
-            id: form
-            anchors.fill: parent
-            anchors.margins: Theme.spacingLarge
-            spacing: Theme.spacingLarge
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Error
+            visible: Backend.errorMessage.length > 0
+            text: Backend.errorMessage
+        }
 
-            Message {
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Warning
+            visible: addressField.text.length > 0 && Backend.isPlainHttp(addressField.text)
+            text: i18nc("@info", "This address does not use encryption. Other devices on the network can read the music and the login token.")
+        }
+
+        Kirigami.FormLayout {
+            Layout.fillWidth: true
+
+            QQC2.TextField {
+                id: nameField
+                Kirigami.FormData.label: i18nc("@label:textbox", "Name:")
                 Layout.fillWidth: true
-                kind: Message.Error
-                visible: Backend.errorMessage.length > 0
-                text: Backend.errorMessage
+                text: Backend.profileName
+                enabled: !root.connecting
+                onAccepted: addressField.forceActiveFocus()
             }
 
-            Message {
+            QQC2.TextField {
+                id: addressField
+                Kirigami.FormData.label: i18nc("@label:textbox", "Server address:")
                 Layout.fillWidth: true
-                kind: Message.Warning
-                visible: addressField.text.length > 0 && Backend.isPlainHttp(addressField.text)
-                text: i18nc("@info", "This address does not use encryption. Other devices on the network can read the music and the login token.")
+                text: Backend.serverUrl
+                placeholderText: i18nc("@info:placeholder", "https://music.example.org")
+                inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoPredictiveText
+                enabled: !root.connecting
+                onAccepted: userField.forceActiveFocus()
             }
 
-            GridLayout {
+            QQC2.TextField {
+                id: userField
+                Kirigami.FormData.label: i18nc("@label:textbox", "User name:")
                 Layout.fillWidth: true
-                columns: 2
-                columnSpacing: Theme.spacingLarge
-                rowSpacing: Theme.spacingMedium
+                text: Backend.userName
+                enabled: !root.connecting
+                onAccepted: passwordField.forceActiveFocus()
+            }
 
-                QQC2.Label {
-                    text: i18nc("@label:textbox", "Name:")
-                    Layout.alignment: Qt.AlignRight
-                }
-                QQC2.TextField {
-                    id: nameField
-                    Layout.fillWidth: true
-                    text: Backend.profileName
-                    enabled: !root.connecting
-                    onAccepted: addressField.forceActiveFocus()
-                }
+            QQC2.TextField {
+                id: passwordField
+                Kirigami.FormData.label: i18nc("@label:textbox", "Password:")
+                Layout.fillWidth: true
+                echoMode: TextInput.Password
+                enabled: !root.connecting
+                onAccepted: root.connectNow()
+            }
 
-                QQC2.Label {
-                    text: i18nc("@label:textbox", "Server address:")
-                    Layout.alignment: Qt.AlignRight
-                }
-                QQC2.TextField {
-                    id: addressField
-                    Layout.fillWidth: true
-                    text: Backend.serverUrl
-                    placeholderText: i18nc("@info:placeholder", "https://music.example.org")
-                    inputMethodHints: Qt.ImhUrlCharactersOnly | Qt.ImhNoPredictiveText
-                    enabled: !root.connecting
-                    onAccepted: userField.forceActiveFocus()
+            RowLayout {
+                Kirigami.FormData.label: ""
+                spacing: Kirigami.Units.smallSpacing
+
+                QQC2.Button {
+                    icon.name: "network-connect"
+                    text: i18nc("@action:button", "Connect")
+                    enabled: !root.connecting && addressField.text.length > 0 && userField.text.length > 0 && passwordField.text.length > 0
+                    onClicked: root.connectNow()
                 }
 
-                QQC2.Label {
-                    text: i18nc("@label:textbox", "User name:")
-                    Layout.alignment: Qt.AlignRight
-                }
-                QQC2.TextField {
-                    id: userField
-                    Layout.fillWidth: true
-                    text: Backend.userName
-                    enabled: !root.connecting
-                    onAccepted: passwordField.forceActiveFocus()
-                }
-
-                QQC2.Label {
-                    text: i18nc("@label:textbox", "Password:")
-                    Layout.alignment: Qt.AlignRight
-                }
-                QQC2.TextField {
-                    id: passwordField
-                    Layout.fillWidth: true
-                    echoMode: TextInput.Password
-                    enabled: !root.connecting
-                    onAccepted: root.connectNow()
-                }
-
-                Item {
-                    implicitWidth: 1
-                }
-                RowLayout {
-                    spacing: Theme.spacingMedium
-
-                    QQC2.Button {
-                        highlighted: true
-                        icon.name: "network-connect"
-                        text: i18nc("@action:button", "Connect")
-                        enabled: !root.connecting && addressField.text.length > 0 && userField.text.length > 0 && passwordField.text.length > 0
-                        onClicked: root.connectNow()
-                    }
-
-                    QQC2.BusyIndicator {
-                        running: root.connecting
-                        visible: root.connecting
-                    }
+                QQC2.BusyIndicator {
+                    running: root.connecting
+                    visible: root.connecting
+                    implicitHeight: Kirigami.Units.iconSizes.smallMedium
+                    implicitWidth: implicitHeight
                 }
             }
         }

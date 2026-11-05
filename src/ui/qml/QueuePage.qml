@@ -2,49 +2,53 @@
 import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
-import Aero
+import org.kde.kirigami as Kirigami
 import local.arae.araeplay.app
 
 /// The songs that play now and next.
-AppPage {
+Kirigami.Page {
     id: root
 
     title: i18nc("@title", "Queue")
-    refreshable: false
+    padding: 0
 
-    barContent: [
-        QQC2.ToolButton {
+    actions: [
+        Kirigami.Action {
+            id: shuffleAction
+
             icon.name: "media-playlist-shuffle"
-            checked: Player.queue.shuffle
-            display: QQC2.AbstractButton.IconOnly
             text: i18nc("@action:button", "Shuffle")
-            QQC2.ToolTip.text: text
-            QQC2.ToolTip.visible: hovered
-            QQC2.ToolTip.delay: 500
-            onClicked: Player.queue.shuffle = !Player.queue.shuffle
+            checkable: true
+            onTriggered: Player.queue.shuffle = checked
         },
-        QQC2.ToolButton {
+        Kirigami.Action {
+            id: repeatAction
+
             // The repeat mode of the queue: 0 off, 1 all, 2 one song.
             icon.name: Player.queue.repeat === 2 ? "media-playlist-repeat-song" : "media-playlist-repeat"
-            checked: Player.queue.repeat !== 0
-            display: QQC2.AbstractButton.IconOnly
             text: Player.queue.repeat === 0 ? i18nc("@action:button", "Repeat") : Player.queue.repeat === 1 ? i18nc("@action:button", "Repeat all") : i18nc("@action:button", "Repeat one")
-            QQC2.ToolTip.text: text
-            QQC2.ToolTip.visible: hovered
-            QQC2.ToolTip.delay: 500
-            onClicked: Player.queue.repeat = (Player.queue.repeat + 1) % 3
+            checkable: true
+            onTriggered: Player.queue.repeat = (Player.queue.repeat + 1) % 3
         },
-        QQC2.ToolButton {
+        Kirigami.Action {
             icon.name: "edit-clear-list"
-            enabled: Player.queue.count > 0
-            display: QQC2.AbstractButton.IconOnly
             text: i18nc("@action:button", "Clear queue")
-            QQC2.ToolTip.text: text
-            QQC2.ToolTip.visible: hovered
-            QQC2.ToolTip.delay: 500
-            onClicked: Player.queue.clear()
+            enabled: Player.queue.count > 0
+            onTriggered: Player.queue.clear()
         }
     ]
+
+    // A click toggles "checked" and ends its binding. These bindings keep the buttons in step with the queue.
+    Binding {
+        target: shuffleAction
+        property: "checked"
+        value: Player.queue.shuffle
+    }
+    Binding {
+        target: repeatAction
+        property: "checked"
+        value: Player.queue.repeat !== 0
+    }
 
     ListView {
         id: list
@@ -133,23 +137,25 @@ AppPage {
             }
 
             contentItem: RowLayout {
-                spacing: Theme.spacingLarge
+                spacing: Kirigami.Units.largeSpacing
 
                 Item {
-                    Layout.preferredWidth: 36
-                    Layout.preferredHeight: Theme.iconSmall
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 2
+                    Layout.preferredHeight: Kirigami.Units.iconSizes.small
 
-                    Glyph {
+                    Kirigami.Icon {
                         anchors.centerIn: parent
+                        width: Kirigami.Units.iconSizes.small
+                        height: width
                         visible: delegate.isCurrent
-                        name: Player.controller.playing ? "media-playback-start" : "media-playback-pause"
+                        source: Player.controller.playing ? "media-playback-start" : "media-playback-pause"
                     }
                     QQC2.Label {
                         anchors.fill: parent
                         visible: !delegate.isCurrent
                         horizontalAlignment: Text.AlignRight
                         text: delegate.index + 1
-                        color: Theme.textMuted
+                        opacity: 0.7
                     }
                 }
                 QQC2.Label {
@@ -163,19 +169,19 @@ AppPage {
                     Layout.fillWidth: true
                     Layout.preferredWidth: 2
                     text: delegate.artistName
-                    color: Theme.textMuted
+                    opacity: 0.7
                     elide: Text.ElideRight
                 }
                 QQC2.Label {
                     text: Backend.formatDuration(delegate.durationMs)
-                    color: Theme.textMuted
+                    opacity: 0.7
                 }
             }
         }
 
-        Placeholder {
+        Kirigami.PlaceholderMessage {
             anchors.centerIn: parent
-            width: parent.width - Theme.sidebarWidth
+            width: parent.width - Kirigami.Units.gridUnit * 4
             visible: Player.queue.count === 0
             text: i18nc("@info:placeholder", "The queue is empty")
         }

@@ -2,6 +2,7 @@
 #include "integration/credentialstore.h"
 #include "ui/glue/coverartimageprovider.h"
 #include "ui/glue/playback.h"
+#include "ui/glue/search.h"
 #include "ui/glue/session.h"
 #include "ui/qmltypes.h"
 
@@ -38,9 +39,8 @@ int main(int argc, char *argv[])
     KAboutData::setApplicationData(aboutData);
     QApplication::setWindowIcon(QIcon::fromTheme(QStringLiteral("multimedia-audio-player")));
 
-    // The look of the application is its own style. Only a developer sets another style, for tests.
     if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE")) {
-        QQuickStyle::setStyle(QStringLiteral("AeroStyle"));
+        QQuickStyle::setStyle(QStringLiteral("org.kde.desktop"));
     }
 
     Araeplay::KeychainCredentialStore credentials;
@@ -59,6 +59,9 @@ int main(int argc, char *argv[])
     }
     PlaybackForeign::instance = &playback;
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &playback, &Araeplay::Playback::shutdown);
+
+    Araeplay::Search search(&session);
+    SearchForeign::instance = &search;
 
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("cover"), new Araeplay::CoverArtImageProvider(&session));
