@@ -64,6 +64,27 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    Kirigami.Action {
+        id: sidePanelAction
+
+        icon.name: checked ? "sidebar-collapse-right" : "sidebar-expand-right"
+        text: i18nc("@action:button", "Side panel")
+        shortcut: "F9"
+        checkable: true
+        enabled: root.ready
+        onToggled: AppSettings.sidePanelVisible = checked
+    }
+    // A click toggles "checked" and ends a binding. This keeps the action in step with the settings.
+    Binding {
+        target: sidePanelAction
+        property: "checked"
+        value: AppSettings.sidePanelVisible
+    }
+
+    contextDrawer: SidePanel {
+        available: root.ready
+    }
+
     globalDrawer: Kirigami.GlobalDrawer {
         id: mainDrawer
 
@@ -183,6 +204,13 @@ Kirigami.ApplicationWindow {
                     Layout.preferredWidth: Kirigami.Units.gridUnit * 18
                     onSearchRequested: text => root.search(text)
                     onCleared: Search.clear()
+                }
+                QQC2.ToolButton {
+                    action: sidePanelAction
+                    display: QQC2.AbstractButton.IconOnly
+                    QQC2.ToolTip.text: i18nc("@info:tooltip", "Show or hide the side panel (%1)", sidePanelAction.shortcut)
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
                 }
             }
         }

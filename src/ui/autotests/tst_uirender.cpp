@@ -110,6 +110,14 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("SongsPage"))));
         checkPage(window, QStringLiteral("SongsWithPlayingSong"));
 
+        // The side panel with the queue and with the song that plays. Closed again for the next images.
+        fixture.settings.setSidePanelVisible(true);
+        checkPage(window, QStringLiteral("PanelQueue"));
+        fixture.settings.setSidePanelModule(QStringLiteral("nowplaying"));
+        checkPage(window, QStringLiteral("PanelNowPlaying"));
+        fixture.settings.setSidePanelVisible(false);
+        fixture.settings.setSidePanelModule(QString());
+
         // The pointer over a row of a list.
         QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("ArtistsPage"))));
         QTest::qWait(700);

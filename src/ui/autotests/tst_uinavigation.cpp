@@ -75,6 +75,19 @@ private:
         return items;
     }
 
+    /// The item with a button text that the user can click, for example a tab of the side panel.
+    static QQuickItem *buttonWithText(QQuickWindow *window, const QString &text)
+    {
+        const auto items = itemsBelow(window->contentItem());
+        for (QQuickItem *item : items) {
+            if (item->isVisible() && item->metaObject()->indexOfProperty("text") >= 0 && item->property("text").toString() == text
+                && item->metaObject()->indexOfSignal("clicked()") >= 0) {
+                return item;
+            }
+        }
+        return nullptr;
+    }
+
     /// Press the keys for the characters of a text, one after the other.
     static void typeText(QQuickWindow *window, const QString &text)
     {
@@ -272,6 +285,53 @@ private Q_SLOTS:
         row->forceActiveFocus();
         QTest::keyClick(window, Qt::Key_Return);
         QTRY_COMPARE_WITH_TIMEOUT(fixture.playback.queue()->count(), 1, 5'000);
+    }
+
+    void sidePanelOpensAndRemembersItsState()
+    {
+        const QString file = configFile("panel");
+        {
+            UiFixture fixture(file);
+            QVERIFY(fixture.load());
+            QVERIFY(fixture.connectToServer());
+            QVERIFY(fixture.activate());
+            QQuickWindow *window = fixture.window;
+            QObject *panel = window->property("contextDrawer").value<QObject *>();
+            QVERIFY(panel);
+            QVERIFY(!panel->property("drawerOpen").toBool());
+            QVERIFY(!fixture.settings.sidePanelVisible());
+
+            // The shortcut opens the panel. The first module is the queue.
+            QTest::keyClick(window, Qt::Key_F9);
+            QVERIFY(fixture.settings.sidePanelVisible());
+            QTRY_COMPARE(panel->property("position").toDouble(), 1.0);
+            QCOMPARE(panel->property("activeModule").value<QObject *>()->property("moduleId").toString(), QStringLiteral("queue"));
+
+            // The button of the other module selects it.
+            QQuickItem *tab = nullptr;
+            QTRY_VERIFY((tab = buttonWithText(window, QStringLiteral("Now playing"))) != nullptr);
+            click(window, tab);
+            QCOMPARE(fixture.settings.sidePanelModule(), QStringLiteral("nowplaying"));
+            QCOMPARE(panel->property("activeModule").value<QObject *>()->property("moduleId").toString(), QStringLiteral("nowplaying"));
+
+            // The toggle button of the window closes the panel, and the shortcut opens it again.
+            QQuickItem *toggle = nullptr;
+            QTRY_VERIFY((toggle = buttonWithText(window, QStringLiteral("Side panel"))) != nullptr);
+            click(window, toggle);
+            QVERIFY(!fixture.settings.sidePanelVisible());
+            QTRY_COMPARE(panel->property("position").toDouble(), 0.0);
+            QTest::keyClick(window, Qt::Key_F9);
+            QVERIFY(fixture.settings.sidePanelVisible());
+            QTRY_COMPARE(panel->property("position").toDouble(), 1.0);
+        }
+
+        // A new window reads the file: the panel is open and shows the module that the user chose.
+        UiFixture again(file);
+        QVERIFY(again.load());
+        QVERIFY(again.connectToServer());
+        QObject *panel = again.window->property("contextDrawer").value<QObject *>();
+        QTRY_VERIFY(panel->property("drawerOpen").toBool());
+        QCOMPARE(panel->property("activeModule").value<QObject *>()->property("moduleId").toString(), QStringLiteral("nowplaying"));
     }
 };
 

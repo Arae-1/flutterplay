@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import QtQuick
+import QtQuick.Controls as QQC2
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+import local.arae.araeplay.app
+
+/// The module of the side panel with the song that plays: a large cover, the names, and the details of the file.
+PanelModule {
+    moduleId: "nowplaying"
+    title: i18nc("@title:tab side panel", "Now playing")
+    iconName: "media-album-cover"
+    component: Item {
+        id: view
+
+        readonly property bool hasSong: Player.controller.hasSong
+        readonly property var song: Player.controller.currentSong
+
+        QQC2.ScrollView {
+            anchors.fill: parent
+            visible: view.hasSong
+            contentWidth: availableWidth
+
+            ColumnLayout {
+                width: parent.width
+                spacing: Kirigami.Units.largeSpacing
+
+                CoverArt {
+                    Layout.fillWidth: true
+                    Layout.margins: Kirigami.Units.largeSpacing
+                    Layout.preferredHeight: width - 2 * Kirigami.Units.largeSpacing
+                    coverArtId: view.hasSong ? view.song.coverArtId : ""
+                }
+                Kirigami.Heading {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: Kirigami.Units.largeSpacing
+                    Layout.rightMargin: Kirigami.Units.largeSpacing
+                    level: 2
+                    wrapMode: Text.Wrap
+                    text: view.hasSong ? view.song.title : ""
+                }
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: Kirigami.Units.largeSpacing
+                    Layout.rightMargin: Kirigami.Units.largeSpacing
+                    wrapMode: Text.Wrap
+                    text: view.hasSong ? view.song.artistName : ""
+                }
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: Kirigami.Units.largeSpacing
+                    Layout.rightMargin: Kirigami.Units.largeSpacing
+                    wrapMode: Text.Wrap
+                    opacity: 0.7
+                    text: view.hasSong ? view.song.albumName : ""
+                }
+                Kirigami.FormLayout {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: Kirigami.Units.largeSpacing
+                    Layout.rightMargin: Kirigami.Units.largeSpacing
+
+                    QQC2.Label {
+                        Kirigami.FormData.label: i18nc("@label audio file format", "Format:")
+                        visible: text.length > 0
+                        text: view.hasSong ? view.song.suffix.toUpperCase() : ""
+                    }
+                    QQC2.Label {
+                        Kirigami.FormData.label: i18nc("@label audio bit rate", "Bit rate:")
+                        visible: view.hasSong && view.song.bitRate > 0
+                        text: view.hasSong ? i18nc("@info bit rate in kilobits per second", "%1 kbps", view.song.bitRate) : ""
+                    }
+                    QQC2.Label {
+                        Kirigami.FormData.label: i18nc("@label year of the album", "Year:")
+                        visible: view.hasSong && view.song.year > 0
+                        text: view.hasSong ? view.song.year : ""
+                    }
+                    QQC2.Label {
+                        Kirigami.FormData.label: i18nc("@label music genre", "Genre:")
+                        visible: text.length > 0
+                        text: view.hasSong ? view.song.genre : ""
+                    }
+                }
+            }
+        }
+
+        Kirigami.PlaceholderMessage {
+            anchors.centerIn: parent
+            width: parent.width - Kirigami.Units.gridUnit * 4
+            visible: !view.hasSong
+            text: i18nc("@info:placeholder", "Nothing is playing")
+        }
+    }
+}
