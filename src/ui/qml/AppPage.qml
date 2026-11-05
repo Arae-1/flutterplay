@@ -15,6 +15,8 @@ Item {
     property bool refreshable: true
     property real padding: 0
     default property alias content: contentItem.data
+    /// Items for the bar, before the button that reads the library again.
+    property alias barContent: barExtras.data
 
     /// The window of the application. Pages use it to open other pages.
     readonly property var shell: QQC2.ApplicationWindow.window
@@ -65,6 +67,11 @@ Item {
                     font.bold: true
                     font.pointSize: Theme.fontSizeTitle
                     elide: Text.ElideRight
+                }
+
+                RowLayout {
+                    id: barExtras
+                    spacing: Theme.spacingSmall
                 }
 
                 QQC2.ToolButton {

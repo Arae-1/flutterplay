@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "testing/fakenavidrome.h"
 #include "testing/memorycredentialstore.h"
+#include "core/player/clicktrack.h"
 #include "ui/glue/coverartimageprovider.h"
+#include "ui/glue/playback.h"
 #include "ui/glue/session.h"
 #include "ui/qmltypes.h"
 
@@ -11,6 +13,7 @@
 
 #include <QApplication>
 #include <QDir>
+#include <QFile>
 #include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
@@ -18,6 +21,8 @@
 #include <QSet>
 #include <QTemporaryDir>
 #include <QTest>
+
+#include <clocale>
 
 using namespace Araeplay;
 using namespace Araeplay::Testing;
@@ -81,8 +86,21 @@ private Q_SLOTS:
         FakeNavidrome server(6, 3, 5);
         QVERIFY(server.start());
 
+        // The songs of the fake server are a click track of 30 seconds. The audio output is the null output.
+        QTemporaryDir audioDir;
+        QVERIFY(audioDir.isValid());
+        QVERIFY(writeClickTrack(audioDir.filePath(QStringLiteral("click.wav")), 30));
+        QFile audioFile(audioDir.filePath(QStringLiteral("click.wav")));
+        QVERIFY(audioFile.open(QIODevice::ReadOnly));
+        server.streamData = audioFile.readAll();
+
         Session session(m_data.path(), m_cache.path(), &m_credentials);
         SessionForeign::instance = &session;
+        Playback playback(&session);
+        MpvPlayer::Options playerOptions;
+        playerOptions.audioOutput = QStringLiteral("null");
+        QVERIFY(playback.initialize(playerOptions));
+        PlaybackForeign::instance = &playback;
 
         QQmlApplicationEngine engine;
         engine.addImageProvider(QStringLiteral("cover"), new CoverArtImageProvider(&session));
@@ -107,6 +125,7 @@ private Q_SLOTS:
                                 QStringLiteral("GenresPage"),
                                 QStringLiteral("PlaylistsPage"),
                                 QStringLiteral("FavoritesPage"),
+                                QStringLiteral("QueuePage"),
                                 QStringLiteral("ServerPage")};
         for (const QString &page : pages) {
             QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, page)));
@@ -117,6 +136,15 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("AlbumsPage"))));
         QVERIFY(QMetaObject::invokeMethod(window, "pushPage", Q_ARG(QString, QStringLiteral("SongsPage")), Q_ARG(QVariant, albumProperties)));
         checkPage(window, QStringLiteral("AlbumSongs"));
+
+        // A queue with a song that plays, and the queue page.
+        playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 1);
+        QTRY_VERIFY_WITH_TIMEOUT(playback.controller()->positionMs() > 600, 15'000);
+        checkPage(window, QStringLiteral("NowPlaying"));
+        QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("QueuePage"))));
+        checkPage(window, QStringLiteral("QueuePlaying"));
+        QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("SongsPage"))));
+        checkPage(window, QStringLiteral("SongsWithPlayingSong"));
 
         // The pointer over a row of a list.
         QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("ArtistsPage"))));
@@ -139,6 +167,7 @@ int main(int argc, char *argv[])
 {
     KIconTheme::initTheme();
     QApplication app(argc, argv);
+    std::setlocale(LC_NUMERIC, "C"); // mpv needs the numeric locale "C".
     QQuickStyle::setStyle(QStringLiteral("AeroStyle"));
     // The offscreen platform uses the software backend. A developer can select a GPU backend (for example
     // "vulkan" with a software driver) to check the pages that need shader effects.

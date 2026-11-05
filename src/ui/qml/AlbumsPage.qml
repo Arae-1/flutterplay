@@ -13,6 +13,16 @@ AppPage {
 
     title: i18nc("@title", "Albums")
 
+    // The buttons play the songs of an artist or a genre, in the order of their albums.
+    barContent: PlayButtons {
+        visible: root.artistId.length > 0 || root.genre.length > 0
+        list: ({
+                artistId: root.artistId,
+                genre: root.genre,
+                sort: "album"
+            })
+    }
+
     AlbumGrid {
         anchors.fill: parent
         artistId: root.artistId

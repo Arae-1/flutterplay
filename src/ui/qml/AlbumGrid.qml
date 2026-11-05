@@ -37,6 +37,16 @@ GridView {
         starredOnly: root.starredOnly
     }
 
+    PlayMenu {
+        id: menu
+
+        property string albumId
+
+        onPlayRequested: Player.play({albumId: albumId})
+        onPlayNextRequested: Player.playNext({albumId: albumId})
+        onAddToQueueRequested: Player.addToQueue({albumId: albumId})
+    }
+
     delegate: QQC2.ItemDelegate {
         id: delegate
 
@@ -54,6 +64,19 @@ GridView {
         onClicked: {
             root.currentIndex = index;
             root.albumActivated(id, name);
+        }
+        Keys.onMenuPressed: {
+            menu.albumId = id;
+            menu.popup();
+        }
+
+        TapHandler {
+            acceptedButtons: Qt.RightButton
+            onTapped: {
+                root.currentIndex = delegate.index;
+                menu.albumId = delegate.id;
+                menu.popup();
+            }
         }
 
         contentItem: ColumnLayout {

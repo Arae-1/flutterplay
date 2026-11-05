@@ -19,6 +19,20 @@ ListView {
     property bool showAlbum: true
     property string sort
 
+    /// The list as Player.play() and the other functions of Player take it.
+    readonly property var playList: ({
+            albumId: albumId,
+            playlistId: playlistId,
+            genre: genre,
+            starredOnly: starredOnly,
+            sort: sort
+        })
+
+    /// Play the song in a row. The queue gets the songs of the list.
+    function playRow(row: int): void {
+        Player.play(playList, row);
+    }
+
     clip: true
     keyNavigationEnabled: true
     activeFocusOnTab: true
@@ -35,29 +49,70 @@ ListView {
         starredOnly: root.starredOnly
     }
 
+    PlayMenu {
+        id: menu
+
+        property int row: -1
+
+        onPlayRequested: root.playRow(row)
+        onPlayNextRequested: Player.playSongNext(songs.item(row))
+        onAddToQueueRequested: Player.addSongToQueue(songs.item(row))
+    }
+
     delegate: QQC2.ItemDelegate {
         id: delegate
 
         required property int index
+        required property string id
         required property string title
         required property string artistName
         required property string albumName
         required property int trackNumber
         required property real durationMs
 
+        /// The song of this row is the current song of the queue.
+        readonly property bool isCurrentSong: Player.controller.hasSong && Player.controller.currentSong.id === id
+
         width: root.contentAreaWidth
         highlighted: ListView.isCurrentItem && root.activeFocus
         onClicked: root.currentIndex = index
+        onDoubleClicked: root.playRow(index)
+        Keys.onReturnPressed: root.playRow(index)
+        Keys.onEnterPressed: root.playRow(index)
+        Keys.onMenuPressed: {
+            menu.row = index;
+            menu.popup();
+        }
+
+        TapHandler {
+            acceptedButtons: Qt.RightButton
+            onTapped: {
+                root.currentIndex = delegate.index;
+                menu.row = delegate.index;
+                menu.popup();
+            }
+        }
 
         contentItem: RowLayout {
             spacing: Theme.spacingLarge
 
-            QQC2.Label {
+            Item {
                 Layout.preferredWidth: 36
-                horizontalAlignment: Text.AlignRight
-                text: delegate.trackNumber > 0 ? delegate.trackNumber : ""
-                color: Theme.textMuted
-                visible: !root.playlistId
+                Layout.preferredHeight: Theme.iconSmall
+                visible: !root.playlistId || delegate.isCurrentSong
+
+                Glyph {
+                    anchors.centerIn: parent
+                    visible: delegate.isCurrentSong
+                    name: "media-playback-start"
+                }
+                QQC2.Label {
+                    anchors.fill: parent
+                    visible: !delegate.isCurrentSong
+                    horizontalAlignment: Text.AlignRight
+                    text: delegate.trackNumber > 0 ? delegate.trackNumber : ""
+                    color: Theme.textMuted
+                }
             }
             QQC2.Label {
                 Layout.fillWidth: true

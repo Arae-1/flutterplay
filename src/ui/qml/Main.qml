@@ -125,6 +125,7 @@ QQC2.ApplicationWindow {
         NowPlayingBar {
             Layout.fillWidth: true
             visible: root.ready
+            onQueueRequested: root.openPage("QueuePage")
         }
     }
 }

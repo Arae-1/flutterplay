@@ -27,6 +27,17 @@ ListView {
         starredOnly: root.starredOnly
     }
 
+    PlayMenu {
+        id: menu
+
+        property string artistId
+
+        // The songs of an artist play in the order of their albums.
+        onPlayRequested: Player.play({artistId: artistId, sort: "album"})
+        onPlayNextRequested: Player.playNext({artistId: artistId, sort: "album"})
+        onAddToQueueRequested: Player.addToQueue({artistId: artistId, sort: "album"})
+    }
+
     delegate: QQC2.ItemDelegate {
         id: delegate
 
@@ -41,6 +52,19 @@ ListView {
         onClicked: {
             root.currentIndex = index;
             root.artistActivated(id, name);
+        }
+        Keys.onMenuPressed: {
+            menu.artistId = id;
+            menu.popup();
+        }
+
+        TapHandler {
+            acceptedButtons: Qt.RightButton
+            onTapped: {
+                root.currentIndex = delegate.index;
+                menu.artistId = delegate.id;
+                menu.popup();
+            }
         }
 
         contentItem: RowLayout {

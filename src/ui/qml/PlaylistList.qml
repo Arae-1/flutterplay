@@ -24,6 +24,16 @@ ListView {
         entity: "playlist"
     }
 
+    PlayMenu {
+        id: menu
+
+        property string playlistId
+
+        onPlayRequested: Player.play({playlistId: playlistId})
+        onPlayNextRequested: Player.playNext({playlistId: playlistId})
+        onAddToQueueRequested: Player.addToQueue({playlistId: playlistId})
+    }
+
     delegate: QQC2.ItemDelegate {
         id: delegate
 
@@ -38,6 +48,19 @@ ListView {
         onClicked: {
             root.currentIndex = index;
             root.playlistActivated(id, name);
+        }
+        Keys.onMenuPressed: {
+            menu.playlistId = id;
+            menu.popup();
+        }
+
+        TapHandler {
+            acceptedButtons: Qt.RightButton
+            onTapped: {
+                root.currentIndex = delegate.index;
+                menu.playlistId = delegate.id;
+                menu.popup();
+            }
         }
 
         contentItem: RowLayout {
