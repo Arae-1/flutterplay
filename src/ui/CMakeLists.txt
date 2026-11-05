@@ -80,6 +80,8 @@ endif()
 install(TARGETS araeplay ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
 
 if(BUILD_TESTING)
+    add_subdirectory(autotests)
+
     # Smoke test: the application loads its QML offscreen and keeps running. A QML error ends it with exit code 255.
     # The test runs it for 5 s. Exit code 124 (stopped by the time limit) means success.
     add_test(NAME araeplay_loads_offscreen

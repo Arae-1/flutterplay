@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Renders every page of the application offscreen. With ARAEPLAY_SHOT_DIR set, the test also saves the images.
+# The test is not defined with araeplay_add_test(): the QML module of the application needs the keyword form of
+# target_link_libraries(), and ecm_add_test() uses the plain form.
+add_executable(tst_uirender tst_uirender.cpp)
+araeplay_add_app_qml(tst_uirender)
+target_link_libraries(tst_uirender PRIVATE
+    Araeplay::testing
+    Araeplay::integration
+    Qt6::Test
+    Qt6::Widgets
+    KF6::I18n
+    KF6::I18nQml
+    KF6::IconThemes)
+add_test(NAME tst_uirender COMMAND tst_uirender)
+set_tests_properties(tst_uirender PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent")
