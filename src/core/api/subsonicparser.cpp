@@ -284,4 +284,65 @@ ApiResult<StarredItems> parseStarred(const QJsonObject &response)
     items.songs = parseArray<Song>(starred.value(), QStringLiteral("song"), parseSong);
     return items;
 }
+
+ApiResult<ServerCapabilities> parseCapabilities(const QJsonObject &response)
+{
+    ServerCapabilities capabilities;
+    const QJsonArray extensions = response.value(QStringLiteral("openSubsonicExtensions")).toArray();
+    for (const QJsonValue &value : extensions) {
+        const QString name = value.toObject().value(QStringLiteral("name")).toString();
+        if (name == QLatin1String("indexBasedQueue")) {
+            capabilities.indexBasedQueue = true;
+        } else if (name == QLatin1String("formPost")) {
+            capabilities.formPost = true;
+        }
+    }
+    return capabilities;
+}
+
+namespace
+{
+/// The fields that both play queue replies share. The server leaves out the entries of an empty queue.
+ServerPlayQueue parsePlayQueueObject(const QJsonObject &object)
+{
+    ServerPlayQueue queue;
+    queue.songs = parseArray<Song>(object, QStringLiteral("entry"), parseSong);
+    queue.positionMs = object.value(QStringLiteral("position")).toInteger();
+    queue.changed = text(object, QStringLiteral("changed"));
+    queue.changedBy = text(object, QStringLiteral("changedBy"));
+    return queue;
+}
+} // namespace
+
+ApiResult<ServerPlayQueue> parsePlayQueue(const QJsonObject &response)
+{
+    const auto object = requireObject(response, QStringLiteral("playQueue"));
+    if (!object.ok()) {
+        return object.error();
+    }
+    ServerPlayQueue queue = parsePlayQueueObject(object.value());
+    const QString current = text(object.value(), QStringLiteral("current"));
+    for (qsizetype i = 0; i < queue.songs.size(); ++i) {
+        if (queue.songs.at(i).id == current) {
+            queue.currentIndex = static_cast<int>(i);
+            break;
+        }
+    }
+    if (queue.currentIndex < 0 && !queue.songs.isEmpty()) {
+        queue.currentIndex = 0;
+    }
+    return queue;
+}
+
+ApiResult<ServerPlayQueue> parsePlayQueueByIndex(const QJsonObject &response)
+{
+    const auto object = requireObject(response, QStringLiteral("playQueueByIndex"));
+    if (!object.ok()) {
+        return object.error();
+    }
+    ServerPlayQueue queue = parsePlayQueueObject(object.value());
+    const int index = object.value().value(QStringLiteral("currentIndex")).toInt(-1);
+    queue.currentIndex = index >= 0 && index < queue.songs.size() ? index : (queue.songs.isEmpty() ? -1 : 0);
+    return queue;
+}
 } // namespace Araeplay::SubsonicParser

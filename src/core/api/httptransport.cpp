@@ -52,6 +52,14 @@ QNetworkReply *HttpTransport::postJson(QNetworkRequest request, const QByteArray
     return reply;
 }
 
+QNetworkReply *HttpTransport::postForm(QNetworkRequest request, const QByteArray &body)
+{
+    request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
+    QNetworkReply *reply = m_manager->post(request, body);
+    prepareReply(reply);
+    return reply;
+}
+
 void HttpTransport::prepareReply(QNetworkReply *reply)
 {
     // The reply goes away after all slots of the finished signal have run, also when a context object was deleted.

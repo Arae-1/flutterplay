@@ -276,6 +276,83 @@ private Q_SLOTS:
     {
         QVERIFY(!NativeParser::parseSong(object(R"({"id":"s1"})")).isStarred());
     }
+
+    void capabilitiesFromExtensions()
+    {
+        const auto both = SubsonicParser::parseCapabilities(
+            object(R"({"openSubsonicExtensions":[{"name":"songLyrics","versions":[1,2]},{"name":"indexBasedQueue","versions":[1]},{"name":"formPost","versions":[1]}]})"));
+        QVERIFY(both.ok());
+        QVERIFY(both.value().indexBasedQueue);
+        QVERIFY(both.value().formPost);
+
+        const auto none = SubsonicParser::parseCapabilities(object(R"({"openSubsonicExtensions":[{"name":"songLyrics","versions":[1]}]})"));
+        QVERIFY(none.ok());
+        QVERIFY(!none.value().indexBasedQueue);
+        QVERIFY(!none.value().formPost);
+
+        QVERIFY(!SubsonicParser::parseCapabilities(object(R"({})")).value().formPost);
+    }
+
+    void playQueueFindsTheCurrentSongById()
+    {
+        const auto result = SubsonicParser::parsePlayQueue(object(
+            R"({"playQueue":{"current":"b","position":12345,"username":"ann","changed":"2026-11-05T01:02:03.4Z","changedBy":"other","entry":[{"id":"a","title":"A","duration":100},{"id":"b","title":"B"},{"id":"c"}]}})"));
+        QVERIFY(result.ok());
+        const ServerPlayQueue &queue = result.value();
+        QCOMPARE(queue.songs.size(), 3);
+        QCOMPARE(queue.currentIndex, 1);
+        QCOMPARE(queue.positionMs, 12345);
+        QCOMPARE(queue.changedBy, QStringLiteral("other"));
+        QCOMPARE(queue.changed, QStringLiteral("2026-11-05T01:02:03.4Z"));
+        QCOMPARE(queue.songs.first().durationMs, 100000);
+    }
+
+    void playQueueWithDuplicateSongsUsesTheFirstMatch()
+    {
+        const auto result = SubsonicParser::parsePlayQueue(object(R"({"playQueue":{"current":"a","entry":[{"id":"x"},{"id":"a"},{"id":"a"}]}})"));
+        QCOMPARE(result.value().currentIndex, 1);
+    }
+
+    void playQueueWithUnknownCurrentSongStartsAtTheFirstSong()
+    {
+        const auto result = SubsonicParser::parsePlayQueue(object(R"({"playQueue":{"current":"gone","entry":[{"id":"x"},{"id":"y"}]}})"));
+        QCOMPARE(result.value().currentIndex, 0);
+    }
+
+    void emptyPlayQueue()
+    {
+        // The server sends only the user name when it stores no queue.
+        const auto classic = SubsonicParser::parsePlayQueue(object(R"({"playQueue":{"username":"ann"}})"));
+        QVERIFY(classic.ok());
+        QVERIFY(classic.value().songs.isEmpty());
+        QCOMPARE(classic.value().currentIndex, -1);
+        QCOMPARE(classic.value().positionMs, 0);
+        const auto byIndex = SubsonicParser::parsePlayQueueByIndex(object(R"({"playQueueByIndex":{"username":"ann"}})"));
+        QVERIFY(byIndex.ok());
+        QCOMPARE(byIndex.value().currentIndex, -1);
+    }
+
+    void playQueueByIndexKeepsTheIndexOfDuplicates()
+    {
+        const auto result = SubsonicParser::parsePlayQueueByIndex(
+            object(R"({"playQueueByIndex":{"currentIndex":2,"position":500,"changedBy":"araeplay","entry":[{"id":"a"},{"id":"b"},{"id":"a"}]}})"));
+        QVERIFY(result.ok());
+        QCOMPARE(result.value().currentIndex, 2);
+        QCOMPARE(result.value().positionMs, 500);
+        QCOMPARE(result.value().changedBy, QStringLiteral("araeplay"));
+    }
+
+    void playQueueByIndexOutsideTheQueueStartsAtTheFirstSong()
+    {
+        const auto result = SubsonicParser::parsePlayQueueByIndex(object(R"({"playQueueByIndex":{"currentIndex":9,"entry":[{"id":"a"}]}})"));
+        QCOMPARE(result.value().currentIndex, 0);
+    }
+
+    void playQueueWithoutTheElementIsAParseError()
+    {
+        QCOMPARE(int(SubsonicParser::parsePlayQueue(object(R"({})")).error().kind), int(ApiError::Kind::Parse));
+        QCOMPARE(int(SubsonicParser::parsePlayQueueByIndex(object(R"({"playQueue":{}})")).error().kind), int(ApiError::Kind::Parse));
+    }
 };
 
 QTEST_APPLESS_MAIN(TestSubsonicParser)

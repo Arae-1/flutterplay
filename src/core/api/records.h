@@ -185,6 +185,21 @@ struct StarredItems {
     QList<Song> songs;
 };
 
+/// The play queue that the server stores for the user.
+struct ServerPlayQueue {
+    QList<Song> songs;
+    int currentIndex = -1; ///< -1 when the queue is empty.
+    qint64 positionMs = 0; ///< The position in the current song.
+    QString changed; ///< Time stamp text. Empty when the server does not report it.
+    QString changedBy; ///< The client name of the last writer. Empty when the server does not report it.
+};
+
+/// What a server can do beyond the base API, from getOpenSubsonicExtensions.
+struct ServerCapabilities {
+    bool indexBasedQueue = false; ///< getPlayQueueByIndex and savePlayQueueByIndex.
+    bool formPost = false; ///< The server reads the arguments from a POST body.
+};
+
 /// The state of the library scan on the server.
 struct ScanStatus {
     bool scanning = false;

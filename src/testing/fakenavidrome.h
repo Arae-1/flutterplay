@@ -41,7 +41,20 @@ public:
     bool messyGenres = false; ///< Genre texts differ in case from the genre list, and some albums have no genre.
     int extraGenres = 0; ///< The number of genres that the genre list holds in addition to "Rock" and "Pop".
     bool emptyStarred = false; ///< The list of starred items is empty.
+    bool indexBasedQueue = true; ///< The extension list has "indexBasedQueue" and the ByIndex endpoints answer.
+    QByteArray streamData; ///< The body of the "stream" endpoint. The endpoint answers with an error when it is empty.
     int missingSongs = 0; ///< The number of records of missing files. Only a request without "missing=false" lists them.
+
+    /// The play queue that the server stores for the user. A test can set it before a client reads it.
+    struct StoredPlayQueue {
+        QStringList ids;
+        int current = 0;
+        qint64 position = 0;
+        QString changed;
+        QString changedBy;
+    };
+    StoredPlayQueue playQueue;
+    int playQueueSaves = 0; ///< The number of successful save calls.
 
     int totalAlbums() const
     {
@@ -76,6 +89,9 @@ private:
     MockResponse handleSubsonic(const MockRequest &request);
     QString genreOf(int album) const;
     QJsonObject songJson(int artist, int album, int song) const;
+    /// The song with an id of the form "s<artist>-<album>-<song>". An empty object for any other id.
+    QJsonObject songJsonById(const QString &id) const;
+    MockResponse handlePlayQueue(const QString &endpoint, const QUrlQuery &parameters);
     QJsonObject albumJson(int artist, int album) const;
     QJsonObject artistJson(int artist) const;
     QByteArray subsonicOk(const QJsonObject &content) const;

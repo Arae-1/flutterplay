@@ -53,9 +53,29 @@ QUrl SubsonicClient::coverArtUrl(const QString &coverArtId, int size) const
     return requestUrl(QStringLiteral("getCoverArt"), parameters);
 }
 
-void SubsonicClient::send(const QString &endpoint, const QUrlQuery &parameters, QObject *context, EnvelopeCallback done)
+QUrl SubsonicClient::streamUrl(const QString &songId, int maxBitRateKbps) const
 {
-    QNetworkReply *reply = m_transport->get(HttpTransport::makeRequest(requestUrl(endpoint, parameters)));
+    QUrlQuery parameters;
+    parameters.addQueryItem(QStringLiteral("id"), songId);
+    if (maxBitRateKbps > 0) {
+        parameters.addQueryItem(QStringLiteral("maxBitRate"), QString::number(maxBitRateKbps));
+    } else {
+        parameters.addQueryItem(QStringLiteral("format"), QStringLiteral("raw"));
+    }
+    return requestUrl(QStringLiteral("stream"), parameters);
+}
+
+void SubsonicClient::send(const QString &endpoint, const QUrlQuery &parameters, QObject *context, EnvelopeCallback done, bool post)
+{
+    QUrl url = requestUrl(endpoint, parameters);
+    QNetworkReply *reply = nullptr;
+    if (post) {
+        const QByteArray body = url.query(QUrl::FullyEncoded).toUtf8();
+        url.setQuery(QString());
+        reply = m_transport->postForm(HttpTransport::makeRequest(url), body);
+    } else {
+        reply = m_transport->get(HttpTransport::makeRequest(url));
+    }
     connect(reply, &QNetworkReply::finished, context, [reply, done = std::move(done)]() {
         const ApiResult<QByteArray> body = HttpTransport::takeBody(reply);
         if (!body.ok()) {
@@ -123,5 +143,57 @@ void SubsonicClient::getPlaylist(const QString &playlistId, QObject *context, Ca
 void SubsonicClient::getStarred(QObject *context, Callback<StarredItems> done)
 {
     call<StarredItems>(QStringLiteral("getStarred2"), {}, context, SubsonicParser::parseStarred, std::move(done));
+}
+
+void SubsonicClient::getOpenSubsonicExtensions(QObject *context, Callback<ServerCapabilities> done)
+{
+    call<ServerCapabilities>(QStringLiteral("getOpenSubsonicExtensions"), {}, context, SubsonicParser::parseCapabilities, std::move(done));
+}
+
+void SubsonicClient::detectCapabilities(QObject *context, std::function<void()> done)
+{
+    getOpenSubsonicExtensions(context, [this, done = std::move(done)](ApiResult<ServerCapabilities> result) {
+        m_capabilities = result.ok() ? result.value() : ServerCapabilities();
+        done();
+    });
+}
+
+void SubsonicClient::getPlayQueue(QObject *context, Callback<ServerPlayQueue> done)
+{
+    if (m_capabilities.indexBasedQueue) {
+        call<ServerPlayQueue>(QStringLiteral("getPlayQueueByIndex"), {}, context, SubsonicParser::parsePlayQueueByIndex, std::move(done));
+    } else {
+        call<ServerPlayQueue>(QStringLiteral("getPlayQueue"), {}, context, SubsonicParser::parsePlayQueue, std::move(done));
+    }
+}
+
+void SubsonicClient::savePlayQueue(const QStringList &songIds, int currentIndex, qint64 positionMs, QObject *context, Callback<Nothing> done)
+{
+    QUrlQuery parameters;
+    for (const QString &id : songIds) {
+        parameters.addQueryItem(QStringLiteral("id"), id);
+    }
+    if (!songIds.isEmpty()) {
+        const int index = qBound(0, currentIndex, static_cast<int>(songIds.size()) - 1);
+        if (m_capabilities.indexBasedQueue) {
+            parameters.addQueryItem(QStringLiteral("currentIndex"), QString::number(index));
+        } else {
+            parameters.addQueryItem(QStringLiteral("current"), songIds.at(index));
+        }
+        parameters.addQueryItem(QStringLiteral("position"), QString::number(positionMs));
+    }
+    const QString endpoint = m_capabilities.indexBasedQueue ? QStringLiteral("savePlayQueueByIndex") : QStringLiteral("savePlayQueue");
+    send(
+        endpoint,
+        parameters,
+        context,
+        [done = std::move(done)](ApiResult<QJsonObject> envelope) {
+            if (!envelope.ok()) {
+                done(envelope.error());
+                return;
+            }
+            done(Nothing());
+        },
+        m_capabilities.formPost);
 }
 } // namespace Araeplay

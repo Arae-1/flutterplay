@@ -309,6 +309,187 @@ private Q_SLOTS:
         QCOMPARE(scan.result().value().lastScan, QStringLiteral("2026-11-01T00:00:00Z"));
     }
 
+    void streamUrlAsksForTheOriginalFile()
+    {
+        SubsonicClient client(profileFor(QUrl(QStringLiteral("http://host/nd"))), kPassword, &m_transport);
+        const QUrl url = client.streamUrl(QStringLiteral("s1"));
+        QCOMPARE(url.path(), QStringLiteral("/nd/rest/stream"));
+        const QUrlQuery query(url);
+        QCOMPARE(query.queryItemValue(QStringLiteral("id")), QStringLiteral("s1"));
+        QCOMPARE(query.queryItemValue(QStringLiteral("format")), QStringLiteral("raw"));
+        QVERIFY(!query.hasQueryItem(QStringLiteral("maxBitRate")));
+        const QString salt = query.queryItemValue(QStringLiteral("s"));
+        QCOMPARE(query.queryItemValue(QStringLiteral("t")), SubsonicAuth::makeToken(kPassword, salt));
+        QVERIFY(!url.toString().contains(kPassword));
+    }
+
+    void streamUrlWithALimitAllowsTranscoding()
+    {
+        SubsonicClient client(profileFor(QUrl(QStringLiteral("http://host"))), kPassword, &m_transport);
+        const QUrlQuery query(client.streamUrl(QStringLiteral("s1"), 192));
+        QCOMPARE(query.queryItemValue(QStringLiteral("maxBitRate")), QStringLiteral("192"));
+        QVERIFY(!query.hasQueryItem(QStringLiteral("format")));
+    }
+
+    void detectsCapabilities()
+    {
+        MockHttpServer server;
+        QVERIFY(server.start());
+        server.setHandler([](const MockRequest &) {
+            return json(okBody(R"("openSubsonicExtensions":[{"name":"indexBasedQueue","versions":[1]},{"name":"formPost","versions":[1]}])"));
+        });
+        SubsonicClient client(profileFor(server.url()), kPassword, &m_transport);
+        QVERIFY(!client.capabilities().indexBasedQueue);
+        bool done = false;
+        client.detectCapabilities(this, [&done]() {
+            done = true;
+        });
+        QTRY_VERIFY(done);
+        QVERIFY(client.capabilities().indexBasedQueue);
+        QVERIFY(client.capabilities().formPost);
+    }
+
+    void failedCapabilityReadGivesPlainCapabilities()
+    {
+        MockHttpServer server;
+        QVERIFY(server.start());
+        server.setHandler([](const MockRequest &) {
+            return json(failedBody(70, "The endpoint is not known"));
+        });
+        SubsonicClient client(profileFor(server.url()), kPassword, &m_transport);
+        bool done = false;
+        client.detectCapabilities(this, [&done]() {
+            done = true;
+        });
+        QTRY_VERIFY(done);
+        QVERIFY(!client.capabilities().indexBasedQueue);
+        QVERIFY(!client.capabilities().formPost);
+    }
+
+    void savePlayQueueWithSongIds()
+    {
+        MockHttpServer server;
+        QVERIFY(server.start());
+        server.setHandler([](const MockRequest &) {
+            return json(okBody());
+        });
+        SubsonicClient client(profileFor(server.url()), kPassword, &m_transport);
+        Capture<Nothing> capture;
+        client.savePlayQueue({QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("a")}, 2, 4500, this, capture.callback());
+        QTRY_VERIFY(capture.done());
+        QVERIFY(capture.result().ok());
+
+        const MockRequest request = server.requests().first();
+        QCOMPARE(request.method, QByteArray("GET"));
+        QCOMPARE(request.path, QStringLiteral("/rest/savePlayQueue"));
+        QCOMPARE(request.query.allQueryItemValues(QStringLiteral("id")), (QStringList{QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("a")}));
+        // The older call knows the current song only by its id.
+        QCOMPARE(request.query.queryItemValue(QStringLiteral("current")), QStringLiteral("a"));
+        QCOMPARE(request.query.queryItemValue(QStringLiteral("position")), QStringLiteral("4500"));
+        QVERIFY(!request.query.hasQueryItem(QStringLiteral("currentIndex")));
+    }
+
+    void savePlayQueueByIndexWithFormBody()
+    {
+        MockHttpServer server;
+        QVERIFY(server.start());
+        server.setHandler([](const MockRequest &request) {
+            return json(request.path == QLatin1String("/rest/getOpenSubsonicExtensions")
+                            ? okBody(R"("openSubsonicExtensions":[{"name":"indexBasedQueue","versions":[1]},{"name":"formPost","versions":[1]}])")
+                            : okBody());
+        });
+        SubsonicClient client(profileFor(server.url()), kPassword, &m_transport);
+        bool detected = false;
+        client.detectCapabilities(this, [&detected]() {
+            detected = true;
+        });
+        QTRY_VERIFY(detected);
+
+        Capture<Nothing> capture;
+        client.savePlayQueue({QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("a")}, 2, 4500, this, capture.callback());
+        QTRY_VERIFY(capture.done());
+        QVERIFY(capture.result().ok());
+
+        const MockRequest request = server.requests().last();
+        QCOMPARE(request.method, QByteArray("POST"));
+        QCOMPARE(request.path, QStringLiteral("/rest/savePlayQueueByIndex"));
+        QCOMPARE(request.headers.value("content-type"), QByteArray("application/x-www-form-urlencoded"));
+        // The login token is in the body and not in the address.
+        QVERIFY(request.query.isEmpty());
+        const QUrlQuery body(QString::fromUtf8(request.body));
+        QCOMPARE(body.allQueryItemValues(QStringLiteral("id")).size(), 3);
+        QCOMPARE(body.queryItemValue(QStringLiteral("currentIndex")), QStringLiteral("2"));
+        QVERIFY(!body.hasQueryItem(QStringLiteral("current")));
+        QCOMPARE(body.queryItemValue(QStringLiteral("u")), kUser);
+        QVERIFY(!body.queryItemValue(QStringLiteral("t")).isEmpty());
+    }
+
+    void savingAnEmptyQueueSendsNoCurrentSong()
+    {
+        MockHttpServer server;
+        QVERIFY(server.start());
+        server.setHandler([](const MockRequest &) {
+            return json(okBody());
+        });
+        SubsonicClient client(profileFor(server.url()), kPassword, &m_transport);
+        Capture<Nothing> capture;
+        client.savePlayQueue({}, -1, 0, this, capture.callback());
+        QTRY_VERIFY(capture.done());
+        const QUrlQuery query = server.requests().first().query;
+        QVERIFY(!query.hasQueryItem(QStringLiteral("id")));
+        QVERIFY(!query.hasQueryItem(QStringLiteral("current")));
+        QVERIFY(!query.hasQueryItem(QStringLiteral("position")));
+    }
+
+    void savePlayQueueReportsAnError()
+    {
+        MockHttpServer server;
+        QVERIFY(server.start());
+        server.setHandler([](const MockRequest &) {
+            return json(failedBody(0, "A generic error"));
+        });
+        SubsonicClient client(profileFor(server.url()), kPassword, &m_transport);
+        Capture<Nothing> capture;
+        client.savePlayQueue({QStringLiteral("a")}, 0, 0, this, capture.callback());
+        QTRY_VERIFY(capture.done());
+        QVERIFY(!capture.result().ok());
+        QCOMPARE(int(capture.result().error().kind), int(ApiError::Kind::Server));
+    }
+
+    void getPlayQueueUsesTheEndpointOfTheServer()
+    {
+        MockHttpServer server;
+        QVERIFY(server.start());
+        server.setHandler([](const MockRequest &request) {
+            if (request.path == QLatin1String("/rest/getOpenSubsonicExtensions")) {
+                return json(okBody(R"("openSubsonicExtensions":[{"name":"indexBasedQueue","versions":[1]}])"));
+            }
+            if (request.path == QLatin1String("/rest/getPlayQueueByIndex")) {
+                return json(okBody(R"("playQueueByIndex":{"currentIndex":1,"position":7,"entry":[{"id":"a"},{"id":"b"}]})"));
+            }
+            return json(okBody(R"("playQueue":{"current":"a","position":9,"entry":[{"id":"a"}]})"));
+        });
+        SubsonicClient client(profileFor(server.url()), kPassword, &m_transport);
+
+        Capture<ServerPlayQueue> classic;
+        client.getPlayQueue(this, classic.callback());
+        QTRY_VERIFY(classic.done());
+        QCOMPARE(server.requests().last().path, QStringLiteral("/rest/getPlayQueue"));
+        QCOMPARE(classic.result().value().positionMs, 9);
+
+        bool detected = false;
+        client.detectCapabilities(this, [&detected]() {
+            detected = true;
+        });
+        QTRY_VERIFY(detected);
+        Capture<ServerPlayQueue> byIndex;
+        client.getPlayQueue(this, byIndex.callback());
+        QTRY_VERIFY(byIndex.done());
+        QCOMPARE(server.requests().last().path, QStringLiteral("/rest/getPlayQueueByIndex"));
+        QCOMPARE(byIndex.result().value().currentIndex, 1);
+        QCOMPARE(byIndex.result().value().songs.size(), 2);
+    }
+
     void callbackDoesNotRunAfterTheContextIsDeleted()
     {
         MockHttpServer server;

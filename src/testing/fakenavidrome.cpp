@@ -119,6 +119,67 @@ QJsonObject FakeNavidrome::songJson(int artist, int album, int song) const
                        {"coverArt", QString(QStringLiteral("mf-") + songId(artist, album, song))}};
 }
 
+QJsonObject FakeNavidrome::songJsonById(const QString &id) const
+{
+    const QStringList parts = id.mid(1).split(QLatin1Char('-'));
+    if (!id.startsWith(QLatin1Char('s')) || parts.size() != 3) {
+        return {};
+    }
+    return songJson(parts.at(0).toInt(), parts.at(1).toInt(), parts.at(2).toInt());
+}
+
+MockResponse FakeNavidrome::handlePlayQueue(const QString &endpoint, const QUrlQuery &parameters)
+{
+    const bool byIndex = endpoint.endsWith(QLatin1String("ByIndex"));
+    if (byIndex && !indexBasedQueue) {
+        return jsonResponse(subsonicFailed(70, QStringLiteral("The endpoint is not known")));
+    }
+    if (endpoint.startsWith(QLatin1String("save"))) {
+        const QStringList ids = parameters.allQueryItemValues(QStringLiteral("id"));
+        int current = 0;
+        if (!ids.isEmpty()) {
+            if (byIndex) {
+                bool ok = false;
+                current = parameters.queryItemValue(QStringLiteral("currentIndex")).toInt(&ok);
+                if (!ok || current < 0 || current >= ids.size()) {
+                    return jsonResponse(subsonicFailed(10, QStringLiteral("Missing parameter currentIndex")));
+                }
+            } else {
+                // Like Navidrome: the first entry with the id is the current entry, and the default is the first entry.
+                current = std::max<int>(0, static_cast<int>(ids.indexOf(parameters.queryItemValue(QStringLiteral("current")))));
+            }
+        }
+        playQueue.ids = ids;
+        playQueue.current = current;
+        playQueue.position = parameters.queryItemValue(QStringLiteral("position")).toLongLong();
+        playQueue.changedBy = parameters.queryItemValue(QStringLiteral("c"));
+        playQueue.changed = QStringLiteral("2026-11-05T01:02:03.456789012Z");
+        ++playQueueSaves;
+        return jsonResponse(subsonicOk({}));
+    }
+
+    QJsonObject queue;
+    queue.insert(QStringLiteral("username"), user);
+    if (!playQueue.ids.isEmpty()) {
+        QJsonArray entries;
+        for (const QString &id : std::as_const(playQueue.ids)) {
+            if (const QJsonObject song = songJsonById(id); !song.isEmpty()) {
+                entries.append(song);
+            }
+        }
+        queue.insert(QStringLiteral("entry"), entries);
+        queue.insert(QStringLiteral("position"), playQueue.position);
+        queue.insert(QStringLiteral("changed"), playQueue.changed);
+        queue.insert(QStringLiteral("changedBy"), playQueue.changedBy);
+        if (byIndex) {
+            queue.insert(QStringLiteral("currentIndex"), playQueue.current);
+        } else {
+            queue.insert(QStringLiteral("current"), playQueue.ids.value(playQueue.current));
+        }
+    }
+    return jsonResponse(subsonicOk({{byIndex ? "playQueueByIndex" : "playQueue", queue}}));
+}
+
 QByteArray FakeNavidrome::subsonicOk(const QJsonObject &content) const
 {
     QJsonObject response = content;
@@ -233,9 +294,11 @@ MockResponse FakeNavidrome::handleNative(const MockRequest &request)
 MockResponse FakeNavidrome::handleSubsonic(const MockRequest &request)
 {
     const QString endpoint = request.path.mid(QStringLiteral("/rest/").size());
-    const QString salt = request.query.queryItemValue(QStringLiteral("s"));
-    const bool authenticated = request.query.queryItemValue(QStringLiteral("u")) == user && !salt.isEmpty()
-        && request.query.queryItemValue(QStringLiteral("t")) == SubsonicAuth::makeToken(password, salt);
+    // The extension "formPost": a POST request carries the arguments in the body.
+    const QUrlQuery parameters = request.method == "POST" ? QUrlQuery(QString::fromUtf8(request.body)) : request.query;
+    const QString salt = parameters.queryItemValue(QStringLiteral("s"));
+    const bool authenticated = parameters.queryItemValue(QStringLiteral("u")) == user && !salt.isEmpty()
+        && parameters.queryItemValue(QStringLiteral("t")) == SubsonicAuth::makeToken(password, salt);
     if (!authenticated) {
         return jsonResponse(subsonicFailed(40, QStringLiteral("Wrong username or password")));
     }
@@ -256,7 +319,11 @@ MockResponse FakeNavidrome::handleSubsonic(const MockRequest &request)
     }
     if (endpoint == QLatin1String("getOpenSubsonicExtensions")) {
         QJsonArray extensions;
-        for (const QString &name : {QStringLiteral("formPost"), QStringLiteral("songLyrics"), QStringLiteral("sonicSimilarity"), QStringLiteral("transcodeOffset")}) {
+        QStringList names{QStringLiteral("formPost"), QStringLiteral("songLyrics"), QStringLiteral("sonicSimilarity"), QStringLiteral("transcodeOffset")};
+        if (indexBasedQueue) {
+            names.append(QStringLiteral("indexBasedQueue"));
+        }
+        for (const QString &name : std::as_const(names)) {
             extensions.append(QJsonObject{{"name", name}, {"versions", QJsonArray{1}}});
         }
         return jsonResponse(subsonicOk({{"openSubsonicExtensions", extensions}}));
@@ -339,6 +406,18 @@ MockResponse FakeNavidrome::handleSubsonic(const MockRequest &request)
         QJsonObject album = albumJson(0, 0);
         album.insert(QStringLiteral("starred"), QStringLiteral("2026-10-02T00:00:00Z"));
         return jsonResponse(subsonicOk({{"starred2", QJsonObject{{"song", QJsonArray{song}}, {"album", QJsonArray{album}}}}}));
+    }
+    if (endpoint.endsWith(QLatin1String("PlayQueue")) || endpoint.endsWith(QLatin1String("PlayQueueByIndex"))) {
+        return handlePlayQueue(endpoint, parameters);
+    }
+    if (endpoint == QLatin1String("stream")) {
+        if (streamData.isEmpty()) {
+            return errorDocument(request, 70, QStringLiteral("Media file not found"));
+        }
+        MockResponse response;
+        response.contentType = "audio/wav";
+        response.body = streamData;
+        return response;
     }
     if (endpoint == QLatin1String("getCoverArt")) {
         const QString id = request.query.queryItemValue(QStringLiteral("id"));

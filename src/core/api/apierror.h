@@ -33,6 +33,10 @@ struct ApiError {
     }
 };
 
+/// The value of a call that returns no data, for example a call that only saves something.
+struct Nothing {
+};
+
 /// The result of an API call: a value or an error.
 template<typename T>
 class ApiResult

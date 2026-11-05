@@ -30,6 +30,9 @@ public:
     /// Start a POST request with a JSON body.
     QNetworkReply *postJson(QNetworkRequest request, const QByteArray &body);
 
+    /// Start a POST request with a body in the format application/x-www-form-urlencoded.
+    QNetworkReply *postForm(QNetworkRequest request, const QByteArray &body);
+
     /// A request for the URL with the standard settings (time-out and client name).
     static QNetworkRequest makeRequest(const QUrl &url);
 

@@ -289,6 +289,78 @@ private Q_SLOTS:
         QCOMPARE(extensions.subsonic().value(QStringLiteral("status")).toString(), QStringLiteral("ok"));
         QVERIFY(!extensions.subsonic().value(QStringLiteral("openSubsonicExtensions")).toArray().isEmpty());
     }
+
+    void playQueueRoundTrip()
+    {
+        FakeNavidrome server(1, 1, 3);
+        QVERIFY(server.start());
+
+        const auto url = [&server](const QString &endpoint, const QString &extra) {
+            const QString salt = QStringLiteral("fakesalt");
+            QUrl url = server.url();
+            url.setPath(QStringLiteral("/rest/") + endpoint);
+            url.setQuery(QStringLiteral("u=ann&s=%1&t=%2&v=1.16.1&c=testclient&f=json%3").arg(salt, SubsonicAuth::makeToken(server.password, salt), extra));
+            return url;
+        };
+
+        // An empty queue has only the user name.
+        const QJsonObject empty = fetch(url(QStringLiteral("getPlayQueueByIndex"), {})).subsonic().value(QStringLiteral("playQueueByIndex")).toObject();
+        QCOMPARE(empty.value(QStringLiteral("username")).toString(), QStringLiteral("ann"));
+        QVERIFY(!empty.contains(QStringLiteral("entry")));
+
+        const Answer saved = fetch(url(QStringLiteral("savePlayQueueByIndex"), QStringLiteral("&id=s0-0-2&id=s0-0-1&id=s0-0-2&currentIndex=2&position=1500")));
+        QCOMPARE(saved.subsonic().value(QStringLiteral("status")).toString(), QStringLiteral("ok"));
+        QCOMPARE(server.playQueueSaves, 1);
+        QCOMPARE(server.playQueue.changedBy, QStringLiteral("testclient"));
+
+        const QJsonObject byIndex = fetch(url(QStringLiteral("getPlayQueueByIndex"), {})).subsonic().value(QStringLiteral("playQueueByIndex")).toObject();
+        QCOMPARE(byIndex.value(QStringLiteral("currentIndex")).toInt(), 2);
+        QCOMPARE(byIndex.value(QStringLiteral("position")).toInteger(), 1500);
+        QCOMPARE(byIndex.value(QStringLiteral("entry")).toArray().size(), 3);
+        QCOMPARE(byIndex.value(QStringLiteral("changedBy")).toString(), QStringLiteral("testclient"));
+
+        // The older call finds the first entry with the id of the current song.
+        const QJsonObject classic = fetch(url(QStringLiteral("getPlayQueue"), {})).subsonic().value(QStringLiteral("playQueue")).toObject();
+        QCOMPARE(classic.value(QStringLiteral("current")).toString(), QStringLiteral("s0-0-2"));
+    }
+
+    void playQueueSaveByIndexChecksTheIndex()
+    {
+        FakeNavidrome server(1, 1, 3);
+        QVERIFY(server.start());
+        const QString salt = QStringLiteral("fakesalt");
+        QUrl url = server.url();
+        url.setPath(QStringLiteral("/rest/savePlayQueueByIndex"));
+        url.setQuery(QStringLiteral("u=ann&s=%1&t=%2&f=json&id=s0-0-0&currentIndex=5").arg(salt, SubsonicAuth::makeToken(server.password, salt)));
+        QCOMPARE(fetch(url).subsonic().value(QStringLiteral("status")).toString(), QStringLiteral("failed"));
+        QCOMPARE(server.playQueueSaves, 0);
+    }
+
+    void byIndexEndpointsAreUnknownWithoutTheExtension()
+    {
+        FakeNavidrome server(1, 1, 1);
+        server.indexBasedQueue = false;
+        QVERIFY(server.start());
+        const QString salt = QStringLiteral("fakesalt");
+        QUrl url = server.url();
+        url.setPath(QStringLiteral("/rest/getPlayQueueByIndex"));
+        url.setQuery(QStringLiteral("u=ann&s=%1&t=%2&f=json").arg(salt, SubsonicAuth::makeToken(server.password, salt)));
+        QCOMPARE(fetch(url).subsonic().value(QStringLiteral("status")).toString(), QStringLiteral("failed"));
+    }
+
+    void streamAnswersWithTheConfiguredBody()
+    {
+        FakeNavidrome server(1, 1, 1);
+        server.streamData = "RIFFdata";
+        QVERIFY(server.start());
+        const QString salt = QStringLiteral("fakesalt");
+        QUrl url = server.url();
+        url.setPath(QStringLiteral("/rest/stream"));
+        url.setQuery(QStringLiteral("u=ann&s=%1&t=%2&id=s0-0-0&format=raw").arg(salt, SubsonicAuth::makeToken(server.password, salt)));
+        const Answer answer = fetch(url);
+        QCOMPARE(answer.body, QByteArray("RIFFdata"));
+        QCOMPARE(answer.contentType, QStringLiteral("audio/wav"));
+    }
 };
 
 QTEST_MAIN(TestFakeNavidrome)

@@ -41,6 +41,20 @@ public:
     /// The signed URL of a cover art image. A size of zero asks for the original size.
     QUrl coverArtUrl(const QString &coverArtId, int size = 0) const;
 
+    /// The signed URL that streams a song. Without a bit rate limit the URL asks for the original file (format "raw").
+    /// A limit is in kilobits per second. The URL holds the login token: do not log it.
+    QUrl streamUrl(const QString &songId, int maxBitRateKbps = 0) const;
+
+    /// What the server supports. Plain until detectCapabilities() has finished.
+    const ServerCapabilities &capabilities() const
+    {
+        return m_capabilities;
+    }
+
+    /// Read the extensions of the server and use them for the play queue calls. The callback runs when the
+    /// read is done. A server that fails the read is treated like a server without extensions.
+    void detectCapabilities(QObject *context, std::function<void()> done);
+
     void ping(QObject *context, Callback<ServerInfo> done);
     void getScanStatus(QObject *context, Callback<ScanStatus> done);
     void getArtists(QObject *context, Callback<QList<Artist>> done);
@@ -51,10 +65,19 @@ public:
     void getPlaylists(QObject *context, Callback<QList<Playlist>> done);
     void getPlaylist(const QString &playlistId, QObject *context, Callback<PlaylistDetail> done);
     void getStarred(QObject *context, Callback<StarredItems> done);
+    void getOpenSubsonicExtensions(QObject *context, Callback<ServerCapabilities> done);
+
+    /// Read the play queue that the server stores. The call uses the index based endpoint when the server has it.
+    void getPlayQueue(QObject *context, Callback<ServerPlayQueue> done);
+    /// Store the play queue on the server. This replaces the queue of the user, also for other apps.
+    /// An empty list of songs clears the stored queue. The current index is ignored then.
+    /// The call uses the index based endpoint and a POST body when the server supports them.
+    void savePlayQueue(const QStringList &songIds, int currentIndex, qint64 positionMs, QObject *context, Callback<Nothing> done);
 
 private:
     using EnvelopeCallback = std::function<void(ApiResult<QJsonObject>)>;
-    void send(const QString &endpoint, const QUrlQuery &parameters, QObject *context, EnvelopeCallback done);
+    /// With "post" the arguments, also the login token, go in the body of a POST request and not in the address.
+    void send(const QString &endpoint, const QUrlQuery &parameters, QObject *context, EnvelopeCallback done, bool post = false);
 
     template<typename T>
     void call(const QString &endpoint,
@@ -66,6 +89,7 @@ private:
     ServerProfile m_profile;
     QString m_password;
     HttpTransport *m_transport;
+    ServerCapabilities m_capabilities;
 };
 
 template<typename T>
