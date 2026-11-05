@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 add_subdirectory(glue)
+add_subdirectory(aero)
+add_subdirectory(aerostyle)
 
 add_executable(araeplay)
 
