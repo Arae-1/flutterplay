@@ -6,7 +6,7 @@ import local.arae.araeplay.app
 
 /// The heart that marks a song, an album, or an artist as a favorite. A click toggles the mark.
 /// The owner gives the item (a Song, Album, or Artist value) and its state. The state changes when the owner sees the new data.
-/// The heart is a character of the text and not an icon, because the icon themes have no heart that is full and one that is empty.
+/// The two hearts are icons of the application, because the icon themes have no pair of a full and an empty heart.
 QQC2.ToolButton {
     id: root
 
@@ -27,13 +27,12 @@ QQC2.ToolButton {
     QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
     onClicked: Annotations.setStarred(root.item, !root.starred)
 
-    contentItem: QQC2.Label {
-        horizontalAlignment: Text.AlignHCenter
-        verticalAlignment: Text.AlignVCenter
-        font.pixelSize: Kirigami.Units.iconSizes.smallMedium
-        // U+2665 is the full heart and U+2661 is the empty heart.
-        text: root.starred ? "♥" : "♡"
-        color: root.starred ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
-        opacity: root.starred ? 1 : 0.6
+    contentItem: Kirigami.Icon {
+        implicitWidth: Kirigami.Units.iconSizes.smallMedium
+        implicitHeight: Kirigami.Units.iconSizes.smallMedium
+        source: root.starred ? "qrc:/icons/araeplay-favorite.svg" : "qrc:/icons/araeplay-unfavorite-symbolic.svg"
+        // The full heart has its own colour. The empty heart takes the colour of the text.
+        isMask: !root.starred
+        color: Kirigami.Theme.textColor
     }
 }

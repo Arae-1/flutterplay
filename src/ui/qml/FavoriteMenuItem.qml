@@ -12,7 +12,7 @@ QQC2.MenuItem {
     readonly property bool starred: root.item !== undefined && root.item !== null && root.item.starred === true
 
     enabled: root.item !== undefined && root.item !== null
-    icon.name: "love-symbolic"
+    icon.source: root.starred ? "qrc:/icons/araeplay-favorite.svg" : "qrc:/icons/araeplay-unfavorite-symbolic.svg"
     text: root.starred ? i18nc("@action:inmenu", "Remove from favorites") : i18nc("@action:inmenu", "Add to favorites")
     onTriggered: Annotations.setStarred(root.item, !root.starred)
 }

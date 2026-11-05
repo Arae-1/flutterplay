@@ -20,6 +20,7 @@ function(araeplay_add_app_qml target)
         ${dir}/qml/NowPlayingBar.qml
         ${dir}/qml/EqualizerModule.qml
         ${dir}/qml/FavoriteButton.qml
+        ${dir}/qml/ScrollingText.qml
         ${dir}/qml/FavoriteMenuItem.qml
         ${dir}/qml/PlaybackPage.qml
         ${dir}/qml/PlaybackSettings.qml
@@ -54,6 +55,14 @@ function(araeplay_add_app_qml target)
         ${dir}/qml/SongList.qml
         ${dir}/qml/SongsPage.qml
         ${dir}/qml/SyncStatusBar.qml)
+
+    # The heart icons. The icon themes have no heart that is full and one that is empty.
+    qt_add_resources(${target} "heart_icons"
+        PREFIX "/icons"
+        BASE ${dir}/icons
+        FILES
+            ${dir}/icons/araeplay-favorite.svg
+            ${dir}/icons/araeplay-unfavorite-symbolic.svg)
 
     target_link_libraries(${target} PRIVATE
         Araeplay::uiglue
