@@ -14,6 +14,9 @@ function(araeplay_add_app_qml target)
 
     ecm_target_qml_sources(${target} SOURCES
         ${dir}/qml/Main.qml
+        ${dir}/qml/ModeMenuItem.qml
+        ${dir}/qml/ModeToggle.qml
+        ${dir}/qml/PlaybackModeButton.qml
         ${dir}/qml/NowPlayingBar.qml
         ${dir}/qml/NowPlayingModule.qml
         ${dir}/qml/PanelModule.qml

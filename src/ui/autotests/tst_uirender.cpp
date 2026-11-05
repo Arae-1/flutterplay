@@ -105,6 +105,11 @@ private Q_SLOTS:
         playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 1);
         QTRY_VERIFY_WITH_TIMEOUT(playback.controller()->positionMs() > 600, 15'000);
         checkPage(window, QStringLiteral("NowPlaying"));
+        // The narrowest window that the application allows. The bar must still show the song and the buttons.
+        const QSize wideSize = window->size();
+        window->resize(window->minimumWidth(), wideSize.height());
+        checkPage(window, QStringLiteral("NowPlayingNarrow"));
+        window->resize(wideSize);
         QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("QueuePage"))));
         checkPage(window, QStringLiteral("QueuePlaying"));
         QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("SongsPage"))));

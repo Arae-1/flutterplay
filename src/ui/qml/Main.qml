@@ -237,6 +237,14 @@ Kirigami.ApplicationWindow {
                 Layout.fillWidth: true
                 visible: root.ready
                 onQueueRequested: root.openPage("QueuePage")
+                onArtistRequested: (artistId, artistName) => root.pushPage("AlbumsPage", {
+                    artistId: artistId,
+                    title: artistName
+                })
+                onAlbumRequested: (albumId, albumName) => root.pushPage("SongsPage", {
+                    albumId: albumId,
+                    title: albumName
+                })
             }
         }
     }
