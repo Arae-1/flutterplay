@@ -5,7 +5,7 @@ A desktop music player for [Navidrome](https://www.navidrome.org/). It uses Qt 6
 It runs on Linux and is developed for KDE Plasma.
 
 Status: early development. The application browses a Navidrome library, plays songs, and keeps the play queue in step with the server.
-The design is in [DESIGN.md](DESIGN.md).
+The design is in [DESIGN.md](DESIGN.md). The work that is not done is in [ROADMAP.md](ROADMAP.md).
 
 ## Build requirements
 
