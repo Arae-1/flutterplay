@@ -1,0 +1,275 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// These tests use the fake server only. No test talks to a real server.
+#include "core/player/clicktrack.h"
+#include "testing/fakenavidrome.h"
+#include "testing/memorycredentialstore.h"
+#include "ui/glue/playback.h"
+#include "ui/glue/session.h"
+
+#include <KLocalizedString>
+
+#include <QFile>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTest>
+
+#include <clocale>
+
+using namespace Araeplay;
+using namespace Araeplay::Testing;
+
+class TestPlayback : public QObject
+{
+    Q_OBJECT
+
+private:
+    QTemporaryDir m_data;
+    QTemporaryDir m_cache;
+    QTemporaryDir m_audio;
+    MemoryCredentialStore m_credentials;
+    QByteArray m_wav;
+
+    struct Fixture {
+        Fixture(TestPlayback *test)
+            : session(test->m_data.path(), test->m_cache.path(), &test->m_credentials)
+            , playback(&session)
+        {
+        }
+        Session session;
+        Playback playback;
+    };
+
+    /// A session and a playback object for the fake server. The audio output is the null output.
+    std::unique_ptr<Fixture> makeFixture(FakeNavidrome &server)
+    {
+        server.streamData = m_wav;
+        auto fixture = std::make_unique<Fixture>(this);
+        MpvPlayer::Options options;
+        options.audioOutput = QStringLiteral("null");
+        QString error;
+        if (!fixture->playback.initialize(options, &error)) {
+            qFatal("%s", qPrintable(error));
+        }
+        fixture->session.start();
+        fixture->session.connectToServer(QString(), server.url().toString(), server.user, server.password);
+        fixture->session.confirmPlainHttp();
+        return fixture;
+    }
+
+    static void waitForLibrary(Session &session)
+    {
+        QTRY_COMPARE_WITH_TIMEOUT(session.state(), Session::Ready, 15'000);
+        QTRY_VERIFY_WITH_TIMEOUT(!session.isSyncing(), 30'000);
+    }
+
+    static QStringList queueIds(const PlayQueueModel &queue)
+    {
+        QStringList ids;
+        for (const Song &song : queue.songs()) {
+            ids.append(song.id);
+        }
+        return ids;
+    }
+
+private Q_SLOTS:
+    void initTestCase()
+    {
+        std::setlocale(LC_NUMERIC, "C"); // mpv needs the numeric locale "C".
+        KLocalizedString::setApplicationDomain("araeplay");
+        QVERIFY(m_audio.isValid());
+        const QString path = m_audio.filePath(QStringLiteral("click.wav"));
+        QVERIFY(writeClickTrack(path, 30));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        m_wav = file.readAll();
+    }
+
+    void init()
+    {
+        QDir(m_data.path()).removeRecursively();
+        QDir(m_cache.path()).removeRecursively();
+        m_credentials.passwords.clear();
+    }
+
+    void restoresTheStoredQueueWithoutPlaying()
+    {
+        FakeNavidrome server(1, 1, 5);
+        server.playQueue = {{QStringLiteral("s0-0-3"), QStringLiteral("s0-0-1"), QStringLiteral("s0-0-4")}, 1, 8000, {}, QStringLiteral("other app")};
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(f->session);
+
+        QTRY_COMPARE_WITH_TIMEOUT(f->playback.queue()->count(), 3, 10'000);
+        QCOMPARE(f->playback.queue()->currentIndex(), 1);
+        QCOMPARE(f->playback.queue()->currentSong().id, QStringLiteral("s0-0-1"));
+        QCOMPARE(f->playback.controller()->positionMs(), 8000);
+        QVERIFY(!f->playback.controller()->isPlaying());
+        // The restore reads the queue. It writes nothing.
+        QTest::qWait(300);
+        QCOMPARE(server.playQueueSaves, 0);
+        QCOMPARE(server.hits(QStringLiteral("/rest/stream")), 0);
+
+        // A play command continues at the stored position.
+        f->playback.controller()->play();
+        QTRY_VERIFY_WITH_TIMEOUT(f->playback.controller()->positionMs() >= 7900, 15'000);
+        QVERIFY(f->playback.controller()->isPlaying());
+    }
+
+    void playReplacesTheQueueWithTheSongsOfAList()
+    {
+        FakeNavidrome server(2, 2, 4);
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(f->session);
+
+        f->playback.play({{QStringLiteral("albumId"), QStringLiteral("al1-0")}}, 2);
+        QTRY_COMPARE_WITH_TIMEOUT(f->playback.queue()->count(), 4, 10'000);
+        QCOMPARE(f->playback.queue()->currentSong().id, QStringLiteral("s1-0-2"));
+        QCOMPARE(f->playback.queue()->songAt(0).id, QStringLiteral("s1-0-0"));
+        QVERIFY(f->playback.controller()->isPlaying());
+        QTRY_VERIFY_WITH_TIMEOUT(f->playback.controller()->positionMs() > 500, 15'000);
+        QVERIFY(f->playback.errorMessage().isEmpty());
+
+        // The stream request asks for the original file.
+        MockRequest request;
+        for (const MockRequest &candidate : server.http().requests()) {
+            if (candidate.path == QLatin1String("/rest/stream")) {
+                request = candidate;
+            }
+        }
+        QCOMPARE(request.path, QStringLiteral("/rest/stream"));
+        QCOMPARE(request.query.queryItemValue(QStringLiteral("id")), QStringLiteral("s1-0-2"));
+        QCOMPARE(request.query.queryItemValue(QStringLiteral("format")), QStringLiteral("raw"));
+    }
+
+    void playNextAndAddUseTheLists()
+    {
+        FakeNavidrome server(2, 2, 3);
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(f->session);
+
+        f->playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}});
+        QTRY_COMPARE_WITH_TIMEOUT(f->playback.queue()->count(), 3, 10'000);
+        f->playback.playNext({{QStringLiteral("albumId"), QStringLiteral("al1-1")}});
+        QTRY_COMPARE_WITH_TIMEOUT(f->playback.queue()->count(), 6, 10'000);
+        QCOMPARE(queueIds(*f->playback.queue()).mid(0, 5),
+                 (QStringList{QStringLiteral("s0-0-0"), QStringLiteral("s1-1-0"), QStringLiteral("s1-1-1"), QStringLiteral("s1-1-2"), QStringLiteral("s0-0-1")}));
+        f->playback.addToQueue({{QStringLiteral("playlistId"), QStringLiteral("p1")}});
+        QTRY_COMPARE_WITH_TIMEOUT(f->playback.queue()->count(), 8, 10'000);
+        // The playlist keeps its own order.
+        QCOMPARE(queueIds(*f->playback.queue()).mid(6), (QStringList{QStringLiteral("s0-0-1"), QStringLiteral("s0-0-0")}));
+        QCOMPARE(f->playback.queue()->currentSong().id, QStringLiteral("s0-0-0"));
+    }
+
+    void artistSongsPlayInTheOrderOfTheirAlbums()
+    {
+        FakeNavidrome server(2, 2, 2);
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(f->session);
+
+        f->playback.addToQueue({{QStringLiteral("artistId"), QStringLiteral("ar1")}, {QStringLiteral("sort"), QStringLiteral("album")}});
+        QTRY_COMPARE_WITH_TIMEOUT(f->playback.queue()->count(), 4, 10'000);
+        QCOMPARE(queueIds(*f->playback.queue()), (QStringList{QStringLiteral("s1-0-0"), QStringLiteral("s1-0-1"), QStringLiteral("s1-1-0"), QStringLiteral("s1-1-1")}));
+    }
+
+    void singleSongActions()
+    {
+        FakeNavidrome server(1, 1, 3);
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(f->session);
+        Song song;
+        song.id = QStringLiteral("s0-0-2");
+        f->playback.addSongToQueue(QVariant::fromValue(song));
+        song.id = QStringLiteral("s0-0-1");
+        f->playback.playSongNext(QVariant::fromValue(song));
+        QCOMPARE(queueIds(*f->playback.queue()), (QStringList{QStringLiteral("s0-0-2"), QStringLiteral("s0-0-1")}));
+        // A value that is not a song does nothing.
+        f->playback.addSongToQueue(QVariant(QStringLiteral("text")));
+        QCOMPARE(f->playback.queue()->count(), 2);
+    }
+
+    void aLongListGivesTheSongsFromTheRow()
+    {
+        FakeNavidrome server(1, 21, 100);
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(f->session);
+
+        f->playback.play({}, 2050);
+        QTRY_COMPARE_WITH_TIMEOUT(f->playback.queue()->count(), 50, 20'000);
+        QCOMPARE(f->playback.queue()->currentIndex(), 0);
+    }
+
+    void queueChangesGoToTheServer()
+    {
+        FakeNavidrome server(1, 1, 3);
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(f->session);
+        // The read of the stored queue has to end first. The server has no stored queue, so there is no signal to wait for.
+        QTRY_VERIFY_WITH_TIMEOUT(server.hits(QStringLiteral("/rest/getPlayQueueByIndex")) == 1, 10'000);
+        QTest::qWait(100);
+
+        f->playback.addToQueue({{QStringLiteral("albumId"), QStringLiteral("al0-0")}});
+        QTRY_COMPARE_WITH_TIMEOUT(f->playback.queue()->count(), 3, 10'000);
+        // The default delay of the write is two seconds.
+        QTRY_COMPARE_WITH_TIMEOUT(server.playQueueSaves, 1, 10'000);
+        QCOMPARE(server.playQueue.ids, queueIds(*f->playback.queue()));
+        QCOMPARE(server.playQueue.changedBy, QStringLiteral("araeplay"));
+    }
+
+    void shutdownWritesAtOnce()
+    {
+        FakeNavidrome server(1, 1, 3);
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(f->session);
+        QTRY_VERIFY_WITH_TIMEOUT(server.hits(QStringLiteral("/rest/getPlayQueueByIndex")) == 1, 10'000);
+        QTest::qWait(100);
+
+        f->playback.addToQueue({{QStringLiteral("albumId"), QStringLiteral("al0-0")}});
+        QTRY_COMPARE_WITH_TIMEOUT(f->playback.queue()->count(), 3, 10'000);
+        f->playback.shutdown();
+        QCOMPARE(server.playQueueSaves, 1);
+        QCOMPARE(server.playQueue.ids.size(), 3);
+    }
+
+    void aSongThatCannotPlayGivesAMessage()
+    {
+        FakeNavidrome server(1, 1, 2);
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        server.streamData.clear(); // The server answers with an error document.
+        waitForLibrary(f->session);
+
+        f->playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}});
+        QTRY_VERIFY_WITH_TIMEOUT(!f->playback.errorMessage().isEmpty(), 15'000);
+        QVERIFY(!f->playback.errorMessage().contains(QStringLiteral("t=")));
+        f->playback.dismissError();
+        QVERIFY(f->playback.errorMessage().isEmpty());
+    }
+
+    void forgettingTheServerClearsTheQueue()
+    {
+        FakeNavidrome server(1, 1, 3);
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(f->session);
+
+        f->playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}});
+        QTRY_COMPARE_WITH_TIMEOUT(f->playback.queue()->count(), 3, 10'000);
+        f->session.forgetServer();
+        QCOMPARE(f->playback.queue()->count(), 0);
+        QVERIFY(!f->playback.controller()->isPlaying());
+        // Without a server a play command does nothing.
+        f->playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}});
+        QTest::qWait(100);
+        QCOMPARE(f->playback.queue()->count(), 0);
+    }
+};
+
+QTEST_MAIN(TestPlayback)
+#include "tst_playback.moc"

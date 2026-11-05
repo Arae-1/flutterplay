@@ -57,6 +57,11 @@ CoverArtCache *Session::coverArtCache() const
     return m_server ? m_server->coverArt.get() : nullptr;
 }
 
+SubsonicClient *Session::subsonic() const
+{
+    return m_server ? m_server->subsonic.get() : nullptr;
+}
+
 QString Session::formatDuration(qint64 durationMs)
 {
     return Araeplay::formatDuration(durationMs);

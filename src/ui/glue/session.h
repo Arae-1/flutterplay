@@ -117,6 +117,10 @@ public:
     /// The cover art cache of the active server. Null when no server is set up.
     CoverArtCache *coverArtCache() const;
 
+    /// The client of the active server. Null when no server is set up. The pointer is valid until the next
+    /// libraryChanged() signal.
+    SubsonicClient *subsonic() const;
+
     /// Load the saved profile. Call this once after the construction.
     Q_INVOKABLE void start();
 

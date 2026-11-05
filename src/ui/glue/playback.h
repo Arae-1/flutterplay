@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include "core/player/mpvplayer.h"
+#include "core/player/playbackcontroller.h"
+#include "core/queue/playqueuemodel.h"
+#include "core/queue/playqueuesync.h"
+
+#include <QObject>
+#include <QVariantMap>
+
+#include <memory>
+
+namespace Araeplay
+{
+class Session;
+
+/// Playback for the user interface: the audio player, the play queue, and the sync of the queue with the server.
+///
+/// The object follows the session. A new server gets the stream addresses of its client, and the queue
+/// that the server stores. When the server goes away, the queue is cleared and the audio stops,
+/// because the song ids belong to that server.
+///
+/// A "list" in the functions below is a map that selects songs of the library cache. The keys are
+/// "albumId", "artistId", "genre", "playlistId", "starredOnly", and "sort". All keys are optional.
+/// A list holds at most kMaxListSongs songs.
+class Playback : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(Araeplay::PlaybackController *controller READ controller CONSTANT)
+    Q_PROPERTY(Araeplay::PlayQueueModel *queue READ queue CONSTANT)
+    /// The reason that the last song did not play, as a translated text. Empty when there is none.
+    Q_PROPERTY(QString errorMessage READ errorMessage NOTIFY errorChanged)
+
+public:
+    /// The most songs that one action puts into the queue.
+    static constexpr int kMaxListSongs = 2000;
+
+    /// The session must outlive the object.
+    explicit Playback(Session *session, QObject *parent = nullptr);
+    ~Playback() override;
+
+    /// Start the audio player. Return false on failure. The error text is then in "error".
+    /// Call this once, before any other function.
+    bool initialize(const MpvPlayer::Options &options, QString *error = nullptr);
+
+    PlaybackController *controller() const
+    {
+        return m_controller.get();
+    }
+    PlayQueueModel *queue()
+    {
+        return &m_queue;
+    }
+    QString errorMessage() const
+    {
+        return m_errorMessage;
+    }
+
+    /// Replace the queue with a list and play from the song in "row" of the list.
+    /// A list with more songs than kMaxListSongs gives the songs from "row" on.
+    Q_INVOKABLE void play(const QVariantMap &list, int row = 0);
+    /// Put the songs of a list after the current song.
+    Q_INVOKABLE void playNext(const QVariantMap &list);
+    /// Put the songs of a list at the end of the queue.
+    Q_INVOKABLE void addToQueue(const QVariantMap &list);
+
+    /// The same actions for one song. The song is a Song value, for example from LibraryModel::item().
+    Q_INVOKABLE void playSongNext(const QVariant &song);
+    Q_INVOKABLE void addSongToQueue(const QVariant &song);
+
+    Q_INVOKABLE void dismissError();
+
+    /// Write the queue to the server and wait until the write has ended (at most two seconds).
+    /// Call this when the application quits.
+    void shutdown();
+
+Q_SIGNALS:
+    void errorChanged();
+
+private:
+    enum class Mode {
+        Play,
+        PlayNext,
+        Append,
+    };
+    struct Fetched {
+        QList<Song> songs;
+        int startRow = 0;
+    };
+
+    void useList(const QVariantMap &list, int row, Mode mode);
+    void applySongs(const QList<Song> &songs, int startRow, Mode mode);
+    /// Follow a change of the server of the session.
+    void bindServer();
+    void setError(const QString &message);
+
+    Session *m_session;
+    MpvPlayer m_player;
+    PlayQueueModel m_queue;
+    std::unique_ptr<PlaybackController> m_controller;
+    std::unique_ptr<PlayQueueSync> m_sync;
+    SubsonicClient *m_client = nullptr;
+    QString m_errorMessage;
+};
+} // namespace Araeplay

@@ -3,11 +3,14 @@
 araeplay_add_module(uiglue
     SOURCES
         coverartimageprovider.cpp
+        playback.cpp
         session.cpp
     PUBLIC_LIBS
         Araeplay::api
         Araeplay::library
         Araeplay::integration
+        Araeplay::queue
+        Araeplay::player
         Qt6::Core
         Qt6::Network
         Qt6::Quick

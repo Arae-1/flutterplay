@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "integration/credentialstore.h"
 #include "ui/glue/coverartimageprovider.h"
+#include "ui/glue/playback.h"
 #include "ui/glue/session.h"
 #include "ui/qmltypes.h"
 
@@ -14,6 +15,9 @@
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
 #include <QStandardPaths>
+
+#include <clocale>
+#include <cstdio>
 
 int main(int argc, char *argv[])
 {
@@ -44,6 +48,17 @@ int main(int argc, char *argv[])
                               QStandardPaths::writableLocation(QStandardPaths::CacheLocation),
                               &credentials);
     SessionForeign::instance = &session;
+
+    // mpv needs the numeric locale "C". Qt sets the locale of the environment when the application starts.
+    std::setlocale(LC_NUMERIC, "C");
+    Araeplay::Playback playback(&session);
+    QString playerError;
+    if (!playback.initialize({}, &playerError)) {
+        std::fprintf(stderr, "%s\n", qPrintable(i18nc("@info", "The audio player cannot start: %1", playerError)));
+        return 1;
+    }
+    PlaybackForeign::instance = &playback;
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, &playback, &Araeplay::Playback::shutdown);
 
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("cover"), new Araeplay::CoverArtImageProvider(&session));

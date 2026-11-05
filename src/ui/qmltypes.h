@@ -6,6 +6,7 @@
 
 #include "core/library/librarymodel.h"
 #include "core/library/libraryservice.h"
+#include "ui/glue/playback.h"
 #include "ui/glue/session.h"
 
 #include <QJSEngine>
@@ -38,5 +39,34 @@ struct LibraryModelForeign {
 struct LibraryServiceForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::LibraryService)
+    QML_ANONYMOUS
+};
+
+struct PlaybackForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Playback)
+    QML_NAMED_ELEMENT(Player)
+    QML_SINGLETON
+
+public:
+    /// The application makes the playback object and sets it here before it loads the QML.
+    inline static Araeplay::Playback *instance = nullptr;
+
+    static Araeplay::Playback *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+struct PlaybackControllerForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::PlaybackController)
+    QML_ANONYMOUS
+};
+
+struct PlayQueueModelForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::PlayQueueModel)
     QML_ANONYMOUS
 };

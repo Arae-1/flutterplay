@@ -1,0 +1,185 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "ui/glue/playback.h"
+
+#include "ui/glue/session.h"
+
+#include <KLocalizedString>
+
+#include <QEventLoop>
+#include <QTimer>
+
+#include <algorithm>
+
+namespace Araeplay
+{
+namespace
+{
+LibraryQuery queryFromList(const QVariantMap &list)
+{
+    LibraryQuery query;
+    query.entity = LibraryEntity::Song;
+    query.albumId = list.value(QStringLiteral("albumId")).toString();
+    query.artistId = list.value(QStringLiteral("artistId")).toString();
+    query.genre = list.value(QStringLiteral("genre")).toString();
+    query.playlistId = list.value(QStringLiteral("playlistId")).toString();
+    query.starredOnly = list.value(QStringLiteral("starredOnly")).toBool();
+    query.sort = list.value(QStringLiteral("sort")).toString();
+    return query;
+}
+} // namespace
+
+Playback::Playback(Session *session, QObject *parent)
+    : QObject(parent)
+    , m_session(session)
+{
+}
+
+Playback::~Playback() = default;
+
+bool Playback::initialize(const MpvPlayer::Options &options, QString *error)
+{
+    if (!m_player.initialize(options, error)) {
+        return false;
+    }
+    m_controller = std::make_unique<PlaybackController>(&m_player, &m_queue);
+    m_controller->setStreamUrlProvider([this](const Song &song) {
+        // The address holds the login token. It goes to the player and nowhere else.
+        const SubsonicClient *client = m_session->subsonic();
+        return client ? client->streamUrl(song.id).toString(QUrl::FullyEncoded) : QString();
+    });
+    connect(m_controller.get(), &PlaybackController::errorOccurred, this, [this](const QString &detail) {
+        setError(i18nc("@info", "This song cannot be played: %1", detail));
+    });
+    connect(m_controller.get(), &PlaybackController::currentSongChanged, this, &Playback::dismissError);
+    connect(m_session, &Session::libraryChanged, this, &Playback::bindServer);
+    bindServer();
+    return true;
+}
+
+void Playback::setError(const QString &message)
+{
+    if (m_errorMessage != message) {
+        m_errorMessage = message;
+        Q_EMIT errorChanged();
+    }
+}
+
+void Playback::dismissError()
+{
+    setError({});
+}
+
+void Playback::bindServer()
+{
+    SubsonicClient *client = m_session->subsonic();
+    if (client == m_client) {
+        return;
+    }
+    m_sync.reset();
+    m_client = client;
+    // The songs of the old server mean nothing to the new server.
+    m_controller->stop();
+    m_queue.clear();
+    if (!client) {
+        return;
+    }
+
+    m_sync = std::make_unique<PlayQueueSync>(client, &m_queue);
+    connect(m_sync.get(), &PlayQueueSync::restored, this, [this](const ServerPlayQueue &stored) {
+        m_controller->restore(stored.songs, stored.currentIndex, stored.positionMs);
+    });
+    connect(m_controller.get(), &PlaybackController::playingChanged, m_sync.get(), [this]() {
+        m_sync->setPlaying(m_controller->isPlaying());
+    });
+    connect(m_controller.get(), &PlaybackController::positionChanged, m_sync.get(), [this]() {
+        m_sync->setPositionMs(m_controller->positionMs());
+    });
+    m_sync->restore();
+}
+
+void Playback::useList(const QVariantMap &list, int row, Mode mode)
+{
+    LibraryService *library = m_session->library();
+    if (!library) {
+        return;
+    }
+    const LibraryQuery query = queryFromList(list);
+    library->run<Fetched>(
+        [query, row](LibraryStore &store) {
+            Fetched fetched;
+            // A list that is too long for the queue gives the songs from the row on.
+            const int total = store.count(query);
+            const int first = total > kMaxListSongs ? std::max(row, 0) : 0;
+            const QVariantList rows = store.fetch(query, first, kMaxListSongs);
+            fetched.songs.reserve(rows.size());
+            for (const QVariant &value : rows) {
+                fetched.songs.append(value.value<Song>());
+            }
+            fetched.startRow = row - first;
+            return fetched;
+        },
+        this,
+        [this, mode](Fetched fetched) {
+            applySongs(fetched.songs, fetched.startRow, mode);
+        });
+}
+
+void Playback::applySongs(const QList<Song> &songs, int startRow, Mode mode)
+{
+    switch (mode) {
+    case Mode::Play:
+        m_controller->playSongs(songs, startRow);
+        break;
+    case Mode::PlayNext:
+        m_queue.playNext(songs);
+        break;
+    case Mode::Append:
+        m_queue.append(songs);
+        break;
+    }
+}
+
+void Playback::play(const QVariantMap &list, int row)
+{
+    useList(list, row, Mode::Play);
+}
+
+void Playback::playNext(const QVariantMap &list)
+{
+    useList(list, 0, Mode::PlayNext);
+}
+
+void Playback::addToQueue(const QVariantMap &list)
+{
+    useList(list, 0, Mode::Append);
+}
+
+void Playback::playSongNext(const QVariant &song)
+{
+    if (song.canConvert<Song>()) {
+        m_queue.playNext({song.value<Song>()});
+    }
+}
+
+void Playback::addSongToQueue(const QVariant &song)
+{
+    if (song.canConvert<Song>()) {
+        m_queue.append({song.value<Song>()});
+    }
+}
+
+void Playback::shutdown()
+{
+    if (!m_sync) {
+        return;
+    }
+    m_sync->setPlaying(false);
+    m_sync->flush();
+    if (m_sync->isSaving()) {
+        QEventLoop loop;
+        QTimer::singleShot(2000, &loop, &QEventLoop::quit);
+        connect(m_sync.get(), &PlayQueueSync::saveFinished, &loop, &QEventLoop::quit);
+        loop.exec();
+    }
+}
+} // namespace Araeplay
