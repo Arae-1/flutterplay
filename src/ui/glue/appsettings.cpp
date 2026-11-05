@@ -23,8 +23,41 @@ const QString kPreampKey = QStringLiteral("Preamp");
 const QString kGainsKey = QStringLiteral("Gains");
 const QString kNameKey = QStringLiteral("Name");
 const QString kPresetGroupPrefix = QStringLiteral("Preset");
-/// The time between the last change of the equalizer and the write of the file.
-constexpr int kEqualizerWriteDelayMs = 500;
+const QString kReplayGainGroup = QStringLiteral("ReplayGain");
+const QString kModeKey = QStringLiteral("Mode");
+const QString kFallbackKey = QStringLiteral("Fallback");
+const QString kPreventClippingKey = QStringLiteral("PreventClipping");
+/// The time between the last change of an audio option and the write of the file.
+constexpr int kAudioWriteDelayMs = 500;
+
+/// The names of the ReplayGain modes in the file. The names stay the same when the order of the enumeration changes.
+const QList<std::pair<ReplayGainSettings::Mode, QString>> kReplayGainModeNames = {
+    {ReplayGainSettings::Mode::Off, QStringLiteral("off")},
+    {ReplayGainSettings::Mode::Track, QStringLiteral("track")},
+    {ReplayGainSettings::Mode::Album, QStringLiteral("album")},
+    {ReplayGainSettings::Mode::Auto, QStringLiteral("auto")},
+};
+
+QString replayGainModeName(ReplayGainSettings::Mode mode)
+{
+    for (const auto &entry : kReplayGainModeNames) {
+        if (entry.first == mode) {
+            return entry.second;
+        }
+    }
+    return kReplayGainModeNames.first().second;
+}
+
+/// The mode of a stored name. A name that is not known gives the mode Off.
+ReplayGainSettings::Mode replayGainModeFromName(const QString &name)
+{
+    for (const auto &entry : kReplayGainModeNames) {
+        if (entry.second == name) {
+            return entry.first;
+        }
+    }
+    return ReplayGainSettings::Mode::Off;
+}
 
 QStringList gainsToStrings(const std::array<double, EqualizerSettings::kBands> &gains)
 {
@@ -55,16 +88,27 @@ AppSettings::AppSettings(KSharedConfig::Ptr config, QObject *parent)
     , m_sidePanelVisible(m_sidePanel.readEntry(kVisibleKey, false))
     , m_sidePanelModule(m_sidePanel.readEntry(kModuleKey, QString()))
 {
-    m_equalizerTimer.setSingleShot(true);
-    m_equalizerTimer.setInterval(kEqualizerWriteDelayMs);
+    m_writeTimer.setSingleShot(true);
+    m_writeTimer.setInterval(kAudioWriteDelayMs);
+    connect(&m_writeTimer, &QTimer::timeout, this, &AppSettings::writePending);
 }
 
 AppSettings::~AppSettings()
 {
     // A change that is not written yet must not get lost.
-    if (m_equalizerTimer.isActive()) {
-        m_equalizerTimer.stop();
+    m_writeTimer.stop();
+    writePending();
+}
+
+void AppSettings::writePending()
+{
+    if (m_equalizerPending) {
+        m_equalizerPending = false;
         writeEqualizer();
+    }
+    if (m_replayGainPending) {
+        m_replayGainPending = false;
+        writeReplayGain();
     }
 }
 
@@ -96,11 +140,18 @@ void AppSettings::bindEqualizer(Equalizer *equalizer)
     m_equalizer = equalizer;
     KConfigGroup stored(m_config, kEqualizerGroup);
 
-    QList<EqualizerPreset> presets;
+    // The list of groups has no fixed order. The presets keep the order of their numbers.
+    QStringList presetGroups;
     for (const QString &name : stored.groupList()) {
-        if (!name.startsWith(kPresetGroupPrefix)) {
-            continue;
+        if (name.startsWith(kPresetGroupPrefix)) {
+            presetGroups.append(name);
         }
+    }
+    std::sort(presetGroups.begin(), presetGroups.end(), [](const QString &first, const QString &second) {
+        return first.mid(kPresetGroupPrefix.size()).toInt() < second.mid(kPresetGroupPrefix.size()).toInt();
+    });
+    QList<EqualizerPreset> presets;
+    for (const QString &name : presetGroups) {
         const KConfigGroup group = stored.group(name);
         EqualizerPreset preset;
         preset.name = group.readEntry(kNameKey, QString()).trimmed();
@@ -127,12 +178,40 @@ void AppSettings::bindEqualizer(Equalizer *equalizer)
     equalizer->setSettings(settings);
 
     // The objects are set up. From here on, each change goes to the file, after a short delay.
-    connect(&m_equalizerTimer, &QTimer::timeout, this, &AppSettings::writeEqualizer);
     const auto schedule = [this]() {
-        m_equalizerTimer.start();
+        m_equalizerPending = true;
+        m_writeTimer.start();
     };
     connect(equalizer, &Equalizer::settingsChanged, this, schedule);
     connect(equalizer, &Equalizer::presetsChanged, this, schedule);
+}
+
+void AppSettings::writeReplayGain()
+{
+    KConfigGroup group(m_config, kReplayGainGroup);
+    const ReplayGainSettings &settings = m_replayGain->settings();
+    group.writeEntry(kModeKey, replayGainModeName(settings.mode));
+    group.writeEntry(kPreampKey, settings.preampDb);
+    group.writeEntry(kFallbackKey, settings.fallbackDb);
+    group.writeEntry(kPreventClippingKey, settings.preventClipping);
+    m_config->sync();
+}
+
+void AppSettings::bindReplayGain(ReplayGain *replayGain)
+{
+    m_replayGain = replayGain;
+    const KConfigGroup stored(m_config, kReplayGainGroup);
+    ReplayGainSettings settings;
+    settings.mode = replayGainModeFromName(stored.readEntry(kModeKey, QString()));
+    settings.preampDb = stored.readEntry(kPreampKey, settings.preampDb);
+    settings.fallbackDb = stored.readEntry(kFallbackKey, settings.fallbackDb);
+    settings.preventClipping = stored.readEntry(kPreventClippingKey, settings.preventClipping);
+    replayGain->setSettings(settings);
+
+    connect(replayGain, &ReplayGain::settingsChanged, this, [this]() {
+        m_replayGainPending = true;
+        m_writeTimer.start();
+    });
 }
 
 void AppSettings::bindPlayback(PlaybackController *controller)

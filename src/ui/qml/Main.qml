@@ -174,6 +174,12 @@ Kirigami.ApplicationWindow {
                 separator: true
             },
             Kirigami.Action {
+                text: i18nc("@action:button navigation", "Audio")
+                icon.name: "audio-volume-high"
+                checked: root.currentSection === "AudioPage"
+                onTriggered: root.openPage("AudioPage")
+            },
+            Kirigami.Action {
                 text: i18nc("@action:button navigation", "Server")
                 icon.name: "network-server"
                 checked: root.currentSection === "ServerPage"

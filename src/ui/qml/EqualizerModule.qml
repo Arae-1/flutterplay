@@ -31,8 +31,12 @@ PanelModule {
         spacing: 0
 
         QQC2.Label {
-            Layout.alignment: Qt.AlignHCenter
+            Layout.fillWidth: true
+            Layout.preferredWidth: 0
+            horizontalAlignment: Text.AlignHCenter
             font: Kirigami.Theme.smallFont
+            fontSizeMode: Text.HorizontalFit
+            minimumPointSize: 6
             text: gain.format(gain.value)
         }
         QQC2.Slider {
@@ -60,8 +64,12 @@ PanelModule {
             }
         }
         QQC2.Label {
-            Layout.alignment: Qt.AlignHCenter
+            Layout.fillWidth: true
+            Layout.preferredWidth: 0
+            horizontalAlignment: Text.AlignHCenter
             font: Kirigami.Theme.smallFont
+            fontSizeMode: Text.HorizontalFit
+            minimumPointSize: 6
             opacity: 0.7
             text: gain.label
         }
@@ -218,7 +226,6 @@ PanelModule {
             Layout.fillWidth: true
             Layout.leftMargin: Kirigami.Units.largeSpacing
             Layout.rightMargin: Kirigami.Units.largeSpacing
-            Layout.bottomMargin: Kirigami.Units.largeSpacing
 
             QQC2.CheckBox {
                 Layout.fillWidth: true
@@ -234,6 +241,17 @@ PanelModule {
                 opacity: 0.7
                 text: i18nc("@info volume change in decibels", "−%1 dB", view.equalizer.headroomDb.toFixed(1))
             }
+        }
+
+        QQC2.Button {
+            objectName: "audioSettingsLink"
+            Layout.alignment: Qt.AlignRight
+            Layout.rightMargin: Kirigami.Units.largeSpacing
+            Layout.bottomMargin: Kirigami.Units.largeSpacing
+            flat: true
+            icon.name: "configure"
+            text: i18nc("@action:button opens the audio settings page", "Audio settings…")
+            onClicked: Window.window.openPage("AudioPage")
         }
     }
 }

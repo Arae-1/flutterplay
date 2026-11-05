@@ -45,6 +45,11 @@ bool Playback::initialize(const MpvPlayer::Options &options, QString *error)
         return false;
     }
     m_controller = std::make_unique<PlaybackController>(&m_player, &m_queue);
+    // The options go to the controller now, and again at each change.
+    m_controller->setReplayGain(m_replayGain.settings());
+    connect(&m_replayGain, &ReplayGain::settingsChanged, this, [this]() {
+        m_controller->setReplayGain(m_replayGain.settings());
+    });
     m_controller->setStreamUrlProvider([this](const Song &song) {
         // The address holds the login token. It goes to the player and nowhere else.
         const SubsonicClient *client = m_session->subsonic();

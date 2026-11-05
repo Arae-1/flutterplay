@@ -426,6 +426,60 @@ private Q_SLOTS:
         QCOMPARE(equalizer->currentPreset(), QStringLiteral("bass-boost"));
     }
 
+    void audioPageControlsReplayGain()
+    {
+        UiFixture fixture(configFile("audio"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(fixture.activate());
+        QQuickWindow *window = fixture.window;
+        ReplayGain *replayGain = fixture.playback.replayGain();
+
+        // The link in the equalizer module opens the page. The page is a section like the others.
+        QObject *panel = window->property("contextDrawer").value<QObject *>();
+        QTest::keyClick(window, Qt::Key_F9);
+        QTRY_COMPARE(panel->property("position").toDouble(), 1.0);
+        QQuickItem *tab = nullptr;
+        QTRY_VERIFY((tab = buttonWithText(window, QStringLiteral("Equalizer"))) != nullptr);
+        click(window, tab);
+        QQuickItem *link = nullptr;
+        QTRY_VERIFY((link = itemNamed(window->contentItem(), QStringLiteral("audioSettingsLink"))) != nullptr);
+        click(window, link);
+        QTRY_COMPARE(window->property("currentSection").toString(), QStringLiteral("AudioPage"));
+
+        // The options are off. Their controls do not work until a mode is on.
+        QQuickItem *modeBox = nullptr;
+        QTRY_VERIFY((modeBox = itemNamed(window->contentItem(), QStringLiteral("replayGainModeBox"))) != nullptr);
+        QQuickItem *preamp = itemNamed(window->contentItem(), QStringLiteral("replayGainPreampSlider"));
+        QQuickItem *clipping = itemNamed(window->contentItem(), QStringLiteral("replayGainClippingBox"));
+        QVERIFY(preamp && clipping);
+        QCOMPARE(replayGain->mode(), 0);
+        QVERIFY(!preamp->isEnabled());
+        QVERIFY(!clipping->isEnabled());
+
+        // The last mode of the list is "album in order, else track".
+        QVERIFY(QMetaObject::invokeMethod(modeBox, "activated", Q_ARG(int, 3)));
+        QCOMPARE(replayGain->mode(), 3);
+        QVERIFY(preamp->isEnabled());
+        QVERIFY(clipping->isEnabled());
+
+        // The keys move the preamp by half a decibel.
+        preamp->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_Right);
+        QTest::keyClick(window, Qt::Key_Right);
+        QTest::keyClick(window, Qt::Key_Right);
+        QCOMPARE(replayGain->preampDb(), 1.5);
+
+        QVERIFY(replayGain->preventClipping());
+        click(window, clipping);
+        QVERIFY(!replayGain->preventClipping());
+
+        // The controller has the options.
+        QCOMPARE(fixture.playback.controller()->replayGain().mode, ReplayGainSettings::Mode::Auto);
+        QCOMPARE(fixture.playback.controller()->replayGain().preampDb, 1.5);
+        QVERIFY(!fixture.playback.controller()->replayGain().preventClipping);
+    }
+
     void sidePanelOpensAndRemembersItsState()
     {
         const QString file = configFile("panel");

@@ -6,6 +6,7 @@ araeplay_add_module(uiglue
         coverartimageprovider.cpp
         equalizer.cpp
         playback.cpp
+        replaygain.cpp
         search.cpp
         session.cpp
     PUBLIC_LIBS

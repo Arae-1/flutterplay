@@ -144,6 +144,15 @@ private Q_SLOTS:
         fixture.settings.setSidePanelVisible(false);
         fixture.settings.setSidePanelModule(QString());
 
+        // The audio page, with ReplayGain off and on.
+        QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("AudioPage"))));
+        checkPage(window, QStringLiteral("AudioOff"));
+        fixture.playback.replayGain()->setMode(static_cast<int>(ReplayGainSettings::Mode::Auto));
+        fixture.playback.replayGain()->setPreampDb(-1.5);
+        fixture.playback.replayGain()->setFallbackDb(-6.0);
+        checkPage(window, QStringLiteral("AudioReplayGain"));
+        fixture.playback.replayGain()->setSettings({});
+
         // The pointer over a row of a list.
         QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("ArtistsPage"))));
         QTest::qWait(700);

@@ -210,6 +210,73 @@ private Q_SLOTS:
         QCOMPARE(equalizer.userPresets().first().gainsDb[0], 0.0);
     }
 
+    void replayGainKeepsItsDefaultsWithoutAFile()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        AppSettings settings(KSharedConfig::openConfig(dir.filePath(QStringLiteral("rc")), KConfig::SimpleConfig));
+        ReplayGain replayGain;
+        settings.bindReplayGain(&replayGain);
+        QCOMPARE(replayGain.settings(), ReplayGainSettings{});
+    }
+
+    void remembersReplayGain()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(QStringLiteral("rc"));
+        {
+            ReplayGain replayGain;
+            AppSettings settings(KSharedConfig::openConfig(file, KConfig::SimpleConfig));
+            settings.bindReplayGain(&replayGain);
+            replayGain.setMode(static_cast<int>(ReplayGainSettings::Mode::Auto));
+            replayGain.setPreampDb(-2.5);
+            replayGain.setFallbackDb(-7.0);
+            replayGain.setPreventClipping(false);
+            // The settings object writes the file when it ends.
+        }
+        KSharedConfig::Ptr second = KSharedConfig::openConfig(file, KConfig::SimpleConfig);
+        second->reparseConfiguration();
+        ReplayGain replayGain;
+        AppSettings settings(second);
+        settings.bindReplayGain(&replayGain);
+        QCOMPARE(replayGain.settings().mode, ReplayGainSettings::Mode::Auto);
+        QCOMPARE(replayGain.preampDb(), -2.5);
+        QCOMPARE(replayGain.fallbackDb(), -7.0);
+        QVERIFY(!replayGain.preventClipping());
+    }
+
+    void replayGainIsWrittenAfterAShortDelay()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(QStringLiteral("rc"));
+        ReplayGain replayGain;
+        AppSettings settings(KSharedConfig::openConfig(file, KConfig::SimpleConfig));
+        settings.bindReplayGain(&replayGain);
+        replayGain.setMode(static_cast<int>(ReplayGainSettings::Mode::Album));
+        KSharedConfig::Ptr second = KSharedConfig::openConfig(file, KConfig::SimpleConfig);
+        QTRY_VERIFY_WITH_TIMEOUT((second->reparseConfiguration(), KConfigGroup(second, QStringLiteral("ReplayGain")).readEntry("Mode", QString()) == QStringLiteral("album")), 5000);
+    }
+
+    void replayGainIgnoresBadValues()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        KSharedConfig::Ptr config = KSharedConfig::openConfig(dir.filePath(QStringLiteral("rc")), KConfig::SimpleConfig);
+        KConfigGroup group(config, QStringLiteral("ReplayGain"));
+        group.writeEntry("Mode", QStringLiteral("loud"));
+        group.writeEntry("Preamp", 99.0);
+        group.writeEntry("Fallback", -99.0);
+        config->sync();
+        ReplayGain replayGain;
+        AppSettings settings(config);
+        settings.bindReplayGain(&replayGain);
+        QCOMPARE(replayGain.settings().mode, ReplayGainSettings::Mode::Off);
+        QCOMPARE(replayGain.preampDb(), ReplayGainSettings::kMaxPreampDb);
+        QCOMPARE(replayGain.fallbackDb(), ReplayGainSettings::kMinFallbackDb);
+    }
+
     void defaults()
     {
         QTemporaryDir dir;

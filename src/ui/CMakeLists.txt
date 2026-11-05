@@ -29,6 +29,8 @@ function(araeplay_add_app_qml target)
         ${dir}/qml/SongDelegate.qml
         ${dir}/qml/SongMenu.qml
         ${dir}/qml/AlbumGrid.qml
+        ${dir}/qml/AudioPage.qml
+        ${dir}/qml/AudioSettings.qml
         ${dir}/qml/AlbumsPage.qml
         ${dir}/qml/ArtistList.qml
         ${dir}/qml/ArtistsPage.qml

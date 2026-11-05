@@ -3,6 +3,7 @@
 
 #include "core/player/playbackcontroller.h"
 #include "ui/glue/equalizer.h"
+#include "ui/glue/replaygain.h"
 
 #include <KConfigGroup>
 #include <KSharedConfig>
@@ -50,6 +51,10 @@ public:
     /// The equalizer must outlive the object.
     void bindEqualizer(Equalizer *equalizer);
 
+    /// Set the ReplayGain options to the stored values, and store each later change like bindEqualizer() does.
+    /// The object must outlive the object of the settings.
+    void bindReplayGain(ReplayGain *replayGain);
+
 Q_SIGNALS:
     void sidePanelVisibleChanged();
     void sidePanelModuleChanged();
@@ -57,12 +62,18 @@ Q_SIGNALS:
 private:
     /// Write the values and the user presets of the equalizer to the file.
     void writeEqualizer();
+    void writeReplayGain();
+    /// Write the audio options that changed since the last write.
+    void writePending();
 
     KSharedConfig::Ptr m_config;
     KConfigGroup m_sidePanel;
     bool m_sidePanelVisible;
     QString m_sidePanelModule;
     Equalizer *m_equalizer = nullptr;
-    QTimer m_equalizerTimer;
+    ReplayGain *m_replayGain = nullptr;
+    QTimer m_writeTimer;
+    bool m_equalizerPending = false;
+    bool m_replayGainPending = false;
 };
 } // namespace Araeplay

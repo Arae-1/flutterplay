@@ -6,6 +6,7 @@
 #include "core/queue/playqueuemodel.h"
 #include "core/queue/playqueuesync.h"
 #include "ui/glue/equalizer.h"
+#include "ui/glue/replaygain.h"
 
 #include <QObject>
 #include <QVariantMap>
@@ -34,6 +35,7 @@ class Playback : public QObject
     Q_PROPERTY(Araeplay::PlaybackController *controller READ controller CONSTANT)
     Q_PROPERTY(Araeplay::PlayQueueModel *queue READ queue CONSTANT)
     Q_PROPERTY(Araeplay::Equalizer *equalizer READ equalizer CONSTANT)
+    Q_PROPERTY(Araeplay::ReplayGain *replayGain READ replayGain CONSTANT)
     /// The reason that the last song did not play, as a translated text. Empty when there is none.
     Q_PROPERTY(QString errorMessage READ errorMessage NOTIFY errorChanged)
 
@@ -62,6 +64,10 @@ public:
     Equalizer *equalizer()
     {
         return &m_equalizer;
+    }
+    ReplayGain *replayGain()
+    {
+        return &m_replayGain;
     }
     QString errorMessage() const
     {
@@ -117,6 +123,7 @@ private:
     Session *m_session;
     MpvPlayer m_player;
     Equalizer m_equalizer{&m_player};
+    ReplayGain m_replayGain;
     PlayQueueModel m_queue;
     std::unique_ptr<PlaybackController> m_controller;
     std::unique_ptr<PlayQueueSync> m_sync;
