@@ -18,7 +18,7 @@ private Q_SLOTS:
         QTest::addColumn<bool>("plainHttp");
 
         QTest::newRow("https") << "https://music.example.org" << "ann" << true << false;
-        QTest::newRow("http") << "http://192.168.1.5:4533" << "ann" << true << true;
+        QTest::newRow("http") << "http://192.0.2.5:4533" << "ann" << true << true;
         QTest::newRow("no user") << "https://music.example.org" << "" << false << false;
         QTest::newRow("no host") << "https://" << "ann" << false << false;
         QTest::newRow("other scheme") << "ftp://music.example.org" << "ann" << false << false;
@@ -38,7 +38,7 @@ private Q_SLOTS:
 
     void plainHttpNeedsConfirmationUntilConfirmed()
     {
-        ServerProfile profile{QUrl(QStringLiteral("http://192.168.1.5:4533")), QStringLiteral("ann")};
+        ServerProfile profile{QUrl(QStringLiteral("http://192.0.2.5:4533")), QStringLiteral("ann")};
         QVERIFY(profile.needsPlainHttpConfirmation());
         profile.confirmPlainHttp();
         QVERIFY(!profile.needsPlainHttpConfirmation());
@@ -46,11 +46,11 @@ private Q_SLOTS:
 
     void changedAddressResetsConfirmation()
     {
-        ServerProfile profile{QUrl(QStringLiteral("http://192.168.1.5:4533")), QStringLiteral("ann")};
+        ServerProfile profile{QUrl(QStringLiteral("http://192.0.2.5:4533")), QStringLiteral("ann")};
         profile.confirmPlainHttp();
-        profile.baseUrl = QUrl(QStringLiteral("http://192.168.1.6:4533"));
+        profile.baseUrl = QUrl(QStringLiteral("http://192.0.2.6:4533"));
         QVERIFY(profile.needsPlainHttpConfirmation());
-        profile.baseUrl = QUrl(QStringLiteral("http://192.168.1.5:4533"));
+        profile.baseUrl = QUrl(QStringLiteral("http://192.0.2.5:4533"));
         QVERIFY(!profile.needsPlainHttpConfirmation());
     }
 

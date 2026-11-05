@@ -64,7 +64,7 @@ private Q_SLOTS:
     {
         ProfileStore store;
         QVERIFY(store.open(QStringLiteral(":memory:")));
-        ServerProfile profile{QUrl(QStringLiteral("http://192.168.1.5:4533")), QStringLiteral("ann")};
+        ServerProfile profile{QUrl(QStringLiteral("http://192.0.2.5:4533")), QStringLiteral("ann")};
         QVERIFY2(store.save(profile), qPrintable(store.lastError()));
         profile.userName = QStringLiteral("bob");
         QVERIFY2(store.save(profile), qPrintable(store.lastError()));
@@ -110,7 +110,7 @@ private Q_SLOTS:
         {
             ProfileStore store;
             QVERIFY(store.open(path));
-            ServerProfile profile{QUrl(QStringLiteral("http://192.168.1.5:4533")), QStringLiteral("ann")};
+            ServerProfile profile{QUrl(QStringLiteral("http://192.0.2.5:4533")), QStringLiteral("ann")};
             QVERIFY2(store.save(profile), qPrintable(store.lastError()));
             QVERIFY(store.profiles().first().needsPlainHttpConfirmation());
             profile.confirmPlainHttp();
@@ -125,10 +125,10 @@ private Q_SLOTS:
     {
         ProfileStore store;
         QVERIFY(store.open(QStringLiteral(":memory:")));
-        ServerProfile profile{QUrl(QStringLiteral("http://192.168.1.5:4533")), QStringLiteral("ann")};
+        ServerProfile profile{QUrl(QStringLiteral("http://192.0.2.5:4533")), QStringLiteral("ann")};
         profile.confirmPlainHttp();
         QVERIFY2(store.save(profile), qPrintable(store.lastError()));
-        profile.baseUrl = QUrl(QStringLiteral("http://192.168.1.6:4533"));
+        profile.baseUrl = QUrl(QStringLiteral("http://192.0.2.6:4533"));
         QVERIFY2(store.save(profile), qPrintable(store.lastError()));
         QVERIFY(store.profiles().first().needsPlainHttpConfirmation());
     }
@@ -167,14 +167,14 @@ private Q_SLOTS:
         const QString path = directory.filePath(QStringLiteral("app.sqlite"));
         QVERIFY(writeOldDatabase(path,
                                  {schemaOneStatement(),
-                                  QStringLiteral("INSERT INTO profile VALUES('id-1', 'http://192.168.1.5:4533', 'ann')"),
+                                  QStringLiteral("INSERT INTO profile VALUES('id-1', 'http://192.0.2.5:4533', 'ann')"),
                                   QStringLiteral("PRAGMA user_version = 1")}));
         ProfileStore store;
         QVERIFY2(store.open(path), qPrintable(store.lastError()));
         const QList<ServerProfile> profiles = store.profiles();
         QCOMPARE(profiles.size(), 1);
         QCOMPARE(profiles.first().id, QStringLiteral("id-1"));
-        QCOMPARE(profiles.first().baseUrl, QUrl(QStringLiteral("http://192.168.1.5:4533")));
+        QCOMPARE(profiles.first().baseUrl, QUrl(QStringLiteral("http://192.0.2.5:4533")));
         QCOMPARE(profiles.first().userName, QStringLiteral("ann"));
         // The new columns have their defaults.
         QVERIFY(profiles.first().needsPlainHttpConfirmation());
@@ -194,7 +194,7 @@ private Q_SLOTS:
         QVERIFY(writeOldDatabase(path,
                                  {schemaOneStatement(),
                                   QStringLiteral("ALTER TABLE profile ADD COLUMN plain_http_confirmed_url TEXT"),
-                                  QStringLiteral("INSERT INTO profile VALUES('id-1', 'http://192.168.1.5:4533', 'ann', 'http://192.168.1.5:4533')"),
+                                  QStringLiteral("INSERT INTO profile VALUES('id-1', 'http://192.0.2.5:4533', 'ann', 'http://192.0.2.5:4533')"),
                                   QStringLiteral("PRAGMA user_version = 2")}));
         ProfileStore store;
         QVERIFY2(store.open(path), qPrintable(store.lastError()));
