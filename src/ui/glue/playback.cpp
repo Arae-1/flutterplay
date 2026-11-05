@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/glue/playback.h"
 
+#include "core/queue/shuffle.h"
 #include "ui/glue/session.h"
 
 #include <KLocalizedString>
 
 #include <QEventLoop>
+#include <QRandomGenerator>
+#include <QSet>
 #include <QTimer>
 
 #include <algorithm>
@@ -51,6 +54,7 @@ bool Playback::initialize(const MpvPlayer::Options &options, QString *error)
         setError(i18nc("@info", "This song cannot be played: %1", detail));
     });
     connect(m_controller.get(), &PlaybackController::currentSongChanged, this, &Playback::dismissError);
+    connect(m_controller.get(), &PlaybackController::moreSongsNeeded, this, &Playback::findMoreSongs);
     connect(m_session, &Session::libraryChanged, this, &Playback::bindServer);
     bindServer();
     return true;
@@ -97,13 +101,60 @@ void Playback::bindServer()
     m_sync->restore();
 }
 
+void Playback::findMoreSongs(const Song &lastSong)
+{
+    SubsonicClient *client = m_client;
+    if (!client) {
+        m_controller->continueWith({});
+        return;
+    }
+    // The songs that are not in the queue yet. The answer is for the server of the request only.
+    const auto answer = [this, client](const QList<Song> &songs) {
+        if (client != m_client) {
+            return;
+        }
+        QSet<QString> queued;
+        for (const Song &song : m_queue.songs()) {
+            queued.insert(song.id);
+        }
+        QList<Song> fresh;
+        for (const Song &song : songs) {
+            if (!queued.contains(song.id)) {
+                fresh.append(song);
+            }
+        }
+        m_controller->continueWith(fresh);
+    };
+    const auto askForRandomSongs = [this, client, answer]() {
+        client->getRandomSongs(kAutoContinueSongs, this, [answer](ApiResult<QList<Song>> result) {
+            answer(result.ok() ? result.value() : QList<Song>());
+        });
+    };
+    if (lastSong.artistId.isEmpty()) {
+        askForRandomSongs();
+        return;
+    }
+    client->getSimilarSongs(lastSong.artistId, kAutoContinueSongs, this, [answer, askForRandomSongs](ApiResult<QList<Song>> result) {
+        // Navidrome has no similar songs without an external source. Then the random songs are the answer.
+        if (result.ok() && !result.value().isEmpty()) {
+            answer(result.value());
+        } else {
+            askForRandomSongs();
+        }
+    });
+}
+
 void Playback::useList(const QVariantMap &list, int row, Mode mode)
 {
     LibraryService *library = m_session->library();
     if (!library) {
         return;
     }
-    const LibraryQuery query = queryFromList(list);
+    LibraryQuery query = queryFromList(list);
+    if (mode == Mode::ShufflePlay) {
+        // A list that is too long for the queue gives a random sample, and not its first songs.
+        query.sort = QStringLiteral("random");
+    }
     library->run<Fetched>(
         [query, row](LibraryStore &store) {
             Fetched fetched;
@@ -130,6 +181,15 @@ void Playback::applySongs(const QList<Song> &songs, int startRow, Mode mode)
     case Mode::Play:
         m_controller->playSongs(songs, startRow);
         break;
+    case Mode::ShufflePlay: {
+        QList<Song> shuffled;
+        shuffled.reserve(songs.size());
+        for (const int index : shuffledOrder(songs, m_queue.modes()->shuffleStyle(), *QRandomGenerator::global())) {
+            shuffled.append(songs.at(index));
+        }
+        m_controller->playSongs(shuffled, 0);
+        break;
+    }
     case Mode::PlayNext:
         m_queue.playNext(songs);
         break;
@@ -142,6 +202,11 @@ void Playback::applySongs(const QList<Song> &songs, int startRow, Mode mode)
 void Playback::play(const QVariantMap &list, int row)
 {
     useList(list, row, Mode::Play);
+}
+
+void Playback::shufflePlay(const QVariantMap &list)
+{
+    useList(list, 0, Mode::ShufflePlay);
 }
 
 void Playback::playNext(const QVariantMap &list)

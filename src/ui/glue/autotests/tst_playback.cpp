@@ -9,6 +9,7 @@
 #include <KLocalizedString>
 
 #include <QFile>
+#include <QSet>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -140,6 +141,122 @@ private Q_SLOTS:
         QCOMPARE(request.path, QStringLiteral("/rest/stream"));
         QCOMPARE(request.query.queryItemValue(QStringLiteral("id")), QStringLiteral("s1-0-2"));
         QCOMPARE(request.query.queryItemValue(QStringLiteral("format")), QStringLiteral("raw"));
+    }
+
+    void shufflePlayQueuesAllSongsInRandomOrderAndPlays()
+    {
+        FakeNavidrome server(1, 2, 12);
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(f->session);
+
+        f->playback.shufflePlay({});
+        QTRY_COMPARE_WITH_TIMEOUT(f->playback.queue()->count(), 24, 10'000);
+        QStringList ids = queueIds(*f->playback.queue());
+        QStringList sorted = ids;
+        sorted.sort();
+        QCOMPARE(QSet<QString>(ids.begin(), ids.end()).size(), 24);
+        // The chance that 24 songs come in sorted order is nearly zero.
+        QVERIFY(ids != sorted);
+        QCOMPARE(f->playback.queue()->currentIndex(), 0);
+        QVERIFY(f->playback.controller()->isPlaying());
+        QTRY_VERIFY_WITH_TIMEOUT(f->playback.controller()->positionMs() > 500, 15'000);
+    }
+
+    void shufflePlayByAlbumKeepsTheAlbumsInTrackOrder()
+    {
+        FakeNavidrome server(1, 3, 4);
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(f->session);
+
+        f->playback.queue()->modes()->setShuffleStyle(PlaybackModes::ShuffleByAlbum);
+        f->playback.shufflePlay({{QStringLiteral("artistId"), QStringLiteral("ar0")}});
+        QTRY_COMPARE_WITH_TIMEOUT(f->playback.queue()->count(), 12, 10'000);
+        const QStringList ids = queueIds(*f->playback.queue());
+        for (int block = 0; block < 3; ++block) {
+            const QString album = ids.at(block * 4).section(QLatin1Char('-'), 1, 1);
+            for (int track = 0; track < 4; ++track) {
+                QCOMPARE(ids.at(block * 4 + track), QStringLiteral("s0-%1-%2").arg(album).arg(track));
+            }
+        }
+    }
+
+    void shufflePlayOfALongListGivesARandomSample()
+    {
+        FakeNavidrome server(4, 5, 125);
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(f->session);
+
+        f->playback.shufflePlay({});
+        QTRY_COMPARE_WITH_TIMEOUT(f->playback.queue()->count(), Playback::kMaxListSongs, 20'000);
+        const QStringList ids = queueIds(*f->playback.queue());
+        QCOMPARE(QSet<QString>(ids.begin(), ids.end()).size(), Playback::kMaxListSongs);
+        // The sample is not the first 2000 songs: it holds songs of the last artist.
+        QVERIFY(std::any_of(ids.begin(), ids.end(), [](const QString &id) {
+            return id.startsWith(QLatin1String("s3-"));
+        }));
+    }
+
+    void autoContinueAddsRandomSongsWhenThereAreNoSimilarSongs()
+    {
+        FakeNavidrome server(1, 1, 4);
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(f->session);
+
+        f->playback.queue()->modes()->setAutoContinue(true);
+        Song song;
+        song.id = QStringLiteral("s0-0-0");
+        song.artistId = QStringLiteral("ar0");
+        f->playback.playSong(QVariant::fromValue(song));
+        QTRY_VERIFY_WITH_TIMEOUT(f->playback.controller()->positionMs() > 300, 15'000);
+        f->playback.controller()->seek(29'000);
+        // The song ends. The server has no similar songs, so the random songs follow. The first song is not added twice.
+        QTRY_COMPARE_WITH_TIMEOUT(f->playback.queue()->count(), 4, 15'000);
+        QCOMPARE(server.hits(QStringLiteral("/rest/getSimilarSongs2")), 1);
+        QCOMPARE(server.hits(QStringLiteral("/rest/getRandomSongs")), 1);
+        QCOMPARE(f->playback.queue()->currentIndex(), 1);
+        QVERIFY(f->playback.controller()->isPlaying());
+        QCOMPARE(queueIds(*f->playback.queue()).count(QStringLiteral("s0-0-0")), 1);
+    }
+
+    void autoContinueUsesSimilarSongsWhenTheServerHasThem()
+    {
+        FakeNavidrome server(1, 1, 4);
+        server.similarSongsAvailable = true;
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(f->session);
+
+        f->playback.queue()->modes()->setAutoContinue(true);
+        Song song;
+        song.id = QStringLiteral("s0-0-0");
+        song.artistId = QStringLiteral("ar0");
+        f->playback.playSong(QVariant::fromValue(song));
+        QTRY_VERIFY_WITH_TIMEOUT(f->playback.controller()->positionMs() > 300, 15'000);
+        f->playback.controller()->seek(29'000);
+        QTRY_COMPARE_WITH_TIMEOUT(f->playback.queue()->count(), 4, 15'000);
+        QCOMPARE(server.hits(QStringLiteral("/rest/getRandomSongs")), 0);
+    }
+
+    void autoContinueIsOffByDefault()
+    {
+        FakeNavidrome server(1, 1, 4);
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(f->session);
+
+        Song song;
+        song.id = QStringLiteral("s0-0-0");
+        song.artistId = QStringLiteral("ar0");
+        f->playback.playSong(QVariant::fromValue(song));
+        QTRY_VERIFY_WITH_TIMEOUT(f->playback.controller()->positionMs() > 300, 15'000);
+        f->playback.controller()->seek(29'000);
+        QTRY_VERIFY_WITH_TIMEOUT(!f->playback.controller()->isPlaying(), 15'000);
+        QCOMPARE(server.hits(QStringLiteral("/rest/getSimilarSongs2")), 0);
+        QCOMPARE(f->playback.queue()->count(), 1);
     }
 
     void playNextAndAddUseTheLists()

@@ -24,6 +24,9 @@ class Session;
 /// A "list" in the functions below is a map that selects songs of the library cache. The keys are
 /// "albumId", "artistId", "genre", "playlistId", "starredOnly", and "sort". All keys are optional.
 /// A list holds at most kMaxListSongs songs.
+///
+/// When the play mode "auto continue" is on and the queue ends, the object asks the server for similar songs
+/// (getSimilarSongs2, for the artist of the last song) and, if there are none, for random songs.
 class Playback : public QObject
 {
     Q_OBJECT
@@ -35,6 +38,8 @@ class Playback : public QObject
 public:
     /// The most songs that one action puts into the queue.
     static constexpr int kMaxListSongs = 2000;
+    /// The number of songs that auto continue asks the server for.
+    static constexpr int kAutoContinueSongs = 50;
 
     /// The session must outlive the object.
     explicit Playback(Session *session, QObject *parent = nullptr);
@@ -60,6 +65,9 @@ public:
     /// Replace the queue with a list and play from the song in "row" of the list.
     /// A list with more songs than kMaxListSongs gives the songs from "row" on.
     Q_INVOKABLE void play(const QVariantMap &list, int row = 0);
+    /// Replace the queue with the songs of a list in a random order, and play. The order follows the shuffle
+    /// style of the play modes. A list with more songs than kMaxListSongs gives a random sample of them.
+    Q_INVOKABLE void shufflePlay(const QVariantMap &list);
     /// Put the songs of a list after the current song.
     Q_INVOKABLE void playNext(const QVariantMap &list);
     /// Put the songs of a list at the end of the queue.
@@ -83,6 +91,7 @@ Q_SIGNALS:
 private:
     enum class Mode {
         Play,
+        ShufflePlay,
         PlayNext,
         Append,
     };
@@ -93,6 +102,8 @@ private:
 
     void useList(const QVariantMap &list, int row, Mode mode);
     void applySongs(const QList<Song> &songs, int startRow, Mode mode);
+    /// Answer the controller when the queue has ended: get similar or random songs from the server.
+    void findMoreSongs(const Song &lastSong);
     /// Follow a change of the server of the session.
     void bindServer();
     void setError(const QString &message);

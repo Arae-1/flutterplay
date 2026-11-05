@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "core/player/playbackcontroller.h"
+
 #include <KConfigGroup>
 #include <KSharedConfig>
 
@@ -9,7 +11,8 @@
 
 namespace Araeplay
 {
-/// The settings of the window that the application remembers between runs. Each change is written to the file at once.
+/// The settings that the application remembers between runs: the side panel, and the playback settings
+/// (volume, shuffle, repeat, and the play modes). Each change is written to the file at once.
 class AppSettings : public QObject
 {
     Q_OBJECT
@@ -32,6 +35,12 @@ public:
         return m_sidePanelModule;
     }
     void setSidePanelModule(const QString &id);
+
+    /// Set the volume, the shuffle switch, the repeat mode, and the play modes of a controller to the stored
+    /// values, and store each later change. The controller must outlive the object.
+    /// The repeat mode "one song" is not stored, because it clears itself. "Stop after the current song"
+    /// is not stored either.
+    void bindPlayback(PlaybackController *controller);
 
 Q_SIGNALS:
     void sidePanelVisibleChanged();
