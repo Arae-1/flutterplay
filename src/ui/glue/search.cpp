@@ -40,6 +40,49 @@ void Search::clear()
     setState(Idle);
 }
 
+void Search::setStarredAt(ItemKind kind, const QString &id, const QString &starredAt)
+{
+    const auto change = [&](auto &items) {
+        bool changed = false;
+        for (auto &item : items) {
+            if (item.id == id && item.starredAt != starredAt) {
+                item.starredAt = starredAt;
+                changed = true;
+            }
+        }
+        return changed;
+    };
+    bool changed = false;
+    switch (kind) {
+    case ItemKind::Song:
+        changed = change(m_results.songs);
+        break;
+    case ItemKind::Album:
+        changed = change(m_results.albums);
+        break;
+    case ItemKind::Artist:
+        changed = change(m_results.artists);
+        break;
+    }
+    if (changed) {
+        Q_EMIT resultsChanged();
+    }
+}
+
+void Search::setSongRating(const QString &id, int rating)
+{
+    bool changed = false;
+    for (Song &song : m_results.songs) {
+        if (song.id == id && song.rating != rating) {
+            song.rating = rating;
+            changed = true;
+        }
+    }
+    if (changed) {
+        Q_EMIT resultsChanged();
+    }
+}
+
 void Search::search(const QString &text)
 {
     const QString query = text.trimmed();

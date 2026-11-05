@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "integration/credentialstore.h"
+#include "ui/glue/annotations.h"
 #include "ui/glue/appsettings.h"
 #include "ui/glue/coverartimageprovider.h"
 #include "ui/glue/playback.h"
@@ -64,6 +65,9 @@ int main(int argc, char *argv[])
 
     Araeplay::Search search(&session);
     SearchForeign::instance = &search;
+
+    Araeplay::Annotations annotations(&session, &playback, &search);
+    AnnotationsForeign::instance = &annotations;
 
     Araeplay::Scrobbler scrobbler(&session, &playback);
     ScrobblerForeign::instance = &scrobbler;

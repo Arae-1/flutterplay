@@ -72,6 +72,11 @@ public:
     Q_INVOKABLE void search(const QString &text);
     Q_INVOKABLE void clear();
 
+    /// Change the star of an item in the results, so that the lists show a change at once. An empty text means not starred.
+    void setStarredAt(ItemKind kind, const QString &id, const QString &starredAt);
+    /// Change the rating of a song in the results.
+    void setSongRating(const QString &id, int rating);
+
 Q_SIGNALS:
     void queryChanged();
     void stateChanged();

@@ -2,6 +2,7 @@
 # C++ glue between the core libraries and the QML pages.
 araeplay_add_module(uiglue
     SOURCES
+        annotations.cpp
         appsettings.cpp
         coverartimageprovider.cpp
         equalizer.cpp

@@ -33,6 +33,7 @@ PlaybackController::PlaybackController(MpvPlayer *player, PlayQueueModel *queue,
     connect(m_player, &MpvPlayer::durationChanged, this, &PlaybackController::handlePlayerDuration);
 
     connect(m_queue, &PlayQueueModel::currentSongChanged, this, &PlaybackController::handleQueueSongChanged);
+    connect(m_queue, &PlayQueueModel::currentSongDataChanged, this, &PlaybackController::currentSongInfoChanged);
     connect(m_queue, &PlayQueueModel::repeatChanged, this, [this]() {
         m_repeatsDone = 0;
     });
@@ -364,6 +365,7 @@ void PlaybackController::handleQueueSongChanged()
     m_waitingForSongs = false;
     updateHasNext();
     Q_EMIT currentSongChanged();
+    Q_EMIT currentSongInfoChanged();
     if (!hasSong()) {
         halt();
         m_durationMs = 0;

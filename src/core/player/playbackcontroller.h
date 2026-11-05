@@ -55,7 +55,8 @@ class PlaybackController : public QObject
     /// True when the next button has a song to go to.
     Q_PROPERTY(bool hasNext READ hasNext NOTIFY hasNextChanged)
     /// The current song of the queue as a Song. An empty song when the queue is empty.
-    Q_PROPERTY(QVariant currentSong READ currentSongVariant NOTIFY currentSongChanged)
+    /// The notification also comes when the data of the song changes (a star, a rating), and the song is the same.
+    Q_PROPERTY(QVariant currentSong READ currentSongVariant NOTIFY currentSongInfoChanged)
     Q_PROPERTY(qint64 positionMs READ positionMs NOTIFY positionChanged)
     /// The length of the current song. Until the player knows it, this is the length that the server gave.
     Q_PROPERTY(qint64 durationMs READ durationMs NOTIFY durationChanged)
@@ -142,6 +143,8 @@ Q_SIGNALS:
     void playingChanged();
     void loadingChanged();
     void currentSongChanged();
+    /// The current song is another song, or its data changed. Unlike currentSongChanged(), this does not mean that another song plays.
+    void currentSongInfoChanged();
     void hasNextChanged();
     void positionChanged();
     void durationChanged();

@@ -9,6 +9,8 @@
 #include <QRandomGenerator>
 #include <QVariant>
 
+#include <functional>
+
 namespace Araeplay
 {
 /// The play queue: an ordered list of songs with a current song, a shuffle mode, and a repeat mode.
@@ -106,6 +108,11 @@ public:
     Q_INVOKABLE bool move(int from, int to);
     Q_INVOKABLE void clear();
 
+    /// Change the data of every entry that holds the song with this id, for example its star or its rating. The entries, their
+    /// order, and the current song stay as they are, so currentSongChanged() does not come. A change of the data of the current
+    /// song comes as currentSongDataChanged().
+    void updateSong(const QString &songId, const std::function<void(Song &)> &change);
+
     /// The song in a row as a QVariant that holds the Song. Invalid for a wrong row.
     Q_INVOKABLE QVariant item(int row) const;
 
@@ -125,6 +132,8 @@ Q_SIGNALS:
     /// The current song is another entry than before. This includes the loss of the current song.
     /// The signal also comes when the new current song has the same row or the same song id.
     void currentSongChanged();
+    /// The data of the current song changed with updateSong(). The current song is the same entry.
+    void currentSongDataChanged();
     /// Songs were added, removed, moved, or replaced. The current song alone does not cause this signal.
     void contentChanged();
     void shuffleChanged();

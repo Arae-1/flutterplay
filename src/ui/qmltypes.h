@@ -6,6 +6,7 @@
 
 #include "core/library/librarymodel.h"
 #include "core/library/libraryservice.h"
+#include "ui/glue/annotations.h"
 #include "ui/glue/appsettings.h"
 #include "ui/glue/playback.h"
 #include "ui/glue/scrobbler.h"
@@ -94,6 +95,23 @@ struct PlaybackModesForeign {
     QML_FOREIGN(Araeplay::PlaybackModes)
     QML_NAMED_ELEMENT(PlaybackModes)
     QML_UNCREATABLE("The play modes belong to the play queue.")
+};
+
+struct AnnotationsForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Annotations)
+    QML_NAMED_ELEMENT(Annotations)
+    QML_SINGLETON
+
+public:
+    /// The application makes the annotations object and sets it here before it loads the QML.
+    inline static Araeplay::Annotations *instance = nullptr;
+
+    static Araeplay::Annotations *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
 };
 
 struct ScrobblerForeign {

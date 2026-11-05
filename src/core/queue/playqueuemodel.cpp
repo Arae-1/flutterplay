@@ -67,6 +67,21 @@ Song PlayQueueModel::songAt(int row) const
     return row >= 0 && row < count() ? m_entries.at(row).song : Song();
 }
 
+void PlayQueueModel::updateSong(const QString &songId, const std::function<void(Song &)> &change)
+{
+    bool currentChanged = false;
+    for (int row = 0; row < count(); ++row) {
+        if (m_entries.at(row).song.id == songId) {
+            change(m_entries[row].song);
+            Q_EMIT dataChanged(index(row), index(row));
+            currentChanged = currentChanged || row == m_current;
+        }
+    }
+    if (currentChanged) {
+        Q_EMIT currentSongDataChanged();
+    }
+}
+
 QVariant PlayQueueModel::item(int row) const
 {
     return row >= 0 && row < count() ? QVariant::fromValue(m_entries.at(row).song) : QVariant();

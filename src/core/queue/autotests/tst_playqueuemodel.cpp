@@ -485,6 +485,38 @@ private Q_SLOTS:
         queue.modes()->setShuffleStyle(PlaybackModes::ShuffleByAlbum);
         QCOMPARE(walkForward(queue), ids(QStringLiteral("abcd")));
     }
+
+    void updateSongChangesEveryEntryOfTheSongAndKeepsTheCurrentSong()
+    {
+        PlayQueueModel queue;
+        queue.replace(makeSongs(ids(QStringLiteral("abca"))), 3);
+        QSignalSpy currentSong(&queue, &PlayQueueModel::currentSongChanged);
+        QSignalSpy currentData(&queue, &PlayQueueModel::currentSongDataChanged);
+        QSignalSpy changed(&queue, &PlayQueueModel::dataChanged);
+        queue.updateSong(QStringLiteral("a"), [](Song &song) {
+            song.rating = 4;
+        });
+        // The same song is in rows 0 and 3, and row 3 is the current row.
+        QCOMPARE(queue.songAt(0).rating, 4);
+        QCOMPARE(queue.songAt(3).rating, 4);
+        QCOMPARE(queue.songAt(1).rating, 0);
+        QCOMPARE(changed.size(), 2);
+        QCOMPARE(currentData.size(), 1);
+        QCOMPARE(currentSong.size(), 0);
+        QCOMPARE(queue.currentIndex(), 3);
+        QCOMPARE(idsOf(queue), ids(QStringLiteral("abca")));
+
+        // Another song than the current song: no signal about the current song.
+        queue.updateSong(QStringLiteral("b"), [](Song &song) {
+            song.starredAt = QStringLiteral("x");
+        });
+        QVERIFY(queue.songAt(1).isStarred());
+        QCOMPARE(currentData.size(), 1);
+        // A song that is not in the queue changes nothing.
+        const int before = static_cast<int>(changed.size());
+        queue.updateSong(QStringLiteral("z"), [](Song &) {});
+        QCOMPARE(changed.size(), before);
+    }
 };
 
 QTEST_APPLESS_MAIN(TestPlayQueueModel)

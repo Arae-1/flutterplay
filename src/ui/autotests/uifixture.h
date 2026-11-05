@@ -7,6 +7,7 @@
 #include "core/player/clicktrack.h"
 #include "testing/fakenavidrome.h"
 #include "testing/memorycredentialstore.h"
+#include "ui/glue/annotations.h"
 #include "ui/glue/appsettings.h"
 #include "ui/glue/coverartimageprovider.h"
 #include "ui/glue/playback.h"
@@ -46,6 +47,7 @@ public:
         PlaybackForeign::instance = nullptr;
         SearchForeign::instance = nullptr;
         ScrobblerForeign::instance = nullptr;
+        AnnotationsForeign::instance = nullptr;
         AppSettingsForeign::instance = nullptr;
     }
 
@@ -73,10 +75,12 @@ public:
             return false;
         }
         scrobbler = std::make_unique<Scrobbler>(&session, &playback);
+        annotations = std::make_unique<Annotations>(&session, &playback, &search);
         SessionForeign::instance = &session;
         PlaybackForeign::instance = &playback;
         SearchForeign::instance = &search;
         ScrobblerForeign::instance = scrobbler.get();
+        AnnotationsForeign::instance = annotations.get();
         AppSettingsForeign::instance = &settings;
 
         engine.addImageProvider(QStringLiteral("cover"), coverProvider ? coverProvider : new CoverArtImageProvider(&session));
@@ -115,6 +119,7 @@ public:
     Playback playback;
     Search search;
     std::unique_ptr<Scrobbler> scrobbler; ///< Made in load(), when the playback object is ready.
+    std::unique_ptr<Annotations> annotations;
     AppSettings settings;
     QQmlApplicationEngine engine;
     QQuickWindow *window = nullptr;
