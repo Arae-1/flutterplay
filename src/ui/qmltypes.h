@@ -7,6 +7,7 @@
 #include "core/library/librarymodel.h"
 #include "core/library/libraryservice.h"
 #include "ui/glue/playback.h"
+#include "ui/glue/search.h"
 #include "ui/glue/session.h"
 
 #include <QJSEngine>
@@ -69,4 +70,21 @@ struct PlayQueueModelForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::PlayQueueModel)
     QML_ANONYMOUS
+};
+
+struct SearchForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Search)
+    QML_NAMED_ELEMENT(Search)
+    QML_SINGLETON
+
+public:
+    /// The application makes the search object and sets it here before it loads the QML.
+    inline static Araeplay::Search *instance = nullptr;
+
+    static Araeplay::Search *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
 };

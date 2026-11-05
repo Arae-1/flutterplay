@@ -191,6 +191,25 @@ private Q_SLOTS:
         QCOMPARE(f->playback.queue()->count(), 2);
     }
 
+    void playSongReplacesTheQueueWithOneSong()
+    {
+        FakeNavidrome server(1, 1, 3);
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(f->session);
+
+        f->playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}});
+        QTRY_COMPARE(f->playback.queue()->count(), 3);
+        Song song;
+        song.id = QStringLiteral("s0-0-1");
+        f->playback.playSong(QVariant::fromValue(song));
+        QCOMPARE(queueIds(*f->playback.queue()), QStringList{QStringLiteral("s0-0-1")});
+        QCOMPARE(f->playback.controller()->currentSongVariant().value<Song>().id, QStringLiteral("s0-0-1"));
+        // A value that is not a song does nothing.
+        f->playback.playSong(QVariant(QStringLiteral("text")));
+        QCOMPARE(f->playback.queue()->count(), 1);
+    }
+
     void aLongListGivesTheSongsFromTheRow()
     {
         FakeNavidrome server(1, 21, 100);

@@ -149,6 +149,9 @@ public:
     /// Delete the profile, the saved password, and the cache.
     Q_INVOKABLE void forgetServer();
 
+    /// A translated text for an error of an API call.
+    QString describe(const ApiError &error) const;
+
     /// Format a duration as "m:ss" or "h:mm:ss".
     Q_INVOKABLE static QString formatDuration(qint64 durationMs);
 
@@ -188,8 +191,6 @@ private:
 
     void startConnect(const ServerProfile &profile, const QString &password);
     void finishConnect(std::unique_ptr<Server> server, const QString &password);
-
-    QString describe(const ApiError &error) const;
 
     QString m_dataDirectory;
     QString m_cacheDirectory;

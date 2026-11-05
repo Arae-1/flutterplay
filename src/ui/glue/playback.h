@@ -65,6 +65,8 @@ public:
     /// Put the songs of a list at the end of the queue.
     Q_INVOKABLE void addToQueue(const QVariantMap &list);
 
+    /// Replace the queue with one song and play it. The song is a Song value, for example from a search.
+    Q_INVOKABLE void playSong(const QVariant &song);
     /// The same actions for one song. The song is a Song value, for example from LibraryModel::item().
     Q_INVOKABLE void playSongNext(const QVariant &song);
     Q_INVOKABLE void addSongToQueue(const QVariant &song);

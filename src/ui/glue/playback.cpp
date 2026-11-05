@@ -154,6 +154,13 @@ void Playback::addToQueue(const QVariantMap &list)
     useList(list, 0, Mode::Append);
 }
 
+void Playback::playSong(const QVariant &song)
+{
+    if (song.canConvert<Song>()) {
+        m_controller->playSongs({song.value<Song>()}, 0);
+    }
+}
+
 void Playback::playSongNext(const QVariant &song)
 {
     if (song.canConvert<Song>()) {

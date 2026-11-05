@@ -4,6 +4,7 @@ araeplay_add_module(uiglue
     SOURCES
         coverartimageprovider.cpp
         playback.cpp
+        search.cpp
         session.cpp
     PUBLIC_LIBS
         Araeplay::api
