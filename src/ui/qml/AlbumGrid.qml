@@ -43,6 +43,7 @@ GridView {
         property string albumId
 
         onPlayRequested: Player.play({albumId: albumId})
+        onShufflePlayRequested: Player.shufflePlay({albumId: albumId})
         onPlayNextRequested: Player.playNext({albumId: albumId})
         onAddToQueueRequested: Player.addToQueue({albumId: albumId})
     }

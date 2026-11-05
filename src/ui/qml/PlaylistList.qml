@@ -30,6 +30,7 @@ ListView {
         property string playlistId
 
         onPlayRequested: Player.play({playlistId: playlistId})
+        onShufflePlayRequested: Player.shufflePlay({playlistId: playlistId})
         onPlayNextRequested: Player.playNext({playlistId: playlistId})
         onAddToQueueRequested: Player.addToQueue({playlistId: playlistId})
     }

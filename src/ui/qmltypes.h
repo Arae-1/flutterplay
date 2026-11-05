@@ -67,10 +67,20 @@ struct PlaybackControllerForeign {
     QML_ANONYMOUS
 };
 
+/// The queue is not made in QML. The name gives QML the enum of the repeat modes.
 struct PlayQueueModelForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::PlayQueueModel)
-    QML_ANONYMOUS
+    QML_NAMED_ELEMENT(PlayQueue)
+    QML_UNCREATABLE("The play queue belongs to the playback object.")
+};
+
+/// The play modes are not made in QML. The name gives QML the enum of the shuffle styles.
+struct PlaybackModesForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::PlaybackModes)
+    QML_NAMED_ELEMENT(PlaybackModes)
+    QML_UNCREATABLE("The play modes belong to the play queue.")
 };
 
 struct SearchForeign {

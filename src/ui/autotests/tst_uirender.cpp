@@ -109,7 +109,23 @@ private Q_SLOTS:
         const QSize wideSize = window->size();
         window->resize(window->minimumWidth(), wideSize.height());
         checkPage(window, QStringLiteral("NowPlayingNarrow"));
+        // The menu of the play modes in the narrow bar, with the modes that are on.
+        playback.queue()->setShuffle(true);
+        playback.queue()->setRepeat(PlayQueueModel::RepeatAll);
+        playback.queue()->modes()->setStopAfterCurrent(true);
+        auto *modeButton = window->findChild<QObject *>(QStringLiteral("playbackModeButton"));
+        QVERIFY(modeButton);
+        QVERIFY(QMetaObject::invokeMethod(modeButton, "clicked"));
+        checkPage(window, QStringLiteral("PlaybackModeMenuNarrow"));
+        QTest::keyClick(window, Qt::Key_Escape);
         window->resize(wideSize);
+        checkPage(window, QStringLiteral("NowPlayingModesOn"));
+        QVERIFY(QMetaObject::invokeMethod(modeButton, "clicked"));
+        checkPage(window, QStringLiteral("PlaybackModeMenu"));
+        QTest::keyClick(window, Qt::Key_Escape);
+        playback.queue()->setShuffle(false);
+        playback.queue()->setRepeat(PlayQueueModel::RepeatOff);
+        playback.queue()->modes()->setStopAfterCurrent(false);
         QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("QueuePage"))));
         checkPage(window, QStringLiteral("QueuePlaying"));
         QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("SongsPage"))));

@@ -34,6 +34,7 @@ ListView {
 
         // The songs of an artist play in the order of their albums.
         onPlayRequested: Player.play({artistId: artistId, sort: "album"})
+        onShufflePlayRequested: Player.shufflePlay({artistId: artistId})
         onPlayNextRequested: Player.playNext({artistId: artistId, sort: "album"})
         onAddToQueueRequested: Player.addToQueue({artistId: artistId, sort: "album"})
     }

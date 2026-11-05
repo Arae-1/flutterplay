@@ -27,6 +27,11 @@ Kirigami.Page {
         },
         PlayAction {
             visible: root.artistId.length > 0 || root.genre.length > 0
+            mode: PlayAction.Mode.ShufflePlay
+            list: root.songList
+        },
+        PlayAction {
+            visible: root.artistId.length > 0 || root.genre.length > 0
             mode: PlayAction.Mode.PlayNext
             list: root.songList
         },

@@ -16,6 +16,7 @@ QQC2.ToolButton {
     display: QQC2.AbstractButton.IconOnly
     // The button is not checkable. A click then never ends the binding of "checked" to "active".
     checked: active
+    highlighted: active
     icon.color: active ? Kirigami.Theme.highlightColor : Kirigami.Theme.textColor
     Accessible.checkable: true
     Accessible.checked: active
@@ -23,4 +24,16 @@ QQC2.ToolButton {
     QQC2.ToolTip.visible: hovered
     QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
     onClicked: activated()
+
+    // A line under the icon marks a mode that is on, also for a user who cannot see the colour.
+    Rectangle {
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: Kirigami.Units.smallSpacing / 2
+        width: Kirigami.Units.iconSizes.small
+        height: 2
+        radius: 1
+        color: Kirigami.Theme.highlightColor
+        visible: root.active
+    }
 }

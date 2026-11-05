@@ -137,23 +137,19 @@ ColumnLayout {
                         }
                     }
 
-                    // The narrow bar has no room for the three buttons. The menu has the same modes.
-                    PlaybackModeButton {
-                        visible: root.narrow
-                    }
                     ModeToggle {
                         visible: !root.narrow
-                        active: Player.queue.repeat === 1
+                        active: Player.queue.repeat === PlayQueue.RepeatAll
                         icon.name: "media-playlist-repeat"
                         text: i18nc("@action:button", "Repeat all")
-                        onActivated: Player.queue.repeat = active ? 0 : 1
+                        onActivated: Player.queue.repeat = active ? PlayQueue.RepeatOff : PlayQueue.RepeatAll
                     }
                     ModeToggle {
                         visible: !root.narrow
-                        active: Player.queue.repeat === 2
+                        active: Player.queue.repeat === PlayQueue.RepeatOne
                         icon.name: "media-playlist-repeat-song"
-                        text: i18nc("@action:button", "Repeat once")
-                        onActivated: Player.queue.repeat = active ? 0 : 2
+                        text: Player.queue.modes.repeatCount === 1 ? i18nc("@action:button", "Repeat once") : i18ncp("@action:button", "Repeat %1 time", "Repeat %1 times", Player.queue.modes.repeatCount)
+                        onActivated: Player.queue.repeat = active ? PlayQueue.RepeatOff : PlayQueue.RepeatOne
                     }
                     ModeToggle {
                         visible: !root.narrow
@@ -161,6 +157,10 @@ ColumnLayout {
                         icon.name: "media-playlist-shuffle"
                         text: i18nc("@action:button", "Shuffle")
                         onActivated: Player.queue.shuffle = !active
+                    }
+                    // The menu has the other modes. The narrow bar has no room for the three buttons, so the menu also has them.
+                    PlaybackModeButton {
+                        showToggles: root.narrow
                     }
 
                     Kirigami.Icon {

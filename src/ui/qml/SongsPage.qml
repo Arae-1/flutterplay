@@ -19,11 +19,16 @@ Kirigami.Page {
 
     title: i18nc("@title", "Songs")
     padding: 0
-    // The actions are for a list with a limit. The list of all songs is too long for the queue.
+    // Play, play next, and add are for a list with a limit. The list of all songs is too long for the queue.
     actions: [
         PlayAction {
             visible: root.limited
             mode: PlayAction.Mode.Play
+            list: root.songList
+        },
+        // The random order is for every list. The list of all songs gives a random sample.
+        PlayAction {
+            mode: PlayAction.Mode.ShufflePlay
             list: root.songList
         },
         PlayAction {

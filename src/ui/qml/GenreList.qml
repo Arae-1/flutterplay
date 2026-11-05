@@ -24,6 +24,18 @@ ListView {
         entity: "genre"
     }
 
+    PlayMenu {
+        id: menu
+
+        property string genre
+
+        // The songs of a genre play in the order of their albums.
+        onPlayRequested: Player.play({genre: genre, sort: "album"})
+        onShufflePlayRequested: Player.shufflePlay({genre: genre})
+        onPlayNextRequested: Player.playNext({genre: genre, sort: "album"})
+        onAddToQueueRequested: Player.addToQueue({genre: genre, sort: "album"})
+    }
+
     delegate: QQC2.ItemDelegate {
         id: delegate
 
@@ -37,6 +49,19 @@ ListView {
         onClicked: {
             root.currentIndex = index;
             root.genreActivated(name);
+        }
+        Keys.onMenuPressed: {
+            menu.genre = name;
+            menu.popup();
+        }
+
+        TapHandler {
+            acceptedButtons: Qt.RightButton
+            onTapped: {
+                root.currentIndex = delegate.index;
+                menu.genre = delegate.name;
+                menu.popup();
+            }
         }
 
         contentItem: RowLayout {

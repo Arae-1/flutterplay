@@ -19,6 +19,8 @@ PlayMenu {
         popup();
     }
 
+    canShuffle: false
+
     onPlayNextRequested: Player.playSongNext(song)
     onAddToQueueRequested: Player.addSongToQueue(song)
 }
