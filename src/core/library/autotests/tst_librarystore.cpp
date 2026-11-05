@@ -443,6 +443,66 @@ private Q_SLOTS:
         QCOMPARE(store.count(q), 0);
     }
 
+    void starsAndRatingsAreSetAndRead()
+    {
+        LibraryStore store;
+        QVERIFY(store.open(QStringLiteral(":memory:")));
+        QVERIFY(store.upsertArtists({makeArtist(QStringLiteral("ar"), QStringLiteral("Artist"))}, 1));
+        QVERIFY(store.upsertAlbums({makeAlbum(QStringLiteral("al"), QStringLiteral("Album"), QStringLiteral("ar"))}, 1));
+        QVERIFY(store.upsertSongs({makeSong(QStringLiteral("s1"), QStringLiteral("One"), QStringLiteral("al"))}, 1));
+
+        QCOMPARE(store.starredAt(ItemKind::Song, QStringLiteral("s1")), QString());
+        QVERIFY(store.setStarredAt(ItemKind::Song, QStringLiteral("s1"), QStringLiteral("2026-11-05T10:00:00Z")));
+        QVERIFY(store.setStarredAt(ItemKind::Album, QStringLiteral("al"), QStringLiteral("2026-11-05T10:00:01Z")));
+        QVERIFY(store.setStarredAt(ItemKind::Artist, QStringLiteral("ar"), QStringLiteral("2026-11-05T10:00:02Z")));
+        QCOMPARE(store.starredAt(ItemKind::Song, QStringLiteral("s1")), QStringLiteral("2026-11-05T10:00:00Z"));
+        QCOMPARE(store.starredAt(ItemKind::Album, QStringLiteral("al")), QStringLiteral("2026-11-05T10:00:01Z"));
+        QCOMPARE(store.starredAt(ItemKind::Artist, QStringLiteral("ar")), QStringLiteral("2026-11-05T10:00:02Z"));
+        // The lists of starred items see the change.
+        LibraryQuery starred = query(LibraryEntity::Song);
+        starred.starredOnly = true;
+        QCOMPARE(ids<Song>(store.fetch(starred, 0, 10)), list({"s1"}));
+        QVERIFY(store.setStarredAt(ItemKind::Song, QStringLiteral("s1"), QString()));
+        QVERIFY(store.fetch(starred, 0, 10).isEmpty());
+
+        QCOMPARE(store.songRating(QStringLiteral("s1")), 0);
+        QVERIFY(store.setSongRating(QStringLiteral("s1"), 4));
+        QCOMPARE(store.songRating(QStringLiteral("s1")), 4);
+        QCOMPARE(store.fetch(query(LibraryEntity::Song), 0, 10).first().value<Song>().rating, 4);
+        QVERIFY(store.setSongRating(QStringLiteral("s1"), 9));
+        QCOMPARE(store.songRating(QStringLiteral("s1")), 5);
+    }
+
+    void aSongThatTheCacheDoesNotHoldIsLeftAlone()
+    {
+        LibraryStore store;
+        QVERIFY(store.open(QStringLiteral(":memory:")));
+        QVERIFY(store.setStarredAt(ItemKind::Song, QStringLiteral("none"), QStringLiteral("x")));
+        QVERIFY(store.setSongRating(QStringLiteral("none"), 3));
+        QVERIFY(store.addSongPlay(QStringLiteral("none")));
+        QCOMPARE(store.starredAt(ItemKind::Song, QStringLiteral("none")), QString());
+        QCOMPARE(store.songRating(QStringLiteral("none")), 0);
+        QCOMPARE(store.count(query(LibraryEntity::Song)), 0);
+    }
+
+    void aPlayRaisesThePlayCount()
+    {
+        LibraryStore store;
+        QVERIFY(store.open(QStringLiteral(":memory:")));
+        Song song = makeSong(QStringLiteral("s1"), QStringLiteral("One"));
+        song.playCount = 5;
+        QVERIFY(store.upsertSongs({song, makeSong(QStringLiteral("s2"), QStringLiteral("Two"))}, 1));
+        QVERIFY(store.addSongPlay(QStringLiteral("s1")));
+        QVERIFY(store.addSongPlay(QStringLiteral("s1")));
+        QVERIFY(store.addSongPlay(QStringLiteral("s2")));
+        QHash<QString, qint64> counts;
+        for (const QVariant &row : store.fetch(query(LibraryEntity::Song), 0, 10)) {
+            counts.insert(row.value<Song>().id, row.value<Song>().playCount);
+        }
+        QCOMPARE(counts.value(QStringLiteral("s1")), qint64(7));
+        QCOMPARE(counts.value(QStringLiteral("s2")), qint64(1));
+    }
+
     void songCoverArtComesFromTheAlbum()
     {
         LibraryStore store;

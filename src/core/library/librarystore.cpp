@@ -224,6 +224,20 @@ QString whereClause(const SelectParts &parts)
 {
     return parts.where.isEmpty() ? QString() : QStringLiteral(" WHERE ") + parts.where.join(QStringLiteral(" AND "));
 }
+
+/// The table of the cache for a kind of item.
+const char *tableOf(ItemKind kind)
+{
+    switch (kind) {
+    case ItemKind::Song:
+        return "song";
+    case ItemKind::Album:
+        return "album";
+    case ItemKind::Artist:
+        return "artist";
+    }
+    return "song";
+}
 } // namespace
 
 LibraryStore::LibraryStore()
@@ -555,6 +569,37 @@ bool LibraryStore::replaceStarred(const StarredItems &starred)
         return mark(QStringLiteral("artist"), starred.artists) && mark(QStringLiteral("album"), starred.albums)
             && mark(QStringLiteral("song"), starred.songs);
     });
+}
+
+QString LibraryStore::starredAt(ItemKind kind, const QString &id) const
+{
+    QSqlQuery query(database());
+    query.prepare(QStringLiteral("SELECT starred_at FROM %1 WHERE id = ?").arg(QLatin1String(tableOf(kind))));
+    query.addBindValue(id);
+    return query.exec() && query.next() ? query.value(0).toString() : QString();
+}
+
+bool LibraryStore::setStarredAt(ItemKind kind, const QString &id, const QString &starredAt)
+{
+    return exec(QStringLiteral("UPDATE %1 SET starred_at = ? WHERE id = ?").arg(QLatin1String(tableOf(kind))), {text(starredAt), text(id)});
+}
+
+int LibraryStore::songRating(const QString &id) const
+{
+    QSqlQuery query(database());
+    query.prepare(QStringLiteral("SELECT rating FROM song WHERE id = ?"));
+    query.addBindValue(id);
+    return query.exec() && query.next() ? query.value(0).toInt() : 0;
+}
+
+bool LibraryStore::setSongRating(const QString &id, int rating)
+{
+    return exec(QStringLiteral("UPDATE song SET rating = ? WHERE id = ?"), {qBound(0, rating, 5), text(id)});
+}
+
+bool LibraryStore::addSongPlay(const QString &id)
+{
+    return exec(QStringLiteral("UPDATE song SET play_count = play_count + 1 WHERE id = ?"), {text(id)});
 }
 
 bool LibraryStore::prune(int generation)

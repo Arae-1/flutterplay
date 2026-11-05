@@ -16,4 +16,8 @@ namespace Araeplay
 /// Return false when a migration fails or when the database is newer than the files. Then
 /// "error" holds the reason.
 bool applyMigrations(QSqlDatabase database, const QString &resourceDirectory, QString *error);
+
+/// The resource directory of the migrations of the application database (app.sqlite). The profile store and the
+/// scrobble queue keep their tables in this database, and both bring it to the newest version.
+QString applicationMigrationDirectory();
 } // namespace Araeplay

@@ -61,6 +61,17 @@ public:
     /// Give the songs without cover art the cover art of their album.
     bool fillSongCoverArtFromAlbums();
 
+    // The state that the user sets. Each write is one statement. An item that the cache does not hold is left alone.
+    /// The star of an item as time stamp text. Empty when the item is not starred or the cache does not hold it.
+    QString starredAt(ItemKind kind, const QString &id) const;
+    /// Star an item with a time stamp text, or unstar it with an empty text.
+    bool setStarredAt(ItemKind kind, const QString &id, const QString &starredAt);
+    /// The rating of a song from 1 to 5. 0 when the song has none or the cache does not hold it.
+    int songRating(const QString &id) const;
+    bool setSongRating(const QString &id, int rating);
+    /// Count one more play of a song.
+    bool addSongPlay(const QString &id);
+
     // Reads.
     QVariantList fetch(const LibraryQuery &query, int offset, int limit) const;
     int count(const LibraryQuery &query) const;

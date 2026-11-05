@@ -38,6 +38,11 @@ bool runStatement(QSqlDatabase database, const QString &sql, QString *error)
 }
 } // namespace
 
+QString applicationMigrationDirectory()
+{
+    return QStringLiteral(":/araeplay/library/profile_migrations");
+}
+
 bool applyMigrations(QSqlDatabase database, const QString &resourceDirectory, QString *error)
 {
     QSqlQuery versionQuery(database);

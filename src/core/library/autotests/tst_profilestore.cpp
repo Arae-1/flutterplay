@@ -203,6 +203,49 @@ private Q_SLOTS:
         QVERIFY(store.profiles().first().name.isEmpty());
     }
 
+    /// Run one query on a database file and return the first value of the first row.
+    static QVariant scalar(const QString &path, const QString &sql)
+    {
+        const QString connection = QStringLiteral("araeplay-read-database");
+        QVariant result;
+        {
+            QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection);
+            db.setDatabaseName(path);
+            QSqlQuery query(db);
+            if (db.open() && query.exec(sql) && query.next()) {
+                result = query.value(0);
+            }
+        }
+        QSqlDatabase::removeDatabase(connection);
+        return result;
+    }
+
+    void upgradeFromSchemaThreeAddsTheScrobbleQueue()
+    {
+        QTemporaryDir directory;
+        const QString path = directory.filePath(QStringLiteral("app.sqlite"));
+        QVERIFY(writeOldDatabase(path,
+                                 {schemaOneStatement(),
+                                  QStringLiteral("ALTER TABLE profile ADD COLUMN plain_http_confirmed_url TEXT"),
+                                  QStringLiteral("ALTER TABLE profile ADD COLUMN name TEXT"),
+                                  QStringLiteral("INSERT INTO profile VALUES('id-1', 'https://a.example.org', 'ann', NULL, 'Home')"),
+                                  QStringLiteral("PRAGMA user_version = 3")}));
+        {
+            ProfileStore store;
+            QVERIFY2(store.open(path), qPrintable(store.lastError()));
+            QCOMPARE(store.profiles().size(), 1);
+            QCOMPARE(store.profiles().first().name, QStringLiteral("Home"));
+        }
+        QCOMPARE(scalar(path, QStringLiteral("PRAGMA user_version")).toInt(), 4);
+        // The new table is there, is empty, and takes a row.
+        QCOMPARE(scalar(path, QStringLiteral("SELECT COUNT(*) FROM scrobble")).toInt(), 0);
+        {
+            ProfileStore store;
+            QVERIFY(store.open(path));
+        }
+        QCOMPARE(scalar(path, QStringLiteral("PRAGMA user_version")).toInt(), 4);
+    }
+
     void databaseOfANewerProgramIsRefused()
     {
         QTemporaryDir directory;

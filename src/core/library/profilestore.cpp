@@ -10,11 +10,6 @@
 
 namespace Araeplay
 {
-namespace
-{
-const QString kMigrationDirectory = QStringLiteral(":/araeplay/library/profile_migrations");
-} // namespace
-
 ProfileStore::ProfileStore()
     : m_connectionName(QStringLiteral("araeplay-profiles-") + QUuid::createUuid().toString(QUuid::WithoutBraces))
 {
@@ -37,7 +32,7 @@ bool ProfileStore::open(const QString &path)
         m_open = true;
         db.setDatabaseName(path);
         if (db.open()) {
-            ready = applyMigrations(db, kMigrationDirectory, &m_lastError);
+            ready = applyMigrations(db, applicationMigrationDirectory(), &m_lastError);
         } else {
             m_lastError = db.lastError().text();
         }
@@ -100,11 +95,29 @@ bool ProfileStore::save(ServerProfile &profile)
 
 bool ProfileStore::remove(const QString &id)
 {
-    QSqlQuery query(QSqlDatabase::database(m_connectionName, false));
-    query.prepare(QStringLiteral("DELETE FROM profile WHERE id = ?"));
-    query.addBindValue(id);
-    if (!query.exec()) {
-        m_lastError = query.lastError().text();
+    // The plays that wait for the server of this profile have no use without the profile.
+    QSqlDatabase db = QSqlDatabase::database(m_connectionName, false);
+    if (!db.transaction()) {
+        m_lastError = db.lastError().text();
+        return false;
+    }
+    bool ok = true;
+    for (const QString &statement : {QStringLiteral("DELETE FROM scrobble WHERE profile_id = ?"), QStringLiteral("DELETE FROM profile WHERE id = ?")}) {
+        QSqlQuery query(db);
+        query.prepare(statement);
+        query.addBindValue(id);
+        if (!query.exec()) {
+            m_lastError = query.lastError().text();
+            ok = false;
+            break;
+        }
+    }
+    if (!ok) {
+        db.rollback();
+        return false;
+    }
+    if (!db.commit()) {
+        m_lastError = db.lastError().text();
         return false;
     }
     return true;
