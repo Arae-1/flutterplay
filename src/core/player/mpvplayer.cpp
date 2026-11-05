@@ -15,9 +15,6 @@ namespace Araeplay
 {
 namespace
 {
-// Value of reply_userdata for commands and property changes. A reply with an error is reported to the user.
-constexpr uint64_t commandReplyId = 1;
-
 MpvPlayer::EndReason toEndReason(mpv_end_file_reason reason)
 {
     switch (reason) {
@@ -62,6 +59,8 @@ bool MpvPlayer::initialize(const Options &options, QString *error)
     setOption("vid", "no");
     setOption("audio-display", "no");
     setOption("gapless-audio", "yes");
+    // Open the next file of the playlist as soon as the current file is read. A stream then has no start delay.
+    setOption("prefetch-playlist", "yes");
     setOption("keep-open", "no");
     setOption("audio-client-name", "araeplay");
     if (!options.audioOutput.isEmpty()) {
@@ -91,24 +90,40 @@ bool MpvPlayer::initialize(const Options &options, QString *error)
 
 void MpvPlayer::load(const QString &url, bool startPaused)
 {
+    m_nextRequested = false;
+    m_transition = false;
     // The fourth argument is the index of the playlist entry. -1 means that mpv picks the default.
-    sendCommand({"loadfile", url.toUtf8(), "replace", "-1", startPaused ? "pause=yes" : "pause=no"});
+    sendCommand({"loadfile", url.toUtf8(), "replace", "-1", startPaused ? "pause=yes" : "pause=no"}, LoadReply);
 }
 
-void MpvPlayer::append(const QString &url)
+void MpvPlayer::setNext(const QString &url, const QString &id)
 {
-    sendCommand({"loadfile", url.toUtf8(), "append"});
+    if (!m_nextRequested && url.isEmpty()) {
+        return;
+    }
+    // The command keeps the file that plays now. The commands run in the order of the calls.
+    sendCommand({"playlist-clear"}, ClearReply);
+    m_nextRequested = !url.isEmpty();
+    if (m_nextRequested) {
+        m_appendNames.append(id);
+        if (!sendCommand({"loadfile", url.toUtf8(), "append"}, AppendReply)) {
+            m_appendNames.removeLast();
+            m_nextRequested = false;
+        }
+    }
 }
 
 void MpvPlayer::stop()
 {
-    sendCommand({"stop"});
+    m_nextRequested = false;
+    m_transition = false;
+    sendCommand({"stop"}, StopReply);
 }
 
 void MpvPlayer::setPaused(bool paused)
 {
     int flag = paused ? 1 : 0;
-    mpv_set_property_async(m_handle, commandReplyId, "pause", MPV_FORMAT_FLAG, &flag);
+    mpv_set_property_async(m_handle, CommandReply, "pause", MPV_FORMAT_FLAG, &flag);
 }
 
 void MpvPlayer::seek(double seconds)
@@ -118,12 +133,12 @@ void MpvPlayer::seek(double seconds)
 
 void MpvPlayer::setSpeed(double speed)
 {
-    mpv_set_property_async(m_handle, commandReplyId, "speed", MPV_FORMAT_DOUBLE, &speed);
+    mpv_set_property_async(m_handle, CommandReply, "speed", MPV_FORMAT_DOUBLE, &speed);
 }
 
 void MpvPlayer::setVolume(double percent)
 {
-    mpv_set_property_async(m_handle, commandReplyId, "volume", MPV_FORMAT_DOUBLE, &percent);
+    mpv_set_property_async(m_handle, CommandReply, "volume", MPV_FORMAT_DOUBLE, &percent);
 }
 
 std::optional<double> MpvPlayer::audioPts() const
@@ -158,17 +173,18 @@ void MpvPlayer::setOption(const char *name, const QByteArray &value)
     }
 }
 
-void MpvPlayer::sendCommand(const std::initializer_list<QByteArray> &arguments)
+bool MpvPlayer::sendCommand(const std::initializer_list<QByteArray> &arguments, uint64_t replyId)
 {
     QVarLengthArray<const char *, 8> argv;
     for (const QByteArray &argument : arguments) {
         argv.append(argument.constData());
     }
     argv.append(nullptr);
-    const int status = mpv_command_async(m_handle, commandReplyId, argv.data());
+    const int status = mpv_command_async(m_handle, replyId, argv.data());
     if (status < 0) {
         Q_EMIT errorOccurred(QString::fromUtf8(mpv_error_string(status)));
     }
+    return status >= 0;
 }
 
 void MpvPlayer::wakeup(void *self)
@@ -191,9 +207,12 @@ void MpvPlayer::processEvents()
         }
         switch (event->event_id) {
         case MPV_EVENT_START_FILE:
-            m_loading = true;
-            m_fileLoaded = false;
-            setState();
+            if (!m_transition) {
+                m_loading = true;
+                m_fileLoaded = false;
+                setState();
+            }
+            m_transition = false;
             break;
         case MPV_EVENT_FILE_LOADED:
             m_loading = false;
@@ -206,13 +225,24 @@ void MpvPlayer::processEvents()
             if (end->reason == MPV_END_FILE_REASON_REDIRECT) {
                 break;
             }
-            m_loading = false;
-            m_fileLoaded = false;
-            setState();
+            // mpv chose the next file when it sent this event. The replies before this event show the playlist at that time.
+            const bool continues = m_nextInMpv && (end->reason == MPV_END_FILE_REASON_EOF || end->reason == MPV_END_FILE_REASON_ERROR);
+            QString nextId;
+            if (continues) {
+                // mpv starts the next file now. The state stays as it is, so that no stop shows between the songs.
+                nextId = *m_nextInMpv;
+                m_nextInMpv.reset();
+                m_nextRequested = false;
+                m_transition = true;
+            } else {
+                m_loading = false;
+                m_fileLoaded = false;
+                setState();
+            }
             if (end->reason == MPV_END_FILE_REASON_ERROR) {
                 Q_EMIT errorOccurred(QString::fromUtf8(mpv_error_string(end->error)));
             }
-            Q_EMIT fileEnded(toEndReason(end->reason));
+            Q_EMIT fileEnded(toEndReason(end->reason), continues, nextId);
             break;
         }
         case MPV_EVENT_PLAYBACK_RESTART:
@@ -223,9 +253,7 @@ void MpvPlayer::processEvents()
             break;
         case MPV_EVENT_COMMAND_REPLY:
         case MPV_EVENT_SET_PROPERTY_REPLY:
-            if (event->error < 0) {
-                Q_EMIT errorOccurred(QString::fromUtf8(mpv_error_string(event->error)));
-            }
+            handleReply(*event);
             break;
         case MPV_EVENT_LOG_MESSAGE: {
             const auto *message = static_cast<const mpv_event_log_message *>(event->data);
@@ -236,6 +264,29 @@ void MpvPlayer::processEvents()
         default:
             break;
         }
+    }
+}
+
+void MpvPlayer::handleReply(const mpv_event &event)
+{
+    switch (event.reply_userdata) {
+    case LoadReply:
+    case StopReply:
+    case ClearReply:
+        m_nextInMpv.reset();
+        break;
+    case AppendReply: {
+        const QString name = m_appendNames.takeFirst();
+        if (event.error >= 0) {
+            m_nextInMpv = name;
+        }
+        break;
+    }
+    default:
+        break;
+    }
+    if (event.error < 0) {
+        Q_EMIT errorOccurred(QString::fromUtf8(mpv_error_string(event.error)));
     }
 }
 

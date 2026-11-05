@@ -28,7 +28,15 @@ namespace Araeplay
 /// ended, makes the next song the current song, and clears itself. With "auto continue", the controller asks
 /// for more songs when the last song of the queue ends (see moreSongsNeeded()).
 /// A song that cannot play is skipped. The controller stops when the queue has no song that plays.
-/// Gapless playback is not built: the next song loads when the current song has ended.
+///
+/// Gapless playback: while a song plays, the controller tells the player which song follows (MpvPlayer::setNext()).
+/// The queue stays the only source of truth. The controller asks the queue and the play modes again after every
+/// change of the queue, the shuffle, the repeat mode, or a play mode, and it sets the next file of the player to match.
+/// When the player goes on with the next file by itself, the controller moves the queue to that song and loads nothing.
+/// If the next song of the queue is not the file that the player started, the controller stops that file and loads the right
+/// song. This happens only when a change of the queue comes in the moment that the song ends.
+/// Not gapless: a jump of the user (next, previous, a row of the queue), a song that follows after "stop after current song",
+/// and the songs that "auto continue" adds.
 class PlaybackController : public QObject
 {
     Q_OBJECT
@@ -137,11 +145,25 @@ private:
     void halt();
     /// Stop the audio, and make the next song of the queue the current song. The playback does not start.
     void haltAtNext();
-    /// The current song has ended and no repeat holds it. Go on with the next song, or stop.
-    void advanceAfterEnd();
     /// Go to the row that the queue gives as next or previous. "forward" selects the direction.
     void step(bool forward);
-    void handleSongEnded(MpvPlayer::EndReason reason);
+    /// What follows the current song when it ends.
+    struct Continuation {
+        enum class Kind {
+            Stop, ///< No song follows. This is the end of the queue, or "stop after current song".
+            Again, ///< The current song plays again (repeat one song, or repeat all with one song).
+            Next, ///< The song in "row" follows.
+        };
+        Kind kind = Kind::Stop;
+        int row = -1;
+    };
+    Continuation continuation() const;
+    /// Set the next file of the player to the song that continuation() gives. Nothing happens when it is that file already.
+    void updatePrefetch();
+    void handleSongEnded(MpvPlayer::EndReason reason, bool continues, const QString &nextId);
+    void processSongEnd(MpvPlayer::EndReason reason, bool continues, const QString &nextId);
+    /// The player plays the song of the next row already. Move the queue to it and load nothing.
+    void followPlayer();
     void handleQueueSongChanged();
     void handleFileLoaded();
     void handlePlayerPosition(double seconds);
@@ -166,5 +188,8 @@ private:
     int m_volume = 100;
     bool m_hasNext = false;
     bool m_wasLoading = false;
+    QString m_prefetchedSongId; ///< The id of the song that is the next file of the player. Empty when there is none.
+    bool m_prefetchLocked = false; ///< A change of the queue is under way. updatePrefetch() waits until it is done.
+    bool m_followingPlayer = false; ///< The queue moves to the song that the player plays already.
 };
 } // namespace Araeplay

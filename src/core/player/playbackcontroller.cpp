@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core/player/playbackcontroller.h"
 
+#include <QScopedValueRollback>
 #include <QtGlobal>
 
 #include <algorithm>
@@ -37,6 +38,12 @@ PlaybackController::PlaybackController(MpvPlayer *player, PlayQueueModel *queue,
     });
     for (auto signal : {&PlayQueueModel::contentChanged, &PlayQueueModel::repeatChanged, &PlayQueueModel::shuffleChanged, &PlayQueueModel::currentIndexChanged}) {
         connect(m_queue, signal, this, &PlaybackController::updateHasNext);
+        connect(m_queue, signal, this, &PlaybackController::updatePrefetch);
+    }
+    // These modes change the song that follows. The queue connects to the style before this, so its order is new first.
+    PlaybackModes *modes = m_queue->modes();
+    for (auto signal : {&PlaybackModes::stopAfterCurrentChanged, &PlaybackModes::repeatCountChanged, &PlaybackModes::shuffleStyleChanged}) {
+        connect(modes, signal, this, &PlaybackController::updatePrefetch);
     }
 
     m_durationMs = m_queue->currentSong().durationMs;
@@ -116,7 +123,48 @@ void PlaybackController::loadCurrent()
     m_durationMs = song.durationMs;
     Q_EMIT durationChanged();
     setPosition(m_pendingSeekMs);
+    m_prefetchedSongId.clear(); // A load replaces the playlist of the player.
     m_player->load(url, !m_wantPlaying);
+    updatePrefetch();
+}
+
+PlaybackController::Continuation PlaybackController::continuation() const
+{
+    using Kind = Continuation::Kind;
+    PlaybackModes *modes = m_queue->modes();
+    if (m_queue->repeat() == PlayQueueModel::RepeatOne && m_repeatsDone < modes->repeatCount()) {
+        return {Kind::Again, m_queue->currentIndex()};
+    }
+    if (modes->stopAfterCurrent()) {
+        return {Kind::Stop, -1};
+    }
+    const int row = m_queue->nextIndex();
+    if (row < 0) {
+        return {Kind::Stop, -1};
+    }
+    // A queue with one song and repeat all: the next row is the current row.
+    return {row == m_queue->currentIndex() ? Kind::Again : Kind::Next, row};
+}
+
+void PlaybackController::updatePrefetch()
+{
+    if (m_prefetchLocked || !m_active || !m_streamUrl) {
+        return;
+    }
+    const Continuation next = continuation();
+    QString songId;
+    QString url;
+    if (next.kind != Continuation::Kind::Stop) {
+        const Song song = m_queue->songAt(next.row);
+        url = song.id.isEmpty() ? QString() : m_streamUrl(song);
+        if (!url.isEmpty()) {
+            songId = song.id;
+        }
+    }
+    if (songId != m_prefetchedSongId) {
+        m_prefetchedSongId = songId;
+        m_player->setNext(url, songId);
+    }
 }
 
 void PlaybackController::halt()
@@ -126,6 +174,7 @@ void PlaybackController::halt()
     m_wantPlaying = false;
     m_waitingForSongs = false;
     m_pendingSeekMs = 0;
+    m_prefetchedSongId.clear();
     m_player->stop();
     setPosition(0);
     if (wasPlaying) {
@@ -284,10 +333,11 @@ void PlaybackController::handleQueueSongChanged()
         Q_EMIT durationChanged();
         return;
     }
-    if (m_active) {
+    if (m_active && !m_followingPlayer) {
         loadCurrent();
         return;
     }
+    // Not active, or the player plays this song already.
     m_pendingSeekMs = 0;
     setPosition(0);
     m_durationMs = m_queue->currentSong().durationMs;
@@ -303,54 +353,85 @@ void PlaybackController::handleFileLoaded()
     }
 }
 
-void PlaybackController::handleSongEnded(MpvPlayer::EndReason reason)
+void PlaybackController::handleSongEnded(MpvPlayer::EndReason reason, bool continues, const QString &nextId)
 {
     if (!m_active || reason == MpvPlayer::EndReason::Stopped) {
         // The player reports this reason when the controller replaces or stops the song itself.
         return;
     }
-    if (reason == MpvPlayer::EndReason::Error) {
+    {
+        // The steps of the end change the queue. The next file of the player is set once, when they are done.
+        QScopedValueRollback lock(m_prefetchLocked, true);
+        processSongEnd(reason, continues, nextId);
+    }
+    updatePrefetch();
+}
+
+void PlaybackController::processSongEnd(MpvPlayer::EndReason reason, bool continues, const QString &nextId)
+{
+    using Kind = Continuation::Kind;
+    PlaybackModes *modes = m_queue->modes();
+    const bool failed = reason == MpvPlayer::EndReason::Error;
+    if (failed) {
         // A song that cannot play is skipped. Stop when every song of the queue failed in a row.
         ++m_consecutiveErrors;
         if (m_consecutiveErrors >= m_queue->count() || m_queue->nextIndex() < 0) {
             halt();
             return;
         }
-        step(true);
-        return;
-    }
-    PlaybackModes *modes = m_queue->modes();
-    if (m_queue->repeat() == PlayQueueModel::RepeatOne) {
-        if (m_repeatsDone < modes->repeatCount()) {
-            ++m_repeatsDone;
-            setPosition(0);
-            loadCurrent();
-            return;
-        }
+    } else if (m_queue->repeat() == PlayQueueModel::RepeatOne && m_repeatsDone >= modes->repeatCount()) {
         // The repeats are done. The mode is for one song only.
         m_queue->setRepeat(PlayQueueModel::RepeatOff);
     }
-    advanceAfterEnd();
-}
 
-void PlaybackController::advanceAfterEnd()
-{
-    PlaybackModes *modes = m_queue->modes();
+    // A failed song always goes to the next row. The other ends follow the modes.
+    Continuation next = continuation();
+    if (failed) {
+        next = {Kind::Next, m_queue->nextIndex()};
+    }
+    // The player went on by itself. Its file is right only when it is the file of the song that follows now.
+    const bool playerFollows = continues && next.kind != Kind::Stop && m_queue->songAt(next.row).id == nextId;
+    m_prefetchedSongId.clear();
+    if (continues && !playerFollows) {
+        m_player->stop();
+    }
+
+    switch (next.kind) {
+    case Kind::Again:
+        if (m_queue->repeat() == PlayQueueModel::RepeatOne) {
+            ++m_repeatsDone;
+        }
+        m_pendingSeekMs = 0;
+        setPosition(0);
+        if (!playerFollows) {
+            loadCurrent();
+        }
+        return;
+    case Kind::Next:
+        if (playerFollows) {
+            followPlayer();
+        } else {
+            step(true);
+        }
+        return;
+    case Kind::Stop:
+        break;
+    }
     if (modes->stopAfterCurrent()) {
         modes->setStopAfterCurrent(false);
         haltAtNext();
-        return;
-    }
-    if (m_queue->nextIndex() >= 0) {
-        step(true);
-        return;
-    }
-    if (modes->autoContinue()) {
+    } else if (modes->autoContinue()) {
         m_waitingForSongs = true;
         Q_EMIT moreSongsNeeded(m_queue->currentSong());
-        return;
+    } else {
+        halt();
     }
-    halt();
+}
+
+void PlaybackController::followPlayer()
+{
+    QScopedValueRollback following(m_followingPlayer, true);
+    m_queue->goToNext();
 }
 
 void PlaybackController::continueWith(const QList<Song> &songs)

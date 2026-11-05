@@ -163,18 +163,95 @@ private Q_SLOTS:
         QCOMPARE(player->state(), PlaybackState::Stopped);
     }
 
-    void playsAppendedFileWithoutStopping()
+    void playsTheNextFileWithoutStopping()
+    {
+        auto player = makePlayer();
+        QVERIFY(player);
+        QList<PlaybackState> states;
+        connect(player.get(), &MpvPlayer::stateChanged, this, [&states](PlaybackState state) {
+            states.append(state);
+        });
+        QSignalSpy ended(player.get(), &MpvPlayer::fileEnded);
+        QSignalSpy loaded(player.get(), &MpvPlayer::fileLoaded);
+        player->load(m_shortTrack);
+        player->setNext(m_shortTrack, QStringLiteral("second"));
+        QVERIFY(player->hasNext());
+        QTRY_COMPARE_WITH_TIMEOUT(loaded.count(), 2, waitMs);
+        // The first file ended and mpv went on at once. No stop and no new load show between the files.
+        QCOMPARE(ended.count(), 1);
+        QCOMPARE(ended.first().at(0).value<MpvPlayer::EndReason>(), MpvPlayer::EndReason::EndOfFile);
+        QCOMPARE(ended.first().at(1).toBool(), true);
+        QCOMPARE(ended.first().at(2).toString(), QStringLiteral("second"));
+        QVERIFY(!player->hasNext());
+        QCOMPARE(states, (QList<PlaybackState>{PlaybackState::Loading, PlaybackState::Playing}));
+        // The last file ends. Nothing follows.
+        QTRY_COMPARE_WITH_TIMEOUT(ended.count(), 2, waitMs);
+        QCOMPARE(ended.last().at(1).toBool(), false);
+        QVERIFY(ended.last().at(2).toString().isEmpty());
+        QTRY_COMPARE_WITH_TIMEOUT(player->state(), PlaybackState::Stopped, waitMs);
+    }
+
+    void removesTheNextFile()
     {
         auto player = makePlayer();
         QVERIFY(player);
         QSignalSpy ended(player.get(), &MpvPlayer::fileEnded);
         QSignalSpy loaded(player.get(), &MpvPlayer::fileLoaded);
         player->load(m_shortTrack);
-        player->append(m_shortTrack);
-        QVERIFY(loaded.wait(waitMs));
-        // The first file ends, and the second file starts.
+        player->setNext(m_shortTrack);
+        player->setNext(QString());
+        QVERIFY(!player->hasNext());
+        QTRY_COMPARE_WITH_TIMEOUT(ended.count(), 1, waitMs);
+        QCOMPARE(ended.first().at(1).toBool(), false);
+        QTRY_COMPARE_WITH_TIMEOUT(player->state(), PlaybackState::Stopped, waitMs);
+        QCOMPARE(loaded.count(), 1);
+    }
+
+    void replacesTheNextFile()
+    {
+        auto player = makePlayer();
+        QVERIFY(player);
+        QSignalSpy ended(player.get(), &MpvPlayer::fileEnded);
+        QSignalSpy loaded(player.get(), &MpvPlayer::fileLoaded);
+        player->load(m_shortTrack);
+        player->setNext(m_dir.filePath(QStringLiteral("missing.wav")), QStringLiteral("first"));
+        player->setNext(m_shortTrack, QStringLiteral("second"));
         QTRY_COMPARE_WITH_TIMEOUT(loaded.count(), 2, waitMs);
         QCOMPARE(ended.count(), 1);
+        QCOMPARE(ended.first().at(2).toString(), QStringLiteral("second"));
+    }
+
+    void aMissingNextFileEndsWithAnError()
+    {
+        auto player = makePlayer();
+        QVERIFY(player);
+        QSignalSpy ended(player.get(), &MpvPlayer::fileEnded);
+        QSignalSpy errors(player.get(), &MpvPlayer::errorOccurred);
+        player->load(m_shortTrack);
+        player->setNext(m_dir.filePath(QStringLiteral("missing.wav")));
+        QTRY_COMPARE_WITH_TIMEOUT(ended.count(), 2, waitMs);
+        QCOMPARE(ended.at(0).at(1).toBool(), true);
+        QCOMPARE(ended.at(1).at(0).value<MpvPlayer::EndReason>(), MpvPlayer::EndReason::Error);
+        QCOMPARE(ended.at(1).at(1).toBool(), false);
+        QVERIFY(!errors.isEmpty());
+        QTRY_COMPARE_WITH_TIMEOUT(player->state(), PlaybackState::Stopped, waitMs);
+    }
+
+    void aLoadDropsTheNextFile()
+    {
+        auto player = makePlayer();
+        QVERIFY(player);
+        QSignalSpy ended(player.get(), &MpvPlayer::fileEnded);
+        QSignalSpy loaded(player.get(), &MpvPlayer::fileLoaded);
+        player->load(m_track);
+        QVERIFY(loaded.wait(waitMs));
+        player->setNext(m_shortTrack);
+        player->load(m_shortTrack);
+        QVERIFY(!player->hasNext());
+        QTRY_VERIFY_WITH_TIMEOUT(ended.count() >= 2, waitMs);
+        QCOMPARE(ended.at(0).at(0).value<MpvPlayer::EndReason>(), MpvPlayer::EndReason::Stopped);
+        QCOMPARE(ended.at(1).at(1).toBool(), false);
+        QTRY_COMPARE_WITH_TIMEOUT(player->state(), PlaybackState::Stopped, waitMs);
     }
 };
 

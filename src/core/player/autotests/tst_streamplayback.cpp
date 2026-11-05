@@ -13,6 +13,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <algorithm>
 #include <clocale>
 
 using namespace Araeplay;
@@ -38,6 +39,7 @@ private:
     QNetworkAccessManager m_manager;
     HttpTransport m_transport{&m_manager};
     QByteArray m_wav;
+    QByteArray m_shortWav;
 
 private Q_SLOTS:
     void initTestCase()
@@ -50,6 +52,66 @@ private Q_SLOTS:
         QFile file(path);
         QVERIFY(file.open(QIODevice::ReadOnly));
         m_wav = file.readAll();
+        const QString shortPath = dir.filePath(QStringLiteral("short.wav"));
+        QVERIFY(writeClickTrack(shortPath, 3));
+        QFile shortFile(shortPath);
+        QVERIFY(shortFile.open(QIODevice::ReadOnly));
+        m_shortWav = shortFile.readAll();
+    }
+
+    void nextSongOfTheServerLoadsBeforeTheSongEndsAndStartsWithoutAStop()
+    {
+        FakeNavidrome server(1, 1, 3);
+        server.streamData = m_shortWav;
+        QVERIFY(server.start());
+        SubsonicClient client(ServerProfile{server.url(), server.user}, server.password, &m_transport);
+
+        MpvPlayer player;
+        PlayQueueModel queue;
+        MpvPlayer::Options options;
+        options.audioOutput = QStringLiteral("null");
+        QVERIFY(player.initialize(options));
+        PlaybackController controller(&player, &queue);
+        controller.setStreamUrlProvider([&client](const Song &song) {
+            return client.streamUrl(song.id).toString(QUrl::FullyEncoded);
+        });
+        QList<PlaybackState> states;
+        QList<bool> continues;
+        connect(&player, &MpvPlayer::stateChanged, this, [&states](PlaybackState state) {
+            states.append(state);
+        });
+        connect(&player, &MpvPlayer::fileEnded, this, [&continues](MpvPlayer::EndReason, bool follows, const QString &) {
+            continues.append(follows);
+        });
+        QList<Song> songs;
+        for (const QString &id : {QStringLiteral("s0-0-0"), QStringLiteral("s0-0-1"), QStringLiteral("s0-0-2")}) {
+            Song song;
+            song.id = id;
+            songs.append(song);
+        }
+        queue.append(songs);
+
+        controller.play();
+        QTRY_COMPARE_WITH_TIMEOUT(player.state(), PlaybackState::Playing, waitMs);
+        // The server gets the request for the second song while the first song still plays.
+        const auto requested = [&server](const QString &id) {
+            const auto requests = server.http().requests();
+            return std::any_of(requests.begin(), requests.end(), [&id](const MockRequest &request) {
+                return request.query.queryItemValue(QStringLiteral("id")) == id;
+            });
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(requested(QStringLiteral("s0-0-1")), waitMs);
+        QCOMPARE(queue.currentIndex(), 0);
+        QVERIFY(controller.isPlaying());
+
+        // The songs follow each other. No stop and no load show between them.
+        states.clear();
+        QTRY_COMPARE_WITH_TIMEOUT(queue.currentIndex(), 2, waitMs);
+        QVERIFY(!states.contains(PlaybackState::Stopped));
+        QVERIFY(!states.contains(PlaybackState::Loading));
+        QVERIFY(controller.isPlaying());
+        QCOMPARE(continues, (QList<bool>{true, true}));
+        QTRY_VERIFY_WITH_TIMEOUT(!controller.isPlaying(), waitMs);
     }
 
     void playsTheStreamOfTheServer()

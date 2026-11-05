@@ -5,13 +5,16 @@
 
 #include <QByteArray>
 #include <QObject>
+#include <QList>
 #include <QString>
 
 #include <atomic>
+#include <cstdint>
 #include <initializer_list>
 #include <optional>
 
 struct mpv_handle;
+struct mpv_event;
 struct mpv_event_property;
 
 namespace Araeplay
@@ -20,7 +23,14 @@ namespace Araeplay
 ///
 /// The object must live in one thread, and all member functions must run in that thread.
 /// The commands run asynchronously. A failed command is reported with errorOccurred().
-/// The wrapper sets vid=no, audio-display=no, gapless-audio=yes, idle=yes, and keep-open=no.
+/// The wrapper sets vid=no, audio-display=no, gapless-audio=yes, prefetch-playlist=yes, idle=yes, and keep-open=no.
+///
+/// Gapless playback: the player keeps at most one file after the current file in the mpv playlist
+/// (setNext()). When the current file ends, mpv goes on with that file at once, and fileEnded() has
+/// "continues" set. The state of the player does not leave Playing in this case.
+/// The commands that change the playlist run in mpv later than the call. The player reads the replies of mpv, which
+/// come in the same order as the events of mpv. So "continues" tells what mpv did, also when the playlist changed
+/// in the moment that the file ended.
 class MpvPlayer : public QObject
 {
     Q_OBJECT
@@ -50,8 +60,12 @@ public:
 
     /// Replace the current file with @p url and start to play it, or hold it paused.
     void load(const QString &url, bool startPaused = false);
-    /// Add @p url to the end of the playlist, so that mpv plays it without a gap after the current file.
-    void append(const QString &url);
+    /// Set the file that mpv plays without a gap after the current file. This replaces an earlier next file.
+    /// An empty @p url removes the next file. The call has no effect when no file is loaded.
+    /// @p id is a name for the next file. fileEnded() gives it back when mpv goes on with that file.
+    void setNext(const QString &url, const QString &id = QString());
+    /// True after setNext() with an address, until the next file is removed, replaced, or played.
+    bool hasNext() const { return m_nextRequested; }
     void stop();
 
     void setPaused(bool paused);
@@ -81,15 +95,30 @@ Q_SIGNALS:
     void fileLoaded();
     /// A seek, or a start after a load, is finished and the audio plays again from the new position.
     void playbackRestarted();
-    void fileEnded(Araeplay::MpvPlayer::EndReason reason);
+    /// A file ended. @p continues is true when mpv goes on with the next file (see setNext()) after an end
+    /// with the reason EndOfFile or Error. The state is then not Stopped, and no new load is needed.
+    /// @p nextId is the name that setNext() gave to the file that mpv starts. It is empty when @p continues is false.
+    void fileEnded(Araeplay::MpvPlayer::EndReason reason, bool continues, const QString &nextId);
     void positionChanged(double seconds);
     void errorOccurred(const QString &message);
 
 private:
+    /// Values of reply_userdata. A reply with an error is reported to the user.
+    enum : uint64_t {
+        CommandReply = 1,
+        /// The replies of the commands that change the playlist. Each one tells what the playlist of mpv holds now.
+        LoadReply,
+        StopReply,
+        ClearReply,
+        AppendReply,
+    };
+
     void processEvents();
+    void handleReply(const mpv_event &event);
     void handlePropertyChange(const mpv_event_property &property);
     void setState();
-    void sendCommand(const std::initializer_list<QByteArray> &arguments);
+    /// Send a command to mpv. The reply comes as an event. Return false when mpv did not take the command.
+    bool sendCommand(const std::initializer_list<QByteArray> &arguments, uint64_t replyId = CommandReply);
     void setOption(const char *name, const QByteArray &value);
     std::optional<double> readDouble(const char *name) const;
     static void wakeup(void *self);
@@ -99,6 +128,10 @@ private:
     bool m_fileLoaded = false;
     bool m_loading = false;
     bool m_paused = false;
+    bool m_nextRequested = false; ///< setNext() gave an address, and no later call removed it.
+    std::optional<QString> m_nextInMpv; ///< The name of the next file in the playlist of mpv, as the replies of mpv say.
+    QList<QString> m_appendNames; ///< The names of the append commands that have no reply yet.
+    bool m_transition = false; ///< A file ended and mpv goes on with the next file. Its start is not a new load.
     PlaybackState m_state = PlaybackState::Stopped;
     std::optional<double> m_duration;
 };

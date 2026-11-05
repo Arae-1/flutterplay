@@ -131,11 +131,13 @@ private Q_SLOTS:
         QTRY_VERIFY_WITH_TIMEOUT(f->playback.controller()->positionMs() > 500, 15'000);
         QVERIFY(f->playback.errorMessage().isEmpty());
 
-        // The stream request asks for the original file.
+        // The first stream request is for the song that plays. It asks for the original file.
+        // The next song can be requested already (gapless playback), so the later requests do not count.
         MockRequest request;
         for (const MockRequest &candidate : server.http().requests()) {
             if (candidate.path == QLatin1String("/rest/stream")) {
                 request = candidate;
+                break;
             }
         }
         QCOMPARE(request.path, QStringLiteral("/rest/stream"));
