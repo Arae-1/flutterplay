@@ -16,6 +16,8 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <algorithm>
+
 #include <clocale>
 
 using namespace Araeplay;
@@ -261,6 +263,46 @@ private Q_SLOTS:
         // The song ends. It played 10 seconds of 200.
         QTRY_VERIFY_WITH_TIMEOUT(!f.playback.controller()->isPlaying(), waitMs);
         QVERIFY(submissions(server).isEmpty());
+    }
+
+    void aSeekByANewStreamIsNoNewPlayAndKeepsThePlayedTime()
+    {
+        FakeNavidrome server(1, 1, 5);
+        QVERIFY(server.start());
+        FakeClock clock;
+        Fixture f(this, server, &clock);
+        f.connectToServer(server);
+        // A longer stream, so that the song does not end during the test.
+        const QString longPath = m_audio.filePath(QStringLiteral("long.wav"));
+        QVERIFY(writeClickTrack(longPath, 30));
+        QFile longFile(longPath);
+        QVERIFY(longFile.open(QIODevice::ReadOnly));
+        server.streamData = longFile.readAll();
+
+        // The song is above the limit, so the seek starts a new stream at the offset.
+        f.playback.setMaxStreamBitRate(192);
+        Song limited = song(0);
+        limited.bitRate = 900;
+        f.playback.playSong(QVariant::fromValue(limited));
+        QTRY_COMPARE_WITH_TIMEOUT(nowPlaying(server).size(), 1, waitMs);
+        QTRY_VERIFY_WITH_TIMEOUT(f.playback.controller()->positionMs() > 200, waitMs);
+        clock.advance(60'000);
+        f.playback.controller()->seek(5000);
+        QTRY_VERIFY_WITH_TIMEOUT(
+            [&server]() {
+                const auto requests = server.http().requests();
+                return std::any_of(requests.begin(), requests.end(), [](const MockRequest &request) {
+                    return request.query.queryItemValue(QStringLiteral("timeOffset")) == QLatin1String("5");
+                });
+            }(),
+            waitMs);
+        QTRY_VERIFY_WITH_TIMEOUT(f.playback.controller()->positionMs() >= 5000 && f.playback.controller()->isPlaying() && !f.playback.controller()->isLoading(), waitMs);
+        QTest::qWait(1300);
+        QVERIFY(submissions(server).isEmpty());
+        // The 60 seconds before the reload still count: 60 and 45 seconds make the 100 seconds.
+        clock.advance(45'000);
+        QTRY_COMPARE_WITH_TIMEOUT(submissions(server).size(), 1, 3000);
+        QCOMPARE(nowPlaying(server).size(), 1);
     }
 
     void aPauseDoesNotCountAsPlayTime()

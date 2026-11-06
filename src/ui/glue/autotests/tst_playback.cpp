@@ -270,6 +270,109 @@ private Q_SLOTS:
         }
     }
 
+    /// The stream requests of a song, in order.
+    static QList<MockRequest> streamRequests(FakeNavidrome &server, const QString &id)
+    {
+        QList<MockRequest> result;
+        for (const MockRequest &request : server.http().requests()) {
+            if (request.path == QLatin1String("/rest/stream") && request.query.queryItemValue(QStringLiteral("id")) == id) {
+                result.append(request);
+            }
+        }
+        return result;
+    }
+
+    /// Plays a song with the bit rate of the fake library (above every limit) under a limit, and waits until it plays.
+    static void playLimited(Fixture &f, FakeNavidrome &server, int limit)
+    {
+        f.playback.setMaxStreamBitRate(limit);
+        Song song;
+        song.id = QStringLiteral("s0-0-0");
+        song.bitRate = 900;
+        song.durationMs = 30'000;
+        f.playback.playSong(QVariant::fromValue(song));
+        QTRY_VERIFY_WITH_TIMEOUT(f.playback.controller()->positionMs() > 300, 15'000);
+        QCOMPARE(streamRequests(server, song.id).size(), 1);
+    }
+
+    void aSeekWithoutALimitKeepsTheStream()
+    {
+        FakeNavidrome server(1, 1, 4);
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(f->session);
+
+        playLimited(*f, server, 0);
+        f->playback.controller()->seek(10'000);
+        QTRY_VERIFY_WITH_TIMEOUT(f->playback.controller()->positionMs() >= 9900, 15'000);
+        const QList<MockRequest> requests = streamRequests(server, QStringLiteral("s0-0-0"));
+        QCOMPARE(requests.size(), 1);
+        QVERIFY(!requests.first().query.hasQueryItem(QStringLiteral("timeOffset")));
+    }
+
+    void aSeekUnderALimitStartsTheStreamAtTheOffset()
+    {
+        FakeNavidrome server(1, 1, 4);
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(f->session);
+
+        playLimited(*f, server, 192);
+        f->playback.controller()->seek(10'400);
+        QTRY_COMPARE_WITH_TIMEOUT(streamRequests(server, QStringLiteral("s0-0-0")).size(), 2, 15'000);
+        const MockRequest request = streamRequests(server, QStringLiteral("s0-0-0")).last();
+        QCOMPARE(request.query.queryItemValue(QStringLiteral("timeOffset")), QStringLiteral("10"));
+        QCOMPARE(request.query.queryItemValue(QStringLiteral("maxBitRate")), QStringLiteral("192"));
+        // The position is the offset plus the position in the new stream, which has 20 seconds left.
+        QTRY_VERIFY_WITH_TIMEOUT(f->playback.controller()->positionMs() >= 10'000, 15'000);
+        QVERIFY(f->playback.controller()->positionMs() < 12'000);
+        QVERIFY(f->playback.controller()->isPlaying());
+
+        // A second seek replaces the first stream.
+        f->playback.controller()->seek(20'000);
+        QTRY_COMPARE_WITH_TIMEOUT(streamRequests(server, QStringLiteral("s0-0-0")).size(), 3, 15'000);
+        QCOMPARE(streamRequests(server, QStringLiteral("s0-0-0")).last().query.queryItemValue(QStringLiteral("timeOffset")), QStringLiteral("20"));
+        QTRY_VERIFY_WITH_TIMEOUT(f->playback.controller()->positionMs() >= 20'000, 15'000);
+        QVERIFY(f->playback.controller()->positionMs() < 22'000);
+    }
+
+    void aSeekInASongBelowTheLimitKeepsTheStream()
+    {
+        FakeNavidrome server(1, 1, 4);
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(f->session);
+
+        // The server sends this song as it is, so an offset would not apply.
+        playLimited(*f, server, 192);
+        Song song;
+        song.id = QStringLiteral("s0-0-1");
+        song.bitRate = 128;
+        song.durationMs = 30'000;
+        f->playback.playSong(QVariant::fromValue(song));
+        QTRY_COMPARE_WITH_TIMEOUT(streamRequests(server, song.id).size(), 1, 15'000);
+        QTRY_VERIFY_WITH_TIMEOUT(f->playback.controller()->positionMs() > 300, 15'000);
+        f->playback.controller()->seek(10'000);
+        QTRY_VERIFY_WITH_TIMEOUT(f->playback.controller()->positionMs() >= 9900, 15'000);
+        QCOMPARE(streamRequests(server, song.id).size(), 1);
+    }
+
+    void aSeekWithoutTheServerCapabilityKeepsTheStream()
+    {
+        FakeNavidrome server(1, 1, 4);
+        server.transcodeOffset = false;
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(f->session);
+
+        playLimited(*f, server, 192);
+        f->playback.controller()->seek(10'000);
+        QTRY_VERIFY_WITH_TIMEOUT(f->playback.controller()->positionMs() >= 9900, 15'000);
+        const QList<MockRequest> requests = streamRequests(server, QStringLiteral("s0-0-0"));
+        QCOMPARE(requests.size(), 1);
+        QVERIFY(!requests.first().query.hasQueryItem(QStringLiteral("timeOffset")));
+    }
+
     void autoContinueUsesSimilarSongsWhenTheServerHasThem()
     {
         FakeNavidrome server(1, 1, 4);

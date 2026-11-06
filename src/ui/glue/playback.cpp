@@ -55,6 +55,16 @@ bool Playback::initialize(const MpvPlayer::Options &options, QString *error)
         const SubsonicClient *client = m_session->subsonic();
         return client ? client->streamUrl(song.id, m_maxStreamBitRate).toString(QUrl::FullyEncoded) : QString();
     });
+    m_controller->setSeekUrlProvider([this](const Song &song, int offsetSeconds) {
+        // A stream that the server sends as it is can seek by bytes. The server transcodes a song when its bit rate is above the limit.
+        // A song without a bit rate is treated like a song that the server sends as it is, because an offset on such a stream would
+        // start the song at the wrong place.
+        const SubsonicClient *client = m_session->subsonic();
+        if (!client || !client->capabilities().transcodeOffset || m_maxStreamBitRate <= 0 || song.bitRate <= m_maxStreamBitRate) {
+            return QString();
+        }
+        return client->streamUrl(song.id, m_maxStreamBitRate, offsetSeconds).toString(QUrl::FullyEncoded);
+    });
     connect(m_controller.get(), &PlaybackController::errorOccurred, this, [this](const QString &detail) {
         setError(i18nc("@info", "This song cannot be played: %1", detail));
     });
