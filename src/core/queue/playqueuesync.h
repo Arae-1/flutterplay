@@ -41,6 +41,19 @@ public:
     /// and the stored queue has songs.
     void restore();
 
+    /// Do not read the stored queue. The sync then writes the queue after the first change of the local queue.
+    /// Use it instead of restore().
+    void skipRestore()
+    {
+        m_enabled = true;
+    }
+
+    /// Change the interval of the writes while a song plays. A running interval starts again.
+    void setPositionIntervalMs(int intervalMs)
+    {
+        m_positionTimer.setInterval(intervalMs);
+    }
+
     /// The position in the current song, in milliseconds. A change of the current song sets it to 0.
     void setPositionMs(qint64 positionMs)
     {

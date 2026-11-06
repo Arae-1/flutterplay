@@ -220,6 +220,49 @@ private Q_SLOTS:
         QCOMPARE(server.playQueueSaves, saves);
     }
 
+    void withoutRestoreTheFirstChangeIsWritten()
+    {
+        FakeNavidrome server(1, 1, 3);
+        server.playQueue = {kIds, 0, 0, {}, {}};
+        QVERIFY(server.start());
+        auto client = makeClient(server);
+        PlayQueueModel queue;
+        PlayQueueSync sync(client.get(), &queue, fastTiming());
+        QSignalSpy restored(&sync, &PlayQueueSync::restored);
+
+        sync.skipRestore();
+        QTest::qWait(300);
+        // The stored queue stays as it is until the local queue changes.
+        QCOMPARE(server.playQueueSaves, 0);
+        QCOMPARE(server.hits(QStringLiteral("/rest/getPlayQueue")), 0);
+        QVERIFY(restored.isEmpty());
+        queue.replace({Song{.id = QStringLiteral("s0-0-2")}}, 0);
+        QTRY_COMPARE_WITH_TIMEOUT(server.playQueueSaves, 1, 10000);
+        QCOMPARE(server.playQueue.ids, QStringList{QStringLiteral("s0-0-2")});
+    }
+
+    void aNewIntervalChangesTheWritesWhileASongPlays()
+    {
+        FakeNavidrome server(1, 1, 3);
+        server.playQueue = {kIds, 0, 0, {}, {}};
+        QVERIFY(server.start());
+        auto client = makeClient(server);
+        PlayQueueModel queue;
+        PlayQueueSync sync(client.get(), &queue, PlayQueueSync::Timing{60000, 60000});
+        connect(&sync, &PlayQueueSync::restored, &queue, [&queue](const ServerPlayQueue &stored) {
+            queue.replace(stored.songs, stored.currentIndex);
+        });
+        QSignalSpy restored(&sync, &PlayQueueSync::restored);
+        sync.restore();
+        QVERIFY(restored.wait(10000));
+
+        sync.setPlaying(true);
+        QTest::qWait(400);
+        QCOMPARE(server.playQueueSaves, 0);
+        sync.setPositionIntervalMs(150);
+        QTRY_VERIFY_WITH_TIMEOUT(server.playQueueSaves >= 2, 10000);
+    }
+
     void clearingTheQueueClearsTheStoredQueue()
     {
         FakeNavidrome server(1, 1, 3);
