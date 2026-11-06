@@ -2,6 +2,7 @@
 #include "ui/glue/trayicon.h"
 
 #include "core/player/playbackcontroller.h"
+#include "ui/glue/windowactions.h"
 
 #include <KLocalizedString>
 
@@ -85,17 +86,7 @@ bool TrayIcon::isWindowShown() const
 
 void TrayIcon::showWindow()
 {
-    if (!m_window) {
-        return;
-    }
-    if (m_window->visibility() == QWindow::Minimized) {
-        m_window->showNormal();
-    } else {
-        m_window->show();
-    }
-    m_window->raise();
-    // A Wayland compositor may refuse to raise a window, so the window also asks for the focus.
-    m_window->requestActivate();
+    showAndActivate(m_window);
 }
 
 void TrayIcon::toggleWindow()
@@ -134,7 +125,7 @@ void TrayIcon::updateToolTip()
 void TrayIcon::scroll(int delta)
 {
     if (delta != 0) {
-        m_controller->setVolume(m_controller->volume() + (delta > 0 ? kVolumeStep : -kVolumeStep));
+        m_controller->stepVolume(delta > 0 ? 1 : -1);
     }
 }
 

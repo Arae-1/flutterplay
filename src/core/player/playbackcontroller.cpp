@@ -107,6 +107,11 @@ void PlaybackController::setVolume(int percent)
     }
 }
 
+void PlaybackController::stepVolume(int steps)
+{
+    setVolume(m_volume + steps * kVolumeStep);
+}
+
 void PlaybackController::setPosition(qint64 positionMs)
 {
     if (m_positionMs != positionMs) {

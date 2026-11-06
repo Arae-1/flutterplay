@@ -125,6 +125,10 @@ public:
         return m_volume;
     }
     void setVolume(int percent);
+    /// The volume step of one command of the user (tray scroll, global shortcut), in percent.
+    static constexpr int kVolumeStep = 5;
+    /// Change the volume by "steps" times kVolumeStep percent. A negative value lowers the volume. The volume stays from 0 to 100.
+    void stepVolume(int steps);
 
     PlayQueueModel *queue() const
     {

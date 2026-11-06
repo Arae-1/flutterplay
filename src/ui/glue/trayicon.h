@@ -18,7 +18,7 @@ class PlaybackController;
 /// The system tray icon of the application: its menu, its tool tip, and what a click, a middle click, and a scroll do.
 ///
 /// Menu: Play/Pause, Next, Previous, a separator, Show or Hide (the main window), Settings, Quit.
-/// A click toggles the main window. A middle click toggles play and pause. A scroll changes the volume by kVolumeStep percent.
+/// A click toggles the main window. A middle click toggles play and pause. A scroll changes the volume by one volume step of the controller.
 /// The tool tip shows the title and the artist of the current song and the state of the playback. It shows only the name of the
 /// application when the queue has no current song.
 /// The object does not quit the application and does not open the settings itself. It sends quitRequested() and settingsRequested().
@@ -32,9 +32,6 @@ class TrayIcon : public QObject
     Q_PROPERTY(bool available READ isAvailable NOTIFY availableChanged)
 
 public:
-    /// The volume step of one scroll, in percent.
-    static constexpr int kVolumeStep = 5;
-
     /// The controller must outlive the object.
     TrayIcon(std::unique_ptr<TrayItem> item, PlaybackController *controller, QObject *parent = nullptr);
     ~TrayIcon() override;
