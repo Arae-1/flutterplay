@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "group/clock.h"
 #include "group/sessionmessages.h"
 #include "group/sessionstate.h"
 
@@ -31,6 +32,9 @@ public:
     struct Config {
         GroupMode mode = GroupMode::Equal;
         QString hostName;
+        /// The time source of the conflict window. Null means the system clock. The clock must stay valid
+        /// as long as this object exists.
+        const Clock *clock = nullptr;
     };
 
     /// The sender must stay valid as long as this object exists.
@@ -42,8 +46,12 @@ public:
     }
 
     /// Run a command of the host or of a member. The host is the only authority. The order of the calls is the order
-    /// of the execution.
-    CommandResult applyCommand(quint32 sender, const Command &command);
+    /// of the execution. For the results Stale, PlayWins, and SeekTaken the name of the winner goes to `winnerName`.
+    ///
+    /// Conflict rules for the transport commands (DESIGN.md section 6.13): a command of another member than the sender of
+    /// the last applied transport command, inside `transportDebounceNs` of that command, is dropped when it is
+    /// stale, when it is a pause after a play, or when it is a seek after a seek. The same member is never checked.
+    CommandResult applyCommand(quint32 sender, const Command &command, QString *winnerName = nullptr);
 
     /// Handle a control message of a member. A message that does not decode, a wrong type, and a message with the
     /// sender `hostMemberId` are dropped.
@@ -76,6 +84,17 @@ Q_SIGNALS:
     void suggestionAdded(const Araeplay::Suggestion &suggestion);
 
 private:
+    /// The last transport command that changed the state.
+    struct LastTransport {
+        quint32 sender = 0;
+        CommandKind kind = CommandKind::Play;
+        QString name;
+        qint64 timeNs = 0;
+        bool valid = false;
+    };
+
+    /// Decide if the conflict rules drop a transport command. Return Ok when the command may run.
+    CommandResult checkConflict(const MemberInfo &who, const Command &command) const;
     CommandResult runTransport(const MemberInfo &who, const Command &command);
     CommandResult runQueue(const MemberInfo &who, const Command &command);
     CommandResult runMode(const Command &command);
@@ -109,5 +128,8 @@ private:
     GroupState m_state;
     quint64 m_nextItemId = 1;
     quint64 m_nextSuggestionId = 1;
+    SystemClock m_systemClock;
+    const Clock &m_clock;
+    LastTransport m_last;
 };
 } // namespace Araeplay

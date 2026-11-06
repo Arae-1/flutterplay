@@ -35,6 +35,9 @@ inline constexpr int maxTextChars = 200; ///< title, artist, album
 inline constexpr int maxNameChars = 32;
 } // namespace SessionLimits
 
+/// The window for conflicting transport commands of different members, in nanoseconds (DESIGN.md section 6.13).
+inline constexpr qint64 transportDebounceNs = 500'000'000;
+
 /// The song text that the UI shows. The member does not look it up on the server.
 struct SongInfo {
     QString songId;

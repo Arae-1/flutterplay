@@ -31,6 +31,12 @@ enum class CommandResult : quint8 {
     WrongMode = 8,
     /// The sender has not sent `hello`.
     NotMember = 9,
+    /// The state changed since the member issued the command. The result names the member whose command won.
+    Stale = 10,
+    /// A pause came right after a play of another member. Playing wins. The result names that member.
+    PlayWins = 11,
+    /// A seek came right after a seek of another member. The first seek wins. The result names that member.
+    SeekTaken = 12,
 };
 
 enum class CommandKind : quint8 {
@@ -54,6 +60,13 @@ enum class CommandKind : quint8 {
     Resync = 18, ///< the member asks for a new snapshot
 };
 
+/// True for the commands that the conflict rules of the host check: play, pause, seek, next, previous.
+constexpr bool isTransportCommand(CommandKind kind)
+{
+    return kind == CommandKind::Play || kind == CommandKind::Pause || kind == CommandKind::Seek || kind == CommandKind::Next
+        || kind == CommandKind::Previous;
+}
+
 /// Where a song goes in the queue.
 enum class Placement : quint8 {
     Front = 0,
@@ -73,6 +86,11 @@ struct Command {
     RepeatMode repeat = RepeatMode::Off;
     GroupMode mode = GroupMode::Equal;
     SongInfo song;
+    /// The play state that the sender saw when it issued a transport command (play, pause, seek, next, previous).
+    /// When `stateSeen` is false, the host does not check for a stale command. The member object sets the fields.
+    bool stateSeen = false;
+    quint64 seenItemId = 0;
+    bool seenPlaying = false;
 };
 
 /// A member action that the other members see as a short notice.
@@ -159,6 +177,8 @@ struct SuggestionRemoved {
 struct Result {
     quint32 requestId = 0;
     CommandResult result = CommandResult::Ok;
+    /// The name of the member whose command won, for Stale, PlayWins, and SeekTaken. Empty otherwise.
+    QString winnerName;
 };
 } // namespace SessionMessages
 

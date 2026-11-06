@@ -263,6 +263,9 @@ QByteArray encode(const CommandMessage &message)
         .u8(quint8(c.repeat))
         .u8(quint8(c.mode))
         .song(c.song)
+        .boolean(c.stateSeen)
+        .u64(c.seenItemId)
+        .boolean(c.seenPlaying)
         .take();
 }
 
@@ -337,7 +340,7 @@ QByteArray encode(const Notice &message)
 
 QByteArray encode(const Result &message)
 {
-    return Writer().u32(message.requestId).u8(quint8(message.result)).take();
+    return Writer().u32(message.requestId).u8(quint8(message.result)).text(message.winnerName).take();
 }
 
 std::optional<Hello> decodeHello(QByteArrayView payload)
@@ -363,6 +366,9 @@ std::optional<CommandMessage> decodeCommand(QByteArrayView payload)
     c.repeat = reader.enumeration<RepeatMode>(0, 2);
     c.mode = reader.enumeration<GroupMode>(1, 2);
     c.song = reader.song();
+    c.stateSeen = reader.boolean();
+    c.seenItemId = reader.u64();
+    c.seenPlaying = reader.boolean();
     return result(reader, std::move(message));
 }
 
@@ -479,7 +485,8 @@ std::optional<Result> decodeResult(QByteArrayView payload)
     Reader reader(payload);
     Result message;
     message.requestId = reader.u32();
-    message.result = reader.enumeration<CommandResult>(0, 9);
+    message.result = reader.enumeration<CommandResult>(0, 12);
+    message.winnerName = reader.text(maxNameUnits);
     return result(reader, std::move(message));
 }
 } // namespace Araeplay::SessionWire

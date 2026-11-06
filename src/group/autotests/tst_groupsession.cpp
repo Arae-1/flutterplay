@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "group/clock.h"
 #include "group/groupguesttransport.h"
 #include "group/groupsessionhost.h"
 #include "group/groupsessionmember.h"
@@ -91,13 +92,18 @@ Command suggest(const QString &id)
 
 // The test network. The messages wait in a queue until pump() delivers them in the order of the sending.
 // This is the order that the host sees, and it lets two members send before the host answers.
+struct Outcome {
+    CommandResult result = CommandResult::NotMember;
+    QString winner;
+};
+
 class Net : public GroupSessionHost::Sender
 {
 public:
     struct Peer;
 
     explicit Net(GroupMode mode = GroupMode::Equal)
-        : host(*this, {mode, QStringLiteral("Host")})
+        : host(*this, {mode, QStringLiteral("Host"), &clock})
     {
     }
 
@@ -105,12 +111,16 @@ public:
     void leave(quint32 id);
     void pump();
     CommandResult run(Peer &peer, const Command &c);
+    /// Like run(), but the clock stays where it is, and the result has the name of the winner.
+    Outcome fire(Peer &peer, const Command &c);
 
     void send(quint32 member, quint8 type, const QByteArray &payload) override
     {
         m_packets.push_back({false, member, type, payload});
     }
 
+    // The clock of the host. run() moves it past the conflict window, so a single command never conflicts.
+    ManualClock clock;
     GroupSessionHost host;
     std::map<quint32, std::unique_ptr<Peer>> peers;
     // Test hooks: drop all messages of this type from the host.
@@ -176,13 +186,19 @@ void Net::pump()
 
 CommandResult Net::run(Peer &peer, const Command &c)
 {
+    clock.advanceNs(2 * transportDebounceNs);
+    return fire(peer, c).result;
+}
+
+Outcome Net::fire(Peer &peer, const Command &c)
+{
     QSignalSpy spy(&peer.member, &GroupSessionMember::commandFinished);
     const quint32 request = peer.member.sendCommand(c);
     pump();
     if (spy.count() != 1 || spy.first().at(0).toUInt() != request) {
-        return CommandResult::NotMember;
+        return {};
     }
-    return spy.first().at(1).value<CommandResult>();
+    return {spy.first().at(1).value<CommandResult>(), spy.first().at(2).toString()};
 }
 
 QList<quint64> ids(const GroupState &state)
@@ -235,6 +251,25 @@ private Q_SLOTS:
         QCOMPARE(decoded->command.repeat, RepeatMode::One);
         QCOMPARE(decoded->command.mode, GroupMode::HostControl);
         QVERIFY(decoded->command.flag);
+        QVERIFY(!decoded->command.stateSeen);
+
+        Command guarded = command(CommandKind::Next);
+        guarded.stateSeen = true;
+        guarded.seenItemId = 77;
+        guarded.seenPlaying = true;
+        const auto seen = decodeCommand(encode(CommandMessage{8, guarded}));
+        QVERIFY(seen);
+        QVERIFY(seen->command.stateSeen);
+        QCOMPARE(seen->command.seenItemId, quint64(77));
+        QVERIFY(seen->command.seenPlaying);
+
+        const auto lost = decodeResult(encode(Result{9, CommandResult::Stale, QStringLiteral("Sam")}));
+        QVERIFY(lost);
+        QCOMPARE(lost->result, CommandResult::Stale);
+        QCOMPARE(lost->winnerName, QStringLiteral("Sam"));
+        for (const CommandResult code : {CommandResult::PlayWins, CommandResult::SeekTaken}) {
+            QCOMPARE(decodeResult(encode(Result{1, code, {}}))->result, code);
+        }
 
         Snapshot snapshot;
         snapshot.state.mode = GroupMode::HostControl;
@@ -259,7 +294,7 @@ private Q_SLOTS:
         QVERIFY(notice);
         QCOMPARE(notice->action, NoticeAction::Seek);
         QVERIFY(decodePlayback(encode(Playback{3, 1, true, 5, false, RepeatMode::One})));
-        QVERIFY(decodeResult(encode(Result{1, CommandResult::ItemGone})));
+        QVERIFY(decodeResult(encode(Result{1, CommandResult::ItemGone, {}})));
     }
 
     void badPayloadsAreRejected()
@@ -287,6 +322,13 @@ private Q_SLOTS:
         }
         QVERIFY(!decodeSnapshot(encode(snapshot)));
         QVERIFY(!decodeHello(encode(Hello{QString(100, QLatin1Char('x'))})));
+
+        const QByteArray result = encode(Result{1, CommandResult::Stale, QStringLiteral("Sam")});
+        QVERIFY(decodeResult(result));
+        QVERIFY(!decodeResult(QByteArray(result).append('x')));
+        QVERIFY(!decodeResult(result.left(result.size() - 1)));
+        QVERIFY(!decodeResult(encode(Result{1, CommandResult::Stale, QString(100, QLatin1Char('x'))})));
+        QVERIFY(!decodeResult(encode(Result{1, CommandResult(13), {}})));
     }
 
     void snapshotOfALateJoinerEqualsTheHostState()
@@ -432,6 +474,200 @@ private Q_SLOTS:
         QCOMPARE(net.run(sam, command(CommandKind::Next)), CommandResult::NothingToPlay);
         QCOMPARE(net.run(sam, command(CommandKind::Play)), CommandResult::NothingToPlay);
         QCOMPARE(sam.member.state(), net.host.state());
+    }
+
+    void playWinsInsideTheWindow()
+    {
+        Net net;
+        Net::Peer &sam = net.join(QStringLiteral("Sam"));
+        Net::Peer &kim = net.join(QStringLiteral("Kim"));
+        net.run(sam, add(QStringLiteral("a")));
+        net.run(sam, command(CommandKind::Play));
+
+        // Pause first, then play: playing wins.
+        QCOMPARE(net.fire(sam, command(CommandKind::Pause)).result, CommandResult::Ok);
+        QVERIFY(!net.host.state().playing);
+        net.clock.advanceNs(100'000'000);
+        QCOMPARE(net.fire(kim, command(CommandKind::Play)).result, CommandResult::Ok);
+        QVERIFY(net.host.state().playing);
+
+        // Play first, then pause: the pause is dropped.
+        net.run(sam, command(CommandKind::Pause));
+        net.clock.advanceNs(2 * transportDebounceNs);
+        QCOMPARE(net.fire(sam, command(CommandKind::Play)).result, CommandResult::Ok);
+        net.clock.advanceNs(100'000'000);
+        const Outcome dropped = net.fire(kim, command(CommandKind::Pause));
+        QCOMPARE(dropped.result, CommandResult::PlayWins);
+        QCOMPARE(dropped.winner, QStringLiteral("Sam"));
+        QVERIFY(net.host.state().playing);
+        QCOMPARE(kim.member.state(), net.host.state());
+
+        // After the window the last command wins.
+        net.clock.advanceNs(transportDebounceNs);
+        QCOMPARE(net.fire(kim, command(CommandKind::Pause)).result, CommandResult::Ok);
+        QVERIFY(!net.host.state().playing);
+    }
+
+    void pauseAgainstPauseIsOk()
+    {
+        Net net;
+        Net::Peer &sam = net.join(QStringLiteral("Sam"));
+        Net::Peer &kim = net.join(QStringLiteral("Kim"));
+        net.run(sam, add(QStringLiteral("a")));
+        net.run(sam, command(CommandKind::Play));
+        QSignalSpy samSpy(&sam.member, &GroupSessionMember::commandFinished);
+        QSignalSpy kimSpy(&kim.member, &GroupSessionMember::commandFinished);
+        sam.member.sendCommand(command(CommandKind::Pause));
+        kim.member.sendCommand(command(CommandKind::Pause));
+        net.pump();
+        QCOMPARE(samSpy.first().at(1).value<CommandResult>(), CommandResult::Ok);
+        QCOMPARE(kimSpy.first().at(1).value<CommandResult>(), CommandResult::Ok);
+        QVERIFY(!net.host.state().playing);
+    }
+
+    void staleNextIsDropped()
+    {
+        Net net;
+        Net::Peer &sam = net.join(QStringLiteral("Sam"));
+        Net::Peer &kim = net.join(QStringLiteral("Kim"));
+        for (const QString &id : {QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}) {
+            net.run(sam, add(id));
+        }
+        net.run(sam, command(CommandKind::Play));
+        const QList<quint64> items = ids(net.host.state());
+        net.clock.advanceNs(2 * transportDebounceNs);
+
+        // Both members press next on the first song. The first goes through. The second is dropped.
+        QSignalSpy samSpy(&sam.member, &GroupSessionMember::commandFinished);
+        QSignalSpy kimSpy(&kim.member, &GroupSessionMember::commandFinished);
+        sam.member.sendCommand(command(CommandKind::Next));
+        kim.member.sendCommand(command(CommandKind::Next));
+        net.pump();
+        QCOMPARE(samSpy.first().at(1).value<CommandResult>(), CommandResult::Ok);
+        QVERIFY(samSpy.first().at(2).toString().isEmpty());
+        QCOMPARE(kimSpy.first().at(1).value<CommandResult>(), CommandResult::Stale);
+        QCOMPARE(kimSpy.first().at(2).toString(), QStringLiteral("Sam"));
+        QCOMPARE(net.host.state().currentItemId, items.at(1));
+        QCOMPARE(kim.member.state(), net.host.state());
+    }
+
+    void sameMemberCanSkipTwoSongs()
+    {
+        Net net;
+        Net::Peer &sam = net.join(QStringLiteral("Sam"));
+        for (const QString &id : {QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}) {
+            net.run(sam, add(id));
+        }
+        net.run(sam, command(CommandKind::Play));
+        const QList<quint64> items = ids(net.host.state());
+        net.clock.advanceNs(2 * transportDebounceNs);
+        QCOMPARE(net.fire(sam, command(CommandKind::Next)).result, CommandResult::Ok);
+        QCOMPARE(net.fire(sam, command(CommandKind::Next)).result, CommandResult::Ok);
+        QCOMPARE(net.host.state().currentItemId, items.at(2));
+
+        // A command of the same member is never checked, even when it carries an old item id.
+        Command old = command(CommandKind::Previous);
+        old.stateSeen = true;
+        old.seenItemId = items.at(0);
+        old.seenPlaying = true;
+        QCOMPARE(net.fire(sam, old).result, CommandResult::Ok);
+        QCOMPARE(net.host.state().currentItemId, items.at(1));
+    }
+
+    void windowEndsAfterHalfASecond()
+    {
+        Net net;
+        Net::Peer &sam = net.join(QStringLiteral("Sam"));
+        Net::Peer &kim = net.join(QStringLiteral("Kim"));
+        for (const QString &id : {QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}) {
+            net.run(sam, add(id));
+        }
+        net.run(sam, command(CommandKind::Play));
+        const QList<quint64> items = ids(net.host.state());
+        Command stale = command(CommandKind::Next);
+        stale.stateSeen = true;
+        stale.seenItemId = items.at(0);
+        stale.seenPlaying = true;
+
+        net.clock.advanceNs(2 * transportDebounceNs);
+        QCOMPARE(net.fire(sam, command(CommandKind::Next)).result, CommandResult::Ok);
+        net.clock.advanceNs(transportDebounceNs - 1);
+        QCOMPARE(net.fire(kim, stale).result, CommandResult::Stale);
+        QCOMPARE(net.host.state().currentItemId, items.at(1));
+        // A dropped command does not move the window.
+        net.clock.advanceNs(1);
+        QCOMPARE(net.fire(kim, stale).result, CommandResult::Ok);
+        QCOMPARE(net.host.state().currentItemId, items.at(2));
+    }
+
+    void firstSeekWins()
+    {
+        Net net;
+        Net::Peer &sam = net.join(QStringLiteral("Sam"));
+        Net::Peer &kim = net.join(QStringLiteral("Kim"));
+        net.run(sam, add(QStringLiteral("a")));
+        net.run(sam, command(CommandKind::Play));
+        net.clock.advanceNs(2 * transportDebounceNs);
+
+        QCOMPARE(net.fire(sam, seek(10'000'000'000)).result, CommandResult::Ok);
+        net.clock.advanceNs(200'000'000);
+        const Outcome dropped = net.fire(kim, seek(20'000'000'000));
+        QCOMPARE(dropped.result, CommandResult::SeekTaken);
+        QCOMPARE(dropped.winner, QStringLiteral("Sam"));
+        QCOMPARE(net.host.state().positionNs, qint64(10'000'000'000));
+        // The same member can seek again at once.
+        QCOMPARE(net.fire(sam, seek(12'000'000'000)).result, CommandResult::Ok);
+
+        net.clock.advanceNs(2 * transportDebounceNs);
+        QCOMPARE(net.fire(kim, seek(20'000'000'000)).result, CommandResult::Ok);
+        QCOMPARE(net.host.state().positionNs, qint64(20'000'000'000));
+    }
+
+    void hostCommandsAreStaleOnlyWithAnExpectation()
+    {
+        Net net;
+        Net::Peer &sam = net.join(QStringLiteral("Sam"));
+        for (const QString &id : {QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}) {
+            net.run(sam, add(id));
+        }
+        net.run(sam, command(CommandKind::Play));
+        const QList<quint64> items = ids(net.host.state());
+        net.clock.advanceNs(2 * transportDebounceNs);
+        QCOMPARE(net.fire(sam, command(CommandKind::Next)).result, CommandResult::Ok);
+
+        // The host UI acts on its own state. It carries no expectation, so it is never stale.
+        QString winner;
+        QCOMPARE(net.host.applyCommand(hostMemberId, command(CommandKind::Next), &winner), CommandResult::Ok);
+        QCOMPARE(net.host.state().currentItemId, items.at(2));
+        QVERIFY(winner.isEmpty());
+
+        // With an expectation the host follows the same rule as a member.
+        net.run(sam, command(CommandKind::Play));
+        QCOMPARE(net.fire(sam, command(CommandKind::Previous)).result, CommandResult::Ok);
+        Command old = command(CommandKind::Next);
+        old.stateSeen = true;
+        old.seenItemId = items.at(2);
+        old.seenPlaying = true;
+        QCOMPARE(net.host.applyCommand(hostMemberId, old, &winner), CommandResult::Stale);
+        QCOMPARE(winner, QStringLiteral("Sam"));
+    }
+
+    void conflictRulesDoNotChangeMode2()
+    {
+        Net net(GroupMode::HostControl);
+        Net::Peer &sam = net.join(QStringLiteral("Sam"));
+        const Outcome denied = net.fire(sam, command(CommandKind::Pause));
+        QCOMPARE(denied.result, CommandResult::NotAllowed);
+        QVERIFY(denied.winner.isEmpty());
+
+        // Only the host sends transport commands. It is the only sender, so no rule applies.
+        net.host.applyCommand(hostMemberId, add(QStringLiteral("a")));
+        net.host.applyCommand(hostMemberId, add(QStringLiteral("b")));
+        QCOMPARE(net.host.applyCommand(hostMemberId, command(CommandKind::Play)), CommandResult::Ok);
+        QCOMPARE(net.host.applyCommand(hostMemberId, command(CommandKind::Next)), CommandResult::Ok);
+        QCOMPARE(net.host.applyCommand(hostMemberId, command(CommandKind::Pause)), CommandResult::Ok);
+        QVERIFY(!net.host.state().playing);
+        QCOMPARE(net.fire(sam, suggest(QStringLiteral("x"))).result, CommandResult::Ok);
     }
 
     void memberCannotChangeAnythingInMode2()

@@ -31,8 +31,14 @@ void GroupSessionMember::start()
 
 quint32 GroupSessionMember::sendCommand(const Command &command)
 {
+    Command sent = command;
+    if (m_joined && !sent.stateSeen && isTransportCommand(sent.kind)) {
+        sent.stateSeen = true;
+        sent.seenItemId = m_state.currentItemId;
+        sent.seenPlaying = m_state.playing;
+    }
     const quint32 requestId = m_nextRequestId++;
-    return m_sender.send(type(MessageType::Command), SessionWire::encode(SessionMessages::CommandMessage{requestId, command})) ? requestId : 0;
+    return m_sender.send(type(MessageType::Command), SessionWire::encode(SessionMessages::CommandMessage{requestId, sent})) ? requestId : 0;
 }
 
 void GroupSessionMember::handleMessage(quint8 messageType, QByteArrayView payload)
@@ -46,7 +52,7 @@ void GroupSessionMember::handleMessage(quint8 messageType, QByteArrayView payloa
         return;
     case MessageType::CommandResult:
         if (const auto message = decodeResult(payload)) {
-            Q_EMIT commandFinished(message->requestId, message->result);
+            Q_EMIT commandFinished(message->requestId, message->result, message->winnerName);
         }
         return;
     case MessageType::Notice:

@@ -20,13 +20,17 @@ constexpr quint8 type(MessageType messageType)
 GroupSessionHost::GroupSessionHost(Sender &sender, const Config &config, QObject *parent)
     : QObject(parent)
     , m_sender(sender)
+    , m_clock(config.clock ? *config.clock : m_systemClock)
 {
     m_state.mode = config.mode;
     m_state.members.append({hostMemberId, sanitizeMemberName(config.hostName, QStringLiteral("Host"))});
 }
 
-CommandResult GroupSessionHost::applyCommand(quint32 sender, const Command &command)
+CommandResult GroupSessionHost::applyCommand(quint32 sender, const Command &command, QString *winnerName)
 {
+    if (winnerName) {
+        winnerName->clear();
+    }
     const MemberInfo *known = m_state.findMember(sender);
     if (!known) {
         return CommandResult::NotMember;
@@ -67,8 +71,54 @@ CommandResult GroupSessionHost::applyCommand(quint32 sender, const Command &comm
     case CommandKind::Clear:
         return runQueue(who, command);
     default:
+        break;
+    }
+
+    if (!isTransportCommand(command.kind)) {
         return runTransport(who, command);
     }
+    const CommandResult conflict = checkConflict(who, command);
+    if (conflict != CommandResult::Ok) {
+        if (winnerName) {
+            *winnerName = m_last.name;
+        }
+        return conflict;
+    }
+    const quint64 versionBefore = m_state.version;
+    const CommandResult result = runTransport(who, command);
+    if (result == CommandResult::Ok && m_state.version != versionBefore) {
+        m_last = {who.memberId, command.kind, who.name, m_clock.nowNs(), true};
+    }
+    return result;
+}
+
+CommandResult GroupSessionHost::checkConflict(const MemberInfo &who, const Command &command) const
+{
+    const bool inWindow = m_last.valid && m_last.sender != who.memberId && m_clock.nowNs() - m_last.timeNs < transportDebounceNs;
+    if (!inWindow) {
+        return CommandResult::Ok;
+    }
+    switch (command.kind) {
+    case CommandKind::Play:
+        return CommandResult::Ok; // Playing wins.
+    case CommandKind::Pause:
+        if (!m_state.playing) {
+            return CommandResult::Ok; // Nothing to change. runTransport() accepts it.
+        }
+        if (m_last.kind == CommandKind::Play) {
+            return CommandResult::PlayWins;
+        }
+        break;
+    case CommandKind::Seek:
+        if (m_last.kind == CommandKind::Seek) {
+            return CommandResult::SeekTaken;
+        }
+        break;
+    default:
+        break;
+    }
+    const bool stale = command.stateSeen && (command.seenItemId != m_state.currentItemId || command.seenPlaying != m_state.playing);
+    return stale ? CommandResult::Stale : CommandResult::Ok;
 }
 
 CommandResult GroupSessionHost::runTransport(const MemberInfo &who, const Command &command)
@@ -376,8 +426,9 @@ void GroupSessionHost::handleMessage(quint32 member, quint8 messageType, QByteAr
         Q_EMIT memberJoined(name);
     } else if (messageType == type(MessageType::Command)) {
         if (const auto message = SessionWire::decodeCommand(payload)) {
-            const CommandResult result = applyCommand(member, message->command);
-            m_sender.send(member, type(MessageType::CommandResult), SessionWire::encode(SessionMessages::Result{message->requestId, result}));
+            QString winnerName;
+            const CommandResult result = applyCommand(member, message->command, &winnerName);
+            m_sender.send(member, type(MessageType::CommandResult), SessionWire::encode(SessionMessages::Result{message->requestId, result, winnerName}));
         }
     }
 }

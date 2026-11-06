@@ -57,14 +57,16 @@ public:
     /// Handle a control message of the host. A message that does not decode is dropped.
     void handleMessage(quint8 type, QByteArrayView payload);
 
-    /// Send a command to the host. The signal commandFinished() follows with the same request id.
+    /// Send a command to the host. A transport command gets the item and the play state that the member sees,
+    /// unless the caller set them. The signal commandFinished() follows with the same request id.
     /// Return 0 when the message could not be sent.
     quint32 sendCommand(const Command &command);
 
 Q_SIGNALS:
     /// The first snapshot arrived. The state is complete.
     void joined();
-    void commandFinished(quint32 requestId, Araeplay::CommandResult result);
+    /// The winner name is not empty when the result says that the command of another member won.
+    void commandFinished(quint32 requestId, Araeplay::CommandResult result, const QString &winnerName);
     /// The state changed in the part that the name says.
     void queueChanged();
     void playbackChanged();
