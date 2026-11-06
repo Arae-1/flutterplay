@@ -14,7 +14,7 @@
 
 namespace Araeplay
 {
-class MpvPlayer;
+class SyncPlayer;
 
 /// The playback side of a member. It measures the clock offset to the host and keeps its player in step with the host.
 ///
@@ -42,7 +42,7 @@ public:
     /// @param player the player of this member
     /// @param resolveUrl function that makes the stream address for a track id
     /// The objects must stay valid as long as this object exists.
-    SyncGuest(const Clock &clock, MpvPlayer &player, const Config &config, QObject *parent = nullptr);
+    SyncGuest(const Clock &clock, SyncPlayer &player, const Config &config, QObject *parent = nullptr);
 
     /// Set the function that makes the address of a track. The default is the track id as it is.
     using UrlResolver = std::function<QString(const QString &trackId)>;
@@ -80,7 +80,7 @@ private:
     qint64 targetAt(qint64 localTimeNs) const;
 
     const Clock &m_clock;
-    MpvPlayer &m_player;
+    SyncPlayer &m_player;
     Config m_config;
     UrlResolver m_resolveUrl;
     ClockSyncEstimator m_clockSync;

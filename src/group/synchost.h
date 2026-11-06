@@ -9,7 +9,7 @@
 
 namespace Araeplay
 {
-class MpvPlayer;
+class SyncPlayer;
 
 /// The playback side of the host. It plays a track, answers clock pings, and tells the members the state.
 ///
@@ -27,7 +27,7 @@ public:
     /// @param clock the clock of the host. It is the time reference of the group.
     /// @param player the player of the host
     /// The objects must stay valid as long as this object exists.
-    SyncHost(const Clock &clock, MpvPlayer &player, const Config &config, QObject *parent = nullptr);
+    SyncHost(const Clock &clock, SyncPlayer &player, const Config &config, QObject *parent = nullptr);
 
     /// Play a track from the start. The track starts @p leadNs after the call, so that the members can load it first.
     void startTrack(const QString &trackId, const QString &url, qint64 leadNs);
@@ -47,7 +47,7 @@ private:
     void startPlayback();
 
     const Clock &m_clock;
-    MpvPlayer &m_player;
+    SyncPlayer &m_player;
     QTimer m_heartbeat;
     QTimer m_startTimer;
     QString m_trackId;

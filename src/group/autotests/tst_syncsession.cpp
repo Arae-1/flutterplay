@@ -2,6 +2,7 @@
 #include "core/player/clicktrack.h"
 #include "core/player/mpvplayer.h"
 #include "group/clock.h"
+#include "group/mpvsyncplayer.h"
 #include "group/simulatedlink.h"
 #include "group/syncguest.h"
 #include "group/synchost.h"
@@ -31,6 +32,7 @@ private:
     struct Device {
         std::unique_ptr<SkewedClock> clock;
         std::unique_ptr<MpvPlayer> player;
+        std::unique_ptr<MpvSyncPlayer> syncPlayer;
         std::unique_ptr<SyncGuest> guest;
         std::unique_ptr<SimulatedLink> link;
     };
@@ -64,7 +66,8 @@ private Q_SLOTS:
         options.audioOutput = QStringLiteral("null");
         MpvPlayer hostPlayer;
         QVERIFY(hostPlayer.initialize(options));
-        SyncHost host(m_clock, hostPlayer, SyncHost::Config{});
+        MpvSyncPlayer hostSyncPlayer(hostPlayer);
+        SyncHost host(m_clock, hostSyncPlayer, SyncHost::Config{});
 
         std::vector<Device> devices(2);
         for (std::size_t i = 0; i < devices.size(); ++i) {
@@ -74,7 +77,8 @@ private Q_SLOTS:
                                                          i % 2 == 0 ? 100.0 : -100.0);
             device.player = std::make_unique<MpvPlayer>();
             QVERIFY(device.player->initialize(options));
-            device.guest = std::make_unique<SyncGuest>(*device.clock, *device.player, SyncGuest::Config{});
+            device.syncPlayer = std::make_unique<MpvSyncPlayer>(*device.player);
+            device.guest = std::make_unique<SyncGuest>(*device.clock, *device.syncPlayer, SyncGuest::Config{});
             device.guest->setUrlResolver([&track](const QString &) { return track; });
             device.link = std::make_unique<SimulatedLink>(m_clock, host, *device.guest,
                                                           DelayModel::Config{15 * ms, 5 * ms, 1 + 2 * i},

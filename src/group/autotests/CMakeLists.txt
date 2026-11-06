@@ -12,6 +12,7 @@ araeplay_add_test(tst_cpacesession SOURCE tst_cpacesession.cpp LIBS Araeplay::gr
 araeplay_add_test(tst_aeadchannel SOURCE tst_aeadchannel.cpp LIBS Araeplay::group)
 araeplay_add_test(tst_grouptransport SOURCE tst_grouptransport.cpp LIBS Araeplay::group)
 araeplay_add_test(tst_synctransportlink SOURCE tst_synctransportlink.cpp LIBS Araeplay::group Araeplay::player)
+araeplay_add_test(tst_controllersyncplayer SOURCE tst_controllersyncplayer.cpp LIBS Araeplay::group Araeplay::player)
 araeplay_add_test(tst_discovery SOURCE tst_discovery.cpp LIBS Araeplay::group)
 araeplay_add_test(tst_discovery_avahi SOURCE tst_discovery_avahi.cpp LIBS Araeplay::group)
 araeplay_add_test(tst_groupsession SOURCE tst_groupsession.cpp LIBS Araeplay::group)

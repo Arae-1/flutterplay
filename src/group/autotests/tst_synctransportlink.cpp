@@ -3,6 +3,7 @@
 #include "group/clock.h"
 #include "group/groupguesttransport.h"
 #include "group/grouphosttransport.h"
+#include "group/mpvsyncplayer.h"
 #include "group/syncguest.h"
 #include "group/synchost.h"
 #include "group/synctransportlink.h"
@@ -70,8 +71,10 @@ private Q_SLOTS:
         MpvPlayer guestPlayer;
         QVERIFY(hostPlayer.initialize(options));
         QVERIFY(guestPlayer.initialize(options));
-        SyncHost host(hostClock, hostPlayer, SyncHost::Config{});
-        SyncGuest guest(guestClock, guestPlayer, SyncGuest::Config{});
+        MpvSyncPlayer hostSyncPlayer(hostPlayer);
+        MpvSyncPlayer guestSyncPlayer(guestPlayer);
+        SyncHost host(hostClock, hostSyncPlayer, SyncHost::Config{});
+        SyncGuest guest(guestClock, guestSyncPlayer, SyncGuest::Config{});
 
         GroupHostTransport hostTransport{GroupHostTransport::Config{}};
         QVERIFY(hostTransport.listen(QHostAddress::LocalHost, 0));

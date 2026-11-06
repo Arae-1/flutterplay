@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "group/synchost.h"
 
-#include "core/player/mpvplayer.h"
+#include "group/syncplayer.h"
 
 #include <algorithm>
 #include <chrono>
 
 namespace Araeplay
 {
-SyncHost::SyncHost(const Clock &clock, MpvPlayer &player, const Config &config, QObject *parent)
+SyncHost::SyncHost(const Clock &clock, SyncPlayer &player, const Config &config, QObject *parent)
     : QObject(parent)
     , m_clock(clock)
     , m_player(player)
@@ -18,7 +18,7 @@ SyncHost::SyncHost(const Clock &clock, MpvPlayer &player, const Config &config, 
     m_startTimer.setTimerType(Qt::PreciseTimer);
     connect(&m_heartbeat, &QTimer::timeout, this, [this] { Q_EMIT stateChanged(currentState()); });
     connect(&m_startTimer, &QTimer::timeout, this, &SyncHost::startPlayback);
-    connect(&m_player, &MpvPlayer::fileLoaded, this, &SyncHost::onFileLoaded);
+    connect(&m_player, &SyncPlayer::loaded, this, &SyncHost::onFileLoaded);
 }
 
 void SyncHost::startTrack(const QString &trackId, const QString &url, qint64 leadNs)

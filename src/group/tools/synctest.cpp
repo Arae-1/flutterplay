@@ -7,6 +7,7 @@
 #include "core/player/clicktrack.h"
 #include "core/player/mpvplayer.h"
 #include "group/clock.h"
+#include "group/mpvsyncplayer.h"
 #include "group/simulatedlink.h"
 #include "group/syncguest.h"
 #include "group/synchost.h"
@@ -54,6 +55,7 @@ QString fixed2(double value)
 struct Device {
     std::unique_ptr<SkewedClock> clock;
     std::unique_ptr<MpvPlayer> player;
+    std::unique_ptr<MpvSyncPlayer> syncPlayer;
     std::unique_ptr<SyncGuest> guest;
     std::unique_ptr<SimulatedLink> link;
     bool joined = false;
@@ -82,7 +84,8 @@ public:
             qCritical().noquote() << "Cannot start the host player:" << error;
             return false;
         }
-        m_host = std::make_unique<SyncHost>(m_systemClock, *m_hostPlayer, SyncHost::Config{}, this);
+        m_hostSyncPlayer = std::make_unique<MpvSyncPlayer>(*m_hostPlayer);
+        m_host = std::make_unique<SyncHost>(m_systemClock, *m_hostSyncPlayer, SyncHost::Config{}, this);
 
         for (int i = 0; i < m_settings.guests; ++i) {
             auto device = std::make_unique<Device>();
@@ -95,7 +98,8 @@ public:
                 qCritical().noquote() << "Cannot start a guest player:" << error;
                 return false;
             }
-            device->guest = std::make_unique<SyncGuest>(*device->clock, *device->player, SyncGuest::Config{}, this);
+            device->syncPlayer = std::make_unique<MpvSyncPlayer>(*device->player);
+            device->guest = std::make_unique<SyncGuest>(*device->clock, *device->syncPlayer, SyncGuest::Config{}, this);
             device->guest->setUrlResolver([this](const QString &) { return m_trackPath; });
 
             const qint64 delayNs = qint64(m_settings.delayMs * 1e6);
@@ -259,6 +263,7 @@ private:
     SystemClock m_systemClock;
     QElapsedTimer m_wall;
     std::unique_ptr<MpvPlayer> m_hostPlayer;
+    std::unique_ptr<MpvSyncPlayer> m_hostSyncPlayer;
     std::unique_ptr<SyncHost> m_host;
     std::vector<std::unique_ptr<Device>> m_devices;
     QStringList m_csvRows;

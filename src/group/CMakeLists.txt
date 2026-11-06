@@ -4,6 +4,7 @@ araeplay_add_module(group
         aeadchannel.cpp
         clock.cpp
         clocksync.cpp
+        controllersyncplayer.cpp
         cpace.cpp
         cpacesession.cpp
         delayedchannel.cpp
@@ -20,12 +21,14 @@ araeplay_add_module(group
         groupwire.cpp
         joinkey.cpp
         kdnssdbackend.cpp
+        mpvsyncplayer.cpp
         sessionstate.cpp
         sessiontransportlink.cpp
         sessionwire.cpp
         simulatedlink.cpp
         syncguest.cpp
         synchost.cpp
+        syncplayer.cpp
         synctransportlink.cpp
     PUBLIC_LIBS
         Araeplay::player

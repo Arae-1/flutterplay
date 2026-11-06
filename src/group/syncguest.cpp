@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "group/syncguest.h"
 
-#include "core/player/mpvplayer.h"
+#include "group/syncplayer.h"
 #include "group/syncmath.h"
 
 #include <algorithm>
@@ -9,7 +9,7 @@
 
 namespace Araeplay
 {
-SyncGuest::SyncGuest(const Clock &clock, MpvPlayer &player, const Config &config, QObject *parent)
+SyncGuest::SyncGuest(const Clock &clock, SyncPlayer &player, const Config &config, QObject *parent)
     : QObject(parent)
     , m_clock(clock)
     , m_player(player)
@@ -26,7 +26,7 @@ SyncGuest::SyncGuest(const Clock &clock, MpvPlayer &player, const Config &config
     connect(&m_pingTimer, &QTimer::timeout, this, &SyncGuest::sendPing);
     connect(&m_controlTimer, &QTimer::timeout, this, &SyncGuest::runControl);
     connect(&m_startTimer, &QTimer::timeout, this, &SyncGuest::unpause);
-    connect(&m_player, &MpvPlayer::playbackRestarted, this, &SyncGuest::onPlaybackRestarted);
+    connect(&m_player, &SyncPlayer::restarted, this, &SyncGuest::onPlaybackRestarted);
 }
 
 void SyncGuest::start()
