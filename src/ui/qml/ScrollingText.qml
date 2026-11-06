@@ -11,9 +11,15 @@ Item {
     property alias text: label.text
     property alias font: label.font
     property bool clickable: false
+    /// The time in milliseconds that the text stays at each end.
+    property int pause: 2000
+
 
     /// The part of the text that is outside the box.
     readonly property real overflow: Math.max(0, label.implicitWidth - root.width)
+
+    /// The time in milliseconds that the text needs to scroll to the end. The speed is 25 pixels per second.
+    readonly property int travel: Math.max(1, overflow * 40)
 
     signal clicked
 
@@ -42,9 +48,6 @@ Item {
     }
 
     SequentialAnimation {
-        // The speed is 25 pixels per second.
-        readonly property int travel: root.overflow * 40
-
         running: root.overflow > 0 && root.visible
         loops: Animation.Infinite
         onRunningChanged: {
@@ -54,22 +57,22 @@ Item {
         }
 
         PauseAnimation {
-            duration: 2000
+            duration: root.pause
         }
         NumberAnimation {
             target: label
             property: "x"
             to: -root.overflow
-            duration: Math.max(1, travel)
+            duration: root.travel
         }
         PauseAnimation {
-            duration: 2000
+            duration: root.pause
         }
         NumberAnimation {
             target: label
             property: "x"
             to: 0
-            duration: Math.max(1, travel)
+            duration: root.travel
         }
     }
 }

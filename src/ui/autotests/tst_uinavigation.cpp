@@ -13,6 +13,7 @@
 #include <QQmlProperty>
 #include <QQuickItem>
 #include <QQuickStyle>
+#include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -155,6 +156,34 @@ private Q_SLOTS:
     {
         KLocalizedString::setApplicationDomain("araeplay");
         QIcon::setThemeName(QStringLiteral("breeze"));
+    }
+
+    void scrollingTextMovesWhenWiderThanTheBox()
+    {
+        UiFixture fixture(configFile("marquee"));
+        QVERIFY(fixture.load());
+        QTest::failOnWarning(QRegularExpression(QStringLiteral(".")));
+
+        QQmlComponent component(&fixture.engine, QStringLiteral("local.arae.araeplay.app"), QStringLiteral("ScrollingText"));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        QScopedPointer<QObject> object(component.createWithInitialProperties(
+            {{QStringLiteral("text"), QStringLiteral("A very long line of text that cannot fit in a narrow box")},
+             {QStringLiteral("pause"), 50}}));
+        QVERIFY2(object, qPrintable(component.errorString()));
+        auto *item = qobject_cast<QQuickItem *>(object.data());
+        QVERIFY(item);
+        item->setParentItem(fixture.window->contentItem());
+        item->setWidth(40);
+        QVERIFY(item->property("overflow").toReal() > 0);
+
+        auto *label = item->childItems().constFirst();
+        QCOMPARE(label->x(), 0.0);
+        QTRY_VERIFY_WITH_TIMEOUT(label->x() < 0, 5000);
+
+        // A text that fits stays still.
+        item->setWidth(2000);
+        QCOMPARE(item->property("overflow").toReal(), 0.0);
+        QTRY_COMPARE(label->x(), 0.0);
     }
 
     void sidebarShowsTheSection()
