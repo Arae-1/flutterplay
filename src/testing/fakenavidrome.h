@@ -46,7 +46,10 @@ public:
     bool emptyStarred = false; ///< The list of starred items is empty.
     bool offline = false; ///< Every OpenSubsonic call answers with the HTTP status 503, like a proxy in front of a server that is down.
     bool indexBasedQueue = true; ///< The extension list has "indexBasedQueue" and the ByIndex endpoints answer.
-    QByteArray streamData; ///< The body of the "stream" endpoint. The endpoint answers with an error when it is empty.
+    bool transcodeOffset = true; ///< The extension list has "transcodeOffset".
+    /// The body of the "stream" endpoint. The endpoint answers with an error when it is empty. The body is a WAV file of 16 bit PCM.
+    /// The argument "timeOffset" (in seconds, as the extension "transcodeOffset" says) cuts that time from the start of the audio.
+    QByteArray streamData;
     /// Like Navidrome without Last.fm: getSimilarSongs2 answers with an empty list. When true, it answers with songs.
     bool similarSongsAvailable = false;
     int missingSongs = 0; ///< The number of records of missing files. Only a request without "missing=false" lists them.

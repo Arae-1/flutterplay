@@ -4,6 +4,7 @@
 #include "core/api/subsonicauth.h"
 
 #include <QJsonDocument>
+#include <QtEndian>
 
 #include <algorithm>
 #include <functional>
@@ -27,6 +28,22 @@ QJsonObject withList(QJsonObject object, const QString &key, const QJsonArray &l
         object.insert(key, list);
     }
     return object;
+}
+
+/// A WAV file of 16 bit PCM (the header has 44 bytes) without its first "seconds". A body of another kind stays as it is.
+QByteArray wavWithoutStart(const QByteArray &wav, int seconds)
+{
+    constexpr int headerSize = 44;
+    if (seconds <= 0 || wav.size() < headerSize || !wav.startsWith("RIFF")) {
+        return wav;
+    }
+    const quint32 byteRate = qFromLittleEndian<quint32>(wav.constData() + 28);
+    const qint64 dataSize = wav.size() - headerSize;
+    const qint64 cut = std::min<qint64>(dataSize, qint64(seconds) * byteRate);
+    QByteArray result = wav.left(headerSize) + wav.mid(headerSize + cut);
+    qToLittleEndian<quint32>(quint32(36 + dataSize - cut), result.data() + 4);
+    qToLittleEndian<quint32>(quint32(dataSize - cut), result.data() + 40);
+    return result;
 }
 
 QString songId(int artist, int album, int song)
@@ -503,7 +520,10 @@ MockResponse FakeNavidrome::handleSubsonic(const MockRequest &request)
     }
     if (endpoint == QLatin1String("getOpenSubsonicExtensions")) {
         QJsonArray extensions;
-        QStringList names{QStringLiteral("formPost"), QStringLiteral("songLyrics"), QStringLiteral("sonicSimilarity"), QStringLiteral("transcodeOffset")};
+        QStringList names{QStringLiteral("formPost"), QStringLiteral("songLyrics"), QStringLiteral("sonicSimilarity")};
+        if (transcodeOffset) {
+            names.append(QStringLiteral("transcodeOffset"));
+        }
         if (indexBasedQueue) {
             names.append(QStringLiteral("indexBasedQueue"));
         }
@@ -641,7 +661,7 @@ MockResponse FakeNavidrome::handleSubsonic(const MockRequest &request)
         }
         MockResponse response;
         response.contentType = "audio/wav";
-        response.body = streamData;
+        response.body = wavWithoutStart(streamData, request.query.queryItemValue(QStringLiteral("timeOffset")).toInt());
         return response;
     }
     if (endpoint == QLatin1String("getCoverArt")) {
