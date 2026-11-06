@@ -221,6 +221,34 @@ private Q_SLOTS:
         QVERIFY(session->usesPlainHttp());
     }
 
+    void theTimeOfTheLastSyncIsKnownAfterASyncAndAfterARestart()
+    {
+        FakeNavidrome server(3, 2, 5);
+        QVERIFY(server.start());
+        QDateTime synced;
+        {
+            auto session = makeSession();
+            session->start();
+            QVERIFY(!session->lastSyncTime().isValid());
+            connectConfirmed(*session, server.url().toString(), server.user, server.password);
+            waitForReadyAndSync(*session);
+            QTRY_VERIFY_WITH_TIMEOUT(session->lastSyncTime().isValid(), 10'000);
+            synced = session->lastSyncTime();
+            QVERIFY(synced <= QDateTime::currentDateTimeUtc().addSecs(2));
+            QVERIFY(synced >= QDateTime::currentDateTimeUtc().addSecs(-60));
+        }
+        // The next start reads the time from the cache.
+        auto session = makeSession();
+        session->start();
+        QTRY_COMPARE_WITH_TIMEOUT(session->lastSyncTime().isValid() ? session->lastSyncTime().toSecsSinceEpoch() : 0, synced.toSecsSinceEpoch(), 10'000);
+        waitForReadyAndSync(*session);
+        // The new sync does not move the time back. It ends later than the first one, or in the same second.
+        QTRY_VERIFY_WITH_TIMEOUT(session->lastSyncTime() >= synced, 10'000);
+        // A server that goes away takes the time with it.
+        session->forgetServer();
+        QTRY_VERIFY_WITH_TIMEOUT(!session->lastSyncTime().isValid(), 10'000);
+    }
+
     void addressWithoutSchemeUsesHttps()
     {
         auto session = makeSession();

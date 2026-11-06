@@ -12,6 +12,7 @@
 #include "core/library/profilestore.h"
 #include "integration/credentialstore.h"
 
+#include <QDateTime>
 #include <QNetworkAccessManager>
 #include <QObject>
 
@@ -53,6 +54,8 @@ class Session : public QObject
     Q_PROPERTY(QString syncError READ syncError NOTIFY syncErrorChanged)
     /// True when the last sync failed because the server refused the user name or the password.
     Q_PROPERTY(bool syncNeedsSignIn READ syncNeedsSignIn NOTIFY syncErrorChanged)
+    /// The time at which the last sync ended without an error, as a date. Not valid when the library has no finished sync.
+    Q_PROPERTY(QDateTime lastSyncTime READ lastSyncTime NOTIFY lastSyncTimeChanged)
     /// The cache of the library. Null until a server is set up.
     Q_PROPERTY(Araeplay::LibraryService *library READ library NOTIFY libraryChanged)
 
@@ -111,6 +114,10 @@ public:
     bool syncNeedsSignIn() const
     {
         return m_syncNeedsSignIn;
+    }
+    QDateTime lastSyncTime() const
+    {
+        return m_lastSyncTime;
     }
     LibraryService *library() const;
 
@@ -172,6 +179,7 @@ Q_SIGNALS:
     void syncStatusChanged();
     void syncErrorChanged();
     void libraryChanged();
+    void lastSyncTimeChanged();
 
 private:
     /// The objects of one set-up server.
@@ -196,6 +204,9 @@ private:
     void openLibrary(std::unique_ptr<Server> server);
     void discardServer();
     void connectSyncSignals();
+    /// Read the time of the last sync from the library cache.
+    void readLastSyncTime();
+    void setLastSyncTime(const QDateTime &time);
 
     void startConnect(const ServerProfile &profile, const QString &password);
     void finishConnect(std::unique_ptr<Server> server, const QString &password);
@@ -214,6 +225,7 @@ private:
     double m_syncProgress = -1;
     QString m_syncError;
     bool m_syncNeedsSignIn = false;
+    QDateTime m_lastSyncTime;
     std::optional<PendingConnect> m_pendingConnect;
     std::unique_ptr<Server> m_server;
     int m_connectRun = 0; ///< Changes when a connect attempt starts or ends. Callbacks of an old attempt do nothing.

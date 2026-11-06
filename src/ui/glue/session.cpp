@@ -321,6 +321,7 @@ void Session::openLibrary(std::unique_ptr<Server> server)
         m_server = std::move(*holder);
         m_formProfile = m_server->profile;
         connectSyncSignals();
+        readLastSyncTime();
         Q_EMIT libraryChanged();
         Q_EMIT profileChanged();
         setState(Ready);
@@ -365,11 +366,36 @@ void Session::connectSyncSignals()
         Q_EMIT syncStatusChanged();
     });
     connect(sync, &LibrarySync::finished, this, [this]() {
+        readLastSyncTime();
         setSyncError({}, false);
     });
     connect(sync, &LibrarySync::failed, this, [this](const ApiError &error) {
         setSyncError(describe(error), error.kind == ApiError::Kind::Auth);
     });
+}
+
+void Session::readLastSyncTime()
+{
+    LibraryService *service = library();
+    service->run<QDateTime>(
+        [](LibraryStore &store) {
+            return LibrarySync::lastSyncTime(store);
+        },
+        this,
+        [this, service](QDateTime time) {
+            // The answer of a server that has gone away does not count.
+            if (service == library()) {
+                setLastSyncTime(time);
+            }
+        });
+}
+
+void Session::setLastSyncTime(const QDateTime &time)
+{
+    if (m_lastSyncTime != time) {
+        m_lastSyncTime = time;
+        Q_EMIT lastSyncTimeChanged();
+    }
 }
 
 void Session::refresh(bool force)
@@ -390,6 +416,7 @@ void Session::discardServer()
     old->sync->cancel();
     Q_EMIT libraryChanged();
     Q_EMIT syncingChanged();
+    setLastSyncTime({});
     setSyncStatus({}, -1);
     setSyncError({}, false);
     // Delete later: the call may come from a callback of this server.

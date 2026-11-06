@@ -6,6 +6,7 @@
 #include "core/api/subsonicclient.h"
 #include "core/library/libraryservice.h"
 
+#include <QDateTime>
 #include <QObject>
 #include <QStringList>
 
@@ -74,6 +75,9 @@ public:
     {
         return m_skippedContent;
     }
+
+    /// The time at which the last sync ended without an error. The result is not valid when no sync has ended yet.
+    static QDateTime lastSyncTime(const LibraryStore &store);
 
     /// Start a sync. With "force" the sync reads the content even when the scan time did not change.
     /// Nothing happens when a sync is running.

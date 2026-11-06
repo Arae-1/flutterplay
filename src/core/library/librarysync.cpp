@@ -3,6 +3,7 @@
 
 #include "core/api/nativeparser.h"
 
+#include <QDateTime>
 #include <QJsonObject>
 
 namespace Araeplay
@@ -11,6 +12,7 @@ namespace
 {
 const QString kStateLastScan = QStringLiteral("last_scan");
 const QString kStateComplete = QStringLiteral("content_complete");
+const QString kStateSyncedAt = QStringLiteral("synced_at");
 } // namespace
 
 LibrarySync::LibrarySync(SubsonicClient *subsonic, NativeClient *native, LibraryService *library, QObject *parent)
@@ -19,6 +21,11 @@ LibrarySync::LibrarySync(SubsonicClient *subsonic, NativeClient *native, Library
     , m_native(native)
     , m_library(library)
 {
+}
+
+QDateTime LibrarySync::lastSyncTime(const LibraryStore &store)
+{
+    return QDateTime::fromString(store.syncState(kStateSyncedAt), Qt::ISODate);
 }
 
 void LibrarySync::setPhase(Phase phase)
@@ -414,7 +421,7 @@ void LibrarySync::syncStarred()
     m_subsonic->getStarred(this, then<StarredItems>([this](StarredItems starred) {
                                write(
                                    [starred = std::move(starred)](LibraryStore &store) {
-                                       return store.replaceStarred(starred);
+                                       return store.replaceStarred(starred) && store.setSyncState(kStateSyncedAt, QDateTime::currentDateTimeUtc().toString(Qt::ISODate));
                                    },
                                    [this]() {
                                        finish();

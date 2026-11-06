@@ -158,6 +158,22 @@ private Q_SLOTS:
         QCOMPARE(songs.first().value<Song>().trackNumber, 1);
     }
 
+    void theEndOfASyncStoresItsTime()
+    {
+        Environment env(2, 2, 4);
+        const auto lastSyncTime = [&env]() {
+            return env.read<QDateTime>([](LibraryStore &store) {
+                return LibrarySync::lastSyncTime(store);
+            });
+        };
+        QVERIFY(!lastSyncTime().isValid());
+        const QDateTime before = QDateTime::currentDateTimeUtc().addSecs(-2);
+        QVERIFY(env.runSync());
+        QVERIFY(lastSyncTime().isValid());
+        QVERIFY(lastSyncTime() >= before);
+        QVERIFY(lastSyncTime() <= QDateTime::currentDateTimeUtc().addSecs(2));
+    }
+
     void replayGainValuesOfTheServerAreStored()
     {
         // The native API and the OpenSubsonic API give the same four values. A song without data has no value.
