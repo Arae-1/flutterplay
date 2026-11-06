@@ -21,6 +21,8 @@ function(araeplay_add_app_qml target)
         ${dir}/qml/ModeToggle.qml
         ${dir}/qml/PlaybackModeButton.qml
         ${dir}/qml/NowPlayingBar.qml
+        ${dir}/qml/TransportButtons.qml
+        ${dir}/qml/CurrentFavoriteButton.qml
         ${dir}/qml/EqualizerModule.qml
         ${dir}/qml/FavoriteButton.qml
         ${dir}/qml/HeartIcon.qml

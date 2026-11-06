@@ -135,44 +135,14 @@ ColumnLayout {
                     }
                     PlaybackModeButton {}
 
-                    QQC2.ToolButton {
-                        icon.name: "media-skip-backward"
-                        enabled: root.controller.hasSong
-                        display: QQC2.AbstractButton.IconOnly
-                        text: i18nc("@action:button", "Previous")
-                        QQC2.ToolTip.text: text
-                        QQC2.ToolTip.visible: hovered
-                        QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
-                        onClicked: root.controller.previous()
-                    }
-                    QQC2.ToolButton {
-                        icon.name: root.controller.playing ? "media-playback-pause" : "media-playback-start"
-                        enabled: root.controller.hasSong
-                        display: QQC2.AbstractButton.IconOnly
-                        text: root.controller.playing ? i18nc("@action:button", "Pause") : i18nc("@action:button", "Play")
-                        QQC2.ToolTip.text: text
-                        QQC2.ToolTip.visible: hovered
-                        QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
-                        onClicked: root.controller.togglePlayPause()
-                    }
-                    QQC2.ToolButton {
-                        icon.name: "media-skip-forward"
-                        enabled: root.controller.hasNext
-                        display: QQC2.AbstractButton.IconOnly
-                        text: i18nc("@action:button", "Next")
-                        QQC2.ToolTip.text: text
-                        QQC2.ToolTip.visible: hovered
-                        QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
-                        onClicked: root.controller.next()
+                    TransportButtons {
+                        Layout.columnSpan: 3
                     }
                 }
 
-                FavoriteButton {
+                CurrentFavoriteButton {
                     objectName: "barFavoriteButton"
                     Layout.alignment: Qt.AlignVCenter
-                    visible: root.controller.hasSong
-                    item: root.song
-                    starred: root.controller.hasSong && root.song.starred
                 }
 
                 SeekBar {
