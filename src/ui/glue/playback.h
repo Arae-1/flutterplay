@@ -12,6 +12,7 @@
 #include <QObject>
 #include <QVariantMap>
 
+#include <functional>
 #include <memory>
 
 namespace Araeplay
@@ -65,6 +66,8 @@ class Playback : public QObject
 public:
     /// The most songs that one action puts into the queue.
     static constexpr int kMaxListSongs = 2000;
+    /// The number of random songs that the host keeps for the probe at the join.
+    static constexpr int kProbeSamplePool = 20;
     /// The default of queueWriteInterval, in seconds.
     static constexpr int kDefaultQueueWriteInterval = 15;
     /// The number of songs that auto continue asks the server for.
@@ -182,6 +185,11 @@ private:
     void bindServer();
     /// Make the group and its discovery.
     void createGroup();
+    /// Read random songs of the library cache for the probe of the host. The library runs in another thread, so the sample
+    /// function of the group answers from this list.
+    void refreshProbeSamples();
+    /// Check a song of the host on the own server for the probe of a member.
+    void checkProbeSong(const QString &songId, const QString &title, const QString &artist, std::function<void(GroupPlayback::SongCheck)> done);
     void setError(const QString &message);
 
     Session *m_session;
@@ -197,6 +205,7 @@ private:
     std::unique_ptr<DiscoveryPublisher> m_systemPublisher;
     std::unique_ptr<DiscoveryBrowserBackend> m_systemBrowserBackend;
     std::unique_ptr<GroupPlayback> m_group;
+    QList<SongInfo> m_probeSamples;
     SubsonicClient *m_client = nullptr;
     QString m_errorMessage;
     int m_maxStreamBitRate = 0;

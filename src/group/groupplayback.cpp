@@ -169,6 +169,9 @@ GroupPlayback::GroupPlayback(PlaybackController &controller, const Config &confi
     if (config.browserBackend) {
         m_browser = new GroupBrowser(config.browserBackend, this);
     }
+    m_probeTimer.setSingleShot(true);
+    m_probeTimer.setInterval(config.probeTimeoutMs);
+    connect(&m_probeTimer, &QTimer::timeout, this, &GroupPlayback::finishProbe);
     m_advanceTimer.setSingleShot(true);
     m_advanceTimer.setInterval(config.advanceTimeoutMs);
     connect(&m_advanceTimer, &QTimer::timeout, this, &GroupPlayback::advanceTimedOut);
@@ -278,6 +281,7 @@ bool GroupPlayback::host(const QString &name, GroupMode mode, quint16 port)
     GroupSessionHost::Config sessionConfig;
     sessionConfig.mode = mode;
     sessionConfig.hostName = name;
+    sessionConfig.sampleSongs = m_config.sampleSongs;
     auto *rig = new HostRig(transportConfig, sessionConfig, m_clock, m_syncPlayer, this);
     if (!rig->transport.listen(QHostAddress::Any, port)) {
         delete rig;
@@ -372,6 +376,11 @@ void GroupPlayback::attachMemberRig(MemberRig *rig)
     connect(&session, &GroupSessionMember::commandFinished, rig, [this, rig](quint32 requestId, CommandResult result, const QString &winner) {
         if (rig == m_memberRig) {
             handleResult(requestId, result, winner);
+        }
+    });
+    connect(&session, &GroupSessionMember::probeReceived, rig, [this, rig](const QList<ProbeSample> &samples) {
+        if (rig == m_memberRig) {
+            startProbe(samples);
         }
     });
     connect(&rig->transport, &GroupGuestTransport::connected, rig, [rig] { rig->guest.start(); });
@@ -481,8 +490,56 @@ void GroupPlayback::leaveGroup()
     Q_EMIT joinKeyChanged();
 }
 
+void GroupPlayback::startProbe(const QList<ProbeSample> &samples)
+{
+    if (!m_config.checkSong || samples.isEmpty()) {
+        return;
+    }
+    cancelProbe();
+    m_probe = {m_probe.serial + 1, int(samples.size()), 0, 0, true};
+    m_probeTimer.start();
+    const quint64 serial = m_probe.serial;
+    for (const ProbeSample &sample : samples) {
+        // The check may call "done" at once, so the loop must not use the state after the call.
+        m_config.checkSong(sample.songId, sample.title, sample.artist, [self = QPointer<GroupPlayback>(this), serial](SongCheck check) {
+            if (!self || !self->m_probe.running || self->m_probe.serial != serial) {
+                return;
+            }
+            --self->m_probe.pending;
+            if (check != SongCheck::Unknown) {
+                ++self->m_probe.checked;
+                self->m_probe.matched += check == SongCheck::Match ? 1 : 0;
+            }
+            if (self->m_probe.pending == 0) {
+                self->finishProbe();
+            }
+        });
+        if (!m_probe.running) {
+            return;
+        }
+    }
+}
+
+void GroupPlayback::finishProbe()
+{
+    if (!m_probe.running) {
+        return;
+    }
+    const int matched = m_probe.matched;
+    const int checked = m_probe.checked;
+    cancelProbe();
+    Q_EMIT serverProbeFinished(matched, checked);
+}
+
+void GroupPlayback::cancelProbe()
+{
+    m_probe.running = false;
+    m_probeTimer.stop();
+}
+
 void GroupPlayback::dropRigs()
 {
+    cancelProbe();
     // The rig stays alive for a short time after the close, so that the close frames reach the members.
     const auto release = [](QObject *rig) {
         QTimer::singleShot(std::chrono::seconds(2), rig, &QObject::deleteLater);

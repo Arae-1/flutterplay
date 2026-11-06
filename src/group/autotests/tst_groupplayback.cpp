@@ -22,10 +22,12 @@
 #include <QTest>
 
 #include <clocale>
+#include <functional>
 #include <memory>
 
 using namespace Araeplay;
 using namespace Araeplay::Testing;
+using namespace Qt::StringLiterals;
 
 namespace
 {
@@ -48,7 +50,7 @@ Song makeSong(const QString &id)
 /// One device: its own player, queue, controller, and group object.
 struct Device {
     Device(const QString &directory, const QStringList &failingSongs, const Clock *clock, DiscoveryPublisher *publisher = nullptr,
-           DiscoveryBrowserBackend *browserBackend = nullptr)
+           DiscoveryBrowserBackend *browserBackend = nullptr, const std::function<void(GroupPlayback::Config &)> &configure = {})
     {
         MpvPlayer::Options options;
         options.audioOutput = QStringLiteral("null");
@@ -62,6 +64,9 @@ struct Device {
         config.clock = clock;
         config.publisher = publisher;
         config.browserBackend = browserBackend;
+        if (configure) {
+            configure(config);
+        }
         config.songResolver = [](const SongInfo &info) {
             Song song = makeSong(info.songId);
             song.title = info.title;
@@ -607,6 +612,166 @@ private Q_SLOTS:
 
         host->group->leave();
         QVERIFY(!publisher.active);
+    }
+
+private:
+    struct ProbeAnswer {
+        int matched;
+        int checked;
+    };
+
+    /// A member whose check function answers from a table. The answers come at once.
+    std::unique_ptr<Device> memberWithChecks(const QHash<QString, GroupPlayback::SongCheck> &answers, QStringList *asked = nullptr)
+    {
+        return std::make_unique<Device>(m_dir.path(), QStringList(), &m_clock, nullptr, nullptr, [answers, asked](GroupPlayback::Config &config) {
+            config.checkSong = [answers, asked](const QString &id, const QString &, const QString &, std::function<void(GroupPlayback::SongCheck)> done) {
+                if (asked) {
+                    asked->append(id);
+                }
+                done(answers.value(id, GroupPlayback::SongCheck::Unknown));
+            };
+        });
+    }
+
+    /// Run a join with the probe. The host queue has the songs. Return the answer of the probe: matched and checked.
+    std::optional<ProbeAnswer> probe(Device &host, Device &member, const QStringList &songIds)
+    {
+        if (!host.group->host(QStringLiteral("Party"), GroupMode::Equal)) {
+            return std::nullopt;
+        }
+        for (const QString &id : songIds) {
+            host.group->add(makeSong(id));
+        }
+        if (!QTest::qWaitFor([&] { return int(host.group->state().queue.size()) == songIds.size(); }, waitMs)) {
+            return std::nullopt;
+        }
+        QSignalSpy finished(member.group.get(), &GroupPlayback::serverProbeFinished);
+        member.group->join(QStringLiteral("127.0.0.1"), host.group->port(), host.group->joinKey(), QStringLiteral("Sam"));
+        if (!QTest::qWaitFor([&] { return member.group->inGroup(); }, waitMs)) {
+            return std::nullopt;
+        }
+        if (!QTest::qWaitFor([&] { return finished.count() > 0; }, waitMs)) {
+            return ProbeAnswer{-1, -1};
+        }
+        return ProbeAnswer{finished.first().at(0).toInt(), finished.first().at(1).toInt()};
+    }
+
+private Q_SLOTS:
+    void theProbeCountsMatchesAndNoMatches()
+    {
+        using Check = GroupPlayback::SongCheck;
+        auto host = device();
+        QStringList asked;
+        auto member = memberWithChecks({{QStringLiteral("a"), Check::Match}, {QStringLiteral("b"), Check::NoMatch}, {QStringLiteral("c"), Check::Match}}, &asked);
+        const auto answer = probe(*host, *member, {QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")});
+        QVERIFY(answer);
+        QCOMPARE(answer->matched, 2);
+        QCOMPARE(answer->checked, 3);
+        QCOMPARE(asked, (QStringList{u"a"_s, u"b"_s, u"c"_s}));
+        QVERIFY(!GroupPlayback::suggestsOtherServer(2, 3));
+    }
+
+    void anUnknownAnswerIsNotACheckedSong()
+    {
+        using Check = GroupPlayback::SongCheck;
+        auto host = device();
+        auto member = memberWithChecks({{QStringLiteral("a"), Check::NoMatch}, {QStringLiteral("b"), Check::Unknown}});
+        const auto answer = probe(*host, *member, {QStringLiteral("a"), QStringLiteral("b")});
+        QVERIFY(answer);
+        QCOMPARE(answer->matched, 0);
+        QCOMPARE(answer->checked, 1);
+        QVERIFY(GroupPlayback::suggestsOtherServer(0, 1));
+    }
+
+    void theThresholdIsLessThanHalf()
+    {
+        QVERIFY(!GroupPlayback::suggestsOtherServer(0, 0));
+        QVERIFY(GroupPlayback::suggestsOtherServer(0, 5));
+        QVERIFY(GroupPlayback::suggestsOtherServer(2, 5));
+        QVERIFY(!GroupPlayback::suggestsOtherServer(3, 5));
+        QVERIFY(!GroupPlayback::suggestsOtherServer(1, 2));
+        QVERIFY(GroupPlayback::suggestsOtherServer(1, 3));
+        QVERIFY(!GroupPlayback::suggestsOtherServer(5, 5));
+    }
+
+    void theProbeEndsAtTheTimeoutAndLateAnswersAreDropped()
+    {
+        auto host = device();
+        std::function<void(GroupPlayback::SongCheck)> late;
+        auto member = std::make_unique<Device>(m_dir.path(), QStringList(), &m_clock, nullptr, nullptr, [&late](GroupPlayback::Config &config) {
+            config.probeTimeoutMs = 200;
+            config.checkSong = [&late](const QString &id, const QString &, const QString &, std::function<void(GroupPlayback::SongCheck)> done) {
+                if (id == QLatin1String("a")) {
+                    done(GroupPlayback::SongCheck::Match);
+                } else {
+                    late = std::move(done);
+                }
+            };
+        });
+        const auto answer = probe(*host, *member, {QStringLiteral("a"), QStringLiteral("b")});
+        QVERIFY(answer);
+        // The song "b" has no answer. It counts as unknown.
+        QCOMPARE(answer->matched, 1);
+        QCOMPARE(answer->checked, 1);
+        QSignalSpy again(member->group.get(), &GroupPlayback::serverProbeFinished);
+        QVERIFY(late);
+        late(GroupPlayback::SongCheck::NoMatch);
+        QCOMPARE(again.count(), 0);
+    }
+
+    void leavingStopsTheProbe()
+    {
+        auto host = device();
+        std::function<void(GroupPlayback::SongCheck)> pending;
+        auto member = std::make_unique<Device>(m_dir.path(), QStringList(), &m_clock, nullptr, nullptr, [&pending](GroupPlayback::Config &config) {
+            config.checkSong = [&pending](const QString &, const QString &, const QString &, std::function<void(GroupPlayback::SongCheck)> done) {
+                pending = std::move(done);
+            };
+        });
+        QVERIFY(host->group->host(QStringLiteral("Party"), GroupMode::Equal));
+        host->group->add(makeSong(QStringLiteral("a")));
+        QTRY_COMPARE_WITH_TIMEOUT(int(host->group->state().queue.size()), 1, waitMs);
+        QSignalSpy finished(member->group.get(), &GroupPlayback::serverProbeFinished);
+        member->group->join(QStringLiteral("127.0.0.1"), host->group->port(), host->group->joinKey(), QStringLiteral("Sam"));
+        QTRY_VERIFY_WITH_TIMEOUT(bool(pending), waitMs);
+        member->group->leave();
+        pending(GroupPlayback::SongCheck::Match);
+        QTest::qWait(300);
+        QCOMPARE(finished.count(), 0);
+    }
+
+    void aMemberWithoutACheckFunctionMakesNoProbe()
+    {
+        auto host = device();
+        auto member = device();
+        QVERIFY(host->group->host(QStringLiteral("Party"), GroupMode::Equal));
+        host->group->add(makeSong(QStringLiteral("a")));
+        QTRY_COMPARE_WITH_TIMEOUT(int(host->group->state().queue.size()), 1, waitMs);
+        QSignalSpy finished(member->group.get(), &GroupPlayback::serverProbeFinished);
+        member->group->join(QStringLiteral("127.0.0.1"), host->group->port(), host->group->joinKey(), QStringLiteral("Sam"));
+        QTRY_VERIFY_WITH_TIMEOUT(member->group->inGroup(), waitMs);
+        QTest::qWait(200);
+        QCOMPARE(finished.count(), 0);
+    }
+
+    void theHostGivesLibrarySongsToTheProbeWhenTheQueueIsEmpty()
+    {
+        using Check = GroupPlayback::SongCheck;
+        auto host = std::make_unique<Device>(m_dir.path(), QStringList(), &m_clock, nullptr, nullptr, [](GroupPlayback::Config &config) {
+            config.sampleSongs = [](int count) {
+                QList<SongInfo> songs;
+                for (int i = 0; i < count; ++i) {
+                    songs.append({QStringLiteral("lib%1").arg(i), QStringLiteral("T"), QStringLiteral("A"), {}});
+                }
+                return songs;
+            };
+        });
+        QStringList asked;
+        auto member = memberWithChecks({{QStringLiteral("lib0"), Check::Match}}, &asked);
+        const auto answer = probe(*host, *member, {});
+        QVERIFY(answer);
+        QCOMPARE(asked.size(), SessionLimits::maxProbeSamples);
+        QCOMPARE(answer->checked, 1);
     }
 
     void aWrongKeyFailsTheJoinAndTheKickEndsTheMembership()

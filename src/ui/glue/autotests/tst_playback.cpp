@@ -16,6 +16,7 @@
 #include <QTest>
 
 #include <clocale>
+#include <functional>
 
 using namespace Araeplay;
 using namespace Araeplay::Testing;
@@ -32,8 +33,8 @@ private:
     QByteArray m_wav;
 
     struct Fixture {
-        Fixture(TestPlayback *test)
-            : session(test->m_data.path(), test->m_cache.path(), &test->m_credentials)
+        Fixture(TestPlayback *test, const QString &dataPath, const QString &cachePath)
+            : session(dataPath, cachePath, &test->m_credentials)
             , playback(&session)
         {
             playback.setGroupDiscovery(&publisher, &browserBackend);
@@ -45,10 +46,12 @@ private:
     };
 
     /// A session and a playback object for the fake server. The audio output is the null output.
-    std::unique_ptr<Fixture> makeFixture(FakeNavidrome &server, bool restoreQueue = true)
+    /// With "url" the session uses this address for the server, and with the directories it has its own data.
+    std::unique_ptr<Fixture> makeFixture(FakeNavidrome &server, bool restoreQueue = true, const QString &url = QString(),
+                                         const QString &dataPath = QString(), const QString &cachePath = QString())
     {
         server.streamData = m_wav;
-        auto fixture = std::make_unique<Fixture>(this);
+        auto fixture = std::make_unique<Fixture>(this, dataPath.isEmpty() ? m_data.path() : dataPath, cachePath.isEmpty() ? m_cache.path() : cachePath);
         MpvPlayer::Options options;
         options.audioOutput = QStringLiteral("null");
         QString error;
@@ -57,7 +60,7 @@ private:
         }
         fixture->playback.setRestoreQueue(restoreQueue);
         fixture->session.start();
-        fixture->session.connectToServer(QString(), server.url().toString(), server.user, server.password);
+        fixture->session.connectToServer(QString(), url.isEmpty() ? server.url().toString() : url, server.user, server.password);
         fixture->session.confirmPlainHttp();
         return fixture;
     }
@@ -600,6 +603,123 @@ private Q_SLOTS:
         // Outside of the group the queue is written again.
         f->playback.addSongToQueue(QVariant::fromValue(Song{.id = QStringLiteral("s0-0-1")}));
         QTRY_COMPARE_WITH_TIMEOUT(server.playQueueSaves, 2, 10'000);
+    }
+
+private:
+    /// Two devices with their own data. The host puts the song in its queue. The member probes it with its own server.
+    struct ProbeRun {
+        int matched = -1;
+        int checked = -1;
+        bool joined = false;
+    };
+    void runProbe(ProbeRun &run, FakeNavidrome &hostServer, const QString &hostUrl, FakeNavidrome &memberServer, const QString &memberUrl, const Song &song,
+                      const std::function<void()> &beforeJoin = {})
+    {
+        QTemporaryDir hostData;
+        QTemporaryDir hostCache;
+        QTemporaryDir memberData;
+        QTemporaryDir memberCache;
+        auto host = makeFixture(hostServer, true, hostUrl, hostData.path(), hostCache.path());
+        auto member = makeFixture(memberServer, true, memberUrl, memberData.path(), memberCache.path());
+        waitForLibrary(host->session);
+        waitForLibrary(member->session);
+        GroupPlayback *hostGroup = host->playback.group();
+        if (!hostGroup->host(QStringLiteral("Room"), GroupMode::Equal)) {
+            return;
+        }
+        host->playback.addSongToQueue(QVariant::fromValue(song));
+        QTRY_COMPARE_WITH_TIMEOUT(int(hostGroup->state().queue.size()), 1, 10'000);
+        if (beforeJoin) {
+            beforeJoin();
+        }
+        GroupPlayback *memberGroup = member->playback.group();
+        QSignalSpy finished(memberGroup, &GroupPlayback::serverProbeFinished);
+        memberGroup->join(QStringLiteral("127.0.0.1"), hostGroup->port(), hostGroup->joinKey(), QStringLiteral("Sam"));
+        QTRY_VERIFY_WITH_TIMEOUT(memberGroup->inGroup(), 15'000);
+        run.joined = true;
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 15'000);
+        run.matched = finished.first().at(0).toInt();
+        run.checked = finished.first().at(1).toInt();
+    }
+
+    static QString localhostUrl(const FakeNavidrome &server)
+    {
+        return QStringLiteral("http://localhost:%1").arg(server.url().port());
+    }
+
+private Q_SLOTS:
+    void membersWithAnotherSpellingOfTheServerJoinAndMatch()
+    {
+        // Both devices use the same server. The host writes the address with the IP address, the member with the name.
+        FakeNavidrome server(1, 1, 3);
+        QVERIFY(server.start());
+        const Song song{.id = QStringLiteral("s0-0-1"), .title = QStringLiteral("Song 0000-0-01"), .artistName = QStringLiteral("Artist 0000")};
+        ProbeRun run;
+        runProbe(run, server, server.url().toString(), server, localhostUrl(server), song);
+        QVERIFY(run.joined);
+        // The probe has the song of the queue. The library of the host (3 songs) gives the other 2 songs, when its cache is read.
+        QVERIFY(run.checked >= 1 && run.checked <= 3);
+        QCOMPARE(run.matched, run.checked);
+    }
+
+    void theProbeIgnoresCaseAndSpacesInTitleAndArtist()
+    {
+        FakeNavidrome hostServer(0, 0, 0);
+        FakeNavidrome memberServer(1, 1, 3);
+        QVERIFY(hostServer.start());
+        QVERIFY(memberServer.start());
+        const Song song{.id = QStringLiteral("s0-0-1"), .title = QStringLiteral("  SONG 0000-0-01 "), .artistName = QStringLiteral("artist 0000")};
+        ProbeRun run;
+        runProbe(run, hostServer, hostServer.url().toString(), memberServer, memberServer.url().toString(), song);
+        QVERIFY(run.joined);
+        QCOMPARE(run.checked, 1);
+        QCOMPARE(run.matched, 1);
+    }
+
+    void aDifferentTitleIsNoMatchButTheJoinWorks()
+    {
+        FakeNavidrome hostServer(0, 0, 0);
+        FakeNavidrome memberServer(1, 1, 3);
+        QVERIFY(hostServer.start());
+        QVERIFY(memberServer.start());
+        const Song song{.id = QStringLiteral("s0-0-1"), .title = QStringLiteral("Another title"), .artistName = QStringLiteral("Artist 0000")};
+        ProbeRun run;
+        runProbe(run, hostServer, hostServer.url().toString(), memberServer, memberServer.url().toString(), song);
+        QVERIFY(run.joined);
+        QCOMPARE(run.checked, 1);
+        QCOMPARE(run.matched, 0);
+        QVERIFY(GroupPlayback::suggestsOtherServer(run.matched, run.checked));
+    }
+
+    void aSongThatTheServerDoesNotHaveIsNoMatch()
+    {
+        FakeNavidrome hostServer(0, 0, 0);
+        FakeNavidrome memberServer(1, 1, 3);
+        QVERIFY(hostServer.start());
+        QVERIFY(memberServer.start());
+        const Song song{.id = QStringLiteral("missing"), .title = QStringLiteral("Title"), .artistName = QStringLiteral("Artist 0000")};
+        ProbeRun run;
+        runProbe(run, hostServer, hostServer.url().toString(), memberServer, memberServer.url().toString(), song);
+        QVERIFY(run.joined);
+        QCOMPARE(run.checked, 1);
+        QCOMPARE(run.matched, 0);
+    }
+
+    void aNetworkErrorIsUnknownAndNotNoMatch()
+    {
+        FakeNavidrome hostServer(0, 0, 0);
+        FakeNavidrome memberServer(1, 1, 3);
+        QVERIFY(hostServer.start());
+        QVERIFY(memberServer.start());
+        const Song song{.id = QStringLiteral("s0-0-1"), .title = QStringLiteral("Song 0000-0-01"), .artistName = QStringLiteral("Artist 0000")};
+        // The server of the member goes down after the member has read its library.
+        ProbeRun run;
+        runProbe(run, hostServer, hostServer.url().toString(), memberServer, memberServer.url().toString(), song,
+                                      [&memberServer] { memberServer.offline = true; });
+        QVERIFY(run.joined);
+        QCOMPARE(run.checked, 0);
+        QCOMPARE(run.matched, 0);
+        QVERIFY(!GroupPlayback::suggestsOtherServer(run.matched, run.checked));
     }
 
     void shutdownWritesAtOnce()

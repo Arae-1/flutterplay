@@ -14,6 +14,8 @@
 #include <QObject>
 #include <QTimer>
 
+#include <QPointer>
+
 #include <functional>
 #include <memory>
 #include <optional>
@@ -80,8 +82,25 @@ public:
     /// The application can fill more fields (the length, the ReplayGain values) from the library.
     using SongResolver = std::function<Song(const SongInfo &)>;
 
+    /// The result of the check of one probe song on the own server (DESIGN.md section 6.14).
+    enum class SongCheck {
+        Match, ///< The server has the song, and the title and the artist are the same.
+        NoMatch, ///< The server does not have the song, or the title or the artist differ.
+        Unknown, ///< The check did not work (network error). It says nothing about the server.
+    };
+    /// Looks up a song on the own server. The function calls "done" once, later or at once.
+    using SongChecker = std::function<void(const QString &songId, const QString &title, const QString &artist, std::function<void(SongCheck)> done)>;
+    /// Gives up to "count" songs of the library for the probe of the host.
+    using SongSampler = std::function<QList<SongInfo>(int count)>;
+
     struct Config {
         SongResolver songResolver;
+        /// Host: songs for the probe when the queue has too few songs. Optional.
+        SongSampler sampleSongs;
+        /// Member: the check of the probe songs on the own server. Without it, the member makes no probe.
+        SongChecker checkSong;
+        /// The time that the probe waits for the answers. Songs without an answer count as unknown.
+        int probeTimeoutMs = 10000;
         /// The clock of the sync. Null means the system clock.
         const Clock *clock = nullptr;
         /// The discovery of groups. Both are optional. The objects must outlive this object.
@@ -114,6 +133,12 @@ public:
     QString joinKey() const;
     bool shuffle() const;
     RepeatMode repeat() const;
+    /// True when the probe says that the group may use another server: less than half of the checked songs match.
+    /// Without a checked song there is no reason for a warning.
+    static constexpr bool suggestsOtherServer(int matched, int checked)
+    {
+        return checked > 0 && 2 * matched < checked;
+    }
     bool isMuted() const
     {
         return m_muted;
@@ -209,6 +234,9 @@ Q_SIGNALS:
     void sessionEnded(Araeplay::GroupGuestTransport::Error reason);
     void joinFailed(Araeplay::GroupGuestTransport::Error reason);
     void joinKeyRotated(const QString &newKey);
+    /// Member: the probe at the join ended. "checked" is the number of songs that gave an answer (match or no match).
+    /// The join is never blocked. See `suggestsOtherServer()`.
+    void serverProbeFinished(int matched, int checked);
 
 private:
     class Delegate;
@@ -232,6 +260,11 @@ private:
     void failJoin(GroupGuestTransport::Error reason);
     template<typename Session>
     void forwardEvents(Session &session);
+
+    // The server probe of a member.
+    void startProbe(const QList<ProbeSample> &samples);
+    void finishProbe();
+    void cancelProbe();
 
     // The commands.
     /// Run a command: the host applies it, a member sends it. A member gets the request id in "requestId".
@@ -327,6 +360,15 @@ private:
     // Member.
     std::optional<StateMessage> m_pendingSync;
     QTimer m_advanceTimer;
+    struct Probe {
+        quint64 serial = 0; ///< A new value for each probe. An answer with an old value is dropped.
+        int pending = 0;
+        int matched = 0;
+        int checked = 0;
+        bool running = false;
+    };
+    Probe m_probe;
+    QTimer m_probeTimer;
     bool m_advanceExpired = false;
     quint64 m_aheadItem = 0; ///< The item that the own player went on with, until the session names it.
 

@@ -96,10 +96,72 @@ void Playback::createGroup()
     GroupPlayback::Config config;
     config.publisher = m_publisher;
     config.browserBackend = m_browserBackend;
+    config.sampleSongs = [this](int count) {
+        QList<SongInfo> samples = m_probeSamples;
+        std::shuffle(samples.begin(), samples.end(), *QRandomGenerator::global());
+        return samples.first(std::min<qsizetype>(count, samples.size()));
+    };
+    config.checkSong = [this](const QString &songId, const QString &title, const QString &artist, std::function<void(GroupPlayback::SongCheck)> done) {
+        checkProbeSong(songId, title, artist, std::move(done));
+    };
     m_group = std::make_unique<GroupPlayback>(*m_controller, config);
     // The queue of the player is the queue of the group, so the server must not store it.
     connect(m_group.get(), &GroupPlayback::inGroupChanged, this, [this]() {
         setQueueSyncSuspended(m_group->inGroup());
+    });
+    connect(m_group.get(), &GroupPlayback::roleChanged, this, [this]() {
+        if (m_group->role() == GroupPlayback::Role::Host) {
+            refreshProbeSamples();
+        }
+    });
+}
+
+void Playback::refreshProbeSamples()
+{
+    LibraryService *library = m_session->library();
+    if (!library) {
+        m_probeSamples.clear();
+        return;
+    }
+    LibraryQuery query;
+    query.entity = LibraryEntity::Song;
+    query.sort = QStringLiteral("random");
+    library->run<QList<SongInfo>>(
+        [query](LibraryStore &store) {
+            QList<SongInfo> samples;
+            const QVariantList rows = store.fetch(query, 0, kProbeSamplePool);
+            for (const QVariant &value : rows) {
+                const Song song = value.value<Song>();
+                samples.append({song.id, song.title, song.artistName, song.albumName});
+            }
+            return samples;
+        },
+        this,
+        [this](QList<SongInfo> samples) {
+            m_probeSamples = std::move(samples);
+        });
+}
+
+void Playback::checkProbeSong(const QString &songId, const QString &title, const QString &artist, std::function<void(GroupPlayback::SongCheck)> done)
+{
+    using SongCheck = GroupPlayback::SongCheck;
+    SubsonicClient *client = m_session->subsonic();
+    if (!client) {
+        done(SongCheck::Unknown);
+        return;
+    }
+    client->getSong(songId, this, [title, artist, done = std::move(done)](ApiResult<Song> result) {
+        if (result.ok()) {
+            const Song &song = result.value();
+            const auto same = [](const QString &first, const QString &second) {
+                return first.trimmed().compare(second.trimmed(), Qt::CaseInsensitive) == 0;
+            };
+            done(same(song.title, title) && same(song.artistName, artist) ? SongCheck::Match : SongCheck::NoMatch);
+            return;
+        }
+        // Only an answer of the server that the song is not there says that the group has another server.
+        // A network error or a refused login says nothing about the songs.
+        done(result.error().kind == ApiError::Kind::Server ? SongCheck::NoMatch : SongCheck::Unknown);
     });
 }
 
