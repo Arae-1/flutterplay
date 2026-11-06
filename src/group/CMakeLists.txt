@@ -1,8 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 araeplay_add_module(group
     SOURCES
+        aeadchannel.cpp
         clock.cpp
         clocksync.cpp
+        cpace.cpp
+        cpacesession.cpp
         delayedchannel.cpp
         delaymodel.cpp
         driftcontroller.cpp
