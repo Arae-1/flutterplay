@@ -21,5 +21,32 @@ SettingsPage {
             QQC2.ToolTip.visible: hovered
             QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
         }
+
+        // The tool tip sits on a wrapper, because a switch that is off does not get the hover.
+        Item {
+            objectName: "closeToTrayRow"
+            readonly property string hint: Tray.available ? i18nc("@info:tooltip", "Closing the window hides it. The playback goes on.") : i18nc("@info:tooltip", "No system tray available")
+
+            Kirigami.FormData.label: i18nc("@label:switch", "Window:")
+            implicitWidth: closeToTrayBox.implicitWidth
+            implicitHeight: closeToTrayBox.implicitHeight
+
+            HoverHandler {
+                id: closeToTrayHover
+            }
+            QQC2.Switch {
+                id: closeToTrayBox
+
+                objectName: "closeToTrayBox"
+                text: i18nc("@option:check", "Close to tray")
+                enabled: Tray.available
+                checked: AppSettings.closeToTray
+                onToggled: AppSettings.closeToTray = checked
+            }
+
+            QQC2.ToolTip.text: hint
+            QQC2.ToolTip.visible: closeToTrayHover.hovered
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+        }
     }
 }

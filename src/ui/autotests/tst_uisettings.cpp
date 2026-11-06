@@ -216,6 +216,53 @@ private Q_SLOTS:
         QTRY_VERIFY(box->property("checked").toBool());
     }
 
+    void theGeneralCategorySwitchesCloseToTray()
+    {
+        UiFixture fixture(configFile("closetotray"));
+        QVERIFY(fixture.load());
+        QVERIFY(openSettings(fixture.window, QStringLiteral("general")));
+        QQuickWindow *settings = settingsWindow(fixture.window);
+        QQuickItem *box = nullptr;
+        QTRY_VERIFY((box = itemNamed(settings, QStringLiteral("closeToTrayBox"))) != nullptr);
+        QVERIFY(box->isEnabled());
+        QVERIFY(!box->property("checked").toBool());
+        QVERIFY(!fixture.settings.closeToTray());
+
+        click(settings, box);
+        QVERIFY(fixture.settings.closeToTray());
+        QVERIFY(box->property("checked").toBool());
+
+        // The reset asks first and then sets the default.
+        confirmReset(settings);
+        QVERIFY(!fixture.settings.closeToTray());
+        QTRY_VERIFY(!box->property("checked").toBool());
+    }
+
+    void closeToTrayIsOffWhenNoTrayIsAvailable()
+    {
+        UiFixture fixture(configFile("notray"));
+        QVERIFY(fixture.load());
+        fixture.trayItem->setAvailable(false);
+        QVERIFY(openSettings(fixture.window, QStringLiteral("general")));
+        QQuickWindow *settings = settingsWindow(fixture.window);
+        QQuickItem *box = nullptr;
+        QTRY_VERIFY((box = itemNamed(settings, QStringLiteral("closeToTrayBox"))) != nullptr);
+        QVERIFY(!box->isEnabled());
+        // The tool tip sits on the item around the switch.
+        QQuickItem *row = itemNamed(settings, QStringLiteral("closeToTrayRow"));
+        QVERIFY(row);
+        QCOMPARE(row->property("hint").toString(), QStringLiteral("No system tray available"));
+
+        // A click does nothing.
+        click(settings, box);
+        QVERIFY(!fixture.settings.closeToTray());
+
+        // The switch follows the tray.
+        fixture.trayItem->setAvailable(true);
+        QTRY_VERIFY(box->isEnabled());
+        QVERIFY(row->property("hint").toString() != QStringLiteral("No system tray available"));
+    }
+
     void thePlaybackCategoryChangesTheWriteInterval()
     {
         UiFixture fixture(configFile("interval"));

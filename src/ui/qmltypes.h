@@ -12,6 +12,7 @@
 #include "ui/glue/scrobbler.h"
 #include "ui/glue/search.h"
 #include "ui/glue/session.h"
+#include "ui/glue/trayicon.h"
 
 #include <QJSEngine>
 #include <QQmlEngine>
@@ -125,6 +126,23 @@ public:
     inline static Araeplay::Scrobbler *instance = nullptr;
 
     static Araeplay::Scrobbler *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+struct TrayIconForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::TrayIcon)
+    QML_NAMED_ELEMENT(Tray)
+    QML_SINGLETON
+
+public:
+    /// The application makes the tray icon and sets it here before it loads the QML.
+    inline static Araeplay::TrayIcon *instance = nullptr;
+
+    static Araeplay::TrayIcon *create(QQmlEngine *, QJSEngine *)
     {
         QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
         return instance;

@@ -14,6 +14,8 @@
 #include "ui/glue/scrobbler.h"
 #include "ui/glue/search.h"
 #include "ui/glue/session.h"
+#include "ui/glue/trayicon.h"
+#include "ui/glue/autotests/faketrayitem.h"
 #include "ui/qmltypes.h"
 
 #include <KLocalizedQmlContext>
@@ -49,6 +51,7 @@ public:
         ScrobblerForeign::instance = nullptr;
         AnnotationsForeign::instance = nullptr;
         AppSettingsForeign::instance = nullptr;
+        TrayIconForeign::instance = nullptr;
     }
 
     /// Start the server and the player, and load the window. The window shows the setup page.
@@ -82,6 +85,10 @@ public:
         ScrobblerForeign::instance = scrobbler.get();
         AnnotationsForeign::instance = annotations.get();
         AppSettingsForeign::instance = &settings;
+        auto fakeItem = std::make_unique<Testing::FakeTrayItem>();
+        trayItem = fakeItem.get();
+        tray = std::make_unique<TrayIcon>(std::move(fakeItem), playback.controller());
+        TrayIconForeign::instance = tray.get();
         // The settings are bound like the application binds them.
         settings.bindPlayback(playback.controller());
         settings.bindEqualizer(playback.equalizer());
@@ -97,6 +104,7 @@ public:
             return false;
         }
         window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+        tray->setWindow(window);
         session.start();
         return window != nullptr;
     }
@@ -128,6 +136,8 @@ public:
     std::unique_ptr<Scrobbler> scrobbler; ///< Made in load(), when the playback object is ready.
     std::unique_ptr<Annotations> annotations;
     AppSettings settings;
+    std::unique_ptr<TrayIcon> tray; ///< Made in load(). The item is a fake one.
+    Testing::FakeTrayItem *trayItem = nullptr;
     QQmlApplicationEngine engine;
     QQuickWindow *window = nullptr;
 };

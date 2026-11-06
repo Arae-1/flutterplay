@@ -2,13 +2,16 @@
 #include "integration/credentialstore.h"
 #include "ui/glue/annotations.h"
 #include "ui/glue/appsettings.h"
+#include "ui/glue/closetotray.h"
 #include "ui/glue/coverartimageprovider.h"
+#include "ui/glue/kdetrayitem.h"
 #include "ui/glue/mpris.h"
 #include "ui/glue/mprisexporter.h"
 #include "ui/glue/playback.h"
 #include "ui/glue/scrobbler.h"
 #include "ui/glue/search.h"
 #include "ui/glue/session.h"
+#include "ui/glue/trayicon.h"
 #include "ui/qmltypes.h"
 
 #include <KAboutData>
@@ -26,6 +29,13 @@
 
 #include <clocale>
 #include <cstdio>
+#include <memory>
+
+namespace
+{
+/// The name of the icon of the application in the icon theme. The tray shows the same icon as the window.
+const QString kAppIconName = QStringLiteral("multimedia-audio-player");
+} // namespace
 
 int main(int argc, char *argv[])
 {
@@ -44,7 +54,7 @@ int main(int argc, char *argv[])
                         QStringLiteral("arae@local"));
     aboutData.setDesktopFileName(QStringLiteral("local.arae.araeplay"));
     KAboutData::setApplicationData(aboutData);
-    QApplication::setWindowIcon(QIcon::fromTheme(QStringLiteral("multimedia-audio-player")));
+    QApplication::setWindowIcon(QIcon::fromTheme(kAppIconName));
 
     if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE")) {
         QQuickStyle::setStyle(QStringLiteral("org.kde.desktop"));
@@ -85,6 +95,10 @@ int main(int argc, char *argv[])
     settings.bindQueue(&playback);
     settings.bindScrobbler(&scrobbler);
 
+    // The tray icon shows the state of the playback. The QML needs the object for the option "Close to tray".
+    Araeplay::TrayIcon tray(std::make_unique<Araeplay::KdeTrayItem>(kAppIconName), playback.controller());
+    TrayIconForeign::instance = &tray;
+
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("cover"), new Araeplay::CoverArtImageProvider(&session));
     KLocalization::setupLocalizedContext(&engine);
@@ -107,21 +121,25 @@ int main(int argc, char *argv[])
         qWarning().noquote() << "The player runs without MPRIS:" << mprisError;
     }
     QObject::connect(&mpris, &Araeplay::Mpris::quitRequested, &app, &QCoreApplication::quit);
-    QObject::connect(&mpris, &Araeplay::Mpris::raiseRequested, &app, [&engine]() {
-        // The application has one main window. It is the only root object. A Wayland compositor may refuse to raise a window,
-        // so the window also asks for the focus.
-        for (QObject *root : engine.rootObjects()) {
-            if (auto *window = qobject_cast<QWindow *>(root)) {
-                if (window->windowStates() & Qt::WindowMinimized) {
-                    window->showNormal();
-                } else {
-                    window->show();
-                }
-                window->raise();
-                window->requestActivate();
-            }
+
+    // The application has one main window. It is the only root object.
+    QWindow *mainWindow = nullptr;
+    for (QObject *root : engine.rootObjects()) {
+        if (auto *window = qobject_cast<QWindow *>(root)) {
+            mainWindow = window;
         }
-    });
+    }
+    std::unique_ptr<Araeplay::CloseToTray> closeToTray;
+    if (mainWindow) {
+        tray.setWindow(mainWindow);
+        closeToTray = std::make_unique<Araeplay::CloseToTray>(mainWindow, &settings, &tray);
+        QObject::connect(closeToTray.get(), &Araeplay::CloseToTray::quitRequested, &app, &QCoreApplication::quit, Qt::QueuedConnection);
+        QObject::connect(&mpris, &Araeplay::Mpris::raiseRequested, &tray, &Araeplay::TrayIcon::showWindow);
+        QObject::connect(&tray, &Araeplay::TrayIcon::settingsRequested, mainWindow, [mainWindow]() {
+            QMetaObject::invokeMethod(mainWindow, "openSettings", Q_ARG(QString, QString()));
+        });
+    }
+    QObject::connect(&tray, &Araeplay::TrayIcon::quitRequested, &app, &QCoreApplication::quit);
 
     session.start();
     return app.exec();
