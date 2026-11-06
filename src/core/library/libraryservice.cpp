@@ -45,11 +45,26 @@ void LibraryService::submit(std::function<void(LibraryStore &)> job)
         Qt::QueuedConnection);
 }
 
+void LibraryService::deliver(QPointer<QObject> context, std::function<void()> call)
+{
+    // The service ends only after the worker thread has ended, so "this" is valid here.
+    // The event goes away with the service. The check of the pointer runs in the thread of the service.
+    QMetaObject::invokeMethod(
+        this,
+        [context, call = std::move(call)]() {
+            if (context) {
+                call();
+            }
+        },
+        Qt::QueuedConnection);
+}
+
 void LibraryService::open(const QString &path, QObject *context, std::function<void(QString)> done)
 {
+    Q_ASSERT(context && context->thread() == thread());
     QMetaObject::invokeMethod(
         m_worker,
-        [worker = m_worker, path, context, done = std::move(done)]() {
+        [this, worker = m_worker, path, context = QPointer<QObject>(context), done = std::move(done)]() {
             auto store = std::make_unique<LibraryStore>();
             QString error;
             if (store->open(path)) {
@@ -57,12 +72,9 @@ void LibraryService::open(const QString &path, QObject *context, std::function<v
             } else {
                 error = store->lastError().isEmpty() ? QStringLiteral("Unknown storage error") : store->lastError();
             }
-            QMetaObject::invokeMethod(
-                context,
-                [done, error]() {
-                    done(error);
-                },
-                Qt::QueuedConnection);
+            deliver(context, [done, error]() {
+                done(error);
+            });
         },
         Qt::QueuedConnection);
 }

@@ -4,6 +4,7 @@
 #include "core/library/librarystore.h"
 
 #include <QObject>
+#include <QPointer>
 #include <QThread>
 
 #include <functional>
@@ -14,8 +15,11 @@ namespace Araeplay
 /// Runs the library cache on a worker thread, so that the main thread never waits for the database.
 ///
 /// Every database call is a job. The job runs on the worker thread in the order of the calls.
-/// The result goes back to the thread of the context object. The result does not arrive when the
-/// context object is deleted before the job ends.
+/// The result goes back to the thread of the service. The context object shall live in that thread.
+/// The result does not arrive when the context object is deleted before the job ends.
+///
+/// The worker thread never uses the context pointer. It posts the result to the service, and the
+/// service checks a guarded pointer in its own thread. So the check cannot race with the deletion.
 class LibraryService : public QObject
 {
     Q_OBJECT
@@ -31,14 +35,12 @@ public:
     template<typename R>
     void run(std::function<R(LibraryStore &)> job, QObject *context, std::function<void(R)> done)
     {
-        submit([job = std::move(job), context, done = std::move(done)](LibraryStore &store) {
+        Q_ASSERT(context && context->thread() == thread());
+        submit([this, job = std::move(job), context = QPointer<QObject>(context), done = std::move(done)](LibraryStore &store) {
             R result = job(store);
-            QMetaObject::invokeMethod(
-                context,
-                [done, result = std::move(result)]() mutable {
-                    done(std::move(result));
-                },
-                Qt::QueuedConnection);
+            deliver(context, [done, result = std::move(result)]() mutable {
+                done(std::move(result));
+            });
         });
     }
 
@@ -51,6 +53,8 @@ Q_SIGNALS:
 private:
     class Worker;
     void submit(std::function<void(LibraryStore &)> job);
+    /// Called on the worker thread. Runs "call" in the thread of the service, only when the context still exists.
+    void deliver(QPointer<QObject> context, std::function<void()> call);
 
     QThread m_thread;
     Worker *m_worker;
