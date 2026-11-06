@@ -13,6 +13,7 @@
 #include "group/groupbrowser.h"
 #include "group/groupplayback.h"
 #include "group/syncmath.h"
+#include "testing/fakediscovery.h"
 #include "testing/fakenavidrome.h"
 
 #include <QNetworkAccessManager>
@@ -24,6 +25,7 @@
 #include <memory>
 
 using namespace Araeplay;
+using namespace Araeplay::Testing;
 
 namespace
 {
@@ -41,53 +43,6 @@ Song makeSong(const QString &id)
     song.durationMs = nominalLengthMs;
     return song;
 }
-
-/// A publisher without a network. It records what the host announces.
-class FakePublisher : public DiscoveryPublisher
-{
-public:
-    void publish(const QString &instanceName, quint16 newPort, const Discovery::TxtMap &newTxt) override
-    {
-        instance = instanceName;
-        port = newPort;
-        txt = newTxt;
-        active = true;
-    }
-    void setText(const Discovery::TxtMap &newTxt) override
-    {
-        txt = newTxt;
-    }
-    void stop() override
-    {
-        active = false;
-    }
-
-    QString instance;
-    quint16 port = 0;
-    Discovery::TxtMap txt;
-    bool active = false;
-};
-
-/// A browser backend without a network. The test adds the services.
-class FakeBrowserBackend : public DiscoveryBrowserBackend
-{
-public:
-    bool start() override
-    {
-        running = true;
-        return true;
-    }
-    void stop() override
-    {
-        running = false;
-    }
-    void add(const DiscoveredService &service)
-    {
-        Q_EMIT serviceResolved(service);
-    }
-
-    bool running = false;
-};
 } // namespace
 
 /// One device: its own player, queue, controller, and group object.
@@ -401,6 +356,33 @@ private Q_SLOTS:
         one->controller->next();
         QTRY_VERIFY_WITH_TIMEOUT(host->playing(QStringLiteral("b")), waitMs);
         QTRY_VERIFY_WITH_TIMEOUT(one->playing(QStringLiteral("b")), waitMs);
+    }
+
+    void enqueueSuggestsInMode2AndKeepsTheOrderInMode1()
+    {
+        auto host = device();
+        auto one = device();
+        formGroup(*host, {one.get()}, GroupMode::HostControl);
+        fillQueue(*host, {QStringLiteral("a")});
+        waitForQueue({one.get()}, {QStringLiteral("a")});
+
+        // A member in mode 2 suggests the songs. Nothing is refused, and the queue stays as it is.
+        QSignalSpy refused(one->group.get(), &GroupPlayback::commandRefused);
+        one->group->enqueue({makeSong(QStringLiteral("b")), makeSong(QStringLiteral("c"))}, Placement::End);
+        QTRY_COMPARE_WITH_TIMEOUT(host->group->suggestions()->rowCount(), 2, waitMs);
+        QCOMPARE(refused.count(), 0);
+        QCOMPARE(host->queueIds(), QStringList{QStringLiteral("a")});
+
+        // Mode 1: the open suggestions join the queue at its end (DESIGN.md section 6.13).
+        host->group->setMode(GroupMode::Equal);
+        QTRY_VERIFY_WITH_TIMEOUT(one->group->canControl(), waitMs);
+        waitForQueue({host.get(), one.get()}, {QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")});
+        host->controller->play();
+        QTRY_VERIFY_WITH_TIMEOUT(host->playing(QStringLiteral("a")), waitMs);
+        // The songs go after the current song, in the order of the list.
+        one->group->enqueue({makeSong(QStringLiteral("d")), makeSong(QStringLiteral("e"))}, Placement::AfterCurrent);
+        const QStringList expected{QStringLiteral("a"), QStringLiteral("d"), QStringLiteral("e"), QStringLiteral("b"), QStringLiteral("c")};
+        waitForQueue({host.get(), one.get()}, expected);
     }
 
     void aLateJoinerSeeksToTheGroupPosition()

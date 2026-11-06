@@ -121,6 +121,8 @@ public:
         return m_muted;
     }
     void setMute(bool muted);
+    /// Set the server hash for the next group and for the browser. The call does nothing in a group, because the hash belongs to the group.
+    void setServerHash(const QByteArray &serverHash);
     /// The port of the host. 0 for a device that does not host.
     quint16 port() const;
     /// The state of the session as this device knows it. An empty state when the device is not in a group.
@@ -174,6 +176,11 @@ public:
     void clear();
     void setShuffle(bool shuffle);
     void setRepeat(Araeplay::RepeatMode repeat);
+
+    /// Put songs in the queue of the group: at the end, or after the current song (the order of the songs stays). A member in mode 2 cannot
+    /// change the queue. Its songs become suggestions, and the host chooses the place. A refusal comes with commandRefused().
+    /// "placement" is Placement::End or Placement::AfterCurrent.
+    void enqueue(const QList<Song> &songs, Araeplay::Placement placement);
 
     /// Suggestions (mode 2). A member suggests a song and withdraws its own suggestion. The host accepts or rejects.
     void suggest(const Song &song);

@@ -667,6 +667,37 @@ void GroupPlayback::playSongs(const QList<Song> &songs, int startRow)
     }
 }
 
+void GroupPlayback::enqueue(const QList<Song> &songs, Placement placement)
+{
+    if (m_role == Role::Member && state().mode != GroupMode::Equal) {
+        for (const Song &song : songs) {
+            suggest(song);
+        }
+        return;
+    }
+    if (placement == Placement::AfterCurrent) {
+        // Each song goes right after the current song, so the last song goes first.
+        for (auto it = songs.crbegin(); it != songs.crend(); ++it) {
+            add(*it, placement);
+        }
+        return;
+    }
+    for (const Song &song : songs) {
+        add(song, placement);
+    }
+}
+
+void GroupPlayback::setServerHash(const QByteArray &serverHash)
+{
+    if (m_inGroup || m_joining) {
+        return;
+    }
+    m_config.serverHash = serverHash;
+    if (m_browser) {
+        m_browser->setServerHash(serverHash);
+    }
+}
+
 void GroupPlayback::suggest(const Song &song)
 {
     Command command = commandOf(CommandKind::Suggest);
