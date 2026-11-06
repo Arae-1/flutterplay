@@ -16,6 +16,7 @@ function(araeplay_add_app_qml target)
 
     ecm_target_qml_sources(${target} SOURCES
         ${dir}/qml/Main.qml
+        ${dir}/qml/MiniPlayerWindow.qml
         ${dir}/qml/Hearts.qml
         ${dir}/qml/ModeMenuItem.qml
         ${dir}/qml/ModeToggle.qml

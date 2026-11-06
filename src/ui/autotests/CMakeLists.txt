@@ -60,3 +60,18 @@ target_link_libraries(tst_uisettings PRIVATE
 add_test(NAME tst_uisettings COMMAND tst_uisettings)
 set_tests_properties(tst_uisettings PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent")
+
+# The mini player: the window, its state, its controls, and its images.
+add_executable(tst_uiminiplayer tst_uiminiplayer.cpp)
+araeplay_add_app_qml(tst_uiminiplayer)
+target_link_libraries(tst_uiminiplayer PRIVATE
+    Araeplay::testing
+    Araeplay::integration
+    Qt6::Test
+    Qt6::Widgets
+    KF6::I18n
+    KF6::I18nQml
+    KF6::IconThemes)
+add_test(NAME tst_uiminiplayer COMMAND tst_uiminiplayer)
+set_tests_properties(tst_uiminiplayer PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent")

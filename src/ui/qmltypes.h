@@ -8,6 +8,7 @@
 #include "core/library/libraryservice.h"
 #include "ui/glue/annotations.h"
 #include "ui/glue/appsettings.h"
+#include "ui/glue/globalshortcuts.h"
 #include "ui/glue/playback.h"
 #include "ui/glue/scrobbler.h"
 #include "ui/glue/search.h"
@@ -143,6 +144,23 @@ public:
     inline static Araeplay::TrayIcon *instance = nullptr;
 
     static Araeplay::TrayIcon *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+struct GlobalShortcutsForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::GlobalShortcuts)
+    QML_NAMED_ELEMENT(Shortcuts)
+    QML_SINGLETON
+
+public:
+    /// The application makes the global shortcuts and sets them here before it loads the QML.
+    inline static Araeplay::GlobalShortcuts *instance = nullptr;
+
+    static Araeplay::GlobalShortcuts *create(QQmlEngine *, QJSEngine *)
     {
         QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
         return instance;

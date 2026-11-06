@@ -10,11 +10,13 @@
 #include "ui/glue/annotations.h"
 #include "ui/glue/appsettings.h"
 #include "ui/glue/coverartimageprovider.h"
+#include "ui/glue/globalshortcuts.h"
 #include "ui/glue/playback.h"
 #include "ui/glue/scrobbler.h"
 #include "ui/glue/search.h"
 #include "ui/glue/session.h"
 #include "ui/glue/trayicon.h"
+#include "ui/glue/autotests/fakeshortcutregistry.h"
 #include "ui/glue/autotests/faketrayitem.h"
 #include "ui/qmltypes.h"
 
@@ -52,6 +54,7 @@ public:
         AnnotationsForeign::instance = nullptr;
         AppSettingsForeign::instance = nullptr;
         TrayIconForeign::instance = nullptr;
+        GlobalShortcutsForeign::instance = nullptr;
     }
 
     /// Start the server and the player, and load the window. The window shows the setup page.
@@ -89,6 +92,8 @@ public:
         trayItem = fakeItem.get();
         tray = std::make_unique<TrayIcon>(std::move(fakeItem), playback.controller());
         TrayIconForeign::instance = tray.get();
+        shortcuts = std::make_unique<GlobalShortcuts>(std::make_unique<Testing::FakeShortcutRegistry>(true), playback.controller());
+        GlobalShortcutsForeign::instance = shortcuts.get();
         // The settings are bound like the application binds them.
         settings.bindPlayback(playback.controller());
         settings.bindEqualizer(playback.equalizer());
@@ -138,6 +143,7 @@ public:
     AppSettings settings;
     std::unique_ptr<TrayIcon> tray; ///< Made in load(). The item is a fake one.
     Testing::FakeTrayItem *trayItem = nullptr;
+    std::unique_ptr<GlobalShortcuts> shortcuts; ///< Made in load(). The registry is a fake one.
     QQmlApplicationEngine engine;
     QQuickWindow *window = nullptr;
 };

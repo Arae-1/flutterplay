@@ -106,6 +106,7 @@ int main(int argc, char *argv[])
 
     // The global shortcuts have no keys until the user assigns them in the shortcut settings of the desktop.
     Araeplay::GlobalShortcuts shortcuts(std::make_unique<Araeplay::KdeShortcutRegistry>(), playback.controller());
+    GlobalShortcutsForeign::instance = &shortcuts;
 
     // Notifications for new songs and for errors. The state of the main window is set after the QML is loaded.
     Araeplay::WindowActivity mainWindowActivity;

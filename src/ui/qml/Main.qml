@@ -52,7 +52,12 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    Component.onCompleted: showStartPage()
+    Component.onCompleted: {
+        showStartPage();
+        if (AppSettings.miniPlayerOpen) {
+            miniPlayer.open();
+        }
+    }
 
     Connections {
         target: Backend
@@ -79,6 +84,52 @@ Kirigami.ApplicationWindow {
         id: settingsWindow
 
         objectName: "settingsWindow"
+    }
+
+    /// Show the main window, also when it is minimized or behind other windows. A Wayland compositor does not allow raise().
+    /// requestActivate() asks for the focus.
+    function showMainWindow(): void {
+        if (visibility === Window.Minimized) {
+            showNormal();
+        } else {
+            show();
+        }
+        raise();
+        requestActivate();
+    }
+
+    /// Show the mini player, or hide it when it is on the screen. It is one window that the application shows again.
+    function toggleMiniPlayer(): void {
+        miniPlayer.toggle();
+    }
+
+    // The tray menu and the global shortcut show or hide the mini player.
+    Connections {
+        target: Tray
+        function onMiniPlayerRequested(): void {
+            root.toggleMiniPlayer();
+        }
+    }
+    Connections {
+        target: Shortcuts
+        function onMiniPlayerRequested(): void {
+            root.toggleMiniPlayer();
+        }
+    }
+
+    MiniPlayerWindow {
+        id: miniPlayer
+
+        objectName: "miniPlayerWindow"
+        onMainWindowRequested: root.showMainWindow()
+    }
+
+    Kirigami.Action {
+        id: miniPlayerAction
+
+        icon.name: "view-restore"
+        text: i18nc("@action:button", "Mini player")
+        onTriggered: root.toggleMiniPlayer()
     }
 
     Kirigami.Action {
@@ -221,6 +272,14 @@ Kirigami.ApplicationWindow {
                     Layout.preferredWidth: Kirigami.Units.gridUnit * 18
                     onSearchRequested: text => root.search(text)
                     onCleared: Search.clear()
+                }
+                QQC2.ToolButton {
+                    objectName: "miniPlayerButton"
+                    action: miniPlayerAction
+                    display: QQC2.AbstractButton.IconOnly
+                    QQC2.ToolTip.text: i18nc("@info:tooltip", "Show or hide the mini player")
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
                 }
                 QQC2.ToolButton {
                     objectName: "settingsButton"
