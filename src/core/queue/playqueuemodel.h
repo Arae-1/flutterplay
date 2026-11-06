@@ -80,6 +80,13 @@ public:
         return songAt(m_current);
     }
 
+    /// The id of the current entry. It is unique for each entry of the queue, also for a song that is in the queue twice,
+    /// and it stays the same while the entry is in the queue. 0 when the queue is empty. Ids are not reused.
+    quint64 currentEntryId() const
+    {
+        return currentUid();
+    }
+
     /// The row of the song that follows the current song in the play order. -1 when there is none.
     /// At the end of the play order the result is the first row when the repeat mode is RepeatAll.
     /// The repeat mode RepeatOne does not change the result. The player handles it.

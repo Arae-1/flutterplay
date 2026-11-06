@@ -188,6 +188,21 @@ private Q_SLOTS:
         QTRY_VERIFY_WITH_TIMEOUT(qAbs(f->controller->positionMs() - 12000) < 1500 && f->player.timePos().value_or(0) > 11.5, waitMs);
     }
 
+    void seekAndRestartGiveTheSeekedSignal()
+    {
+        auto f = makeFixture();
+        f->queue.append(songs({QStringLiteral("long")}, 30000));
+        f->controller->restore(songs({QStringLiteral("long")}, 30000), 0, 0);
+        QSignalSpy seeked(f->controller.get(), &PlaybackController::seeked);
+        f->controller->seek(12000);
+        QCOMPARE(seeked.count(), 1);
+        QCOMPARE(seeked.first().first().toLongLong(), 12000);
+        // The previous command restarts a song that played longer than the threshold. That is a jump of the position, too.
+        f->controller->previous();
+        QCOMPARE(seeked.count(), 2);
+        QCOMPARE(seeked.last().first().toLongLong(), 0);
+    }
+
     void seekBeforeTheSongHasLoadedHappensAfterTheLoad()
     {
         auto f = makeFixture();

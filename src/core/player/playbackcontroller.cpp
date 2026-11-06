@@ -332,6 +332,7 @@ void PlaybackController::step(bool forward)
         if (m_active) {
             loadCurrent();
         }
+        Q_EMIT seeked(0);
         return;
     }
     if (forward) {
@@ -371,6 +372,7 @@ void PlaybackController::seek(qint64 positionMs)
         applyPendingSeek();
     }
     setPosition(positionMs);
+    Q_EMIT seeked(positionMs);
 }
 
 void PlaybackController::playIndex(int row)

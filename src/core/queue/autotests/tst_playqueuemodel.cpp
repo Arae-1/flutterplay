@@ -62,6 +62,26 @@ class TestPlayQueueModel : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void currentEntryIdIsUniqueForEachEntryAndStable()
+    {
+        PlayQueueModel queue;
+        QCOMPARE(queue.currentEntryId(), quint64(0));
+        Song song;
+        song.id = QStringLiteral("s");
+        queue.append({song, song});
+        const quint64 first = queue.currentEntryId();
+        QVERIFY(first != 0);
+        queue.setShuffle(true);
+        QCOMPARE(queue.currentEntryId(), first);
+        queue.setShuffle(false);
+        queue.setCurrentIndex(1);
+        QVERIFY(queue.currentEntryId() != first);
+        queue.setCurrentIndex(0);
+        QCOMPARE(queue.currentEntryId(), first);
+        queue.clear();
+        QCOMPARE(queue.currentEntryId(), quint64(0));
+    }
+
     void startsEmpty()
     {
         PlayQueueModel queue;

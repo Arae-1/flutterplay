@@ -162,6 +162,9 @@ Q_SIGNALS:
     void positionChanged();
     void durationChanged();
     void volumeChanged();
+    /// The position jumped inside the current song: a seek, or a restart of the song. The play of the song goes on.
+    /// The position is the logical position (see positionMs()).
+    void seeked(qint64 positionMs);
     /// A song cannot play. The text is in English and can hold details of the player. It holds no login token.
     void errorOccurred(const QString &message);
     /// A new play of a song begins. This is the case when the controller loads a song (the user plays it, jumps to it, or the
