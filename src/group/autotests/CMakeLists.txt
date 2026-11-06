@@ -16,3 +16,4 @@ araeplay_add_test(tst_controllersyncplayer SOURCE tst_controllersyncplayer.cpp L
 araeplay_add_test(tst_discovery SOURCE tst_discovery.cpp LIBS Araeplay::group)
 araeplay_add_test(tst_discovery_avahi SOURCE tst_discovery_avahi.cpp LIBS Araeplay::group)
 araeplay_add_test(tst_groupsession SOURCE tst_groupsession.cpp LIBS Araeplay::group)
+araeplay_add_test(tst_groupplayback SOURCE tst_groupplayback.cpp LIBS Araeplay::group Araeplay::player Araeplay::queue Araeplay::scrobble Araeplay::api Araeplay::testing)

@@ -6,6 +6,8 @@
 
 #include <QObject>
 
+#include <functional>
+
 namespace Araeplay
 {
 class GroupGuestTransport;
@@ -36,14 +38,18 @@ class SyncGuestLink : public QObject
     Q_OBJECT
 
 public:
+    /// With a state handler, the states go to the handler and not to the member. The handler can hold a state back.
     /// The objects must stay valid as long as this object exists.
     SyncGuestLink(SyncGuest &guest, GroupGuestTransport &transport, QObject *parent = nullptr);
+    SyncGuestLink(SyncGuest &guest, GroupGuestTransport &transport, std::function<void(const StateMessage &)> stateHandler,
+                  QObject *parent = nullptr);
 
 private:
     void onMessage(quint8 type, const QByteArray &payload);
 
     SyncGuest &m_guest;
     GroupGuestTransport &m_transport;
+    std::function<void(const StateMessage &)> m_stateHandler;
 };
 
 namespace SyncWire

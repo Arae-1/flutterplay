@@ -15,6 +15,8 @@ araeplay_add_module(group
         groupadvertiser.cpp
         groupbrowser.cpp
         groupguesttransport.cpp
+        groupmodels.cpp
+        groupplayback.cpp
         grouphosttransport.cpp
         groupsessionhost.cpp
         groupsessionmember.cpp

@@ -108,9 +108,16 @@ void SyncHostLink::onMessage(GroupHostTransport::MemberId member, quint8 type, c
 }
 
 SyncGuestLink::SyncGuestLink(SyncGuest &guest, GroupGuestTransport &transport, QObject *parent)
+    : SyncGuestLink(guest, transport, nullptr, parent)
+{
+}
+
+SyncGuestLink::SyncGuestLink(SyncGuest &guest, GroupGuestTransport &transport, std::function<void(const StateMessage &)> stateHandler,
+                             QObject *parent)
     : QObject(parent)
     , m_guest(guest)
     , m_transport(transport)
+    , m_stateHandler(std::move(stateHandler))
 {
     connect(&m_guest, &SyncGuest::pingReady, this, [this](const PingMessage &ping) {
         m_transport.send(quint8(MessageType::Ping), SyncWire::encode(ping));
@@ -126,7 +133,11 @@ void SyncGuestLink::onMessage(quint8 type, const QByteArray &payload)
         }
     } else if (type == quint8(MessageType::State)) {
         if (const auto state = SyncWire::decodeState(payload)) {
-            m_guest.handleState(*state);
+            if (m_stateHandler) {
+                m_stateHandler(*state);
+            } else {
+                m_guest.handleState(*state);
+            }
         }
     }
 }
