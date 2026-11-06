@@ -32,6 +32,8 @@ const QString kScrobbleEnabledKey = QStringLiteral("Enabled");
 const QString kPrivateModeKey = QStringLiteral("PrivateMode");
 const QString kStreamingGroup = QStringLiteral("Streaming");
 const QString kMaxBitRateKey = QStringLiteral("MaxBitRate");
+const QString kGroupGroup = QStringLiteral("Group");
+const QString kLatencyOffsetKey = QStringLiteral("LatencyOffsetMs");
 const QString kQueueGroup = QStringLiteral("Queue");
 const QString kRestoreKey = QStringLiteral("Restore");
 const QString kWriteIntervalKey = QStringLiteral("WriteInterval");
@@ -282,6 +284,18 @@ void AppSettings::resetAudio()
 {
     m_playback->setMaxStreamBitRate(0);
     m_replayGain->setSettings(ReplayGainSettings());
+}
+
+void AppSettings::bindGroup(GroupPlayback *group)
+{
+    const KConfigGroup stored(m_config, kGroupGroup);
+    group->setLatencyOffsetMs(stored.readEntry(kLatencyOffsetKey, 0));
+
+    connect(group, &GroupPlayback::latencyOffsetMsChanged, this, [this, group]() {
+        KConfigGroup config(m_config, kGroupGroup);
+        config.writeEntry(kLatencyOffsetKey, group->latencyOffsetMs());
+        m_config->sync();
+    });
 }
 
 void AppSettings::bindStreaming(Playback *playback)

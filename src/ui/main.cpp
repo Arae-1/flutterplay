@@ -98,6 +98,7 @@ int main(int argc, char *argv[])
     settings.bindReplayGain(playback.replayGain());
     settings.bindStreaming(&playback);
     settings.bindQueue(&playback);
+    settings.bindGroup(playback.group());
     settings.bindScrobbler(&scrobbler);
 
     // The tray icon shows the state of the playback. The QML needs the object for the option "Close to tray".
@@ -138,7 +139,7 @@ int main(int argc, char *argv[])
     if (!mprisExporter.start(&mprisError)) {
         qWarning().noquote() << "The player runs without MPRIS:" << mprisError;
     }
-    QObject::connect(&mpris, &Araeplay::Mpris::quitRequested, &app, &QCoreApplication::quit);
+    QObject::connect(&mpris, &Araeplay::Mpris::quitRequested, &playback, &Araeplay::Playback::requestQuit);
 
     // The application has one main window. It is the only root object.
     QWindow *mainWindow = nullptr;
@@ -152,13 +153,13 @@ int main(int argc, char *argv[])
         tray.setWindow(mainWindow);
         shortcuts.setWindow(mainWindow);
         closeToTray = std::make_unique<Araeplay::CloseToTray>(mainWindow, &settings, &tray);
-        QObject::connect(closeToTray.get(), &Araeplay::CloseToTray::quitRequested, &app, &QCoreApplication::quit, Qt::QueuedConnection);
+        QObject::connect(closeToTray.get(), &Araeplay::CloseToTray::quitRequested, &playback, &Araeplay::Playback::requestQuit, Qt::QueuedConnection);
         QObject::connect(&mpris, &Araeplay::Mpris::raiseRequested, &tray, &Araeplay::TrayIcon::showWindow);
         QObject::connect(&tray, &Araeplay::TrayIcon::settingsRequested, mainWindow, [mainWindow]() {
             QMetaObject::invokeMethod(mainWindow, "openSettings", Q_ARG(QString, QString()));
         });
     }
-    QObject::connect(&tray, &Araeplay::TrayIcon::quitRequested, &app, &QCoreApplication::quit);
+    QObject::connect(&tray, &Araeplay::TrayIcon::quitRequested, &playback, &Araeplay::Playback::requestQuit);
 
     session.start();
     return app.exec();

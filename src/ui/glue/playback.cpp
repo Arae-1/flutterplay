@@ -7,6 +7,7 @@
 
 #include <KLocalizedString>
 
+#include <QCoreApplication>
 #include <QEventLoop>
 #include <QRandomGenerator>
 #include <QSet>
@@ -415,6 +416,15 @@ void Playback::addSongToQueue(const QVariant &song)
     if (song.canConvert<Song>()) {
         enqueue({song.value<Song>()}, false);
     }
+}
+
+void Playback::requestQuit()
+{
+    if (m_group && m_group->role() == GroupPlayback::Role::Host) {
+        Q_EMIT quitConfirmationRequested();
+        return;
+    }
+    QCoreApplication::quit();
 }
 
 void Playback::shutdown()

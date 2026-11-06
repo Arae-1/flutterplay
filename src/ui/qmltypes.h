@@ -8,7 +8,10 @@
 #include "core/library/libraryservice.h"
 #include "ui/glue/annotations.h"
 #include "ui/glue/appsettings.h"
+#include "group/groupbrowser.h"
+#include "group/groupplayback.h"
 #include "ui/glue/globalshortcuts.h"
+#include "ui/glue/grouptext.h"
 #include "ui/glue/playback.h"
 #include "ui/glue/scrobbler.h"
 #include "ui/glue/search.h"
@@ -207,5 +210,44 @@ struct StreamFormatForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::StreamFormat)
     QML_NAMED_ELEMENT(StreamFormat)
+    QML_SINGLETON
+};
+
+/// The group playing object belongs to the playback object. The name gives QML the enum of the roles.
+struct GroupPlaybackForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::GroupPlayback)
+    QML_NAMED_ELEMENT(GroupPlayback)
+    QML_UNCREATABLE("The group belongs to the playback object.")
+};
+
+/// The list of the groups on the network belongs to the group object. The name gives QML the enum of the availability.
+struct GroupBrowserForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::GroupBrowser)
+    QML_NAMED_ELEMENT(GroupBrowser)
+    QML_UNCREATABLE("The browser belongs to the group object.")
+};
+
+/// The values of the group mode (everyone controls, or the host controls). The values are the values of Araeplay::GroupMode.
+class GroupModeValues : public QObject
+{
+    Q_OBJECT
+    QML_NAMED_ELEMENT(GroupMode)
+    QML_UNCREATABLE("The group mode has only values.")
+
+public:
+    enum Value {
+        Equal = int(Araeplay::GroupMode::Equal),
+        HostControl = int(Araeplay::GroupMode::HostControl),
+    };
+    Q_ENUM(Value)
+};
+
+/// The texts about a group. The engine makes the object.
+struct GroupTextForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::GroupText)
+    QML_NAMED_ELEMENT(GroupText)
     QML_SINGLETON
 };

@@ -16,6 +16,7 @@
 
 namespace Araeplay
 {
+class GroupPlayback;
 class Playback;
 
 /// The settings that the application remembers between runs: the side panel, the playback settings
@@ -122,6 +123,10 @@ public:
     /// A stored interval that is not allowed gives the default.
     /// The object must outlive the object of the settings.
     void bindQueue(Playback *playback);
+
+    /// Set the latency offset of the audio device for group playing to the stored value (0 by default), and store each later change
+    /// at once. The offset belongs to the device. The object must outlive the object of the settings.
+    void bindGroup(GroupPlayback *group);
 
     /// Set the options of a page back to the default values. The object that the page needs must be bound before.
     /// General: restore the queue and close to tray. Playback: scrobbling, the notification for a new song, and the write interval of the queue. Audio: the streaming bit rate and ReplayGain.

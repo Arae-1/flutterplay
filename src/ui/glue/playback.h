@@ -149,6 +149,10 @@ public:
 
     Q_INVOKABLE void dismissError();
 
+    /// Quit the application. While this device hosts a group, the quit ends the group for everyone, so the object does not quit.
+    /// It emits quitConfirmationRequested() instead, and the interface asks the user and then quits.
+    Q_INVOKABLE void requestQuit();
+
     /// Stop or resume the writes of the queue to the server. A group session suspends them, because the queue is then the queue of the group.
     /// The state stays when the server changes.
     void setQueueSyncSuspended(bool suspended);
@@ -159,6 +163,7 @@ public:
 
 Q_SIGNALS:
     void errorChanged();
+    void quitConfirmationRequested();
     void maxStreamBitRateChanged();
     void restoreQueueChanged();
     void queueWriteIntervalChanged();
