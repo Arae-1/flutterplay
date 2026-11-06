@@ -9,6 +9,8 @@
 #include "core/queue/playqueuesync.h"
 #include "core/scrobble/playtracker.h"
 #include "group/clock.h"
+#include "group/discoverybackend.h"
+#include "group/groupbrowser.h"
 #include "group/groupplayback.h"
 #include "group/syncmath.h"
 #include "testing/fakenavidrome.h"
@@ -39,11 +41,59 @@ Song makeSong(const QString &id)
     song.durationMs = nominalLengthMs;
     return song;
 }
+
+/// A publisher without a network. It records what the host announces.
+class FakePublisher : public DiscoveryPublisher
+{
+public:
+    void publish(const QString &instanceName, quint16 newPort, const Discovery::TxtMap &newTxt) override
+    {
+        instance = instanceName;
+        port = newPort;
+        txt = newTxt;
+        active = true;
+    }
+    void setText(const Discovery::TxtMap &newTxt) override
+    {
+        txt = newTxt;
+    }
+    void stop() override
+    {
+        active = false;
+    }
+
+    QString instance;
+    quint16 port = 0;
+    Discovery::TxtMap txt;
+    bool active = false;
+};
+
+/// A browser backend without a network. The test adds the services.
+class FakeBrowserBackend : public DiscoveryBrowserBackend
+{
+public:
+    bool start() override
+    {
+        running = true;
+        return true;
+    }
+    void stop() override
+    {
+        running = false;
+    }
+    void add(const DiscoveredService &service)
+    {
+        Q_EMIT serviceResolved(service);
+    }
+
+    bool running = false;
+};
 } // namespace
 
 /// One device: its own player, queue, controller, and group object.
 struct Device {
-    Device(const QString &directory, const QStringList &failingSongs, const Clock *clock, DiscoveryPublisher *publisher = nullptr)
+    Device(const QString &directory, const QStringList &failingSongs, const Clock *clock, DiscoveryPublisher *publisher = nullptr,
+           DiscoveryBrowserBackend *browserBackend = nullptr)
     {
         MpvPlayer::Options options;
         options.audioOutput = QStringLiteral("null");
@@ -57,6 +107,7 @@ struct Device {
         config.serverHash = QByteArray("hash");
         config.clock = clock;
         config.publisher = publisher;
+        config.browserBackend = browserBackend;
         config.songResolver = [](const SongInfo &info) {
             Song song = makeSong(info.songId);
             song.title = info.title;
@@ -538,6 +589,43 @@ private Q_SLOTS:
         QVERIFY(!one->group->inGroup());
         QCOMPARE(one->queueIds(), QStringList{QStringLiteral("e")});
         QVERIFY(!one->controller->isPlaying());
+    }
+
+    void theHostAnnouncesTheGroupAndTheBrowserListsIt()
+    {
+        FakePublisher publisher;
+        FakeBrowserBackend hostBackend;
+        FakeBrowserBackend memberBackend;
+        auto host = std::make_unique<Device>(m_dir.path(), QStringList(), &m_clock, &publisher, &hostBackend);
+        auto other = std::make_unique<Device>(m_dir.path(), QStringList(), &m_clock, nullptr, &memberBackend);
+        QVERIFY(!publisher.active);
+
+        QVERIFY(host->group->host(QStringLiteral("Kitchen"), GroupMode::Equal));
+        QVERIFY(publisher.active);
+        QCOMPARE(publisher.port, host->group->port());
+        QCOMPARE(publisher.txt.value(QStringLiteral("name")), QByteArray("Kitchen"));
+
+        // A device that browses lists the announced group. The group of the host itself is not listed.
+        QVERIFY(other->group->browser());
+        QVERIFY(!memberBackend.running);
+        QVERIFY(other->group->startBrowsing());
+        QVERIFY(memberBackend.running);
+        DiscoveredService service;
+        service.key = publisher.instance;
+        service.addresses = {QHostAddress(QStringLiteral("127.0.0.1"))};
+        service.port = publisher.port;
+        service.txt = publisher.txt;
+        memberBackend.add(service);
+        QCOMPARE(other->group->browser()->rowCount(), 1);
+        hostBackend.add(service);
+        QCOMPARE(host->group->browser()->rowCount(), 0);
+
+        other->group->stopBrowsing();
+        QVERIFY(!memberBackend.running);
+        QCOMPARE(other->group->browser()->rowCount(), 0);
+
+        host->group->leave();
+        QVERIFY(!publisher.active);
     }
 
     void aWrongKeyFailsTheJoinAndTheKickEndsTheMembership()
