@@ -422,6 +422,7 @@ private Q_SLOTS:
             scrobbler.setEnabled(false);
             scrobbler.setPrivateMode(true);
             settings.setNotifyOnSongChange(false);
+            settings.setNotifyGroupEvents(false);
             playback.setMaxStreamBitRate(128);
             playback.replayGain()->setMode(0);
             playback.replayGain()->setPreampDb(3.0);
@@ -437,6 +438,7 @@ private Q_SLOTS:
 
             settings.resetPlayback();
             QVERIFY(settings.notifyOnSongChange());
+            QVERIFY(settings.notifyGroupEvents());
             QCOMPARE(playback.queueWriteInterval(), 15);
             QVERIFY(scrobbler.isEnabled());
             QVERIFY(!scrobbler.isPrivateMode());

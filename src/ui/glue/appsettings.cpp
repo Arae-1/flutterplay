@@ -21,6 +21,7 @@ const QString kShuffleStyleKey = QStringLiteral("ShuffleStyle");
 const QString kAutoContinueKey = QStringLiteral("AutoContinue");
 const QString kRepeatCountKey = QStringLiteral("RepeatCount");
 const QString kNotifyOnSongChangeKey = QStringLiteral("NotifyOnSongChange");
+const QString kNotifyGroupEventsKey = QStringLiteral("NotifyGroupEvents");
 const QString kMiniPlayerGroup = QStringLiteral("MiniPlayer");
 const QString kMiniPlayerOpenKey = QStringLiteral("Open");
 const QString kMiniPlayerKeepOnTopKey = QStringLiteral("KeepOnTop");
@@ -110,6 +111,7 @@ AppSettings::AppSettings(KSharedConfig::Ptr config, QObject *parent)
     , m_sidePanelModule(m_sidePanel.readEntry(kModuleKey, QString()))
     , m_closeToTray(KConfigGroup(m_config, kGeneralGroup).readEntry(kCloseToTrayKey, false))
     , m_notifyOnSongChange(KConfigGroup(m_config, kPlaybackGroup).readEntry(kNotifyOnSongChangeKey, true))
+    , m_notifyGroupEvents(KConfigGroup(m_config, kPlaybackGroup).readEntry(kNotifyGroupEventsKey, true))
     , m_miniPlayerOpen(KConfigGroup(m_config, kMiniPlayerGroup).readEntry(kMiniPlayerOpenKey, false))
     , m_miniPlayerKeepOnTop(KConfigGroup(m_config, kMiniPlayerGroup).readEntry(kMiniPlayerKeepOnTopKey, false))
     , m_miniPlayerWidth(std::max(0, KConfigGroup(m_config, kMiniPlayerGroup).readEntry(kMiniPlayerWidthKey, 0)))
@@ -277,6 +279,7 @@ void AppSettings::resetPlayback()
     m_scrobbler->setEnabled(true);
     m_scrobbler->setPrivateMode(false);
     setNotifyOnSongChange(true);
+    setNotifyGroupEvents(true);
     m_playback->setQueueWriteInterval(Playback::kDefaultQueueWriteInterval);
 }
 
@@ -410,6 +413,16 @@ void AppSettings::setNotifyOnSongChange(bool enabled)
         KConfigGroup(m_config, kPlaybackGroup).writeEntry(kNotifyOnSongChangeKey, enabled);
         m_config->sync();
         Q_EMIT notifyOnSongChangeChanged();
+    }
+}
+
+void AppSettings::setNotifyGroupEvents(bool enabled)
+{
+    if (m_notifyGroupEvents != enabled) {
+        m_notifyGroupEvents = enabled;
+        KConfigGroup(m_config, kPlaybackGroup).writeEntry(kNotifyGroupEventsKey, enabled);
+        m_config->sync();
+        Q_EMIT notifyGroupEventsChanged();
     }
 }
 

@@ -3,6 +3,7 @@
 
 #include "ui/glue/notificationsender.h"
 
+#include <QHash>
 #include <QPointer>
 
 class KNotification;
@@ -11,7 +12,7 @@ namespace Araeplay
 {
 /// A NotificationSender that uses KNotification.
 ///
-/// The events "songChanged" and "error" are in the file araeplay.notifyrc, which the build installs. The file name is the name
+/// The events "songChanged", "error", "group-member", "group-suggestion", "group-notice", and "group-error" are in the file araeplay.notifyrc, which the build installs. The file name is the name
 /// of the component. The sender sets the component name itself, so that it does not depend on the name of the application.
 ///
 /// To replace a notification, the sender keeps the last notification of each kind and sets the new texts and the new image on it.
@@ -26,7 +27,6 @@ public:
     void send(Kind kind, const QString &title, const QString &text, const QImage &cover) override;
 
 private:
-    QPointer<KNotification> m_song;
-    QPointer<KNotification> m_error;
+    QHash<Kind, QPointer<KNotification>> m_open; ///< The last notification of each kind.
 };
 } // namespace Araeplay

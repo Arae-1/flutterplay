@@ -71,6 +71,17 @@ SettingsPage {
             QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
         }
 
+        QQC2.CheckBox {
+            objectName: "notifyGroupEventsBox"
+            text: i18nc("@option:check", "Notify about group events")
+            checked: AppSettings.notifyGroupEvents
+            onToggled: AppSettings.notifyGroupEvents = checked
+
+            QQC2.ToolTip.text: i18nc("@info:tooltip", "Shows when members join, leave, or use the group. Errors always show.")
+            QQC2.ToolTip.visible: hovered
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+        }
+
         Kirigami.Heading {
             Kirigami.FormData.isSection: true
             level: 3

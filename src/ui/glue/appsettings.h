@@ -34,6 +34,7 @@ class AppSettings : public QObject
     /// A notification of the desktop shows each new song while the main window is not active. On by default.
     /// Errors always send a notification, also when this option is off (see Notifier).
     Q_PROPERTY(bool notifyOnSongChange READ notifyOnSongChange WRITE setNotifyOnSongChange NOTIFY notifyOnSongChangeChanged)
+    Q_PROPERTY(bool notifyGroupEvents READ notifyGroupEvents WRITE setNotifyGroupEvents NOTIFY notifyGroupEventsChanged)
 
     /// The mini player is on the screen. The application shows it again at the next start when this is true.
     Q_PROPERTY(bool miniPlayerOpen READ miniPlayerOpen WRITE setMiniPlayerOpen NOTIFY miniPlayerOpenChanged)
@@ -71,6 +72,11 @@ public:
         return m_notifyOnSongChange;
     }
     void setNotifyOnSongChange(bool enabled);
+    bool notifyGroupEvents() const
+    {
+        return m_notifyGroupEvents;
+    }
+    void setNotifyGroupEvents(bool enabled);
     bool miniPlayerOpen() const
     {
         return m_miniPlayerOpen;
@@ -139,6 +145,7 @@ Q_SIGNALS:
     void sidePanelModuleChanged();
     void closeToTrayChanged();
     void notifyOnSongChangeChanged();
+    void notifyGroupEventsChanged();
     void miniPlayerOpenChanged();
     void miniPlayerKeepOnTopChanged();
     void miniPlayerWidthChanged();
@@ -157,6 +164,7 @@ private:
     QString m_sidePanelModule;
     bool m_closeToTray;
     bool m_notifyOnSongChange;
+    bool m_notifyGroupEvents;
     bool m_miniPlayerOpen;
     bool m_miniPlayerKeepOnTop;
     int m_miniPlayerWidth;

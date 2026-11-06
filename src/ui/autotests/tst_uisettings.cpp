@@ -236,6 +236,24 @@ private Q_SLOTS:
         QTRY_VERIFY(box->property("checked").toBool());
     }
 
+    void thePlaybackCategorySwitchesTheNotificationForGroupEvents()
+    {
+        UiFixture fixture(configFile("notifygroup"));
+        QVERIFY(fixture.load());
+        QVERIFY(openSettings(fixture.window, QStringLiteral("playback")));
+        QQuickWindow *settings = settingsWindow(fixture.window);
+        QQuickItem *box = nullptr;
+        QTRY_VERIFY((box = itemNamed(settings, QStringLiteral("notifyGroupEventsBox"))) != nullptr);
+        QVERIFY(box->property("checked").toBool());
+
+        click(settings, box);
+        QVERIFY(!fixture.settings.notifyGroupEvents());
+
+        confirmReset(settings);
+        QVERIFY(fixture.settings.notifyGroupEvents());
+        QTRY_VERIFY(box->property("checked").toBool());
+    }
+
     void theGeneralCategorySwitchesCloseToTray()
     {
         UiFixture fixture(configFile("closetotray"));
