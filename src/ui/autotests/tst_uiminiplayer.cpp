@@ -230,6 +230,43 @@ private Q_SLOTS:
         }
     }
 
+    void theWindowIsDetachedFromTheMainWindow()
+    {
+        UiFixture fixture(configFile("detached.rc"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QQuickWindow *mini = miniPlayer(fixture.window);
+        QVERIFY(mini);
+        // A transient window follows its parent: the window manager minimizes it with the parent.
+        QVERIFY(!mini->transientParent());
+        QVERIFY(QMetaObject::invokeMethod(fixture.window, "toggleMiniPlayer"));
+        QTRY_VERIFY(mini->isVisible());
+        QVERIFY(!mini->transientParent());
+        // The window is a normal top-level window. It has no dialog or tool type that implies a parent link.
+        QCOMPARE(mini->flags() & Qt::WindowType_Mask, Qt::Window);
+
+        // The state of the mini player does not change when the main window is minimized.
+        const QWindow::Visibility before = mini->visibility();
+        fixture.window->showMinimized();
+        QTRY_COMPARE(fixture.window->visibility(), QWindow::Minimized);
+        QTest::qWait(200);
+        QCOMPARE(mini->visibility(), before);
+        QVERIFY(mini->isVisible());
+        fixture.window->showNormal();
+        QTRY_VERIFY(fixture.window->visibility() != QWindow::Minimized);
+        QCOMPARE(mini->visibility(), before);
+    }
+
+    void theSettingsWindowKeepsItsTransientParent()
+    {
+        // Only the mini player is detached. The settings window is a dialog-like window of the main window.
+        UiFixture fixture(configFile("settingsparent.rc"));
+        QVERIFY(fixture.load());
+        auto *settings = fixture.window->findChild<QQuickWindow *>(QStringLiteral("settingsWindow"));
+        QVERIFY(settings);
+        QCOMPARE(settings->transientParent(), fixture.window);
+    }
+
     void closingTheWindowOnlyHidesIt()
     {
         UiFixture fixture(configFile("close"));

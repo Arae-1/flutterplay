@@ -53,6 +53,9 @@ QQC2.ApplicationWindow {
 
     title: i18nc("@title:window", "Mini player")
     visible: false
+    // The main window declares this window. Qt then makes the main window the transient parent, and the window manager minimizes a
+    // transient window with its parent. The mini player must stay when the main window is minimized, so it has no parent.
+    transientParent: null
     flags: Qt.Window | (keepOnTop ? Qt.WindowStaysOnTopHint : 0)
     // The height is fixed. The width can change between a small and a large value.
     minimumWidth: Kirigami.Units.gridUnit * 16
