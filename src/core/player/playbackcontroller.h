@@ -58,7 +58,7 @@ class PlaybackController : public QObject
     /// The notification also comes when the data of the song changes (a star, a rating), and the song is the same.
     Q_PROPERTY(QVariant currentSong READ currentSongVariant NOTIFY currentSongInfoChanged)
     Q_PROPERTY(qint64 positionMs READ positionMs NOTIFY positionChanged)
-    /// The length of the current song. Until the player knows it, this is the length that the server gave.
+    /// The length of the current song. This is the length that the server gave. The player gives the length only for a song that has none.
     Q_PROPERTY(qint64 durationMs READ durationMs NOTIFY durationChanged)
     /// The volume from 0 to 100.
     Q_PROPERTY(int volume READ volume WRITE setVolume NOTIFY volumeChanged)
@@ -74,6 +74,10 @@ public:
     PlaybackController(MpvPlayer *player, PlayQueueModel *queue, QObject *parent = nullptr);
 
     void setStreamUrlProvider(StreamUrlProvider provider);
+
+    /// Ask the provider for the address of the next file again. Call this when the rules of the provider change.
+    /// The song that plays keeps its address.
+    void refreshNext();
 
     /// Set the ReplayGain options. The gain of the song that plays and of the next song follows at once.
     void setReplayGain(const ReplayGainSettings &settings);

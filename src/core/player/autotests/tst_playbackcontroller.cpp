@@ -114,6 +114,42 @@ private Q_SLOTS:
         QVERIFY(!f->controller->isLoading());
     }
 
+    void refreshNextAsksForTheAddressOfTheNextSongAgain()
+    {
+        auto f = makeFixture();
+        QStringList asked;
+        f->controller->setStreamUrlProvider([this, &asked](const Song &song) {
+            asked.append(song.id);
+            return m_files.value(song.id);
+        });
+        f->queue.append(songs({QStringLiteral("long"), QStringLiteral("a")}, 30000));
+        f->controller->play();
+        QTRY_VERIFY_WITH_TIMEOUT(f->controller->positionMs() > 300, waitMs);
+        // The song that plays and the next song asked once.
+        QCOMPARE(asked, (QStringList{QStringLiteral("long"), QStringLiteral("a")}));
+        // Only the next song asks again. The song that plays keeps its address.
+        f->controller->refreshNext();
+        QCOMPARE(asked, (QStringList{QStringLiteral("long"), QStringLiteral("a"), QStringLiteral("a")}));
+    }
+
+    void theLengthOfTheServerComesBeforeTheLengthOfTheStream()
+    {
+        auto f = makeFixture();
+        // The file runs 1 s. The server says 20 s, as for a transcoded stream of which the length is not exact.
+        f->queue.append(songs({QStringLiteral("a")}, 20000));
+        f->controller->play();
+        QTRY_VERIFY_WITH_TIMEOUT(f->player.duration().has_value(), waitMs);
+        QCOMPARE(f->controller->durationMs(), 20000);
+    }
+
+    void aSongWithoutALengthGetsTheLengthOfTheStream()
+    {
+        auto f = makeFixture();
+        f->queue.append(songs({QStringLiteral("long")}, 0));
+        f->controller->play();
+        QTRY_VERIFY_WITH_TIMEOUT(qAbs(f->controller->durationMs() - 30000) < 50, waitMs);
+    }
+
     void pauseAndResume()
     {
         auto f = makeFixture();

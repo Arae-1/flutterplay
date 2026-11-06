@@ -57,6 +57,12 @@ void PlaybackController::setStreamUrlProvider(StreamUrlProvider provider)
     m_streamUrl = std::move(provider);
 }
 
+void PlaybackController::refreshNext()
+{
+    forgetPrefetch();
+    updatePrefetch();
+}
+
 void PlaybackController::setReplayGain(const ReplayGainSettings &settings)
 {
     const ReplayGainSettings clamped = settings.clamped();
@@ -507,7 +513,9 @@ void PlaybackController::handlePlayerDuration(std::optional<double> seconds)
     if (!m_active) {
         return;
     }
-    const qint64 durationMs = seconds ? static_cast<qint64>(*seconds * 1000.0) : m_queue->currentSong().durationMs;
+    // A transcoded stream can give a wrong length, so the length of the server comes first.
+    const qint64 serverMs = m_queue->currentSong().durationMs;
+    const qint64 durationMs = serverMs > 0 || !seconds ? serverMs : static_cast<qint64>(*seconds * 1000.0);
     if (durationMs != m_durationMs) {
         m_durationMs = durationMs;
         Q_EMIT durationChanged();
