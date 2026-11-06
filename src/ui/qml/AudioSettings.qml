@@ -5,16 +5,32 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import local.arae.araeplay.app
 
-/// The audio options of the application: ReplayGain. The settings window can use this item as its audio page.
+/// The audio options of the application: the streaming bit rate and ReplayGain. The settings window can use this item as its audio page.
 Kirigami.FormLayout {
     id: form
 
     readonly property var replayGain: Player.replayGain
     readonly property bool replayGainOn: replayGain.mode !== 0
 
+    function bitRateText(kbps: int): string {
+        return kbps === 0 ? i18nc("@item:inlistbox", "Original (no limit)") : i18nc("@item:inlistbox bit rate", "%1 kbps", kbps);
+    }
+
     function formatDb(db: real): string {
         const text = Math.abs(db).toFixed(1);
         return db > 0 ? "+" + text : db < 0 ? "−" + text : text;
+    }
+
+    QQC2.ComboBox {
+        objectName: "maxStreamBitRateBox"
+        Kirigami.FormData.label: i18nc("@label:listbox", "Max. streaming bitrate:")
+        model: Player.streamBitRates.map(kbps => form.bitRateText(kbps))
+        currentIndex: Player.streamBitRates.indexOf(Player.maxStreamBitRate)
+        onActivated: index => Player.maxStreamBitRate = Player.streamBitRates[index]
+
+        QQC2.ToolTip.text: i18nc("@info:tooltip", "Applies to songs that start after the change.")
+        QQC2.ToolTip.visible: hovered
+        QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
     }
 
     Kirigami.Heading {

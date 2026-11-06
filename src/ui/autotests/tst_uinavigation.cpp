@@ -551,6 +551,37 @@ private Q_SLOTS:
         QVERIFY(!fixture.playback.controller()->replayGain().preventClipping);
     }
 
+    void audioPageChangesTheMaximumStreamBitRate()
+    {
+        UiFixture fixture(configFile("bitrate"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(fixture.activate());
+        QQuickWindow *window = fixture.window;
+
+        QObject *panel = window->property("contextDrawer").value<QObject *>();
+        QTest::keyClick(window, Qt::Key_F9);
+        QTRY_COMPARE(panel->property("position").toDouble(), 1.0);
+        QQuickItem *tab = nullptr;
+        QTRY_VERIFY((tab = buttonWithText(window, QStringLiteral("Equalizer"))) != nullptr);
+        click(window, tab);
+        QQuickItem *link = nullptr;
+        QTRY_VERIFY((link = itemNamed(window->contentItem(), QStringLiteral("audioSettingsLink"))) != nullptr);
+        click(window, link);
+        QTRY_COMPARE(window->property("currentSection").toString(), QStringLiteral("AudioPage"));
+
+        QQuickItem *box = nullptr;
+        QTRY_VERIFY((box = itemNamed(window->contentItem(), QStringLiteral("maxStreamBitRateBox"))) != nullptr);
+        QCOMPARE(fixture.playback.maxStreamBitRate(), 0);
+        QCOMPARE(box->property("currentIndex").toInt(), 0);
+        QCOMPARE(box->property("currentText").toString(), QStringLiteral("Original (no limit)"));
+
+        // The list is 0, 64, 96, 128, 192, 256, 320. Index 4 is 192.
+        QVERIFY(QMetaObject::invokeMethod(box, "activated", Q_ARG(int, 4)));
+        QCOMPARE(fixture.playback.maxStreamBitRate(), 192);
+        QTRY_COMPARE(box->property("currentText").toString(), QStringLiteral("192 kbps"));
+    }
+
     void theHeartAndTheStarsOfTheNowPlayingModuleMarkTheSong()
     {
         UiFixture fixture(configFile("marks"));
