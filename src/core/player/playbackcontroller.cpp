@@ -32,6 +32,7 @@ PlaybackController::PlaybackController(MpvPlayer *player, PlayQueueModel *queue,
     });
     connect(m_player, &MpvPlayer::positionChanged, this, &PlaybackController::handlePlayerPosition);
     connect(m_player, &MpvPlayer::durationChanged, this, &PlaybackController::handlePlayerDuration);
+    connect(m_player, &MpvPlayer::streamInfoChanged, this, &PlaybackController::streamInfoChanged);
 
     connect(m_queue, &PlayQueueModel::currentSongChanged, this, &PlaybackController::handleQueueSongChanged);
     connect(m_queue, &PlayQueueModel::currentSongDataChanged, this, &PlaybackController::currentSongInfoChanged);

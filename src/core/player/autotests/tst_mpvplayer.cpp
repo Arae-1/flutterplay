@@ -253,6 +253,59 @@ private Q_SLOTS:
         QCOMPARE(ended.at(1).at(1).toBool(), false);
         QTRY_COMPARE_WITH_TIMEOUT(player->state(), PlaybackState::Stopped, waitMs);
     }
+
+    void reportsTheStreamInformation()
+    {
+        auto player = makePlayer();
+        QVERIFY(player);
+        QVERIFY(player->streamInfo().isEmpty());
+        QSignalSpy changed(player.get(), &MpvPlayer::streamInfoChanged);
+        player->load(m_track);
+        // The click track is 16 bit mono PCM at 8000 Hz: 128 kbit/s.
+        QTRY_VERIFY_WITH_TIMEOUT(player->streamInfo().bitRate > 0 && player->streamInfo().channels > 0, waitMs);
+        const Araeplay::StreamInfo info = player->streamInfo();
+        QCOMPARE(info.codec, QStringLiteral("pcm_s16le"));
+        QCOMPARE(info.sampleRate, 8000);
+        QCOMPARE(info.channels, 1);
+        QCOMPARE(info.bitRateKbps(), 128);
+        QVERIFY(!changed.isEmpty());
+        QCOMPARE(changed.last().at(0).value<Araeplay::StreamInfo>(), info);
+        // A constant bit rate gives no more reports once the values are known.
+        const qsizetype count = changed.count();
+        QTest::qWait(1500);
+        QCOMPARE(changed.count(), count);
+    }
+
+    void removesTheStreamInformationAtOnceOnLoadAndStop()
+    {
+        auto player = makePlayer();
+        QVERIFY(player);
+        player->load(m_track);
+        QTRY_VERIFY_WITH_TIMEOUT(player->streamInfo().bitRate > 0, waitMs);
+        QSignalSpy changed(player.get(), &MpvPlayer::streamInfoChanged);
+        player->load(m_shortTrack);
+        QVERIFY(player->streamInfo().isEmpty()); // Before mpv starts the new file.
+        QCOMPARE(changed.count(), 1);
+        // The new file has the same codec, rate, and channels. The information must be complete again.
+        QTRY_VERIFY_WITH_TIMEOUT(player->streamInfo().bitRate > 0 && player->streamInfo().channels == 1 && player->streamInfo().sampleRate == 8000
+                                     && player->streamInfo().codec == QStringLiteral("pcm_s16le"),
+                                 waitMs);
+        player->stop();
+        QVERIFY(player->streamInfo().isEmpty());
+        // A late report of the old file does not come back.
+        QTest::qWait(500);
+        QVERIFY(player->streamInfo().isEmpty());
+    }
+
+    void removesTheStreamInformationAtTheEndOfTheLastFile()
+    {
+        auto player = makePlayer();
+        QVERIFY(player);
+        player->load(m_shortTrack);
+        QTRY_VERIFY_WITH_TIMEOUT(player->streamInfo().bitRate > 0, waitMs);
+        QTRY_COMPARE_WITH_TIMEOUT(player->state(), PlaybackState::Stopped, waitMs);
+        QVERIFY(player->streamInfo().isEmpty());
+    }
 };
 
 QTEST_GUILESS_MAIN(TestMpvPlayer)

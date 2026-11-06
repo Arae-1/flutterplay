@@ -3,12 +3,14 @@
 
 #include "core/player/equalizer.h"
 #include "core/player/playbackstate.h"
+#include "core/player/streaminfo.h"
 
 #include <QByteArray>
 #include <QList>
 #include <QMap>
 #include <QObject>
 #include <QString>
+#include <QTimer>
 
 #include <atomic>
 #include <cstdint>
@@ -102,6 +104,10 @@ public:
     /// Duration of the current file in seconds, or no value when it is not known.
     std::optional<double> duration() const { return m_duration; }
 
+    /// The stream information of the file that plays. It is empty from the call of load() or stop() until mpv knows the values of the
+    /// new file. The values come after fileLoaded(), one by one.
+    const StreamInfo &streamInfo() const { return m_streamInfo; }
+
     /// Read the audio position in seconds from mpv now. The value includes the delay of the audio driver.
     /// The function waits for mpv. No value is returned when no audio plays.
     std::optional<double> audioPts() const;
@@ -122,6 +128,9 @@ Q_SIGNALS:
     /// @p nextId is the name that setNext() gave to the file that mpv starts. It is empty when @p continues is false.
     void fileEnded(Araeplay::MpvPlayer::EndReason reason, bool continues, const QString &nextId);
     void positionChanged(double seconds);
+    /// A value of the stream information changed. The bit rate of a stream changes at most once for each second, and only
+    /// when the rounded value in kbit/s changes.
+    void streamInfoChanged(const Araeplay::StreamInfo &info);
     void errorOccurred(const QString &message);
     /// A change of the equalizer reached mpv. @p live is true when the live filters took it, and false when mpv built the
     /// filter chain again. A failed live change ends with a new chain, so this signal comes once for each change.
@@ -140,6 +149,8 @@ private:
         EqualizerLiveReply,
         EqualizerChainReply,
         GainReply,
+        /// The reply_userdata of the observed property "audio-bitrate".
+        BitRateObserver,
     };
 
     void processEvents();
@@ -152,10 +163,19 @@ private:
     void updateEqualizerLive();
     void handlePropertyChange(const mpv_event_property &property);
     void setState();
+    /// Observe "audio-bitrate" from the start. The first report has the value that mpv has now.
+    void observeBitRate();
+    /// Read the codec, the sample rate, and the channels of the file that plays from mpv.
+    void readStreamFormat();
+    /// Remove all stream information and close the file for property changes until mpv starts the next file.
+    void resetStreamInfo();
+    /// Send streamInfoChanged() for the changed values. The bit rate waits when the last report is less than a second old.
+    void publishStreamInfo();
     /// Send a command to mpv. The reply comes as an event. Return false when mpv did not take the command.
     bool sendCommand(const std::initializer_list<QByteArray> &arguments, uint64_t replyId = CommandReply);
     void setOption(const char *name, const QByteArray &value);
     std::optional<double> readDouble(const char *name) const;
+    std::optional<int64_t> readInt(const char *name) const;
     static void wakeup(void *self);
 
     mpv_handle *m_handle = nullptr;
@@ -181,5 +201,9 @@ private:
     bool m_transition = false; ///< A file ended and mpv goes on with the next file. Its start is not a new load.
     PlaybackState m_state = PlaybackState::Stopped;
     std::optional<double> m_duration;
+    StreamInfo m_streamInfo; ///< The values that the signal gave last, except the bit rate (see m_pendingBitRate).
+    int m_pendingBitRate = 0; ///< The newest bit rate of mpv in bits per second. m_streamInfo has it after the next report.
+    bool m_streamOpen = false; ///< mpv started the current file, so the property changes are for this file.
+    QTimer m_bitRateTimer; ///< Runs for one second after a report of the bit rate.
 };
 } // namespace Araeplay

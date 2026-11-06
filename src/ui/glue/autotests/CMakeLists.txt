@@ -16,3 +16,4 @@ set_tests_properties(tst_globalshortcuts PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent")
 araeplay_add_test(tst_windowactivity SOURCE tst_windowactivity.cpp LIBS Araeplay::uiglue Qt6::Gui)
 araeplay_add_test(tst_notifier SOURCE tst_notifier.cpp LIBS Araeplay::uiglue Araeplay::testing)
+araeplay_add_test(tst_streamformat SOURCE tst_streamformat.cpp LIBS Araeplay::uiglue)

@@ -100,6 +100,26 @@ private Q_SLOTS:
         QVERIFY(!f->controller->isPlaying());
     }
 
+    void streamInfoBelongsToTheSongThatPlays()
+    {
+        auto f = makeFixture();
+        f->queue.append(songs({QStringLiteral("long"), QStringLiteral("b")}, 30000));
+        QVERIFY(f->controller->property("streamInfo").value<StreamInfo>().isEmpty());
+        QSignalSpy changed(f->controller.get(), &PlaybackController::streamInfoChanged);
+        f->controller->play();
+        QTRY_VERIFY_WITH_TIMEOUT(f->controller->property("streamInfo").value<StreamInfo>().bitRate > 0, waitMs);
+        QCOMPARE(f->controller->property("streamInfo").value<StreamInfo>().sampleRate, 8000);
+        // Another song: the information of the old song is gone before the new song has its own.
+        changed.clear();
+        f->controller->next();
+        QVERIFY(f->controller->property("streamInfo").value<StreamInfo>().isEmpty());
+        QVERIFY(!changed.isEmpty());
+        QTRY_VERIFY_WITH_TIMEOUT(f->controller->property("streamInfo").value<StreamInfo>().bitRate > 0, waitMs);
+        // Stop: no song plays, so there is no information.
+        f->controller->stop();
+        QVERIFY(f->controller->property("streamInfo").value<StreamInfo>().isEmpty());
+    }
+
     void playsTheCurrentSong()
     {
         auto f = makeFixture();

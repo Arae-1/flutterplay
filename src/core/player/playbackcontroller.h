@@ -65,6 +65,9 @@ class PlaybackController : public QObject
     Q_PROPERTY(qint64 positionMs READ positionMs NOTIFY positionChanged)
     /// The length of the current song. This is the length that the server gave. The player gives the length only for a song that has none.
     Q_PROPERTY(qint64 durationMs READ durationMs NOTIFY durationChanged)
+    /// The stream information of the song that plays: the codec, the bit rate, the sample rate, and the channels, as mpv reports them.
+    /// It is empty when no song plays, and from the start of a song until mpv knows the values. It never holds the values of another song.
+    Q_PROPERTY(QVariant streamInfo READ streamInfoVariant NOTIFY streamInfoChanged)
     /// The volume from 0 to 100.
     Q_PROPERTY(int volume READ volume WRITE setVolume NOTIFY volumeChanged)
 
@@ -112,6 +115,10 @@ public:
         return m_hasNext;
     }
     QVariant currentSongVariant() const;
+    QVariant streamInfoVariant() const
+    {
+        return QVariant::fromValue(m_player->streamInfo());
+    }
     qint64 positionMs() const
     {
         return m_positionMs;
@@ -165,6 +172,7 @@ Q_SIGNALS:
     void hasNextChanged();
     void positionChanged();
     void durationChanged();
+    void streamInfoChanged();
     void volumeChanged();
     /// The position jumped inside the current song: a seek, or a restart of the song. The play of the song goes on.
     /// The position is the logical position (see positionMs()).

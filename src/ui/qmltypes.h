@@ -13,6 +13,7 @@
 #include "ui/glue/scrobbler.h"
 #include "ui/glue/search.h"
 #include "ui/glue/session.h"
+#include "ui/glue/streamformat.h"
 #include "ui/glue/trayicon.h"
 
 #include <QJSEngine>
@@ -199,4 +200,12 @@ public:
         QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
         return instance;
     }
+};
+
+/// The texts about audio streams. The engine makes the object.
+struct StreamFormatForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::StreamFormat)
+    QML_NAMED_ELEMENT(StreamFormat)
+    QML_SINGLETON
 };

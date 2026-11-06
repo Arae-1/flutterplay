@@ -75,14 +75,23 @@ PanelModule {
                     Layout.rightMargin: Kirigami.Units.largeSpacing
 
                     QQC2.Label {
-                        Kirigami.FormData.label: i18nc("@label audio file format", "Format:")
+                        objectName: "streamSourceRow"
+                        Kirigami.FormData.label: i18nc("@label stream sent by the server", "Source:")
                         visible: text.length > 0
-                        text: view.hasSong ? view.song.suffix.toUpperCase() : ""
+                        text: view.hasSong ? StreamFormat.source(view.song) : ""
                     }
                     QQC2.Label {
-                        Kirigami.FormData.label: i18nc("@label audio bit rate", "Bit rate:")
-                        visible: view.hasSong && view.song.bitRate > 0
-                        text: view.hasSong ? i18nc("@info bit rate in kilobits per second", "%1 kbps", view.song.bitRate) : ""
+                        objectName: "streamPlayingRow"
+                        Kirigami.FormData.label: i18nc("@label stream that plays now", "Playing:")
+                        visible: text.length > 0
+                        text: StreamFormat.playing(Player.controller.streamInfo)
+
+                        HoverHandler {
+                            id: playingHover
+                        }
+                        QQC2.ToolTip.visible: playingHover.hovered
+                        QQC2.ToolTip.text: i18nc("@info:tooltip", "The stream that the player receives now. A lower bit rate than the source means that the server converts the song.")
+                        QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
                     }
                     QQC2.Label {
                         Kirigami.FormData.label: i18nc("@label year of the album", "Year:")

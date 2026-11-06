@@ -20,6 +20,7 @@ araeplay_add_module(uiglue
         scrobbler.cpp
         search.cpp
         session.cpp
+        streamformat.cpp
         shortcutregistry.cpp
         trayicon.cpp
         trayitem.cpp

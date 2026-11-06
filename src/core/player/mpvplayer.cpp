@@ -31,6 +31,9 @@ MpvPlayer::EndReason toEndReason(mpv_end_file_reason reason)
 MpvPlayer::MpvPlayer(QObject *parent)
     : QObject(parent)
 {
+    m_bitRateTimer.setSingleShot(true);
+    m_bitRateTimer.setInterval(1000);
+    connect(&m_bitRateTimer, &QTimer::timeout, this, &MpvPlayer::publishStreamInfo);
 }
 
 MpvPlayer::~MpvPlayer()
@@ -87,6 +90,7 @@ bool MpvPlayer::initialize(const Options &options, QString *error)
     mpv_observe_property(m_handle, 0, "pause", MPV_FORMAT_FLAG);
     mpv_observe_property(m_handle, 0, "duration", MPV_FORMAT_DOUBLE);
     mpv_observe_property(m_handle, 0, "time-pos", MPV_FORMAT_DOUBLE);
+    observeBitRate();
     mpv_set_wakeup_callback(m_handle, &MpvPlayer::wakeup, this);
     if (m_equalizer.enabled) {
         writeEqualizerChain();
@@ -107,6 +111,7 @@ void MpvPlayer::load(const QString &url, bool startPaused, double gainDb)
 {
     m_nextRequested = false;
     m_transition = false;
+    resetStreamInfo();
     m_gainDb = m_fileGainDb = gainDb;
     // The fourth argument is the index of the playlist entry. -1 means that mpv picks the default.
     // The fifth argument is the list of options of this file only.
@@ -153,6 +158,7 @@ void MpvPlayer::stop()
 {
     m_nextRequested = false;
     m_transition = false;
+    resetStreamInfo();
     sendCommand({"stop"}, StopReply);
 }
 
@@ -251,6 +257,15 @@ std::optional<double> MpvPlayer::speed() const
     return readDouble("speed");
 }
 
+std::optional<int64_t> MpvPlayer::readInt(const char *name) const
+{
+    int64_t value = 0;
+    if (mpv_get_property(m_handle, name, MPV_FORMAT_INT64, &value) < 0) {
+        return std::nullopt;
+    }
+    return value;
+}
+
 std::optional<double> MpvPlayer::readDouble(const char *name) const
 {
     double value = 0;
@@ -302,6 +317,9 @@ void MpvPlayer::processEvents()
         }
         switch (event->event_id) {
         case MPV_EVENT_START_FILE:
+            m_streamOpen = true;
+            // A new observation reports the bit rate of the new file also when it is the same as the bit rate of the file before.
+            observeBitRate();
             if (!m_transition) {
                 m_loading = true;
                 m_fileLoaded = false;
@@ -325,6 +343,7 @@ void MpvPlayer::processEvents()
             if (end->reason == MPV_END_FILE_REASON_REDIRECT) {
                 break;
             }
+            resetStreamInfo();
             // mpv chose the next file when it sent this event. The replies before this event show the playlist at that time.
             const bool continues = m_nextInMpv && (end->reason == MPV_END_FILE_REASON_EOF || end->reason == MPV_END_FILE_REASON_ERROR);
             QString nextId;
@@ -347,6 +366,7 @@ void MpvPlayer::processEvents()
             break;
         }
         case MPV_EVENT_PLAYBACK_RESTART:
+            readStreamFormat();
             Q_EMIT playbackRestarted();
             break;
         case MPV_EVENT_PROPERTY_CHANGE:
@@ -424,6 +444,59 @@ void MpvPlayer::handlePropertyChange(const mpv_event_property &property)
         Q_EMIT durationChanged(m_duration);
     } else if (name == "time-pos" && property.format == MPV_FORMAT_DOUBLE) {
         Q_EMIT positionChanged(*static_cast<const double *>(property.data));
+    } else if (name == "audio-bitrate" && m_streamOpen) {
+        m_pendingBitRate = property.format == MPV_FORMAT_DOUBLE ? static_cast<int>(*static_cast<const double *>(property.data)) : 0;
+        publishStreamInfo();
+    }
+}
+
+void MpvPlayer::observeBitRate()
+{
+    mpv_unobserve_property(m_handle, BitRateObserver);
+    mpv_observe_property(m_handle, BitRateObserver, "audio-bitrate", MPV_FORMAT_DOUBLE);
+}
+
+void MpvPlayer::readStreamFormat()
+{
+    if (!m_streamOpen) {
+        return;
+    }
+    // mpv reports a change of the decoder values only when they differ from the values that it reported last, and it keeps the old
+    // values until the decoder of the new file starts. So an observer can miss the values of a file with the same format as
+    // the file before. At the restart the decoder runs, and a read gives the values of this file.
+    char *codec = mpv_get_property_string(m_handle, "audio-codec-name");
+    m_streamInfo.codec = codec ? QString::fromUtf8(codec) : QString();
+    mpv_free(codec);
+    m_streamInfo.sampleRate = static_cast<int>(readInt("audio-params/samplerate").value_or(0));
+    m_streamInfo.channels = static_cast<int>(readInt("audio-params/channel-count").value_or(0));
+    publishStreamInfo();
+}
+
+void MpvPlayer::resetStreamInfo()
+{
+    m_streamOpen = false;
+    m_pendingBitRate = 0;
+    m_bitRateTimer.stop();
+    if (!m_streamInfo.isEmpty()) {
+        m_streamInfo = {};
+        Q_EMIT streamInfoChanged(m_streamInfo);
+    }
+}
+
+void MpvPlayer::publishStreamInfo()
+{
+    StreamInfo info = m_streamInfo;
+    StreamInfo pending;
+    pending.bitRate = m_pendingBitRate;
+    // A bit rate with a new rounded value is reported at once, when the last report is more than a second old.
+    // Else the timer calls this function again later.
+    if (pending.bitRateKbps() != m_streamInfo.bitRateKbps() && !m_bitRateTimer.isActive()) {
+        info.bitRate = m_pendingBitRate;
+        m_bitRateTimer.start();
+    }
+    if (info != m_streamInfo) {
+        m_streamInfo = info;
+        Q_EMIT streamInfoChanged(m_streamInfo);
     }
 }
 

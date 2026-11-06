@@ -241,6 +241,50 @@ private Q_SLOTS:
         QVERIFY(search.songs().isEmpty());
         checkPage(window, QStringLiteral("SearchWithoutResults"));
     }
+
+    /// The stream block of the module "Now playing": a row appears only for a value that is known.
+    void showsTheStreamOfTheSong()
+    {
+        UiFixture fixture(m_config.filePath(QStringLiteral("araeplayrc")));
+        QVERIFY(fixture.load());
+        QQuickWindow *window = fixture.window;
+        QVERIFY(fixture.connectToServer());
+        window->resize(1100, 700);
+        fixture.settings.setSidePanelModule(QStringLiteral("nowplaying"));
+        fixture.settings.setSidePanelVisible(true);
+
+        const auto row = [&](const char *name) {
+            QQuickItem *item = itemNamed(window, QString::fromLatin1(name));
+            return item && item->isVisible() ? item->property("text").toString() : QString();
+        };
+
+        // No song: no rows.
+        QVERIFY(row("streamSourceRow").isEmpty());
+        QVERIFY(row("streamPlayingRow").isEmpty());
+        checkPage(window, QStringLiteral("StreamNoSong"));
+
+        // A song with the information. The fake server gives "flac" with 900 kbps. It sends a click track as audio.
+        fixture.playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(row("streamPlayingRow").contains(QStringLiteral("kbps")), 15'000);
+        QCOMPARE(row("streamSourceRow"), QStringLiteral("FLAC 900 kbps"));
+        QCOMPARE(row("streamPlayingRow"), QStringLiteral("PCM 128 kbps, 8 kHz, mono"));
+        checkPage(window, QStringLiteral("StreamWithInfo"));
+
+        // A song record without suffix and bit rate: the source row goes, and the stream that plays stays.
+        Song unknown = fixture.playback.queue()->currentSong();
+        unknown.suffix.clear();
+        unknown.bitRate = 0;
+        fixture.playback.controller()->playSongs({unknown});
+        // The new file has the same codec as the old file. The row must still get all values.
+        QTRY_COMPARE_WITH_TIMEOUT(row("streamPlayingRow"), QStringLiteral("PCM 128 kbps, 8 kHz, mono"), 15'000);
+        QVERIFY(row("streamSourceRow").isEmpty());
+        checkPage(window, QStringLiteral("StreamUnknownSource"));
+
+        // The audio stops: the row of the stream that plays goes.
+        fixture.playback.controller()->stop();
+        QTRY_VERIFY_WITH_TIMEOUT(row("streamPlayingRow").isEmpty(), 15'000);
+        checkPage(window, QStringLiteral("StreamStopped"));
+    }
 };
 
 int main(int argc, char *argv[])

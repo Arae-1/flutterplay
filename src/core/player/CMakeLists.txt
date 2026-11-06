@@ -8,6 +8,7 @@ araeplay_add_module(player
         replaygain.cpp
         mpvplayer.cpp
         playbackstate.cpp
+        streaminfo.h
     PUBLIC_LIBS Araeplay::queue Qt6::Core
     PRIVATE_LIBS PkgConfig::MPV)
 
