@@ -38,6 +38,9 @@ GlobalShortcuts::GlobalShortcuts(std::unique_ptr<ShortcutRegistry> registry, Pla
     addAction(QStringLiteral("showWindow"), i18nc("@action", "Show araeplay"), [this]() {
         showAndActivate(m_window);
     });
+    addAction(QStringLiteral("showMiniPlayer"), i18nc("@action", "Show Mini Player"), [this]() {
+        Q_EMIT miniPlayerRequested();
+    });
 
     if (m_registry->isAvailable()) {
         for (QAction *action : std::as_const(m_actions)) {

@@ -15,11 +15,13 @@ namespace Araeplay
 class PlaybackController;
 class ShortcutRegistry;
 
-/// The global shortcuts of the application: Play/Pause, Next Song, Previous Song, Stop, Volume Up, Volume Down, and Show araeplay.
+/// The global shortcuts of the application: Play/Pause, Next Song, Previous Song, Stop, Volume Up, Volume Down, Show araeplay, and
+/// Show Mini Player.
 ///
 /// The actions have no default key. The user assigns the keys in the shortcut settings of the desktop, where the actions are in the
 /// component of the application. Volume Up and Volume Down change the volume by one volume step of the controller. Show araeplay shows the
-/// main window and asks for the focus. It does nothing until the window is set (setWindow()).
+/// main window and asks for the focus. It does nothing until the window is set (setWindow()). Show Mini Player sends
+/// miniPlayerRequested(). The owner of the mini player shows it, or hides it when it is on the screen.
 ///
 /// When the registry is not available, the object makes no registration and writes one message to the log.
 class GlobalShortcuts : public QObject
@@ -41,6 +43,9 @@ public:
     }
     /// The action with an object name, or nullptr.
     QAction *action(const QString &name) const;
+
+Q_SIGNALS:
+    void miniPlayerRequested();
 
 private:
     void addAction(const QString &name, const QString &text, std::function<void()> command);

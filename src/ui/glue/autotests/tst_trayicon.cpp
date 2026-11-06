@@ -170,7 +170,7 @@ private Q_SLOTS:
         for (QAction *action : f.item->menu->actions()) {
             names.append(action->isSeparator() ? QStringLiteral("-") : action->objectName());
         }
-        QCOMPARE(names, (QStringList{u"playPause"_s, u"next"_s, u"previous"_s, u"-"_s, u"toggleWindow"_s, u"settings"_s, u"quit"_s}));
+        QCOMPARE(names, (QStringList{u"playPause"_s, u"next"_s, u"previous"_s, u"-"_s, u"toggleWindow"_s, u"miniPlayer"_s, u"settings"_s, u"quit"_s}));
     }
 
     void menuActionsReachTheController()
@@ -214,6 +214,19 @@ private Q_SLOTS:
         QCOMPARE(quit.count(), 0);
         f.item->action(QStringLiteral("quit"))->trigger();
         QCOMPARE(quit.count(), 1);
+    }
+
+    void theMiniPlayerItemSendsASignalAndKeepsTheMainWindow()
+    {
+        Fixture f(m_audio.path());
+        f.tray->setWindow(&f.window);
+        QSignalSpy miniPlayer(f.tray.get(), &TrayIcon::miniPlayerRequested);
+        QAction *action = f.item->action(QStringLiteral("miniPlayer"));
+        QCOMPARE(action->text(), QStringLiteral("Mini player"));
+        QVERIFY(action->isEnabled());
+        action->trigger();
+        QCOMPARE(miniPlayer.count(), 1);
+        QVERIFY(!f.window.isVisible());
     }
 
     void middleClickTogglesPlayAndPause()
@@ -357,6 +370,68 @@ private Q_SLOTS:
         f.window.close();
         QCOMPARE(quit.count(), 1);
         QVERIFY(other.isVisible());
+    }
+
+    void closingAnotherWindowNeverQuitsOrHidesTheMainWindow()
+    {
+        for (bool closeToTray : {false, true}) {
+            Fixture f(m_audio.path());
+            auto settings = makeSettings();
+            settings->setCloseToTray(closeToTray);
+            f.tray->setWindow(&f.window);
+            CloseToTray guard(&f.window, settings.get(), f.tray.get());
+            QSignalSpy quit(&guard, &CloseToTray::quitRequested);
+            QWindow miniPlayer;
+            miniPlayer.show();
+            f.window.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&f.window));
+            QVERIFY(QTest::qWaitForWindowExposed(&miniPlayer));
+
+            miniPlayer.close();
+            QVERIFY(!miniPlayer.isVisible());
+            QVERIFY(f.window.isVisible());
+            QTest::qWait(50);
+            QCOMPARE(quit.count(), 0);
+            QVERIFY(!QGuiApplication::quitOnLastWindowClosed());
+        }
+    }
+
+    void aVisibleWindowStaysWhenTheMainWindowHidesToTheTray()
+    {
+        Fixture f(m_audio.path());
+        auto settings = makeSettings();
+        settings->setCloseToTray(true);
+        f.tray->setWindow(&f.window);
+        CloseToTray guard(&f.window, settings.get(), f.tray.get());
+        QSignalSpy quit(&guard, &CloseToTray::quitRequested);
+        QWindow miniPlayer;
+        miniPlayer.show();
+        f.window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&f.window));
+        QVERIFY(QTest::qWaitForWindowExposed(&miniPlayer));
+
+        f.window.close();
+        QVERIFY(!f.window.isVisible());
+        QVERIFY(miniPlayer.isVisible());
+        QTest::qWait(50);
+        QCOMPARE(quit.count(), 0);
+    }
+
+    void aHiddenWindowDoesNotKeepTheApplicationAlive()
+    {
+        Fixture f(m_audio.path());
+        auto settings = makeSettings();
+        f.tray->setWindow(&f.window);
+        CloseToTray guard(&f.window, settings.get(), f.tray.get());
+        QSignalSpy quit(&guard, &CloseToTray::quitRequested);
+        QWindow miniPlayer; // Made, never shown.
+        f.window.show();
+        QVERIFY(QTest::qWaitForWindowExposed(&f.window));
+
+        // The close of the main window with the option off quits, whatever the other windows do.
+        f.window.close();
+        QCOMPARE(quit.count(), 1);
+        QVERIFY(!miniPlayer.isVisible());
     }
 
     void closeWithTheOptionOnQuitsWhenNoTrayIsThere()

@@ -17,11 +17,12 @@ class PlaybackController;
 
 /// The system tray icon of the application: its menu, its tool tip, and what a click, a middle click, and a scroll do.
 ///
-/// Menu: Play/Pause, Next, Previous, a separator, Show or Hide (the main window), Settings, Quit.
+/// Menu: Play/Pause, Next, Previous, a separator, Show or Hide (the main window), Mini player, Settings, Quit.
 /// A click toggles the main window. A middle click toggles play and pause. A scroll changes the volume by one volume step of the controller.
 /// The tool tip shows the title and the artist of the current song and the state of the playback. It shows only the name of the
 /// application when the queue has no current song.
-/// The object does not quit the application and does not open the settings itself. It sends quitRequested() and settingsRequested().
+/// The object does not quit the application, does not open the settings, and does not show the mini player itself. It sends
+/// quitRequested(), settingsRequested(), and miniPlayerRequested().
 ///
 /// The object needs the main window for the commands that show and hide it. The window is set after the QML is loaded
 /// (setWindow()). Until then, those commands do nothing.
@@ -58,6 +59,8 @@ public:
 Q_SIGNALS:
     void availableChanged();
     void settingsRequested();
+    /// The user asked for the mini player. The owner of the mini player shows it, or hides it when it is on the screen.
+    void miniPlayerRequested();
     void quitRequested();
 
 private:

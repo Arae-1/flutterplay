@@ -37,6 +37,8 @@ TrayIcon::TrayIcon(std::unique_ptr<TrayItem> item, PlaybackController *controlle
     m_previous->setText(i18nc("@action:inmenu", "Previous"));
     menu->addSeparator();
     m_toggleWindow = add(QStringLiteral("toggleWindow"), QStringLiteral("window"));
+    QAction *miniPlayer = add(QStringLiteral("miniPlayer"), QStringLiteral("view-restore"));
+    miniPlayer->setText(i18nc("@action:inmenu", "Mini player"));
     QAction *settings = add(QStringLiteral("settings"), QStringLiteral("configure"));
     settings->setText(i18nc("@action:inmenu", "Settings"));
     QAction *quit = add(QStringLiteral("quit"), QStringLiteral("application-exit"));
@@ -47,6 +49,7 @@ TrayIcon::TrayIcon(std::unique_ptr<TrayItem> item, PlaybackController *controlle
     connect(m_next, &QAction::triggered, m_controller, &PlaybackController::next);
     connect(m_previous, &QAction::triggered, m_controller, &PlaybackController::previous);
     connect(m_toggleWindow, &QAction::triggered, this, &TrayIcon::toggleWindow);
+    connect(miniPlayer, &QAction::triggered, this, &TrayIcon::miniPlayerRequested);
     connect(settings, &QAction::triggered, this, &TrayIcon::settingsRequested);
     connect(quit, &QAction::triggered, this, &TrayIcon::quitRequested);
 

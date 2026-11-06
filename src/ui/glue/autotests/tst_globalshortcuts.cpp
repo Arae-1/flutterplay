@@ -16,6 +16,7 @@
 #include <QApplication>
 #include <QDBusConnection>
 #include <QProcess>
+#include <QSignalSpy>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
@@ -98,9 +99,9 @@ private Q_SLOTS:
             texts.append(action->text());
             QVERIFY(action->shortcuts().isEmpty());
         }
-        QCOMPARE(names, (QStringList{u"playPause"_s, u"next"_s, u"previous"_s, u"stop"_s, u"volumeUp"_s, u"volumeDown"_s, u"showWindow"_s}));
+        QCOMPARE(names, (QStringList{u"playPause"_s, u"next"_s, u"previous"_s, u"stop"_s, u"volumeUp"_s, u"volumeDown"_s, u"showWindow"_s, u"showMiniPlayer"_s}));
         QCOMPARE(texts,
-                 (QStringList{u"Play/Pause"_s, u"Next Song"_s, u"Previous Song"_s, u"Stop"_s, u"Volume Up"_s, u"Volume Down"_s, u"Show araeplay"_s}));
+                 (QStringList{u"Play/Pause"_s, u"Next Song"_s, u"Previous Song"_s, u"Stop"_s, u"Volume Up"_s, u"Volume Down"_s, u"Show araeplay"_s, u"Show Mini Player"_s}));
         QCOMPARE(f.registry->registered, f.shortcuts->actions());
     }
 
@@ -162,6 +163,18 @@ private Q_SLOTS:
         QCOMPARE(afterScroll, 50 + PlaybackController::kVolumeStep);
     }
 
+    void showMiniPlayerSendsTheSignal()
+    {
+        Fixture f(m_audio.path());
+        QSignalSpy requested(f.shortcuts.get(), &GlobalShortcuts::miniPlayerRequested);
+        f.shortcuts->action(QStringLiteral("showMiniPlayer"))->trigger();
+        QCOMPARE(requested.count(), 1);
+        f.shortcuts->action(QStringLiteral("showMiniPlayer"))->trigger();
+        QCOMPARE(requested.count(), 2);
+        // The main window is not touched.
+        QVERIFY(!f.window.isVisible());
+    }
+
     void showWindowShowsTheWindow()
     {
         Fixture f(m_audio.path());
@@ -183,7 +196,7 @@ private Q_SLOTS:
     {
         Fixture f(m_audio.path(), false);
         QVERIFY(f.registry->registered.isEmpty());
-        QCOMPARE(f.shortcuts->actions().size(), 7); // The actions still work as normal actions.
+        QCOMPARE(f.shortcuts->actions().size(), 8); // The actions still work as normal actions.
         f.controller->setVolume(50);
         f.shortcuts->action(QStringLiteral("volumeUp"))->trigger();
         QCOMPARE(f.controller->volume(), 55);
