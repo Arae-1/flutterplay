@@ -9,10 +9,14 @@ araeplay_add_module(group
         delayedchannel.cpp
         delaymodel.cpp
         driftcontroller.cpp
+        groupguesttransport.cpp
+        grouphosttransport.cpp
+        groupwire.cpp
         joinkey.cpp
         simulatedlink.cpp
         syncguest.cpp
         synchost.cpp
+        synctransportlink.cpp
     PUBLIC_LIBS
         Araeplay::player
         Araeplay::queue
