@@ -22,8 +22,8 @@ class WindowState;
 
 /// Sends the notifications of the desktop: one for each new song, and one for each error.
 ///
-/// Song: when a play of another song than the last one begins, and the option "Notify on song change" is on, and the main window is
-/// not active. The title is the title of the song. The text is "Artist - Album". The icon is the cover. There is no notification
+/// Song: when a play of another song than the last one begins, and the option "Notify on song change" is on, and no window of the
+/// application is active (the main window, the mini player, and the settings window). The title is the title of the song. The text is "Artist - Album". The icon is the cover. There is no notification
 /// when the queue is restored at the start, when the same song plays again (after a pause, a stop, or a repeat), or while the
 /// playback is paused. A new notification replaces the one that is still there.
 /// The cover comes from the cover cache, in the size that MPRIS uses, so that the cache holds one file for both. When the

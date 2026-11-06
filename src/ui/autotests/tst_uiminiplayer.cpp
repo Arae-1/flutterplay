@@ -2,6 +2,8 @@
 // Tests of the mini player with the real QML of the application, the fake server, and the offscreen platform.
 #include "uifixture.h"
 
+#include "ui/glue/windowstate.h"
+
 #include <KIconTheme>
 #include <KLocalizedString>
 
@@ -250,6 +252,23 @@ private Q_SLOTS:
         // The shortcut and the tray menu still work with a hidden main window.
         fixture.shortcuts->action(QStringLiteral("showMiniPlayer"))->trigger();
         QTRY_VERIFY(!mini->isVisible());
+    }
+
+    void theMiniPlayerCountsAsAnActiveWindow()
+    {
+        UiFixture fixture(configFile("activity"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.activate());
+        const WindowActivity activity;
+        QTRY_VERIFY(activity.isActive());
+        QVERIFY(toggle(fixture.window));
+        QQuickWindow *mini = miniPlayer(fixture.window);
+        QTRY_VERIFY(mini->isVisible());
+
+        // The focus goes to the mini player.
+        mini->requestActivate();
+        QTRY_COMPARE(QGuiApplication::focusWindow(), mini);
+        QVERIFY(activity.isActive());
     }
 
     void keepOnTopSetsTheFlagAndIsStored()

@@ -108,13 +108,13 @@ int main(int argc, char *argv[])
     Araeplay::GlobalShortcuts shortcuts(std::make_unique<Araeplay::KdeShortcutRegistry>(), playback.controller());
     GlobalShortcutsForeign::instance = &shortcuts;
 
-    // Notifications for new songs and for errors. The state of the main window is set after the QML is loaded.
-    Araeplay::WindowActivity mainWindowActivity;
+    // Notifications for new songs and for errors. No notification for a song while the user works in a window of the application.
+    Araeplay::WindowActivity windowActivity;
     Araeplay::Notifier notifier(&playback,
                                 &session,
                                 &annotations,
                                 &settings,
-                                &mainWindowActivity,
+                                &windowActivity,
                                 std::make_unique<Araeplay::KdeNotificationSender>());
 
     QQmlApplicationEngine engine;
@@ -150,7 +150,6 @@ int main(int argc, char *argv[])
     std::unique_ptr<Araeplay::CloseToTray> closeToTray;
     if (mainWindow) {
         tray.setWindow(mainWindow);
-        mainWindowActivity.setWindow(mainWindow);
         shortcuts.setWindow(mainWindow);
         closeToTray = std::make_unique<Araeplay::CloseToTray>(mainWindow, &settings, &tray);
         QObject::connect(closeToTray.get(), &Araeplay::CloseToTray::quitRequested, &app, &QCoreApplication::quit, Qt::QueuedConnection);

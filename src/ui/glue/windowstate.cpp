@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/glue/windowstate.h"
 
+#include <QGuiApplication>
+#include <QWindow>
+
 namespace Araeplay
 {
 WindowState::~WindowState() = default;
 
 bool WindowActivity::isActive() const
 {
-    return m_window && m_window->isVisible() && m_window->visibility() != QWindow::Minimized && m_window->isActive();
+    const QWindow *window = QGuiApplication::focusWindow();
+    return window && window->isVisible() && window->visibility() != QWindow::Minimized;
 }
 } // namespace Araeplay
