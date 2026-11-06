@@ -4,6 +4,8 @@
 #include "ui/glue/appsettings.h"
 #include "ui/glue/closetotray.h"
 #include "ui/glue/coverartimageprovider.h"
+#include "ui/glue/globalshortcuts.h"
+#include "ui/glue/kdeshortcutregistry.h"
 #include "ui/glue/kdetrayitem.h"
 #include "ui/glue/mpris.h"
 #include "ui/glue/mprisexporter.h"
@@ -99,6 +101,9 @@ int main(int argc, char *argv[])
     Araeplay::TrayIcon tray(std::make_unique<Araeplay::KdeTrayItem>(kAppIconName), playback.controller());
     TrayIconForeign::instance = &tray;
 
+    // The global shortcuts have no keys until the user assigns them in the shortcut settings of the desktop.
+    Araeplay::GlobalShortcuts shortcuts(std::make_unique<Araeplay::KdeShortcutRegistry>(), playback.controller());
+
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("cover"), new Araeplay::CoverArtImageProvider(&session));
     KLocalization::setupLocalizedContext(&engine);
@@ -132,6 +137,7 @@ int main(int argc, char *argv[])
     std::unique_ptr<Araeplay::CloseToTray> closeToTray;
     if (mainWindow) {
         tray.setWindow(mainWindow);
+        shortcuts.setWindow(mainWindow);
         closeToTray = std::make_unique<Araeplay::CloseToTray>(mainWindow, &settings, &tray);
         QObject::connect(closeToTray.get(), &Araeplay::CloseToTray::quitRequested, &app, &QCoreApplication::quit, Qt::QueuedConnection);
         QObject::connect(&mpris, &Araeplay::Mpris::raiseRequested, &tray, &Araeplay::TrayIcon::showWindow);

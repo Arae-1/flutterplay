@@ -1,0 +1,226 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Tests of the global shortcuts. The registry is a fake one. The audio output is the null output.
+#include "core/player/clicktrack.h"
+#include "core/player/mpvplayer.h"
+#include "core/player/playbackcontroller.h"
+#include "core/queue/playqueuemodel.h"
+#include "ui/glue/autotests/fakeshortcutregistry.h"
+#include "ui/glue/autotests/faketrayitem.h"
+#include "ui/glue/globalshortcuts.h"
+#include "ui/glue/kdeshortcutregistry.h"
+#include "ui/glue/trayicon.h"
+
+#include <KLocalizedString>
+
+#include <QAction>
+#include <QApplication>
+#include <QDBusConnection>
+#include <QProcess>
+#include <QStandardPaths>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QWindow>
+
+#include <clocale>
+
+using namespace Araeplay;
+using namespace Araeplay::Testing;
+using namespace Qt::StringLiterals;
+
+namespace
+{
+Song song(const QString &id)
+{
+    Song result;
+    result.id = id;
+    result.title = id;
+    result.durationMs = 20'000;
+    return result;
+}
+} // namespace
+
+class TestGlobalShortcuts : public QObject
+{
+    Q_OBJECT
+
+private:
+    QTemporaryDir m_audio;
+
+    struct Fixture {
+        explicit Fixture(const QString &audioDir, bool available = true)
+        {
+            MpvPlayer::Options options;
+            options.audioOutput = QStringLiteral("null");
+            QString error;
+            if (!player.initialize(options, &error)) {
+                qFatal("%s", qPrintable(error));
+            }
+            controller = std::make_unique<PlaybackController>(&player, &queue);
+            controller->setStreamUrlProvider([audioDir](const Song &song) {
+                return audioDir + QLatin1Char('/') + song.id + QStringLiteral(".wav");
+            });
+            auto fake = std::make_unique<FakeShortcutRegistry>(available);
+            registry = fake.get();
+            shortcuts = std::make_unique<GlobalShortcuts>(std::move(fake), controller.get());
+            window.resize(200, 100);
+        }
+        MpvPlayer player;
+        PlayQueueModel queue;
+        std::unique_ptr<PlaybackController> controller;
+        FakeShortcutRegistry *registry = nullptr;
+        std::unique_ptr<GlobalShortcuts> shortcuts;
+        QWindow window;
+    };
+
+    static QList<Song> songs()
+    {
+        return {song(QStringLiteral("a")), song(QStringLiteral("b")), song(QStringLiteral("c"))};
+    }
+
+private Q_SLOTS:
+    void initTestCase()
+    {
+        std::setlocale(LC_NUMERIC, "C"); // mpv needs the numeric locale "C".
+        KLocalizedString::setApplicationDomain("araeplay");
+        QVERIFY(m_audio.isValid());
+        for (const char *name : {"a", "b", "c"}) {
+            QVERIFY(writeClickTrack(m_audio.filePath(QString::fromLatin1(name) + QStringLiteral(".wav")), 20));
+        }
+    }
+
+    void theActionsHaveTheNamesAndTextsAndNoKey()
+    {
+        Fixture f(m_audio.path());
+        QStringList names;
+        QStringList texts;
+        for (QAction *action : f.shortcuts->actions()) {
+            names.append(action->objectName());
+            texts.append(action->text());
+            QVERIFY(action->shortcuts().isEmpty());
+        }
+        QCOMPARE(names, (QStringList{u"playPause"_s, u"next"_s, u"previous"_s, u"stop"_s, u"volumeUp"_s, u"volumeDown"_s, u"showWindow"_s}));
+        QCOMPARE(texts,
+                 (QStringList{u"Play/Pause"_s, u"Next Song"_s, u"Previous Song"_s, u"Stop"_s, u"Volume Up"_s, u"Volume Down"_s, u"Show araeplay"_s}));
+        QCOMPARE(f.registry->registered, f.shortcuts->actions());
+    }
+
+    void thePlaybackActionsReachTheController()
+    {
+        Fixture f(m_audio.path());
+        f.controller->playSongs(songs(), 0);
+        QTRY_VERIFY(f.controller->isPlaying());
+
+        f.shortcuts->action(QStringLiteral("playPause"))->trigger();
+        QVERIFY(!f.controller->isPlaying());
+        f.shortcuts->action(QStringLiteral("playPause"))->trigger();
+        QVERIFY(f.controller->isPlaying());
+
+        f.shortcuts->action(QStringLiteral("next"))->trigger();
+        QCOMPARE(f.queue.currentIndex(), 1);
+        f.shortcuts->action(QStringLiteral("previous"))->trigger();
+        QCOMPARE(f.queue.currentIndex(), 0);
+
+        f.shortcuts->action(QStringLiteral("stop"))->trigger();
+        QVERIFY(!f.controller->isPlaying());
+    }
+
+    void theVolumeActionsStepAndClamp()
+    {
+        Fixture f(m_audio.path());
+        QAction *up = f.shortcuts->action(QStringLiteral("volumeUp"));
+        QAction *down = f.shortcuts->action(QStringLiteral("volumeDown"));
+        f.controller->setVolume(50);
+        up->trigger();
+        QCOMPARE(f.controller->volume(), 55);
+        down->trigger();
+        down->trigger();
+        QCOMPARE(f.controller->volume(), 45);
+
+        f.controller->setVolume(98);
+        up->trigger();
+        QCOMPARE(f.controller->volume(), 100);
+        f.controller->setVolume(3);
+        down->trigger();
+        QCOMPARE(f.controller->volume(), 0);
+        down->trigger();
+        QCOMPARE(f.controller->volume(), 0);
+    }
+
+    void theVolumeStepIsTheStepOfTheTray()
+    {
+        Fixture f(m_audio.path());
+        auto item = std::make_unique<FakeTrayItem>();
+        FakeTrayItem *fakeItem = item.get();
+        TrayIcon tray(std::move(item), f.controller.get());
+
+        f.controller->setVolume(50);
+        Q_EMIT fakeItem->scrollRequested(120);
+        const int afterScroll = f.controller->volume();
+        f.controller->setVolume(50);
+        f.shortcuts->action(QStringLiteral("volumeUp"))->trigger();
+        QCOMPARE(f.controller->volume(), afterScroll);
+        QCOMPARE(afterScroll, 50 + PlaybackController::kVolumeStep);
+    }
+
+    void showWindowShowsTheWindow()
+    {
+        Fixture f(m_audio.path());
+        QAction *show = f.shortcuts->action(QStringLiteral("showWindow"));
+        show->trigger(); // Without a window, nothing happens.
+
+        f.shortcuts->setWindow(&f.window);
+        QVERIFY(!f.window.isVisible());
+        show->trigger();
+        QVERIFY(f.window.isVisible());
+
+        f.window.showMinimized();
+        QCOMPARE(f.window.visibility(), QWindow::Minimized);
+        show->trigger();
+        QVERIFY(f.window.visibility() != QWindow::Minimized);
+    }
+
+    void withoutTheServiceNothingIsRegistered()
+    {
+        Fixture f(m_audio.path(), false);
+        QVERIFY(f.registry->registered.isEmpty());
+        QCOMPARE(f.shortcuts->actions().size(), 7); // The actions still work as normal actions.
+        f.controller->setVolume(50);
+        f.shortcuts->action(QStringLiteral("volumeUp"))->trigger();
+        QCOMPARE(f.controller->volume(), 55);
+    }
+
+    void theRegistryWithoutABusIsNotAvailable()
+    {
+        // The test has no session bus, and a connection that does not exist has no interface.
+        KdeShortcutRegistry registry(QDBusConnection(QStringLiteral("no-such-connection")));
+        QVERIFY(!registry.isAvailable());
+    }
+
+    void theServiceOnThePrivateBusDecidesTheAvailability()
+    {
+        const QString daemonPath = QStandardPaths::findExecutable(QStringLiteral("dbus-daemon"));
+        if (daemonPath.isEmpty()) {
+            QSKIP("dbus-daemon is not installed.");
+        }
+        QProcess daemon;
+        daemon.start(daemonPath, {QStringLiteral("--session"), QStringLiteral("--nofork"), QStringLiteral("--print-address=1")});
+        if (!daemon.waitForStarted(5000) || !daemon.waitForReadyRead(5000)) {
+            QSKIP("The private session bus does not start.");
+        }
+        const QString address = QString::fromUtf8(daemon.readLine()).trimmed();
+        QDBusConnection clientBus = QDBusConnection::connectToBus(address, QStringLiteral("shortcuts-client"));
+        QDBusConnection serviceBus = QDBusConnection::connectToBus(address, QStringLiteral("shortcuts-service"));
+        {
+            QVERIFY(!KdeShortcutRegistry(clientBus).isAvailable());
+            QVERIFY(serviceBus.registerService(KdeShortcutRegistry::service()));
+            QVERIFY(KdeShortcutRegistry(clientBus).isAvailable());
+        }
+        QDBusConnection::disconnectFromBus(QStringLiteral("shortcuts-client"));
+        QDBusConnection::disconnectFromBus(QStringLiteral("shortcuts-service"));
+        daemon.terminate();
+        daemon.waitForFinished(5000);
+    }
+};
+
+QTEST_MAIN(TestGlobalShortcuts)
+#include "tst_globalshortcuts.moc"

@@ -7,6 +7,8 @@ araeplay_add_module(uiglue
         closetotray.cpp
         coverartimageprovider.cpp
         equalizer.cpp
+        globalshortcuts.cpp
+        kdeshortcutregistry.cpp
         kdetrayitem.cpp
         mpris.cpp
         mprisexporter.cpp
@@ -15,8 +17,10 @@ araeplay_add_module(uiglue
         scrobbler.cpp
         search.cpp
         session.cpp
+        shortcutregistry.cpp
         trayicon.cpp
         trayitem.cpp
+        windowactions.cpp
     PUBLIC_LIBS
         Araeplay::api
         Araeplay::library
@@ -30,6 +34,7 @@ araeplay_add_module(uiglue
         Qt6::Quick
         Qt6::Widgets
         KF6::ConfigCore
+        KF6::GlobalAccel
         KF6::I18n
         KF6::StatusNotifierItem)
 
