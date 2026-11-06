@@ -47,6 +47,22 @@ private Q_SLOTS:
         KLocalizedString::setApplicationDomain("araeplay");
     }
 
+    void closeToTrayIsOffByDefaultAndIsStored()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(QStringLiteral("rc"));
+        {
+            AppSettings settings(KSharedConfig::openConfig(file, KConfig::SimpleConfig));
+            QVERIFY(!settings.closeToTray());
+            settings.setCloseToTray(true);
+        }
+        {
+            AppSettings settings(KSharedConfig::openConfig(file, KConfig::SimpleConfig));
+            QVERIFY(settings.closeToTray());
+        }
+    }
+
     void playbackKeepsItsDefaultsWithoutAFile()
     {
         QTemporaryDir dir;
@@ -356,6 +372,7 @@ private Q_SLOTS:
             settings.bindScrobbler(&scrobbler);
 
             playback.setRestoreQueue(false);
+            settings.setCloseToTray(true);
             playback.setQueueWriteInterval(60);
             scrobbler.setEnabled(false);
             scrobbler.setPrivateMode(true);
@@ -366,6 +383,7 @@ private Q_SLOTS:
             // A page resets only its own options.
             settings.resetGeneral();
             QVERIFY(playback.restoreQueue());
+            QVERIFY(!settings.closeToTray());
             QCOMPARE(playback.queueWriteInterval(), 60);
             QVERIFY(!scrobbler.isEnabled());
             QCOMPARE(playback.maxStreamBitRate(), 128);

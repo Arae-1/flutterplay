@@ -11,6 +11,8 @@ namespace
 {
 const QString kVisibleKey = QStringLiteral("Visible");
 const QString kModuleKey = QStringLiteral("Module");
+const QString kGeneralGroup = QStringLiteral("General");
+const QString kCloseToTrayKey = QStringLiteral("CloseToTray");
 const QString kPlaybackGroup = QStringLiteral("Playback");
 const QString kVolumeKey = QStringLiteral("Volume");
 const QString kShuffleKey = QStringLiteral("Shuffle");
@@ -97,6 +99,7 @@ AppSettings::AppSettings(KSharedConfig::Ptr config, QObject *parent)
     , m_sidePanel(m_config, QStringLiteral("SidePanel"))
     , m_sidePanelVisible(m_sidePanel.readEntry(kVisibleKey, false))
     , m_sidePanelModule(m_sidePanel.readEntry(kModuleKey, QString()))
+    , m_closeToTray(KConfigGroup(m_config, kGeneralGroup).readEntry(kCloseToTrayKey, false))
 {
     m_writeTimer.setSingleShot(true);
     m_writeTimer.setInterval(kAudioWriteDelayMs);
@@ -248,6 +251,7 @@ void AppSettings::bindQueue(Playback *playback)
 void AppSettings::resetGeneral()
 {
     m_playback->setRestoreQueue(true);
+    setCloseToTray(false);
 }
 
 void AppSettings::resetPlayback()
@@ -355,6 +359,16 @@ void AppSettings::setSidePanelModule(const QString &id)
         m_sidePanel.writeEntry(kModuleKey, id);
         m_config->sync();
         Q_EMIT sidePanelModuleChanged();
+    }
+}
+
+void AppSettings::setCloseToTray(bool enabled)
+{
+    if (m_closeToTray != enabled) {
+        m_closeToTray = enabled;
+        KConfigGroup(m_config, kGeneralGroup).writeEntry(kCloseToTrayKey, enabled);
+        m_config->sync();
+        Q_EMIT closeToTrayChanged();
     }
 }
 } // namespace Araeplay

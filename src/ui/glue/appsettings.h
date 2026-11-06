@@ -26,6 +26,9 @@ class AppSettings : public QObject
     Q_PROPERTY(bool sidePanelVisible READ sidePanelVisible WRITE setSidePanelVisible NOTIFY sidePanelVisibleChanged)
     /// The id of the module that the side panel shows. Empty when the user did not select a module.
     Q_PROPERTY(QString sidePanelModule READ sidePanelModule WRITE setSidePanelModule NOTIFY sidePanelModuleChanged)
+    /// Closing the main window hides it to the system tray and the playback goes on. Off by default: closing the window quits.
+    /// The option has an effect only when a system tray is there (see CloseToTray).
+    Q_PROPERTY(bool closeToTray READ closeToTray WRITE setCloseToTray NOTIFY closeToTrayChanged)
 
 public:
     /// The settings are in the file of "config".
@@ -42,6 +45,11 @@ public:
         return m_sidePanelModule;
     }
     void setSidePanelModule(const QString &id);
+    bool closeToTray() const
+    {
+        return m_closeToTray;
+    }
+    void setCloseToTray(bool enabled);
 
     /// Set the volume, the shuffle switch, the repeat mode, and the play modes of a controller to the stored
     /// values, and store each later change. The controller must outlive the object.
@@ -72,7 +80,7 @@ public:
     void bindQueue(Playback *playback);
 
     /// Set the options of a page back to the default values. The object that the page needs must be bound before.
-    /// General: restore the queue. Playback: scrobbling and the write interval of the queue. Audio: the streaming bit rate and ReplayGain.
+    /// General: restore the queue and close to tray. Playback: scrobbling and the write interval of the queue. Audio: the streaming bit rate and ReplayGain.
     Q_INVOKABLE void resetGeneral();
     Q_INVOKABLE void resetPlayback();
     Q_INVOKABLE void resetAudio();
@@ -80,6 +88,7 @@ public:
 Q_SIGNALS:
     void sidePanelVisibleChanged();
     void sidePanelModuleChanged();
+    void closeToTrayChanged();
 
 private:
     /// Write the values and the user presets of the equalizer to the file.
@@ -92,6 +101,7 @@ private:
     KConfigGroup m_sidePanel;
     bool m_sidePanelVisible;
     QString m_sidePanelModule;
+    bool m_closeToTray;
     Equalizer *m_equalizer = nullptr;
     Playback *m_playback = nullptr;
     Scrobbler *m_scrobbler = nullptr;
