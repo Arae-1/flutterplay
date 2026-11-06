@@ -8,10 +8,13 @@ araeplay_add_module(uiglue
         coverartimageprovider.cpp
         equalizer.cpp
         globalshortcuts.cpp
+        kdenotificationsender.cpp
         kdeshortcutregistry.cpp
         kdetrayitem.cpp
         mpris.cpp
         mprisexporter.cpp
+        notificationsender.cpp
+        notifier.cpp
         playback.cpp
         replaygain.cpp
         scrobbler.cpp
@@ -21,6 +24,7 @@ araeplay_add_module(uiglue
         trayicon.cpp
         trayitem.cpp
         windowactions.cpp
+        windowstate.cpp
     PUBLIC_LIBS
         Araeplay::api
         Araeplay::library
@@ -36,6 +40,7 @@ araeplay_add_module(uiglue
         KF6::ConfigCore
         KF6::GlobalAccel
         KF6::I18n
+        KF6::Notifications
         KF6::StatusNotifierItem)
 
 if(BUILD_TESTING)

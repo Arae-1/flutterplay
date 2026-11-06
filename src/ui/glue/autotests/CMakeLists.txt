@@ -14,3 +14,4 @@ set_tests_properties(tst_trayicon PROPERTIES
 araeplay_add_test(tst_globalshortcuts SOURCE tst_globalshortcuts.cpp LIBS Araeplay::uiglue Araeplay::testing Qt6::DBus Qt6::Widgets)
 set_tests_properties(tst_globalshortcuts PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent")
+araeplay_add_test(tst_notifier SOURCE tst_notifier.cpp LIBS Araeplay::uiglue Araeplay::testing)

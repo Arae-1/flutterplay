@@ -6,14 +6,17 @@
 #include "ui/glue/coverartimageprovider.h"
 #include "ui/glue/globalshortcuts.h"
 #include "ui/glue/kdeshortcutregistry.h"
+#include "ui/glue/kdenotificationsender.h"
 #include "ui/glue/kdetrayitem.h"
 #include "ui/glue/mpris.h"
 #include "ui/glue/mprisexporter.h"
+#include "ui/glue/notifier.h"
 #include "ui/glue/playback.h"
 #include "ui/glue/scrobbler.h"
 #include "ui/glue/search.h"
 #include "ui/glue/session.h"
 #include "ui/glue/trayicon.h"
+#include "ui/glue/windowstate.h"
 #include "ui/qmltypes.h"
 
 #include <KAboutData>
@@ -104,6 +107,15 @@ int main(int argc, char *argv[])
     // The global shortcuts have no keys until the user assigns them in the shortcut settings of the desktop.
     Araeplay::GlobalShortcuts shortcuts(std::make_unique<Araeplay::KdeShortcutRegistry>(), playback.controller());
 
+    // Notifications for new songs and for errors. The state of the main window is set after the QML is loaded.
+    Araeplay::WindowActivity mainWindowActivity;
+    Araeplay::Notifier notifier(&playback,
+                                &session,
+                                &annotations,
+                                &settings,
+                                &mainWindowActivity,
+                                std::make_unique<Araeplay::KdeNotificationSender>());
+
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("cover"), new Araeplay::CoverArtImageProvider(&session));
     KLocalization::setupLocalizedContext(&engine);
@@ -137,6 +149,7 @@ int main(int argc, char *argv[])
     std::unique_ptr<Araeplay::CloseToTray> closeToTray;
     if (mainWindow) {
         tray.setWindow(mainWindow);
+        mainWindowActivity.setWindow(mainWindow);
         shortcuts.setWindow(mainWindow);
         closeToTray = std::make_unique<Araeplay::CloseToTray>(mainWindow, &settings, &tray);
         QObject::connect(closeToTray.get(), &Araeplay::CloseToTray::quitRequested, &app, &QCoreApplication::quit, Qt::QueuedConnection);

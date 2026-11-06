@@ -1,0 +1,17 @@
+[Global]
+IconName=multimedia-audio-player
+Name=araeplay
+Comment=Music player for Navidrome
+DesktopEntry=local.arae.araeplay
+
+[Event/songChanged]
+Name=Song changed
+Comment=A new song plays while the window is not active
+Action=Popup
+Urgency=Low
+
+[Event/error]
+Name=Error
+Comment=A song cannot play, the server does not answer, or a change was not saved
+Action=Popup
+Urgency=Normal
