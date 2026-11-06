@@ -119,6 +119,59 @@ private Q_SLOTS:
             QVERIFY2(error < 5 * ms, qPrintable(QStringLiteral("clock error %1 ms").arg(double(error) / 1e6)));
         }
     }
+
+    void membersFollowPauseResumeAndSeek()
+    {
+        QTemporaryDir dir;
+        const QString track = dir.filePath(QStringLiteral("clicks.wav"));
+        QVERIFY(writeClickTrack(track, 60));
+
+        MpvPlayer::Options options;
+        options.audioOutput = QStringLiteral("null");
+        MpvPlayer hostPlayer;
+        MpvPlayer guestPlayer;
+        QVERIFY(hostPlayer.initialize(options));
+        QVERIFY(guestPlayer.initialize(options));
+        MpvSyncPlayer hostSyncPlayer(hostPlayer);
+        MpvSyncPlayer guestSyncPlayer(guestPlayer);
+        SyncHost host(m_clock, hostSyncPlayer, SyncHost::Config{});
+        SyncGuest guest(m_clock, guestSyncPlayer, SyncGuest::Config{});
+        guest.setUrlResolver([&track](const QString &) { return track; });
+        SimulatedLink link(m_clock, host, guest, DelayModel::Config{5 * ms, 1 * ms, 1}, DelayModel::Config{5 * ms, 1 * ms, 2});
+        connect(&host, &SyncHost::stateChanged, &link, &SimulatedLink::sendState);
+        guest.start();
+        host.startTrack(QStringLiteral("track"), track, 1000 * ms);
+        QTRY_VERIFY_WITH_TIMEOUT(guest.lastErrorNs().has_value(), 15000);
+
+        // Pause: both players stop, at the same position.
+        host.setPaused(true);
+        QTRY_COMPARE_WITH_TIMEOUT(guestPlayer.state(), PlaybackState::Paused, 5000);
+        QCOMPARE(hostPlayer.state(), PlaybackState::Paused);
+        QVERIFY(host.currentState().positionNs > 0);
+        QVERIFY(!host.currentState().playing);
+        QTest::qWait(300);
+        QVERIFY(qAbs(*guestPlayer.audioPts() - *hostPlayer.audioPts()) < 0.2);
+
+        // Seek while paused: the member moves to the position and stays paused.
+        host.seekTo(30 * second);
+        QTRY_VERIFY_WITH_TIMEOUT(qAbs(*guestPlayer.audioPts() - 30.0) < 0.5, 5000);
+        QCOMPARE(guestPlayer.state(), PlaybackState::Paused);
+
+        // Resume and seek while playing: the member follows.
+        host.setPaused(false);
+        QTRY_COMPARE_WITH_TIMEOUT(guestPlayer.state(), PlaybackState::Playing, 5000);
+        host.seekTo(10 * second);
+        QTRY_VERIFY_WITH_TIMEOUT(hostPlayer.audioPts() && qAbs(*hostPlayer.audioPts() - 10.5) < 1.0, 5000);
+        QTest::qWait(2500);
+        const auto reference = read(hostPlayer);
+        const auto reading = read(guestPlayer);
+        QVERIFY(reference && reading);
+        QVERIFY2(qAbs(offsetBetween(*reference, *reading)) < 20 * ms, qPrintable(QString::number(double(offsetBetween(*reference, *reading)) / 1e6)));
+
+        // No track: the member gets the empty track id.
+        host.stopTrack();
+        QVERIFY(host.currentState().trackId.isEmpty());
+    }
 };
 
 QTEST_GUILESS_MAIN(TestSyncSession)

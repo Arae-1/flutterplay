@@ -54,7 +54,7 @@ void SyncGuest::handlePong(const PongMessage &pong)
     const bool wasSettled = m_clockSync.isSettled();
     m_clockSync.addSample({pong.t1, pong.t2, pong.t3, t4});
     if (!wasSettled && m_clockSync.isSettled() && m_state) {
-        applyState();
+        handleState(*m_state);
     }
 }
 
@@ -64,10 +64,46 @@ void SyncGuest::handleState(const StateMessage &state)
     if (!m_clockSync.isSettled()) {
         return;
     }
-    // A state for the track that already plays is a heartbeat. The controller uses it.
-    if (m_loadedTrack != state.trackId) {
+    if (state.trackId.isEmpty()) {
+        stop();
+        return;
+    }
+    if (m_adopt) {
+        // The heartbeat of the old track changes nothing. The new track is the track that plays already.
+        if (state.trackId != m_loadedTrack) {
+            m_adopt = false;
+            m_loadedTrack = state.trackId;
+            m_appliedSeq = state.seq;
+            if (state.playing) {
+                unpause();
+            } else {
+                begin();
+            }
+        }
+        return;
+    }
+    // A state with the same seq is a heartbeat. The controller uses it. A new seq is a new event: a track, a pause, or a seek.
+    if (m_loadedTrack != state.trackId || m_appliedSeq != state.seq) {
         applyState();
     }
+}
+
+void SyncGuest::expectAdvance()
+{
+    m_adopt = true;
+    m_controlTimer.stop();
+    m_startTimer.stop();
+    m_phase = Phase::Idle;
+}
+
+void SyncGuest::stop()
+{
+    m_adopt = false;
+    m_controlTimer.stop();
+    m_startTimer.stop();
+    m_loadedTrack.clear();
+    m_appliedSeq.reset();
+    m_phase = Phase::Idle;
 }
 
 qint64 SyncGuest::targetAt(qint64 localTimeNs) const
@@ -79,13 +115,25 @@ void SyncGuest::applyState()
 {
     m_controlTimer.stop();
     m_startTimer.stop();
+    m_appliedSeq = m_state->seq;
     if (m_loadedTrack != m_state->trackId) {
         m_loadedTrack = m_state->trackId;
         m_phase = Phase::Loading;
         m_player.load(m_resolveUrl(m_loadedTrack), true);
         return;
     }
-    beginSeek();
+    begin();
+}
+
+void SyncGuest::begin()
+{
+    m_player.setPaused(true);
+    if (m_state->playing) {
+        beginSeek();
+        return;
+    }
+    m_phase = Phase::Paused;
+    m_player.seek(double(m_state->positionNs) / 1e9);
 }
 
 void SyncGuest::beginSeek()
@@ -101,7 +149,7 @@ void SyncGuest::onPlaybackRestarted()
 {
     // mpv reports a restart after the load of the file and after each seek.
     if (m_phase == Phase::Loading) {
-        beginSeek();
+        begin();
     } else if (m_phase == Phase::Seeking) {
         m_phase = Phase::Starting;
         scheduleStart();

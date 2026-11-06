@@ -51,6 +51,12 @@ public:
     /// Start the clock sync. The member applies the first state when the clock sync has settled.
     void start();
 
+    /// The player of this member went on with the next track by itself, without a gap. The member waits for the state of the host
+    /// that names this track, and it takes the playing track as that track without a load. The control of the position stops until then.
+    void expectAdvance();
+    /// There is no track any more. The owner stops the player.
+    void stop();
+
     void handlePong(const PongMessage &pong);
     void handleState(const StateMessage &state);
 
@@ -68,10 +74,13 @@ private:
         Seeking, ///< the player is held paused and a seek is running
         Starting, ///< the player is held paused until the start time
         Following, ///< the player plays and the controller keeps it in step
+        Paused, ///< the host pauses: the player is held paused at the position of the host
     };
 
     void sendPing();
     void applyState();
+    /// Bring a loaded track to the state of the host: hold it paused, or seek and start.
+    void begin();
     void beginSeek();
     void onPlaybackRestarted();
     void scheduleStart();
@@ -92,6 +101,8 @@ private:
     int m_burstSent = 0;
     std::optional<StateMessage> m_state;
     QString m_loadedTrack;
+    std::optional<quint64> m_appliedSeq; ///< The seq of the last state that was applied.
+    bool m_adopt = false; ///< The player started the next track by itself. The next new track of the host is that track.
     qint64 m_heldPositionNs = 0;
     double m_appliedSpeed = 1.0;
     std::optional<qint64> m_lastErrorNs;
