@@ -226,7 +226,12 @@ void PlaybackController::loadCurrent()
     const StreamStart start = streamStartAt(song, m_pendingSeekMs);
     if (start.url.isEmpty()) {
         halt();
-        Q_EMIT errorOccurred(QStringLiteral("There is no song that can play."));
+        const QString reason = QStringLiteral("There is no song that can play.");
+        Q_EMIT errorOccurred(reason);
+        if (m_externalSequencing && m_queue->currentIndex() >= 0) {
+            // The owner sequences the songs. A song without a stream address fails like a song that the player cannot play.
+            Q_EMIT songFailed(song, reason, false);
+        }
         return;
     }
     setActive(true);

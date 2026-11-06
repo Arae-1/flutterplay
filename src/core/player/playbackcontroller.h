@@ -261,7 +261,8 @@ Q_SIGNALS:
     /// the player went on with the upcoming song already, and the controller keeps it. A change of the queue to that song loads nothing.
     /// Else the playback is stopped.
     void songFinished(const Araeplay::Song &song, bool playerContinues);
-    /// External sequencing: the current song cannot play. The text is the text of the player. The controller did not skip the song.
+    /// External sequencing: the current song cannot play. The text is the text of the player, or a text of the controller when the song
+    /// has no stream address. The controller did not skip the song.
     /// The arguments have the meaning of songFinished().
     void songFailed(const Araeplay::Song &song, const QString &reason, bool playerContinues);
     /// The position jumped inside the current song: a seek, or a restart of the song. The play of the song goes on.

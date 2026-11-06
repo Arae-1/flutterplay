@@ -754,6 +754,22 @@ private Q_SLOTS:
         QVERIFY(!f->controller->isPlaying());
     }
 
+    void externalSequencingReportsASongWithoutAStreamAddressAsFailed()
+    {
+        auto f = makeFixture();
+        f->controller->setStreamUrlProvider([](const Song &) { return QString(); });
+        f->queue.append(songs({QStringLiteral("a"), QStringLiteral("b")}, 1000));
+        f->controller->setExternalSequencing(true);
+        QSignalSpy failed(f->controller.get(), &PlaybackController::songFailed);
+        f->controller->play();
+        QCOMPARE(failed.count(), 1);
+        QCOMPARE(failed.first().at(0).value<Song>().id, QStringLiteral("a"));
+        QVERIFY(!failed.first().at(1).toString().isEmpty());
+        QCOMPARE(failed.first().at(2).toBool(), false);
+        QCOMPARE(f->queue.currentIndex(), 0);
+        QVERIFY(!f->controller->isPlaying());
+    }
+
     void restoreHoldsTheSongUntilPlay()
     {
         auto f = makeFixture();

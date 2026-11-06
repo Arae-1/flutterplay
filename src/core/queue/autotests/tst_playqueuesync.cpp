@@ -146,6 +146,37 @@ private Q_SLOTS:
         QCOMPARE(server.playQueue.changedBy, QStringLiteral("araeplay"));
     }
 
+    void aSuspendedSyncWritesNothingAndResumesWithTheNextChange()
+    {
+        FakeNavidrome server(1, 1, 3);
+        QVERIFY(server.start());
+        auto client = makeClient(server);
+        PlayQueueModel queue;
+        PlayQueueSync sync(client.get(), &queue, fastTiming());
+        sync.restore();
+        QTRY_VERIFY_WITH_TIMEOUT(server.hits(QStringLiteral("/rest/getPlayQueueByIndex")) == 1, 10000);
+        QTest::qWait(50);
+
+        sync.setSuspended(true);
+        QVERIFY(sync.isSuspended());
+        queue.append(songs({kIds.at(0)}));
+        sync.setPlaying(false); // A pause writes at once, but not while the sync is suspended.
+        QTest::qWait(600);
+        QCOMPARE(server.playQueueSaves, 0);
+
+        // A pending write ends with the suspend.
+        sync.setSuspended(false);
+        QTest::qWait(600);
+        QCOMPARE(server.playQueueSaves, 0);
+
+        // Only a change after the resume starts a write. That write holds the whole current queue.
+        queue.append(songs({kIds.at(1)}));
+        QTRY_COMPARE_WITH_TIMEOUT(server.playQueueSaves, 1, 10000);
+        QTest::qWait(300);
+        QCOMPARE(server.playQueueSaves, 1);
+        QCOMPARE(server.playQueue.ids, (QStringList{kIds.at(0), kIds.at(1)}));
+    }
+
     void aChangeOfTheCurrentSongIsWritten()
     {
         FakeNavidrome server(1, 1, 3);
