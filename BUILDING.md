@@ -60,7 +60,7 @@ cmake --build build
 
 If CMake reports a missing package, install it and run the first command again.
 
-Optional: run the tests.
+Optional: run the tests. Some tests start a private session bus and need the program `dbus-daemon` (package `dbus-daemon` on Fedora and Debian, package `dbus` on Arch). These tests skip if it is missing.
 
 ```sh
 ctest --test-dir build --output-on-failure
@@ -73,6 +73,8 @@ build/bin/araeplay
 ```
 
 ## Install (optional)
+
+The build creates the notification file and the desktop file. Run the install step for notifications and the desktop entry.
 
 ```sh
 sudo cmake --install build
