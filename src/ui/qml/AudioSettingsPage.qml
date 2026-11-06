@@ -66,6 +66,7 @@ SettingsPage {
                 from: page.replayGain.minPreampDb
                 to: page.replayGain.maxPreampDb
                 stepSize: 0.5
+                Kirigami.StyleHints.tickMarkStepSize: -1 // The style draws no tick marks. The slider keeps its step.
                 snapMode: QQC2.Slider.SnapAlways
                 value: page.replayGain.preampDb
                 onMoved: page.replayGain.preampDb = value
@@ -88,6 +89,7 @@ SettingsPage {
                 from: page.replayGain.minFallbackDb
                 to: page.replayGain.maxFallbackDb
                 stepSize: 0.5
+                Kirigami.StyleHints.tickMarkStepSize: -1 // The style draws no tick marks. The slider keeps its step.
                 snapMode: QQC2.Slider.SnapAlways
                 value: page.replayGain.fallbackDb
                 onMoved: page.replayGain.fallbackDb = value

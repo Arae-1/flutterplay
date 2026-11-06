@@ -47,6 +47,7 @@ PanelModule {
             Layout.fillHeight: true
             orientation: Qt.Vertical
             stepSize: 0.5
+            Kirigami.StyleHints.tickMarkStepSize: -1 // The style draws no tick marks. The slider keeps its step.
             snapMode: QQC2.Slider.SnapAlways
             value: gain.value
             onMoved: gain.moved(value)

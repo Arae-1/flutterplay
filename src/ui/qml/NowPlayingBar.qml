@@ -177,12 +177,14 @@ ColumnLayout {
                     }
                 }
                 QQC2.Slider {
+                    objectName: "volumeSlider"
                     visible: !root.narrow && !root.compact
                     Layout.alignment: Qt.AlignVCenter
                     Layout.preferredWidth: Kirigami.Units.gridUnit * 6
                     from: 0
                     to: 100
                     stepSize: 1
+                    Kirigami.StyleHints.tickMarkStepSize: -1 // The style draws no tick marks. The slider keeps its step.
                     value: root.controller.volume
                     onMoved: root.controller.volume = value
                     QQC2.ToolTip.text: i18nc("@info:tooltip volume in percent", "Volume: %1%", Math.round(value))

@@ -507,6 +507,27 @@ private Q_SLOTS:
         QTRY_COMPARE(window->property("pageStack").value<QObject *>()->property("depth").toInt(), depth + 2);
     }
 
+    void theVolumeSliderHasNoTickMarksAndKeepsItsStep()
+    {
+        UiFixture fixture(configFile("volumeslider"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(fixture.activate());
+        QQuickWindow *window = fixture.window;
+        fixture.playback.controller()->setVolume(40);
+        QQuickItem *slider = nullptr;
+        QTRY_VERIFY((slider = itemNamed(window->contentItem(), QStringLiteral("volumeSlider"))) != nullptr);
+        QCOMPARE(slider->property("stepSize").toDouble(), 1.0);
+        // The style draws the tick marks when its active control is "ticks".
+        const auto background = slider->property("background").value<QQuickItem *>();
+        QVERIFY(background);
+        QVERIFY(background->property("activeControl").toString() != QLatin1String("ticks"));
+        // One key press still changes the volume by one step.
+        slider->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_Right);
+        QTRY_COMPARE(slider->property("value").toDouble(), 41.0);
+    }
+
     void equalizerModuleControlsTheEqualizer()
     {
         UiFixture fixture(configFile("equalizer"));
