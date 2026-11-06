@@ -10,7 +10,27 @@ namespace Araeplay
 namespace
 {
 constexpr int kTransferTimeoutMs = 20'000;
-const char *const kTlsDetailProperty = "araeplayTlsDetail";
+const char *const kCertificateDetailProperty = "araeplayCertificateDetail";
+
+/// True when the text of a failed handshake shows that the peer did not answer with TLS. OpenSSL gives these texts when the
+/// first bytes of the answer are not a TLS record, for example the text of an HTTP error.
+bool showsPlainPeer(const QString &text)
+{
+    for (const char *reason : {"wrong version number", "packet length too long", "unknown protocol", "http request"}) {
+        if (text.contains(QLatin1String(reason), Qt::CaseInsensitive)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// True when the server answered a plain HTTP request on a TLS port. The servers that do this give an HTTP 400 with a text
+/// about the request and HTTPS, for example "Client sent an HTTP request to an HTTPS server." (Go) or
+/// "The plain HTTP request was sent to HTTPS port" (nginx).
+bool isPlainRequestOnTlsPort(int status, const QByteArray &body)
+{
+    return status == 400 && body.contains("HTTP request") && body.contains("HTTPS");
+}
 } // namespace
 
 HttpTransport::HttpTransport(QNetworkAccessManager *manager)
@@ -68,11 +88,9 @@ void HttpTransport::prepareReply(QNetworkReply *reply)
     // The reply stops after this signal because the code does not call ignoreSslErrors.
     // The text is kept so that the user can see why the connection failed.
     QObject::connect(reply, &QNetworkReply::sslErrors, reply, [reply](const QList<QSslError> &errors) {
-        QStringList lines;
-        for (const QSslError &error : errors) {
-            lines.append(error.errorString());
+        if (!errors.isEmpty()) {
+            reply->setProperty(kCertificateDetailProperty, errors.first().errorString());
         }
-        reply->setProperty(kTlsDetailProperty, lines.join(QLatin1String("; ")));
     });
 }
 
@@ -85,11 +103,16 @@ ApiResult<QByteArray> HttpTransport::takeBody(QNetworkReply *reply)
         return reply->readAll();
     }
     if (networkError == QNetworkReply::SslHandshakeFailedError) {
-        QString detail = reply->property(kTlsDetailProperty).toString();
-        if (detail.isEmpty()) {
-            detail = reply->errorString();
+        // Qt reports the reasons of a certificate in a signal. Without it, the handshake failed for another reason.
+        const QString certificate = reply->property(kCertificateDetailProperty).toString();
+        if (!certificate.isEmpty()) {
+            return ApiError{ApiError::Kind::Certificate, certificate, 0};
         }
-        return ApiError{ApiError::Kind::Tls, detail, 0};
+        const bool plainPeer = showsPlainPeer(reply->errorString()) && reply->url().scheme() == QLatin1String("https");
+        return ApiError{plainPeer ? ApiError::Kind::NotTls : ApiError::Kind::TlsFailed, reply->errorString(), 0};
+    }
+    if (reply->url().scheme() == QLatin1String("http") && isPlainRequestOnTlsPort(status, reply->readAll())) {
+        return ApiError{ApiError::Kind::NeedsTls, reply->errorString(), status};
     }
     if (status == 401 || status == 403 || networkError == QNetworkReply::AuthenticationRequiredError) {
         return ApiError{ApiError::Kind::Auth, reply->errorString(), status};

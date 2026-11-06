@@ -109,8 +109,14 @@ QString Session::describe(const ApiError &error) const
     switch (error.kind) {
     case ApiError::Kind::Network:
         return i18nc("@info", "Cannot reach the server: %1", error.detail);
-    case ApiError::Kind::Tls:
+    case ApiError::Kind::Certificate:
         return i18nc("@info", "The certificate of the server is not trusted: %1", error.detail);
+    case ApiError::Kind::NotTls:
+        return i18nc("@info", "The server does not answer with HTTPS. Try http:// instead.");
+    case ApiError::Kind::TlsFailed:
+        return i18nc("@info", "Secure connection failed: %1", error.detail);
+    case ApiError::Kind::NeedsTls:
+        return i18nc("@info", "The server may need HTTPS. Try https:// instead.");
     case ApiError::Kind::Auth:
         return i18nc("@info", "The server refused the user name or the password.");
     case ApiError::Kind::Http:

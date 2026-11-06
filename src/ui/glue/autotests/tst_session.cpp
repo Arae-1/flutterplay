@@ -284,8 +284,26 @@ private Q_SLOTS:
         session->start();
         connectConfirmed(*session, server.url().toString(), server.user, server.password);
         QTRY_COMPARE_WITH_TIMEOUT(session->state(), Session::NoServer, 15'000);
-        QVERIFY2(session->errorMessage().contains(QLatin1String("certificate")), qPrintable(session->errorMessage()));
+        QVERIFY2(session->errorMessage().startsWith(QLatin1String("The certificate of the server is not trusted: ")), qPrintable(session->errorMessage()));
+        QVERIFY2(!session->errorMessage().contains(QLatin1String("handshake")), qPrintable(session->errorMessage()));
         QVERIFY(!session->usesPlainHttp());
+        QVERIFY(m_credentials.passwords.isEmpty());
+    }
+
+    void httpsToAPlainServerSuggestsHttp()
+    {
+        if (!QSslSocket::supportsSsl()) {
+            QSKIP("This build of Qt has no TLS support.");
+        }
+        FakeNavidrome server(1, 1, 1);
+        QVERIFY(server.start());
+        QUrl url = server.url();
+        url.setScheme(QStringLiteral("https"));
+        auto session = makeSession();
+        session->start();
+        connectConfirmed(*session, url.toString(), server.user, server.password);
+        QTRY_COMPARE_WITH_TIMEOUT(session->state(), Session::NoServer, 15'000);
+        QCOMPARE(session->errorMessage(), QStringLiteral("The server does not answer with HTTPS. Try http:// instead."));
         QVERIFY(m_credentials.passwords.isEmpty());
     }
 

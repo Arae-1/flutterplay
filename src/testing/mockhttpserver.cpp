@@ -24,6 +24,8 @@ QByteArray reasonPhrase(int status)
     switch (status) {
     case 200:
         return "OK";
+    case 400:
+        return "Bad Request";
     case 401:
         return "Unauthorized";
     case 403:
@@ -127,6 +129,12 @@ bool MockHttpServer::parseRequest(const QByteArray &buffer, MockRequest *request
 void MockHttpServer::readFrom(QTcpSocket *socket, QByteArray *buffer)
 {
     buffer->append(socket->readAll());
+    if (!m_useTls && buffer->startsWith('\x16')) {
+        // A TLS client hello. Many servers answer this with a plain HTTP error, and the client then sees no TLS record.
+        socket->write("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        socket->disconnectFromHost();
+        return;
+    }
     MockRequest request;
     if (!parseRequest(*buffer, &request)) {
         return;

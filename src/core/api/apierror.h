@@ -13,7 +13,10 @@ struct ApiError {
     enum class Kind {
         None,
         Network, ///< No connection, a time-out, or a refused connection.
-        Tls, ///< The certificate of the server is not valid.
+        Certificate, ///< The certificate of the server is not valid. The detail is the first reason that Qt gives.
+        NotTls, ///< The address uses https, but the port does not speak TLS.
+        TlsFailed, ///< The TLS handshake failed for another reason. The detail is the text of Qt.
+        NeedsTls, ///< The address uses http, but the port speaks TLS.
         Http, ///< The server answered with an unexpected HTTP status.
         Auth, ///< The server refused the user name or the password.
         Server, ///< The server answered with an API error.

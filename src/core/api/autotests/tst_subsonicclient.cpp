@@ -211,9 +211,69 @@ private Q_SLOTS:
         client.ping(this, capture.callback());
         QTRY_VERIFY_WITH_TIMEOUT(capture.done(), 10'000);
         QVERIFY(!capture.result().ok());
-        QCOMPARE(int(capture.result().error().kind), int(ApiError::Kind::Tls));
-        QVERIFY(!capture.result().error().detail.isEmpty());
+        QCOMPARE(int(capture.result().error().kind), int(ApiError::Kind::Certificate));
+        // The detail is the reason of the first certificate error, not the text of the failed handshake.
+        const QString detail = capture.result().error().detail;
+        QVERIFY2(detail.contains(QLatin1String("self-signed")) || detail.contains(QLatin1String("not trusted"), Qt::CaseInsensitive)
+                     || detail.contains(QLatin1String("untrusted"), Qt::CaseInsensitive),
+                 qPrintable(detail));
         QVERIFY2(server.requests().isEmpty(), "No request may reach the server when the certificate is not trusted.");
+    }
+
+    void httpsToAPlainServerIsNotTls()
+    {
+        if (!QSslSocket::supportsSsl()) {
+            QSKIP("This build of Qt has no TLS support.");
+        }
+        MockHttpServer server;
+        QVERIFY(server.start());
+        QUrl url = server.url();
+        url.setScheme(QStringLiteral("https"));
+
+        SubsonicClient client(profileFor(url), kPassword, &m_transport);
+        Capture<ServerInfo> capture;
+        client.ping(this, capture.callback());
+        QTRY_VERIFY_WITH_TIMEOUT(capture.done(), 10'000);
+        QVERIFY(!capture.result().ok());
+        QCOMPARE(int(capture.result().error().kind), int(ApiError::Kind::NotTls));
+        QVERIFY2(server.requests().isEmpty(), "No request may reach the server without a handshake.");
+    }
+
+    void aPlainRequestOnATlsPortIsDetected()
+    {
+        MockHttpServer server;
+        QVERIFY(server.start());
+        server.setHandler([](const MockRequest &) {
+            MockResponse response;
+            response.status = 400;
+            response.contentType = "text/plain";
+            response.body = "Client sent an HTTP request to an HTTPS server.\n";
+            return response;
+        });
+
+        SubsonicClient client(profileFor(server.url()), kPassword, &m_transport);
+        Capture<ServerInfo> capture;
+        client.ping(this, capture.callback());
+        QTRY_VERIFY(capture.done());
+        QCOMPARE(int(capture.result().error().kind), int(ApiError::Kind::NeedsTls));
+    }
+
+    void anOrdinaryBadRequestIsAnHttpError()
+    {
+        MockHttpServer server;
+        QVERIFY(server.start());
+        server.setHandler([](const MockRequest &) {
+            MockResponse response;
+            response.status = 400;
+            response.body = "Missing parameter";
+            return response;
+        });
+
+        SubsonicClient client(profileFor(server.url()), kPassword, &m_transport);
+        Capture<ServerInfo> capture;
+        client.ping(this, capture.callback());
+        QTRY_VERIFY(capture.done());
+        QCOMPARE(int(capture.result().error().kind), int(ApiError::Kind::Http));
     }
 
     void albumListSendsTypeSizeAndOffset()
