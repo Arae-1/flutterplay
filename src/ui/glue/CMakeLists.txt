@@ -4,8 +4,10 @@ araeplay_add_module(uiglue
     SOURCES
         annotations.cpp
         appsettings.cpp
+        closetotray.cpp
         coverartimageprovider.cpp
         equalizer.cpp
+        kdetrayitem.cpp
         mpris.cpp
         mprisexporter.cpp
         playback.cpp
@@ -13,6 +15,8 @@ araeplay_add_module(uiglue
         scrobbler.cpp
         search.cpp
         session.cpp
+        trayicon.cpp
+        trayitem.cpp
     PUBLIC_LIBS
         Araeplay::api
         Araeplay::library
@@ -24,8 +28,10 @@ araeplay_add_module(uiglue
         Qt6::DBus
         Qt6::Network
         Qt6::Quick
+        Qt6::Widgets
         KF6::ConfigCore
-        KF6::I18n)
+        KF6::I18n
+        KF6::StatusNotifierItem)
 
 if(BUILD_TESTING)
     add_subdirectory(autotests)

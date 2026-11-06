@@ -8,3 +8,6 @@ araeplay_add_test(tst_replaygainobject SOURCE tst_replaygainobject.cpp LIBS Arae
 araeplay_add_test(tst_scrobbler SOURCE tst_scrobbler.cpp LIBS Araeplay::uiglue Araeplay::testing)
 araeplay_add_test(tst_annotations SOURCE tst_annotations.cpp LIBS Araeplay::uiglue Araeplay::testing)
 araeplay_add_test(tst_mpris SOURCE tst_mpris.cpp LIBS Araeplay::uiglue Araeplay::testing Qt6::DBus)
+araeplay_add_test(tst_trayicon SOURCE tst_trayicon.cpp LIBS Araeplay::uiglue Araeplay::testing Qt6::DBus Qt6::Widgets)
+set_tests_properties(tst_trayicon PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent")
