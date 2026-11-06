@@ -1081,7 +1081,7 @@ void GroupPlayback::onSongFailed(const Song &song, const QString &reason, bool p
     if (!m_inGroup) {
         return;
     }
-    Q_EMIT songSkippedLocally(song.id, reason);
+    Q_EMIT songSkippedLocally(song.id, song.title, reason);
     const quint64 upcoming = std::exchange(m_upcomingGiven, 0);
     if (m_hostRig) {
         // The host has the clock of the group and cannot play the song, so the group goes on with the next song. When no song of the

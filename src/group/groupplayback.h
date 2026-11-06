@@ -268,7 +268,7 @@ Q_SIGNALS:
     /// A command did not work. For Stale, PlayWins, and SeekTaken the name is the name of the member whose command won.
     void commandRefused(Araeplay::CommandResult reason, const QString &winnerName);
     /// This device cannot play a song. It stays silent for this song and stays in the group.
-    void songSkippedLocally(const QString &songId, const QString &reason);
+    void songSkippedLocally(const QString &songId, const QString &title, const QString &reason);
     /// The group ended for this device: the host ended it (SessionEnded), the host removed the device (Kicked), or the connection was lost.
     void sessionEnded(Araeplay::GroupGuestTransport::Error reason);
     void joinFailed(Araeplay::GroupGuestTransport::Error reason);
