@@ -21,6 +21,12 @@ const QString kShuffleStyleKey = QStringLiteral("ShuffleStyle");
 const QString kAutoContinueKey = QStringLiteral("AutoContinue");
 const QString kRepeatCountKey = QStringLiteral("RepeatCount");
 const QString kNotifyOnSongChangeKey = QStringLiteral("NotifyOnSongChange");
+const QString kMiniPlayerGroup = QStringLiteral("MiniPlayer");
+const QString kMiniPlayerOpenKey = QStringLiteral("Open");
+const QString kMiniPlayerKeepOnTopKey = QStringLiteral("KeepOnTop");
+const QString kMiniPlayerWidthKey = QStringLiteral("Width");
+const QString kMiniPlayerXKey = QStringLiteral("X");
+const QString kMiniPlayerYKey = QStringLiteral("Y");
 const QString kScrobbleGroup = QStringLiteral("Scrobbling");
 const QString kScrobbleEnabledKey = QStringLiteral("Enabled");
 const QString kPrivateModeKey = QStringLiteral("PrivateMode");
@@ -102,7 +108,15 @@ AppSettings::AppSettings(KSharedConfig::Ptr config, QObject *parent)
     , m_sidePanelModule(m_sidePanel.readEntry(kModuleKey, QString()))
     , m_closeToTray(KConfigGroup(m_config, kGeneralGroup).readEntry(kCloseToTrayKey, false))
     , m_notifyOnSongChange(KConfigGroup(m_config, kPlaybackGroup).readEntry(kNotifyOnSongChangeKey, true))
+    , m_miniPlayerOpen(KConfigGroup(m_config, kMiniPlayerGroup).readEntry(kMiniPlayerOpenKey, false))
+    , m_miniPlayerKeepOnTop(KConfigGroup(m_config, kMiniPlayerGroup).readEntry(kMiniPlayerKeepOnTopKey, false))
+    , m_miniPlayerWidth(std::max(0, KConfigGroup(m_config, kMiniPlayerGroup).readEntry(kMiniPlayerWidthKey, 0)))
+    , m_miniPlayerHasPosition(KConfigGroup(m_config, kMiniPlayerGroup).hasKey(kMiniPlayerXKey) && KConfigGroup(m_config, kMiniPlayerGroup).hasKey(kMiniPlayerYKey))
 {
+    if (m_miniPlayerHasPosition) {
+        const KConfigGroup stored(m_config, kMiniPlayerGroup);
+        m_miniPlayerPosition = QPoint(stored.readEntry(kMiniPlayerXKey, 0), stored.readEntry(kMiniPlayerYKey, 0));
+    }
     m_writeTimer.setSingleShot(true);
     m_writeTimer.setInterval(kAudioWriteDelayMs);
     connect(&m_writeTimer, &QTimer::timeout, this, &AppSettings::writePending);
@@ -382,6 +396,50 @@ void AppSettings::setNotifyOnSongChange(bool enabled)
         KConfigGroup(m_config, kPlaybackGroup).writeEntry(kNotifyOnSongChangeKey, enabled);
         m_config->sync();
         Q_EMIT notifyOnSongChangeChanged();
+    }
+}
+
+void AppSettings::setMiniPlayerOpen(bool open)
+{
+    if (m_miniPlayerOpen != open) {
+        m_miniPlayerOpen = open;
+        KConfigGroup(m_config, kMiniPlayerGroup).writeEntry(kMiniPlayerOpenKey, open);
+        m_config->sync();
+        Q_EMIT miniPlayerOpenChanged();
+    }
+}
+
+void AppSettings::setMiniPlayerKeepOnTop(bool enabled)
+{
+    if (m_miniPlayerKeepOnTop != enabled) {
+        m_miniPlayerKeepOnTop = enabled;
+        KConfigGroup(m_config, kMiniPlayerGroup).writeEntry(kMiniPlayerKeepOnTopKey, enabled);
+        m_config->sync();
+        Q_EMIT miniPlayerKeepOnTopChanged();
+    }
+}
+
+void AppSettings::setMiniPlayerWidth(int width)
+{
+    width = std::max(0, width);
+    if (m_miniPlayerWidth != width) {
+        m_miniPlayerWidth = width;
+        KConfigGroup(m_config, kMiniPlayerGroup).writeEntry(kMiniPlayerWidthKey, width);
+        m_config->sync();
+        Q_EMIT miniPlayerWidthChanged();
+    }
+}
+
+void AppSettings::setMiniPlayerPosition(const QPoint &position)
+{
+    if (!m_miniPlayerHasPosition || m_miniPlayerPosition != position) {
+        m_miniPlayerHasPosition = true;
+        m_miniPlayerPosition = position;
+        KConfigGroup group(m_config, kMiniPlayerGroup);
+        group.writeEntry(kMiniPlayerXKey, position.x());
+        group.writeEntry(kMiniPlayerYKey, position.y());
+        m_config->sync();
+        Q_EMIT miniPlayerPositionChanged();
     }
 }
 } // namespace Araeplay

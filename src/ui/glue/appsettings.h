@@ -10,6 +10,7 @@
 #include <KSharedConfig>
 
 #include <QObject>
+#include <QPoint>
 #include <QString>
 #include <QTimer>
 
@@ -18,7 +19,7 @@ namespace Araeplay
 class Playback;
 
 /// The settings that the application remembers between runs: the side panel, the playback settings
-/// (volume, shuffle, repeat, and the play modes), and the options of the settings window. Each change is written to the file at once.
+/// (volume, shuffle, repeat, and the play modes), the state of the mini player, and the options of the settings window. Each change is written to the file at once.
 class AppSettings : public QObject
 {
     Q_OBJECT
@@ -32,6 +33,17 @@ class AppSettings : public QObject
     /// A notification of the desktop shows each new song while the main window is not active. On by default.
     /// Errors always send a notification, also when this option is off (see Notifier).
     Q_PROPERTY(bool notifyOnSongChange READ notifyOnSongChange WRITE setNotifyOnSongChange NOTIFY notifyOnSongChangeChanged)
+
+    /// The mini player is on the screen. The application shows it again at the next start when this is true.
+    Q_PROPERTY(bool miniPlayerOpen READ miniPlayerOpen WRITE setMiniPlayerOpen NOTIFY miniPlayerOpenChanged)
+    /// The mini player stays above the other windows. Off by default. The desktop can ignore it (Wayland).
+    Q_PROPERTY(bool miniPlayerKeepOnTop READ miniPlayerKeepOnTop WRITE setMiniPlayerKeepOnTop NOTIFY miniPlayerKeepOnTopChanged)
+    /// The width of the mini player in logical pixels. 0 means that the user did not set a width.
+    Q_PROPERTY(int miniPlayerWidth READ miniPlayerWidth WRITE setMiniPlayerWidth NOTIFY miniPlayerWidthChanged)
+    /// The position of the mini player on the screen. It is stored only when the platform lets the application know and set
+    /// the position (X11). miniPlayerHasPosition is false until the user moved the window once.
+    Q_PROPERTY(QPoint miniPlayerPosition READ miniPlayerPosition WRITE setMiniPlayerPosition NOTIFY miniPlayerPositionChanged)
+    Q_PROPERTY(bool miniPlayerHasPosition READ miniPlayerHasPosition NOTIFY miniPlayerPositionChanged)
 
 public:
     /// The settings are in the file of "config".
@@ -58,6 +70,30 @@ public:
         return m_notifyOnSongChange;
     }
     void setNotifyOnSongChange(bool enabled);
+    bool miniPlayerOpen() const
+    {
+        return m_miniPlayerOpen;
+    }
+    void setMiniPlayerOpen(bool open);
+    bool miniPlayerKeepOnTop() const
+    {
+        return m_miniPlayerKeepOnTop;
+    }
+    void setMiniPlayerKeepOnTop(bool enabled);
+    int miniPlayerWidth() const
+    {
+        return m_miniPlayerWidth;
+    }
+    void setMiniPlayerWidth(int width);
+    QPoint miniPlayerPosition() const
+    {
+        return m_miniPlayerPosition;
+    }
+    bool miniPlayerHasPosition() const
+    {
+        return m_miniPlayerHasPosition;
+    }
+    void setMiniPlayerPosition(const QPoint &position);
 
     /// Set the volume, the shuffle switch, the repeat mode, and the play modes of a controller to the stored
     /// values, and store each later change. The controller must outlive the object.
@@ -98,6 +134,10 @@ Q_SIGNALS:
     void sidePanelModuleChanged();
     void closeToTrayChanged();
     void notifyOnSongChangeChanged();
+    void miniPlayerOpenChanged();
+    void miniPlayerKeepOnTopChanged();
+    void miniPlayerWidthChanged();
+    void miniPlayerPositionChanged();
 
 private:
     /// Write the values and the user presets of the equalizer to the file.
@@ -112,6 +152,11 @@ private:
     QString m_sidePanelModule;
     bool m_closeToTray;
     bool m_notifyOnSongChange;
+    bool m_miniPlayerOpen;
+    bool m_miniPlayerKeepOnTop;
+    int m_miniPlayerWidth;
+    QPoint m_miniPlayerPosition;
+    bool m_miniPlayerHasPosition;
     Equalizer *m_equalizer = nullptr;
     Playback *m_playback = nullptr;
     Scrobbler *m_scrobbler = nullptr;

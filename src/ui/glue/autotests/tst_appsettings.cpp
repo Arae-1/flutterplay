@@ -47,6 +47,51 @@ private Q_SLOTS:
         KLocalizedString::setApplicationDomain("araeplay");
     }
 
+    void theMiniPlayerIsHiddenByDefaultAndItsStateIsStored()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(QStringLiteral("rc"));
+        {
+            AppSettings settings(KSharedConfig::openConfig(file, KConfig::SimpleConfig));
+            QVERIFY(!settings.miniPlayerOpen());
+            QVERIFY(!settings.miniPlayerKeepOnTop());
+            QCOMPARE(settings.miniPlayerWidth(), 0);
+            QVERIFY(!settings.miniPlayerHasPosition());
+
+            QSignalSpy openSpy(&settings, &AppSettings::miniPlayerOpenChanged);
+            QSignalSpy positionSpy(&settings, &AppSettings::miniPlayerPositionChanged);
+            settings.setMiniPlayerOpen(true);
+            settings.setMiniPlayerOpen(true);
+            QCOMPARE(openSpy.size(), 1);
+            settings.setMiniPlayerKeepOnTop(true);
+            settings.setMiniPlayerWidth(480);
+            settings.setMiniPlayerPosition(QPoint(0, 0));
+            QVERIFY(settings.miniPlayerHasPosition());
+            settings.setMiniPlayerPosition(QPoint(40, 25));
+            settings.setMiniPlayerPosition(QPoint(40, 25));
+            QCOMPARE(positionSpy.size(), 2);
+        }
+        {
+            AppSettings settings(KSharedConfig::openConfig(file, KConfig::SimpleConfig));
+            QVERIFY(settings.miniPlayerOpen());
+            QVERIFY(settings.miniPlayerKeepOnTop());
+            QCOMPARE(settings.miniPlayerWidth(), 480);
+            QVERIFY(settings.miniPlayerHasPosition());
+            QCOMPARE(settings.miniPlayerPosition(), QPoint(40, 25));
+
+            // A width that is not valid gives "no width".
+            settings.setMiniPlayerWidth(-5);
+            QCOMPARE(settings.miniPlayerWidth(), 0);
+            settings.setMiniPlayerOpen(false);
+        }
+        {
+            AppSettings settings(KSharedConfig::openConfig(file, KConfig::SimpleConfig));
+            QVERIFY(!settings.miniPlayerOpen());
+            QCOMPARE(settings.miniPlayerWidth(), 0);
+        }
+    }
+
     void closeToTrayIsOffByDefaultAndIsStored()
     {
         QTemporaryDir dir;
