@@ -32,6 +32,7 @@ araeplay_add_module(uiglue
         Araeplay::integration
         Araeplay::queue
         Araeplay::player
+        Araeplay::group
         Araeplay::scrobble
         Qt6::Core
         Qt6::DBus

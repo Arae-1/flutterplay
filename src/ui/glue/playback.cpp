@@ -2,10 +2,12 @@
 #include "ui/glue/playback.h"
 
 #include "core/queue/shuffle.h"
+#include "group/kdnssdbackend.h"
 #include "ui/glue/session.h"
 
 #include <KLocalizedString>
 
+#include <QCryptographicHash>
 #include <QEventLoop>
 #include <QRandomGenerator>
 #include <QSet>
@@ -29,6 +31,16 @@ LibraryQuery queryFromList(const QVariantMap &list)
     query.sort = list.value(QStringLiteral("sort")).toString();
     return query;
 }
+
+/// The hash that the devices of one group share (DESIGN.md section 6.3): the address of the server, without the user.
+QByteArray serverHashOf(const QString &serverUrl)
+{
+    QString normalized = serverUrl.trimmed().toLower();
+    while (normalized.endsWith(QLatin1Char('/'))) {
+        normalized.chop(1);
+    }
+    return normalized.isEmpty() ? QByteArray() : QCryptographicHash::hash(normalized.toUtf8(), QCryptographicHash::Sha256);
+}
 } // namespace
 
 Playback::Playback(Session *session, QObject *parent)
@@ -38,6 +50,12 @@ Playback::Playback(Session *session, QObject *parent)
 }
 
 Playback::~Playback() = default;
+
+void Playback::setGroupDiscovery(DiscoveryPublisher *publisher, DiscoveryBrowserBackend *browserBackend)
+{
+    m_publisher = publisher;
+    m_browserBackend = browserBackend;
+}
 
 bool Playback::initialize(const MpvPlayer::Options &options, QString *error)
 {
@@ -70,9 +88,30 @@ bool Playback::initialize(const MpvPlayer::Options &options, QString *error)
     });
     connect(m_controller.get(), &PlaybackController::currentSongChanged, this, &Playback::dismissError);
     connect(m_controller.get(), &PlaybackController::moreSongsNeeded, this, &Playback::findMoreSongs);
+    createGroup();
     connect(m_session, &Session::libraryChanged, this, &Playback::bindServer);
     bindServer();
     return true;
+}
+
+void Playback::createGroup()
+{
+    if (!m_publisher) {
+        m_systemPublisher = std::make_unique<KdnssdPublisher>();
+        m_publisher = m_systemPublisher.get();
+    }
+    if (!m_browserBackend) {
+        m_systemBrowserBackend = std::make_unique<KdnssdBrowserBackend>();
+        m_browserBackend = m_systemBrowserBackend.get();
+    }
+    GroupPlayback::Config config;
+    config.publisher = m_publisher;
+    config.browserBackend = m_browserBackend;
+    m_group = std::make_unique<GroupPlayback>(*m_controller, config);
+    // The queue of the player is the queue of the group, so the server must not store it.
+    connect(m_group.get(), &GroupPlayback::inGroupChanged, this, [this]() {
+        setQueueSyncSuspended(m_group->inGroup());
+    });
 }
 
 QList<int> Playback::streamBitRates()
@@ -138,6 +177,11 @@ void Playback::bindServer()
     }
     m_sync.reset();
     m_client = client;
+    // The group belongs to one server: the stream addresses and the song ids are the ones of this server.
+    if (m_group->inGroup() || m_group->isJoining()) {
+        m_group->leave();
+    }
+    m_group->setServerHash(client ? serverHashOf(m_session->serverUrl()) : QByteArray());
     // The songs of the old server mean nothing to the new server.
     m_controller->stop();
     m_queue.clear();
@@ -263,11 +307,22 @@ void Playback::applySongs(const QList<Song> &songs, int startRow, Mode mode)
         break;
     }
     case Mode::PlayNext:
-        m_queue.playNext(songs);
+        enqueue(songs, true);
         break;
     case Mode::Append:
-        m_queue.append(songs);
+        enqueue(songs, false);
         break;
+    }
+}
+
+void Playback::enqueue(const QList<Song> &songs, bool afterCurrent)
+{
+    if (m_group->inGroup()) {
+        m_group->enqueue(songs, afterCurrent ? Placement::AfterCurrent : Placement::End);
+    } else if (afterCurrent) {
+        m_queue.playNext(songs);
+    } else {
+        m_queue.append(songs);
     }
 }
 
@@ -301,14 +356,14 @@ void Playback::playSong(const QVariant &song)
 void Playback::playSongNext(const QVariant &song)
 {
     if (song.canConvert<Song>()) {
-        m_queue.playNext({song.value<Song>()});
+        enqueue({song.value<Song>()}, true);
     }
 }
 
 void Playback::addSongToQueue(const QVariant &song)
 {
     if (song.canConvert<Song>()) {
-        m_queue.append({song.value<Song>()});
+        enqueue({song.value<Song>()}, false);
     }
 }
 

@@ -5,6 +5,7 @@
 #include "core/player/playbackcontroller.h"
 #include "core/queue/playqueuemodel.h"
 #include "core/queue/playqueuesync.h"
+#include "group/groupplayback.h"
 #include "ui/glue/equalizer.h"
 #include "ui/glue/replaygain.h"
 
@@ -15,6 +16,8 @@
 
 namespace Araeplay
 {
+class DiscoveryBrowserBackend;
+class DiscoveryPublisher;
 class Session;
 
 /// Playback for the user interface: the audio player, the play queue, and the sync of the queue with the server.
@@ -27,6 +30,12 @@ class Session;
 /// "albumId", "artistId", "genre", "playlistId", "starredOnly", and "sort". All keys are optional.
 /// A list holds at most kMaxListSongs songs.
 ///
+/// Group playing: the object owns a GroupPlayback (group()). While the device is in a group, the queue of the player is the queue of
+/// the group, the queue sync of the server is suspended, and the functions that change the queue become commands of the group:
+/// - play, shufflePlay, and playSong replace the queue of the group. A member in mode 2 cannot do that: the group refuses the command.
+/// - playNext, addToQueue, playSongNext, and addSongToQueue put songs in the queue of the group. A member in mode 2 suggests the songs.
+/// The group reports a refusal with its signal commandRefused(). Outside of a group, nothing changes. A change of the server ends the group.
+///
 /// When the play mode "auto continue" is on and the queue ends, the object asks the server for similar songs
 /// (getSimilarSongs2, for the artist of the last song) and, if there are none, for random songs.
 class Playback : public QObject
@@ -36,6 +45,8 @@ class Playback : public QObject
     Q_PROPERTY(Araeplay::PlayQueueModel *queue READ queue CONSTANT)
     Q_PROPERTY(Araeplay::Equalizer *equalizer READ equalizer CONSTANT)
     Q_PROPERTY(Araeplay::ReplayGain *replayGain READ replayGain CONSTANT)
+    /// Group playing. Null until initialize() has worked.
+    Q_PROPERTY(Araeplay::GroupPlayback *group READ group CONSTANT)
     /// The most kilobits per second that the server sends for a song, or 0 for the original file. The value is one of streamBitRates.
     /// A change applies to the songs that load after it. The song that plays keeps its stream.
     Q_PROPERTY(int maxStreamBitRate READ maxStreamBitRate WRITE setMaxStreamBitRate NOTIFY maxStreamBitRateChanged)
@@ -63,6 +74,10 @@ public:
     explicit Playback(Session *session, QObject *parent = nullptr);
     ~Playback() override;
 
+    /// Use these objects to announce and to find groups, instead of the mDNS service of the system. The objects must outlive this object.
+    /// Call this before initialize().
+    void setGroupDiscovery(DiscoveryPublisher *publisher, DiscoveryBrowserBackend *browserBackend);
+
     /// Start the audio player. Return false on failure. The error text is then in "error".
     /// Call this once, before any other function.
     bool initialize(const MpvPlayer::Options &options, QString *error = nullptr);
@@ -82,6 +97,10 @@ public:
     ReplayGain *replayGain()
     {
         return &m_replayGain;
+    }
+    GroupPlayback *group() const
+    {
+        return m_group.get();
     }
     QString errorMessage() const
     {
@@ -153,12 +172,16 @@ private:
         int startRow = 0;
     };
 
+    /// Put songs after the current song or at the end of the queue. In a group, the group does it.
+    void enqueue(const QList<Song> &songs, bool afterCurrent);
     void useList(const QVariantMap &list, int row, Mode mode);
     void applySongs(const QList<Song> &songs, int startRow, Mode mode);
     /// Answer the controller when the queue has ended: get similar or random songs from the server.
     void findMoreSongs(const Song &lastSong);
     /// Follow a change of the server of the session.
     void bindServer();
+    /// Make the group and its discovery.
+    void createGroup();
     void setError(const QString &message);
 
     Session *m_session;
@@ -168,6 +191,12 @@ private:
     PlayQueueModel m_queue;
     std::unique_ptr<PlaybackController> m_controller;
     std::unique_ptr<PlayQueueSync> m_sync;
+    DiscoveryPublisher *m_publisher = nullptr;
+    DiscoveryBrowserBackend *m_browserBackend = nullptr;
+    /// The mDNS objects of the system, when setGroupDiscovery() was not called. The group uses them, so they come first.
+    std::unique_ptr<DiscoveryPublisher> m_systemPublisher;
+    std::unique_ptr<DiscoveryBrowserBackend> m_systemBrowserBackend;
+    std::unique_ptr<GroupPlayback> m_group;
     SubsonicClient *m_client = nullptr;
     QString m_errorMessage;
     int m_maxStreamBitRate = 0;

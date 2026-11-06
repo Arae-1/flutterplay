@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // These tests use the fake server only. No test talks to a real server.
 #include "core/player/clicktrack.h"
+#include "testing/fakediscovery.h"
 #include "testing/fakenavidrome.h"
 #include "testing/memorycredentialstore.h"
 #include "ui/glue/playback.h"
@@ -35,7 +36,10 @@ private:
             : session(test->m_data.path(), test->m_cache.path(), &test->m_credentials)
             , playback(&session)
         {
+            playback.setGroupDiscovery(&publisher, &browserBackend);
         }
+        FakePublisher publisher;
+        FakeBrowserBackend browserBackend;
         Session session;
         Playback playback;
     };
@@ -542,6 +546,60 @@ private Q_SLOTS:
         QTRY_COMPARE_WITH_TIMEOUT(server.playQueueSaves, 1, 10'000);
         QCOMPARE(server.playQueue.ids, queueIds(*f->playback.queue()));
         QCOMPARE(server.playQueue.changedBy, QStringLiteral("araeplay"));
+    }
+
+    void inAGroupTheListActionsGoThroughTheGroup()
+    {
+        FakeNavidrome server(1, 1, 3);
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(f->session);
+        QTRY_VERIFY_WITH_TIMEOUT(server.hits(QStringLiteral("/rest/getPlayQueueByIndex")) == 1, 10'000);
+        QTest::qWait(100);
+
+        // The own queue waits aside while the device is in the group.
+        f->playback.addSongToQueue(QVariant::fromValue(Song{.id = QStringLiteral("own")}));
+        QTRY_COMPARE_WITH_TIMEOUT(server.playQueueSaves, 1, 10'000);
+        GroupPlayback *group = f->playback.group();
+        QVERIFY(group);
+        QVERIFY(group->host(QStringLiteral("Room"), GroupMode::Equal));
+        QVERIFY(f->publisher.active);
+        QVERIFY(f->playback.queue()->count() == 0);
+
+        // The group stores the songs. The player gets them from the group.
+        f->playback.addToQueue({{QStringLiteral("albumId"), QStringLiteral("al0-0")}});
+        QTRY_COMPARE_WITH_TIMEOUT(int(group->state().queue.size()), 3, 10'000);
+        QCOMPARE(queueIds(*f->playback.queue()).size(), 3);
+        QVERIFY(!queueIds(*f->playback.queue()).contains(QStringLiteral("own")));
+        f->playback.addSongToQueue(QVariant::fromValue(Song{.id = QStringLiteral("s0-0-0"), .title = QStringLiteral("T")}));
+        QCOMPARE(int(group->state().queue.size()), 4);
+
+        // The song is the next song. The order of a list stays.
+        f->playback.playNext({{QStringLiteral("albumId"), QStringLiteral("al0-0")}});
+        QTRY_COMPARE_WITH_TIMEOUT(int(group->state().queue.size()), 7, 10'000);
+
+        // A play replaces the queue of the group.
+        f->playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 1);
+        QTRY_COMPARE_WITH_TIMEOUT(int(group->state().queue.size()), 3, 10'000);
+        QTRY_VERIFY_WITH_TIMEOUT(f->playback.controller()->isPlaying(), 15'000);
+        QCOMPARE(f->playback.queue()->currentIndex(), 1);
+
+        // The server never gets the queue of the group.
+        QTest::qWait(2600);
+        QCOMPARE(server.playQueueSaves, 1);
+        QCOMPARE(server.playQueue.ids, QStringList{QStringLiteral("own")});
+
+        // The own queue comes back, and the server stays as it is.
+        group->leave();
+        QCOMPARE(queueIds(*f->playback.queue()), QStringList{QStringLiteral("own")});
+        QVERIFY(!f->publisher.active);
+        QTest::qWait(2600);
+        QCOMPARE(server.playQueueSaves, 1);
+        QCOMPARE(server.playQueue.ids, QStringList{QStringLiteral("own")});
+
+        // Outside of the group the queue is written again.
+        f->playback.addSongToQueue(QVariant::fromValue(Song{.id = QStringLiteral("s0-0-1")}));
+        QTRY_COMPARE_WITH_TIMEOUT(server.playQueueSaves, 2, 10'000);
     }
 
     void shutdownWritesAtOnce()
