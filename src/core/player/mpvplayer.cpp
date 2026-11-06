@@ -183,6 +183,12 @@ void MpvPlayer::setVolume(double percent)
     mpv_set_property_async(m_handle, CommandReply, "volume", MPV_FORMAT_DOUBLE, &percent);
 }
 
+void MpvPlayer::setMuted(bool muted)
+{
+    int flag = muted ? 1 : 0;
+    mpv_set_property_async(m_handle, CommandReply, "mute", MPV_FORMAT_FLAG, &flag);
+}
+
 void MpvPlayer::setEqualizer(const EqualizerSettings &settings)
 {
     m_equalizer = settings.clamped();

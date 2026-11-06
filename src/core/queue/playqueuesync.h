@@ -62,6 +62,15 @@ public:
     /// Tell the sync whether a song plays. A change to "not playing" writes the queue at once.
     void setPlaying(bool playing);
 
+    /// Stop the writes while the queue is not the queue of the user, for example in a group session. The changes of the queue
+    /// in this time are not written, also not when the sync resumes: only a change after the resume starts a write.
+    /// A write that is on its way ends normally.
+    void setSuspended(bool suspended);
+    bool isSuspended() const
+    {
+        return m_suspended;
+    }
+
     /// Write the queue now when a write waits for its delay. Use it when the application quits.
     void flush();
     /// True while a write is on its way to the server.
@@ -91,6 +100,7 @@ private:
     bool m_enabled = false; ///< The stored queue has been read. Writes are allowed.
     bool m_localChange = false; ///< The queue changed before the read ended.
     bool m_applying = false;
+    bool m_suspended = false;
     bool m_saving = false;
     bool m_savePending = false; ///< A write was due while another write was on its way.
 };

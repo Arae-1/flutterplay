@@ -138,6 +138,11 @@ public:
     {
         return m_queue->currentIndex() >= 0;
     }
+    /// True when a song is loaded or loading in the player, also when it is paused.
+    bool isActive() const
+    {
+        return m_active;
+    }
     bool hasNext() const
     {
         return m_hasNext;
@@ -160,6 +165,11 @@ public:
         return m_volume;
     }
     void setVolume(int percent);
+    /// Mute the output without a change of the volume. The mute is not stored.
+    void setMuted(bool muted)
+    {
+        m_player->setMuted(muted);
+    }
     /// The volume step of one command of the user (tray scroll, global shortcut), in percent.
     static constexpr int kVolumeStep = 5;
     /// Change the volume by "steps" times kVolumeStep percent. A negative value lowers the volume. The volume stays from 0 to 100.

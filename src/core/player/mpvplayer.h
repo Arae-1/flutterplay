@@ -83,6 +83,8 @@ public:
     void setSpeed(double speed);
     /// Set the volume. 0 is silent and 100 is the volume of the file.
     void setVolume(double percent);
+    /// Mute the output. The volume stays as it is.
+    void setMuted(bool muted);
     /// Set the gain of the file that plays now, in dB. It is the mpv option "volume-gain", which mpv applies on top of the
     /// volume, and it is only for this file: mpv sets the old value again when the file ends. The gain of the next file comes with
     /// setNext(). A change while the file plays is live, so the stream does not restart. When no file is loaded, the player

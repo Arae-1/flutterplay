@@ -148,6 +148,7 @@ void Playback::bindServer()
     PlayQueueSync::Timing timing;
     timing.positionIntervalMs = m_queueWriteInterval * 1000;
     m_sync = std::make_unique<PlayQueueSync>(client, &m_queue, timing);
+    m_sync->setSuspended(m_queueSyncSuspended);
     connect(m_sync.get(), &PlayQueueSync::restored, this, [this](const ServerPlayQueue &stored) {
         m_controller->restore(stored.songs, stored.currentIndex, stored.positionMs);
     });
@@ -161,6 +162,14 @@ void Playback::bindServer()
         m_sync->restore();
     } else {
         m_sync->skipRestore();
+    }
+}
+
+void Playback::setQueueSyncSuspended(bool suspended)
+{
+    m_queueSyncSuspended = suspended;
+    if (m_sync) {
+        m_sync->setSuspended(suspended);
     }
 }
 

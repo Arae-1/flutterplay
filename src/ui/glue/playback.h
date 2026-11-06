@@ -127,6 +127,10 @@ public:
 
     Q_INVOKABLE void dismissError();
 
+    /// Stop or resume the writes of the queue to the server. A group session suspends them, because the queue is then the queue of the group.
+    /// The state stays when the server changes.
+    void setQueueSyncSuspended(bool suspended);
+
     /// Write the queue to the server and wait until the write has ended (at most two seconds).
     /// Call this when the application quits.
     void shutdown();
@@ -169,5 +173,6 @@ private:
     int m_maxStreamBitRate = 0;
     bool m_restoreQueue = true;
     int m_queueWriteInterval = kDefaultQueueWriteInterval;
+    bool m_queueSyncSuspended = false;
 };
 } // namespace Araeplay

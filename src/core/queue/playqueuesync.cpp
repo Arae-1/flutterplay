@@ -26,9 +26,18 @@ PlayQueueSync::PlayQueueSync(SubsonicClient *client, PlayQueueModel *queue, cons
     });
 }
 
+void PlayQueueSync::setSuspended(bool suspended)
+{
+    m_suspended = suspended;
+    if (suspended) {
+        m_saveTimer.stop();
+        m_savePending = false;
+    }
+}
+
 void PlayQueueSync::handleQueueChange()
 {
-    if (m_applying) {
+    if (m_applying || m_suspended) {
         return;
     }
     if (!m_enabled) {
@@ -85,7 +94,7 @@ void PlayQueueSync::flush()
 void PlayQueueSync::saveNow()
 {
     m_saveTimer.stop();
-    if (!m_enabled) {
+    if (!m_enabled || m_suspended) {
         return;
     }
     if (m_saving) {
