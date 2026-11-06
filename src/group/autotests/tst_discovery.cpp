@@ -55,7 +55,7 @@ DiscoveredService makeService(const QString &key, const GroupRecord &record, qui
     DiscoveredService service;
     service.key = key;
     service.hostName = QStringLiteral("host-") + key + QStringLiteral(".local");
-    service.addresses = {QHostAddress(QStringLiteral("192.168.1.20"))};
+    service.addresses = {QHostAddress(QStringLiteral("192.0.2.20"))};
     service.port = port;
     service.txt = *toTxt(record);
     return service;
@@ -252,7 +252,7 @@ private Q_SLOTS:
         const QModelIndex row = browser.index(0);
         QCOMPARE(row.data(GroupBrowser::GroupNameRole).toString(), QStringLiteral("Kitchen"));
         QCOMPARE(row.data(GroupBrowser::HostNameRole).toString(), QStringLiteral("host-a.local"));
-        QCOMPARE(row.data(GroupBrowser::AddressesRole).toStringList(), QStringList{u"192.168.1.20"_s});
+        QCOMPARE(row.data(GroupBrowser::AddressesRole).toStringList(), QStringList{u"192.0.2.20"_s});
         QCOMPARE(row.data(GroupBrowser::PortRole).toInt(), 4001);
         QCOMPARE(row.data(GroupBrowser::MemberCountRole).toInt(), 2);
         QCOMPARE(row.data(GroupBrowser::ProtocolVersionRole).toInt(), recordVersion);
