@@ -138,6 +138,14 @@ public:
         value.album = text(SessionLimits::maxTextChars);
         return value;
     }
+    ProbeSample probeSample()
+    {
+        ProbeSample value;
+        value.songId = text(SessionLimits::maxSongIdChars);
+        value.title = text(SessionLimits::maxTextChars);
+        value.artist = text(SessionLimits::maxTextChars);
+        return value;
+    }
     QueueItem item()
     {
         QueueItem value;
@@ -342,6 +350,16 @@ QByteArray encode(const Notice &message)
     return Writer().text(message.memberName).u8(quint8(message.action)).take();
 }
 
+QByteArray encode(const Probe &message)
+{
+    Writer writer;
+    writer.u32(quint32(message.samples.size()));
+    for (const ProbeSample &sample : message.samples) {
+        writer.text(sample.songId).text(sample.title).text(sample.artist);
+    }
+    return writer.take();
+}
+
 QByteArray encode(const Result &message)
 {
     return Writer().u32(message.requestId).u8(quint8(message.result)).text(message.winnerName).take();
@@ -483,6 +501,16 @@ std::optional<Notice> decodeNotice(QByteArrayView payload)
     Notice message;
     message.memberName = reader.text(maxNameUnits);
     message.action = reader.enumeration<NoticeAction>(1, 6);
+    return result(reader, std::move(message));
+}
+
+std::optional<Probe> decodeProbe(QByteArrayView payload)
+{
+    Reader reader(payload);
+    Probe message;
+    for (int i = reader.count(SessionLimits::maxProbeSamples); i > 0; --i) {
+        message.samples.append(reader.probeSample());
+    }
     return result(reader, std::move(message));
 }
 

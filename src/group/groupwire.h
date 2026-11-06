@@ -37,6 +37,7 @@ enum class MessageType : quint8 {
     SuggestionRemoved = 25,
     Notice = 26,
     CommandResult = 27,
+    Probe = 28,
 
     // Member to host: the control layer.
     Hello = 32,

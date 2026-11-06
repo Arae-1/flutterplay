@@ -176,6 +176,10 @@ struct SuggestionRemoved {
     quint64 suggestionId = 0;
     SuggestionEnd end = SuggestionEnd::Rejected;
 };
+/// The host sends up to `SessionLimits::maxProbeSamples` songs after the snapshot. The member checks them against its own server.
+struct Probe {
+    QList<ProbeSample> samples;
+};
 struct Result {
     quint32 requestId = 0;
     CommandResult result = CommandResult::Ok;
@@ -203,6 +207,7 @@ QByteArray encode(const Members &message);
 QByteArray encode(const SuggestionAdded &message);
 QByteArray encode(const SuggestionRemoved &message);
 QByteArray encode(const Notice &message);
+QByteArray encode(const Probe &message);
 QByteArray encode(const Result &message);
 
 std::optional<Hello> decodeHello(QByteArrayView payload);
@@ -218,6 +223,7 @@ std::optional<Members> decodeMembers(QByteArrayView payload);
 std::optional<SuggestionAdded> decodeSuggestionAdded(QByteArrayView payload);
 std::optional<SuggestionRemoved> decodeSuggestionRemoved(QByteArrayView payload);
 std::optional<Notice> decodeNotice(QByteArrayView payload);
+std::optional<Probe> decodeProbe(QByteArrayView payload);
 std::optional<Result> decodeResult(QByteArrayView payload);
 } // namespace SessionWire
 } // namespace Araeplay

@@ -33,6 +33,7 @@ inline constexpr int maxSuggestions = 100;
 inline constexpr int maxSongIdChars = 64;
 inline constexpr int maxTextChars = 200; ///< title, artist, album
 inline constexpr int maxNameChars = 32;
+inline constexpr int maxProbeSamples = 5; ///< songs in the server probe at the join
 } // namespace SessionLimits
 
 /// The window for conflicting transport commands of different members, in nanoseconds (DESIGN.md section 6.13).
@@ -48,6 +49,15 @@ struct SongInfo {
     bool operator==(const SongInfo &) const = default;
     /// True when the id is not empty and all fields are inside the limits.
     bool isValid() const;
+};
+
+/// A song that the host sends in the probe at the join (DESIGN.md section 6.13). The member looks it up on its own server.
+struct ProbeSample {
+    QString songId;
+    QString title;
+    QString artist;
+
+    bool operator==(const ProbeSample &) const = default;
 };
 
 struct QueueItem {

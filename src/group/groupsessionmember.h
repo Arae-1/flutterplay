@@ -84,6 +84,8 @@ Q_SIGNALS:
     void suggestionResolved(const Araeplay::Suggestion &suggestion, Araeplay::SuggestionEnd end);
     /// An update did not fit to the state. The object asked for a new snapshot.
     void desynced();
+    /// The host sent the probe songs after the join. The list is never empty.
+    void probeReceived(const QList<Araeplay::ProbeSample> &samples);
 
 private:
     void applySnapshot(const SessionMessages::Snapshot &snapshot);
@@ -103,3 +105,5 @@ private:
     quint32 m_nextRequestId = 1;
 };
 } // namespace Araeplay
+
+Q_DECLARE_METATYPE(Araeplay::ProbeSample)

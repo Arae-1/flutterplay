@@ -9,6 +9,8 @@
 #include <QByteArrayView>
 #include <QObject>
 
+#include <functional>
+
 namespace Araeplay
 {
 /// The logic of the host for the queue, the modes, the suggestions, and the notices (DESIGN.md section 6.13).
@@ -35,6 +37,8 @@ public:
         /// The time source of the conflict window. Null means the system clock. The clock must stay valid
         /// as long as this object exists.
         const Clock *clock = nullptr;
+        /// Gives up to `count` songs of the library for the server probe, when the queue has too few songs. Optional.
+        std::function<QList<SongInfo>(int count)> sampleSongs;
     };
 
     /// The sender must stay valid as long as this object exists.
@@ -126,6 +130,8 @@ private:
     void publishPlayback();
     void publishMembers(quint32 except);
     void sendSnapshot(quint32 member);
+    /// Send the probe after the snapshot: songs of the queue first, then songs of `sampleSongs`. Send nothing without songs.
+    void sendProbe(quint32 member);
     void sendToAll(quint8 type, const QByteArray &payload, quint32 except = hostMemberId);
     QString uniqueName(const QString &wanted) const;
 
@@ -137,5 +143,6 @@ private:
     SystemClock m_systemClock;
     const Clock &m_clock;
     LastTransport m_last;
+    std::function<QList<SongInfo>(int)> m_sampleSongs;
 };
 } // namespace Araeplay

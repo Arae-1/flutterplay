@@ -12,11 +12,13 @@
 #include <QTest>
 
 #include <deque>
+#include <functional>
 #include <map>
 #include <memory>
 
 using namespace Araeplay;
 using GroupWire::MessageType;
+using namespace Qt::StringLiterals;
 
 Q_DECLARE_METATYPE(Araeplay::CommandResult)
 Q_DECLARE_METATYPE(Araeplay::Notice)
@@ -103,7 +105,7 @@ public:
     struct Peer;
 
     explicit Net(GroupMode mode = GroupMode::Equal)
-        : host(*this, {mode, QStringLiteral("Host"), &clock})
+        : host(*this, {mode, QStringLiteral("Host"), &clock, [this](int count) { return sampler ? sampler(count) : QList<SongInfo>(); }})
     {
     }
 
@@ -116,6 +118,7 @@ public:
 
     void send(quint32 member, quint8 type, const QByteArray &payload) override
     {
+        probesSent += type == quint8(MessageType::Probe) ? 1 : 0;
         m_packets.push_back({false, member, type, payload});
     }
 
@@ -125,6 +128,9 @@ public:
     std::map<quint32, std::unique_ptr<Peer>> peers;
     // Test hooks: drop all messages of this type from the host.
     std::optional<quint8> dropType;
+    // The library songs that the host gives for the probe, and the number of probe messages that it sent.
+    std::function<QList<SongInfo>(int)> sampler;
+    int probesSent = 0;
 
 private:
     struct Packet {
@@ -144,6 +150,7 @@ struct Net::Peer : GroupSessionMember::Sender {
         , id(id)
         , member(*this, name)
     {
+        QObject::connect(&member, &GroupSessionMember::probeReceived, &member, [this](const QList<ProbeSample> &samples) { probes.append(samples); });
     }
     bool send(quint8 type, const QByteArray &payload) override
     {
@@ -153,6 +160,7 @@ struct Net::Peer : GroupSessionMember::Sender {
     Net &net;
     quint32 id;
     GroupSessionMember member;
+    QList<QList<ProbeSample>> probes; ///< The sample lists that the member received.
 };
 
 Net::Peer &Net::join(const QString &name)
@@ -295,6 +303,97 @@ private Q_SLOTS:
         QCOMPARE(notice->action, NoticeAction::Seek);
         QVERIFY(decodePlayback(encode(Playback{3, 1, true, 5, false, RepeatMode::One})));
         QVERIFY(decodeResult(encode(Result{1, CommandResult::ItemGone, {}})));
+    }
+
+    void probeSurvivesTheEncodingAndHasLimits()
+    {
+        using namespace SessionWire;
+        const Probe probe{{{QStringLiteral("a"), QStringLiteral("Title"), QStringLiteral("Artist")}, {QStringLiteral("b"), {}, {}}}};
+        const auto back = decodeProbe(encode(probe));
+        QVERIFY(back);
+        QCOMPARE(back->samples, probe.samples);
+        QVERIFY(decodeProbe(encode(Probe{})));
+
+        Probe full;
+        for (int i = 0; i < SessionLimits::maxProbeSamples; ++i) {
+            full.samples.append({QString::number(i), {}, {}});
+        }
+        QVERIFY(decodeProbe(encode(full)));
+        full.samples.append({QStringLiteral("x"), {}, {}});
+        QVERIFY(!decodeProbe(encode(full)));
+
+        const QByteArray good = encode(probe);
+        QVERIFY(!decodeProbe(QByteArray(good).append('x')));
+        QVERIFY(!decodeProbe(good.left(good.size() - 1)));
+        QVERIFY(!decodeProbe(encode(Probe{{{QString(SessionLimits::maxSongIdChars + 1, QLatin1Char('x')), {}, {}}}})));
+        QVERIFY(!decodeProbe(encode(Probe{{{QStringLiteral("a"), QString(SessionLimits::maxTextChars + 1, QLatin1Char('x')), {}}}})));
+        QVERIFY(!decodeProbe(encode(Probe{{{QStringLiteral("a"), {}, QString(SessionLimits::maxTextChars + 1, QLatin1Char('x'))}}})));
+    }
+
+    void probeTakesSongsOfTheQueueFirst()
+    {
+        Net net;
+        net.sampler = [](int count) {
+            QList<SongInfo> library;
+            for (int i = 0; i < count; ++i) {
+                library.append(song(QStringLiteral("lib%1").arg(i)));
+            }
+            return library;
+        };
+        // The queue has 2 songs, one of them twice. The library gives the rest, up to 5 samples.
+        QCOMPARE(net.host.applyCommand(hostMemberId, add(QStringLiteral("q1"))), CommandResult::Ok);
+        QCOMPARE(net.host.applyCommand(hostMemberId, add(QStringLiteral("q2"))), CommandResult::Ok);
+        QCOMPARE(net.host.applyCommand(hostMemberId, add(QStringLiteral("q1"))), CommandResult::Ok);
+        auto &sam = net.join(QStringLiteral("Sam"));
+        QCOMPARE(sam.probes.size(), 1);
+        QStringList probed;
+        for (const ProbeSample &sample : sam.probes.first()) {
+            probed.append(sample.songId);
+        }
+        QCOMPARE(probed, (QStringList{u"q1"_s, u"q2"_s, u"lib0"_s, u"lib1"_s, u"lib2"_s}));
+        QCOMPARE(sam.probes.first().first().title, song(QStringLiteral("q1")).title);
+    }
+
+    void probeAsksTheLibraryOnlyForTheMissingSongs()
+    {
+        Net net;
+        int asked = -1;
+        net.sampler = [&asked](int count) {
+            asked = count;
+            return QList<SongInfo>{};
+        };
+        for (int i = 0; i < 8; ++i) {
+            net.host.applyCommand(hostMemberId, add(QStringLiteral("q%1").arg(i)));
+        }
+        auto &sam = net.join(QStringLiteral("Sam"));
+        // 8 queue songs fill the probe. The library is not asked.
+        QCOMPARE(asked, -1);
+        QCOMPARE(sam.probes.first().size(), SessionLimits::maxProbeSamples);
+    }
+
+    void probeIsNotSentWithoutSongs()
+    {
+        Net net;
+        auto &sam = net.join(QStringLiteral("Sam"));
+        QCOMPARE(net.probesSent, 0);
+        QVERIFY(sam.probes.isEmpty());
+        // A sampler without songs gives the same result. The join works.
+        net.sampler = [](int) { return QList<SongInfo>(); };
+        auto &kim = net.join(QStringLiteral("Kim"));
+        QCOMPARE(net.probesSent, 0);
+        QVERIFY(kim.member.isJoined());
+    }
+
+    void probeSkipsInvalidAndRepeatedLibrarySongs()
+    {
+        Net net;
+        net.sampler = [](int) {
+            SongInfo noId;
+            return QList<SongInfo>{noId, song(QStringLiteral("a")), song(QStringLiteral("a"))};
+        };
+        auto &sam = net.join(QStringLiteral("Sam"));
+        QCOMPARE(sam.probes.first().size(), 1);
+        QCOMPARE(sam.probes.first().first().songId, QStringLiteral("a"));
     }
 
     void badPayloadsAreRejected()
@@ -1124,7 +1223,7 @@ private Q_SLOTS:
     {
         GroupHostTransport hostTransport{GroupHostTransport::Config{}};
         QVERIFY(hostTransport.listen(QHostAddress::LocalHost, 0));
-        SessionHostLink hostLink(hostTransport, {GroupMode::HostControl, QStringLiteral("Host")});
+        SessionHostLink hostLink(hostTransport, {GroupMode::HostControl, QStringLiteral("Host"), nullptr, {}});
         GroupSessionHost &host = hostLink.session();
 
         GroupGuestTransport samTransport{GroupGuestTransport::Config{}};

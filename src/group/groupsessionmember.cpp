@@ -55,6 +55,11 @@ void GroupSessionMember::handleMessage(quint8 messageType, QByteArrayView payloa
             Q_EMIT commandFinished(message->requestId, message->result, message->winnerName);
         }
         return;
+    case MessageType::Probe:
+        if (const auto message = decodeProbe(payload); message && m_joined && !message->samples.isEmpty()) {
+            Q_EMIT probeReceived(message->samples);
+        }
+        return;
     case MessageType::Notice:
         if (const auto message = decodeNotice(payload); message && m_joined) {
             Q_EMIT notice(*message);

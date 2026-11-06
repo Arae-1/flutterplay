@@ -5,6 +5,8 @@
 
 #include <QRandomGenerator>
 
+#include <algorithm>
+
 namespace Araeplay
 {
 using GroupWire::MessageType;
@@ -21,6 +23,7 @@ GroupSessionHost::GroupSessionHost(Sender &sender, const Config &config, QObject
     : QObject(parent)
     , m_sender(sender)
     , m_clock(config.clock ? *config.clock : m_systemClock)
+    , m_sampleSongs(config.sampleSongs)
 {
     m_state.mode = config.mode;
     m_state.members.append({hostMemberId, sanitizeMemberName(config.hostName, QStringLiteral("Host"))});
@@ -424,6 +427,7 @@ void GroupSessionHost::handleMessage(quint32 member, quint8 messageType, QByteAr
         m_state.members.append({member, name});
         ++m_state.version;
         sendSnapshot(member);
+        sendProbe(member);
         publishMembers(member);
         Q_EMIT membersChanged();
         Q_EMIT memberJoined(name);
@@ -618,6 +622,30 @@ void GroupSessionHost::publishMembers(quint32 except)
 void GroupSessionHost::sendSnapshot(quint32 member)
 {
     m_sender.send(member, type(MessageType::Snapshot), SessionWire::encode(SessionMessages::Snapshot{m_state, member, m_state.findMember(member)->name}));
+}
+
+void GroupSessionHost::sendProbe(quint32 member)
+{
+    SessionMessages::Probe probe;
+    const auto add = [&probe](const SongInfo &song) {
+        const bool known = std::any_of(probe.samples.cbegin(), probe.samples.cend(), [&song](const ProbeSample &sample) {
+            return sample.songId == song.songId;
+        });
+        if (!known && song.isValid() && probe.samples.size() < SessionLimits::maxProbeSamples) {
+            probe.samples.append({song.songId, song.title, song.artist});
+        }
+    };
+    for (const QueueItem &item : std::as_const(m_state.queue)) {
+        add(item.song);
+    }
+    if (m_sampleSongs && probe.samples.size() < SessionLimits::maxProbeSamples) {
+        for (const SongInfo &song : m_sampleSongs(SessionLimits::maxProbeSamples - int(probe.samples.size()))) {
+            add(song);
+        }
+    }
+    if (!probe.samples.isEmpty()) {
+        m_sender.send(member, type(MessageType::Probe), SessionWire::encode(probe));
+    }
 }
 
 void GroupSessionHost::sendToAll(quint8 messageType, const QByteArray &payload, quint32 except)
