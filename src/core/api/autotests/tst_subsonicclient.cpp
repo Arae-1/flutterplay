@@ -384,15 +384,25 @@ private Q_SLOTS:
         QVERIFY(!query.hasQueryItem(QStringLiteral("format")));
     }
 
+    void streamUrlWithAnOffsetStartsLaterInTheSong()
+    {
+        SubsonicClient client(profileFor(QUrl(QStringLiteral("http://host"))), kPassword, &m_transport);
+        const QUrlQuery query(client.streamUrl(QStringLiteral("s1"), 192, 75));
+        QCOMPARE(query.queryItemValue(QStringLiteral("maxBitRate")), QStringLiteral("192"));
+        QCOMPARE(query.queryItemValue(QStringLiteral("timeOffset")), QStringLiteral("75"));
+        QVERIFY(!QUrlQuery(client.streamUrl(QStringLiteral("s1"), 192)).hasQueryItem(QStringLiteral("timeOffset")));
+    }
+
     void detectsCapabilities()
     {
         MockHttpServer server;
         QVERIFY(server.start());
         server.setHandler([](const MockRequest &) {
-            return json(okBody(R"("openSubsonicExtensions":[{"name":"indexBasedQueue","versions":[1]},{"name":"formPost","versions":[1]}])"));
+            return json(okBody(R"("openSubsonicExtensions":[{"name":"indexBasedQueue","versions":[1]},{"name":"formPost","versions":[1]},{"name":"transcodeOffset","versions":[1]}])"));
         });
         SubsonicClient client(profileFor(server.url()), kPassword, &m_transport);
         QVERIFY(!client.capabilities().indexBasedQueue);
+        QVERIFY(!client.capabilities().transcodeOffset);
         bool done = false;
         client.detectCapabilities(this, [&done]() {
             done = true;
@@ -400,6 +410,7 @@ private Q_SLOTS:
         QTRY_VERIFY(done);
         QVERIFY(client.capabilities().indexBasedQueue);
         QVERIFY(client.capabilities().formPost);
+        QVERIFY(client.capabilities().transcodeOffset);
     }
 
     void failedCapabilityReadGivesPlainCapabilities()

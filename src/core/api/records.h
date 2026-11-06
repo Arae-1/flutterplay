@@ -216,6 +216,7 @@ struct ServerPlayQueue {
 struct ServerCapabilities {
     bool indexBasedQueue = false; ///< getPlayQueueByIndex and savePlayQueueByIndex.
     bool formPost = false; ///< The server reads the arguments from a POST body.
+    bool transcodeOffset = false; ///< The call "stream" starts a song at the parameter "timeOffset", also when the server transcodes it.
 };
 
 /// The state of the library scan on the server.

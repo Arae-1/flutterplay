@@ -328,6 +328,8 @@ ApiResult<ServerCapabilities> parseCapabilities(const QJsonObject &response)
             capabilities.indexBasedQueue = true;
         } else if (name == QLatin1String("formPost")) {
             capabilities.formPost = true;
+        } else if (name == QLatin1String("transcodeOffset")) {
+            capabilities.transcodeOffset = true;
         }
     }
     return capabilities;
