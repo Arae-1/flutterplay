@@ -216,6 +216,26 @@ private Q_SLOTS:
         QTRY_VERIFY(box->property("checked").toBool());
     }
 
+    void thePlaybackCategorySwitchesTheNotificationForSongs()
+    {
+        UiFixture fixture(configFile("notifysong"));
+        QVERIFY(fixture.load());
+        QVERIFY(openSettings(fixture.window, QStringLiteral("playback")));
+        QQuickWindow *settings = settingsWindow(fixture.window);
+        QQuickItem *box = nullptr;
+        QTRY_VERIFY((box = itemNamed(settings, QStringLiteral("notifyOnSongChangeBox"))) != nullptr);
+        QVERIFY(box->property("checked").toBool());
+
+        click(settings, box);
+        QVERIFY(!fixture.settings.notifyOnSongChange());
+        QVERIFY(!box->property("checked").toBool());
+
+        // The reset asks first and then sets the default.
+        confirmReset(settings);
+        QVERIFY(fixture.settings.notifyOnSongChange());
+        QTRY_VERIFY(box->property("checked").toBool());
+    }
+
     void theGeneralCategorySwitchesCloseToTray()
     {
         UiFixture fixture(configFile("closetotray"));

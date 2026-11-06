@@ -57,6 +57,23 @@ SettingsPage {
         Kirigami.Heading {
             Kirigami.FormData.isSection: true
             level: 3
+            text: i18nc("@title:group", "Notifications")
+        }
+
+        QQC2.CheckBox {
+            objectName: "notifyOnSongChangeBox"
+            text: i18nc("@option:check", "Notify on song change")
+            checked: AppSettings.notifyOnSongChange
+            onToggled: AppSettings.notifyOnSongChange = checked
+
+            QQC2.ToolTip.text: i18nc("@info:tooltip", "Shows a notification for each new song while the window is not active.")
+            QQC2.ToolTip.visible: hovered
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+        }
+
+        Kirigami.Heading {
+            Kirigami.FormData.isSection: true
+            level: 3
             text: i18nc("@title:group", "Play queue")
         }
 

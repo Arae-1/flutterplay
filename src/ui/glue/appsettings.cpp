@@ -20,6 +20,7 @@ const QString kRepeatKey = QStringLiteral("Repeat");
 const QString kShuffleStyleKey = QStringLiteral("ShuffleStyle");
 const QString kAutoContinueKey = QStringLiteral("AutoContinue");
 const QString kRepeatCountKey = QStringLiteral("RepeatCount");
+const QString kNotifyOnSongChangeKey = QStringLiteral("NotifyOnSongChange");
 const QString kScrobbleGroup = QStringLiteral("Scrobbling");
 const QString kScrobbleEnabledKey = QStringLiteral("Enabled");
 const QString kPrivateModeKey = QStringLiteral("PrivateMode");
@@ -100,6 +101,7 @@ AppSettings::AppSettings(KSharedConfig::Ptr config, QObject *parent)
     , m_sidePanelVisible(m_sidePanel.readEntry(kVisibleKey, false))
     , m_sidePanelModule(m_sidePanel.readEntry(kModuleKey, QString()))
     , m_closeToTray(KConfigGroup(m_config, kGeneralGroup).readEntry(kCloseToTrayKey, false))
+    , m_notifyOnSongChange(KConfigGroup(m_config, kPlaybackGroup).readEntry(kNotifyOnSongChangeKey, true))
 {
     m_writeTimer.setSingleShot(true);
     m_writeTimer.setInterval(kAudioWriteDelayMs);
@@ -258,6 +260,7 @@ void AppSettings::resetPlayback()
 {
     m_scrobbler->setEnabled(true);
     m_scrobbler->setPrivateMode(false);
+    setNotifyOnSongChange(true);
     m_playback->setQueueWriteInterval(Playback::kDefaultQueueWriteInterval);
 }
 
@@ -369,6 +372,16 @@ void AppSettings::setCloseToTray(bool enabled)
         KConfigGroup(m_config, kGeneralGroup).writeEntry(kCloseToTrayKey, enabled);
         m_config->sync();
         Q_EMIT closeToTrayChanged();
+    }
+}
+
+void AppSettings::setNotifyOnSongChange(bool enabled)
+{
+    if (m_notifyOnSongChange != enabled) {
+        m_notifyOnSongChange = enabled;
+        KConfigGroup(m_config, kPlaybackGroup).writeEntry(kNotifyOnSongChangeKey, enabled);
+        m_config->sync();
+        Q_EMIT notifyOnSongChangeChanged();
     }
 }
 } // namespace Araeplay

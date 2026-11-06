@@ -376,6 +376,7 @@ private Q_SLOTS:
             playback.setQueueWriteInterval(60);
             scrobbler.setEnabled(false);
             scrobbler.setPrivateMode(true);
+            settings.setNotifyOnSongChange(false);
             playback.setMaxStreamBitRate(128);
             playback.replayGain()->setMode(0);
             playback.replayGain()->setPreampDb(3.0);
@@ -386,9 +387,11 @@ private Q_SLOTS:
             QVERIFY(!settings.closeToTray());
             QCOMPARE(playback.queueWriteInterval(), 60);
             QVERIFY(!scrobbler.isEnabled());
+            QVERIFY(!settings.notifyOnSongChange());
             QCOMPARE(playback.maxStreamBitRate(), 128);
 
             settings.resetPlayback();
+            QVERIFY(settings.notifyOnSongChange());
             QCOMPARE(playback.queueWriteInterval(), 15);
             QVERIFY(scrobbler.isEnabled());
             QVERIFY(!scrobbler.isPrivateMode());

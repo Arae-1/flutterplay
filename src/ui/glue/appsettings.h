@@ -29,6 +29,9 @@ class AppSettings : public QObject
     /// Closing the main window hides it to the system tray and the playback goes on. Off by default: closing the window quits.
     /// The option has an effect only when a system tray is there (see CloseToTray).
     Q_PROPERTY(bool closeToTray READ closeToTray WRITE setCloseToTray NOTIFY closeToTrayChanged)
+    /// A notification of the desktop shows each new song while the main window is not active. On by default.
+    /// Errors always send a notification, also when this option is off (see Notifier).
+    Q_PROPERTY(bool notifyOnSongChange READ notifyOnSongChange WRITE setNotifyOnSongChange NOTIFY notifyOnSongChangeChanged)
 
 public:
     /// The settings are in the file of "config".
@@ -50,6 +53,11 @@ public:
         return m_closeToTray;
     }
     void setCloseToTray(bool enabled);
+    bool notifyOnSongChange() const
+    {
+        return m_notifyOnSongChange;
+    }
+    void setNotifyOnSongChange(bool enabled);
 
     /// Set the volume, the shuffle switch, the repeat mode, and the play modes of a controller to the stored
     /// values, and store each later change. The controller must outlive the object.
@@ -80,7 +88,7 @@ public:
     void bindQueue(Playback *playback);
 
     /// Set the options of a page back to the default values. The object that the page needs must be bound before.
-    /// General: restore the queue and close to tray. Playback: scrobbling and the write interval of the queue. Audio: the streaming bit rate and ReplayGain.
+    /// General: restore the queue and close to tray. Playback: scrobbling, the notification for a new song, and the write interval of the queue. Audio: the streaming bit rate and ReplayGain.
     Q_INVOKABLE void resetGeneral();
     Q_INVOKABLE void resetPlayback();
     Q_INVOKABLE void resetAudio();
@@ -89,6 +97,7 @@ Q_SIGNALS:
     void sidePanelVisibleChanged();
     void sidePanelModuleChanged();
     void closeToTrayChanged();
+    void notifyOnSongChangeChanged();
 
 private:
     /// Write the values and the user presets of the equalizer to the file.
@@ -102,6 +111,7 @@ private:
     bool m_sidePanelVisible;
     QString m_sidePanelModule;
     bool m_closeToTray;
+    bool m_notifyOnSongChange;
     Equalizer *m_equalizer = nullptr;
     Playback *m_playback = nullptr;
     Scrobbler *m_scrobbler = nullptr;
