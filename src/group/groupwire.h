@@ -23,6 +23,24 @@ enum class MessageType : quint8 {
     Ping = 1,
     Pong = 2,
     State = 3,
+
+    // Host to member: the control layer (DESIGN.md section 6.13).
+    Snapshot = 16,
+    QueueInsert = 17,
+    QueueRemove = 18,
+    QueueMove = 19,
+    QueueClear = 20,
+    Playback = 21,
+    ModeChanged = 22,
+    Members = 23,
+    SuggestionAdded = 24,
+    SuggestionRemoved = 25,
+    Notice = 26,
+    CommandResult = 27,
+
+    // Member to host: the control layer.
+    Hello = 32,
+    Command = 33,
 };
 
 /// WebSocket close codes of the application. The range 4000 to 4999 is for private use (RFC 6455 section 7.4.2).

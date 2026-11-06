@@ -15,9 +15,14 @@ araeplay_add_module(group
         groupbrowser.cpp
         groupguesttransport.cpp
         grouphosttransport.cpp
+        groupsessionhost.cpp
+        groupsessionmember.cpp
         groupwire.cpp
         joinkey.cpp
         kdnssdbackend.cpp
+        sessionstate.cpp
+        sessiontransportlink.cpp
+        sessionwire.cpp
         simulatedlink.cpp
         syncguest.cpp
         synchost.cpp

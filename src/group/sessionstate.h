@@ -1,0 +1,105 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+#include <QList>
+#include <QString>
+#include <QtGlobal>
+
+#include <optional>
+
+namespace Araeplay
+{
+/// Who may change the queue and the transport (DESIGN.md section 6.13).
+enum class GroupMode : quint8 {
+    /// Every member can do everything.
+    Equal = 1,
+    /// Only the host does. A member sends suggestions.
+    HostControl = 2,
+};
+
+enum class RepeatMode : quint8 {
+    Off = 0,
+    All = 1,
+    One = 2,
+};
+
+/// The limits of the session. The host and the codec both enforce them.
+namespace SessionLimits
+{
+inline constexpr int maxQueueItems = 400;
+inline constexpr int maxMembers = 9; ///< 8 guests and the host
+inline constexpr int maxSuggestionsPerMember = 20;
+inline constexpr int maxSuggestions = 100;
+inline constexpr int maxSongIdChars = 64;
+inline constexpr int maxTextChars = 200; ///< title, artist, album
+inline constexpr int maxNameChars = 32;
+} // namespace SessionLimits
+
+/// The song text that the UI shows. The member does not look it up on the server.
+struct SongInfo {
+    QString songId;
+    QString title;
+    QString artist;
+    QString album;
+
+    bool operator==(const SongInfo &) const = default;
+    /// True when the id is not empty and all fields are inside the limits.
+    bool isValid() const;
+};
+
+struct QueueItem {
+    quint64 itemId = 0;
+    SongInfo song;
+    QString addedBy; ///< name of the member that put the song in the queue
+
+    bool operator==(const QueueItem &) const = default;
+};
+
+struct Suggestion {
+    quint64 suggestionId = 0;
+    quint32 memberId = 0;
+    QString memberName;
+    SongInfo song;
+
+    bool operator==(const Suggestion &) const = default;
+};
+
+struct MemberInfo {
+    quint32 memberId = 0;
+    QString name;
+
+    bool operator==(const MemberInfo &) const = default;
+};
+
+/// The id of the host in MemberInfo and as the sender of a command.
+inline constexpr quint32 hostMemberId = 0;
+
+/// The state that the host owns and the members mirror. A late joiner gets all of it in one snapshot.
+struct GroupState {
+    GroupMode mode = GroupMode::Equal;
+    quint64 version = 0;
+    QList<QueueItem> queue;
+    quint64 currentItemId = 0; ///< 0 when no item is current
+    bool playing = false;
+    qint64 positionNs = 0;
+    bool shuffle = false;
+    RepeatMode repeat = RepeatMode::Off;
+    QList<MemberInfo> members; ///< the host is the first entry
+    QList<Suggestion> suggestions;
+
+    bool operator==(const GroupState &) const = default;
+
+    /// The index of an item or -1.
+    qsizetype indexOf(quint64 itemId) const;
+    const QueueItem *find(quint64 itemId) const;
+    const MemberInfo *findMember(quint32 memberId) const;
+    /// Insert after an item. The id 0 means the front. Return false when the item is not in the queue.
+    bool insertAfter(quint64 afterItemId, const QueueItem &item);
+    bool remove(quint64 itemId);
+    /// Move an item after another item. The id 0 means the front. Return false when an item is not in the queue.
+    bool moveAfter(quint64 itemId, quint64 afterItemId);
+};
+
+/// Make a display name: no control characters, at most `maxNameChars`. An empty result gives `fallback`.
+QString sanitizeMemberName(const QString &name, const QString &fallback);
+} // namespace Araeplay
