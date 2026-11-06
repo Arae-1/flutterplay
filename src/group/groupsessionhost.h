@@ -110,10 +110,15 @@ private:
 
     /// Find the id of the item that a placement names. Return false when the target item is gone.
     bool resolvePlacement(Placement placement, quint64 targetId, quint64 &afterItemId) const;
-    quint64 nextItemId(bool wrap) const;
+    /// The item that follows the current item. With shuffle it is the stored pick (a new random item when there is none).
+    quint64 nextItemId(bool wrap);
+    /// Compute the upcoming item again. Return true when it changed.
+    bool refreshUpcoming();
+    /// A queue edit is done: tell the listeners, and publish the playback when the upcoming item changed.
+    void queueEdited();
     /// Make an item current and set the play state. The position is 0.
-    void setCurrent(quint64 itemId, bool playing);
-    void start(quint64 itemId);
+    void setCurrent(quint64 itemId, bool playing, bool advanced = false);
+    void start(quint64 itemId, bool advanced = false);
     void stop();
     void insertItem(quint64 afterItemId, const SongInfo &song, const QString &addedBy);
     void removeSuggestion(quint64 suggestionId, SuggestionEnd end);
@@ -128,6 +133,7 @@ private:
     GroupState m_state;
     quint64 m_nextItemId = 1;
     quint64 m_nextSuggestionId = 1;
+    quint64 m_shufflePick = 0; ///< The random item that follows the current item in shuffle mode.
     SystemClock m_systemClock;
     const Clock &m_clock;
     LastTransport m_last;

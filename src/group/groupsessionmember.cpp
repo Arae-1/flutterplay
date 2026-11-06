@@ -97,6 +97,8 @@ void GroupSessionMember::handleMessage(quint8 messageType, QByteArrayView payloa
         if (const auto message = decodeQueueClear(payload); message && acceptVersion(message->version)) {
             m_state.queue.clear();
             m_state.currentItemId = 0;
+            m_state.upcomingItemId = 0;
+            m_state.advanced = false;
             m_state.playing = false;
             m_state.positionNs = 0;
             Q_EMIT queueChanged();
@@ -112,6 +114,8 @@ void GroupSessionMember::handleMessage(quint8 messageType, QByteArrayView payloa
             m_state.positionNs = message->positionNs;
             m_state.shuffle = message->shuffle;
             m_state.repeat = message->repeat;
+            m_state.upcomingItemId = message->upcomingItemId;
+            m_state.advanced = message->advanced;
             if (itemChanged) {
                 Q_EMIT currentItemChanged(m_state.currentItemId);
             }

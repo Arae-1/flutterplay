@@ -268,7 +268,7 @@ CommandResult GroupSessionHost::move(const Command &command)
     m_state.moveAfter(command.id, after);
     ++m_state.version;
     sendToAll(type(MessageType::QueueMove), SessionWire::encode(SessionMessages::QueueMove{m_state.version, command.id, after}));
-    Q_EMIT queueChanged();
+    queueEdited();
     return CommandResult::Ok;
 }
 
@@ -290,6 +290,8 @@ CommandResult GroupSessionHost::remove(quint64 itemId)
         // The next item takes over and keeps the play state. Without a next item the playback stops.
         setCurrent(successor, m_state.playing && successor != 0);
         publishPlayback();
+    } else if (refreshUpcoming()) {
+        publishPlayback();
     }
     return CommandResult::Ok;
 }
@@ -303,6 +305,7 @@ CommandResult GroupSessionHost::clear()
     ++m_state.version;
     sendToAll(type(MessageType::QueueClear), SessionWire::encode(SessionMessages::QueueClear{m_state.version}));
     setCurrent(0, false);
+    m_state.upcomingItemId = 0;
     Q_EMIT queueChanged();
     Q_EMIT playbackChanged();
     return CommandResult::Ok;
@@ -460,10 +463,10 @@ void GroupSessionHost::trackFinished()
     if (m_state.currentItemId == 0) {
         return;
     }
-    if (m_state.repeat == RepeatMode::One) {
-        start(m_state.currentItemId);
-    } else if (const quint64 target = nextItemId(m_state.repeat == RepeatMode::All)) {
-        start(target);
+    // The members loaded the upcoming item ahead. The host starts exactly this item.
+    refreshUpcoming();
+    if (m_state.upcomingItemId != 0) {
+        start(m_state.upcomingItemId, true);
     } else {
         stop();
     }
@@ -489,7 +492,7 @@ bool GroupSessionHost::resolvePlacement(Placement placement, quint64 targetId, q
     return false;
 }
 
-quint64 GroupSessionHost::nextItemId(bool wrap) const
+quint64 GroupSessionHost::nextItemId(bool wrap)
 {
     const qsizetype size = m_state.queue.size();
     if (size == 0) {
@@ -500,12 +503,16 @@ quint64 GroupSessionHost::nextItemId(bool wrap) const
         if (size == 1) {
             return wrap || current < 0 ? m_state.queue.first().itemId : 0;
         }
-        // Choose one of the other items.
-        qsizetype pick = QRandomGenerator::global()->bounded(current < 0 ? size : size - 1);
-        if (current >= 0 && pick >= current) {
-            ++pick;
+        // The pick stays until the item is used or removed, so that the members can load it ahead.
+        if (m_state.indexOf(m_shufflePick) < 0 || m_shufflePick == m_state.currentItemId) {
+            // Choose one of the other items.
+            qsizetype pick = QRandomGenerator::global()->bounded(current < 0 ? size : size - 1);
+            if (current >= 0 && pick >= current) {
+                ++pick;
+            }
+            m_shufflePick = m_state.queue.at(pick).itemId;
         }
-        return m_state.queue.at(pick).itemId;
+        return m_shufflePick;
     }
     if (current + 1 < size) {
         return m_state.queue.at(current + 1).itemId;
@@ -513,10 +520,32 @@ quint64 GroupSessionHost::nextItemId(bool wrap) const
     return wrap ? m_state.queue.first().itemId : 0;
 }
 
-void GroupSessionHost::setCurrent(quint64 itemId, bool playing)
+bool GroupSessionHost::refreshUpcoming()
+{
+    quint64 upcoming = 0;
+    if (m_state.indexOf(m_state.currentItemId) >= 0) {
+        upcoming = m_state.repeat == RepeatMode::One ? m_state.currentItemId : nextItemId(m_state.repeat == RepeatMode::All);
+    }
+    if (upcoming == m_state.upcomingItemId) {
+        return false;
+    }
+    m_state.upcomingItemId = upcoming;
+    return true;
+}
+
+void GroupSessionHost::queueEdited()
+{
+    Q_EMIT queueChanged();
+    if (refreshUpcoming()) {
+        publishPlayback();
+    }
+}
+
+void GroupSessionHost::setCurrent(quint64 itemId, bool playing, bool advanced)
 {
     const bool wasPlaying = m_state.playing;
     m_state.currentItemId = itemId;
+    m_state.advanced = advanced;
     m_state.positionNs = 0;
     m_state.playing = playing;
     Q_EMIT currentItemChanged(itemId);
@@ -525,9 +554,9 @@ void GroupSessionHost::setCurrent(quint64 itemId, bool playing)
     }
 }
 
-void GroupSessionHost::start(quint64 itemId)
+void GroupSessionHost::start(quint64 itemId, bool advanced)
 {
-    setCurrent(itemId, true);
+    setCurrent(itemId, true, advanced);
 }
 
 void GroupSessionHost::stop()
@@ -547,7 +576,7 @@ void GroupSessionHost::insertItem(quint64 afterItemId, const SongInfo &song, con
     m_state.insertAfter(afterItemId, item);
     ++m_state.version;
     sendToAll(type(MessageType::QueueInsert), SessionWire::encode(SessionMessages::QueueInsert{m_state.version, afterItemId, item}));
-    Q_EMIT queueChanged();
+    queueEdited();
 }
 
 void GroupSessionHost::removeSuggestion(quint64 suggestionId, SuggestionEnd end)
@@ -573,8 +602,10 @@ void GroupSessionHost::announce(quint32 sender, NoticeAction action)
 
 void GroupSessionHost::publishPlayback()
 {
+    refreshUpcoming();
     ++m_state.version;
-    const SessionMessages::Playback message{m_state.version, m_state.currentItemId, m_state.playing, m_state.positionNs, m_state.shuffle, m_state.repeat};
+    const SessionMessages::Playback message{m_state.version, m_state.currentItemId, m_state.playing, m_state.positionNs,
+                                            m_state.shuffle,  m_state.repeat,        m_state.upcomingItemId, m_state.advanced};
     sendToAll(type(MessageType::Playback), SessionWire::encode(message));
     Q_EMIT playbackChanged();
 }

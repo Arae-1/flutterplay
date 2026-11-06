@@ -206,7 +206,7 @@ std::optional<Message> result(Reader &reader, Message &&message)
 void writeState(Writer &writer, const GroupState &state)
 {
     writer.u8(quint8(state.mode)).u64(state.version).u64(state.currentItemId).boolean(state.playing).i64(state.positionNs);
-    writer.boolean(state.shuffle).u8(quint8(state.repeat));
+    writer.boolean(state.shuffle).u8(quint8(state.repeat)).u64(state.upcomingItemId).boolean(state.advanced);
     writer.u32(quint32(state.queue.size()));
     for (const QueueItem &item : state.queue) {
         writer.item(item);
@@ -231,6 +231,8 @@ GroupState readState(Reader &reader)
     state.positionNs = reader.i64();
     state.shuffle = reader.boolean();
     state.repeat = reader.enumeration<RepeatMode>(0, 2);
+    state.upcomingItemId = reader.u64();
+    state.advanced = reader.boolean();
     for (int i = reader.count(SessionLimits::maxQueueItems); i > 0; --i) {
         state.queue.append(reader.item());
     }
@@ -305,6 +307,8 @@ QByteArray encode(const Playback &message)
         .i64(message.positionNs)
         .boolean(message.shuffle)
         .u8(quint8(message.repeat))
+        .u64(message.upcomingItemId)
+        .boolean(message.advanced)
         .take();
 }
 
@@ -429,6 +433,8 @@ std::optional<Playback> decodePlayback(QByteArrayView payload)
     message.positionNs = reader.i64();
     message.shuffle = reader.boolean();
     message.repeat = reader.enumeration<RepeatMode>(0, 2);
+    message.upcomingItemId = reader.u64();
+    message.advanced = reader.boolean();
     return result(reader, std::move(message));
 }
 

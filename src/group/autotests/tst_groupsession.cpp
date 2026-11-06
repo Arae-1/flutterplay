@@ -1007,6 +1007,119 @@ private Q_SLOTS:
         QVERIFY(current.count() > 0);
     }
 
+    void upcomingItemFollowsTheOrderAndTheRepeatModes()
+    {
+        Net net;
+        Net::Peer &sam = net.join(QStringLiteral("Sam"));
+        for (const QString &id : {QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}) {
+            net.host.applyCommand(hostMemberId, add(id));
+        }
+        const QList<quint64> q = ids(net.host.state());
+        QCOMPARE(net.host.state().upcomingItemId, quint64(0)); // nothing is current
+
+        net.host.applyCommand(hostMemberId, command(CommandKind::Play));
+        QCOMPARE(net.host.state().upcomingItemId, q.at(1));
+        QVERIFY(!net.host.state().advanced);
+        net.pump();
+        QCOMPARE(sam.member.state(), net.host.state());
+
+        // The end of an item starts the upcoming item and marks it as an advance.
+        net.host.trackFinished();
+        QCOMPARE(net.host.state().currentItemId, q.at(1));
+        QCOMPARE(net.host.state().upcomingItemId, q.at(2));
+        QVERIFY(net.host.state().advanced);
+        net.pump();
+        QCOMPARE(sam.member.state(), net.host.state());
+        net.host.applyCommand(hostMemberId, command(CommandKind::Pause));
+        QVERIFY(net.host.state().advanced); // the flag belongs to the current item
+        net.host.applyCommand(hostMemberId, withId(CommandKind::PlayItem, q.at(1)));
+        QVERIFY(!net.host.state().advanced);
+
+        // The last item has no upcoming item with repeat off. Repeat all wraps. Repeat one names the item itself.
+        net.host.applyCommand(hostMemberId, withId(CommandKind::PlayItem, q.at(2)));
+        QCOMPARE(net.host.state().upcomingItemId, quint64(0));
+        Command repeat = command(CommandKind::SetRepeat);
+        repeat.repeat = RepeatMode::All;
+        net.host.applyCommand(hostMemberId, repeat);
+        QCOMPARE(net.host.state().upcomingItemId, q.at(0));
+        repeat.repeat = RepeatMode::One;
+        net.host.applyCommand(hostMemberId, repeat);
+        QCOMPARE(net.host.state().upcomingItemId, q.at(2));
+        net.pump();
+        QCOMPARE(sam.member.state(), net.host.state());
+    }
+
+    void shuffleChoosesTheUpcomingItemAheadAndKeepsIt()
+    {
+        Net net;
+        Net::Peer &sam = net.join(QStringLiteral("Sam"));
+        for (const QString &id : {QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c"), QStringLiteral("d")}) {
+            net.host.applyCommand(hostMemberId, add(id));
+        }
+        Command shuffleOn = command(CommandKind::SetShuffle);
+        shuffleOn.flag = true;
+        net.host.applyCommand(hostMemberId, shuffleOn);
+        net.host.applyCommand(hostMemberId, command(CommandKind::Play));
+        for (int i = 0; i < 30; ++i) {
+            const quint64 current = net.host.state().currentItemId;
+            const quint64 upcoming = net.host.state().upcomingItemId;
+            QVERIFY(upcoming != 0);
+            QVERIFY(upcoming != current);
+            QVERIFY(net.host.state().find(upcoming));
+            // An unrelated change keeps the choice.
+            net.host.applyCommand(hostMemberId, add(QStringLiteral("x"), Placement::End));
+            net.host.applyCommand(hostMemberId, withId(CommandKind::Remove, net.host.state().queue.last().itemId));
+            QCOMPARE(net.host.state().upcomingItemId, upcoming);
+            net.pump();
+            QCOMPARE(sam.member.state().upcomingItemId, upcoming);
+            net.host.trackFinished();
+            QCOMPARE(net.host.state().currentItemId, upcoming);
+        }
+
+        // The upcoming item leaves the queue: the host chooses another item and tells the members.
+        const quint64 upcoming = net.host.state().upcomingItemId;
+        net.host.applyCommand(hostMemberId, withId(CommandKind::Remove, upcoming));
+        QVERIFY(net.host.state().upcomingItemId != upcoming);
+        QVERIFY(net.host.state().upcomingItemId != net.host.state().currentItemId);
+        QVERIFY(net.host.state().find(net.host.state().upcomingItemId));
+        net.pump();
+        QCOMPARE(sam.member.state(), net.host.state());
+    }
+
+    void queueEditsComputeTheUpcomingItemAgain()
+    {
+        Net net;
+        Net::Peer &sam = net.join(QStringLiteral("Sam"));
+        for (const QString &id : {QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}) {
+            net.host.applyCommand(hostMemberId, add(id));
+        }
+        const QList<quint64> q = ids(net.host.state());
+        net.host.applyCommand(hostMemberId, command(CommandKind::Play));
+        QCOMPARE(net.host.state().upcomingItemId, q.at(1));
+
+        // Insert after the current item.
+        net.host.applyCommand(hostMemberId, add(QStringLiteral("n"), Placement::AfterCurrent));
+        const quint64 inserted = net.host.state().queue.at(1).itemId;
+        QCOMPARE(net.host.state().upcomingItemId, inserted);
+        // Move the upcoming item away.
+        net.host.applyCommand(hostMemberId, move(inserted, Placement::End));
+        QCOMPARE(net.host.state().upcomingItemId, q.at(1));
+        // Remove the upcoming item.
+        net.host.applyCommand(hostMemberId, withId(CommandKind::Remove, q.at(1)));
+        QCOMPARE(net.host.state().upcomingItemId, q.at(2));
+        net.pump();
+        QCOMPARE(sam.member.state(), net.host.state());
+        // Remove the current item: the successor becomes current and the upcoming item follows it.
+        net.host.applyCommand(hostMemberId, withId(CommandKind::Remove, q.at(0)));
+        QCOMPARE(net.host.state().currentItemId, q.at(2));
+        QCOMPARE(net.host.state().upcomingItemId, inserted);
+        // Clear.
+        net.host.applyCommand(hostMemberId, command(CommandKind::Clear));
+        QCOMPARE(net.host.state().upcomingItemId, quint64(0));
+        net.pump();
+        QCOMPARE(sam.member.state(), net.host.state());
+    }
+
     void sessionRunsOverTheRealTransport()
     {
         GroupHostTransport hostTransport{GroupHostTransport::Config{}};

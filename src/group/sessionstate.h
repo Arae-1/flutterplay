@@ -87,6 +87,12 @@ struct GroupState {
     qint64 positionNs = 0;
     bool shuffle = false;
     RepeatMode repeat = RepeatMode::Off;
+    /// The item that follows the current item. The host chooses it before the current item ends, so that every device
+    /// can load it ahead (gapless playback). 0 when nothing follows.
+    quint64 upcomingItemId = 0;
+    /// True when the host made the current item current because the previous item ended. False after any other change.
+    /// A member whose player is about to end the previous item waits for its own end instead of a jump.
+    bool advanced = false;
     QList<MemberInfo> members; ///< the host is the first entry
     QList<Suggestion> suggestions;
 

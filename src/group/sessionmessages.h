@@ -156,6 +156,8 @@ struct Playback {
     qint64 positionNs = 0;
     bool shuffle = false;
     RepeatMode repeat = RepeatMode::Off;
+    quint64 upcomingItemId = 0;
+    bool advanced = false;
 };
 struct ModeChanged {
     quint64 version = 0;
