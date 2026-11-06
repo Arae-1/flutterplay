@@ -28,7 +28,7 @@ struct ReplayGainSettings {
     static constexpr double kMinGainDb = -96.0;
     static constexpr double kMaxGainDb = 12.0;
 
-    Mode mode = Mode::Off;
+    Mode mode = Mode::Auto;
     /// Added to the gain of a song that has data. A song that gets the fallback gain does not get the preamp.
     double preampDb = 0.0;
     /// The gain of a song that has no gain value for the mode.

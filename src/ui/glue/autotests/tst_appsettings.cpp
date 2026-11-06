@@ -269,6 +269,128 @@ private Q_SLOTS:
         ReplayGain replayGain;
         settings.bindReplayGain(&replayGain);
         QCOMPARE(replayGain.settings(), ReplayGainSettings{});
+        // The default is the mode "album in order, else track", with the prevention of clipping.
+        QCOMPARE(replayGain.settings().mode, ReplayGainSettings::Mode::Auto);
+        QVERIFY(replayGain.preventClipping());
+    }
+
+    void aStoredReplayGainModeStaysAsItIs()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        KSharedConfig::Ptr config = KSharedConfig::openConfig(dir.filePath(QStringLiteral("rc")), KConfig::SimpleConfig);
+        KConfigGroup(config, QStringLiteral("ReplayGain")).writeEntry("Mode", QStringLiteral("off"));
+        config->sync();
+        ReplayGain replayGain;
+        AppSettings settings(config);
+        settings.bindReplayGain(&replayGain);
+        QCOMPARE(replayGain.settings().mode, ReplayGainSettings::Mode::Off);
+    }
+
+    void queueOptionsKeepTheirDefaultsWithoutAFile()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        AppSettings settings(KSharedConfig::openConfig(dir.filePath(QStringLiteral("rc")), KConfig::SimpleConfig));
+        Session session(dir.path(), dir.path(), &credentials);
+        Playback playback(&session);
+        settings.bindQueue(&playback);
+        QVERIFY(playback.restoreQueue());
+        QCOMPARE(playback.queueWriteInterval(), 15);
+    }
+
+    void remembersTheQueueOptions()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(QStringLiteral("rc"));
+        {
+            Session session(dir.path(), dir.path(), &credentials);
+            Playback playback(&session);
+            AppSettings settings(KSharedConfig::openConfig(file, KConfig::SimpleConfig));
+            settings.bindQueue(&playback);
+            playback.setRestoreQueue(false);
+            playback.setQueueWriteInterval(30);
+        }
+        KSharedConfig::Ptr second = KSharedConfig::openConfig(file, KConfig::SimpleConfig);
+        second->reparseConfiguration();
+        Session session(dir.path(), dir.path(), &credentials);
+        Playback playback(&session);
+        AppSettings settings(second);
+        settings.bindQueue(&playback);
+        QVERIFY(!playback.restoreQueue());
+        QCOMPARE(playback.queueWriteInterval(), 30);
+    }
+
+    void aStoredWriteIntervalThatIsNotAllowedGivesTheDefault()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        KSharedConfig::Ptr config = KSharedConfig::openConfig(dir.filePath(QStringLiteral("rc")), KConfig::SimpleConfig);
+        KConfigGroup(config, QStringLiteral("Queue")).writeEntry("WriteInterval", 7);
+        Session session(dir.path(), dir.path(), &credentials);
+        Playback playback(&session);
+        AppSettings settings(config);
+        settings.bindQueue(&playback);
+        QCOMPARE(playback.queueWriteInterval(), 15);
+        playback.setQueueWriteInterval(0);
+        QCOMPARE(playback.queueWriteInterval(), 15);
+    }
+
+    void everyPageGoesBackToItsDefaults()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(QStringLiteral("rc"));
+        {
+            Session session(dir.path(), dir.path(), &credentials);
+            Playback playback(&session);
+            MpvPlayer::Options options;
+            options.audioOutput = QStringLiteral("null");
+            QVERIFY(playback.initialize(options));
+            Scrobbler scrobbler(&session, &playback);
+            AppSettings settings(KSharedConfig::openConfig(file, KConfig::SimpleConfig));
+            settings.bindQueue(&playback);
+            settings.bindStreaming(&playback);
+            settings.bindReplayGain(playback.replayGain());
+            settings.bindScrobbler(&scrobbler);
+
+            playback.setRestoreQueue(false);
+            playback.setQueueWriteInterval(60);
+            scrobbler.setEnabled(false);
+            scrobbler.setPrivateMode(true);
+            playback.setMaxStreamBitRate(128);
+            playback.replayGain()->setMode(0);
+            playback.replayGain()->setPreampDb(3.0);
+
+            // A page resets only its own options.
+            settings.resetGeneral();
+            QVERIFY(playback.restoreQueue());
+            QCOMPARE(playback.queueWriteInterval(), 60);
+            QVERIFY(!scrobbler.isEnabled());
+            QCOMPARE(playback.maxStreamBitRate(), 128);
+
+            settings.resetPlayback();
+            QCOMPARE(playback.queueWriteInterval(), 15);
+            QVERIFY(scrobbler.isEnabled());
+            QVERIFY(!scrobbler.isPrivateMode());
+            QCOMPARE(playback.maxStreamBitRate(), 128);
+
+            settings.resetAudio();
+            QCOMPARE(playback.maxStreamBitRate(), 0);
+            QCOMPARE(playback.replayGain()->settings(), ReplayGainSettings{});
+        }
+        // The defaults are in the file too.
+        KSharedConfig::Ptr second = KSharedConfig::openConfig(file, KConfig::SimpleConfig);
+        second->reparseConfiguration();
+        Session session(dir.path(), dir.path(), &credentials);
+        Playback playback(&session);
+        AppSettings settings(second);
+        settings.bindQueue(&playback);
+        settings.bindStreaming(&playback);
+        QVERIFY(playback.restoreQueue());
+        QCOMPARE(playback.queueWriteInterval(), 15);
+        QCOMPARE(playback.maxStreamBitRate(), 0);
     }
 
     void remembersReplayGain()

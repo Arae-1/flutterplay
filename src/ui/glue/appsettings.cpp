@@ -23,6 +23,9 @@ const QString kScrobbleEnabledKey = QStringLiteral("Enabled");
 const QString kPrivateModeKey = QStringLiteral("PrivateMode");
 const QString kStreamingGroup = QStringLiteral("Streaming");
 const QString kMaxBitRateKey = QStringLiteral("MaxBitRate");
+const QString kQueueGroup = QStringLiteral("Queue");
+const QString kRestoreKey = QStringLiteral("Restore");
+const QString kWriteIntervalKey = QStringLiteral("WriteInterval");
 const QString kEqualizerGroup = QStringLiteral("Equalizer");
 const QString kEnabledKey = QStringLiteral("Enabled");
 const QString kAutoHeadroomKey = QStringLiteral("AutoHeadroom");
@@ -209,7 +212,9 @@ void AppSettings::bindReplayGain(ReplayGain *replayGain)
     m_replayGain = replayGain;
     const KConfigGroup stored(m_config, kReplayGainGroup);
     ReplayGainSettings settings;
-    settings.mode = replayGainModeFromName(stored.readEntry(kModeKey, QString()));
+    if (stored.hasKey(kModeKey)) {
+        settings.mode = replayGainModeFromName(stored.readEntry(kModeKey, QString()));
+    }
     settings.preampDb = stored.readEntry(kPreampKey, settings.preampDb);
     settings.fallbackDb = stored.readEntry(kFallbackKey, settings.fallbackDb);
     settings.preventClipping = stored.readEntry(kPreventClippingKey, settings.preventClipping);
@@ -221,8 +226,46 @@ void AppSettings::bindReplayGain(ReplayGain *replayGain)
     });
 }
 
+void AppSettings::bindQueue(Playback *playback)
+{
+    m_playback = playback;
+    const KConfigGroup stored(m_config, kQueueGroup);
+    playback->setRestoreQueue(stored.readEntry(kRestoreKey, true));
+    playback->setQueueWriteInterval(stored.readEntry(kWriteIntervalKey, Playback::kDefaultQueueWriteInterval)); // A value that is not allowed leaves the default.
+
+    connect(playback, &Playback::restoreQueueChanged, this, [this, playback]() {
+        KConfigGroup group(m_config, kQueueGroup);
+        group.writeEntry(kRestoreKey, playback->restoreQueue());
+        m_config->sync();
+    });
+    connect(playback, &Playback::queueWriteIntervalChanged, this, [this, playback]() {
+        KConfigGroup group(m_config, kQueueGroup);
+        group.writeEntry(kWriteIntervalKey, playback->queueWriteInterval());
+        m_config->sync();
+    });
+}
+
+void AppSettings::resetGeneral()
+{
+    m_playback->setRestoreQueue(true);
+}
+
+void AppSettings::resetPlayback()
+{
+    m_scrobbler->setEnabled(true);
+    m_scrobbler->setPrivateMode(false);
+    m_playback->setQueueWriteInterval(Playback::kDefaultQueueWriteInterval);
+}
+
+void AppSettings::resetAudio()
+{
+    m_playback->setMaxStreamBitRate(0);
+    m_replayGain->setSettings(ReplayGainSettings());
+}
+
 void AppSettings::bindStreaming(Playback *playback)
 {
+    m_playback = playback;
     const KConfigGroup stored(m_config, kStreamingGroup);
     playback->setMaxStreamBitRate(stored.readEntry(kMaxBitRateKey, 0)); // A value that is not allowed leaves the default.
 
@@ -235,6 +278,7 @@ void AppSettings::bindStreaming(Playback *playback)
 
 void AppSettings::bindScrobbler(Scrobbler *scrobbler)
 {
+    m_scrobbler = scrobbler;
     const KConfigGroup stored(m_config, kScrobbleGroup);
     scrobbler->setEnabled(stored.readEntry(kScrobbleEnabledKey, true));
     scrobbler->setPrivateMode(stored.readEntry(kPrivateModeKey, false));

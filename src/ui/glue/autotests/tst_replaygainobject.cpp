@@ -18,10 +18,10 @@ private Q_SLOTS:
         KLocalizedString::setApplicationDomain("araeplay");
     }
 
-    void startsOffWithClippingPrevention()
+    void startsWithAlbumInOrderAndClippingPrevention()
     {
         ReplayGain replayGain;
-        QCOMPARE(replayGain.mode(), 0);
+        QCOMPARE(replayGain.mode(), static_cast<int>(ReplayGainSettings::Mode::Auto));
         QCOMPARE(replayGain.preampDb(), 0.0);
         QCOMPARE(replayGain.fallbackDb(), 0.0);
         QVERIFY(replayGain.preventClipping());

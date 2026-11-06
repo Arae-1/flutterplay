@@ -41,7 +41,7 @@ private:
     };
 
     /// A session and a playback object for the fake server. The audio output is the null output.
-    std::unique_ptr<Fixture> makeFixture(FakeNavidrome &server)
+    std::unique_ptr<Fixture> makeFixture(FakeNavidrome &server, bool restoreQueue = true)
     {
         server.streamData = m_wav;
         auto fixture = std::make_unique<Fixture>(this);
@@ -51,6 +51,7 @@ private:
         if (!fixture->playback.initialize(options, &error)) {
             qFatal("%s", qPrintable(error));
         }
+        fixture->playback.setRestoreQueue(restoreQueue);
         fixture->session.start();
         fixture->session.connectToServer(QString(), server.url().toString(), server.user, server.password);
         fixture->session.confirmPlainHttp();
@@ -114,6 +115,41 @@ private Q_SLOTS:
         f->playback.controller()->play();
         QTRY_VERIFY_WITH_TIMEOUT(f->playback.controller()->positionMs() >= 7900, 15'000);
         QVERIFY(f->playback.controller()->isPlaying());
+    }
+
+    void withoutRestoreTheQueueStartsEmptyAndTheServerQueueIsNotRead()
+    {
+        FakeNavidrome server(1, 1, 5);
+        server.playQueue = {{QStringLiteral("s0-0-3"), QStringLiteral("s0-0-1")}, 1, 8000, {}, QStringLiteral("other app")};
+        QVERIFY(server.start());
+        auto f = makeFixture(server, false);
+        waitForLibrary(f->session);
+
+        QTest::qWait(500);
+        QCOMPARE(f->playback.queue()->count(), 0);
+        QCOMPARE(server.hits(QStringLiteral("/rest/getPlayQueue")), 0);
+        QCOMPARE(server.playQueueSaves, 0);
+
+        // The first song that the user adds replaces the stored queue.
+        f->playback.addSongToQueue(QVariant::fromValue(Song{.id = QStringLiteral("s0-0-2")}));
+        QTRY_COMPARE_WITH_TIMEOUT(server.playQueueSaves, 1, 10'000);
+        QCOMPARE(server.playQueue.ids, QStringList{QStringLiteral("s0-0-2")});
+    }
+
+    void theWriteIntervalReachesTheSyncOfTheQueue()
+    {
+        FakeNavidrome server(1, 1, 5);
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(f->session);
+        f->playback.setQueueWriteInterval(5);
+
+        // The first write follows the start of the song after 2 s. The interval of 5 s adds a write at 5 s and one at 10 s.
+        // With the interval of 15 s there would be one write in this time.
+        f->playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(f->playback.controller()->isPlaying(), 15'000);
+        QTRY_VERIFY_WITH_TIMEOUT(server.playQueueSaves >= 3, 14'000);
+        f->playback.shutdown();
     }
 
     void playReplacesTheQueueWithTheSongsOfAList()

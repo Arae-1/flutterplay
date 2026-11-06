@@ -41,12 +41,21 @@ class Playback : public QObject
     Q_PROPERTY(int maxStreamBitRate READ maxStreamBitRate WRITE setMaxStreamBitRate NOTIFY maxStreamBitRateChanged)
     /// The allowed values of maxStreamBitRate, from 0 up.
     Q_PROPERTY(QList<int> streamBitRates READ streamBitRates CONSTANT)
+    /// True when a new server gives its stored play queue to the player. When it is false, the queue stays empty until the user adds songs,
+    /// and the stored queue stays on the server until the first write. A change applies to the next server.
+    Q_PROPERTY(bool restoreQueue READ restoreQueue WRITE setRestoreQueue NOTIFY restoreQueueChanged)
+    /// The seconds between two writes of the queue to the server while a song plays. The value is one of queueWriteIntervals.
+    Q_PROPERTY(int queueWriteInterval READ queueWriteInterval WRITE setQueueWriteInterval NOTIFY queueWriteIntervalChanged)
+    /// The allowed values of queueWriteInterval, in seconds.
+    Q_PROPERTY(QList<int> queueWriteIntervals READ queueWriteIntervals CONSTANT)
     /// The reason that the last song did not play, as a translated text. Empty when there is none.
     Q_PROPERTY(QString errorMessage READ errorMessage NOTIFY errorChanged)
 
 public:
     /// The most songs that one action puts into the queue.
     static constexpr int kMaxListSongs = 2000;
+    /// The default of queueWriteInterval, in seconds.
+    static constexpr int kDefaultQueueWriteInterval = 15;
     /// The number of songs that auto continue asks the server for.
     static constexpr int kAutoContinueSongs = 50;
 
@@ -86,6 +95,19 @@ public:
     void setMaxStreamBitRate(int kbps);
     static QList<int> streamBitRates();
 
+    bool restoreQueue() const
+    {
+        return m_restoreQueue;
+    }
+    void setRestoreQueue(bool restore);
+    int queueWriteInterval() const
+    {
+        return m_queueWriteInterval;
+    }
+    /// A value that is not in queueWriteIntervals() does nothing. A running interval starts again.
+    void setQueueWriteInterval(int seconds);
+    static QList<int> queueWriteIntervals();
+
     /// Replace the queue with a list and play from the song in "row" of the list.
     /// A list with more songs than kMaxListSongs gives the songs from "row" on.
     Q_INVOKABLE void play(const QVariantMap &list, int row = 0);
@@ -112,6 +134,8 @@ public:
 Q_SIGNALS:
     void errorChanged();
     void maxStreamBitRateChanged();
+    void restoreQueueChanged();
+    void queueWriteIntervalChanged();
 
 private:
     enum class Mode {
@@ -143,5 +167,7 @@ private:
     SubsonicClient *m_client = nullptr;
     QString m_errorMessage;
     int m_maxStreamBitRate = 0;
+    bool m_restoreQueue = true;
+    int m_queueWriteInterval = kDefaultQueueWriteInterval;
 };
 } // namespace Araeplay

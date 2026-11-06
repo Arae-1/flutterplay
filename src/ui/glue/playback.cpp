@@ -92,6 +92,31 @@ void Playback::setMaxStreamBitRate(int kbps)
     Q_EMIT maxStreamBitRateChanged();
 }
 
+void Playback::setRestoreQueue(bool restore)
+{
+    if (restore != m_restoreQueue) {
+        m_restoreQueue = restore;
+        Q_EMIT restoreQueueChanged();
+    }
+}
+
+QList<int> Playback::queueWriteIntervals()
+{
+    return {5, 10, 15, 30, 60};
+}
+
+void Playback::setQueueWriteInterval(int seconds)
+{
+    if (seconds == m_queueWriteInterval || !queueWriteIntervals().contains(seconds)) {
+        return;
+    }
+    m_queueWriteInterval = seconds;
+    if (m_sync) {
+        m_sync->setPositionIntervalMs(seconds * 1000);
+    }
+    Q_EMIT queueWriteIntervalChanged();
+}
+
 void Playback::setError(const QString &message)
 {
     if (m_errorMessage != message) {
@@ -120,7 +145,9 @@ void Playback::bindServer()
         return;
     }
 
-    m_sync = std::make_unique<PlayQueueSync>(client, &m_queue);
+    PlayQueueSync::Timing timing;
+    timing.positionIntervalMs = m_queueWriteInterval * 1000;
+    m_sync = std::make_unique<PlayQueueSync>(client, &m_queue, timing);
     connect(m_sync.get(), &PlayQueueSync::restored, this, [this](const ServerPlayQueue &stored) {
         m_controller->restore(stored.songs, stored.currentIndex, stored.positionMs);
     });
@@ -130,7 +157,11 @@ void Playback::bindServer()
     connect(m_controller.get(), &PlaybackController::positionChanged, m_sync.get(), [this]() {
         m_sync->setPositionMs(m_controller->positionMs());
     });
-    m_sync->restore();
+    if (m_restoreQueue) {
+        m_sync->restore();
+    } else {
+        m_sync->skipRestore();
+    }
 }
 
 void Playback::findMoreSongs(const Song &lastSong)

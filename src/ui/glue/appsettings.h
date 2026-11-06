@@ -17,8 +17,8 @@ namespace Araeplay
 {
 class Playback;
 
-/// The settings that the application remembers between runs: the side panel, and the playback settings
-/// (volume, shuffle, repeat, and the play modes). Each change is written to the file at once.
+/// The settings that the application remembers between runs: the side panel, the playback settings
+/// (volume, shuffle, repeat, and the play modes), and the options of the settings window. Each change is written to the file at once.
 class AppSettings : public QObject
 {
     Q_OBJECT
@@ -66,6 +66,17 @@ public:
     /// A stored value that is not allowed gives the default. The object must outlive the object of the settings.
     void bindStreaming(Playback *playback);
 
+    /// Set "restore the queue" (on by default) and the write interval of the queue to the stored values, and store each later change at once.
+    /// A stored interval that is not allowed gives the default.
+    /// The object must outlive the object of the settings.
+    void bindQueue(Playback *playback);
+
+    /// Set the options of a page back to the default values. The object that the page needs must be bound before.
+    /// General: restore the queue. Playback: scrobbling and the write interval of the queue. Audio: the streaming bit rate and ReplayGain.
+    Q_INVOKABLE void resetGeneral();
+    Q_INVOKABLE void resetPlayback();
+    Q_INVOKABLE void resetAudio();
+
 Q_SIGNALS:
     void sidePanelVisibleChanged();
     void sidePanelModuleChanged();
@@ -82,6 +93,8 @@ private:
     bool m_sidePanelVisible;
     QString m_sidePanelModule;
     Equalizer *m_equalizer = nullptr;
+    Playback *m_playback = nullptr;
+    Scrobbler *m_scrobbler = nullptr;
     ReplayGain *m_replayGain = nullptr;
     QTimer m_writeTimer;
     bool m_equalizerPending = false;
