@@ -285,7 +285,6 @@ void GroupHostTransport::handleJoin(const QByteArray &body)
     hello.hostId = m_config.hostId;
     hello.groupId = m_config.groupId;
     hello.sid = parameters.sid;
-    hello.serverHash = m_config.serverHash;
     handshake.step = Step::WaitPake;
     handshake.socket->sendBinaryMessage(GroupWire::encodeHandshake(HandshakeType::Hello, GroupWire::encodeHello(hello)));
 }

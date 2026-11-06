@@ -27,7 +27,6 @@ Q_DECLARE_METATYPE(Araeplay::GroupGuestTransport::Error)
 
 namespace
 {
-const QByteArray serverHash = QByteArrayLiteral("server-hash");
 const QString localhost = QStringLiteral("127.0.0.1");
 constexpr int waitMs = 5000;
 
@@ -40,16 +39,12 @@ QByteArray randomId()
 
 GroupHostTransport::Config hostConfig()
 {
-    GroupHostTransport::Config config;
-    config.serverHash = serverHash;
-    return config;
+    return {};
 }
 
 GroupGuestTransport::Config guestConfig()
 {
-    GroupGuestTransport::Config config;
-    config.serverHash = serverHash;
-    return config;
+    return {};
 }
 
 quint16 closeCodeValue(const QWebSocket &socket)
@@ -489,7 +484,7 @@ private Q_SLOTS:
             QWebSocket *socket = fake.nextPendingConnection();
             sockets.append(socket);
             connect(socket, &QWebSocket::binaryMessageReceived, socket, [socket](const QByteArray &) {
-                GroupWire::Hello hello{QByteArrayLiteral("araeplay/0"), randomId(), randomId(), randomId(), serverHash};
+                GroupWire::Hello hello{QByteArrayLiteral("araeplay/0"), randomId(), randomId(), randomId()};
                 socket->sendBinaryMessage(
                     GroupWire::encodeHandshake(GroupWire::HandshakeType::Hello, GroupWire::encodeHello(hello)));
             });
@@ -500,16 +495,6 @@ private Q_SLOTS:
         QTRY_COMPARE_WITH_TIMEOUT(disconnected.count(), 1, waitMs);
         QCOMPARE(disconnected.first().at(0).value<Error>(), Error::VersionMismatch);
         qDeleteAll(sockets);
-    }
-
-    void guestRefusesAHostOfAnotherServer()
-    {
-        GroupHostTransport::Config config = hostConfig();
-        config.serverHash = QByteArrayLiteral("another-server");
-        GroupHostTransport host(config);
-        QVERIFY(host.listen(QHostAddress::LocalHost, 0));
-        QCOMPARE(failedJoin(host, host.joinKey()), Error::ServerMismatch);
-        QCOMPARE(host.memberCount(), 0);
     }
 
     void rotatingTheKeyEndsARunningHandshakeWithoutCount()

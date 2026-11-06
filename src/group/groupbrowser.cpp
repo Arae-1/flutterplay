@@ -25,18 +25,6 @@ void GroupBrowser::stop()
     endResetModel();
 }
 
-void GroupBrowser::setServerHash(const QByteArray &hash)
-{
-    if (hash == m_serverHash) {
-        return;
-    }
-    m_serverHash = hash;
-    if (!m_entries.isEmpty()) {
-        Q_EMIT dataChanged(index(0), index(m_entries.size() - 1),
-                           {ServerMatchesRole, AvailabilityRole, JoinableRole});
-    }
-}
-
 void GroupBrowser::setOwnGroupId(const QByteArray &groupId)
 {
     if (groupId == m_ownGroupId) {
@@ -84,8 +72,6 @@ QVariant GroupBrowser::data(const QModelIndex &index, int role) const
         return entry.record.memberCount;
     case ProtocolVersionRole:
         return entry.record.version;
-    case ServerMatchesRole:
-        return !m_serverHash.isEmpty() && entry.record.serverHash == m_serverHash;
     case AvailabilityRole:
         return QVariant::fromValue(availability(entry));
     case JoinableRole:
@@ -104,7 +90,6 @@ QHash<int, QByteArray> GroupBrowser::roleNames() const
     names.insert(PortRole, "port");
     names.insert(MemberCountRole, "memberCount");
     names.insert(ProtocolVersionRole, "protocolVersion");
-    names.insert(ServerMatchesRole, "serverMatches");
     names.insert(AvailabilityRole, "availability");
     names.insert(JoinableRole, "joinable");
     return names;
@@ -159,9 +144,6 @@ GroupBrowser::Availability GroupBrowser::availability(const Entry &entry) const
 {
     if (entry.record.version != Discovery::recordVersion) {
         return Availability::VersionMismatch;
-    }
-    if (m_serverHash.isEmpty() || entry.record.serverHash != m_serverHash) {
-        return Availability::OtherServer;
     }
     if (entry.record.locked) {
         return Availability::Locked;

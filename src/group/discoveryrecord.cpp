@@ -62,7 +62,6 @@ std::optional<TxtMap> toTxt(const GroupRecord &record)
     TxtMap txt;
     txt.insert(QStringLiteral("v"), QByteArray::number(record.version));
     txt.insert(QStringLiteral("name"), sanitizeGroupName(record.name).toUtf8());
-    txt.insert(QStringLiteral("sh"), record.serverHash.toHex());
     txt.insert(QStringLiteral("id"), record.groupId.toHex());
     txt.insert(QStringLiteral("n"), QByteArray::number(record.memberCount));
     txt.insert(QStringLiteral("locked"), record.locked ? "1" : "0");
@@ -85,10 +84,8 @@ std::optional<GroupRecord> fromTxt(const TxtMap &txt)
 
     const auto count = readInt(txt, QStringLiteral("n"));
     const auto locked = readInt(txt, QStringLiteral("locked"));
-    const auto hash = QByteArray::fromHex(txt.value(QStringLiteral("sh")));
     const auto id = QByteArray::fromHex(txt.value(QStringLiteral("id")));
     record.name = sanitizeGroupName(QString::fromUtf8(txt.value(QStringLiteral("name"))));
-    record.serverHash = hash;
     record.groupId = id;
     record.memberCount = count.value_or(0);
     record.locked = locked.value_or(0) != 0;
@@ -97,7 +94,7 @@ std::optional<GroupRecord> fromTxt(const TxtMap &txt)
         return record;
     }
     const bool complete = txt.contains(QStringLiteral("name")) && count && locked && (*locked == 0 || *locked == 1)
-        && !hash.isEmpty() && !id.isEmpty();
+        && !id.isEmpty();
     return complete ? std::optional<GroupRecord>(record) : std::nullopt;
 }
 } // namespace Araeplay::Discovery

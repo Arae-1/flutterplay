@@ -59,7 +59,6 @@ struct Device {
             return directory + QLatin1Char('/') + file + QStringLiteral(".wav");
         });
         GroupPlayback::Config config;
-        config.serverHash = QByteArray("hash");
         config.clock = clock;
         config.publisher = publisher;
         config.browserBackend = browserBackend;

@@ -20,7 +20,6 @@ public:
     struct Config {
         /// The random ID of the group. The browser of the same app uses it to ignore this announcement.
         QByteArray groupId;
-        QByteArray serverHash;
         /// The host chooses the name. The advertiser sanitizes it.
         QString groupName;
     };

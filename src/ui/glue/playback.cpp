@@ -7,7 +7,6 @@
 
 #include <KLocalizedString>
 
-#include <QCryptographicHash>
 #include <QEventLoop>
 #include <QRandomGenerator>
 #include <QSet>
@@ -30,16 +29,6 @@ LibraryQuery queryFromList(const QVariantMap &list)
     query.starredOnly = list.value(QStringLiteral("starredOnly")).toBool();
     query.sort = list.value(QStringLiteral("sort")).toString();
     return query;
-}
-
-/// The hash that the devices of one group share (DESIGN.md section 6.3): the address of the server, without the user.
-QByteArray serverHashOf(const QString &serverUrl)
-{
-    QString normalized = serverUrl.trimmed().toLower();
-    while (normalized.endsWith(QLatin1Char('/'))) {
-        normalized.chop(1);
-    }
-    return normalized.isEmpty() ? QByteArray() : QCryptographicHash::hash(normalized.toUtf8(), QCryptographicHash::Sha256);
 }
 } // namespace
 
@@ -181,7 +170,6 @@ void Playback::bindServer()
     if (m_group->inGroup() || m_group->isJoining()) {
         m_group->leave();
     }
-    m_group->setServerHash(client ? serverHashOf(m_session->serverUrl()) : QByteArray());
     // The songs of the old server mean nothing to the new server.
     m_controller->stop();
     m_queue.clear();

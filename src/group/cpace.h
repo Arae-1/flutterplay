@@ -14,7 +14,7 @@
 namespace Araeplay::Cpace
 {
 /// The version string of the protocol. Change it when the bytes on the wire change.
-inline constexpr QByteArrayView protocolVersion = "araeplay/1 cpace-ristretto255-sha512 draft-irtf-cfrg-cpace-21";
+inline constexpr QByteArrayView protocolVersion = "araeplay/2 cpace-ristretto255-sha512 draft-irtf-cfrg-cpace-21";
 
 inline constexpr int pointSize = 32;
 inline constexpr int scalarSize = 32;

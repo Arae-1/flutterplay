@@ -79,7 +79,6 @@ struct Hello {
     QByteArray hostId;
     QByteArray groupId;
     QByteArray sid;
-    QByteArray serverHash;
 };
 
 /// Make random bytes with libsodium. The function starts the library when needed.

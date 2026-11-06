@@ -23,7 +23,6 @@ private Q_SLOTS:
 
     void publishBrowseUpdateRemove()
     {
-        const QByteArray hash(32, 'a');
         // A random ID keeps this run apart from any other group on the network.
         const QByteArray groupId = GroupWire::randomBytes(16);
 
@@ -31,10 +30,9 @@ private Q_SLOTS:
         GroupAdvertiser advertiser(&publisher);
         KdnssdBrowserBackend backend;
         GroupBrowser browser(&backend);
-        browser.setServerHash(hash);
         QVERIFY(browser.start());
 
-        QVERIFY(advertiser.start({groupId, hash, QStringLiteral("Test group")}, 45678));
+        QVERIFY(advertiser.start({groupId, QStringLiteral("Test group")}, 45678));
 
         const auto findRow = [&]() -> QModelIndex {
             for (int row = 0; row < browser.rowCount(); ++row) {

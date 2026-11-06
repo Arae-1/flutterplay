@@ -50,9 +50,6 @@ public:
     bool available = true;
 };
 
-const QByteArray ownHash(32, 'a');
-const QByteArray otherHash(32, 'b');
-
 DiscoveredService makeService(const QString &key, const GroupRecord &record, quint16 port = 4000)
 {
     DiscoveredService service;
@@ -64,11 +61,10 @@ DiscoveredService makeService(const QString &key, const GroupRecord &record, qui
     return service;
 }
 
-GroupRecord makeRecord(const QByteArray &hash = ownHash, const QByteArray &id = QByteArray(16, '1'))
+GroupRecord makeRecord(const QByteArray &id = QByteArray(16, '1'))
 {
     GroupRecord record;
     record.name = QStringLiteral("Kitchen");
-    record.serverHash = hash;
     record.groupId = id;
     record.memberCount = 2;
     return record;
@@ -118,13 +114,12 @@ private Q_SLOTS:
         record.locked = true;
         const auto txt = toTxt(record);
         QVERIFY(txt);
-        QCOMPARE(txt->value(QStringLiteral("v")), QByteArray("1"));
+        QCOMPARE(txt->value(QStringLiteral("v")), QByteArray("2"));
         QCOMPARE(txt->value(QStringLiteral("n")), QByteArray("2"));
         QCOMPARE(txt->value(QStringLiteral("locked")), QByteArray("1"));
         const auto back = fromTxt(*txt);
         QVERIFY(back);
         QCOMPARE(back->name, record.name);
-        QCOMPARE(back->serverHash, record.serverHash);
         QCOMPARE(back->groupId, record.groupId);
         QCOMPARE(back->memberCount, 2);
         QVERIFY(back->locked);
@@ -139,8 +134,8 @@ private Q_SLOTS:
         for (auto it = txt->constBegin(); it != txt->constEnd(); ++it) {
             QVERIFY(it.key().toUtf8().size() + 1 + it.value().size() <= maxEntryBytes);
         }
-        // A hash that is too long for one entry makes the record invalid.
-        record.serverHash = QByteArray(200, 'h');
+        // A group ID that is too long for one entry makes the record invalid.
+        record.groupId = QByteArray(200, 'h');
         QVERIFY(!toTxt(record));
     }
 
@@ -150,7 +145,6 @@ private Q_SLOTS:
 
         QTest::newRow("no v") << "v";
         QTest::newRow("no name") << "name";
-        QTest::newRow("no sh") << "sh";
         QTest::newRow("no id") << "id";
         QTest::newRow("no n") << "n";
         QTest::newRow("no locked") << "locked";
@@ -184,23 +178,22 @@ private Q_SLOTS:
     {
         FakePublisher publisher;
         GroupAdvertiser advertiser(&publisher);
-        QVERIFY(advertiser.start({QByteArray(16, '\x0a'), ownHash, QStringLiteral("Kit\nchen")}, 4321));
+        QVERIFY(advertiser.start({QByteArray(16, '\x0a'), QStringLiteral("Kit\nchen")}, 4321));
         QVERIFY(advertiser.isActive());
         QVERIFY(publisher.active);
         QCOMPARE(publisher.port, quint16(4321));
         QCOMPARE(publisher.instance, QStringLiteral("araeplay-0a0a0a0a"));
         QCOMPARE(publisher.txt.value(QStringLiteral("name")), QByteArray("Kitchen"));
         QCOMPARE(publisher.txt.value(QStringLiteral("n")), QByteArray("0"));
-        QCOMPARE(publisher.txt.value(QStringLiteral("sh")), ownHash.toHex());
         // Only these keys exist. No key can hold a join key.
-        QCOMPARE(publisher.txt.keys(), (QStringList{u"id"_s, u"locked"_s, u"n"_s, u"name"_s, u"sh"_s, u"v"_s}));
+        QCOMPARE(publisher.txt.keys(), (QStringList{u"id"_s, u"locked"_s, u"n"_s, u"name"_s, u"v"_s}));
     }
 
     void advertiserUpdates()
     {
         FakePublisher publisher;
         GroupAdvertiser advertiser(&publisher);
-        QVERIFY(advertiser.start({QByteArray(16, '\x0a'), ownHash, QStringLiteral("Kitchen")}, 4321));
+        QVERIFY(advertiser.start({QByteArray(16, '\x0a'), QStringLiteral("Kitchen")}, 4321));
         advertiser.setMemberCount(3);
         QCOMPARE(publisher.txt.value(QStringLiteral("n")), QByteArray("3"));
         advertiser.setGroupName(QStringLiteral("Den\t"));
@@ -217,7 +210,7 @@ private Q_SLOTS:
     {
         FakePublisher publisher;
         GroupAdvertiser advertiser(&publisher);
-        QVERIFY(advertiser.start({QByteArray(16, '\x0a'), ownHash, QStringLiteral("Kitchen")}, 4321));
+        QVERIFY(advertiser.start({QByteArray(16, '\x0a'), QStringLiteral("Kitchen")}, 4321));
         advertiser.stop();
         QVERIFY(!advertiser.isActive());
         QVERIFY(!publisher.active);
@@ -225,11 +218,11 @@ private Q_SLOTS:
         QCOMPARE(publisher.textCount, 0);
     }
 
-    void advertiserRejectsLongHash()
+    void advertiserRejectsLongGroupId()
     {
         FakePublisher publisher;
         GroupAdvertiser advertiser(&publisher);
-        QVERIFY(!advertiser.start({QByteArray(16, '\x0a'), QByteArray(200, 'h'), QStringLiteral("Kitchen")}, 4321));
+        QVERIFY(!advertiser.start({QByteArray(200, 'h'), QStringLiteral("Kitchen")}, 4321));
         QVERIFY(!advertiser.isActive());
         QCOMPARE(publisher.publishCount, 0);
     }
@@ -239,7 +232,7 @@ private Q_SLOTS:
         FakePublisher publisher;
         GroupAdvertiser advertiser(&publisher);
         QSignalSpy errors(&advertiser, &GroupAdvertiser::errorOccurred);
-        QVERIFY(advertiser.start({QByteArray(16, '\x0a'), ownHash, QStringLiteral("Kitchen")}, 4321));
+        QVERIFY(advertiser.start({QByteArray(16, '\x0a'), QStringLiteral("Kitchen")}, 4321));
         publisher.fail();
         QCOMPARE(errors.count(), 1);
         QVERIFY(!advertiser.isActive());
@@ -249,7 +242,6 @@ private Q_SLOTS:
     {
         FakeBrowserBackend backend;
         GroupBrowser browser(&backend);
-        browser.setServerHash(ownHash);
         QSignalSpy inserted(&browser, &QAbstractItemModel::rowsInserted);
         QSignalSpy changed(&browser, &QAbstractItemModel::dataChanged);
         QSignalSpy removed(&browser, &QAbstractItemModel::rowsRemoved);
@@ -263,8 +255,7 @@ private Q_SLOTS:
         QCOMPARE(row.data(GroupBrowser::AddressesRole).toStringList(), QStringList{u"192.168.1.20"_s});
         QCOMPARE(row.data(GroupBrowser::PortRole).toInt(), 4001);
         QCOMPARE(row.data(GroupBrowser::MemberCountRole).toInt(), 2);
-        QCOMPARE(row.data(GroupBrowser::ProtocolVersionRole).toInt(), 1);
-        QVERIFY(row.data(GroupBrowser::ServerMatchesRole).toBool());
+        QCOMPARE(row.data(GroupBrowser::ProtocolVersionRole).toInt(), recordVersion);
         QVERIFY(row.data(GroupBrowser::JoinableRole).toBool());
 
         GroupRecord more = makeRecord();
@@ -278,7 +269,7 @@ private Q_SLOTS:
         backend.add(makeService(QStringLiteral("a"), more, 4001));
         QCOMPARE(changed.count(), 1);
 
-        backend.add(makeService(QStringLiteral("b"), makeRecord(ownHash, QByteArray(16, '2'))));
+        backend.add(makeService(QStringLiteral("b"), makeRecord(QByteArray(16, '2'))));
         QCOMPARE(browser.rowCount(), 2);
 
         backend.remove(QStringLiteral("a"));
@@ -290,41 +281,13 @@ private Q_SLOTS:
         QCOMPARE(browser.rowCount(), 1);
     }
 
-    void browserServerHash()
-    {
-        FakeBrowserBackend backend;
-        GroupBrowser browser(&backend);
-        browser.setServerHash(ownHash);
-        backend.add(makeService(QStringLiteral("a"), makeRecord(otherHash)));
-        const QModelIndex row = browser.index(0);
-        QVERIFY(!row.data(GroupBrowser::ServerMatchesRole).toBool());
-        QVERIFY(!row.data(GroupBrowser::JoinableRole).toBool());
-        QCOMPARE(row.data(GroupBrowser::AvailabilityRole).value<GroupBrowser::Availability>(),
-                 GroupBrowser::Availability::OtherServer);
-
-        QSignalSpy changed(&browser, &QAbstractItemModel::dataChanged);
-        browser.setServerHash(otherHash);
-        QCOMPARE(changed.count(), 1);
-        QVERIFY(row.data(GroupBrowser::JoinableRole).toBool());
-    }
-
-    void browserWithoutOwnHashJoinsNothing()
-    {
-        FakeBrowserBackend backend;
-        GroupBrowser browser(&backend);
-        backend.add(makeService(QStringLiteral("a"), makeRecord()));
-        QVERIFY(!browser.index(0).data(GroupBrowser::JoinableRole).toBool());
-    }
-
     void browserVersionMismatch()
     {
         FakeBrowserBackend backend;
         GroupBrowser browser(&backend);
-        browser.setServerHash(ownHash);
         TxtMap txt;
-        txt.insert(QStringLiteral("v"), "2");
+        txt.insert(QStringLiteral("v"), "3");
         txt.insert(QStringLiteral("name"), "Future");
-        txt.insert(QStringLiteral("sh"), ownHash.toHex());
         DiscoveredService service;
         service.key = QStringLiteral("f");
         service.hostName = QStringLiteral("future.local");
@@ -333,7 +296,7 @@ private Q_SLOTS:
         backend.add(service);
         QCOMPARE(browser.rowCount(), 1);
         const QModelIndex row = browser.index(0);
-        QCOMPARE(row.data(GroupBrowser::ProtocolVersionRole).toInt(), 2);
+        QCOMPARE(row.data(GroupBrowser::ProtocolVersionRole).toInt(), 3);
         QVERIFY(!row.data(GroupBrowser::JoinableRole).toBool());
         QCOMPARE(row.data(GroupBrowser::AvailabilityRole).value<GroupBrowser::Availability>(),
                  GroupBrowser::Availability::VersionMismatch);
@@ -343,7 +306,6 @@ private Q_SLOTS:
     {
         FakeBrowserBackend backend;
         GroupBrowser browser(&backend);
-        browser.setServerHash(ownHash);
         GroupRecord record = makeRecord();
         record.locked = true;
         backend.add(makeService(QStringLiteral("a"), record));
@@ -355,7 +317,6 @@ private Q_SLOTS:
     {
         FakeBrowserBackend backend;
         GroupBrowser browser(&backend);
-        browser.setServerHash(ownHash);
         backend.add(makeService(QStringLiteral("a"), makeRecord()));
         QCOMPARE(browser.rowCount(), 1);
         DiscoveredService broken = makeService(QStringLiteral("a"), makeRecord());
@@ -368,11 +329,10 @@ private Q_SLOTS:
     {
         FakeBrowserBackend backend;
         GroupBrowser browser(&backend);
-        browser.setServerHash(ownHash);
         browser.setOwnGroupId(QByteArray(16, '1'));
-        backend.add(makeService(QStringLiteral("own"), makeRecord(ownHash, QByteArray(16, '1'))));
+        backend.add(makeService(QStringLiteral("own"), makeRecord(QByteArray(16, '1'))));
         QCOMPARE(browser.rowCount(), 0);
-        backend.add(makeService(QStringLiteral("other"), makeRecord(ownHash, QByteArray(16, '2'))));
+        backend.add(makeService(QStringLiteral("other"), makeRecord(QByteArray(16, '2'))));
         QCOMPARE(browser.rowCount(), 1);
 
         // The own ID changes. The group with the new own ID leaves the list. The other one comes back.

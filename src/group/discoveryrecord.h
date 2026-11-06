@@ -12,7 +12,7 @@ namespace Araeplay::Discovery
 /// The mDNS service type of a group.
 inline constexpr char serviceType[] = "_araeplay._tcp";
 /// The version of the TXT record format. It is the value of the key `v`.
-inline constexpr int recordVersion = 1;
+inline constexpr int recordVersion = 2;
 /// A TXT entry is `key=value` and has at most 255 bytes (RFC 6763, section 6.1).
 inline constexpr int maxEntryBytes = 255;
 /// The longest group name in bytes of UTF-8. The entry is `name=` and the name.
@@ -24,7 +24,6 @@ using TxtMap = QMap<QString, QByteArray>;
 struct GroupRecord {
     int version = recordVersion;
     QString name;
-    QByteArray serverHash;
     /// The random ID of the group. A browser uses it to find its own advertisement.
     QByteArray groupId;
     int memberCount = 0;

@@ -168,7 +168,6 @@ GroupPlayback::GroupPlayback(PlaybackController &controller, const Config &confi
     }
     if (config.browserBackend) {
         m_browser = new GroupBrowser(config.browserBackend, this);
-        m_browser->setServerHash(config.serverHash);
     }
     m_advanceTimer.setSingleShot(true);
     m_advanceTimer.setInterval(config.advanceTimeoutMs);
@@ -276,7 +275,6 @@ bool GroupPlayback::host(const QString &name, GroupMode mode, quint16 port)
     GroupHostTransport::Config transportConfig;
     transportConfig.hostId = randomId();
     transportConfig.groupId = m_groupId;
-    transportConfig.serverHash = m_config.serverHash;
     GroupSessionHost::Config sessionConfig;
     sessionConfig.mode = mode;
     sessionConfig.hostName = name;
@@ -287,7 +285,7 @@ bool GroupPlayback::host(const QString &name, GroupMode mode, quint16 port)
     }
     if (m_config.publisher) {
         rig->advertiser = std::make_unique<GroupAdvertiser>(m_config.publisher, rig);
-        rig->advertiser->start({m_groupId, m_config.serverHash, name}, rig->transport.port());
+        rig->advertiser->start({m_groupId, name}, rig->transport.port());
     }
     if (m_browser) {
         m_browser->setOwnGroupId(m_groupId);
@@ -356,7 +354,6 @@ void GroupPlayback::join(const QString &address, quint16 port, const QString &ke
     }
     GroupGuestTransport::Config transportConfig;
     transportConfig.guestId = randomId();
-    transportConfig.serverHash = m_config.serverHash;
     auto *rig = new MemberRig(transportConfig, name, m_clock, m_syncPlayer, [this](const StateMessage &state) { onSyncState(state); }, this);
     attachMemberRig(rig);
     m_joining = true;
@@ -684,17 +681,6 @@ void GroupPlayback::enqueue(const QList<Song> &songs, Placement placement)
     }
     for (const Song &song : songs) {
         add(song, placement);
-    }
-}
-
-void GroupPlayback::setServerHash(const QByteArray &serverHash)
-{
-    if (m_inGroup || m_joining) {
-        return;
-    }
-    m_config.serverHash = serverHash;
-    if (m_browser) {
-        m_browser->setServerHash(serverHash);
     }
 }
 

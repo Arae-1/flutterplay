@@ -81,8 +81,6 @@ public:
     using SongResolver = std::function<Song(const SongInfo &)>;
 
     struct Config {
-        /// The server hash of the group (DESIGN.md section 6.3). The host and the members must have the same value.
-        QByteArray serverHash;
         SongResolver songResolver;
         /// The clock of the sync. Null means the system clock.
         const Clock *clock = nullptr;
@@ -121,8 +119,6 @@ public:
         return m_muted;
     }
     void setMute(bool muted);
-    /// Set the server hash for the next group and for the browser. The call does nothing in a group, because the hash belongs to the group.
-    void setServerHash(const QByteArray &serverHash);
     /// The port of the host. 0 for a device that does not host.
     quint16 port() const;
     /// The state of the session as this device knows it. An empty state when the device is not in a group.

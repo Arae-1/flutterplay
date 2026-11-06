@@ -184,10 +184,6 @@ void GroupGuestTransport::handleHello(const QByteArray &body)
         finish(Error::VersionMismatch, code(CloseCode::VersionMismatch));
         return;
     }
-    if (hello->serverHash != m_config.serverHash) {
-        finish(Error::ServerMismatch, code(CloseCode::HandshakeFailed));
-        return;
-    }
     CpaceSession::Parameters parameters;
     parameters.role = GroupRole::Guest;
     parameters.joinKey = m_joinKey;

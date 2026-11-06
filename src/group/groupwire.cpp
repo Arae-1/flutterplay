@@ -81,13 +81,13 @@ std::optional<Join> decodeJoin(QByteArrayView body)
 
 QByteArray encodeHello(const Hello &hello)
 {
-    return writeFields(hello.version, hello.hostId, hello.groupId, hello.sid, hello.serverHash);
+    return writeFields(hello.version, hello.hostId, hello.groupId, hello.sid);
 }
 
 std::optional<Hello> decodeHello(QByteArrayView body)
 {
     Hello hello;
-    if (!readFields(body, hello.version, hello.hostId, hello.groupId, hello.sid, hello.serverHash)) {
+    if (!readFields(body, hello.version, hello.hostId, hello.groupId, hello.sid)) {
         return std::nullopt;
     }
     return hello;

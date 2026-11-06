@@ -39,8 +39,6 @@ public:
         /// Random 16-byte IDs. An empty value gives a new random ID.
         QByteArray hostId;
         QByteArray groupId;
-        /// The hash of the server URL. The guest must have the same value.
-        QByteArray serverHash;
         int handshakeTimeoutMs = 5000;
         int maxMembers = 8;
         int maxFailedAttempts = 5;

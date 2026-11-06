@@ -25,7 +25,6 @@ bool GroupAdvertiser::start(const Config &config, quint16 port)
     stop();
     m_record = {};
     m_record.name = Discovery::sanitizeGroupName(config.groupName);
-    m_record.serverHash = config.serverHash;
     m_record.groupId = config.groupId;
 
     const auto txt = Discovery::toTxt(m_record);

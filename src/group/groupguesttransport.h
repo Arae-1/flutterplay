@@ -44,8 +44,6 @@ public:
         ConnectionLost,
         HandshakeTimeout,
         VersionMismatch,
-        /// The host uses another server than this guest.
-        ServerMismatch,
         /// The host runs the handshake of another guest.
         HostBusy,
         /// The host does not accept new members.
@@ -58,8 +56,6 @@ public:
     struct Config {
         /// Random 16-byte ID of this install. An empty value gives a new random ID.
         QByteArray guestId;
-        /// The hash of the server URL. It must be the same as the value of the host.
-        QByteArray serverHash;
         /// The time for the connection and the handshake together.
         int handshakeTimeoutMs = 5000;
     };

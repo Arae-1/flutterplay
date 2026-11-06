@@ -24,7 +24,6 @@ public:
         PortRole,
         MemberCountRole,
         ProtocolVersionRole,
-        ServerMatchesRole,
         AvailabilityRole,
         JoinableRole,
     };
@@ -34,8 +33,6 @@ public:
         Joinable,
         /// The group uses a version of the discovery format that this app does not know.
         VersionMismatch,
-        /// The group uses another server. A member needs the same server as the host.
-        OtherServer,
         /// The join window of the host is closed.
         Locked,
     };
@@ -48,8 +45,6 @@ public:
     bool start();
     void stop();
 
-    /// The hash of the own server URL. A group with another hash cannot be joined.
-    void setServerHash(const QByteArray &hash);
     /// The ID of the group that this app hosts. The model does not show this group.
     void setOwnGroupId(const QByteArray &groupId);
 
@@ -72,7 +67,6 @@ private:
 
     DiscoveryBrowserBackend *m_backend;
     QList<Entry> m_entries;
-    QByteArray m_serverHash;
     QByteArray m_ownGroupId;
     /// Every service that the backend resolved, also the own one, so a change of the own ID can apply again.
     QMap<QString, DiscoveredService> m_services;
