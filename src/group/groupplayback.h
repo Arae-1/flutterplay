@@ -64,6 +64,18 @@ class GroupPlayback : public QObject
     Q_PROPERTY(Araeplay::RepeatMode repeat READ repeat NOTIFY playbackStateChanged)
     /// Mute the output of this device. It does not change the volume, and no other device is affected. The mute ends when the device leaves.
     Q_PROPERTY(bool mute READ isMuted WRITE setMute NOTIFY muteChanged)
+    /// The number of members, the host included. 0 outside of a group.
+    Q_PROPERTY(int memberCount READ memberCount NOTIFY membersChanged)
+    /// The number of open suggestions. 0 outside of a group.
+    Q_PROPERTY(int suggestionCount READ suggestionCount NOTIFY suggestionsChanged)
+    /// Manual offset of the audio device of this device, in milliseconds. It is added to the target position of a member, so a positive
+    /// value plays later audio (use it when the output has a delay, for example a Bluetooth speaker). The host is the clock of the group
+    /// and has no offset: its value is kept but has no effect. A value out of range gives the nearest limit.
+    Q_PROPERTY(int latencyOffsetMs READ latencyOffsetMs WRITE setLatencyOffsetMs NOTIFY latencyOffsetMsChanged)
+    /// Member: true after the probe at the join when the group may use another server (see suggestsOtherServer()). It ends with the group.
+    Q_PROPERTY(bool otherServerSuspected READ otherServerSuspected NOTIFY otherServerSuspectedChanged)
+    Q_PROPERTY(int minLatencyOffsetMs READ minLatencyOffsetMs CONSTANT)
+    Q_PROPERTY(int maxLatencyOffsetMs READ maxLatencyOffsetMs CONSTANT)
     Q_PROPERTY(QAbstractItemModel *members READ members CONSTANT)
     Q_PROPERTY(QAbstractItemModel *queue READ queue CONSTANT)
     Q_PROPERTY(QAbstractItemModel *suggestions READ suggestions CONSTANT)
@@ -128,6 +140,25 @@ public:
         return m_role;
     }
     GroupMode mode() const;
+    int memberCount() const;
+    int suggestionCount() const;
+    static constexpr int minLatencyOffsetMs()
+    {
+        return -500;
+    }
+    static constexpr int maxLatencyOffsetMs()
+    {
+        return 500;
+    }
+    int latencyOffsetMs() const
+    {
+        return m_latencyOffsetMs;
+    }
+    void setLatencyOffsetMs(int offsetMs);
+    bool otherServerSuspected() const
+    {
+        return m_otherServerSuspected;
+    }
     bool canControl() const;
     QString groupName() const;
     QString joinKey() const;
@@ -135,7 +166,7 @@ public:
     RepeatMode repeat() const;
     /// True when the probe says that the group may use another server: less than half of the checked songs match.
     /// Without a checked song there is no reason for a warning.
-    static constexpr bool suggestsOtherServer(int matched, int checked)
+    Q_INVOKABLE static constexpr bool suggestsOtherServer(int matched, int checked)
     {
         return checked > 0 && 2 * matched < checked;
     }
@@ -168,33 +199,35 @@ public:
         return m_browser;
     }
     /// Start or stop the search for groups on the network. Return false when the system has no mDNS service.
-    bool startBrowsing();
-    void stopBrowsing();
+    Q_INVOKABLE bool startBrowsing();
+    Q_INVOKABLE void stopBrowsing();
 
     /// Start a group. The port 0 selects a free port. Return false when the device cannot listen or is in a group already.
     /// The name is the name of the group and the name of the host in the member list.
-    bool host(const QString &name, Araeplay::GroupMode mode, quint16 port = 0);
+    Q_INVOKABLE bool host(const QString &name, Araeplay::GroupMode mode, quint16 port = 0);
     /// Join a group. The signal joinFailed() comes when it does not work. The state `inGroup` is true when the join has worked.
-    void join(const QString &address, quint16 port, const QString &key, const QString &name);
+    Q_INVOKABLE void join(const QString &address, quint16 port, const QString &key, const QString &name);
+    /// True when the text is a join key (see JoinKey).
+    Q_INVOKABLE static bool isValidJoinKey(const QString &text);
     /// Leave the group, or end it when this device is the host. The own queue comes back.
     Q_INVOKABLE void leave();
     /// Host only: change the mode. A member that calls this gets commandRefused().
-    void setMode(Araeplay::GroupMode mode);
+    Q_INVOKABLE void setMode(Araeplay::GroupMode mode);
     /// Host only: remove a member. The join key changes.
-    void kick(quint32 memberId);
+    Q_INVOKABLE void kick(quint32 memberId);
 
     /// The commands. A member sends them to the host, and the host decides. The signal commandRefused() comes when a command does not work.
     void add(const Song &song, Araeplay::Placement placement = Araeplay::Placement::End);
-    void remove(quint64 itemId);
+    Q_INVOKABLE void remove(quint64 itemId);
     /// Move an item after another item. The id 0 puts it at the front.
-    void move(quint64 itemId, quint64 afterItemId);
-    void playItem(quint64 itemId);
-    void next();
-    void previous();
+    Q_INVOKABLE void move(quint64 itemId, quint64 afterItemId);
+    Q_INVOKABLE void playItem(quint64 itemId);
+    Q_INVOKABLE void next();
+    Q_INVOKABLE void previous();
     void seek(qint64 positionMs);
     void play();
     void pause();
-    void clear();
+    Q_INVOKABLE void clear();
     void setShuffle(bool shuffle);
     void setRepeat(Araeplay::RepeatMode repeat);
 
@@ -205,9 +238,9 @@ public:
 
     /// Suggestions (mode 2). A member suggests a song and withdraws its own suggestion. The host accepts or rejects.
     void suggest(const Song &song);
-    void accept(quint64 suggestionId, bool atEnd);
-    void reject(quint64 suggestionId);
-    void withdraw(quint64 suggestionId);
+    Q_INVOKABLE void accept(quint64 suggestionId, bool atEnd);
+    Q_INVOKABLE void reject(quint64 suggestionId);
+    Q_INVOKABLE void withdraw(quint64 suggestionId);
 
 Q_SIGNALS:
     void inGroupChanged();
@@ -219,12 +252,18 @@ Q_SIGNALS:
     void joinKeyChanged();
     void playbackStateChanged();
     void muteChanged();
+    void membersChanged();
+    void suggestionsChanged();
+    void latencyOffsetMsChanged();
+    void otherServerSuspectedChanged();
 
     // Events and notices. The interface maps them to texts.
     void notice(const Araeplay::Notice &notice);
     void memberJoined(const QString &name);
     void memberLeft(const QString &name);
     void suggestionAdded(const Araeplay::Suggestion &suggestion);
+    /// A member in mode 2 used the queue functions, and the songs went to the host as suggestions. "count" is the number of songs.
+    void suggested(int count);
     void suggestionResolved(const Araeplay::Suggestion &suggestion, Araeplay::SuggestionEnd end);
     /// A command did not work. For Stale, PlayWins, and SeekTaken the name is the name of the member whose command won.
     void commandRefused(Araeplay::CommandResult reason, const QString &winnerName);
@@ -265,6 +304,7 @@ private:
     void startProbe(const QList<ProbeSample> &samples);
     void finishProbe();
     void cancelProbe();
+    void setOtherServerSuspected(bool suspected);
 
     // The commands.
     /// Run a command: the host applies it, a member sends it. A member gets the request id in "requestId".
@@ -327,6 +367,8 @@ private:
         RepeatMode repeat = RepeatMode::Off;
         QString groupName;
         bool canControl = true;
+        int memberCount = 0;
+        int suggestionCount = 0;
     };
     Shown m_shown;
 
@@ -334,6 +376,8 @@ private:
     bool m_inGroup = false;
     bool m_joining = false;
     bool m_muted = false;
+    int m_latencyOffsetMs = 0;
+    bool m_otherServerSuspected = false;
     HostRig *m_hostRig = nullptr;
     MemberRig *m_memberRig = nullptr;
     GroupState m_emptyState;

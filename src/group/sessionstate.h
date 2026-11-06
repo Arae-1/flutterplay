@@ -2,6 +2,7 @@
 #pragma once
 
 #include <QList>
+#include <QObject>
 #include <QString>
 #include <QtGlobal>
 
@@ -9,6 +10,8 @@
 
 namespace Araeplay
 {
+Q_NAMESPACE
+
 /// Who may change the queue and the transport (DESIGN.md section 6.13).
 enum class GroupMode : quint8 {
     /// Every member can do everything.
@@ -16,6 +19,7 @@ enum class GroupMode : quint8 {
     /// Only the host does. A member sends suggestions.
     HostControl = 2,
 };
+Q_ENUM_NS(GroupMode)
 
 enum class RepeatMode : quint8 {
     Off = 0,

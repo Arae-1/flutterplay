@@ -57,6 +57,10 @@ public:
     /// There is no track any more. The owner stops the player.
     void stop();
 
+    /// Change the manual offset of the audio device while the member runs. The control loop applies it with its next reading.
+    void setLatencyOffsetNs(qint64 offsetNs) { m_config.latencyOffsetNs = offsetNs; }
+    qint64 latencyOffsetNs() const { return m_config.latencyOffsetNs; }
+
     void handlePong(const PongMessage &pong);
     void handleState(const StateMessage &state);
 

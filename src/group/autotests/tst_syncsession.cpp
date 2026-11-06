@@ -120,6 +120,45 @@ private Q_SLOTS:
         }
     }
 
+    void theLatencyOffsetChangesWhileTheMemberPlays()
+    {
+        QTemporaryDir dir;
+        const QString track = dir.filePath(QStringLiteral("clicks.wav"));
+        QVERIFY(writeClickTrack(track, 60));
+
+        MpvPlayer::Options options;
+        options.audioOutput = QStringLiteral("null");
+        MpvPlayer hostPlayer;
+        QVERIFY(hostPlayer.initialize(options));
+        MpvSyncPlayer hostSyncPlayer(hostPlayer);
+        SyncHost host(m_clock, hostSyncPlayer, SyncHost::Config{});
+        MpvPlayer memberPlayer;
+        QVERIFY(memberPlayer.initialize(options));
+        MpvSyncPlayer memberSyncPlayer(memberPlayer);
+        SyncGuest guest(m_clock, memberSyncPlayer, SyncGuest::Config{});
+        guest.setUrlResolver([&track](const QString &) { return track; });
+        SimulatedLink link(m_clock, host, guest, DelayModel::Config{5 * ms, 1 * ms, 1}, DelayModel::Config{5 * ms, 1 * ms, 2});
+        connect(&host, &SyncHost::stateChanged, this, [&link](const StateMessage &state) { link.sendState(state); });
+        guest.start();
+        host.startTrack(QStringLiteral("track"), track, 1000 * ms);
+        QTRY_VERIFY_WITH_TIMEOUT(guest.lastErrorNs(), 15000);
+        QTest::qWait(1500);
+
+        // A positive offset puts the member ahead of the host by this time. The member seeks, because the step is above 150 ms.
+        constexpr qint64 offset = 400 * ms;
+        guest.setLatencyOffsetNs(offset);
+        QCOMPARE(guest.latencyOffsetNs(), offset);
+        const auto ahead = [&]() -> qint64 {
+            const auto reference = read(hostPlayer);
+            const auto reading = read(memberPlayer);
+            return reference && reading ? offsetBetween(*reference, *reading) : 0;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(qAbs(ahead() - offset) < 30 * ms, 10000);
+        // Back to 0: the member is in step with the host again.
+        guest.setLatencyOffsetNs(0);
+        QTRY_VERIFY_WITH_TIMEOUT(qAbs(ahead()) < 30 * ms, 10000);
+    }
+
     void membersFollowPauseResumeAndSeek()
     {
         QTemporaryDir dir;

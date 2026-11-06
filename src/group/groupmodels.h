@@ -29,6 +29,9 @@ public:
     /// Show a state. The model resets when the rows, the current item, or the upcoming item changed.
     void setState(const GroupState &state);
 
+    /// The item id of a row, or 0 when the row does not exist.
+    Q_INVOKABLE quint64 itemIdAt(int row) const;
+
     int rowCount(const QModelIndex &parent = {}) const override;
     QVariant data(const QModelIndex &index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;

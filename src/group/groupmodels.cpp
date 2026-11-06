@@ -48,6 +48,11 @@ QVariant GroupQueueModel::data(const QModelIndex &index, int role) const
     }
 }
 
+quint64 GroupQueueModel::itemIdAt(int row) const
+{
+    return row >= 0 && row < m_items.size() ? m_items.at(row).itemId : 0;
+}
+
 QHash<int, QByteArray> GroupQueueModel::roleNames() const
 {
     return {{ItemIdRole, "itemId"},   {SongIdRole, "songId"},       {TitleRole, "title"},

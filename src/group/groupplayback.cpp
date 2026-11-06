@@ -4,6 +4,7 @@
 #include "group/groupadvertiser.h"
 #include "group/groupbrowser.h"
 #include "group/groupguesttransport.h"
+#include "group/joinkey.h"
 #include "group/grouphosttransport.h"
 #include "group/sessiontransportlink.h"
 #include "group/syncguest.h"
@@ -14,6 +15,7 @@
 #include <QScopedValueRollback>
 #include <QSet>
 
+#include <algorithm>
 #include <chrono>
 
 namespace Araeplay
@@ -255,6 +257,34 @@ void GroupPlayback::setMute(bool muted)
     }
 }
 
+void GroupPlayback::setLatencyOffsetMs(int offsetMs)
+{
+    offsetMs = std::clamp(offsetMs, minLatencyOffsetMs(), maxLatencyOffsetMs());
+    if (offsetMs == m_latencyOffsetMs) {
+        return;
+    }
+    m_latencyOffsetMs = offsetMs;
+    if (m_memberRig) {
+        m_memberRig->guest.setLatencyOffsetNs(qint64(offsetMs) * 1'000'000);
+    }
+    Q_EMIT latencyOffsetMsChanged();
+}
+
+bool GroupPlayback::isValidJoinKey(const QString &text)
+{
+    return JoinKey::isValid(text);
+}
+
+int GroupPlayback::memberCount() const
+{
+    return int(state().members.size());
+}
+
+int GroupPlayback::suggestionCount() const
+{
+    return int(state().suggestions.size());
+}
+
 bool GroupPlayback::startBrowsing()
 {
     return m_browser && m_browser->start();
@@ -359,6 +389,7 @@ void GroupPlayback::join(const QString &address, quint16 port, const QString &ke
     GroupGuestTransport::Config transportConfig;
     transportConfig.guestId = randomId();
     auto *rig = new MemberRig(transportConfig, name, m_clock, m_syncPlayer, [this](const StateMessage &state) { onSyncState(state); }, this);
+    rig->guest.setLatencyOffsetNs(qint64(m_latencyOffsetMs) * 1'000'000);
     attachMemberRig(rig);
     m_joining = true;
     Q_EMIT joiningChanged();
@@ -528,7 +559,16 @@ void GroupPlayback::finishProbe()
     const int matched = m_probe.matched;
     const int checked = m_probe.checked;
     cancelProbe();
+    setOtherServerSuspected(suggestsOtherServer(matched, checked));
     Q_EMIT serverProbeFinished(matched, checked);
+}
+
+void GroupPlayback::setOtherServerSuspected(bool suspected)
+{
+    if (m_otherServerSuspected != suspected) {
+        m_otherServerSuspected = suspected;
+        Q_EMIT otherServerSuspectedChanged();
+    }
 }
 
 void GroupPlayback::cancelProbe()
@@ -540,6 +580,7 @@ void GroupPlayback::cancelProbe()
 void GroupPlayback::dropRigs()
 {
     cancelProbe();
+    setOtherServerSuspected(false);
     // The rig stays alive for a short time after the close, so that the close frames reach the members.
     const auto release = [](QObject *rig) {
         QTimer::singleShot(std::chrono::seconds(2), rig, &QObject::deleteLater);
@@ -727,6 +768,7 @@ void GroupPlayback::enqueue(const QList<Song> &songs, Placement placement)
         for (const Song &song : songs) {
             suggest(song);
         }
+        Q_EMIT suggested(int(songs.size()));
         return;
     }
     if (placement == Placement::AfterCurrent) {
@@ -839,7 +881,16 @@ void GroupPlayback::refreshModels()
     m_suggestionsModel.setState(current, selfId());
 
     // Tell the changes of the properties that come from the state.
-    const Shown shown{current.mode, current.shuffle, current.repeat, groupName(), canControl()};
+    const Shown shown{current.mode,   current.shuffle, current.repeat, groupName(), canControl(),
+                      int(current.members.size()), int(current.suggestions.size())};
+    if (shown.memberCount != m_shown.memberCount) {
+        m_shown.memberCount = shown.memberCount;
+        Q_EMIT membersChanged();
+    }
+    if (shown.suggestionCount != m_shown.suggestionCount) {
+        m_shown.suggestionCount = shown.suggestionCount;
+        Q_EMIT suggestionsChanged();
+    }
     if (shown.shuffle != m_shown.shuffle || shown.repeat != m_shown.repeat) {
         m_shown.shuffle = shown.shuffle;
         m_shown.repeat = shown.repeat;
