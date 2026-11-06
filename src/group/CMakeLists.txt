@@ -8,11 +8,16 @@ araeplay_add_module(group
         cpacesession.cpp
         delayedchannel.cpp
         delaymodel.cpp
+        discoverybackend.cpp
+        discoveryrecord.cpp
         driftcontroller.cpp
+        groupadvertiser.cpp
+        groupbrowser.cpp
         groupguesttransport.cpp
         grouphosttransport.cpp
         groupwire.cpp
         joinkey.cpp
+        kdnssdbackend.cpp
         simulatedlink.cpp
         syncguest.cpp
         synchost.cpp
