@@ -6,6 +6,8 @@ araeplay_add_module(uiglue
         appsettings.cpp
         coverartimageprovider.cpp
         equalizer.cpp
+        mpris.cpp
+        mprisexporter.cpp
         playback.cpp
         replaygain.cpp
         scrobbler.cpp
@@ -19,6 +21,7 @@ araeplay_add_module(uiglue
         Araeplay::player
         Araeplay::scrobble
         Qt6::Core
+        Qt6::DBus
         Qt6::Network
         Qt6::Quick
         KF6::ConfigCore

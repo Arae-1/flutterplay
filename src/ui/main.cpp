@@ -3,6 +3,8 @@
 #include "ui/glue/annotations.h"
 #include "ui/glue/appsettings.h"
 #include "ui/glue/coverartimageprovider.h"
+#include "ui/glue/mpris.h"
+#include "ui/glue/mprisexporter.h"
 #include "ui/glue/playback.h"
 #include "ui/glue/scrobbler.h"
 #include "ui/glue/search.h"
@@ -15,10 +17,12 @@
 #include <KLocalizedString>
 
 #include <QApplication>
+#include <QDBusConnection>
 #include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
 #include <QStandardPaths>
+#include <QWindow>
 
 #include <clocale>
 #include <cstdio>
@@ -94,6 +98,31 @@ int main(int argc, char *argv[])
         },
         Qt::QueuedConnection);
     engine.loadFromModule("local.arae.araeplay.app", "Main");
+
+    // The media player interface for the desktop. When the bus or the name is not available, the player runs without it.
+    Araeplay::Mpris mpris(&playback, &session);
+    Araeplay::MprisExporter mprisExporter(&mpris, QDBusConnection::sessionBus());
+    QString mprisError;
+    if (!mprisExporter.start(&mprisError)) {
+        qWarning().noquote() << "The player runs without MPRIS:" << mprisError;
+    }
+    QObject::connect(&mpris, &Araeplay::Mpris::quitRequested, &app, &QCoreApplication::quit);
+    QObject::connect(&mpris, &Araeplay::Mpris::raiseRequested, &app, [&engine]() {
+        // The application has one main window. It is the only root object. A Wayland compositor may refuse to raise a window,
+        // so the window also asks for the focus.
+        for (QObject *root : engine.rootObjects()) {
+            if (auto *window = qobject_cast<QWindow *>(root)) {
+                if (window->windowStates() & Qt::WindowMinimized) {
+                    window->showNormal();
+                } else {
+                    window->show();
+                }
+                window->raise();
+                window->requestActivate();
+            }
+        }
+    });
+
     session.start();
     return app.exec();
 }
