@@ -396,6 +396,24 @@ private Q_SLOTS:
         QVERIFY(requests.at(1).contains(QStringLiteral("size=500")));
     }
 
+    void getSongSendsTheId()
+    {
+        MockHttpServer server;
+        QVERIFY(server.start());
+        QString query;
+        server.setHandler([&query](const MockRequest &request) {
+            query = request.path.section(QLatin1Char('/'), -1) + QLatin1Char('?') + request.query.toString(QUrl::FullyDecoded);
+            return json(okBody(R"("song":{"id":"s9","title":"Title"})"));
+        });
+        SubsonicClient client(profileFor(server.url()), kPassword, &m_transport);
+        Capture<Song> song;
+        client.getSong(QStringLiteral("s9"), this, song.callback());
+        QTRY_VERIFY(song.done());
+        QCOMPARE(song.result().value().title, QStringLiteral("Title"));
+        QVERIFY(query.startsWith(QStringLiteral("getSong?")));
+        QVERIFY(query.contains(QStringLiteral("id=s9")));
+    }
+
     void searchSendsTheQueryAndTheCounts()
     {
         MockHttpServer server;

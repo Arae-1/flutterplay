@@ -637,6 +637,14 @@ MockResponse FakeNavidrome::handleSubsonic(const MockRequest &request)
     if (endpoint == QLatin1String("search3")) {
         return handleSearch(request.query);
     }
+    if (endpoint == QLatin1String("getSong")) {
+        const QString id = parameters.queryItemValue(QStringLiteral("id"));
+        if (!knows(id) || !id.startsWith(QLatin1Char('s'))) {
+            return jsonResponse(subsonicFailed(70, QStringLiteral("Song not found")));
+        }
+        const QStringList parts = id.mid(1).split(QLatin1Char('-'));
+        return jsonResponse(subsonicOk({{"song", songJson(parts.at(0).toInt(), parts.at(1).toInt(), parts.at(2).toInt())}}));
+    }
     if (endpoint == QLatin1String("getSimilarSongs2") || endpoint == QLatin1String("getRandomSongs")) {
         // Navidrome answers an empty element when it has no similar songs. "Random" here is the last songs first.
         const bool similar = endpoint == QLatin1String("getSimilarSongs2");

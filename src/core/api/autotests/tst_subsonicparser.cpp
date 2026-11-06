@@ -276,6 +276,16 @@ private Q_SLOTS:
         QVERIFY(!SubsonicParser::parseRandomSongs(object(R"({"similarSongs2":{}})")).ok());
     }
 
+    void parsesOneSong()
+    {
+        const auto song = SubsonicParser::parseSongResponse(object(R"({"song":{"id":"s1","title":"T","artist":"A"}})"));
+        QVERIFY(song.ok());
+        QCOMPARE(song.value().id, QStringLiteral("s1"));
+        QCOMPARE(song.value().title, QStringLiteral("T"));
+        QCOMPARE(song.value().artistName, QStringLiteral("A"));
+        QVERIFY(!SubsonicParser::parseSongResponse(object(R"({})")).ok());
+    }
+
     void nativeSong()
     {
         const Song song = NativeParser::parseSong(object(R"({"id":"s1","title":"One","album":"Blue","albumId":"al1","artist":"Aha","artistId":"ar1",

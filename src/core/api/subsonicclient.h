@@ -74,6 +74,8 @@ public:
     /// Songs that are like the songs of an artist (getSimilarSongs2). The call takes an artist id.
     /// Navidrome needs an external source for this (Last.fm). Without it, the list is empty.
     void getSimilarSongs(const QString &artistId, int count, QObject *context, Callback<QList<Song>> done);
+    /// One song (getSong). A song that the server does not have gives the error kind Server with the code 70.
+    void getSong(const QString &songId, QObject *context, Callback<Song> done);
     /// Random songs from the whole library (getRandomSongs). "size" is at most kMaxRandomSongs.
     void getRandomSongs(int size, QObject *context, Callback<QList<Song>> done);
     void getOpenSubsonicExtensions(QObject *context, Callback<ServerCapabilities> done);

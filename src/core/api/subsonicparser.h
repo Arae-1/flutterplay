@@ -30,6 +30,8 @@ ApiResult<StarredItems> parseStarred(const QJsonObject &response);
 ApiResult<SearchResults> parseSearchResults(const QJsonObject &response);
 /// The reply of getSimilarSongs2. The list is empty when the server has no similar songs.
 ApiResult<QList<Song>> parseSimilarSongs(const QJsonObject &response);
+/// The reply of getSong.
+ApiResult<Song> parseSongResponse(const QJsonObject &response);
 /// The reply of getRandomSongs.
 ApiResult<QList<Song>> parseRandomSongs(const QJsonObject &response);
 ApiResult<ServerCapabilities> parseCapabilities(const QJsonObject &response);

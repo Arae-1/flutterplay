@@ -296,6 +296,15 @@ ApiResult<QList<Song>> parseSimilarSongs(const QJsonObject &response)
     return parseArray<Song>(similar.value(), QStringLiteral("song"), parseSong);
 }
 
+ApiResult<Song> parseSongResponse(const QJsonObject &response)
+{
+    const auto object = requireObject(response, QStringLiteral("song"));
+    if (!object.ok()) {
+        return object.error();
+    }
+    return parseSong(object.value());
+}
+
 ApiResult<QList<Song>> parseRandomSongs(const QJsonObject &response)
 {
     const auto random = requireObject(response, QStringLiteral("randomSongs"));
