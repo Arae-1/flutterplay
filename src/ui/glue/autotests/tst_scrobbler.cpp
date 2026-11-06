@@ -524,10 +524,14 @@ private Q_SLOTS:
             f.scrobbler->queue()->setRetryDelays(60'000, 60'000);
             f.playback.playSong(QVariant::fromValue(song(4)));
             QTRY_VERIFY_WITH_TIMEOUT(f.playback.controller()->positionMs() > 300, waitMs);
+            QTRY_COMPARE_WITH_TIMEOUT(nowPlaying(server).size(), 1, waitMs);
             server.offline = true;
             started = clock.epoch;
             clock.advance(halfMs);
             QTRY_COMPARE_WITH_TIMEOUT(f.scrobbler->pendingCount(), 1, 3000);
+            // The first send must end with the answer "offline" before the program stops. A request that is still on
+            // its way would reach the server after it is online again and the play would count twice.
+            QTRY_COMPARE_WITH_TIMEOUT(server.hits(QStringLiteral("/rest/scrobble")), 2, waitMs);
         }
         QVERIFY(submissions(server).isEmpty());
 
