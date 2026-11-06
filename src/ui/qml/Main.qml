@@ -158,6 +158,49 @@ Kirigami.ApplicationWindow {
         value: AppSettings.sidePanelVisible
     }
 
+    // The group tells the user when a command does not work, and when the songs of the user went to the host as suggestions.
+    Connections {
+        target: Player.group
+
+        function onCommandRefused(reason: int, winnerName: string): void {
+            root.showPassiveNotification(GroupText.refusal(reason, winnerName));
+        }
+        function onSuggested(count: int): void {
+            root.showPassiveNotification(i18nc("@info:status", "Suggested to the group"));
+        }
+    }
+
+    // Quit while the device hosts a group: the quit ends the group for everyone.
+    Connections {
+        target: Player
+
+        function onQuitConfirmationRequested(): void {
+            root.showMainWindow();
+            quitDialog.open();
+        }
+    }
+
+    Kirigami.PromptDialog {
+        id: quitDialog
+
+        objectName: "quitDialog"
+        title: i18nc("@title:dialog", "Quit")
+        subtitle: i18nc("@info", "This device hosts a group. The group ends for everyone when you quit.")
+        standardButtons: Kirigami.Dialog.Cancel
+        customFooterActions: [
+            Kirigami.Action {
+                objectName: "quitConfirmAction"
+                text: i18nc("@action:button", "Quit")
+                icon.name: "application-exit"
+                onTriggered: {
+                    quitDialog.close();
+                    Player.group.leave();
+                    Qt.quit();
+                }
+            }
+        ]
+    }
+
     contextDrawer: SidePanel {
         available: root.ready
     }
@@ -246,6 +289,13 @@ Kirigami.ApplicationWindow {
                 icon.name: "emblem-favorite-symbolic"
                 checked: root.currentSection === "FavoritesPage"
                 onTriggered: root.openPage("FavoritesPage")
+            },
+            Kirigami.Action {
+                objectName: "groupAction"
+                text: i18nc("@action:button navigation", "Listening together")
+                icon.name: "system-users"
+                checked: root.currentSection === "GroupPage"
+                onTriggered: root.openPage("GroupPage")
             }
         ]
     }
@@ -328,6 +378,7 @@ Kirigami.ApplicationWindow {
                     albumId: albumId,
                     title: albumName
                 })
+                onGroupRequested: root.openPage("GroupPage")
             }
         }
     }

@@ -5,6 +5,7 @@
 // The fixture uses only the fake server. No test talks to a real server.
 
 #include "core/player/clicktrack.h"
+#include "testing/fakediscovery.h"
 #include "testing/fakenavidrome.h"
 #include "testing/memorycredentialstore.h"
 #include "ui/glue/annotations.h"
@@ -75,6 +76,8 @@ public:
         }
         server.streamData = file.readAll();
 
+        // The groups are announced and found with fake objects, so no test touches the network of the machine.
+        playback.setGroupDiscovery(&publisher, &browserBackend);
         MpvPlayer::Options playerOptions;
         playerOptions.audioOutput = QStringLiteral("null");
         if (!playback.initialize(playerOptions)) {
@@ -100,6 +103,7 @@ public:
         settings.bindReplayGain(playback.replayGain());
         settings.bindStreaming(&playback);
         settings.bindQueue(&playback);
+        settings.bindGroup(playback.group());
         settings.bindScrobbler(scrobbler.get());
 
         engine.addImageProvider(QStringLiteral("cover"), coverProvider ? coverProvider : new CoverArtImageProvider(&session));
@@ -130,6 +134,8 @@ public:
         return QTest::qWaitFor([this]() { return window->isActive(); }, 5'000);
     }
 
+    Testing::FakePublisher publisher;
+    Testing::FakeBrowserBackend browserBackend;
     Testing::FakeNavidrome server;
     QTemporaryDir data;
     QTemporaryDir cache;

@@ -26,6 +26,13 @@ ColumnLayout {
 
     signal artistRequested(string artistId, string artistName)
     signal albumRequested(string albumId, string albumName)
+    /// The user clicked the name of the group.
+    signal groupRequested
+
+    readonly property var group: Player.group
+    /// The shuffle and the repeat mode that the bar shows: the ones of the group while the device is in a group.
+    readonly property bool shuffleOn: group.inGroup ? group.shuffle : Player.queue.shuffle
+    readonly property int repeatMode: group.inGroup ? group.repeat : Player.queue.repeat
 
     spacing: 0
 
@@ -121,17 +128,19 @@ ColumnLayout {
                     Layout.alignment: Qt.AlignVCenter
 
                     ModeToggle {
-                        active: Player.queue.shuffle
+                        active: root.shuffleOn
+                        enabled: root.group.canControl
                         icon.name: "media-playlist-shuffle"
                         text: active ? i18nc("@action:button", "Shuffle: on") : i18nc("@action:button", "Shuffle: off")
                         onActivated: Player.controller.setShuffle(!active)
                     }
                     // One button for the three repeat modes. Each press goes to the next mode: off, all, once.
                     ModeToggle {
-                        active: Player.queue.repeat !== PlayQueue.RepeatOff
-                        icon.name: Player.queue.repeat === PlayQueue.RepeatOne ? "media-playlist-repeat-song" : "media-playlist-repeat"
-                        text: Player.queue.repeat === PlayQueue.RepeatAll ? i18nc("@action:button", "Repeat: all") : Player.queue.repeat === PlayQueue.RepeatOne ? (Player.queue.modes.repeatCount === 1 ? i18nc("@action:button", "Repeat: once") : i18ncp("@action:button", "Repeat: %1 time", "Repeat: %1 times", Player.queue.modes.repeatCount)) : i18nc("@action:button", "Repeat: off")
-                        onActivated: Player.controller.setRepeat((Player.queue.repeat + 1) % 3)
+                        active: root.repeatMode !== PlayQueue.RepeatOff
+                        enabled: root.group.canControl
+                        icon.name: root.repeatMode === PlayQueue.RepeatOne ? "media-playlist-repeat-song" : "media-playlist-repeat"
+                        text: root.repeatMode === PlayQueue.RepeatAll ? i18nc("@action:button", "Repeat: all") : root.repeatMode === PlayQueue.RepeatOne ? (Player.queue.modes.repeatCount === 1 ? i18nc("@action:button", "Repeat: once") : i18ncp("@action:button", "Repeat: %1 time", "Repeat: %1 times", Player.queue.modes.repeatCount)) : i18nc("@action:button", "Repeat: off")
+                        onActivated: Player.controller.setRepeat((root.repeatMode + 1) % 3)
                     }
                     PlaybackModeButton {}
 
@@ -151,6 +160,21 @@ ColumnLayout {
                     Layout.fillWidth: true
                     Layout.preferredWidth: Kirigami.Units.gridUnit * 12
                     Layout.minimumWidth: Kirigami.Units.gridUnit * 8
+                }
+
+                // The name of the group, while the device is in a group. A click opens the page of the group.
+                QQC2.ToolButton {
+                    objectName: "groupChip"
+                    visible: root.group.inGroup
+                    Layout.alignment: Qt.AlignVCenter
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 9
+                    icon.name: "system-users"
+                    display: root.narrow ? QQC2.AbstractButton.IconOnly : QQC2.AbstractButton.TextBesideIcon
+                    text: root.group.groupName
+                    QQC2.ToolTip.text: i18nc("@info:tooltip %1 is the name of the group", "Listening together: %1", root.group.groupName)
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                    onClicked: root.groupRequested()
                 }
 
                 // The icon is a button that mutes. A second press brings the volume back.

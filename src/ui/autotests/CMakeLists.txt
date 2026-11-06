@@ -75,3 +75,18 @@ target_link_libraries(tst_uiminiplayer PRIVATE
 add_test(NAME tst_uiminiplayer COMMAND tst_uiminiplayer)
 set_tests_properties(tst_uiminiplayer PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent")
+
+# The group interface: the page, the dialogs, the bar, and the queue in a group. A second device runs in the same process.
+add_executable(tst_uigroup tst_uigroup.cpp)
+araeplay_add_app_qml(tst_uigroup)
+target_link_libraries(tst_uigroup PRIVATE
+    Araeplay::testing
+    Araeplay::integration
+    Qt6::Test
+    Qt6::Widgets
+    KF6::I18n
+    KF6::I18nQml
+    KF6::IconThemes)
+add_test(NAME tst_uigroup COMMAND tst_uigroup)
+set_tests_properties(tst_uigroup PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent")

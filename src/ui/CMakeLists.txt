@@ -54,6 +54,13 @@ function(araeplay_add_app_qml target)
         ${dir}/qml/FavoritesPage.qml
         ${dir}/qml/GenreList.qml
         ${dir}/qml/GenresPage.qml
+        ${dir}/qml/GroupModule.qml
+        ${dir}/qml/GroupOverview.qml
+        ${dir}/qml/GroupPage.qml
+        ${dir}/qml/HostGroupDialog.qml
+        ${dir}/qml/JoinGroupDialog.qml
+        ${dir}/qml/LatencyOffsetControl.qml
+        ${dir}/qml/LeaveGroupButton.qml
         ${dir}/qml/PlayAction.qml
         ${dir}/qml/PlayMenu.qml
         ${dir}/qml/PlaylistList.qml
