@@ -6,6 +6,7 @@
 #include "group/discoveryrecord.h"
 #include "group/groupbrowser.h"
 #include "group/groupplayback.h"
+#include "ui/glue/groupnotifier.h"
 #include "ui/glue/grouptext.h"
 
 #include <KConfigGroup>
@@ -572,6 +573,42 @@ private Q_SLOTS:
         click(window, itemNamed(window, QStringLiteral("leaveGroupButton")));
         QVERIFY(!fixture.playback.group()->inGroup());
         QVERIFY(!inPage(window, QStringLiteral("endGroupDialog"))->property("visible").toBool());
+    }
+
+    void groupEventsAreMessagesInTheActiveWindow()
+    {
+        UiFixture fixture(configFile("messages"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(fixture.activate());
+        Peer peer(m_peerDirectory, fixture.server);
+        QVERIFY(peer.start());
+        QVERIFY(peer.group()->host(QStringLiteral("Sam’s group"), GroupMode::Equal));
+        QSignalSpy messages(fixture.groupNotifier.get(), &GroupNotifier::message);
+        QVERIFY(joinPeer(fixture, peer, QStringLiteral("Robin")));
+        QQuickWindow *window = fixture.window;
+
+        // The host of the group changes the mode: the member gets a message in the window and no notification of the desktop.
+        peer.group()->setMode(GroupMode::HostControl);
+        QTRY_VERIFY(!messages.isEmpty());
+        QCOMPARE(messages.last().at(0).toString(), QStringLiteral("The host switched to Host controls, others suggest"));
+        QCOMPARE(fixture.groupSender->calls.size(), 0);
+        save(window, QStringLiteral("message-mode"));
+
+        // The window is not active: the same event is a notification of the desktop.
+        fixture.windowState.active = false;
+        QTest::qWait(GroupNotifier::kIntervalMs + 100);
+        peer.group()->setMode(GroupMode::Equal);
+        QTRY_COMPARE(fixture.groupSender->count(NotificationSender::Kind::GroupNotice), 1);
+        QCOMPARE(fixture.groupSender->calls.last().text, QStringLiteral("The host switched to Everyone controls"));
+        QCOMPARE(messages.size(), 1);
+        fixture.windowState.active = true;
+
+        // The host ends the group: always a notification of the desktop, and the window is in the state without a group.
+        peer.group()->leave();
+        QTRY_VERIFY(!fixture.playback.group()->inGroup());
+        QCOMPARE(fixture.groupSender->calls.last().kind, NotificationSender::Kind::GroupError);
+        QCOMPARE(fixture.groupSender->calls.last().text, QStringLiteral("The host ended the group."));
     }
 
     void theBarShowsTheGroupAndTheModeSwitchesTheControlsOff()

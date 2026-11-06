@@ -77,6 +77,13 @@ Kirigami.Dialog {
         }
     }
 
+    // The dialog shows a failed join itself.
+    Binding {
+        target: GroupNotifier
+        property: "joinDialogOpen"
+        value: root.visible
+    }
+
     Connections {
         target: Player.group
 

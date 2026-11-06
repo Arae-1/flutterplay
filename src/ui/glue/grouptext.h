@@ -23,5 +23,21 @@ public:
     /// The text for a value of CommandResult: why a command did not work. "winnerName" is the name of the member whose
     /// command won (Stale, PlayWins, SeekTaken). Empty for Ok.
     Q_INVOKABLE static QString refusal(int result, const QString &winnerName);
+
+    /// The texts of the events of a group (GroupNotifier shows them). "action" is a value of NoticeAction.
+    static QString memberJoined(const QString &name);
+    static QString memberLeft(const QString &name);
+    static QString suggestionAdded(const QString &memberName, const QString &title);
+    static QString suggestionAccepted(const QString &title);
+    static QString suggestionRejected(const QString &title);
+    static QString notice(int action, const QString &memberName);
+    static QString modeSwitched(int mode);
+    static QString cannotPlayHere(const QString &title);
+    /// The text for the events that came in one burst and that the notifier did not show one by one.
+    static QString moreEvents(int count);
+    /// The title of the notifications of a group.
+    static QString notificationTitle();
+    /// The message after the songs of the user went to the host as suggestions.
+    static QString suggestedToGroup();
 };
 } // namespace Araeplay

@@ -17,3 +17,4 @@ set_tests_properties(tst_globalshortcuts PROPERTIES
 araeplay_add_test(tst_windowactivity SOURCE tst_windowactivity.cpp LIBS Araeplay::uiglue Qt6::Gui)
 araeplay_add_test(tst_notifier SOURCE tst_notifier.cpp LIBS Araeplay::uiglue Araeplay::testing)
 araeplay_add_test(tst_streamformat SOURCE tst_streamformat.cpp LIBS Araeplay::uiglue)
+araeplay_add_test(tst_groupnotifier SOURCE tst_groupnotifier.cpp LIBS Araeplay::uiglue Araeplay::testing)

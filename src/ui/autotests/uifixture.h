@@ -12,11 +12,13 @@
 #include "ui/glue/appsettings.h"
 #include "ui/glue/coverartimageprovider.h"
 #include "ui/glue/globalshortcuts.h"
+#include "ui/glue/groupnotifier.h"
 #include "ui/glue/playback.h"
 #include "ui/glue/scrobbler.h"
 #include "ui/glue/search.h"
 #include "ui/glue/session.h"
 #include "ui/glue/trayicon.h"
+#include "ui/glue/autotests/fakenotificationsender.h"
 #include "ui/glue/autotests/fakeshortcutregistry.h"
 #include "ui/glue/autotests/faketrayitem.h"
 #include "ui/qmltypes.h"
@@ -56,6 +58,7 @@ public:
         AppSettingsForeign::instance = nullptr;
         TrayIconForeign::instance = nullptr;
         GlobalShortcutsForeign::instance = nullptr;
+        GroupNotifierForeign::instance = nullptr;
     }
 
     /// Start the server and the player, and load the window. The window shows the setup page.
@@ -97,6 +100,10 @@ public:
         TrayIconForeign::instance = tray.get();
         shortcuts = std::make_unique<GlobalShortcuts>(std::make_unique<Testing::FakeShortcutRegistry>(true), playback.controller());
         GlobalShortcutsForeign::instance = shortcuts.get();
+        auto fakeSender = std::make_unique<Testing::FakeNotificationSender>();
+        groupSender = fakeSender.get();
+        groupNotifier = std::make_unique<GroupNotifier>(playback.group(), &settings, &windowState, std::move(fakeSender));
+        GroupNotifierForeign::instance = groupNotifier.get();
         // The settings are bound like the application binds them.
         settings.bindPlayback(playback.controller());
         settings.bindEqualizer(playback.equalizer());
@@ -149,6 +156,9 @@ public:
     AppSettings settings;
     std::unique_ptr<TrayIcon> tray; ///< Made in load(). The item is a fake one.
     Testing::FakeTrayItem *trayItem = nullptr;
+    Testing::FakeWindowState windowState{true}; ///< The window counts as active, so the group events are messages in the window.
+    std::unique_ptr<GroupNotifier> groupNotifier; ///< Made in load(). The sender is a fake one.
+    Testing::FakeNotificationSender *groupSender = nullptr;
     std::unique_ptr<GlobalShortcuts> shortcuts; ///< Made in load(). The registry is a fake one.
     QQmlApplicationEngine engine;
     QQuickWindow *window = nullptr;

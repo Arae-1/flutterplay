@@ -41,6 +41,12 @@ public:
 class FakeWindowState : public WindowState
 {
 public:
+    FakeWindowState() = default;
+    explicit FakeWindowState(bool isActive)
+        : active(isActive)
+    {
+    }
+
     bool isActive() const override
     {
         return active;

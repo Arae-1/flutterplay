@@ -87,4 +87,73 @@ QString GroupText::refusal(int result, const QString &winnerName)
     }
     return {};
 }
+
+QString GroupText::memberJoined(const QString &name)
+{
+    return i18nc("@info:status group event, %1 is a member name", "%1 joined the group", name);
+}
+
+QString GroupText::memberLeft(const QString &name)
+{
+    return i18nc("@info:status group event, %1 is a member name", "%1 left the group", name);
+}
+
+QString GroupText::suggestionAdded(const QString &memberName, const QString &title)
+{
+    return i18nc("@info:status group event, %1 is a member name, %2 is a song title", "%1 suggested %2", memberName, title);
+}
+
+QString GroupText::suggestionAccepted(const QString &title)
+{
+    return i18nc("@info:status group event, %1 is a song title", "%1 was added to the queue", title);
+}
+
+QString GroupText::suggestionRejected(const QString &title)
+{
+    return i18nc("@info:status group event, %1 is a song title", "%1 was not added", title);
+}
+
+QString GroupText::notice(int action, const QString &memberName)
+{
+    switch (static_cast<NoticeAction>(action)) {
+    case NoticeAction::Next:
+        return i18nc("@info:status group event, %1 is a member name", "%1 skipped the song", memberName);
+    case NoticeAction::Previous:
+        return i18nc("@info:status group event, %1 is a member name", "%1 went back", memberName);
+    case NoticeAction::Seek:
+        return i18nc("@info:status group event, %1 is a member name", "%1 moved the position", memberName);
+    case NoticeAction::Pause:
+        return i18nc("@info:status group event, %1 is a member name", "%1 paused", memberName);
+    case NoticeAction::Resume:
+        return i18nc("@info:status group event, %1 is a member name", "%1 resumed", memberName);
+    case NoticeAction::Clear:
+        return i18nc("@info:status group event, %1 is a member name", "%1 cleared the queue", memberName);
+    }
+    return {};
+}
+
+QString GroupText::modeSwitched(int mode)
+{
+    return i18nc("@info:status group event, %1 is the name of a group mode", "The host switched to %1", GroupText::mode(mode));
+}
+
+QString GroupText::cannotPlayHere(const QString &title)
+{
+    return i18nc("@info:status group event, %1 is a song title", "%1 cannot play on this device", title);
+}
+
+QString GroupText::moreEvents(int count)
+{
+    return i18ncp("@info:status group events, %1 is a number", "%1 more group event", "%1 more group events", count);
+}
+
+QString GroupText::notificationTitle()
+{
+    return i18nc("@title:notification", "Group");
+}
+
+QString GroupText::suggestedToGroup()
+{
+    return i18nc("@info:status", "Suggested to the group");
+}
 } // namespace Araeplay

@@ -6,6 +6,7 @@
 #include "ui/glue/coverartimageprovider.h"
 #include "ui/glue/globalshortcuts.h"
 #include "ui/glue/kdeshortcutregistry.h"
+#include "ui/glue/groupnotifier.h"
 #include "ui/glue/kdenotificationsender.h"
 #include "ui/glue/kdetrayitem.h"
 #include "ui/glue/mpris.h"
@@ -117,6 +118,10 @@ int main(int argc, char *argv[])
                                 &settings,
                                 &windowActivity,
                                 std::make_unique<Araeplay::KdeNotificationSender>());
+
+    // The events of a group: a message in the window while a window is active, else a notification.
+    Araeplay::GroupNotifier groupNotifier(playback.group(), &settings, &windowActivity, std::make_unique<Araeplay::KdeNotificationSender>());
+    GroupNotifierForeign::instance = &groupNotifier;
 
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("cover"), new Araeplay::CoverArtImageProvider(&session));

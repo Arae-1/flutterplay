@@ -11,6 +11,7 @@
 #include "group/groupbrowser.h"
 #include "group/groupplayback.h"
 #include "ui/glue/globalshortcuts.h"
+#include "ui/glue/groupnotifier.h"
 #include "ui/glue/grouptext.h"
 #include "ui/glue/playback.h"
 #include "ui/glue/scrobbler.h"
@@ -242,6 +243,23 @@ public:
         HostControl = int(Araeplay::GroupMode::HostControl),
     };
     Q_ENUM(Value)
+};
+
+struct GroupNotifierForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::GroupNotifier)
+    QML_NAMED_ELEMENT(GroupNotifier)
+    QML_SINGLETON
+
+public:
+    /// The application makes the notifier and sets it here before it loads the QML.
+    inline static Araeplay::GroupNotifier *instance = nullptr;
+
+    static Araeplay::GroupNotifier *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
 };
 
 /// The texts about a group. The engine makes the object.

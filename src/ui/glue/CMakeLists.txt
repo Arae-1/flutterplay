@@ -8,6 +8,7 @@ araeplay_add_module(uiglue
         coverartimageprovider.cpp
         equalizer.cpp
         globalshortcuts.cpp
+        groupnotifier.cpp
         grouptext.cpp
         kdenotificationsender.cpp
         kdeshortcutregistry.cpp

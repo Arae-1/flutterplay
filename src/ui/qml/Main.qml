@@ -158,15 +158,12 @@ Kirigami.ApplicationWindow {
         value: AppSettings.sidePanelVisible
     }
 
-    // The group tells the user when a command does not work, and when the songs of the user went to the host as suggestions.
+    // The messages about the group: events, refusals of commands, and the answer to a suggestion. The passive notifications queue.
     Connections {
-        target: Player.group
+        target: GroupNotifier
 
-        function onCommandRefused(reason: int, winnerName: string): void {
-            root.showPassiveNotification(GroupText.refusal(reason, winnerName));
-        }
-        function onSuggested(count: int): void {
-            root.showPassiveNotification(i18nc("@info:status", "Suggested to the group"));
+        function onMessage(text: string): void {
+            root.showPassiveNotification(text);
         }
     }
 
