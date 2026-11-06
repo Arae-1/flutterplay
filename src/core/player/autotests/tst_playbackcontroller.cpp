@@ -22,6 +22,23 @@ class TestPlaybackController : public QObject
 private:
     static constexpr int waitMs = 15000;
 
+    /// Records the commands that the controller gives to it.
+    class RecordingDelegate : public TransportDelegate
+    {
+    public:
+        QStringList calls;
+        void play() override { calls << QStringLiteral("play"); }
+        void pause() override { calls << QStringLiteral("pause"); }
+        void next() override { calls << QStringLiteral("next"); }
+        void previous() override { calls << QStringLiteral("previous"); }
+        void seek(qint64 positionMs) override { calls << QStringLiteral("seek %1").arg(positionMs); }
+        void playIndex(int row) override { calls << QStringLiteral("playIndex %1").arg(row); }
+        void stop() override { calls << QStringLiteral("stop"); }
+        void playSongs(const QList<Song> &songs, int startRow) override { calls << QStringLiteral("playSongs %1 %2").arg(songs.count()).arg(startRow); }
+        void setShuffle(bool shuffle) override { calls << QStringLiteral("shuffle %1").arg(shuffle); }
+        void setRepeat(PlayQueueModel::RepeatMode repeat) override { calls << QStringLiteral("repeat %1").arg(int(repeat)); }
+    };
+
     QTemporaryDir m_dir;
     QHash<QString, QString> m_files; ///< song id -> file path
 
@@ -758,6 +775,160 @@ private Q_SLOTS:
         f->controller->restore({}, -1, 5000);
         QCOMPARE(f->queue.count(), 0);
         QCOMPARE(f->controller->positionMs(), 0);
+    }
+
+    void withoutDelegateShuffleAndRepeatReachTheQueue()
+    {
+        auto f = makeFixture();
+        f->controller->setShuffle(true);
+        f->controller->setRepeat(PlayQueueModel::RepeatAll);
+        QVERIFY(f->queue.shuffle());
+        QCOMPARE(f->queue.repeat(), PlayQueueModel::RepeatAll);
+    }
+
+    void delegateTakesTheTransportCommands()
+    {
+        auto f = makeFixture();
+        f->queue.append(songs({QStringLiteral("a"), QStringLiteral("b")}, 1000));
+        RecordingDelegate delegate;
+        f->controller->setTransportDelegate(&delegate);
+        f->controller->play();
+        f->controller->pause();
+        f->controller->togglePlayPause();
+        f->controller->next();
+        f->controller->previous();
+        f->controller->seek(500);
+        f->controller->playIndex(1);
+        f->controller->stop();
+        f->controller->playSongs(songs({QStringLiteral("c")}, 1000), 0);
+        f->controller->setShuffle(true);
+        f->controller->setRepeat(PlayQueueModel::RepeatOne);
+        const QStringList expected{QStringLiteral("play"),       QStringLiteral("pause"),   QStringLiteral("play"),
+                                   QStringLiteral("next"),       QStringLiteral("previous"), QStringLiteral("seek 500"),
+                                   QStringLiteral("playIndex 1"), QStringLiteral("stop"),    QStringLiteral("playSongs 1 0"),
+                                   QStringLiteral("shuffle 1"),  QStringLiteral("repeat 2")};
+        QCOMPARE(delegate.calls, expected);
+        // The controller did nothing itself.
+        QVERIFY(!f->controller->isPlaying());
+        QCOMPARE(f->queue.count(), 2);
+        QCOMPARE(f->queue.currentIndex(), 0);
+        QVERIFY(!f->queue.shuffle());
+        QCOMPARE(f->queue.repeat(), PlayQueueModel::RepeatOff);
+    }
+
+    void localFunctionsActWithADelegate()
+    {
+        auto f = makeFixture();
+        f->queue.append(songs({QStringLiteral("long"), QStringLiteral("b")}, 30000));
+        RecordingDelegate delegate;
+        f->controller->setTransportDelegate(&delegate);
+        f->controller->localPlay();
+        QTRY_COMPARE_WITH_TIMEOUT(f->player.state(), PlaybackState::Playing, waitMs);
+        QVERIFY(f->controller->isPlaying());
+        f->controller->localNext();
+        QCOMPARE(f->queue.currentIndex(), 1);
+        f->controller->localStop();
+        QVERIFY(!f->controller->isPlaying());
+        QVERIFY(delegate.calls.isEmpty());
+        // A delegate that is removed gives the control back.
+        f->controller->setTransportDelegate(nullptr);
+        f->controller->play();
+        QVERIFY(f->controller->isPlaying());
+    }
+
+    void externalSequencingDoesNotAdvanceAtTheEndOfASong()
+    {
+        auto f = makeFixture();
+        f->queue.append(songs({QStringLiteral("a"), QStringLiteral("b")}, 1000));
+        f->controller->setExternalSequencing(true);
+        QSignalSpy finished(f->controller.get(), &PlaybackController::songFinished);
+        QSignalSpy ended(f->controller.get(), &PlaybackController::playEnded);
+        f->controller->play();
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, waitMs);
+        QCOMPARE(finished.first().at(0).value<Song>().id, QStringLiteral("a"));
+        QCOMPARE(finished.first().at(1).toBool(), false);
+        QCOMPARE(f->queue.currentIndex(), 0);
+        QVERIFY(!f->controller->isPlaying());
+        QCOMPARE(ended.count(), 1);
+    }
+
+    void externalSequencingPlaysTheUpcomingSongWithoutAGap()
+    {
+        auto f = makeFixture();
+        f->queue.append(songs({QStringLiteral("a"), QStringLiteral("b")}, 1000));
+        f->controller->setExternalSequencing(true);
+        f->controller->setUpcoming(f->queue.songAt(1));
+        QSignalSpy finished(f->controller.get(), &PlaybackController::songFinished);
+        QSignalSpy began(f->controller.get(), &PlaybackController::playBegan);
+        f->controller->play();
+        QTRY_VERIFY_WITH_TIMEOUT(f->player.hasNext(), waitMs);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, waitMs);
+        QCOMPARE(finished.first().at(1).toBool(), true);
+        QCOMPARE(began.count(), 2);
+        QCOMPARE(began.last().at(0).value<Song>().id, QStringLiteral("b"));
+        QVERIFY(f->controller->isPlaying());
+        QCOMPARE(f->queue.currentIndex(), 0);
+        // The owner moves the queue to the song that plays. The controller loads nothing.
+        f->controller->setUpcoming(std::nullopt);
+        f->queue.setCurrentIndex(1);
+        QCOMPARE(began.count(), 2);
+        QVERIFY(f->controller->isPlaying());
+        // The end of the last song gives songFinished again, and the playback stops.
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 2, waitMs);
+        QCOMPARE(finished.last().at(0).value<Song>().id, QStringLiteral("b"));
+        QCOMPARE(finished.last().at(1).toBool(), false);
+        QVERIFY(!f->controller->isPlaying());
+    }
+
+    void externalSequencingDoesNotSkipAFailedSong()
+    {
+        auto f = makeFixture();
+        f->queue.append(songs({QStringLiteral("missing"), QStringLiteral("b")}, 1000));
+        f->controller->setExternalSequencing(true);
+        QSignalSpy failed(f->controller.get(), &PlaybackController::songFailed);
+        QSignalSpy finished(f->controller.get(), &PlaybackController::songFinished);
+        f->controller->play();
+        QTRY_COMPARE_WITH_TIMEOUT(failed.count(), 1, waitMs);
+        QCOMPARE(failed.first().at(0).value<Song>().id, QStringLiteral("missing"));
+        QVERIFY(!failed.first().at(1).toString().isEmpty());
+        QCOMPARE(failed.first().at(2).toBool(), false);
+        QCOMPARE(finished.count(), 0);
+        QCOMPARE(f->queue.currentIndex(), 0);
+        QVERIFY(!f->controller->isPlaying());
+    }
+
+    void clearingTheUpcomingSongRemovesThePrefetch()
+    {
+        auto f = makeFixture();
+        f->queue.append(songs({QStringLiteral("long"), QStringLiteral("b")}, 30000));
+        f->controller->setExternalSequencing(true);
+        f->controller->play();
+        QTRY_COMPARE_WITH_TIMEOUT(f->player.state(), PlaybackState::Playing, waitMs);
+        QVERIFY(!f->player.hasNext()); // The queue has a next song, but the controller does not read it.
+        f->controller->setUpcoming(f->queue.songAt(1));
+        QVERIFY(f->player.hasNext());
+        f->controller->setUpcoming(std::nullopt);
+        QVERIFY(!f->player.hasNext());
+        // Turning the mode off gives the prefetch back to the queue.
+        f->controller->setExternalSequencing(false);
+        QVERIFY(f->player.hasNext());
+    }
+
+    void externalSequencingSeeksInTheStreamThatPlays()
+    {
+        auto f = makeFixture();
+        int seekUrlCalls = 0;
+        f->controller->setSeekUrlProvider([&seekUrlCalls](const Song &, int) {
+            ++seekUrlCalls;
+            return QString();
+        });
+        f->queue.append(songs({QStringLiteral("long")}, 30000));
+        f->controller->setExternalSequencing(true);
+        f->controller->play();
+        QTRY_COMPARE_WITH_TIMEOUT(f->player.state(), PlaybackState::Playing, waitMs);
+        f->controller->seek(5000);
+        QCOMPARE(seekUrlCalls, 0);
+        QVERIFY(f->controller->positionMs() >= 5000);
     }
 
     void volumeStaysInRange()

@@ -22,7 +22,12 @@ PlaybackController::PlaybackController(MpvPlayer *player, PlayQueueModel *queue,
 {
     connect(m_player, &MpvPlayer::fileLoaded, this, &PlaybackController::handleFileLoaded);
     connect(m_player, &MpvPlayer::fileEnded, this, &PlaybackController::handleSongEnded);
-    connect(m_player, &MpvPlayer::errorOccurred, this, &PlaybackController::errorOccurred);
+    connect(m_player, &MpvPlayer::fileLoaded, this, &PlaybackController::fileLoaded);
+    connect(m_player, &MpvPlayer::playbackRestarted, this, &PlaybackController::playbackRestarted);
+    connect(m_player, &MpvPlayer::errorOccurred, this, [this](const QString &message) {
+        m_lastPlayerError = message;
+        Q_EMIT errorOccurred(message);
+    });
     connect(m_player, &MpvPlayer::stateChanged, this, [this]() {
         const bool loading = isLoading();
         if (loading != m_wasLoading) {
@@ -90,7 +95,47 @@ bool PlaybackController::playsAlbumInOrder(int row) const
 
 double PlaybackController::gainFor(int row) const
 {
-    return m_replayGain.gainDb(m_queue->songAt(row), playsAlbumInOrder(row));
+    return gainFor(m_queue->songAt(row), playsAlbumInOrder(row));
+}
+
+double PlaybackController::gainFor(const Song &song, bool albumInOrder) const
+{
+    return m_replayGain.gainDb(song, albumInOrder);
+}
+
+void PlaybackController::setExternalSequencing(bool enabled)
+{
+    if (enabled == m_externalSequencing) {
+        return;
+    }
+    m_externalSequencing = enabled;
+    m_upcoming.reset();
+    m_followedSongId.clear();
+    // The next file of the player came from the other source. Remove it, then set the right one.
+    if (m_active && m_player->hasNext()) {
+        m_player->setNext(QString());
+    }
+    forgetPrefetch();
+    updatePrefetch();
+}
+
+void PlaybackController::setUpcoming(const std::optional<Song> &song)
+{
+    if (!m_externalSequencing) {
+        return;
+    }
+    m_upcoming = song;
+    updatePrefetch();
+}
+
+void PlaybackController::setSpeed(double speed)
+{
+    m_player->setSpeed(speed);
+}
+
+std::optional<double> PlaybackController::audioPts() const
+{
+    return m_player->audioPts();
 }
 
 QVariant PlaybackController::currentSongVariant() const
@@ -158,7 +203,7 @@ PlaybackController::StreamStart PlaybackController::streamStartAt(const Song &so
         return {};
     }
     const int seconds = static_cast<int>(startMs / 1000);
-    if (seconds > 0 && m_seekUrl) {
+    if (seconds > 0 && m_seekUrl && !m_externalSequencing) {
         const QString url = m_seekUrl(song, seconds);
         if (!url.isEmpty()) {
             return {url, static_cast<qint64>(seconds) * 1000};
@@ -185,6 +230,7 @@ void PlaybackController::loadCurrent()
         return;
     }
     setActive(true);
+    m_followedSongId.clear();
     m_durationMs = song.durationMs;
     Q_EMIT durationChanged();
     setPosition(m_pendingSeekMs);
@@ -243,23 +289,35 @@ void PlaybackController::updatePrefetch()
     // The gain of the playing song depends on the queue and on the options. The player does nothing when the gain is the same.
     m_player->setGain(gainFor(m_queue->currentIndex()));
 
-    const Continuation next = continuation();
-    QString songId;
-    QString url;
-    double gainDb = 0.0;
-    if (next.kind != Continuation::Kind::Stop) {
-        const Song song = m_queue->songAt(next.row);
-        url = song.id.isEmpty() ? QString() : m_streamUrl(song);
-        if (!url.isEmpty()) {
-            songId = song.id;
-            gainDb = gainFor(next.row);
-        }
-    }
+    const PrefetchTarget target = prefetchTarget();
+    const QString url = target.valid ? m_streamUrl(target.song) : QString();
+    const QString songId = url.isEmpty() ? QString() : target.song.id;
+    const double gainDb = url.isEmpty() ? 0.0 : target.gainDb;
     if (songId != m_prefetchedSongId || gainDb != m_prefetchedGainDb) {
         m_prefetchedSongId = songId;
         m_prefetchedGainDb = gainDb;
         m_player->setNext(url, songId, gainDb);
     }
+}
+
+PlaybackController::PrefetchTarget PlaybackController::prefetchTarget() const
+{
+    if (m_externalSequencing) {
+        if (!m_upcoming || m_upcoming->id.isEmpty()) {
+            return {};
+        }
+        // The queue does not tell the order of the upcoming song, so it never counts as "album in order".
+        return {*m_upcoming, gainFor(*m_upcoming, false), true};
+    }
+    const Continuation next = continuation();
+    if (next.kind == Continuation::Kind::Stop) {
+        return {};
+    }
+    const Song song = m_queue->songAt(next.row);
+    if (song.id.isEmpty()) {
+        return {};
+    }
+    return {song, gainFor(next.row), true};
 }
 
 void PlaybackController::halt()
@@ -269,6 +327,7 @@ void PlaybackController::halt()
     m_wantPlaying = false;
     m_waitingForSongs = false;
     m_pendingSeekMs = 0;
+    m_followedSongId.clear();
     forgetPrefetch();
     m_player->stop();
     setPosition(0);
@@ -291,23 +350,91 @@ void PlaybackController::haltAtNext()
 
 void PlaybackController::play()
 {
-    if (m_active) {
-        setWantPlaying(true);
-        m_player->setPaused(false);
-        return;
+    if (m_delegate) {
+        m_delegate->play();
+    } else {
+        localPlay();
     }
-    if (!hasSong()) {
-        return;
-    }
-    setWantPlaying(true);
-    loadCurrent();
 }
 
 void PlaybackController::pause()
 {
-    if (m_active) {
-        setWantPlaying(false);
-        m_player->setPaused(true);
+    if (m_delegate) {
+        m_delegate->pause();
+    } else {
+        localPause();
+    }
+}
+
+void PlaybackController::stop()
+{
+    if (m_delegate) {
+        m_delegate->stop();
+    } else {
+        localStop();
+    }
+}
+
+void PlaybackController::next()
+{
+    if (m_delegate) {
+        m_delegate->next();
+    } else {
+        localNext();
+    }
+}
+
+void PlaybackController::previous()
+{
+    if (m_delegate) {
+        m_delegate->previous();
+    } else {
+        localPrevious();
+    }
+}
+
+void PlaybackController::seek(qint64 positionMs)
+{
+    if (m_delegate) {
+        m_delegate->seek(positionMs);
+    } else {
+        localSeek(positionMs);
+    }
+}
+
+void PlaybackController::playIndex(int row)
+{
+    if (m_delegate) {
+        m_delegate->playIndex(row);
+    } else {
+        localPlayIndex(row);
+    }
+}
+
+void PlaybackController::playSongs(const QList<Song> &songs, int startRow)
+{
+    if (m_delegate) {
+        m_delegate->playSongs(songs, startRow);
+    } else {
+        localPlaySongs(songs, startRow);
+    }
+}
+
+void PlaybackController::setShuffle(bool shuffle)
+{
+    if (m_delegate) {
+        m_delegate->setShuffle(shuffle);
+    } else {
+        m_queue->setShuffle(shuffle);
+    }
+}
+
+void PlaybackController::setRepeat(PlayQueueModel::RepeatMode repeat)
+{
+    if (m_delegate) {
+        m_delegate->setRepeat(repeat);
+    } else {
+        m_queue->setRepeat(repeat);
     }
 }
 
@@ -320,7 +447,29 @@ void PlaybackController::togglePlayPause()
     }
 }
 
-void PlaybackController::stop()
+void PlaybackController::localPlay()
+{
+    if (m_active) {
+        setWantPlaying(true);
+        m_player->setPaused(false);
+        return;
+    }
+    if (!hasSong()) {
+        return;
+    }
+    setWantPlaying(true);
+    loadCurrent();
+}
+
+void PlaybackController::localPause()
+{
+    if (m_active) {
+        setWantPlaying(false);
+        m_player->setPaused(true);
+    }
+}
+
+void PlaybackController::localStop()
 {
     halt();
 }
@@ -348,24 +497,24 @@ void PlaybackController::step(bool forward)
     }
 }
 
-void PlaybackController::next()
+void PlaybackController::localNext()
 {
     step(true);
 }
 
-void PlaybackController::previous()
+void PlaybackController::localPrevious()
 {
     if (!hasSong()) {
         return;
     }
     if (m_positionMs > kRestartThresholdMs || m_queue->previousIndex() < 0) {
-        seek(0);
+        localSeek(0);
         return;
     }
     step(false);
 }
 
-void PlaybackController::seek(qint64 positionMs)
+void PlaybackController::localSeek(qint64 positionMs)
 {
     if (!hasSong()) {
         return;
@@ -381,7 +530,7 @@ void PlaybackController::seek(qint64 positionMs)
     Q_EMIT seeked(positionMs);
 }
 
-void PlaybackController::playIndex(int row)
+void PlaybackController::localPlayIndex(int row)
 {
     if (row < 0 || row >= m_queue->count()) {
         return;
@@ -398,7 +547,7 @@ void PlaybackController::playIndex(int row)
     m_queue->setCurrentIndex(row);
 }
 
-void PlaybackController::playSongs(const QList<Song> &songs, int startRow)
+void PlaybackController::localPlaySongs(const QList<Song> &songs, int startRow)
 {
     if (songs.isEmpty()) {
         return;
@@ -408,6 +557,15 @@ void PlaybackController::playSongs(const QList<Song> &songs, int startRow)
     // The new queue has other entries, so the queue always reports a new current song.
     setActive(true);
     m_queue->replace(songs, startRow);
+}
+
+void PlaybackController::localLoadPaused()
+{
+    if (!hasSong()) {
+        return;
+    }
+    setWantPlaying(false);
+    loadCurrent();
 }
 
 void PlaybackController::restore(const QList<Song> &songs, int currentRow, qint64 positionMs)
@@ -431,7 +589,9 @@ void PlaybackController::handleQueueSongChanged()
         Q_EMIT durationChanged();
         return;
     }
-    if (m_active && !m_followingPlayer) {
+    const bool followed = !m_followedSongId.isEmpty() && m_followedSongId == m_queue->currentSong().id;
+    m_followedSongId.clear();
+    if (m_active && !m_followingPlayer && !followed) {
         loadCurrent();
         return;
     }
@@ -459,7 +619,11 @@ void PlaybackController::handleSongEnded(MpvPlayer::EndReason reason, bool conti
     {
         // The steps of the end change the queue. The next file of the player is set once, when they are done.
         QScopedValueRollback lock(m_prefetchLocked, true);
-        processSongEnd(reason, continues, nextId);
+        if (m_externalSequencing) {
+            processExternalEnd(reason, continues, nextId);
+        } else {
+            processSongEnd(reason, continues, nextId);
+        }
     }
     updatePrefetch();
 }
@@ -527,6 +691,36 @@ void PlaybackController::processSongEnd(MpvPlayer::EndReason reason, bool contin
         Q_EMIT moreSongsNeeded(m_queue->currentSong());
     } else {
         halt();
+    }
+}
+
+void PlaybackController::processExternalEnd(MpvPlayer::EndReason reason, bool continues, const QString &nextId)
+{
+    const Song finished = m_queue->currentSong();
+    const QString error = std::exchange(m_lastPlayerError, QString());
+    const std::optional<Song> upcoming = std::exchange(m_upcoming, std::nullopt);
+    const bool playerFollows = continues && upcoming && upcoming->id == nextId;
+    forgetPrefetch();
+    m_offsetMs = 0;
+    m_pendingSeekMs = 0;
+    if (playerFollows) {
+        // The owner moves the queue to this song. A change of the queue to it loads nothing.
+        m_followedSongId = nextId;
+        setPosition(0);
+        m_durationMs = upcoming->durationMs;
+        Q_EMIT durationChanged();
+        Q_EMIT playBegan(*upcoming);
+    } else {
+        if (continues) {
+            m_player->stop();
+        }
+        halt();
+    }
+    // The signal comes last: the owner can start the next song in its slot.
+    if (reason == MpvPlayer::EndReason::Error) {
+        Q_EMIT songFailed(finished, error.isEmpty() ? QStringLiteral("The song cannot play.") : error, playerFollows);
+    } else {
+        Q_EMIT songFinished(finished, playerFollows);
     }
 }
 

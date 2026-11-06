@@ -124,14 +124,14 @@ ColumnLayout {
                         active: Player.queue.shuffle
                         icon.name: "media-playlist-shuffle"
                         text: active ? i18nc("@action:button", "Shuffle: on") : i18nc("@action:button", "Shuffle: off")
-                        onActivated: Player.queue.shuffle = !active
+                        onActivated: Player.controller.setShuffle(!active)
                     }
                     // One button for the three repeat modes. Each press goes to the next mode: off, all, once.
                     ModeToggle {
                         active: Player.queue.repeat !== PlayQueue.RepeatOff
                         icon.name: Player.queue.repeat === PlayQueue.RepeatOne ? "media-playlist-repeat-song" : "media-playlist-repeat"
                         text: Player.queue.repeat === PlayQueue.RepeatAll ? i18nc("@action:button", "Repeat: all") : Player.queue.repeat === PlayQueue.RepeatOne ? (Player.queue.modes.repeatCount === 1 ? i18nc("@action:button", "Repeat: once") : i18ncp("@action:button", "Repeat: %1 time", "Repeat: %1 times", Player.queue.modes.repeatCount)) : i18nc("@action:button", "Repeat: off")
-                        onActivated: Player.queue.repeat = (Player.queue.repeat + 1) % 3
+                        onActivated: Player.controller.setRepeat((Player.queue.repeat + 1) % 3)
                     }
                     PlaybackModeButton {}
 

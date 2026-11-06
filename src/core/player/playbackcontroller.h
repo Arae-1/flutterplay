@@ -10,9 +10,31 @@
 #include <QVariant>
 
 #include <functional>
+#include <optional>
 
 namespace Araeplay
 {
+/// Takes over the transport commands of a PlaybackController. An owner that plays the queue for a group installs one.
+///
+/// The public transport functions of the controller (play(), pause(), next(), previous(), seek(), playIndex(), stop(),
+/// playSongs(), setShuffle(), setRepeat()) call the delegate and do nothing else. The delegate acts through the
+/// local functions of the controller (localPlay() and so on), or it refuses the command.
+class TransportDelegate
+{
+public:
+    virtual ~TransportDelegate() = default;
+    virtual void play() = 0;
+    virtual void pause() = 0;
+    virtual void next() = 0;
+    virtual void previous() = 0;
+    virtual void seek(qint64 positionMs) = 0;
+    virtual void playIndex(int row) = 0;
+    virtual void stop() = 0;
+    virtual void playSongs(const QList<Song> &songs, int startRow) = 0;
+    virtual void setShuffle(bool shuffle) = 0;
+    virtual void setRepeat(PlayQueueModel::RepeatMode repeat) = 0;
+};
+
 /// Plays the songs of a play queue through an MpvPlayer.
 ///
 /// The controller loads the current song of the queue into the player. It moves to the next song when a
@@ -47,6 +69,12 @@ namespace Araeplay
 /// that address and starts it at its own beginning, and the position of the controller is the start of the stream plus the position
 /// of the player. A song for which that function gives no address gets a normal seek in the stream that plays.
 /// The reload is no new play and it keeps the next file: the controller sets the next file of the player again after the load.
+/// Transport delegate: setTransportDelegate() makes the public transport functions call a TransportDelegate (see there).
+/// The local...() functions always act on this controller. Without a delegate, the public functions call them.
+/// External sequencing: setExternalSequencing() turns the controller into a player that does not choose songs. It never moves the queue
+/// at the end of a song, never reads the next song from the queue, and never skips a song that fails. It emits songFinished() and
+/// songFailed(), and the owner decides what follows. The owner gives the song that follows with setUpcoming(), and the controller
+/// gives that song to the player as the next file (gapless playback). The seek-address function is not used in this mode.
 /// Not gapless: a jump of the user (next, previous, a row of the queue), a song that follows after "stop after current song",
 /// and the songs that "auto continue" adds.
 class PlaybackController : public QObject
@@ -142,21 +170,62 @@ public:
         return m_queue;
     }
 
-    /// Start the current song, or continue after a pause.
+    /// Install the delegate for the transport commands, or remove it with nullptr. The controller does not own it.
+    /// The delegate must outlive its installation.
+    void setTransportDelegate(TransportDelegate *delegate)
+    {
+        m_delegate = delegate;
+    }
+    TransportDelegate *transportDelegate() const
+    {
+        return m_delegate;
+    }
+
+    /// Turn the external sequencing on or off (see the class description). A change clears the upcoming song.
+    void setExternalSequencing(bool enabled);
+    bool externalSequencing() const
+    {
+        return m_externalSequencing;
+    }
+    /// Set the song that follows the current song in the external sequencing, or no song. The controller sets it as the next file
+    /// of the player. The function has no effect when the external sequencing is off.
+    void setUpcoming(const std::optional<Song> &song);
+
+    /// The transport commands. They call the transport delegate when there is one. Else they call the local function of the same name.
     Q_INVOKABLE void play();
     Q_INVOKABLE void pause();
     Q_INVOKABLE void togglePlayPause();
-    /// Stop the audio and go to the start of the current song. The queue stays.
     Q_INVOKABLE void stop();
     Q_INVOKABLE void next();
-    /// Go to the start of the current song when it has played longer than kRestartThresholdMs. Else go to the previous song.
     Q_INVOKABLE void previous();
     Q_INVOKABLE void seek(qint64 positionMs);
-    /// Make a row of the queue the current song and play it from the start.
     Q_INVOKABLE void playIndex(int row);
-
     /// Replace the queue and play from the song in "startRow".
     void playSongs(const QList<Song> &songs, int startRow = 0);
+    /// Set the shuffle mode and the repeat mode of the queue. These functions call the transport delegate when there is one.
+    Q_INVOKABLE void setShuffle(bool shuffle);
+    Q_INVOKABLE void setRepeat(Araeplay::PlayQueueModel::RepeatMode repeat);
+
+    /// The transport commands without the delegate.
+    /// Start the current song, or continue after a pause.
+    void localPlay();
+    void localPause();
+    /// Stop the audio and go to the start of the current song. The queue stays.
+    void localStop();
+    void localNext();
+    /// Go to the start of the current song when it has played longer than kRestartThresholdMs. Else go to the previous song.
+    void localPrevious();
+    void localSeek(qint64 positionMs);
+    /// Make a row of the queue the current song and play it from the start.
+    void localPlayIndex(int row);
+    void localPlaySongs(const QList<Song> &songs, int startRow = 0);
+    /// Load the current song of the queue and hold it paused at the start. The wish to play is off. localPlay() starts it.
+    void localLoadPaused();
+
+    /// Set the playback speed of the player. The pitch stays the same.
+    void setSpeed(double speed);
+    /// Read the audio position of the player in seconds (MpvPlayer::audioPts()). No value when no audio plays.
+    std::optional<double> audioPts() const;
     /// The answer to moreSongsNeeded(): add the songs to the queue and play the first of them.
     /// An empty list stops the playback. The call does nothing when the controller does not wait for songs.
     void continueWith(const QList<Song> &songs);
@@ -174,6 +243,17 @@ Q_SIGNALS:
     void durationChanged();
     void streamInfoChanged();
     void volumeChanged();
+    /// The player has loaded the file of the song that it plays. Seeking is possible. This is the signal of the player.
+    void fileLoaded();
+    /// A seek, or a start after a load, is finished and the audio plays again from the new position. This is the signal of the player.
+    void playbackRestarted();
+    /// External sequencing: the current song ended. The controller did not move the queue. When "playerContinues" is true,
+    /// the player went on with the upcoming song already, and the controller keeps it. A change of the queue to that song loads nothing.
+    /// Else the playback is stopped.
+    void songFinished(const Araeplay::Song &song, bool playerContinues);
+    /// External sequencing: the current song cannot play. The text is the text of the player. The controller did not skip the song.
+    /// The arguments have the meaning of songFinished().
+    void songFailed(const Araeplay::Song &song, const QString &reason, bool playerContinues);
     /// The position jumped inside the current song: a seek, or a restart of the song. The play of the song goes on.
     /// The position is the logical position (see positionMs()).
     void seeked(qint64 positionMs);
@@ -225,6 +305,16 @@ private:
     void forgetPrefetch();
     /// The ReplayGain of the song in a row of the queue, in dB.
     double gainFor(int row) const;
+    double gainFor(const Song &song, bool albumInOrder) const;
+    /// What follows the current song for the prefetch. The song and its gain, or no song.
+    struct PrefetchTarget {
+        Song song;
+        double gainDb = 0.0;
+        bool valid = false;
+    };
+    PrefetchTarget prefetchTarget() const;
+    /// External sequencing: handle the end of a song.
+    void processExternalEnd(MpvPlayer::EndReason reason, bool continues, const QString &nextId);
     /// True when the queue plays the album of a row in its order: the shuffle is off and a neighbour row has a song of the same album.
     bool playsAlbumInOrder(int row) const;
     /// Set the next file of the player to the song that continuation() gives. Nothing happens when it is that file already.
@@ -244,6 +334,11 @@ private:
 
     MpvPlayer *m_player;
     PlayQueueModel *m_queue;
+    TransportDelegate *m_delegate = nullptr;
+    bool m_externalSequencing = false;
+    std::optional<Song> m_upcoming; ///< External sequencing: the song after the current song.
+    QString m_followedSongId; ///< External sequencing: the song that the player plays already. A change of the queue to it loads nothing.
+    QString m_lastPlayerError; ///< The last error text of the player, for songFailed().
     StreamUrlProvider m_streamUrl;
     SeekUrlProvider m_seekUrl;
 

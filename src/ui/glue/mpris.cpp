@@ -188,17 +188,17 @@ bool Mpris::canSeek() const
 void Mpris::setLoopStatus(const QString &status)
 {
     if (status == QLatin1String("None")) {
-        m_queue->setRepeat(PlayQueueModel::RepeatOff);
+        m_controller->setRepeat(PlayQueueModel::RepeatOff);
     } else if (status == QLatin1String("Track")) {
-        m_queue->setRepeat(PlayQueueModel::RepeatOne);
+        m_controller->setRepeat(PlayQueueModel::RepeatOne);
     } else if (status == QLatin1String("Playlist")) {
-        m_queue->setRepeat(PlayQueueModel::RepeatAll);
+        m_controller->setRepeat(PlayQueueModel::RepeatAll);
     }
 }
 
 void Mpris::setShuffle(bool shuffle)
 {
-    m_queue->setShuffle(shuffle);
+    m_controller->setShuffle(shuffle);
 }
 
 void Mpris::setVolume(double volume)
