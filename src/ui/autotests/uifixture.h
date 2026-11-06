@@ -27,6 +27,7 @@
 
 #include <QFile>
 #include <QQmlApplicationEngine>
+#include <QQmlIncubator>
 #include <QQuickWindow>
 #include <QTemporaryDir>
 #include <QTest>
@@ -50,6 +51,14 @@ public:
 
     ~UiFixture()
     {
+        // The engine must not be destroyed while the window still makes items in the background.
+        if (QQmlIncubationController *incubator = engine.incubationController()) {
+            QTest::qWaitFor(
+                [incubator]() {
+                    return incubator->incubatingObjectCount() == 0;
+                },
+                5'000);
+        }
         SessionForeign::instance = nullptr;
         PlaybackForeign::instance = nullptr;
         SearchForeign::instance = nullptr;
