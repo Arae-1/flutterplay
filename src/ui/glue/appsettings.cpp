@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/glue/appsettings.h"
 
+#include "ui/glue/playback.h"
+
 #include <algorithm>
 
 namespace Araeplay
@@ -19,6 +21,8 @@ const QString kRepeatCountKey = QStringLiteral("RepeatCount");
 const QString kScrobbleGroup = QStringLiteral("Scrobbling");
 const QString kScrobbleEnabledKey = QStringLiteral("Enabled");
 const QString kPrivateModeKey = QStringLiteral("PrivateMode");
+const QString kStreamingGroup = QStringLiteral("Streaming");
+const QString kMaxBitRateKey = QStringLiteral("MaxBitRate");
 const QString kEqualizerGroup = QStringLiteral("Equalizer");
 const QString kEnabledKey = QStringLiteral("Enabled");
 const QString kAutoHeadroomKey = QStringLiteral("AutoHeadroom");
@@ -214,6 +218,18 @@ void AppSettings::bindReplayGain(ReplayGain *replayGain)
     connect(replayGain, &ReplayGain::settingsChanged, this, [this]() {
         m_replayGainPending = true;
         m_writeTimer.start();
+    });
+}
+
+void AppSettings::bindStreaming(Playback *playback)
+{
+    const KConfigGroup stored(m_config, kStreamingGroup);
+    playback->setMaxStreamBitRate(stored.readEntry(kMaxBitRateKey, 0)); // A value that is not allowed leaves the default.
+
+    connect(playback, &Playback::maxStreamBitRateChanged, this, [this, playback]() {
+        KConfigGroup group(m_config, kStreamingGroup);
+        group.writeEntry(kMaxBitRateKey, playback->maxStreamBitRate());
+        m_config->sync();
     });
 }
 

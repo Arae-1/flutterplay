@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core/player/mpvplayer.h"
+#include "testing/memorycredentialstore.h"
 #include "ui/glue/appsettings.h"
+#include "ui/glue/playback.h"
+#include "ui/glue/session.h"
 
 #include <KLocalizedString>
 
@@ -33,6 +36,9 @@ struct PlaybackParts {
 class TestAppSettings : public QObject
 {
     Q_OBJECT
+
+private:
+    Testing::MemoryCredentialStore credentials;
 
 private Q_SLOTS:
     void initTestCase()
@@ -208,6 +214,51 @@ private Q_SLOTS:
         QCOMPARE(equalizer.userPresets().size(), 1);
         QCOMPARE(equalizer.userPresets().first().name, QStringLiteral("Short"));
         QCOMPARE(equalizer.userPresets().first().gainsDb[0], 0.0);
+    }
+
+    void streamingKeepsTheOriginalFileByDefault()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        AppSettings settings(KSharedConfig::openConfig(dir.filePath(QStringLiteral("rc")), KConfig::SimpleConfig));
+        Session session(dir.path(), dir.path(), &credentials);
+        Playback playback(&session);
+        settings.bindStreaming(&playback);
+        QCOMPARE(playback.maxStreamBitRate(), 0);
+    }
+
+    void remembersTheMaximumStreamBitRate()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(QStringLiteral("rc"));
+        {
+            Session session(dir.path(), dir.path(), &credentials);
+            Playback playback(&session);
+            AppSettings settings(KSharedConfig::openConfig(file, KConfig::SimpleConfig));
+            settings.bindStreaming(&playback);
+            playback.setMaxStreamBitRate(192);
+        }
+        KSharedConfig::Ptr second = KSharedConfig::openConfig(file, KConfig::SimpleConfig);
+        second->reparseConfiguration();
+        Session session(dir.path(), dir.path(), &credentials);
+        Playback playback(&session);
+        AppSettings settings(second);
+        settings.bindStreaming(&playback);
+        QCOMPARE(playback.maxStreamBitRate(), 192);
+    }
+
+    void aStoredBitRateThatIsNotAllowedGivesTheDefault()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        KSharedConfig::Ptr config = KSharedConfig::openConfig(dir.filePath(QStringLiteral("rc")), KConfig::SimpleConfig);
+        KConfigGroup(config, QStringLiteral("Streaming")).writeEntry("MaxBitRate", 100);
+        Session session(dir.path(), dir.path(), &credentials);
+        Playback playback(&session);
+        AppSettings settings(config);
+        settings.bindStreaming(&playback);
+        QCOMPARE(playback.maxStreamBitRate(), 0);
     }
 
     void replayGainKeepsItsDefaultsWithoutAFile()

@@ -53,7 +53,7 @@ bool Playback::initialize(const MpvPlayer::Options &options, QString *error)
     m_controller->setStreamUrlProvider([this](const Song &song) {
         // The address holds the login token. It goes to the player and nowhere else.
         const SubsonicClient *client = m_session->subsonic();
-        return client ? client->streamUrl(song.id).toString(QUrl::FullyEncoded) : QString();
+        return client ? client->streamUrl(song.id, m_maxStreamBitRate).toString(QUrl::FullyEncoded) : QString();
     });
     connect(m_controller.get(), &PlaybackController::errorOccurred, this, [this](const QString &detail) {
         setError(i18nc("@info", "This song cannot be played: %1", detail));
@@ -63,6 +63,23 @@ bool Playback::initialize(const MpvPlayer::Options &options, QString *error)
     connect(m_session, &Session::libraryChanged, this, &Playback::bindServer);
     bindServer();
     return true;
+}
+
+QList<int> Playback::streamBitRates()
+{
+    return {0, 64, 96, 128, 192, 256, 320};
+}
+
+void Playback::setMaxStreamBitRate(int kbps)
+{
+    if (kbps == m_maxStreamBitRate || !streamBitRates().contains(kbps)) {
+        return;
+    }
+    m_maxStreamBitRate = kbps;
+    if (m_controller) {
+        m_controller->refreshNext();
+    }
+    Q_EMIT maxStreamBitRateChanged();
 }
 
 void Playback::setError(const QString &message)

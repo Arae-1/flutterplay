@@ -224,6 +224,52 @@ private Q_SLOTS:
         QCOMPARE(queueIds(*f->playback.queue()).count(QStringLiteral("s0-0-0")), 1);
     }
 
+    void theStreamCarriesTheMaximumBitRate()
+    {
+        FakeNavidrome server(1, 1, 4);
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(f->session);
+
+        QCOMPARE(f->playback.maxStreamBitRate(), 0);
+        // A value that is not in the list does nothing.
+        f->playback.setMaxStreamBitRate(100);
+        QCOMPARE(f->playback.maxStreamBitRate(), 0);
+
+        const QList<int> rates = Playback::streamBitRates();
+        QCOMPARE(rates, (QList<int>{0, 64, 96, 128, 192, 256, 320}));
+        for (int i = 0; i < rates.size(); ++i) {
+            const int rate = rates.at(i);
+            const QString id = QStringLiteral("s0-0-%1").arg(i % 4);
+            f->playback.setMaxStreamBitRate(rate);
+            QCOMPARE(f->playback.maxStreamBitRate(), rate);
+            server.http().clearRequests();
+            Song song;
+            song.id = id;
+            f->playback.playSong(QVariant::fromValue(song));
+            MockRequest request;
+            QTRY_VERIFY_WITH_TIMEOUT(
+                [&]() {
+                    for (const MockRequest &candidate : server.http().requests()) {
+                        if (candidate.path == QLatin1String("/rest/stream") && candidate.query.queryItemValue(QStringLiteral("id")) == id) {
+                            request = candidate;
+                            return true;
+                        }
+                    }
+                    return false;
+                }(),
+                15'000);
+            QCOMPARE(request.query.queryItemValue(QStringLiteral("id")), id);
+            if (rate == 0) {
+                QVERIFY(!request.query.hasQueryItem(QStringLiteral("maxBitRate")));
+                QCOMPARE(request.query.queryItemValue(QStringLiteral("format")), QStringLiteral("raw"));
+            } else {
+                QCOMPARE(request.query.queryItemValue(QStringLiteral("maxBitRate")), QString::number(rate));
+                QVERIFY(!request.query.hasQueryItem(QStringLiteral("format")));
+            }
+        }
+    }
+
     void autoContinueUsesSimilarSongsWhenTheServerHasThem()
     {
         FakeNavidrome server(1, 1, 4);

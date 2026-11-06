@@ -36,6 +36,11 @@ class Playback : public QObject
     Q_PROPERTY(Araeplay::PlayQueueModel *queue READ queue CONSTANT)
     Q_PROPERTY(Araeplay::Equalizer *equalizer READ equalizer CONSTANT)
     Q_PROPERTY(Araeplay::ReplayGain *replayGain READ replayGain CONSTANT)
+    /// The most kilobits per second that the server sends for a song, or 0 for the original file. The value is one of streamBitRates.
+    /// A change applies to the songs that load after it. The song that plays keeps its stream.
+    Q_PROPERTY(int maxStreamBitRate READ maxStreamBitRate WRITE setMaxStreamBitRate NOTIFY maxStreamBitRateChanged)
+    /// The allowed values of maxStreamBitRate, from 0 up.
+    Q_PROPERTY(QList<int> streamBitRates READ streamBitRates CONSTANT)
     /// The reason that the last song did not play, as a translated text. Empty when there is none.
     Q_PROPERTY(QString errorMessage READ errorMessage NOTIFY errorChanged)
 
@@ -73,6 +78,13 @@ public:
     {
         return m_errorMessage;
     }
+    int maxStreamBitRate() const
+    {
+        return m_maxStreamBitRate;
+    }
+    /// A value that is not in streamBitRates() does nothing. The next file of the player gets the new value at once.
+    void setMaxStreamBitRate(int kbps);
+    static QList<int> streamBitRates();
 
     /// Replace the queue with a list and play from the song in "row" of the list.
     /// A list with more songs than kMaxListSongs gives the songs from "row" on.
@@ -99,6 +111,7 @@ public:
 
 Q_SIGNALS:
     void errorChanged();
+    void maxStreamBitRateChanged();
 
 private:
     enum class Mode {
@@ -129,5 +142,6 @@ private:
     std::unique_ptr<PlayQueueSync> m_sync;
     SubsonicClient *m_client = nullptr;
     QString m_errorMessage;
+    int m_maxStreamBitRate = 0;
 };
 } // namespace Araeplay

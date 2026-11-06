@@ -77,6 +77,7 @@ int main(int argc, char *argv[])
     settings.bindPlayback(playback.controller());
     settings.bindEqualizer(playback.equalizer());
     settings.bindReplayGain(playback.replayGain());
+    settings.bindStreaming(&playback);
     settings.bindScrobbler(&scrobbler);
 
     QQmlApplicationEngine engine;

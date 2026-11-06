@@ -15,6 +15,8 @@
 
 namespace Araeplay
 {
+class Playback;
+
 /// The settings that the application remembers between runs: the side panel, and the playback settings
 /// (volume, shuffle, repeat, and the play modes). Each change is written to the file at once.
 class AppSettings : public QObject
@@ -59,6 +61,10 @@ public:
     /// Set the switches "Scrobble plays" (on by default) and the private mode (off by default) to the stored values, and store
     /// each later change at once. The object must outlive the object of the settings.
     void bindScrobbler(Scrobbler *scrobbler);
+
+    /// Set the maximum streaming bit rate to the stored value (0, the original file, by default), and store each later change at once.
+    /// A stored value that is not allowed gives the default. The object must outlive the object of the settings.
+    void bindStreaming(Playback *playback);
 
 Q_SIGNALS:
     void sidePanelVisibleChanged();
