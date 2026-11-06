@@ -12,7 +12,7 @@ Kirigami.SearchField {
     /// The fewest characters that start a search without Enter.
     readonly property int minimumLength: 3
     /// The pause in ms after the last key that starts a search.
-    readonly property int delay: 400
+    property int delay: 400
 
     /// The user wants a search for the text. The text has no white space at the start and at the end.
     signal searchRequested(string text)

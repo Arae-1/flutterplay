@@ -267,6 +267,9 @@ private Q_SLOTS:
         QVERIFY(field);
         QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
         QCOMPARE(focusedName(window), QStringLiteral("searchField"));
+        // The pause is long, so that a slow machine cannot end it during a wait of the test. The test waits for the
+        // search with the condition and not with the time.
+        field->setProperty("delay", 3'000);
 
         // Two characters do not start a search, also not after a long pause.
         typeText(window, QStringLiteral("00"));
@@ -283,7 +286,7 @@ private Q_SLOTS:
         typeText(window, QStringLiteral("0"));
         QTest::qWait(150);
         QCOMPARE(fixture.search.query(), QStringLiteral("00"));
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.search.query(), QStringLiteral("000"), 2'000);
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.search.query(), QStringLiteral("000"), 10'000);
 
         // A key inside the pause moves the start of the search back. One search runs for the text at the end.
         typeText(window, QStringLiteral("1"));
@@ -292,7 +295,7 @@ private Q_SLOTS:
         typeText(window, QStringLiteral("1"));
         QTest::qWait(300);
         QCOMPARE(fixture.search.query(), QStringLiteral("000"));
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.search.query(), QStringLiteral("00011"), 2'000);
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.search.query(), QStringLiteral("00011"), 10'000);
 
         // An empty field clears the results at once. Enter in an empty field does nothing.
         QTRY_COMPARE_WITH_TIMEOUT(fixture.search.state(), Search::Done, 15'000);
