@@ -468,6 +468,145 @@ private Q_SLOTS:
         QCOMPARE(f->queue.currentIndex(), 0);
     }
 
+    /// The seek provider of a test: the stream that starts "offsetSeconds" into the song is the file of the song "<id>-from-<offset>".
+    /// A test makes these files from the long track, and the file is 1 second long, so the stream ends soon after the start.
+    void setOffsetStreams(PlaybackController &controller, QList<int> &asked, bool available = true)
+    {
+        controller.setSeekUrlProvider([this, &asked, available](const Song &song, int offsetSeconds) {
+            asked.append(offsetSeconds);
+            return available ? m_files.value(QStringLiteral("a")) : QString();
+        });
+    }
+
+    void seekLoadsAStreamThatStartsAtTheOffset()
+    {
+        auto f = makeFixture();
+        QList<int> asked;
+        setOffsetStreams(*f->controller, asked);
+        f->queue.append(songs({QStringLiteral("long")}, 30000));
+        QSignalSpy began(f->controller.get(), &PlaybackController::playBegan);
+        QSignalSpy ended(f->controller.get(), &PlaybackController::playEnded);
+        QSignalSpy loaded(&f->player, &MpvPlayer::fileLoaded);
+        f->controller->play();
+        QTRY_COMPARE_WITH_TIMEOUT(f->player.state(), PlaybackState::Playing, waitMs);
+
+        f->controller->seek(20500);
+        QCOMPARE(asked, (QList<int>{20}));
+        QCOMPARE(f->controller->positionMs(), 20500);
+        QTRY_COMPARE_WITH_TIMEOUT(loaded.count(), 2, waitMs);
+        // The position is the offset plus the position in the stream. The stream is a second long.
+        QTRY_VERIFY_WITH_TIMEOUT(f->controller->positionMs() >= 20200, waitMs);
+        QVERIFY(f->controller->positionMs() < 21100);
+        QVERIFY(f->controller->isPlaying());
+        QVERIFY(qAbs(f->controller->durationMs() - 30000) < 50);
+        // The reload is no new play.
+        QCOMPARE(began.count(), 1);
+        QCOMPARE(ended.count(), 0);
+    }
+
+    void aSecondSeekReplacesTheFirstOffsetStream()
+    {
+        auto f = makeFixture();
+        QList<int> asked;
+        setOffsetStreams(*f->controller, asked);
+        f->queue.append(songs({QStringLiteral("long")}, 30000));
+        QSignalSpy loaded(&f->player, &MpvPlayer::fileLoaded);
+        f->controller->play();
+        QTRY_COMPARE_WITH_TIMEOUT(f->player.state(), PlaybackState::Playing, waitMs);
+
+        f->controller->seek(10000);
+        QTRY_COMPARE_WITH_TIMEOUT(loaded.count(), 2, waitMs);
+        f->controller->seek(25000);
+        QCOMPARE(asked, (QList<int>{10, 25}));
+        QTRY_COMPARE_WITH_TIMEOUT(loaded.count(), 3, waitMs);
+        QTRY_VERIFY_WITH_TIMEOUT(f->controller->positionMs() >= 25000, waitMs);
+        QVERIFY(f->controller->positionMs() < 26100);
+    }
+
+    void aSeekToTheStartAfterAnOffsetLoadsTheWholeSong()
+    {
+        auto f = makeFixture();
+        QList<int> asked;
+        setOffsetStreams(*f->controller, asked);
+        f->queue.append(songs({QStringLiteral("long")}, 30000));
+        QSignalSpy loaded(&f->player, &MpvPlayer::fileLoaded);
+        f->controller->play();
+        QTRY_COMPARE_WITH_TIMEOUT(f->player.state(), PlaybackState::Playing, waitMs);
+        f->controller->seek(20000);
+        QTRY_COMPARE_WITH_TIMEOUT(loaded.count(), 2, waitMs);
+
+        f->controller->seek(0);
+        QTRY_COMPARE_WITH_TIMEOUT(loaded.count(), 3, waitMs);
+        // The song has no offset stream for the start, so the whole file plays.
+        QCOMPARE(asked, (QList<int>{20}));
+        QTRY_VERIFY_WITH_TIMEOUT(f->controller->positionMs() > 300, waitMs);
+        QVERIFY(f->controller->positionMs() < 3000);
+        // A seek in the whole file is a normal seek again.
+        f->controller->seek(500);
+        QTest::qWait(300);
+        QCOMPARE(loaded.count(), 3);
+    }
+
+    void seekWithoutAnOffsetStreamSeeksInTheStream()
+    {
+        auto f = makeFixture();
+        QList<int> asked;
+        setOffsetStreams(*f->controller, asked, false);
+        f->queue.append(songs({QStringLiteral("long")}, 30000));
+        QSignalSpy loaded(&f->player, &MpvPlayer::fileLoaded);
+        f->controller->play();
+        QTRY_COMPARE_WITH_TIMEOUT(f->player.state(), PlaybackState::Playing, waitMs);
+
+        f->controller->seek(10000);
+        QTRY_VERIFY_WITH_TIMEOUT(f->controller->positionMs() >= 9900, waitMs);
+        QCOMPARE(loaded.count(), 1);
+        QCOMPARE(asked, (QList<int>{10}));
+    }
+
+    void restoredPositionStartsTheOffsetStream()
+    {
+        auto f = makeFixture();
+        QList<int> asked;
+        setOffsetStreams(*f->controller, asked);
+        f->controller->restore(songs({QStringLiteral("long")}, 30000), 0, 12300);
+        QCOMPARE(f->controller->positionMs(), 12300);
+        QSignalSpy loaded(&f->player, &MpvPlayer::fileLoaded);
+        f->controller->play();
+        QTRY_COMPARE_WITH_TIMEOUT(loaded.count(), 1, waitMs);
+        QCOMPARE(asked, (QList<int>{12}));
+        QTRY_VERIFY_WITH_TIMEOUT(f->controller->positionMs() >= 12300 - 300, waitMs);
+        QVERIFY(f->controller->positionMs() < 13300);
+    }
+
+    void theNextSongStillFollowsAfterAnOffsetReload()
+    {
+        auto f = makeFixture();
+        QList<int> asked;
+        setOffsetStreams(*f->controller, asked);
+        f->queue.append(songs({QStringLiteral("long"), QStringLiteral("b"), QStringLiteral("c")}, 30000));
+        QSignalSpy began(f->controller.get(), &PlaybackController::playBegan);
+        f->controller->play();
+        QTRY_COMPARE_WITH_TIMEOUT(f->player.state(), PlaybackState::Playing, waitMs);
+        QTRY_VERIFY_WITH_TIMEOUT(f->player.hasNext(), waitMs);
+
+        QList<bool> continues;
+        connect(&f->player, &MpvPlayer::fileEnded, this, [&continues](MpvPlayer::EndReason reason, bool follows, const QString &) {
+            // The reload replaces the file that plays. That end has the reason "stopped".
+            if (reason != MpvPlayer::EndReason::Stopped) {
+                continues.append(follows);
+            }
+        });
+        f->controller->seek(29000);
+        QTRY_VERIFY_WITH_TIMEOUT(f->player.hasNext(), waitMs);
+        // The stream of the offset ends, and the player goes on with the next file without a stop.
+        QTRY_VERIFY_WITH_TIMEOUT(f->queue.currentIndex() >= 1, waitMs);
+        QVERIFY(!continues.isEmpty());
+        QVERIFY(!continues.contains(false));
+        QVERIFY(began.count() >= 2);
+        // The position is the one of the new song, with no offset of the old song.
+        QVERIFY(f->controller->positionMs() < 2100);
+    }
+
     void playIndexStartsThatSong()
     {
         auto f = makeFixture();

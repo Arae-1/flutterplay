@@ -42,6 +42,11 @@ namespace Araeplay
 /// the queue, or of the shuffle mode reaches the playing song live, and it reaches the next song before that song starts.
 /// Plays: the signals playBegan() and playEnded() tell the start and the end of each play of a song (see there). The controller
 /// does not count the time of a play. A listener does that with the state of the controller.
+/// Seek in a transcoded stream: the server may not give byte ranges for a stream that it transcodes. So the application can set a
+/// second function (setSeekUrlProvider()) that gives the address of a stream which starts later in the song. A seek then loads
+/// that address and starts it at its own beginning, and the position of the controller is the start of the stream plus the position
+/// of the player. A song for which that function gives no address gets a normal seek in the stream that plays.
+/// The reload is no new play and it keeps the next file: the controller sets the next file of the player again after the load.
 /// Not gapless: a jump of the user (next, previous, a row of the queue), a song that follows after "stop after current song",
 /// and the songs that "auto continue" adds.
 class PlaybackController : public QObject
@@ -67,6 +72,9 @@ public:
     /// Gives the address of a song for the player. An empty address means that no song can play, for example
     /// because no server is set up.
     using StreamUrlProvider = std::function<QString(const Song &)>;
+    /// Gives the address of a stream that starts "offsetSeconds" (more than 0) into the song. An empty address means that
+    /// the song has no such stream, and a seek uses the stream that plays.
+    using SeekUrlProvider = std::function<QString(const Song &, int offsetSeconds)>;
 
     /// A song that plays longer than this restarts when the user goes to the previous song.
     static constexpr qint64 kRestartThresholdMs = 3000;
@@ -74,6 +82,7 @@ public:
     PlaybackController(MpvPlayer *player, PlayQueueModel *queue, QObject *parent = nullptr);
 
     void setStreamUrlProvider(StreamUrlProvider provider);
+    void setSeekUrlProvider(SeekUrlProvider provider);
 
     /// Ask the provider for the address of the next file again. Call this when the rules of the provider change.
     /// The song that plays keeps its address.
@@ -168,8 +177,18 @@ Q_SIGNALS:
     void moreSongsNeeded(const Song &lastSong);
 
 private:
-    /// Load the current song of the queue into the player.
+    /// Load the current song of the queue into the player. This is a new play.
     void loadCurrent();
+    /// The stream that starts the current song at "startMs": its address, and the time in the song at which it begins.
+    struct StreamStart {
+        QString url;
+        qint64 offsetMs = 0;
+    };
+    StreamStart streamStartAt(const Song &song, qint64 startMs) const;
+    /// Replace the file of the player with the stream, and set the next file again.
+    void loadStream(const StreamStart &start);
+    /// Move the song that is ready in the player to the position of m_pendingSeekMs.
+    void applyPendingSeek();
     /// Stop the audio and clear the wish to play.
     void halt();
     /// Stop the audio, and make the next song of the queue the current song. The playback does not start.
@@ -211,12 +230,14 @@ private:
     MpvPlayer *m_player;
     PlayQueueModel *m_queue;
     StreamUrlProvider m_streamUrl;
+    SeekUrlProvider m_seekUrl;
 
     bool m_active = false; ///< A song is loaded or loading in the player.
     bool m_wantPlaying = false;
     qint64 m_positionMs = 0;
     qint64 m_durationMs = 0;
     qint64 m_pendingSeekMs = 0; ///< A position to seek to when the song has loaded.
+    qint64 m_offsetMs = 0; ///< The time in the song at which the stream of the player begins. 0 for a stream of the whole song.
     int m_consecutiveErrors = 0;
     int m_repeatsDone = 0; ///< The repeats of the current song so far, for the repeat mode "one song".
     bool m_waitingForSongs = false; ///< The signal moreSongsNeeded() is out and has no answer.

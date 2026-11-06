@@ -5,6 +5,7 @@
 #include <QtGlobal>
 
 #include <algorithm>
+#include <utility>
 
 namespace Araeplay
 {
@@ -55,6 +56,11 @@ PlaybackController::PlaybackController(MpvPlayer *player, PlayQueueModel *queue,
 void PlaybackController::setStreamUrlProvider(StreamUrlProvider provider)
 {
     m_streamUrl = std::move(provider);
+}
+
+void PlaybackController::setSeekUrlProvider(SeekUrlProvider provider)
+{
+    m_seekUrl = std::move(provider);
 }
 
 void PlaybackController::refreshNext()
@@ -140,11 +146,34 @@ void PlaybackController::updateHasNext()
     }
 }
 
+PlaybackController::StreamStart PlaybackController::streamStartAt(const Song &song, qint64 startMs) const
+{
+    if (song.id.isEmpty() || !m_streamUrl) {
+        return {};
+    }
+    const int seconds = static_cast<int>(startMs / 1000);
+    if (seconds > 0 && m_seekUrl) {
+        const QString url = m_seekUrl(song, seconds);
+        if (!url.isEmpty()) {
+            return {url, static_cast<qint64>(seconds) * 1000};
+        }
+    }
+    return {m_streamUrl(song), 0};
+}
+
+void PlaybackController::loadStream(const StreamStart &start)
+{
+    m_offsetMs = start.offsetMs;
+    forgetPrefetch(); // A load replaces the playlist of the player.
+    m_player->load(start.url, !m_wantPlaying, gainFor(m_queue->currentIndex()));
+    updatePrefetch();
+}
+
 void PlaybackController::loadCurrent()
 {
     const Song song = m_queue->currentSong();
-    const QString url = song.id.isEmpty() || !m_streamUrl ? QString() : m_streamUrl(song);
-    if (url.isEmpty()) {
+    const StreamStart start = streamStartAt(song, m_pendingSeekMs);
+    if (start.url.isEmpty()) {
         halt();
         Q_EMIT errorOccurred(QStringLiteral("There is no song that can play."));
         return;
@@ -153,10 +182,27 @@ void PlaybackController::loadCurrent()
     m_durationMs = song.durationMs;
     Q_EMIT durationChanged();
     setPosition(m_pendingSeekMs);
-    forgetPrefetch(); // A load replaces the playlist of the player.
-    m_player->load(url, !m_wantPlaying, gainFor(m_queue->currentIndex()));
-    updatePrefetch();
+    if (start.offsetMs > 0) {
+        m_pendingSeekMs = 0; // The stream starts at the position.
+    }
+    loadStream(start);
     Q_EMIT playBegan(song);
+}
+
+void PlaybackController::applyPendingSeek()
+{
+    const qint64 positionMs = std::exchange(m_pendingSeekMs, 0);
+    const StreamStart start = streamStartAt(m_queue->currentSong(), positionMs);
+    if (start.offsetMs > 0 || m_offsetMs > 0) {
+        // The stream changes. A new stream of the whole song gets a normal seek when it has loaded.
+        if (start.url.isEmpty()) {
+            return;
+        }
+        m_pendingSeekMs = start.offsetMs > 0 ? 0 : positionMs;
+        loadStream(start);
+        return;
+    }
+    m_player->seek(static_cast<double>(positionMs) / 1000.0);
 }
 
 PlaybackController::Continuation PlaybackController::continuation() const
@@ -319,11 +365,10 @@ void PlaybackController::seek(qint64 positionMs)
     }
     positionMs = std::clamp<qint64>(positionMs, 0, m_durationMs > 0 ? m_durationMs : positionMs);
     const PlaybackState state = m_player->state();
+    // When the song is not ready, or it does not play, the seek happens when the song has loaded.
+    m_pendingSeekMs = positionMs;
     if (m_active && (state == PlaybackState::Playing || state == PlaybackState::Paused)) {
-        m_player->seek(static_cast<double>(positionMs) / 1000.0);
-    } else {
-        // The song is not ready, or it does not play. The seek happens when the song has loaded.
-        m_pendingSeekMs = positionMs;
+        applyPendingSeek();
     }
     setPosition(positionMs);
 }
@@ -393,8 +438,7 @@ void PlaybackController::handleFileLoaded()
 {
     m_consecutiveErrors = 0;
     if (m_pendingSeekMs > 0) {
-        m_player->seek(static_cast<double>(m_pendingSeekMs) / 1000.0);
-        m_pendingSeekMs = 0;
+        applyPendingSeek();
     }
 }
 
@@ -437,6 +481,7 @@ void PlaybackController::processSongEnd(MpvPlayer::EndReason reason, bool contin
     // The player went on by itself. Its file is right only when it is the file of the song that follows now.
     const bool playerFollows = continues && next.kind != Kind::Stop && m_queue->songAt(next.row).id == nextId;
     forgetPrefetch();
+    m_offsetMs = 0; // The next file, or the same song again, is a stream of the whole song.
     if (continues && !playerFollows) {
         m_player->stop();
     }
@@ -502,7 +547,7 @@ void PlaybackController::handlePlayerPosition(double seconds)
     if (!m_active) {
         return;
     }
-    const qint64 positionMs = static_cast<qint64>(seconds * 1000.0);
+    const qint64 positionMs = m_offsetMs + static_cast<qint64>(seconds * 1000.0);
     if (positionMs < m_positionMs || positionMs - m_positionMs >= kPositionStepMs) {
         setPosition(positionMs);
     }
@@ -515,7 +560,7 @@ void PlaybackController::handlePlayerDuration(std::optional<double> seconds)
     }
     // A transcoded stream can give a wrong length, so the length of the server comes first.
     const qint64 serverMs = m_queue->currentSong().durationMs;
-    const qint64 durationMs = serverMs > 0 || !seconds ? serverMs : static_cast<qint64>(*seconds * 1000.0);
+    const qint64 durationMs = serverMs > 0 || !seconds ? serverMs : m_offsetMs + static_cast<qint64>(*seconds * 1000.0);
     if (durationMs != m_durationMs) {
         m_durationMs = durationMs;
         Q_EMIT durationChanged();
