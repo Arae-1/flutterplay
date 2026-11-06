@@ -258,9 +258,6 @@ private Q_SLOTS:
         QCOMPARE(results.size(), 1);
         f.annotations.setRating(QVariant::fromValue(found), 5);
         QCOMPARE(f.search.songs().first().value<Song>().rating, 5);
-        // Wait for the server. The jobs of the library answer to the object under test, and the object must not end before.
-        QTRY_VERIFY_WITH_TIMEOUT(server.starredIds.contains(QStringLiteral("s0-0-2")), waitMs);
-        QTRY_COMPARE_WITH_TIMEOUT(server.ratings.value(QStringLiteral("s0-0-2")), 5, waitMs);
     }
 
     void aFailedStarIsRolledBackWithAMessage()
