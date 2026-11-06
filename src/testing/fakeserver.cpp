@@ -2,10 +2,13 @@
 // A fake Navidrome server with a generated library. It is a tool for tests. It is not a real server.
 // The user name is "ann" and the password is "correct horse". The text on the output is the base URL.
 
+#include "core/player/clicktrack.h"
 #include "testing/fakenavidrome.h"
 
 #include <QCommandLineParser>
 #include <QCoreApplication>
+#include <QFile>
+#include <QTemporaryDir>
 #include <QTextStream>
 
 int main(int argc, char *argv[])
@@ -18,12 +21,25 @@ int main(int argc, char *argv[])
     parser.addOption({QStringLiteral("albums"), QStringLiteral("Albums for each artist."), QStringLiteral("count"), QStringLiteral("5")});
     parser.addOption({QStringLiteral("songs"), QStringLiteral("Songs for each album."), QStringLiteral("count"), QStringLiteral("10")});
     parser.addOption({QStringLiteral("no-native"), QStringLiteral("Answer 404 on the native API.")});
+    parser.addOption({QStringLiteral("stream-seconds"), QStringLiteral("Length of the click track that the stream endpoint serves. 0 serves no audio."),
+                      QStringLiteral("seconds"), QStringLiteral("0")});
     parser.process(app);
 
     Araeplay::Testing::FakeNavidrome server(parser.value(QStringLiteral("artists")).toInt(),
                                             parser.value(QStringLiteral("albums")).toInt(),
                                             parser.value(QStringLiteral("songs")).toInt());
     server.nativeEnabled = !parser.isSet(QStringLiteral("no-native"));
+    QTemporaryDir directory;
+    const int streamSeconds = parser.value(QStringLiteral("stream-seconds")).toInt();
+    if (streamSeconds > 0) {
+        const QString path = directory.filePath(QStringLiteral("clicks.wav"));
+        QFile file(path);
+        if (!Araeplay::writeClickTrack(path, streamSeconds) || !file.open(QIODevice::ReadOnly)) {
+            QTextStream(stderr) << "Cannot write the click track.\n";
+            return 1;
+        }
+        server.streamData = file.readAll();
+    }
     if (!server.start()) {
         QTextStream(stderr) << "Cannot listen.\n";
         return 1;

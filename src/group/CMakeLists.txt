@@ -45,5 +45,8 @@ add_executable(araeplay-synctest tools/synctest.cpp)
 target_link_libraries(araeplay-synctest PRIVATE Araeplay::group Araeplay::player Qt6::Core)
 
 if(BUILD_TESTING)
+    # The tool streams from araeplay-fakeserver and uses its token function. It is a test tool.
+    add_executable(araeplay-grouptest tools/grouptest.cpp)
+    target_link_libraries(araeplay-grouptest PRIVATE Araeplay::group Araeplay::player Araeplay::api Qt6::Core)
     add_subdirectory(autotests)
 endif()
