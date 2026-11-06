@@ -197,8 +197,34 @@ private Q_SLOTS:
         QVERIFY(selectedSidebarActions(fixture.engine, window).isEmpty());
 
         // A click on an entry of the sidebar selects it.
-        QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("ServerPage"))));
-        QCOMPARE(selectedSidebarActions(fixture.engine, window), QStringList{QStringLiteral("Server")});
+        QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("GenresPage"))));
+        QCOMPARE(selectedSidebarActions(fixture.engine, window), QStringList{QStringLiteral("Genres")});
+    }
+
+    void theSidebarHasNoSettingsEntries()
+    {
+        UiFixture fixture(configFile("sidebar"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        fixture.engine.globalObject().setProperty(QStringLiteral("testWindow"), fixture.engine.newQObject(fixture.window));
+        const QJSValue result = fixture.engine.evaluate(QStringLiteral(
+            "testWindow.globalDrawer.actions.filter(function(a) { return !a.separator; }).map(function(a) { return a.text; }).join('|')"));
+        QCOMPARE(result.toString(), QStringLiteral("Albums|Artists|Songs|Genres|Playlists|Favorites"));
+    }
+
+    /// The window with the settings, or null.
+    static QQuickWindow *settingsWindow(QQuickWindow *window)
+    {
+        return window->findChild<QQuickWindow *>(QStringLiteral("settingsWindow"));
+    }
+
+    /// Open a category of the settings window and return the window.
+    static QQuickWindow *openSettings(QQuickWindow *window, const QString &category)
+    {
+        if (!QMetaObject::invokeMethod(window, "openSettings", Q_ARG(QString, category))) {
+            return nullptr;
+        }
+        return settingsWindow(window);
     }
 
     void searchWaitsForThreeCharactersAndAPause()
@@ -497,7 +523,7 @@ private Q_SLOTS:
         QCOMPARE(equalizer->currentPreset(), QStringLiteral("bass-boost"));
     }
 
-    void audioPageControlsReplayGain()
+    void theAudioCategoryControlsReplayGain()
     {
         UiFixture fixture(configFile("audio"));
         QVERIFY(fixture.load());
@@ -506,7 +532,7 @@ private Q_SLOTS:
         QQuickWindow *window = fixture.window;
         ReplayGain *replayGain = fixture.playback.replayGain();
 
-        // The link in the equalizer module opens the page. The page is a section like the others.
+        // The link in the equalizer module opens the audio category of the settings window.
         QObject *panel = window->property("contextDrawer").value<QObject *>();
         QTest::keyClick(window, Qt::Key_F9);
         QTRY_COMPARE(panel->property("position").toDouble(), 1.0);
@@ -516,14 +542,20 @@ private Q_SLOTS:
         QQuickItem *link = nullptr;
         QTRY_VERIFY((link = itemNamed(window->contentItem(), QStringLiteral("audioSettingsLink"))) != nullptr);
         click(window, link);
-        QTRY_COMPARE(window->property("currentSection").toString(), QStringLiteral("AudioPage"));
+        QQuickWindow *settings = settingsWindow(window);
+        QVERIFY(settings);
+        QTRY_VERIFY(settings->isVisible());
+        QTRY_COMPARE(settings->property("currentCategory").toString(), QStringLiteral("audio"));
 
-        // The options are off. Their controls do not work until a mode is on.
+        // The default mode is "album in order, else track". The mode "off" disables the other controls.
         QQuickItem *modeBox = nullptr;
-        QTRY_VERIFY((modeBox = itemNamed(window->contentItem(), QStringLiteral("replayGainModeBox"))) != nullptr);
-        QQuickItem *preamp = itemNamed(window->contentItem(), QStringLiteral("replayGainPreampSlider"));
-        QQuickItem *clipping = itemNamed(window->contentItem(), QStringLiteral("replayGainClippingBox"));
+        QTRY_VERIFY((modeBox = itemNamed(settings->contentItem(), QStringLiteral("replayGainModeBox"))) != nullptr);
+        QQuickItem *preamp = itemNamed(settings->contentItem(), QStringLiteral("replayGainPreampSlider"));
+        QQuickItem *clipping = itemNamed(settings->contentItem(), QStringLiteral("replayGainClippingBox"));
         QVERIFY(preamp && clipping);
+        QCOMPARE(replayGain->mode(), 3);
+        QVERIFY(preamp->isEnabled());
+        QVERIFY(QMetaObject::invokeMethod(modeBox, "activated", Q_ARG(int, 0)));
         QCOMPARE(replayGain->mode(), 0);
         QVERIFY(!preamp->isEnabled());
         QVERIFY(!clipping->isEnabled());
@@ -535,14 +567,15 @@ private Q_SLOTS:
         QVERIFY(clipping->isEnabled());
 
         // The keys move the preamp by half a decibel.
+        settings->requestActivate();
         preamp->forceActiveFocus();
-        QTest::keyClick(window, Qt::Key_Right);
-        QTest::keyClick(window, Qt::Key_Right);
-        QTest::keyClick(window, Qt::Key_Right);
+        QTest::keyClick(settings, Qt::Key_Right);
+        QTest::keyClick(settings, Qt::Key_Right);
+        QTest::keyClick(settings, Qt::Key_Right);
         QCOMPARE(replayGain->preampDb(), 1.5);
 
         QVERIFY(replayGain->preventClipping());
-        click(window, clipping);
+        click(settings, clipping);
         QVERIFY(!replayGain->preventClipping());
 
         // The controller has the options.
@@ -551,7 +584,7 @@ private Q_SLOTS:
         QVERIFY(!fixture.playback.controller()->replayGain().preventClipping);
     }
 
-    void audioPageChangesTheMaximumStreamBitRate()
+    void theAudioCategoryChangesTheMaximumStreamBitRate()
     {
         UiFixture fixture(configFile("bitrate"));
         QVERIFY(fixture.load());
@@ -568,10 +601,13 @@ private Q_SLOTS:
         QQuickItem *link = nullptr;
         QTRY_VERIFY((link = itemNamed(window->contentItem(), QStringLiteral("audioSettingsLink"))) != nullptr);
         click(window, link);
-        QTRY_COMPARE(window->property("currentSection").toString(), QStringLiteral("AudioPage"));
+        QQuickWindow *settings = settingsWindow(window);
+        QVERIFY(settings);
+        QTRY_VERIFY(settings->isVisible());
+        QTRY_COMPARE(settings->property("currentCategory").toString(), QStringLiteral("audio"));
 
         QQuickItem *box = nullptr;
-        QTRY_VERIFY((box = itemNamed(window->contentItem(), QStringLiteral("maxStreamBitRateBox"))) != nullptr);
+        QTRY_VERIFY((box = itemNamed(settings->contentItem(), QStringLiteral("maxStreamBitRateBox"))) != nullptr);
         QCOMPARE(fixture.playback.maxStreamBitRate(), 0);
         QCOMPARE(box->property("currentIndex").toInt(), 0);
         QCOMPARE(box->property("currentText").toString(), QStringLiteral("Original (no limit)"));
@@ -663,7 +699,7 @@ private Q_SLOTS:
         QVERIFY(!menuItemNamed(fixture.engine, menu, QStringLiteral("ratingMenuItem5"))->property("checked").toBool());
     }
 
-    void thePlaybackPageAndTheBarMenuControlScrobbling()
+    void thePlaybackCategoryAndTheBarMenuControlScrobbling()
     {
         UiFixture fixture(configFile("scrobbling"));
         QVERIFY(fixture.load());
@@ -674,19 +710,20 @@ private Q_SLOTS:
         QVERIFY(scrobbler->isEnabled());
         QVERIFY(!scrobbler->isPrivateMode());
 
-        QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("PlaybackPage"))));
+        QQuickWindow *settings = openSettings(window, QStringLiteral("playback"));
+        QVERIFY(settings);
         QQuickItem *scrobbleBox = nullptr;
         QQuickItem *privateBox = nullptr;
-        QTRY_VERIFY((scrobbleBox = itemNamed(window->contentItem(), QStringLiteral("scrobbleBox"))) != nullptr);
-        QTRY_VERIFY((privateBox = itemNamed(window->contentItem(), QStringLiteral("privateModeBox"))) != nullptr);
+        QTRY_VERIFY((scrobbleBox = itemNamed(settings->contentItem(), QStringLiteral("scrobbleBox"))) != nullptr);
+        QTRY_VERIFY((privateBox = itemNamed(settings->contentItem(), QStringLiteral("privateModeBox"))) != nullptr);
         QVERIFY(scrobbleBox->property("checked").toBool());
         QVERIFY(!privateBox->property("checked").toBool());
-        click(window, privateBox);
+        click(settings, privateBox);
         QVERIFY(scrobbler->isPrivateMode());
-        click(window, scrobbleBox);
+        click(settings, scrobbleBox);
         QVERIFY(!scrobbler->isEnabled());
-        click(window, scrobbleBox);
-        click(window, privateBox);
+        click(settings, scrobbleBox);
+        click(settings, privateBox);
         QVERIFY(scrobbler->isEnabled());
         QVERIFY(!scrobbler->isPrivateMode());
 

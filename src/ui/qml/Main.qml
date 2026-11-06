@@ -64,6 +64,32 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    /// Show the settings window. It is one window that the application shows again. "category" selects a category: general,
+    /// playback, audio, library, or server. Without a category the window keeps the category that it shows.
+    function openSettings(category: string): void {
+        if (category) {
+            settingsWindow.openCategory(category);
+        }
+        // A Wayland compositor does not allow raise(). requestActivate() asks for the focus.
+        settingsWindow.show();
+        settingsWindow.requestActivate();
+    }
+
+    SettingsWindow {
+        id: settingsWindow
+
+        objectName: "settingsWindow"
+    }
+
+    Kirigami.Action {
+        id: settingsAction
+
+        icon.name: "configure"
+        text: i18nc("@action:button", "Settings")
+        shortcut: "Ctrl+,"
+        onTriggered: root.openSettings("")
+    }
+
     Kirigami.Action {
         id: sidePanelAction
 
@@ -169,27 +195,6 @@ Kirigami.ApplicationWindow {
                 icon.name: "emblem-favorite-symbolic"
                 checked: root.currentSection === "FavoritesPage"
                 onTriggered: root.openPage("FavoritesPage")
-            },
-            Kirigami.Action {
-                separator: true
-            },
-            Kirigami.Action {
-                text: i18nc("@action:button navigation", "Audio")
-                icon.name: "audio-volume-high"
-                checked: root.currentSection === "AudioPage"
-                onTriggered: root.openPage("AudioPage")
-            },
-            Kirigami.Action {
-                text: i18nc("@action:button navigation", "Playback")
-                icon.name: "media-playback-start"
-                checked: root.currentSection === "PlaybackPage"
-                onTriggered: root.openPage("PlaybackPage")
-            },
-            Kirigami.Action {
-                text: i18nc("@action:button navigation", "Server")
-                icon.name: "network-server-symbolic"
-                checked: root.currentSection === "ServerPage"
-                onTriggered: root.openPage("ServerPage")
             }
         ]
     }
@@ -216,6 +221,14 @@ Kirigami.ApplicationWindow {
                     Layout.preferredWidth: Kirigami.Units.gridUnit * 18
                     onSearchRequested: text => root.search(text)
                     onCleared: Search.clear()
+                }
+                QQC2.ToolButton {
+                    objectName: "settingsButton"
+                    action: settingsAction
+                    display: QQC2.AbstractButton.IconOnly
+                    QQC2.ToolTip.text: i18nc("@info:tooltip", "Open the settings (%1)", settingsAction.shortcut)
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
                 }
                 QQC2.ToolButton {
                     action: sidePanelAction

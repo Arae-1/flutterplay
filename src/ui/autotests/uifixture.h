@@ -82,6 +82,13 @@ public:
         ScrobblerForeign::instance = scrobbler.get();
         AnnotationsForeign::instance = annotations.get();
         AppSettingsForeign::instance = &settings;
+        // The settings are bound like the application binds them.
+        settings.bindPlayback(playback.controller());
+        settings.bindEqualizer(playback.equalizer());
+        settings.bindReplayGain(playback.replayGain());
+        settings.bindStreaming(&playback);
+        settings.bindQueue(&playback);
+        settings.bindScrobbler(scrobbler.get());
 
         engine.addImageProvider(QStringLiteral("cover"), coverProvider ? coverProvider : new CoverArtImageProvider(&session));
         KLocalization::setupLocalizedContext(&engine);

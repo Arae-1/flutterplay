@@ -1,0 +1,307 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Tests of the settings window with the real QML of the application, the fake server, and the offscreen platform.
+#include "uifixture.h"
+
+#include <KIconTheme>
+#include <KLocalizedString>
+
+#include <QApplication>
+#include <QIcon>
+#include <QQuickItem>
+#include <QQuickStyle>
+#include <QTemporaryDir>
+#include <QTest>
+
+#include <clocale>
+
+using namespace Araeplay;
+
+namespace
+{
+QStringList g_warnings;
+QtMessageHandler g_previousHandler = nullptr;
+
+void collectWarnings(QtMsgType type, const QMessageLogContext &context, const QString &message)
+{
+    if (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg) {
+        g_warnings.append(message);
+    }
+    g_previousHandler(type, context, message);
+}
+} // namespace
+
+class TestUiSettings : public QObject
+{
+    Q_OBJECT
+
+private:
+    QTemporaryDir m_config;
+
+    QString configFile(const char *name) const
+    {
+        return m_config.filePath(QString::fromLatin1(name));
+    }
+
+    static QList<QQuickItem *> itemsBelow(QQuickItem *root)
+    {
+        QList<QQuickItem *> items;
+        for (QQuickItem *child : root->childItems()) {
+            items.append(child);
+            items.append(itemsBelow(child));
+        }
+        return items;
+    }
+
+    static QQuickItem *itemNamed(QQuickWindow *window, const QString &name)
+    {
+        const auto items = itemsBelow(window->contentItem());
+        for (QQuickItem *item : items) {
+            if (item->objectName() == name) {
+                return item;
+            }
+        }
+        return nullptr;
+    }
+
+    static QQuickWindow *settingsWindow(QQuickWindow *window)
+    {
+        return window->findChild<QQuickWindow *>(QStringLiteral("settingsWindow"));
+    }
+
+    static bool openSettings(QQuickWindow *window, const QString &category)
+    {
+        return QMetaObject::invokeMethod(window, "openSettings", Q_ARG(QString, category));
+    }
+
+    static void click(QQuickWindow *window, QQuickItem *item)
+    {
+        const QPoint point = item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint();
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, point);
+    }
+
+    /// The page that the settings window shows.
+    static QObject *currentPage(QQuickWindow *settings)
+    {
+        return settings->property("pageStack").value<QObject *>()->property("currentItem").value<QObject *>();
+    }
+
+    /// Confirm the dialog "Reset to defaults" of the page that the settings window shows.
+    static void confirmReset(QQuickWindow *settings)
+    {
+        QObject *page = currentPage(settings);
+        QVERIFY(page);
+        auto *dialog = page->findChild<QObject *>(QStringLiteral("resetDialog"));
+        QVERIFY(dialog);
+        auto *confirm = dialog->findChild<QObject *>(QStringLiteral("resetConfirmAction"));
+        QVERIFY(confirm);
+        QVERIFY(QMetaObject::invokeMethod(confirm, "trigger"));
+    }
+
+private Q_SLOTS:
+    void initTestCase()
+    {
+        KLocalizedString::setApplicationDomain("araeplay");
+        QIcon::setThemeName(QStringLiteral("breeze"));
+        g_previousHandler = qInstallMessageHandler(collectWarnings);
+    }
+
+    void theWindowOpensOnceAndIsReused()
+    {
+        UiFixture fixture(configFile("once"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(fixture.activate());
+        QQuickWindow *window = fixture.window;
+
+        QQuickWindow *settings = settingsWindow(window);
+        QVERIFY(settings);
+        QVERIFY(!settings->isVisible());
+        // The window is not modal.
+        QCOMPARE(settings->modality(), Qt::NonModal);
+
+        QVERIFY(openSettings(window, QStringLiteral("audio")));
+        QTRY_VERIFY(settings->isVisible());
+        QCOMPARE(settings->property("currentCategory").toString(), QStringLiteral("audio"));
+        QVERIFY(openSettings(window, QStringLiteral("playback")));
+        QVERIFY(openSettings(window, QString()));
+        QCOMPARE(settingsWindow(window), settings);
+        QCOMPARE(settings->property("currentCategory").toString(), QStringLiteral("playback"));
+        int settingsWindows = 0;
+        for (QWindow *other : QGuiApplication::allWindows()) {
+            settingsWindows += other->objectName() == QLatin1String("settingsWindow");
+        }
+        QCOMPARE(settingsWindows, 1);
+
+        // The main window stays usable while the settings are open: it has its own focus and takes input.
+        QVERIFY(window->isVisible());
+
+        // Close the window. The shortcut of the main window opens the same window again.
+        settings->close();
+        QTRY_VERIFY(!settings->isVisible());
+        QTest::keyClick(window, Qt::Key_Comma, Qt::ControlModifier);
+        QTRY_VERIFY(settings->isVisible());
+        QCOMPARE(settingsWindow(window), settings);
+        QCOMPARE(settings->property("currentCategory").toString(), QStringLiteral("playback"));
+    }
+
+    void theButtonInTheHeaderOpensTheWindow()
+    {
+        UiFixture fixture(configFile("button"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(fixture.activate());
+        QQuickItem *button = nullptr;
+        QTRY_VERIFY((button = itemNamed(fixture.window, QStringLiteral("settingsButton"))) != nullptr);
+        click(fixture.window, button);
+        QTRY_VERIFY(settingsWindow(fixture.window)->isVisible());
+    }
+
+    void everyCategoryLoadsWithoutWarnings()
+    {
+        UiFixture fixture(configFile("categories"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(fixture.activate());
+        g_warnings.clear();
+
+        QQuickWindow *settings = settingsWindow(fixture.window);
+        QVERIFY(settings);
+        const QStringList categories{
+            QStringLiteral("general"), QStringLiteral("playback"), QStringLiteral("audio"), QStringLiteral("library"), QStringLiteral("server")};
+        for (const QString &category : categories) {
+            QVERIFY(openSettings(fixture.window, category));
+            QTRY_COMPARE(settings->property("currentCategory").toString(), category);
+            QTest::qWait(300);
+            const QImage image = settings->grabWindow();
+            QVERIFY2(!image.isNull(), qPrintable(category));
+            QVERIFY2(currentPage(settings) != nullptr, qPrintable(category));
+        }
+        QVERIFY2(g_warnings.isEmpty(), qPrintable(g_warnings.join(QLatin1Char('\n'))));
+    }
+
+    void withoutAServerOnlyTheLocalCategoriesExist()
+    {
+        UiFixture fixture(configFile("noserver"));
+        QVERIFY(fixture.load());
+        QQuickWindow *settings = settingsWindow(fixture.window);
+        QVERIFY(settings);
+        QVERIFY(openSettings(fixture.window, QStringLiteral("server")));
+        QCOMPARE(settings->property("currentCategory").toString(), QStringLiteral("general"));
+
+        // When the server goes away while the window shows its category, the window goes back to the first category.
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(openSettings(fixture.window, QStringLiteral("server")));
+        QCOMPARE(settings->property("currentCategory").toString(), QStringLiteral("server"));
+        fixture.session.forgetServer();
+        QTRY_COMPARE(settings->property("currentCategory").toString(), QStringLiteral("general"));
+    }
+
+    void theGeneralCategorySwitchesTheRestoreOfTheQueue()
+    {
+        UiFixture fixture(configFile("restore"));
+        QVERIFY(fixture.load());
+        QVERIFY(openSettings(fixture.window, QStringLiteral("general")));
+        QQuickWindow *settings = settingsWindow(fixture.window);
+        QQuickItem *box = nullptr;
+        QTRY_VERIFY((box = itemNamed(settings, QStringLiteral("restoreQueueBox"))) != nullptr);
+        QVERIFY(box->property("checked").toBool());
+        QVERIFY(fixture.playback.restoreQueue());
+        click(settings, box);
+        QVERIFY(!fixture.playback.restoreQueue());
+        QVERIFY(!box->property("checked").toBool());
+
+        // The reset asks first and then sets the default.
+        confirmReset(settings);
+        QVERIFY(fixture.playback.restoreQueue());
+        QTRY_VERIFY(box->property("checked").toBool());
+    }
+
+    void thePlaybackCategoryChangesTheWriteInterval()
+    {
+        UiFixture fixture(configFile("interval"));
+        QVERIFY(fixture.load());
+        QVERIFY(openSettings(fixture.window, QStringLiteral("playback")));
+        QQuickWindow *settings = settingsWindow(fixture.window);
+        QQuickItem *box = nullptr;
+        QTRY_VERIFY((box = itemNamed(settings, QStringLiteral("queueWriteIntervalBox"))) != nullptr);
+        QCOMPARE(fixture.playback.queueWriteInterval(), 15);
+        QCOMPARE(box->property("currentText").toString(), QStringLiteral("15 seconds"));
+
+        // The list is 5, 10, 15, 30, 60.
+        QVERIFY(QMetaObject::invokeMethod(box, "activated", Q_ARG(int, 3)));
+        QCOMPARE(fixture.playback.queueWriteInterval(), 30);
+        QTRY_COMPARE(box->property("currentText").toString(), QStringLiteral("30 seconds"));
+
+        fixture.scrobbler->setPrivateMode(true);
+        confirmReset(settings);
+        QCOMPARE(fixture.playback.queueWriteInterval(), 15);
+        QVERIFY(!fixture.scrobbler->isPrivateMode());
+    }
+
+    void theAudioCategoryGoesBackToItsDefaults()
+    {
+        UiFixture fixture(configFile("audioreset"));
+        QVERIFY(fixture.load());
+        QVERIFY(openSettings(fixture.window, QStringLiteral("audio")));
+        QQuickWindow *settings = settingsWindow(fixture.window);
+        QTRY_VERIFY(itemNamed(settings, QStringLiteral("replayGainModeBox")));
+        fixture.playback.setMaxStreamBitRate(192);
+        fixture.playback.replayGain()->setMode(0);
+        confirmReset(settings);
+        QCOMPARE(fixture.playback.maxStreamBitRate(), 0);
+        QCOMPARE(fixture.playback.replayGain()->mode(), static_cast<int>(ReplayGainSettings::Mode::Auto));
+    }
+
+    void theLibraryCategoryShowsTheLastSyncAndSyncsAgain()
+    {
+        UiFixture fixture(configFile("library"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QTRY_VERIFY(fixture.session.lastSyncTime().isValid());
+        QVERIFY(openSettings(fixture.window, QStringLiteral("library")));
+        QQuickWindow *settings = settingsWindow(fixture.window);
+        QQuickItem *label = nullptr;
+        QQuickItem *button = nullptr;
+        QTRY_VERIFY((label = itemNamed(settings, QStringLiteral("lastSyncLabel"))) != nullptr);
+        QTRY_VERIFY((button = itemNamed(settings, QStringLiteral("syncNowButton"))) != nullptr);
+        QVERIFY(!label->property("text").toString().isEmpty());
+        QVERIFY(label->property("text").toString() != QLatin1String("Never"));
+        QVERIFY(button->isEnabled());
+
+        const int hits = fixture.server.hits(QStringLiteral("/rest/getArtists"));
+        click(settings, button);
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.server.hits(QStringLiteral("/rest/getArtists")) > hits, 15'000);
+        QTRY_VERIFY_WITH_TIMEOUT(!fixture.session.isSyncing(), 30'000);
+        QTRY_VERIFY(button->isEnabled());
+    }
+
+    void theServerCategoryShowsTheProfile()
+    {
+        UiFixture fixture(configFile("server"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(openSettings(fixture.window, QStringLiteral("server")));
+        QQuickWindow *settings = settingsWindow(fixture.window);
+        // The fake server uses plain HTTP, so the page shows the warning.
+        QQuickItem *warning = nullptr;
+        QTRY_VERIFY((warning = itemNamed(settings, QStringLiteral("plainHttpWarning"))) != nullptr);
+        QVERIFY(warning->isVisible());
+        // The page has no reset.
+        QObject *page = currentPage(settings);
+        QVERIFY(page);
+        QVERIFY(!page->property("resettable").toBool());
+    }
+};
+
+int main(int argc, char *argv[])
+{
+    KIconTheme::initTheme();
+    QApplication app(argc, argv);
+    std::setlocale(LC_NUMERIC, "C"); // mpv needs the numeric locale "C".
+    QQuickStyle::setStyle(QStringLiteral("org.kde.desktop"));
+    QTEST_SET_MAIN_SOURCE_PATH
+    TestUiSettings test;
+    return QTest::qExec(&test, argc, argv);
+}
+
+#include "tst_uisettings.moc"

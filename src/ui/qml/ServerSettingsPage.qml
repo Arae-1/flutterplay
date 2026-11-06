@@ -5,11 +5,13 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import local.arae.araeplay.app
 
-Kirigami.Page {
+SettingsPage {
+    resettable: false
     title: i18nc("@title", "Server")
 
     Kirigami.PromptDialog {
         id: forgetDialog
+
         title: i18nc("@title:dialog", "Remove server")
         subtitle: i18nc("@info", "The saved password and the library cache are deleted.")
         standardButtons: Kirigami.Dialog.Cancel
@@ -26,11 +28,10 @@ Kirigami.Page {
     }
 
     ColumnLayout {
-        anchors.horizontalCenter: parent.horizontalCenter
-        width: Math.min(parent.width, Kirigami.Units.gridUnit * 28)
         spacing: Kirigami.Units.largeSpacing
 
         Kirigami.InlineMessage {
+            objectName: "plainHttpWarning"
             Layout.fillWidth: true
             type: Kirigami.MessageType.Warning
             visible: Backend.usesPlainHttp
@@ -54,12 +55,6 @@ Kirigami.Page {
             }
             QQC2.Button {
                 Kirigami.FormData.label: ""
-                icon.name: "view-refresh"
-                text: i18nc("@action:button", "Refresh library")
-                enabled: !Backend.syncing
-                onClicked: Backend.refresh(true)
-            }
-            QQC2.Button {
                 icon.name: "network-connect"
                 text: i18nc("@action:button", "Sign in again…")
                 onClicked: Backend.signInAgain()

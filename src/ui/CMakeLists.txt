@@ -26,8 +26,7 @@ function(araeplay_add_app_qml target)
         ${dir}/qml/HeartIcon.qml
         ${dir}/qml/ScrollingText.qml
         ${dir}/qml/FavoriteMenuItem.qml
-        ${dir}/qml/PlaybackPage.qml
-        ${dir}/qml/PlaybackSettings.qml
+        ${dir}/qml/PlaybackSettingsPage.qml
         ${dir}/qml/StarRating.qml
         ${dir}/qml/NowPlayingModule.qml
         ${dir}/qml/PanelModule.qml
@@ -39,8 +38,12 @@ function(araeplay_add_app_qml target)
         ${dir}/qml/SongDelegate.qml
         ${dir}/qml/SongMenu.qml
         ${dir}/qml/AlbumGrid.qml
-        ${dir}/qml/AudioPage.qml
-        ${dir}/qml/AudioSettings.qml
+        ${dir}/qml/AudioSettingsPage.qml
+        ${dir}/qml/GeneralSettingsPage.qml
+        ${dir}/qml/LibrarySettingsPage.qml
+        ${dir}/qml/ServerSettingsPage.qml
+        ${dir}/qml/SettingsPage.qml
+        ${dir}/qml/SettingsWindow.qml
         ${dir}/qml/AlbumsPage.qml
         ${dir}/qml/ArtistList.qml
         ${dir}/qml/ArtistsPage.qml
@@ -54,7 +57,6 @@ function(araeplay_add_app_qml target)
         ${dir}/qml/RefreshAction.qml
         ${dir}/qml/PlaylistsPage.qml
         ${dir}/qml/SearchPage.qml
-        ${dir}/qml/ServerPage.qml
         ${dir}/qml/SetupPage.qml
         ${dir}/qml/SongList.qml
         ${dir}/qml/SongsPage.qml

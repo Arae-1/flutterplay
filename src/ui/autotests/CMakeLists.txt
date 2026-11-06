@@ -45,3 +45,18 @@ target_link_libraries(tst_uicoverrequests PRIVATE
 add_test(NAME tst_uicoverrequests COMMAND tst_uicoverrequests)
 set_tests_properties(tst_uicoverrequests PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent")
+
+# The settings window: the pages of the categories and their options.
+add_executable(tst_uisettings tst_uisettings.cpp)
+araeplay_add_app_qml(tst_uisettings)
+target_link_libraries(tst_uisettings PRIVATE
+    Araeplay::testing
+    Araeplay::integration
+    Qt6::Test
+    Qt6::Widgets
+    KF6::I18n
+    KF6::I18nQml
+    KF6::IconThemes)
+add_test(NAME tst_uisettings COMMAND tst_uisettings)
+set_tests_properties(tst_uisettings PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent")

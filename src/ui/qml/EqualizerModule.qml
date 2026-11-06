@@ -251,7 +251,7 @@ PanelModule {
             flat: true
             icon.name: "configure"
             text: i18nc("@action:button opens the audio settings page", "Audio settings…")
-            onClicked: Window.window.openPage("AudioPage")
+            onClicked: Window.window.openSettings("audio")
         }
     }
 }

@@ -111,8 +111,7 @@ private Q_SLOTS:
                                 QStringLiteral("SongsPage"),
                                 QStringLiteral("GenresPage"),
                                 QStringLiteral("PlaylistsPage"),
-                                QStringLiteral("FavoritesPage"),
-                                QStringLiteral("ServerPage")};
+                                QStringLiteral("FavoritesPage")};
         for (const QString &page : pages) {
             QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, page)));
             checkPage(window, page);
@@ -192,21 +191,30 @@ private Q_SLOTS:
         fixture.settings.setSidePanelVisible(false);
         fixture.settings.setSidePanelModule(QString());
 
-        // The audio page, with ReplayGain off and on.
-        QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("AudioPage"))));
-        checkPage(window, QStringLiteral("AudioOff"));
+        // The settings window: every category. The audio category with ReplayGain off and on, and the playback category with the
+        // private mode on. The window is a window of its own, so the images come from it.
+        QVERIFY(QMetaObject::invokeMethod(window, "openSettings", Q_ARG(QString, QStringLiteral("general"))));
+        auto *settings = window->findChild<QQuickWindow *>(QStringLiteral("settingsWindow"));
+        QVERIFY(settings);
+        checkPage(settings, QStringLiteral("SettingsGeneral"));
+        QVERIFY(QMetaObject::invokeMethod(window, "openSettings", Q_ARG(QString, QStringLiteral("playback"))));
+        checkPage(settings, QStringLiteral("SettingsPlayback"));
+        fixture.scrobbler->setPrivateMode(true);
+        checkPage(settings, QStringLiteral("SettingsPlaybackPrivate"));
+        fixture.scrobbler->setPrivateMode(false);
+        QVERIFY(QMetaObject::invokeMethod(window, "openSettings", Q_ARG(QString, QStringLiteral("audio"))));
+        fixture.playback.replayGain()->setMode(static_cast<int>(ReplayGainSettings::Mode::Off));
+        checkPage(settings, QStringLiteral("SettingsAudioOff"));
         fixture.playback.replayGain()->setMode(static_cast<int>(ReplayGainSettings::Mode::Auto));
         fixture.playback.replayGain()->setPreampDb(-1.5);
         fixture.playback.replayGain()->setFallbackDb(-6.0);
-        checkPage(window, QStringLiteral("AudioReplayGain"));
+        checkPage(settings, QStringLiteral("SettingsAudioReplayGain"));
         fixture.playback.replayGain()->setSettings({});
-
-        // The playback page, with a play that waits and with the private mode on.
-        QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("PlaybackPage"))));
-        checkPage(window, QStringLiteral("PlaybackSettings"));
-        fixture.scrobbler->setPrivateMode(true);
-        checkPage(window, QStringLiteral("PlaybackSettingsPrivate"));
-        fixture.scrobbler->setPrivateMode(false);
+        QVERIFY(QMetaObject::invokeMethod(window, "openSettings", Q_ARG(QString, QStringLiteral("library"))));
+        checkPage(settings, QStringLiteral("SettingsLibrary"));
+        QVERIFY(QMetaObject::invokeMethod(window, "openSettings", Q_ARG(QString, QStringLiteral("server"))));
+        checkPage(settings, QStringLiteral("SettingsServer"));
+        settings->hide();
 
         // The pointer over a row of a list.
         QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("ArtistsPage"))));
