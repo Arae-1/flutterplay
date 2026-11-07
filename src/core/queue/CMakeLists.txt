@@ -4,6 +4,7 @@ araeplay_add_module(queue
         playbackmodes.cpp
         playqueuemodel.cpp
         playqueuesync.cpp
+        queuecode.cpp
         shuffle.cpp
     PUBLIC_LIBS Araeplay::api Qt6::Core)
 
