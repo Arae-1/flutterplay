@@ -12,6 +12,7 @@ namespace
 const QString kVisibleKey = QStringLiteral("Visible");
 const QString kModuleKey = QStringLiteral("Module");
 const QString kSidePanelWidthKey = QStringLiteral("Width");
+const QString kQueueClockTimesKey = QStringLiteral("QueueClockTimes");
 const QString kGeneralGroup = QStringLiteral("General");
 const QString kCloseToTrayKey = QStringLiteral("CloseToTray");
 const QString kPlaybackGroup = QStringLiteral("Playback");
@@ -113,6 +114,7 @@ AppSettings::AppSettings(KSharedConfig::Ptr config, QObject *parent)
     , m_sidePanelVisible(m_sidePanel.readEntry(kVisibleKey, false))
     , m_sidePanelModule(m_sidePanel.readEntry(kModuleKey, QString()))
     , m_sidePanelWidth(qMax(0, m_sidePanel.readEntry(kSidePanelWidthKey, 0)))
+    , m_queueClockTimes(m_sidePanel.readEntry(kQueueClockTimesKey, false))
     , m_closeToTray(KConfigGroup(m_config, kGeneralGroup).readEntry(kCloseToTrayKey, false))
     , m_notifyOnSongChange(KConfigGroup(m_config, kPlaybackGroup).readEntry(kNotifyOnSongChangeKey, true))
     , m_notifyGroupEvents(KConfigGroup(m_config, kPlaybackGroup).readEntry(kNotifyGroupEventsKey, true))
@@ -421,6 +423,16 @@ void AppSettings::setSidePanelWidth(int width)
         m_sidePanel.writeEntry(kSidePanelWidthKey, width);
         m_config->sync();
         Q_EMIT sidePanelWidthChanged();
+    }
+}
+
+void AppSettings::setQueueClockTimes(bool enabled)
+{
+    if (m_queueClockTimes != enabled) {
+        m_queueClockTimes = enabled;
+        m_sidePanel.writeEntry(kQueueClockTimesKey, enabled);
+        m_config->sync();
+        Q_EMIT queueClockTimesChanged();
     }
 }
 

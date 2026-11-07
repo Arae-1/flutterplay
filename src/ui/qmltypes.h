@@ -97,6 +97,12 @@ struct PlayQueueModelForeign {
     QML_UNCREATABLE("The play queue belongs to the playback object.")
 };
 
+struct QueueScheduleForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::QueueSchedule)
+    QML_ANONYMOUS
+};
+
 /// The play modes are not made in QML. The name gives QML the enum of the shuffle styles.
 struct PlaybackModesForeign {
     Q_GADGET

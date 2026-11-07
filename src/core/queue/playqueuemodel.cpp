@@ -167,6 +167,20 @@ int PlayQueueModel::nextIndex() const
     return m_repeat == RepeatAll ? rowOfUid(m_order.first()) : -1;
 }
 
+QList<int> PlayQueueModel::upcomingRows() const
+{
+    QList<int> rows;
+    const int position = orderPosition();
+    if (position < 0) {
+        return rows;
+    }
+    rows.reserve(m_order.size() - position - 1);
+    for (qsizetype i = position + 1; i < m_order.size(); ++i) {
+        rows.append(rowOfUid(m_order.at(i)));
+    }
+    return rows;
+}
+
 int PlayQueueModel::previousIndex() const
 {
     const int position = orderPosition();

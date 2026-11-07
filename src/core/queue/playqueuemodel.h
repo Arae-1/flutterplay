@@ -91,6 +91,8 @@ public:
     /// At the end of the play order the result is the first row when the repeat mode is RepeatAll.
     /// The repeat mode RepeatOne does not change the result. The player handles it.
     int nextIndex() const;
+    /// The rows of the songs after the current song in the play order, in that order. The repeat mode does not add rows.
+    QList<int> upcomingRows() const;
     /// The row of the song before the current song in the play order. -1 when there is none.
     int previousIndex() const;
 

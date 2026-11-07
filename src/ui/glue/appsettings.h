@@ -32,6 +32,8 @@ class AppSettings : public QObject
     /// The width of the side panel in logical pixels. 0 means that the user did not set a width: the panel has its default width.
     /// The window clamps the value to the space that it has. The clamp does not change this value.
     Q_PROPERTY(int sidePanelWidth READ sidePanelWidth WRITE setSidePanelWidth NOTIFY sidePanelWidthChanged)
+    /// The queue shows the clock time at which each song starts, and not the length of each song. A state of the queue view.
+    Q_PROPERTY(bool queueClockTimes READ queueClockTimes WRITE setQueueClockTimes NOTIFY queueClockTimesChanged)
     /// Closing the main window hides it to the system tray and the playback goes on. Off by default: closing the window quits.
     /// The option has an effect only when a system tray is there (see CloseToTray).
     Q_PROPERTY(bool closeToTray READ closeToTray WRITE setCloseToTray NOTIFY closeToTrayChanged)
@@ -71,6 +73,11 @@ public:
         return m_sidePanelWidth;
     }
     void setSidePanelWidth(int width);
+    bool queueClockTimes() const
+    {
+        return m_queueClockTimes;
+    }
+    void setQueueClockTimes(bool enabled);
     bool closeToTray() const
     {
         return m_closeToTray;
@@ -159,6 +166,7 @@ Q_SIGNALS:
     void sidePanelWidthChanged();
     void closeToTrayChanged();
     void notifyOnSongChangeChanged();
+    void queueClockTimesChanged();
     void notifyGroupEventsChanged();
     void miniPlayerOpenChanged();
     void miniPlayerKeepOnTopChanged();
@@ -177,6 +185,7 @@ private:
     bool m_sidePanelVisible;
     QString m_sidePanelModule;
     int m_sidePanelWidth;
+    bool m_queueClockTimes;
     bool m_closeToTray;
     bool m_notifyOnSongChange;
     bool m_notifyGroupEvents;

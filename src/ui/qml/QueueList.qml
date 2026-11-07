@@ -14,8 +14,23 @@ ListView {
     /// The width without the scroll bar. The scroll bar covers the right edge of the view.
     readonly property real contentAreaWidth: width - (QQC2.ScrollBar.vertical.visible ? QQC2.ScrollBar.vertical.width : 0)
 
-    /// A narrow list: the artist is below the title, and the duration is not shown.
+    /// A narrow list: the artist is below the title, and the member who added the song is not a column.
     property bool compact: false
+
+    /// The rows show the clock time at which each song starts, and not the length of the song.
+    readonly property bool clockTimes: AppSettings.queueClockTimes
+    /// The side of the cover of a row.
+    readonly property real coverSize: Kirigami.Units.gridUnit * 2.5
+
+    /// The width of the column of the times. It comes from the widest text of the formats, so it never depends on the text of a row.
+    /// The row and the footer change their text while a song plays, and a width that follows a text would move the whole layout.
+    TextMetrics {
+        id: timeMetrics
+
+        font: Kirigami.Theme.defaultFont
+        text: Player.schedule.widestText
+    }
+    readonly property real timeColumnWidth: Math.ceil(timeMetrics.advanceWidth) + Kirigami.Units.smallSpacing
 
     /// In a group the list shows the queue of the group, and every change goes to the group as a command with the id of the item.
     /// The queue of the player is a copy of it, so the commands never write to the queue of the player.
@@ -96,6 +111,29 @@ ListView {
         // The queue of the player has the names of the song record, and the queue of the group has its own names.
         readonly property string artistText: (root.grouped ? model.artist : model.artistName) ?? ""
         readonly property string addedBy: root.grouped ? model.addedBy : ""
+        // The rows of the list and the rows of the queue of the player are the same rows, in a group too.
+        // The group queue has the texts and the length only. The songs of the player have the cover.
+        readonly property string coverArtKey: {
+            Player.schedule.contentRevision;
+            const song = Player.queue.item(index);
+            return song ? song.coverArtKey : "";
+        }
+        readonly property string timeText: {
+            if (root.clockTimes) {
+                Player.schedule.revision;
+                return Player.schedule.startText(index);
+            }
+            Player.schedule.contentRevision;
+            return Player.schedule.lengthText(index);
+        }
+        readonly property string otherTimeText: {
+            if (root.clockTimes) {
+                Player.schedule.contentRevision;
+                return Player.schedule.lengthText(index);
+            }
+            Player.schedule.revision;
+            return Player.schedule.startText(index);
+        }
 
         width: root.contentAreaWidth
         highlighted: ListView.isCurrentItem && root.activeFocus
@@ -145,6 +183,11 @@ ListView {
                     opacity: 0.7
                 }
             }
+            CoverArt {
+                Layout.preferredWidth: root.coverSize
+                Layout.preferredHeight: root.coverSize
+                coverArtId: delegate.coverArtKey
+            }
             ColumnLayout {
                 Layout.fillWidth: true
                 Layout.preferredWidth: 3
@@ -181,6 +224,7 @@ ListView {
                 elide: Text.ElideRight
             }
             // The group queue has no favorite state. The records of the group are the song id, the texts, and the length.
+            // The library cache could give the state by the song id, but the star would then need its own lookup for each row.
             FavoriteButton {
                 visible: !root.grouped
                 item: Player.queue.item(delegate.index)
@@ -188,9 +232,23 @@ ListView {
                 revealed: delegate.hovered || delegate.highlighted
             }
             QQC2.Label {
-                visible: !root.compact && delegate.model.durationMs > 0
-                text: Backend.formatDuration(delegate.model.durationMs)
+                objectName: "queueTime"
+                Layout.preferredWidth: root.timeColumnWidth
+                Layout.minimumWidth: root.timeColumnWidth
+                Layout.maximumWidth: root.timeColumnWidth
+                horizontalAlignment: Text.AlignRight
+                text: delegate.timeText
+                font.features: {
+                    "tnum": 1
+                }
                 opacity: 0.7
+
+                HoverHandler {
+                    id: timeHover
+                }
+                QQC2.ToolTip.visible: timeHover.hovered && delegate.otherTimeText.length > 0
+                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                QQC2.ToolTip.text: root.clockTimes ? i18nc("@info:tooltip length of a song", "Length: %1", delegate.otherTimeText) : i18nc("@info:tooltip clock time at which the song starts", "Starts at: %1", delegate.otherTimeText)
             }
         }
     }
