@@ -106,6 +106,7 @@ struct Song {
     Q_PROPERTY(bool starred READ isStarred)
     Q_PROPERTY(int rating MEMBER rating)
     Q_PROPERTY(qint64 playCount MEMBER playCount)
+    Q_PROPERTY(QString coverArtKey READ coverArtKey)
 
 public:
     QString id{};
@@ -140,6 +141,13 @@ public:
     bool isStarred() const
     {
         return !starredAt.isEmpty();
+    }
+
+    /// The id to ask the server for the cover of the song: the cover art id, else the album, else the song itself.
+    /// The server accepts the id of a song or of an album for getCoverArt, so a song with no cover art id still has a cover.
+    QString coverArtKey() const
+    {
+        return !coverArtId.isEmpty() ? coverArtId : (!albumId.isEmpty() ? albumId : id);
     }
 };
 

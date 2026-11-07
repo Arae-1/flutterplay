@@ -77,7 +77,7 @@ ColumnLayout {
                 CoverArt {
                     Layout.preferredWidth: root.coverSize
                     Layout.preferredHeight: root.coverSize
-                    coverArtId: root.controller.hasSong ? root.song.coverArtId : ""
+                    coverArtId: root.controller.hasSong ? root.song.coverArtKey : ""
                 }
 
                 // The track, the album, and the artist. The box has one fixed width, so the buttons never move when the song

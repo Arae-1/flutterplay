@@ -104,7 +104,7 @@ bool Mpris::shuffle() const
 QString Mpris::coverUrl() const
 {
     CoverArtCache *cache = m_session->coverArtCache();
-    const QString id = m_queue->currentSong().coverArtId;
+    const QString id = m_queue->currentSong().coverArtKey();
     if (!cache || id.isEmpty()) {
         return {};
     }
@@ -302,7 +302,7 @@ void Mpris::sendNotice()
 void Mpris::fetchCover()
 {
     CoverArtCache *cache = m_session->coverArtCache();
-    const QString id = m_queue->currentSong().coverArtId;
+    const QString id = m_queue->currentSong().coverArtKey();
     if (!cache || id.isEmpty() || id == m_coverRequestId || !coverUrl().isEmpty()) {
         return;
     }
@@ -313,7 +313,7 @@ void Mpris::fetchCover()
             return;
         }
         // The song may have changed while the cover came. The notice compares with the new metadata.
-        if (m_queue->currentSong().coverArtId == id) {
+        if (m_queue->currentSong().coverArtKey() == id) {
             scheduleNotice();
         }
     });

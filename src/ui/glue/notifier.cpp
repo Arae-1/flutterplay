@@ -108,14 +108,14 @@ void Notifier::handlePlayBegan(const Song &song)
 
     const quint64 request = ++m_songRequest;
     CoverArtCache *cache = m_session->coverArtCache();
-    if (!cache || song.coverArtId.isEmpty()) {
+    if (!cache || song.coverArtKey().isEmpty()) {
         m_coverTimer.stop();
         sendSong(song, QImage());
         return;
     }
     m_pendingSong = song;
     m_coverTimer.start();
-    cache->request(song.coverArtId, kCoverRequestSize, this, [this, request](ApiResult<QByteArray> result) {
+    cache->request(song.coverArtKey(), kCoverRequestSize, this, [this, request](ApiResult<QByteArray> result) {
         if (request != m_songRequest) {
             return;
         }

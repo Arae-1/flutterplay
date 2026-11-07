@@ -36,7 +36,7 @@ PanelModule {
                     Layout.fillWidth: true
                     Layout.margins: Kirigami.Units.largeSpacing
                     Layout.preferredHeight: width - 2 * Kirigami.Units.largeSpacing
-                    coverArtId: view.hasSong ? view.song.coverArtId : ""
+                    coverArtId: view.hasSong ? view.song.coverArtKey : ""
                 }
                 Kirigami.Heading {
                     Layout.fillWidth: true

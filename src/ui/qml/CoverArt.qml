@@ -21,7 +21,16 @@ Item {
     /// and of an animation.
     property int loadedSize: 0
 
+    /// True while the image waits for its one new try after an error (a network error, or a server that was busy).
+    property bool retrying: false
+    property bool retried: false
+
     onImageSizeChanged: settle.restart()
+    onCoverArtIdChanged: {
+        retried = false;
+        retrying = false;
+        retry.stop();
+    }
 
     implicitWidth: Kirigami.Units.gridUnit * 3
     implicitHeight: implicitWidth
@@ -31,6 +40,16 @@ Item {
 
         interval: 50
         onTriggered: root.loadedSize = root.imageSize
+    }
+
+    Timer {
+        id: retry
+
+        interval: 3000
+        onTriggered: {
+            root.retried = true;
+            root.retrying = false;
+        }
     }
 
     Rectangle {
@@ -54,6 +73,13 @@ Item {
         cache: true
         fillMode: Image.PreserveAspectCrop
         sourceSize: Qt.size(root.loadedSize, root.loadedSize)
-        source: root.coverArtId.length > 0 && root.loadedSize > 0 ? "image://cover/" + encodeURIComponent(root.coverArtId) : ""
+        // One new try after an error: the source is empty for a time, then it is the same address again.
+        onStatusChanged: {
+            if (status === Image.Error && !root.retried && !root.retrying) {
+                root.retrying = true;
+                retry.restart();
+            }
+        }
+        source: root.coverArtId.length > 0 && root.loadedSize > 0 && !root.retrying ? "image://cover/" + encodeURIComponent(root.coverArtId) : ""
     }
 }

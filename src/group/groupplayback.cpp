@@ -55,6 +55,8 @@ Song defaultSong(const SongInfo &info)
     song.artistName = info.artist;
     song.albumName = info.album;
     song.durationMs = info.durationMs;
+    // The group item has no cover art id. The server accepts the id of a song for getCoverArt, so the song id is the cover art id.
+    song.coverArtId = info.songId;
     return song;
 }
 

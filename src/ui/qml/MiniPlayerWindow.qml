@@ -101,7 +101,7 @@ QQC2.ApplicationWindow {
             CoverArt {
                 Layout.preferredWidth: content.height
                 Layout.preferredHeight: content.height
-                coverArtId: root.controller.hasSong ? root.controller.currentSong.coverArtId : ""
+                coverArtId: root.controller.hasSong ? root.controller.currentSong.coverArtKey : ""
 
                 TapHandler {
                     onDoubleTapped: root.mainWindowRequested()

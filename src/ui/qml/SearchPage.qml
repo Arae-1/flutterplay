@@ -154,7 +154,7 @@ Kirigami.ScrollablePage {
 
                     CoverArt {
                         implicitWidth: Kirigami.Units.gridUnit * 2.5
-                        coverArtId: songDelegate.modelData.coverArtId
+                        coverArtId: songDelegate.modelData.coverArtKey
                     }
                     QQC2.Label {
                         Layout.fillWidth: true
