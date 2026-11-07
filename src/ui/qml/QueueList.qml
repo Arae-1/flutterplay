@@ -21,6 +21,8 @@ ListView {
     readonly property bool clockTimes: AppSettings.queueClockTimes
     /// The side of the cover of a row.
     readonly property real coverSize: Kirigami.Units.gridUnit * 2.5
+    /// The covers need room. A list that is narrower than this has no covers, so the titles keep their room.
+    readonly property bool showCovers: contentAreaWidth >= Kirigami.Units.gridUnit * 14
 
     /// The width of the column of the times. It comes from the widest text of the formats, so it never depends on the text of a row.
     /// The row and the footer change their text while a song plays, and a width that follows a text would move the whole layout.
@@ -186,7 +188,9 @@ ListView {
             CoverArt {
                 Layout.preferredWidth: root.coverSize
                 Layout.preferredHeight: root.coverSize
-                coverArtId: delegate.coverArtKey
+                visible: root.showCovers
+                // The cover is not loaded while it is not shown.
+                coverArtId: root.showCovers ? delegate.coverArtKey : ""
             }
             ColumnLayout {
                 Layout.fillWidth: true

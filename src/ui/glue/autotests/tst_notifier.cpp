@@ -138,7 +138,7 @@ private Q_SLOTS:
         QCOMPARE(call.kind, Kind::Song);
         QCOMPARE(call.title, QStringLiteral("Title 1"));
         QCOMPARE(call.text, QStringLiteral("Artist 1 - Album 1"));
-        QVERIFY(call.cover.isNull()); // The song has no cover.
+        QVERIFY(!call.cover.isNull()); // The song has no cover art id, so the cover of the song id comes (the server accepts a song id).
     }
 
     void aSongWithOnlyOnePartOfTheDetailsShowsThatPart()
