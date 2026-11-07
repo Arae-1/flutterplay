@@ -135,7 +135,9 @@ void PlaybackController::setSpeed(double speed)
 
 std::optional<double> PlaybackController::audioPts() const
 {
-    return m_player->audioPts();
+    const std::optional<double> pts = m_player->audioPts();
+    // A stream with an offset starts at its own 0. The position in the song is the start of the stream plus the position of the player.
+    return pts ? std::optional<double>(*pts + static_cast<double>(m_offsetMs) / 1000.0) : std::nullopt;
 }
 
 bool PlaybackController::canSeekTo(qint64 positionMs) const
@@ -208,7 +210,7 @@ PlaybackController::StreamStart PlaybackController::streamStartAt(const Song &so
         return {};
     }
     const int seconds = static_cast<int>(startMs / 1000);
-    if (seconds > 0 && m_seekUrl && !m_externalSequencing) {
+    if (seconds > 0 && m_seekUrl) {
         const QString url = m_seekUrl(song, seconds);
         if (!url.isEmpty()) {
             return {url, static_cast<qint64>(seconds) * 1000};
@@ -255,7 +257,10 @@ void PlaybackController::applyPendingSeek()
 {
     const qint64 positionMs = std::exchange(m_pendingSeekMs, 0);
     const StreamStart start = streamStartAt(m_queue->currentSong(), positionMs);
-    if (start.offsetMs > 0 || m_offsetMs > 0) {
+    // The local player loads a stream that can have an offset again at each seek. The group player seeks in the stream when the player
+    // can (its cache holds the position): its corrections are small and often. Else the stream loads again at the position.
+    const bool streamChanges = start.offsetMs > 0 || m_offsetMs > 0;
+    if (streamChanges && (!m_externalSequencing || !canSeekTo(positionMs))) {
         // The stream changes. A new stream of the whole song gets a normal seek when it has loaded.
         if (start.url.isEmpty()) {
             return;
@@ -264,7 +269,21 @@ void PlaybackController::applyPendingSeek()
         loadStream(start);
         return;
     }
-    m_player->seek(static_cast<double>(positionMs) / 1000.0);
+    m_player->seek(static_cast<double>(positionMs - m_offsetMs) / 1000.0);
+}
+
+std::optional<qint64> PlaybackController::reloadStartMs(qint64 positionMs) const
+{
+    if (positionMs <= 0 || !m_streamUrl || !m_seekUrl || !hasSong() || canSeekTo(positionMs)) {
+        return std::nullopt;
+    }
+    // The server takes the offset in whole seconds. The stream starts at or after the position, so that the owner can hold it and
+    // start it when the position comes.
+    const qint64 startMs = (positionMs + 999) / 1000 * 1000;
+    if (m_seekUrl(m_queue->currentSong(), static_cast<int>(startMs / 1000)).isEmpty()) {
+        return std::nullopt;
+    }
+    return startMs;
 }
 
 PlaybackController::Continuation PlaybackController::continuation() const

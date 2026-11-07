@@ -234,11 +234,15 @@ public:
 
     /// Set the playback speed of the player. The pitch stays the same.
     void setSpeed(double speed);
-    /// Read the audio position of the player in seconds (MpvPlayer::audioPts()). No value when no audio plays.
+    /// Read the audio position in the song in seconds (MpvPlayer::audioPts() plus the start of the stream). No value when no audio plays.
     std::optional<double> audioPts() const;
-    /// True when localSeek() to this position works at once (MpvPlayer::canSeekTo()). The group player uses it, because its stream
-    /// always starts at the start of the song.
+    /// True when the player can seek to this position in the song at once (MpvPlayer::canSeekTo(), with the offset of the stream). A
+    /// stream of a transcoder cannot seek to a position that the player has not read yet.
     bool canSeekTo(qint64 positionMs) const;
+    /// The position at which a new stream of the current song starts, when a seek to @p positionMs needs a new stream: the whole
+    /// second at or after the position. No value when the player can seek there, or when the song has no stream with an offset (the
+    /// server sends it as it is, or does not know the offset, or no limit of the bit rate is set).
+    std::optional<qint64> reloadStartMs(qint64 positionMs) const;
     /// The answer to moreSongsNeeded(): add the songs to the queue and play the first of them.
     /// An empty list stops the playback. The call does nothing when the controller does not wait for songs.
     void continueWith(const QList<Song> &songs);

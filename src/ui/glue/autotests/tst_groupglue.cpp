@@ -49,7 +49,8 @@ struct FakeClock {
 
 /// One device: a session for the fake server, and a Playback object. With a fake clock the device has a scrobbler too.
 struct Device {
-    Device(const QString &name, FakeNavidrome &server, MemoryCredentialStore &credentials, FakeClock *clock = nullptr)
+    /// @param detectCapabilities true: the device reads the capabilities of the server (the restore of the queue does it)
+    Device(const QString &name, FakeNavidrome &server, MemoryCredentialStore &credentials, FakeClock *clock = nullptr, bool detectCapabilities = false)
         : data(), cache()
         , session(data.path(), cache.path(), &credentials)
         , playback(&session)
@@ -62,7 +63,7 @@ struct Device {
         if (!playback.initialize(options, &error)) {
             qFatal("%s", qPrintable(error));
         }
-        playback.setRestoreQueue(false);
+        playback.setRestoreQueue(detectCapabilities);
         if (clock) {
             scrobbler = std::make_unique<Scrobbler>(&session, &playback,
                                                     PlayTracker::Clock{[clock] { return clock->monotonic; }, [clock] { return clock->epoch; }});
@@ -113,6 +114,67 @@ private:
         server.streamUnsized = true;
         server.streamBytesPerSecond = bytesPerSecond;
     }
+
+
+    /// The values of "timeOffset" of the stream requests that the server got, in order. A request without the argument is not in the list.
+    static QList<int> streamOffsets(FakeNavidrome &server)
+    {
+        QList<int> offsets;
+        for (const MockRequest &request : server.http().requests()) {
+            if (request.path == QLatin1String("/rest/stream") && request.query.hasQueryItem(QStringLiteral("timeOffset"))) {
+                offsets.append(request.query.queryItemValue(QStringLiteral("timeOffset")).toInt());
+            }
+        }
+        return offsets;
+    }
+
+    /// The host plays an album under a limit of the stream bit rate, on a transcoding stream at the speed of the playback, and the member joins
+    /// after @p playedMs. The member waits until it plays.
+    struct LateGroup {
+        LateGroup(TestGroupGlue &test, int limit, int bytesPerSecond, int playedMs)
+            : server(1, 2, 3)
+        {
+            configureTranscodingServer(server, bytesPerSecond);
+            QVERIFY(server.start());
+            host = std::make_unique<Device>(QStringLiteral("host"), server, test.m_credentials, nullptr, true);
+            member = std::make_unique<Device>(QStringLiteral("member"), server, test.m_credentials, nullptr, true);
+            waitForLibrary(*host);
+            waitForLibrary(*member);
+            host->playback.setMaxStreamBitRate(limit);
+            member->playback.setMaxStreamBitRate(limit);
+            QVERIFY(host->group()->host(QStringLiteral("Room"), GroupMode::Equal));
+            host->playback.play(album(0), 0);
+            QTRY_VERIFY_WITH_TIMEOUT(host->playingNow(QStringLiteral("s0-0-0")), waitMs);
+            QTest::qWait(playedMs);
+            joinTimer.start();
+            member->group()->join(QStringLiteral("127.0.0.1"), host->group()->port(), host->group()->joinKey(), QStringLiteral("Sam"));
+            QTRY_VERIFY_WITH_TIMEOUT(member->group()->inGroup(), 15'000);
+        }
+
+        /// The difference of the positions of the member and the host, in seconds. A large value when one of them does not play.
+        double difference() const
+        {
+            const std::optional<double> hostPts = host->controller()->audioPts();
+            const std::optional<double> memberPts = member->controller()->audioPts();
+            return hostPts && memberPts && member->controller()->isPlaying() ? *memberPts - *hostPts : 1e9;
+        }
+
+        /// Wait until the member plays within @p toleranceSeconds of the host, and tell how long it took (ms since the join).
+        qint64 waitForSync(double toleranceSeconds, int limitMs)
+        {
+            QElapsedTimer timer;
+            timer.start();
+            while (timer.elapsed() < limitMs && std::abs(difference()) > toleranceSeconds) {
+                QTest::qWait(50);
+            }
+            return joinTimer.elapsed();
+        }
+
+        FakeNavidrome server;
+        std::unique_ptr<Device> host;
+        std::unique_ptr<Device> member;
+        QElapsedTimer joinTimer;
+    };
 
     static void waitForLibrary(Device &device)
     {
@@ -378,6 +440,78 @@ private Q_SLOTS:
         QCOMPARE(submittedIds(memberServer), both);
         // The time is the time of the start of the play, in milliseconds.
         QCOMPARE(hostServer.scrobbles.at(1).playedAtMs, FakeClock::baseEpoch);
+    }
+
+    void aMemberThatJoinsLateOnATranscodedStreamStartsTheStreamAtTheTarget()
+    {
+        LateGroup group(*this, 128, silentMp3BytesPerSecond, 12'000);
+        QVERIFY(!group.host->controller()->isPlaying() || group.host->controller()->audioPts().value_or(0.0) > 10.0);
+        const qint64 syncedMs = group.waitForSync(0.4, 20'000);
+        qInfo().noquote() << QStringLiteral("late join, transcoded stream: in step after %1 ms, difference %2 s").arg(syncedMs).arg(group.difference());
+        QVERIFY2(std::abs(group.difference()) <= 0.4, qPrintable(QString::number(group.difference())));
+        // The stream of the member starts at the target (a whole second of the song), and it was not loaded again and again.
+        const QList<int> offsets = streamOffsets(group.server);
+        QVERIFY2(!offsets.isEmpty() && offsets.size() <= 2, qPrintable(QString::number(offsets.size())));
+        QVERIFY(offsets.first() >= 12);
+        // After a time the difference is still small.
+        QTest::qWait(8000);
+        QVERIFY2(std::abs(group.difference()) <= 0.3, qPrintable(QString::number(group.difference())));
+        QVERIFY(streamOffsets(group.server).size() <= 2);
+    }
+
+    void aMemberOnATranscodedStreamFollowsASeekOfTheHostAndAResumeAfterAPause()
+    {
+        LateGroup group(*this, 128, silentMp3BytesPerSecond, 1000);
+        QVERIFY(group.waitForSync(0.4, 20'000) >= 0);
+        QVERIFY(std::abs(group.difference()) <= 0.4);
+        const int requestsBefore = streamOffsets(group.server).size();
+
+        // The host seeks far ahead. The member cannot read to there in time.
+        group.host->controller()->seek(70'000);
+        QTRY_VERIFY_WITH_TIMEOUT(group.member->controller()->audioPts().value_or(0.0) > 69.0, waitMs);
+        group.waitForSync(0.4, 20'000);
+        qInfo().noquote() << QStringLiteral("seek of the host: difference %1 s").arg(group.difference());
+        QVERIFY2(std::abs(group.difference()) <= 0.4, qPrintable(QString::number(group.difference())));
+        QVERIFY(streamOffsets(group.server).size() > requestsBefore);
+        QVERIFY(streamOffsets(group.server).size() <= requestsBefore + 3);
+
+        // A long pause and a resume.
+        group.host->controller()->pause();
+        QTest::qWait(12'000);
+        group.host->controller()->play();
+        group.waitForSync(0.4, 20'000);
+        qInfo().noquote() << QStringLiteral("resume after a pause: difference %1 s").arg(group.difference());
+        QVERIFY2(std::abs(group.difference()) <= 0.4, qPrintable(QString::number(group.difference())));
+        QVERIFY(streamOffsets(group.server).size() <= requestsBefore + 6);
+    }
+
+    void theNextTrackOfATranscodedStreamStartsAtTheStartAndHasNoOffset()
+    {
+        LateGroup group(*this, 128, silentMp3BytesPerSecond, 1000);
+        group.waitForSync(0.4, 20'000);
+        const int offsetsBefore = streamOffsets(group.server).size();
+        group.host->controller()->next();
+        QTRY_VERIFY_WITH_TIMEOUT(group.host->playingNow(QStringLiteral("s0-0-1")), waitMs);
+        QTRY_VERIFY_WITH_TIMEOUT(group.member->playingNow(QStringLiteral("s0-0-1")), waitMs);
+        group.waitForSync(0.4, 20'000);
+        QVERIFY2(std::abs(group.difference()) <= 0.4, qPrintable(QString::number(group.difference())));
+        // The streams of the next song are streams of the whole song.
+        QCOMPARE(streamOffsets(group.server).size(), offsetsBefore);
+        for (const MockRequest &request : group.server.http().requests()) {
+            if (request.path == QLatin1String("/rest/stream") && request.query.queryItemValue(QStringLiteral("id")) == QLatin1String("s0-0-1")) {
+                QVERIFY(!request.query.hasQueryItem(QStringLiteral("timeOffset")));
+            }
+        }
+    }
+
+    void withoutALimitTheStreamHasNoOffset()
+    {
+        LateGroup group(*this, 0, silentMp3BytesPerSecond, 8000);
+        QTest::qWait(8000);
+        QVERIFY(group.member->controller()->isPlaying());
+        group.host->controller()->seek(60'000);
+        QTest::qWait(4000);
+        QVERIFY(streamOffsets(group.server).isEmpty());
     }
 };
 

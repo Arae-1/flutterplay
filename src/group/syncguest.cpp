@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <utility>
 
 namespace Araeplay
 {
@@ -18,6 +19,7 @@ SyncGuest::SyncGuest(const Clock &clock, SyncPlayer &player, const Config &confi
     , m_resolveUrl([](const QString &trackId) { return trackId; })
     , m_clockSync(config.clockSync)
     , m_drift(config.drift)
+    , m_reloadLeadNs(config.reloadLeadNs)
 {
     m_pingTimer.setTimerType(Qt::PreciseTimer);
     m_controlTimer.setTimerType(Qt::PreciseTimer);
@@ -140,6 +142,13 @@ void SyncGuest::applyState()
     begin();
 }
 
+void SyncGuest::noteReload(qint64 nowNs)
+{
+    ++m_stats.reloads;
+    m_lastReloadNs = nowNs;
+    m_reloadBeginNs = nowNs;
+}
+
 void SyncGuest::begin()
 {
     m_player.setPaused(true);
@@ -152,7 +161,16 @@ void SyncGuest::begin()
 
 void SyncGuest::holdPaused()
 {
-    const double position = double(m_state->positionNs) / 1e9;
+    double position = double(m_state->positionNs) / 1e9;
+    if (m_state->positionNs > m_config.reloadThresholdNs) {
+        if (const std::optional<double> start = m_player.reloadStart(position)) {
+            noteReload(m_clock.nowNs());
+            position = *start; // A whole second. The next start of the playback seeks again.
+            m_phase = Phase::Paused;
+            m_player.seek(position);
+            return;
+        }
+    }
     if (!m_player.canSeekTo(position)) {
         waitForData();
         return;
@@ -164,7 +182,19 @@ void SyncGuest::holdPaused()
 void SyncGuest::beginSeek()
 {
     // Hold the player paused at a position that is a little ahead of the target, and start when the target arrives.
-    const qint64 target = targetAt(m_clock.nowNs());
+    const qint64 now = m_clock.nowNs();
+    const qint64 target = targetAt(now);
+    if (target > m_config.reloadThresholdNs) {
+        // The player has not read the position: the stream starts there. The start takes time, so the position is ahead by the lead.
+        if (const std::optional<double> start = m_player.reloadStart(double(target + m_reloadLeadNs) / 1e9)) {
+            m_heldPositionNs = qint64(*start * 1e9);
+            noteReload(now);
+            qCDebug(syncLog).noquote() << "seek by a new stream at" << *start << "target" << target;
+            m_phase = Phase::Seeking;
+            m_player.seek(*start);
+            return;
+        }
+    }
     m_heldPositionNs = target <= 0 ? 0 : target + m_config.seekLeadNs;
     if (!m_player.canSeekTo(double(m_heldPositionNs) / 1e9)) {
         waitForData();
@@ -209,6 +239,13 @@ void SyncGuest::retryAfterWait()
 void SyncGuest::onPlaybackRestarted()
 {
     // mpv reports a restart after the load of the file and after each seek.
+    if (m_reloadBeginNs && m_phase == Phase::Seeking) {
+        // The time of the start of a stream is the lead of the next one, with a margin.
+        const qint64 tookNs = m_clock.nowNs() - *m_reloadBeginNs;
+        m_reloadLeadNs = std::clamp(tookNs + 500'000'000, m_config.reloadLeadMinNs, m_config.reloadLeadMaxNs);
+        m_reloadBeginNs.reset();
+        qCDebug(syncLog).noquote() << "new stream ready after" << tookNs << "next lead" << m_reloadLeadNs;
+    }
     if (m_phase == Phase::Loading) {
         begin();
     } else if (m_phase == Phase::Seeking) {
@@ -252,8 +289,17 @@ void SyncGuest::runControl()
     const qint64 error = qint64(*pts * 1e9) - target;
     m_lastErrorNs = error;
 
+    // A seek that needs a new stream stops the audio and starts the transcoder. It is only for a large error, and not often. A smaller
+    // error gets the speed. The stream then starts at a position ahead, and the member starts it when the target comes there.
+    const bool reloads = m_player.reloadStart(double(target) / 1e9).has_value();
+    if (reloads && std::abs(error) > m_config.reloadThresholdNs && (!m_lastReloadNs || now - *m_lastReloadNs >= m_config.reloadCooldownNs)) {
+        qCDebug(syncLog).noquote() << "control reload error" << error << "target" << target;
+        m_controlTimer.stop();
+        begin();
+        return;
+    }
     // A player that cannot seek to the target gets the large error by speed, as far as the speed limit allows.
-    const bool canSeek = std::abs(error) <= m_config.drift.seekThresholdNs || m_player.canSeekTo(double(target) / 1e9);
+    const bool canSeek = !reloads && (std::abs(error) <= m_config.drift.seekThresholdNs || m_player.canSeekTo(double(target) / 1e9));
     const auto action = m_drift.update(now, error, canSeek);
     if (!action) {
         return;

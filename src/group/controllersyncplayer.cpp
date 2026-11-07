@@ -53,4 +53,10 @@ bool ControllerSyncPlayer::canSeekTo(double seconds) const
 {
     return m_controller.canSeekTo(qRound64(seconds * 1000.0));
 }
+
+std::optional<double> ControllerSyncPlayer::reloadStart(double seconds) const
+{
+    const std::optional<qint64> startMs = m_controller.reloadStartMs(qRound64(seconds * 1000.0));
+    return startMs ? std::optional<double>(double(*startMs) / 1000.0) : std::nullopt;
+}
 } // namespace Araeplay

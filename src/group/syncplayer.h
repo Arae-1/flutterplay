@@ -36,6 +36,17 @@ public:
         return true;
     }
 
+    /// The position at which a new stream starts, when seek(@p seconds) needs a new stream of the song: the stream of a transcoder
+    /// cannot seek to a position that the player has not read, but the server can start the stream there (a whole second at or after
+    /// @p seconds). Then seek() with this position loads that stream, held paused, and sends restarted() when it is ready. The position
+    /// of audioPts() is the position in the song. No value when seek() is a normal seek. The new stream costs a start of the transcoder
+    /// and it reads the data again. The default is no value.
+    virtual std::optional<double> reloadStart(double seconds) const
+    {
+        Q_UNUSED(seconds)
+        return std::nullopt;
+    }
+
 Q_SIGNALS:
     /// The file is ready to play. Seeking is possible.
     void loaded();

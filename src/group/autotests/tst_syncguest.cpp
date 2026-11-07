@@ -8,6 +8,7 @@
 #include <QSignalSpy>
 #include <QTest>
 
+#include <cmath>
 #include <functional>
 
 using namespace Araeplay;
@@ -28,8 +29,14 @@ public:
     void setSpeed(double value) override { speeds.append(value); }
     std::optional<double> audioPts() const override { return pts ? std::optional<double>(pts()) : std::nullopt; }
     bool canSeekTo(double seconds) const override { return seekable && (!seekableUntil || seconds <= *seekableUntil); }
+    /// A transcoded stream starts at a whole second, at or after the position, when the player cannot seek there.
+    std::optional<double> reloadStart(double seconds) const override
+    {
+        return transcoded && seconds > 0 && !canSeekTo(seconds) ? std::optional<double>(std::ceil(seconds)) : std::nullopt;
+    }
 
     bool seekable = true;
+    bool transcoded = false;
     std::optional<double> seekableUntil;
     std::function<double()> pts;
     bool paused = false;
@@ -58,6 +65,10 @@ private:
         config.waitLimitNs = 300'000'000;
         config.drift.evaluationIntervalNs = 20'000'000;
         config.drift.seekCooldownNs = 100'000'000;
+        config.reloadLeadNs = 400'000'000;
+        config.reloadLeadMinNs = 100'000'000;
+        config.reloadLeadMaxNs = 800'000'000;
+        config.reloadCooldownNs = 5'000'000'000;
         return config;
     }
 
@@ -194,6 +205,93 @@ private Q_SLOTS:
         QVERIFY(!rig.player.speeds.isEmpty());
         QCOMPARE(rig.guest.stats().seeks, 0);
         QVERIFY(rig.guest.stats().speedChanges >= 1);
+    }
+
+    void aLateStartOnATranscodedStreamLoadsTheStreamAtAWholeSecondAheadAndStartsThere()
+    {
+        Rig rig(m_clock, quickConfig());
+        rig.player.seekable = false;
+        rig.player.transcoded = true;
+        const qint64 start = m_clock.nowNs();
+        // The position of the player is the position in the song: the stream starts at the second that the member gave.
+        rig.player.pts = [this, &rig, start] { return rig.player.seeks.isEmpty() ? 0.0 : rig.player.seeks.last() + double(m_clock.nowNs() - start) / 1e9 - 1.0; };
+        startTrack(rig, 60 * second);
+        const qint64 stateAt = m_clock.nowNs(); // the state has the position 60 s at about this time
+        QCOMPARE(rig.player.seeks.size(), 1);
+        const double held = rig.player.seeks.first();
+        QCOMPARE(held, std::floor(held));
+        QVERIFY2(held >= 60.4 && held <= 61.5, qPrintable(QString::number(held)));
+        QCOMPARE(rig.guest.stats().reloads, 1);
+        QCOMPARE(rig.guest.stats().waits, 0);
+        // The stream is ready. The member holds it paused until the target comes to the held position.
+        Q_EMIT rig.player.restarted();
+        QVERIFY(rig.player.paused);
+        QTRY_VERIFY_WITH_TIMEOUT(!rig.player.paused, 3000);
+        QVERIFY(std::abs(double(m_clock.nowNs() - stateAt) / 1e9 + 60.0 - held) < 0.1);
+    }
+
+    void aMemberDoesNotLoadTheStreamAgainForASmallErrorOrTooSoon()
+    {
+        Rig rig(m_clock, quickConfig());
+        rig.player.seekable = false;
+        rig.player.transcoded = true;
+        const qint64 start = m_clock.nowNs();
+        qint64 errorNs = 0;
+        std::optional<qint64> playedFrom;
+        rig.player.pts = [&] { return double(m_clock.nowNs() - start) / 1e9 + 60.0 + double(errorNs) / 1e9; };
+        startTrack(rig, 60 * second);
+        Q_EMIT rig.player.restarted();
+        QTRY_VERIFY_WITH_TIMEOUT(!rig.player.paused, 3000);
+        QCOMPARE(rig.guest.stats().reloads, 1);
+
+        // An error of 1 s is below the threshold: the speed is the tool.
+        errorNs = -1 * second;
+        QTest::qWait(300);
+        QCOMPARE(rig.guest.stats().reloads, 1);
+        QVERIFY(rig.guest.stats().speedChanges >= 1);
+        QCOMPARE(rig.guest.stats().seeks, 0);
+        // An error of 3 s is above the threshold, but the last load was a moment ago: no new load, only the speed.
+        errorNs = -3 * second;
+        QTest::qWait(500);
+        QCOMPARE(rig.guest.stats().reloads, 1);
+        QCOMPARE(rig.player.seeks.size(), 1);
+        QCOMPARE(rig.guest.stats().seeks, 0);
+    }
+
+    void aLargeErrorAfterTheCooldownLoadsTheStreamAgainAtTheTarget()
+    {
+        SyncGuest::Config config = quickConfig();
+        config.reloadCooldownNs = 300'000'000;
+        Rig rig(m_clock, config);
+        rig.player.seekable = false;
+        rig.player.transcoded = true;
+        const qint64 start = m_clock.nowNs();
+        qint64 errorNs = 0;
+        rig.player.pts = [&] { return double(m_clock.nowNs() - start) / 1e9 + 60.0 + double(errorNs) / 1e9; };
+        startTrack(rig, 60 * second);
+        Q_EMIT rig.player.restarted();
+        QTRY_VERIFY_WITH_TIMEOUT(!rig.player.paused, 3000);
+        errorNs = -3 * second;
+        QTRY_COMPARE_WITH_TIMEOUT(rig.guest.stats().reloads, 2, 3000);
+        // The audio stops while the new stream loads, and the new position is ahead of the target by the lead.
+        QVERIFY(rig.player.paused);
+        QCOMPARE(rig.player.seeks.size(), 2);
+        QVERIFY(rig.player.seeks.last() > 60.0 + double(m_clock.nowNs() - start) / 1e9);
+        QCOMPARE(rig.player.seeks.last(), std::floor(rig.player.seeks.last()));
+        QCOMPARE(rig.guest.stats().seeks, 0);
+    }
+
+    void aStreamThatCanSeekGetsNormalSeeksAndNoNewStream()
+    {
+        Rig rig(m_clock, quickConfig());
+        rig.player.seekable = true; // direct play, or a transcode that is in the cache
+        rig.player.transcoded = true;
+        rig.player.pts = [] { return 0.0; };
+        startTrack(rig, 60 * second);
+        QTRY_COMPARE_WITH_TIMEOUT(rig.player.seeks.size(), 1, 2000);
+        QVERIFY(rig.player.seeks.first() > 60.0 && rig.player.seeks.first() < 60.5);
+        QVERIFY(rig.player.seeks.first() != std::floor(rig.player.seeks.first()));
+        QCOMPARE(rig.guest.stats().reloads, 0);
     }
 };
 

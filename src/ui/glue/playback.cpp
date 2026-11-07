@@ -67,9 +67,13 @@ bool Playback::initialize(const MpvPlayer::Options &options, QString *error)
     m_controller->setSeekUrlProvider([this](const Song &song, int offsetSeconds) {
         // A stream that the server sends as it is can seek by bytes. The server transcodes a song when its bit rate is above the limit.
         // A song without a bit rate is treated like a song that the server sends as it is, because an offset on such a stream would
-        // start the song at the wrong place.
+        // start the song at the wrong place. The songs of a group have no bit rate, so in a group the player decides: the controller
+        // asks for the stream with an offset only when the player cannot seek, and the server sends a stream that it does not transcode
+        // with the ability to seek.
         const SubsonicClient *client = m_session->subsonic();
-        if (!client || !client->capabilities().transcodeOffset || m_maxStreamBitRate <= 0 || song.bitRate <= m_maxStreamBitRate) {
+        const bool unknownRateIsFine = song.bitRate <= 0 && m_group && m_group->inGroup();
+        if (!client || !client->capabilities().transcodeOffset || m_maxStreamBitRate <= 0
+            || (song.bitRate <= m_maxStreamBitRate && !unknownRateIsFine)) {
             return QString();
         }
         return client->streamUrl(song.id, m_maxStreamBitRate, offsetSeconds).toString(QUrl::FullyEncoded);

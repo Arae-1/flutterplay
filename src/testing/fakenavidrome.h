@@ -51,7 +51,8 @@ public:
     /// The argument "timeOffset" (in seconds, as the extension "transcodeOffset" says) cuts that time from the start of the audio.
     QByteArray streamData;
     /// The stream endpoint answers like a server that transcodes: the answer has no "Content-Length", it cannot seek, and the body
-    /// is the bytes of "streamData" as they are (for example the output of silentMp3()). The argument "timeOffset" has no effect.
+    /// is the bytes of "streamData" (the output of silentMp3()) without the first "timeOffset" seconds, like a transcoder with an offset.
+    /// The answer always refuses a byte range (the status is 200 and "Accept-Ranges" is "none").
     bool streamUnsized = false;
     /// For an unsized stream: the rate in bytes each second. 0 sends all bytes at once.
     int streamBytesPerSecond = 0;

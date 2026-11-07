@@ -38,6 +38,17 @@ public:
         qint64 latencyOffsetNs = 0;
         /// A member that seeks to a position holds the player there and starts a little later.
         qint64 seekLeadNs = 100'000'000;
+        /// A stream that the player must load again at the target (the output of a transcoder: see SyncPlayer::reloadStart()) needs time
+        /// to start. The member holds such a stream a little ahead of the target. This is the start value. The member learns the value
+        /// from the loads that it makes, between the minimum and the maximum.
+        qint64 reloadLeadNs = 2'000'000'000;
+        qint64 reloadLeadMinNs = 1'000'000'000;
+        qint64 reloadLeadMaxNs = 6'000'000'000;
+        /// The control loop loads the stream again only for an error above this value and not more often than the cooldown. A load again
+        /// stops the audio, starts the transcoder, and reads the stream again: for a smaller error the speed change of 2 % is the
+        /// better tool (1.5 s need 75 s, so a larger error is faster with a new load).
+        qint64 reloadThresholdNs = 1'500'000'000;
+        qint64 reloadCooldownNs = 10'000'000'000;
         ClockSyncEstimator::Config clockSync;
         DriftController::Config drift;
     };
@@ -77,6 +88,7 @@ public:
         int seeks = 0; ///< seeks of the control loop, for an error above the threshold
         int speedChanges = 0; ///< changes of the speed of the control loop
         int waits = 0; ///< times that a seek had to wait because the player could not seek to the position
+        int reloads = 0; ///< new streams that start at a position, for a seek that a stream of a transcoder cannot do
     };
     const Stats &stats() const { return m_stats; }
 
@@ -99,6 +111,8 @@ private:
     /// Bring a loaded track to the state of the host: hold it paused, or seek and start.
     void begin();
     void beginSeek();
+    /// Count a new stream that starts at a position: the time of the start counts for the next lead, and not too soon again.
+    void noteReload(qint64 lead);
     /// Hold a loaded track paused at the position of the host.
     void holdPaused();
     /// The player cannot seek to the position. Try again after a short time.
@@ -127,6 +141,9 @@ private:
     std::optional<quint64> m_appliedSeq; ///< The seq of the last state that was applied.
     bool m_adopt = false; ///< The player started the next track by itself. The next new track of the host is that track.
     qint64 m_heldPositionNs = 0;
+    std::optional<qint64> m_reloadBeginNs; ///< The time when the last load of a stream at a position began, until the player is ready.
+    std::optional<qint64> m_lastReloadNs; ///< The time of the last load at a position, for the cooldown.
+    qint64 m_reloadLeadNs = 0;
     qint64 m_waitStartNs = 0;
     double m_appliedSpeed = 1.0;
     std::optional<qint64> m_lastErrorNs;

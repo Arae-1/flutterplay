@@ -2,6 +2,7 @@
 #include "testing/fakenavidrome.h"
 
 #include "core/api/subsonicauth.h"
+#include "testing/silentmp3.h"
 
 #include <QJsonDocument>
 #include <QtEndian>
@@ -721,7 +722,8 @@ MockResponse FakeNavidrome::handleSubsonic(const MockRequest &request)
         MockResponse response;
         if (streamUnsized) {
             response.contentType = "audio/mpeg";
-            response.body = streamData;
+            // A transcoder starts at the offset, and the answer is not seekable: it refuses a byte range.
+            response.body = silentMp3WithoutStart(streamData, request.query.queryItemValue(QStringLiteral("timeOffset")).toInt());
             response.unsized = true;
             response.bytesPerSecond = streamBytesPerSecond;
             return response;

@@ -39,6 +39,21 @@ inline QByteArray silentMp3(int seconds)
     return data;
 }
 
+/// The stream of silentMp3() without its first @p seconds, like the output of a transcoder that starts at an offset. The cut is at a frame
+/// border, so the rest is a valid stream. A cut of the whole stream or more gives an empty stream.
+inline QByteArray silentMp3WithoutStart(const QByteArray &mp3, int seconds)
+{
+    constexpr int samplesPerFrame = 1152;
+    constexpr int sampleRate = 44100;
+    const qsizetype skipFrames = qsizetype(std::max(0, seconds)) * sampleRate / samplesPerFrame;
+    qsizetype position = 0;
+    for (qsizetype frame = 0; frame < skipFrames && position + 4 <= mp3.size(); ++frame) {
+        const bool padding = (static_cast<unsigned char>(mp3.at(position + 2)) & 0x02) != 0;
+        position += 417 + (padding ? 1 : 0);
+    }
+    return mp3.mid(position);
+}
+
 /// The number of bytes of one second of the stream of silentMp3().
 inline constexpr int silentMp3BytesPerSecond = 16000;
 } // namespace Araeplay::Testing
