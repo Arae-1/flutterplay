@@ -217,6 +217,24 @@ struct ServerCapabilities {
     bool indexBasedQueue = false; ///< getPlayQueueByIndex and savePlayQueueByIndex.
     bool formPost = false; ///< The server reads the arguments from a POST body.
     bool transcodeOffset = false; ///< The call "stream" starts a song at the parameter "timeOffset", also when the server transcodes it.
+    bool songLyrics = false; ///< The call getLyricsBySongId answers with structured lyrics.
+};
+
+/// One line of lyrics. The start is in milliseconds from the start of the song. A line of unsynced lyrics has the start 0.
+struct LyricLine {
+    qint64 startMs = 0;
+    QString text;
+
+    friend bool operator==(const LyricLine &, const LyricLine &) = default;
+};
+
+/// One set of lyrics of a song, as getLyricsBySongId gives it (the element structuredLyrics).
+struct StructuredLyrics {
+    bool synced = false;
+    /// In milliseconds. A positive value means that the lines appear sooner. This is already applied to "lines".
+    qint64 offsetMs = 0;
+    QString language;
+    QList<LyricLine> lines;
 };
 
 /// The state of the library scan on the server.

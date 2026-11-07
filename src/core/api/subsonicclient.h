@@ -78,6 +78,10 @@ public:
     void getSong(const QString &songId, QObject *context, Callback<Song> done);
     /// Random songs from the whole library (getRandomSongs). "size" is at most kMaxRandomSongs.
     void getRandomSongs(int size, QObject *context, Callback<QList<Song>> done);
+    /// The structured lyrics of a song (OpenSubsonic extension "songLyrics"). Use it only when capabilities().songLyrics is true.
+    void getLyricsBySongId(const QString &songId, QObject *context, Callback<QList<StructuredLyrics>> done);
+    /// The plain text lyrics for an artist and a title (the older call getLyrics). The text is empty when there are none.
+    void getLyrics(const QString &artist, const QString &title, QObject *context, Callback<QString> done);
     void getOpenSubsonicExtensions(QObject *context, Callback<ServerCapabilities> done);
 
     /// Read the play queue that the server stores. The call uses the index based endpoint when the server has it.

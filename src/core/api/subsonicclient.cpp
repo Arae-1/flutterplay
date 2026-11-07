@@ -181,6 +181,21 @@ void SubsonicClient::getRandomSongs(int size, QObject *context, Callback<QList<S
     call<QList<Song>>(QStringLiteral("getRandomSongs"), parameters, context, SubsonicParser::parseRandomSongs, std::move(done));
 }
 
+void SubsonicClient::getLyricsBySongId(const QString &songId, QObject *context, Callback<QList<StructuredLyrics>> done)
+{
+    QUrlQuery parameters;
+    parameters.addQueryItem(QStringLiteral("id"), songId);
+    call<QList<StructuredLyrics>>(QStringLiteral("getLyricsBySongId"), parameters, context, SubsonicParser::parseLyricsList, std::move(done));
+}
+
+void SubsonicClient::getLyrics(const QString &artist, const QString &title, QObject *context, Callback<QString> done)
+{
+    QUrlQuery parameters;
+    parameters.addQueryItem(QStringLiteral("artist"), artist);
+    parameters.addQueryItem(QStringLiteral("title"), title);
+    call<QString>(QStringLiteral("getLyrics"), parameters, context, SubsonicParser::parseLyrics, std::move(done));
+}
+
 void SubsonicClient::getOpenSubsonicExtensions(QObject *context, Callback<ServerCapabilities> done)
 {
     call<ServerCapabilities>(QStringLiteral("getOpenSubsonicExtensions"), {}, context, SubsonicParser::parseCapabilities, std::move(done));

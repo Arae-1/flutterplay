@@ -35,6 +35,11 @@ ApiResult<Song> parseSongResponse(const QJsonObject &response);
 /// The reply of getRandomSongs.
 ApiResult<QList<Song>> parseRandomSongs(const QJsonObject &response);
 ApiResult<ServerCapabilities> parseCapabilities(const QJsonObject &response);
+/// The reply of getLyricsBySongId: the sets of lyrics of the song (the main track only). The list is empty for a song without lyrics.
+/// The offset of a set is applied to the start of its lines.
+ApiResult<QList<StructuredLyrics>> parseLyricsList(const QJsonObject &response);
+/// The reply of getLyrics: the text of the lyrics. The text is empty when the server has no lyrics for the song.
+ApiResult<QString> parseLyrics(const QJsonObject &response);
 /// The reply of getPlayQueue. The current song is a song id. The first entry with this id is the current song.
 ApiResult<ServerPlayQueue> parsePlayQueue(const QJsonObject &response);
 /// The reply of getPlayQueueByIndex.

@@ -5,6 +5,8 @@
 #include <QJsonDocument>
 #include <QJsonValue>
 
+#include <algorithm>
+
 namespace Araeplay::SubsonicParser
 {
 namespace
@@ -339,9 +341,46 @@ ApiResult<ServerCapabilities> parseCapabilities(const QJsonObject &response)
             capabilities.formPost = true;
         } else if (name == QLatin1String("transcodeOffset")) {
             capabilities.transcodeOffset = true;
+        } else if (name == QLatin1String("songLyrics")) {
+            capabilities.songLyrics = true;
         }
     }
     return capabilities;
+}
+
+ApiResult<QList<StructuredLyrics>> parseLyricsList(const QJsonObject &response)
+{
+    // A song without lyrics has an empty object, or no object at all, in some servers.
+    const QJsonArray sets = response.value(QStringLiteral("lyricsList")).toObject().value(QStringLiteral("structuredLyrics")).toArray();
+    QList<StructuredLyrics> result;
+    for (const QJsonValue &value : sets) {
+        const QJsonObject object = value.toObject();
+        // Only the main track. The tracks of other kinds (translation, pronunciation) come only with "enhanced".
+        const QString kind = object.value(QStringLiteral("kind")).toString();
+        if (!kind.isEmpty() && kind != QLatin1String("main")) {
+            continue;
+        }
+        StructuredLyrics lyrics;
+        lyrics.synced = object.value(QStringLiteral("synced")).toBool();
+        lyrics.offsetMs = object.value(QStringLiteral("offset")).toInteger();
+        lyrics.language = object.value(QStringLiteral("lang")).toString();
+        const QJsonArray lines = object.value(QStringLiteral("line")).toArray();
+        for (const QJsonValue &lineValue : lines) {
+            const QJsonObject line = lineValue.toObject();
+            const qint64 start = lyrics.synced ? std::max<qint64>(0, line.value(QStringLiteral("start")).toInteger() - lyrics.offsetMs) : 0;
+            lyrics.lines.append({start, line.value(QStringLiteral("value")).toString()});
+        }
+        if (lyrics.synced) {
+            std::stable_sort(lyrics.lines.begin(), lyrics.lines.end(), [](const LyricLine &a, const LyricLine &b) { return a.startMs < b.startMs; });
+        }
+        result.append(std::move(lyrics));
+    }
+    return result;
+}
+
+ApiResult<QString> parseLyrics(const QJsonObject &response)
+{
+    return response.value(QStringLiteral("lyrics")).toObject().value(QStringLiteral("value")).toString();
 }
 
 namespace

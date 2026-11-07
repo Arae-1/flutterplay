@@ -336,6 +336,7 @@ private Q_SLOTS:
         QVERIFY(both.ok());
         QVERIFY(both.value().indexBasedQueue);
         QVERIFY(both.value().formPost);
+        QVERIFY(both.value().songLyrics);
 
         const auto none = SubsonicParser::parseCapabilities(object(R"({"openSubsonicExtensions":[{"name":"songLyrics","versions":[1]}]})"));
         QVERIFY(none.ok());
@@ -343,6 +344,45 @@ private Q_SLOTS:
         QVERIFY(!none.value().formPost);
 
         QVERIFY(!SubsonicParser::parseCapabilities(object(R"({})")).value().formPost);
+        QVERIFY(!SubsonicParser::parseCapabilities(object(R"({})")).value().songLyrics);
+    }
+
+    void lyricsListWithSyncedAndUnsyncedSets()
+    {
+        const auto result = SubsonicParser::parseLyricsList(object(R"({"lyricsList":{"structuredLyrics":[
+            {"lang":"eng","offset":-100,"synced":true,"line":[{"start":3001,"value":"B"},{"start":0,"value":"A"}]},
+            {"lang":"und","synced":false,"line":[{"value":"One"},{"value":""}]}]}})"));
+        QVERIFY(result.ok());
+        QCOMPARE(result.value().size(), 2);
+        const StructuredLyrics &synced = result.value().at(0);
+        QVERIFY(synced.synced);
+        QCOMPARE(synced.offsetMs, -100);
+        // A negative offset makes the lines appear later. The lines are sorted.
+        const QList<LyricLine> expected{{100, QStringLiteral("A")}, {3'101, QStringLiteral("B")}};
+        QCOMPARE(synced.lines, expected);
+        const StructuredLyrics &plain = result.value().at(1);
+        QVERIFY(!plain.synced);
+        const QList<LyricLine> expectedPlain{{0, QStringLiteral("One")}, {0, QString()}};
+        QCOMPARE(plain.lines, expectedPlain);
+    }
+
+    void lyricsListIgnoresOtherKindsAndHandlesNone()
+    {
+        const auto result = SubsonicParser::parseLyricsList(object(R"({"lyricsList":{"structuredLyrics":[
+            {"kind":"translation","lang":"eng","synced":false,"line":[{"value":"X"}]},
+            {"kind":"main","lang":"ko","synced":false,"line":[{"value":"Y"}]}]}})"));
+        QVERIFY(result.ok());
+        QCOMPARE(result.value().size(), 1);
+        QCOMPARE(result.value().constFirst().lines.constFirst().text, QStringLiteral("Y"));
+
+        QVERIFY(SubsonicParser::parseLyricsList(object(R"({"lyricsList":{}})")).value().isEmpty());
+        QVERIFY(SubsonicParser::parseLyricsList(object(R"({})")).value().isEmpty());
+    }
+
+    void oldLyricsReply()
+    {
+        QCOMPARE(SubsonicParser::parseLyrics(object(R"({"lyrics":{"artist":"A","title":"T","value":"Line 1\nLine 2"}})")).value(), QStringLiteral("Line 1\nLine 2"));
+        QVERIFY(SubsonicParser::parseLyrics(object(R"({"lyrics":{}})")).value().isEmpty());
     }
 
     void playQueueFindsTheCurrentSongById()

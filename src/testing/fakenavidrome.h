@@ -52,6 +52,16 @@ public:
     QByteArray streamData;
     /// Like Navidrome without Last.fm: getSimilarSongs2 answers with an empty list. When true, it answers with songs.
     bool similarSongsAvailable = false;
+    /// The server has the extension "songLyrics". When false, getLyricsBySongId answers with the API error 70 (not found),
+    /// as a server does that does not know the call, and the extension list lacks the name.
+    bool songLyricsExtension = true;
+    /// The lyrics of a song. A song that has no entry has no lyrics.
+    struct FakeLyrics {
+        bool synced = false;
+        qint64 offsetMs = 0; ///< The field "offset" of the structured lyrics. Left out when 0.
+        QList<QPair<qint64, QString>> lines; ///< Start (ms; ignored when not synced) and text.
+    };
+    QHash<QString, FakeLyrics> lyrics; ///< By song id.
     int missingSongs = 0; ///< The number of records of missing files. Only a request without "missing=false" lists them.
 
     /// The play queue that the server stores for the user. A test can set it before a client reads it.
