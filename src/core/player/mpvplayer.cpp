@@ -39,6 +39,9 @@ MpvPlayer::MpvPlayer(QObject *parent)
 MpvPlayer::~MpvPlayer()
 {
     if (m_handle) {
+        // mpv calls the callback while it holds the lock "wakeup_lock" of the handle, and mpv_set_wakeup_callback() takes the same lock
+        // (player/client.c). When the call returns, no thread of mpv is in the callback, and no thread calls it again. So the callback
+        // cannot use this object after this point. The events that it posted before are removed by the destructor of QObject.
         mpv_set_wakeup_callback(m_handle, nullptr, nullptr);
         mpv_terminate_destroy(m_handle);
     }
