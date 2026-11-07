@@ -148,7 +148,7 @@ private:
                 }
                 done = true;
             });
-        QTest::qWaitFor([&done]() { return done; }, waitMs);
+        static_cast<void>(QTest::qWaitFor([&done]() { return done; }, waitMs));
         return count;
     }
 

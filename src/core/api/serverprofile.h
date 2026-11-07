@@ -13,12 +13,12 @@ struct ServerProfile {
     QString userName;
     /// Identifier of the stored profile. It names the data directory and the credential entry.
     /// Empty until the profile store saves the profile.
-    QString id;
+    QString id{};
     /// The address for which the user confirmed a connection without encryption. Empty when there is no confirmation.
     /// A confirmation counts only for this exact address. A profile with another address needs a new confirmation.
-    QUrl plainHttpConfirmedUrl;
+    QUrl plainHttpConfirmedUrl{};
     /// The name that the user gave to the server. Empty when the user gave none.
-    QString name;
+    QString name{};
 
     /// The name for the user interface: the name of the user, else the host of the address, else the address.
     QString displayName() const;

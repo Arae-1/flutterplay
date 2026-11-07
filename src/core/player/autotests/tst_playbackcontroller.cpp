@@ -524,7 +524,7 @@ private Q_SLOTS:
     /// A test makes these files from the long track, and the file is 1 second long, so the stream ends soon after the start.
     void setOffsetStreams(PlaybackController &controller, QList<int> &asked, bool available = true)
     {
-        controller.setSeekUrlProvider([this, &asked, available](const Song &song, int offsetSeconds) {
+        controller.setSeekUrlProvider([this, &asked, available](const Song &, int offsetSeconds) {
             asked.append(offsetSeconds);
             return available ? m_files.value(QStringLiteral("a")) : QString();
         });

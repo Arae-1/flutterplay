@@ -108,23 +108,23 @@ struct Song {
     Q_PROPERTY(qint64 playCount MEMBER playCount)
 
 public:
-    QString id;
-    QString title;
-    QString albumId;
-    QString albumName;
-    QString artistId;
-    QString artistName;
+    QString id{};
+    QString title{};
+    QString albumId{};
+    QString albumName{};
+    QString artistId{};
+    QString artistName{};
     int trackNumber = 0;
     int discNumber = 0;
     qint64 durationMs = 0;
     int year = 0;
-    QString genre;
-    QString suffix;
+    QString genre{};
+    QString suffix{};
     int bitRate = 0;
     qint64 size = 0;
-    QString path;
-    QString coverArtId;
-    QString starredAt;
+    QString path{};
+    QString coverArtId{};
+    QString starredAt{};
     int rating = 0;
     qint64 playCount = 0;
     // ReplayGain values. NaN means that the server sent no value.

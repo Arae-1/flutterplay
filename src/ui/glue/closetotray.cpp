@@ -16,8 +16,8 @@ CloseToTray::CloseToTray(QWindow *window, const AppSettings *settings, const Tra
     , m_window(window)
     , m_settings(settings)
     , m_tray(tray)
-    , m_needsConfirmation(std::move(needsConfirmation))
     , m_quitOnLastWindowClosed(QGuiApplication::quitOnLastWindowClosed())
+    , m_needsConfirmation(std::move(needsConfirmation))
 {
     QGuiApplication::setQuitOnLastWindowClosed(false);
     // One filter on the application sees the events of the window and the quit event.
