@@ -50,6 +50,11 @@ public:
     /// The body of the "stream" endpoint. The endpoint answers with an error when it is empty. The body is a WAV file of 16 bit PCM.
     /// The argument "timeOffset" (in seconds, as the extension "transcodeOffset" says) cuts that time from the start of the audio.
     QByteArray streamData;
+    /// The stream endpoint answers like a server that transcodes: the answer has no "Content-Length", it cannot seek, and the body
+    /// is the bytes of "streamData" as they are (for example the output of silentMp3()). The argument "timeOffset" has no effect.
+    bool streamUnsized = false;
+    /// For an unsized stream: the rate in bytes each second. 0 sends all bytes at once.
+    int streamBytesPerSecond = 0;
     /// Like Navidrome without Last.fm: getSimilarSongs2 answers with an empty list. When true, it answers with songs.
     bool similarSongsAvailable = false;
     /// The server has the extension "songLyrics". When false, getLyricsBySongId answers with the API error 70 (not found),

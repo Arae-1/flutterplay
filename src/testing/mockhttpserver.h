@@ -31,6 +31,11 @@ struct MockResponse {
     QByteArray contentType = "application/json";
     QList<QPair<QByteArray, QByteArray>> headers;
     int delayMs = 0; ///< The server waits this long before it sends the answer.
+    /// The answer has no "Content-Length". The body goes out in chunks ("Transfer-Encoding: chunked"), like the stream of a
+    /// server that transcodes. The answer is not seekable.
+    bool unsized = false;
+    /// For an unsized answer: the rate of the body in bytes each second. 0 sends the whole body at once.
+    int bytesPerSecond = 0;
 };
 
 /// A small HTTP server on the loopback interface for tests. It handles one request for each connection.
@@ -67,6 +72,8 @@ public:
 private:
     void acceptConnection();
     void readFrom(QTcpSocket *socket, QByteArray *buffer);
+    /// Send an unsized answer in chunks at the rate of the response. The socket closes at the end.
+    static void sendUnsized(QTcpSocket *socket, const MockResponse &response);
     static bool parseRequest(const QByteArray &buffer, MockRequest *request);
 
     bool m_useTls;

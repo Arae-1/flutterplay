@@ -11,6 +11,9 @@
 #include <QTimer>
 #include <QTcpSocket>
 
+#include <algorithm>
+#include <memory>
+
 namespace Araeplay::Testing
 {
 namespace
@@ -151,6 +154,19 @@ void MockHttpServer::readFrom(QTcpSocket *socket, QByteArray *buffer)
         response.status = 404;
     }
 
+    if (response.unsized) {
+        if (response.delayMs > 0) {
+            QTimer::singleShot(response.delayMs, socket, [socket = QPointer<QTcpSocket>(socket), response] {
+                if (socket) {
+                    sendUnsized(socket, response);
+                }
+            });
+        } else {
+            sendUnsized(socket, response);
+        }
+        return;
+    }
+
     QByteArray reply = "HTTP/1.1 " + QByteArray::number(response.status) + ' ' + reasonPhrase(response.status) + "\r\n";
     reply += "Content-Type: " + response.contentType + "\r\n";
     reply += "Content-Length: " + QByteArray::number(response.body.size()) + "\r\n";
@@ -171,5 +187,43 @@ void MockHttpServer::readFrom(QTcpSocket *socket, QByteArray *buffer)
     } else {
         send();
     }
+}
+
+void MockHttpServer::sendUnsized(QTcpSocket *socket, const MockResponse &response)
+{
+    QByteArray head = "HTTP/1.1 " + QByteArray::number(response.status) + ' ' + reasonPhrase(response.status) + "\r\n";
+    head += "Content-Type: " + response.contentType + "\r\n";
+    head += "Accept-Ranges: none\r\n";
+    head += "Transfer-Encoding: chunked\r\n";
+    head += "Connection: close\r\n";
+    for (const auto &header : std::as_const(response.headers)) {
+        head += header.first + ": " + header.second + "\r\n";
+    }
+    head += "\r\n";
+    socket->write(head);
+
+    // A slice is the data of 50 ms. The timer belongs to the socket, so a closed connection ends it.
+    constexpr int sliceMs = 50;
+    const qsizetype sliceBytes = response.bytesPerSecond > 0 ? std::max<qsizetype>(1, response.bytesPerSecond * sliceMs / 1000) : response.body.size();
+    auto sent = std::make_shared<qsizetype>(0);
+    auto *timer = new QTimer(socket);
+    timer->setTimerType(Qt::PreciseTimer);
+    const auto step = [socket, timer, body = response.body, sliceBytes, sent]() {
+        const QByteArray slice = body.mid(*sent, sliceBytes);
+        *sent += slice.size();
+        if (!slice.isEmpty()) {
+            socket->write(QByteArray::number(slice.size(), 16) + "\r\n" + slice + "\r\n");
+        }
+        if (*sent >= body.size()) {
+            timer->stop();
+            socket->write("0\r\n\r\n");
+            socket->disconnectFromHost();
+        }
+    };
+    connect(timer, &QTimer::timeout, timer, step);
+    if (response.bytesPerSecond > 0) {
+        timer->start(sliceMs);
+    }
+    step();
 }
 } // namespace Araeplay::Testing

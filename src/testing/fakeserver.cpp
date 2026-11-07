@@ -4,6 +4,7 @@
 
 #include "core/player/clicktrack.h"
 #include "testing/fakenavidrome.h"
+#include "testing/silentmp3.h"
 
 #include <QCommandLineParser>
 #include <QCoreApplication>
@@ -23,6 +24,10 @@ int main(int argc, char *argv[])
     parser.addOption({QStringLiteral("no-native"), QStringLiteral("Answer 404 on the native API.")});
     parser.addOption({QStringLiteral("stream-seconds"), QStringLiteral("Length of the click track that the stream endpoint serves. 0 serves no audio."),
                       QStringLiteral("seconds"), QStringLiteral("0")});
+    parser.addOption({QStringLiteral("stream-unsized"),
+                      QStringLiteral("Serve the stream like a server that transcodes: MP3, no Content-Length, no seek. Use with --stream-seconds.")});
+    parser.addOption({QStringLiteral("stream-rate"), QStringLiteral("With --stream-unsized: bytes each second of the stream. 0 sends all at once."),
+                      QStringLiteral("bytes"), QStringLiteral("0")});
     parser.process(app);
 
     Araeplay::Testing::FakeNavidrome server(parser.value(QStringLiteral("artists")).toInt(),
@@ -31,7 +36,11 @@ int main(int argc, char *argv[])
     server.nativeEnabled = !parser.isSet(QStringLiteral("no-native"));
     QTemporaryDir directory;
     const int streamSeconds = parser.value(QStringLiteral("stream-seconds")).toInt();
-    if (streamSeconds > 0) {
+    if (streamSeconds > 0 && parser.isSet(QStringLiteral("stream-unsized"))) {
+        server.streamData = Araeplay::Testing::silentMp3(streamSeconds);
+        server.streamUnsized = true;
+        server.streamBytesPerSecond = parser.value(QStringLiteral("stream-rate")).toInt();
+    } else if (streamSeconds > 0) {
         const QString path = directory.filePath(QStringLiteral("clicks.wav"));
         QFile file(path);
         if (!Araeplay::writeClickTrack(path, streamSeconds) || !file.open(QIODevice::ReadOnly)) {

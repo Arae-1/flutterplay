@@ -719,6 +719,13 @@ MockResponse FakeNavidrome::handleSubsonic(const MockRequest &request)
             return errorDocument(request, 70, QStringLiteral("Media file not found"));
         }
         MockResponse response;
+        if (streamUnsized) {
+            response.contentType = "audio/mpeg";
+            response.body = streamData;
+            response.unsized = true;
+            response.bytesPerSecond = streamBytesPerSecond;
+            return response;
+        }
         response.contentType = "audio/wav";
         response.body = wavWithoutStart(streamData, request.query.queryItemValue(QStringLiteral("timeOffset")).toInt());
         return response;
