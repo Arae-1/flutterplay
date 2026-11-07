@@ -671,6 +671,30 @@ int LibraryStore::count(const LibraryQuery &query) const
     return q.exec() && q.next() ? q.value(0).toInt() : 0;
 }
 
+QList<Song> LibraryStore::songsByIds(const QStringList &ids) const
+{
+    // SQLite allows a limited number of bound values in one statement.
+    constexpr qsizetype kChunk = 500;
+    QList<Song> songs;
+    for (qsizetype start = 0; start < ids.size(); start += kChunk) {
+        const QStringList chunk = ids.mid(start, kChunk);
+        const QString marks = QStringList(chunk.size(), QStringLiteral("?")).join(QLatin1Char(','));
+        QSqlQuery q(database());
+        q.setForwardOnly(true);
+        q.prepare(QStringLiteral("SELECT %1 FROM song WHERE id IN (%2)").arg(QLatin1String(kSongColumns), marks));
+        for (const QString &id : chunk) {
+            q.addBindValue(id);
+        }
+        if (!q.exec()) {
+            continue;
+        }
+        while (q.next()) {
+            songs.append(songFromRow(q));
+        }
+    }
+    return songs;
+}
+
 QStringList LibraryStore::albumIds() const
 {
     QStringList ids;

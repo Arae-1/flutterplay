@@ -75,6 +75,8 @@ public:
     // Reads.
     QVariantList fetch(const LibraryQuery &query, int offset, int limit) const;
     int count(const LibraryQuery &query) const;
+    /// The songs of the cache that have one of the ids, in no fixed order. An id that the cache does not hold gives no song.
+    QList<Song> songsByIds(const QStringList &ids) const;
     QStringList albumIds() const;
     QStringList playlistIds() const;
 

@@ -4,6 +4,7 @@
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QTemporaryDir>
+#include <QSet>
 #include <QTest>
 
 using namespace Araeplay;
@@ -140,6 +141,33 @@ private Q_SLOTS:
         const QVariantList rows = store.fetch(query(LibraryEntity::Album), 0, 10);
         QCOMPARE(rows.size(), 1);
         QCOMPARE(rows.first().value<Album>().name, QStringLiteral("New"));
+    }
+
+    void songsByIdsGivesTheKnownSongs()
+    {
+        LibraryStore store;
+        QVERIFY(store.open(QStringLiteral(":memory:")));
+        QList<Song> songs;
+        for (int i = 0; i < 1200; ++i) {
+            songs.append(makeSong(QStringLiteral("s%1").arg(i), QStringLiteral("T%1").arg(i)));
+        }
+        QVERIFY(store.upsertSongs(songs, 1));
+        QStringList ids{QStringLiteral("s0"), QStringLiteral("nope"), QStringLiteral("s1199"), QStringLiteral("s600"), QStringLiteral("s600")};
+        const QList<Song> found = store.songsByIds(ids);
+        QSet<QString> foundIds;
+        for (const Song &song : found) {
+            foundIds.insert(song.id);
+        }
+        QCOMPARE(foundIds, QSet<QString>({QStringLiteral("s0"), QStringLiteral("s600"), QStringLiteral("s1199")}));
+        QVERIFY(store.songsByIds({}).isEmpty());
+        // More ids than one statement holds.
+        QStringList many;
+        for (int i = 0; i < 1200; ++i) {
+            many.append(QStringLiteral("s%1").arg(i));
+        }
+        QCOMPARE(store.songsByIds(many).size(), 1200);
+        // An id with SQL characters is only a value.
+        QVERIFY(store.songsByIds({QStringLiteral("x') OR ('1'='1")}).isEmpty());
     }
 
     void albumSortOrders()
