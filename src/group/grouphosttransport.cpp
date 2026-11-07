@@ -7,6 +7,7 @@
 #include "group/groupwire.h"
 #include "group/joinkey.h"
 
+#include <QTcpSocket>
 #include <QWebSocket>
 #include <QtWebSockets/qwebsocketprotocol.h>
 
@@ -27,6 +28,20 @@ void closeSocket(QWebSocket *socket, CloseCode code, const QString &reason)
     socket->close(protocolCode(code), reason);
 }
 } // namespace
+
+void GroupHostTransport::LowDelayServer::incomingConnection(qintptr descriptor)
+{
+    // The sync messages are small. Without TCP_NODELAY the kernel holds a message until the peer has acknowledged the one before,
+    // and the delay of an answer to a clock ping is then wrong in one direction only.
+    auto *socket = new QTcpSocket(this);
+    if (!socket->setSocketDescriptor(descriptor)) {
+        delete socket;
+        return;
+    }
+    socket->setSocketOption(QAbstractSocket::LowDelayOption, 1);
+    socket->setSocketOption(QAbstractSocket::KeepAliveOption, 1);
+    addPendingConnection(socket);
+}
 
 GroupHostTransport::Handshake::~Handshake() = default;
 GroupHostTransport::Member::~Member() = default;
@@ -50,6 +65,11 @@ GroupHostTransport::GroupHostTransport(const Config &config, QObject *parent)
             failHandshake(quint16(CloseCode::HandshakeTimeout), QStringLiteral("handshake timeout"));
         }
     });
+    connect(&m_tcpServer, &QTcpServer::newConnection, this, [this] {
+        while (QTcpSocket *socket = m_tcpServer.nextPendingConnection()) {
+            m_server.handleConnection(socket);
+        }
+    });
     connect(&m_server, &QWebSocketServer::newConnection, this, &GroupHostTransport::onNewConnection);
 }
 
@@ -60,26 +80,27 @@ GroupHostTransport::~GroupHostTransport()
 
 bool GroupHostTransport::listen(const QHostAddress &address, quint16 port)
 {
-    return m_server.listen(address, port);
+    return m_tcpServer.listen(address, port);
 }
 
 bool GroupHostTransport::isListening() const
 {
-    return m_server.isListening();
+    return m_tcpServer.isListening();
 }
 
 quint16 GroupHostTransport::port() const
 {
-    return m_server.serverPort();
+    return m_tcpServer.serverPort();
 }
 
 QString GroupHostTransport::errorString() const
 {
-    return m_server.errorString();
+    return m_tcpServer.errorString();
 }
 
 void GroupHostTransport::close()
 {
+    m_tcpServer.close();
     m_server.close();
     abortHandshake(quint16(CloseCode::SessionEnded), QStringLiteral("session ended"));
     // removeMember() changes the map, so take the IDs first.

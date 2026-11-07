@@ -6,6 +6,7 @@
 #include <QHostAddress>
 #include <QObject>
 #include <QString>
+#include <QTcpServer>
 #include <QTimer>
 #include <QWebSocketServer>
 
@@ -122,8 +123,16 @@ private:
     void removeMember(MemberId id);
     MemberId memberOf(const QWebSocket *socket) const;
 
+    /// Accepts the TCP connections with TCP_NODELAY set. QWebSocketServer sets this option only for the sockets that it opens as a client.
+    class LowDelayServer : public QTcpServer
+    {
+    protected:
+        void incomingConnection(qintptr descriptor) override;
+    };
+
     Config m_config;
-    QWebSocketServer m_server;
+    LowDelayServer m_tcpServer;
+    QWebSocketServer m_server; ///< Does the WebSocket handshake of the connections that @c m_tcpServer accepts.
     QTimer m_handshakeTimer;
     QString m_joinKey;
     int m_failedAttempts = 0;
