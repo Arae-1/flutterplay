@@ -9,6 +9,7 @@
 #include <QIcon>
 #include <QQuickItem>
 #include <QQuickStyle>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -22,6 +23,12 @@ class TestUiPanel : public QObject
 
 private:
     QTemporaryDir m_config;
+
+    static QStringList &loopMessages()
+    {
+        static QStringList messages;
+        return messages;
+    }
 
     static QQuickItem *find(QQuickItem *item, const QString &name)
     {
@@ -243,12 +250,25 @@ private Q_SLOTS:
 
     void tabsShowOnlyIcons()
     {
+        // A binding loop in the panel is a warning of Qt. The test collects these warnings.
+        loopMessages().clear();
+        const QtMessageHandler previous = qInstallMessageHandler([](QtMsgType type, const QMessageLogContext &context, const QString &message) {
+            if (message.contains(QLatin1String("Binding loop")) && message.contains(QLatin1String("SidePanel.qml"))) {
+                loopMessages() << message;
+            }
+            Q_UNUSED(type)
+            Q_UNUSED(context)
+        });
+        auto restore = qScopeGuard([previous]() {
+            qInstallMessageHandler(previous);
+        });
         UiFixture fixture(m_config.filePath(QStringLiteral("tabs")));
         QVERIFY(fixture.load());
         QQuickWindow *window = fixture.window;
         window->resize(window->minimumWidth(), 700);
         QVERIFY(fixture.connectToServer());
         openPanel(fixture);
+        QVERIFY2(loopMessages().isEmpty(), qPrintable(loopMessages().join(QLatin1Char('\n'))));
         for (const QString &id : {QStringLiteral("queue"), QStringLiteral("nowplaying"), QStringLiteral("equalizer"), QStringLiteral("lyrics"), QStringLiteral("group")}) {
             QQuickItem *tab = find(window->contentItem(), QStringLiteral("panelTab_") + id);
             QVERIFY2(tab, qPrintable(id));

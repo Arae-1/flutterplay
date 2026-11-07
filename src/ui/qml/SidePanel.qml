@@ -110,7 +110,9 @@ Kirigami.OverlayDrawer {
                             required property PanelModule modelData
 
                             // The tabs get narrower when the panel is too narrow for all of them side by side.
-                            width: Math.min(implicitWidth, tabToolBar.availableWidth / root.modules.length)
+                            // The limit comes from the width of the panel. The "availableWidth" of the tool bar would
+                            // depend on the widths of the tabs and make a binding loop.
+                            width: Math.min(implicitWidth, (root.width - tabToolBar.leftPadding - tabToolBar.rightPadding) / root.modules.length)
                             objectName: "panelTab_" + modelData.moduleId
                             // The tab shows only the icon.
                             display: QQC2.AbstractButton.IconOnly
