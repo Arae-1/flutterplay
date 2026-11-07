@@ -17,11 +17,18 @@ PanelModule {
         readonly property var song: Player.controller.currentSong
 
         QQC2.ScrollView {
+            id: scroll
+
             anchors.fill: parent
             visible: view.hasSong
-            contentWidth: availableWidth
+            // The content always leaves room for the vertical scroll bar. The style takes this room from "availableWidth"
+            // only while the bar is visible, and the bar is visible only while the content is taller than the view.
+            // The height of the content depends on its width (the cover is square). With "availableWidth" the width
+            // and the bar would depend on each other, and near one height the layout would change at every frame.
+            contentWidth: width - QQC2.ScrollBar.vertical.width
 
             ColumnLayout {
+                objectName: "nowPlayingColumn"
                 width: parent.width
                 spacing: Kirigami.Units.largeSpacing
 

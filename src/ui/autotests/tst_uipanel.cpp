@@ -295,6 +295,47 @@ private Q_SLOTS:
         }
     }
 
+    /// The module "Now playing" while a song plays. The width of its content must not change after the layout settled,
+    /// at any height of the window. A scroll bar that appears and disappears changes the width, and so the height.
+    void nowPlayingContentKeepsItsWidthWhilePlaying()
+    {
+        UiFixture fixture(m_config.filePath(QStringLiteral("nowplaying")));
+        QVERIFY(fixture.load());
+        QQuickWindow *window = fixture.window;
+        window->resize(1400, 700);
+        QVERIFY(fixture.connectToServer());
+        fixture.playback.play({{QStringLiteral("albumId"), QStringLiteral("al1-0")}}, 2);
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.playback.controller()->isPlaying(), 15'000);
+        fixture.settings.setSidePanelModule(QStringLiteral("nowplaying"));
+        fixture.settings.setSidePanelVisible(true);
+        QTest::qWait(700);
+        QQuickItem *column = nullptr;
+        QTRY_VERIFY((column = find(window->contentItem(), QStringLiteral("nowPlayingColumn"))) != nullptr);
+
+        QStringList failures;
+        for (const int panelWidth : {362}) {
+            panel(window)->setProperty("preferredWidth", panelWidth);
+            for (int height = 420; height <= 900; height += 4) {
+                window->resize(1400, height);
+                QTest::qWait(60);
+                // Ten samples, one for each turn of 16 ms.
+                QSet<int> widths;
+                for (int turn = 0; turn < 10; ++turn) {
+                    QTest::qWait(16);
+                    widths.insert(qRound(column->width()));
+                }
+                if (widths.size() > 1) {
+                    QStringList names;
+                    for (const int value : widths) {
+                        names << QString::number(value);
+                    }
+                    failures << QStringLiteral("panel %1, height %2: widths %3").arg(panelWidth).arg(height).arg(names.join(QLatin1Char('/')));
+                }
+            }
+        }
+        QVERIFY2(failures.isEmpty(), qPrintable(failures.join(QLatin1Char('\n'))));
+    }
+
     void screenshots()
     {
         if (qEnvironmentVariable("ARAEPLAY_SHOT_DIR").isEmpty()) {
