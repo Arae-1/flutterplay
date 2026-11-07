@@ -155,6 +155,21 @@ private:
         return {{QStringLiteral("albumId"), QStringLiteral("al0-%1").arg(number)}};
     }
 
+    /// How the position of the seek bar moved: the largest step back and the largest step forward between two readings.
+    struct Steps {
+        qint64 last = -1;
+        qint64 backMs = 0;
+        qint64 forwardMs = 0;
+        void add(qint64 value)
+        {
+            if (last >= 0) {
+                backMs = std::max(backMs, last - value);
+                forwardMs = std::max(forwardMs, value - last);
+            }
+            last = value;
+        }
+    };
+
     /// The range of the length that a device showed, over a time, while the song plays.
     struct Range {
         qint64 minimum = std::numeric_limits<qint64>::max();
@@ -194,12 +209,23 @@ private Q_SLOTS:
 
         Range hostRange;
         Range memberRange;
+        Steps hostSteps;
+        Steps memberSteps;
         QElapsedTimer timer;
         timer.start();
         while (timer.elapsed() < 12'000) {
             hostRange.add(host.controller()->durationMs());
             memberRange.add(member.controller()->durationMs());
-            QTest::qWait(100);
+            hostSteps.add(host.controller()->positionMs());
+            memberSteps.add(member.controller()->positionMs());
+            QTest::qWait(50);
+        }
+        qInfo().noquote() << QStringLiteral("position of the seek bar, readings each 50 ms: host back %1 ms, forward %2 ms; member back %3 ms, forward %4 ms")
+                                 .arg(hostSteps.backMs).arg(hostSteps.forwardMs).arg(memberSteps.backMs).arg(memberSteps.forwardMs);
+        // The bar moves forward in steps of 250 ms at most, and never back.
+        for (const Steps &steps : {hostSteps, memberSteps}) {
+            QCOMPARE(steps.backMs, 0);
+            QVERIFY2(steps.forwardMs <= 600, qPrintable(QString::number(steps.forwardMs)));
         }
         qInfo().noquote() << QStringLiteral("length shown in 12 s: host %1..%2 ms (%3 changes), member %4..%5 ms (%6 changes)")
                                  .arg(hostRange.minimum).arg(hostRange.maximum).arg(hostRange.changes)
@@ -209,6 +235,26 @@ private Q_SLOTS:
             QCOMPARE(range.changes, 0);
             QVERIFY(range.minimum >= libraryLengthMinMs && range.maximum <= libraryLengthMaxMs);
         }
+    }
+
+    void localPlayOfAStreamWithoutALengthKeepsTheLengthOfTheLibrary()
+    {
+        FakeNavidrome server(1, 2, 3);
+        configureTranscodingServer(server);
+        QVERIFY(server.start());
+        Device device(QStringLiteral("alone"), server, m_credentials);
+        waitForLibrary(device);
+        device.playback.play(album(0), 0);
+        QTRY_VERIFY_WITH_TIMEOUT(device.playingNow(QStringLiteral("s0-0-0")), waitMs);
+        Range range;
+        QElapsedTimer timer;
+        timer.start();
+        while (timer.elapsed() < 6000) {
+            range.add(device.controller()->durationMs());
+            QTest::qWait(50);
+        }
+        QCOMPARE(range.changes, 0);
+        QVERIFY(range.minimum >= libraryLengthMinMs && range.maximum <= libraryLengthMaxMs);
     }
 
     void aMemberThatPlaysAnAlbumPlaysItInStepWithTheHost_data()
@@ -257,6 +303,32 @@ private Q_SLOTS:
         QVERIFY2(qAbs(hostPts - memberPts) < 0.3, qPrintable(QString::number(hostPts - memberPts)));
         QVERIFY(member.controller()->durationMs() >= libraryLengthMinMs && member.controller()->durationMs() <= libraryLengthMaxMs);
         QVERIFY(host.controller()->durationMs() >= libraryLengthMinMs && host.controller()->durationMs() <= libraryLengthMaxMs);
+    }
+
+    void aMemberInTheModeOfTheHostCannotReplaceTheQueueAndKeepsPlayingWhatThePlayerPlays()
+    {
+        FakeNavidrome server(1, 2, 3);
+        configureTranscodingServer(server);
+        QVERIFY(server.start());
+        Device host(QStringLiteral("host"), server, m_credentials);
+        Device member(QStringLiteral("member"), server, m_credentials);
+        waitForLibrary(host);
+        waitForLibrary(member);
+        formGroup(host, member, GroupMode::HostControl);
+        host.playback.play(album(0), 0);
+        QTRY_VERIFY_WITH_TIMEOUT(member.playingNow(QStringLiteral("s0-0-0")), waitMs);
+
+        QSignalSpy refused(member.group(), &GroupPlayback::commandRefused);
+        member.playback.play(album(1), 1);
+        QTRY_VERIFY_WITH_TIMEOUT(refused.count() >= 1, waitMs);
+        // Songs that the member adds are suggestions. The queue and the song stay as they are.
+        member.playback.addToQueue(album(1));
+        QTRY_COMPARE_WITH_TIMEOUT(int(host.group()->state().suggestions.size()), 3, waitMs);
+        QCOMPARE(int(host.group()->state().queue.size()), 3);
+        QCOMPARE(member.currentId(), QStringLiteral("s0-0-0"));
+        QTest::qWait(1500);
+        QVERIFY(member.playingNow(QStringLiteral("s0-0-0")));
+        QVERIFY(host.playingNow(QStringLiteral("s0-0-0")));
     }
 
     void everyDeviceScrobblesEachSongOnceOnItsOwnAccount()

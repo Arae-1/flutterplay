@@ -233,6 +233,12 @@ private:
                 << fixed2(absolute[std::size_t(double(absolute.size() - 1) * 0.95)]) << ", max abs "
                 << fixed2(absolute.back()) << Qt::endl;
         }
+        out << Qt::endl << "Corrections of each guest (the seeks can break the audio, the changes of the speed do not):" << Qt::endl;
+        for (std::size_t i = 0; i < m_devices.size(); ++i) {
+            const SyncGuest::Stats &stats = m_devices[i]->guest->stats();
+            out << "  guest " << i + 1 << ": seeks " << stats.seeks << ", speed changes " << stats.speedChanges << ", waits for data "
+                << stats.waits << Qt::endl;
+        }
         writeCsv();
         QCoreApplication::quit();
     }
