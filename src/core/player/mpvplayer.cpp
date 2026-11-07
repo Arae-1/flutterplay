@@ -266,6 +266,50 @@ std::optional<double> MpvPlayer::speed() const
     return readDouble("speed");
 }
 
+bool MpvPlayer::canSeekTo(double seconds) const
+{
+    int seekable = 0;
+    if (mpv_get_property(m_handle, "seekable", MPV_FORMAT_FLAG, &seekable) >= 0 && seekable != 0) {
+        return true;
+    }
+    // The stream cannot seek by itself. The demuxer cache can seek inside the ranges that it holds.
+    mpv_node state{};
+    if (mpv_get_property(m_handle, "demuxer-cache-state", MPV_FORMAT_NODE, &state) < 0) {
+        return false;
+    }
+    bool inRange = false;
+    if (state.format == MPV_FORMAT_NODE_MAP) {
+        for (int i = 0; i < state.u.list->num; ++i) {
+            const mpv_node &ranges = state.u.list->values[i];
+            if (QByteArrayView(state.u.list->keys[i]) != QByteArrayView("seekable-ranges") || ranges.format != MPV_FORMAT_NODE_ARRAY) {
+                continue;
+            }
+            for (int r = 0; r < ranges.u.list->num; ++r) {
+                const mpv_node &range = ranges.u.list->values[r];
+                if (range.format != MPV_FORMAT_NODE_MAP) {
+                    continue;
+                }
+                double start = 0.0;
+                double end = -1.0;
+                for (int k = 0; k < range.u.list->num; ++k) {
+                    const mpv_node &value = range.u.list->values[k];
+                    if (value.format != MPV_FORMAT_DOUBLE) {
+                        continue;
+                    }
+                    if (QByteArrayView(range.u.list->keys[k]) == QByteArrayView("start")) {
+                        start = value.u.double_;
+                    } else if (QByteArrayView(range.u.list->keys[k]) == QByteArrayView("end")) {
+                        end = value.u.double_;
+                    }
+                }
+                inRange = inRange || (seconds >= start && seconds <= end);
+            }
+        }
+    }
+    mpv_free_node_contents(&state);
+    return inRange;
+}
+
 std::optional<int64_t> MpvPlayer::readInt(const char *name) const
 {
     int64_t value = 0;

@@ -117,6 +117,10 @@ public:
     std::optional<double> timePos() const;
     /// Read the playback speed from mpv now.
     std::optional<double> speed() const;
+    /// True when a seek to @p seconds works now. A file that mpv can seek in always works. A stream without a length and without
+    /// range requests (the output of a transcoder) cannot seek: mpv drops a seek to a position that it has not read yet, and it sends
+    /// no event for the dropped seek. Such a stream can seek inside the part that mpv has read. The function waits for mpv.
+    bool canSeekTo(double seconds) const;
 
 Q_SIGNALS:
     void stateChanged(Araeplay::PlaybackState state);

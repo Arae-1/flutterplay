@@ -20,6 +20,7 @@ public:
     void setPaused(bool paused) override;
     void setSpeed(double speed) override;
     std::optional<double> audioPts() const override;
+    bool canSeekTo(double seconds) const override;
 
 private:
     MpvPlayer &m_player;

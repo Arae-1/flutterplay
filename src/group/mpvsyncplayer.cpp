@@ -37,4 +37,9 @@ std::optional<double> MpvSyncPlayer::audioPts() const
 {
     return m_player.audioPts();
 }
+
+bool MpvSyncPlayer::canSeekTo(double seconds) const
+{
+    return m_player.canSeekTo(seconds);
+}
 } // namespace Araeplay

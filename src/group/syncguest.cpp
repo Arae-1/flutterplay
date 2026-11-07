@@ -24,6 +24,9 @@ SyncGuest::SyncGuest(const Clock &clock, SyncPlayer &player, const Config &confi
     m_controlTimer.setInterval(config.controlIntervalMs);
     m_startTimer.setSingleShot(true);
     m_startTimer.setTimerType(Qt::PreciseTimer);
+    m_waitTimer.setSingleShot(true);
+    m_waitTimer.setInterval(config.waitIntervalMs);
+    connect(&m_waitTimer, &QTimer::timeout, this, &SyncGuest::retryAfterWait);
     connect(&m_pingTimer, &QTimer::timeout, this, &SyncGuest::sendPing);
     connect(&m_controlTimer, &QTimer::timeout, this, &SyncGuest::runControl);
     connect(&m_startTimer, &QTimer::timeout, this, &SyncGuest::unpause);
@@ -102,6 +105,7 @@ void SyncGuest::expectAdvance()
     m_adopt = true;
     m_controlTimer.stop();
     m_startTimer.stop();
+    m_waitTimer.stop();
     m_phase = Phase::Idle;
 }
 
@@ -110,6 +114,7 @@ void SyncGuest::stop()
     m_adopt = false;
     m_controlTimer.stop();
     m_startTimer.stop();
+    m_waitTimer.stop();
     m_loadedTrack.clear();
     m_appliedSeq.reset();
     m_phase = Phase::Idle;
@@ -124,6 +129,7 @@ void SyncGuest::applyState()
 {
     m_controlTimer.stop();
     m_startTimer.stop();
+    m_waitTimer.stop();
     m_appliedSeq = m_state->seq;
     if (m_loadedTrack != m_state->trackId) {
         m_loadedTrack = m_state->trackId;
@@ -141,8 +147,18 @@ void SyncGuest::begin()
         beginSeek();
         return;
     }
+    holdPaused();
+}
+
+void SyncGuest::holdPaused()
+{
+    const double position = double(m_state->positionNs) / 1e9;
+    if (!m_player.canSeekTo(position)) {
+        waitForData();
+        return;
+    }
     m_phase = Phase::Paused;
-    m_player.seek(double(m_state->positionNs) / 1e9);
+    m_player.seek(position);
 }
 
 void SyncGuest::beginSeek()
@@ -150,8 +166,44 @@ void SyncGuest::beginSeek()
     // Hold the player paused at a position that is a little ahead of the target, and start when the target arrives.
     const qint64 target = targetAt(m_clock.nowNs());
     m_heldPositionNs = target <= 0 ? 0 : target + m_config.seekLeadNs;
+    if (!m_player.canSeekTo(double(m_heldPositionNs) / 1e9)) {
+        waitForData();
+        return;
+    }
     m_phase = Phase::Seeking;
     m_player.seek(double(m_heldPositionNs) / 1e9);
+}
+
+void SyncGuest::waitForData()
+{
+    // A seek to a position that the player has not read yet is dropped, and the player sends no event for it. The member would wait for the
+    // event for ever. So it seeks only when the player can, and the target moves on with the clock while it waits.
+    if (m_phase != Phase::Waiting) {
+        ++m_stats.waits;
+        m_waitStartNs = m_clock.nowNs();
+        qCDebug(syncLog) << "seek position not available yet, wait for data";
+    }
+    m_phase = Phase::Waiting;
+    m_waitTimer.start();
+}
+
+void SyncGuest::retryAfterWait()
+{
+    if (m_phase != Phase::Waiting || !m_state) {
+        return;
+    }
+    if (m_state->playing && m_clock.nowNs() - m_waitStartNs > m_config.waitLimitNs) {
+        // The stream does not come faster than the playback, so the target never gets into the part that the player has read. A member
+        // that stays silent is worse than a member that plays a little behind. The control loop seeks when the position is there.
+        qCDebug(syncLog) << "no data for the seek position, play from the position of the player";
+        unpause();
+        return;
+    }
+    if (m_state->playing) {
+        beginSeek();
+    } else {
+        holdPaused();
+    }
 }
 
 void SyncGuest::onPlaybackRestarted()
@@ -200,12 +252,19 @@ void SyncGuest::runControl()
     const qint64 error = qint64(*pts * 1e9) - target;
     m_lastErrorNs = error;
 
-    const auto action = m_drift.update(now, error);
+    // A player that cannot seek to the target gets the large error by speed, as far as the speed limit allows.
+    const bool canSeek = std::abs(error) <= m_config.drift.seekThresholdNs || m_player.canSeekTo(double(target) / 1e9);
+    const auto action = m_drift.update(now, error, canSeek);
     if (!action) {
         return;
     }
     if (action->kind == DriftController::Action::Kind::Seek) {
+        ++m_stats.seeks;
+        qCDebug(syncLog).noquote() << "control seek error" << error << "target" << target;
         m_player.seek(double(target) / 1e9);
+    } else {
+        ++m_stats.speedChanges;
+        qCDebug(syncLog).noquote() << "control speed error" << error << "factor" << action->speedFactor;
     }
     m_appliedSpeed = m_state->speed * action->speedFactor;
     m_player.setSpeed(m_appliedSpeed);

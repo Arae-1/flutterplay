@@ -27,6 +27,14 @@ public:
     virtual void setSpeed(double speed) = 0;
     /// The audio position in seconds, including the delay of the audio driver. No value when no audio plays.
     virtual std::optional<double> audioPts() const = 0;
+    /// True when a seek to this position works now. A stream of a transcoder cannot seek to a position that the player has not read
+    /// yet: the player drops such a seek and sends no event. SyncGuest does not seek then, and waits for the data.
+    /// The default is true: a player that always seeks.
+    virtual bool canSeekTo(double seconds) const
+    {
+        Q_UNUSED(seconds)
+        return true;
+    }
 
 Q_SIGNALS:
     /// The file is ready to play. Seeking is possible.

@@ -37,8 +37,10 @@ public:
     explicit DriftController(const Config &config);
 
     /// Give the error that was measured at @p nowNs.
+    /// @param canSeek false when the player cannot seek to the target now (a stream that the player has not read to there). A
+    /// large error then gets the largest change of the speed, and no seek.
     /// @return the action to do, or no value when nothing changes.
-    std::optional<Action> update(qint64 nowNs, qint64 errorNs);
+    std::optional<Action> update(qint64 nowNs, qint64 errorNs, bool canSeek = true);
 
     /// Forget the state. Call it when the playback starts again.
     void reset();

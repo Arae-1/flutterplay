@@ -48,4 +48,9 @@ std::optional<double> ControllerSyncPlayer::audioPts() const
 {
     return m_controller.audioPts();
 }
+
+bool ControllerSyncPlayer::canSeekTo(double seconds) const
+{
+    return m_controller.canSeekTo(qRound64(seconds * 1000.0));
+}
 } // namespace Araeplay

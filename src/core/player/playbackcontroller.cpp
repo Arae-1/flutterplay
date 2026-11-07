@@ -138,6 +138,11 @@ std::optional<double> PlaybackController::audioPts() const
     return m_player->audioPts();
 }
 
+bool PlaybackController::canSeekTo(qint64 positionMs) const
+{
+    return m_player->canSeekTo(static_cast<double>(positionMs - m_offsetMs) / 1000.0);
+}
+
 QVariant PlaybackController::currentSongVariant() const
 {
     return QVariant::fromValue(m_queue->currentSong());

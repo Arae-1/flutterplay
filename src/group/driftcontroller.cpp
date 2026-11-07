@@ -22,9 +22,9 @@ void DriftController::reset()
     m_lastSeekNs.reset();
 }
 
-std::optional<DriftController::Action> DriftController::update(qint64 nowNs, qint64 errorNs)
+std::optional<DriftController::Action> DriftController::update(qint64 nowNs, qint64 errorNs, bool canSeek)
 {
-    if (std::abs(errorNs) > m_config.seekThresholdNs) {
+    if (canSeek && std::abs(errorNs) > m_config.seekThresholdNs) {
         if (m_lastSeekNs && nowNs - *m_lastSeekNs < m_config.seekCooldownNs) {
             return std::nullopt;
         }

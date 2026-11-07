@@ -236,6 +236,9 @@ public:
     void setSpeed(double speed);
     /// Read the audio position of the player in seconds (MpvPlayer::audioPts()). No value when no audio plays.
     std::optional<double> audioPts() const;
+    /// True when localSeek() to this position works at once (MpvPlayer::canSeekTo()). The group player uses it, because its stream
+    /// always starts at the start of the song.
+    bool canSeekTo(qint64 positionMs) const;
     /// The answer to moreSongsNeeded(): add the songs to the queue and play the first of them.
     /// An empty list stops the playback. The call does nothing when the controller does not wait for songs.
     void continueWith(const QList<Song> &songs);

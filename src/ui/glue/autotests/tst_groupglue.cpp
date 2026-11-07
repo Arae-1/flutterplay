@@ -91,7 +91,6 @@ private:
     /// A server whose stream is an unsized MP3 at three times the speed of the playback, like a transcoding server on a fast link.
     static void configureTranscodingServer(FakeNavidrome &server, int bytesPerSecond = 3 * silentMp3BytesPerSecond)
     {
-        if (qEnvironmentVariableIsSet("TEST_RATE")) bytesPerSecond = qEnvironmentVariableIntValue("TEST_RATE");
         server.streamData = silentMp3(streamSeconds);
         server.streamUnsized = true;
         server.streamBytesPerSecond = bytesPerSecond;
@@ -174,10 +173,21 @@ private Q_SLOTS:
         }
     }
 
+    void aMemberThatPlaysAnAlbumPlaysItInStepWithTheHost_data()
+    {
+        QTest::addColumn<int>("bytesPerSecond");
+        // The server sends the stream at three times, at one and a half times, and at the speed of the playback. A stream that is not
+        // faster than the playback never has the target position of a member that starts later in the part that the player has read.
+        QTest::newRow("three times") << 3 * silentMp3BytesPerSecond;
+        QTest::newRow("one and a half times") << 3 * silentMp3BytesPerSecond / 2;
+        QTest::newRow("as fast as the playback") << silentMp3BytesPerSecond;
+    }
+
     void aMemberThatPlaysAnAlbumPlaysItInStepWithTheHost()
     {
+        QFETCH(int, bytesPerSecond);
         FakeNavidrome server(1, 2, 3);
-        configureTranscodingServer(server);
+        configureTranscodingServer(server, bytesPerSecond);
         QVERIFY(server.start());
         Device host(QStringLiteral("host"), server, m_credentials);
         Device member(QStringLiteral("member"), server, m_credentials);

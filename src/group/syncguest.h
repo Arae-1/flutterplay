@@ -30,6 +30,10 @@ public:
         int burstIntervalMs = 50;
         int pingIntervalMs = 2000;
         int controlIntervalMs = 250;
+        /// Time between two tries to seek, while the player has not read the target position yet.
+        int waitIntervalMs = 250;
+        /// The longest time that a member waits for data before it plays from the position that the player has.
+        qint64 waitLimitNs = 3'000'000'000;
         /// Manual offset for the audio device of this member. It is added to the target position.
         qint64 latencyOffsetNs = 0;
         /// A member that seeks to a position holds the player there and starts a little later.
@@ -68,6 +72,14 @@ public:
     /// The last measured position error in nanoseconds, positive when the member is ahead of the host.
     std::optional<qint64> lastErrorNs() const { return m_lastErrorNs; }
 
+    /// What the control of the position did since the object exists. A seek can break the audio, a change of the speed does not.
+    struct Stats {
+        int seeks = 0; ///< seeks of the control loop, for an error above the threshold
+        int speedChanges = 0; ///< changes of the speed of the control loop
+        int waits = 0; ///< times that a seek had to wait because the player could not seek to the position
+    };
+    const Stats &stats() const { return m_stats; }
+
 Q_SIGNALS:
     void pingReady(const Araeplay::PingMessage &ping);
 
@@ -75,6 +87,7 @@ private:
     enum class Phase {
         Idle, ///< no state received yet, or waiting for the clock sync
         Loading, ///< waiting until the track is loaded and ready
+        Waiting, ///< the player cannot seek to the position yet (a stream that the player has not read to there): wait for data
         Seeking, ///< the player is held paused and a seek is running
         Starting, ///< the player is held paused until the start time
         Following, ///< the player plays and the controller keeps it in step
@@ -86,6 +99,11 @@ private:
     /// Bring a loaded track to the state of the host: hold it paused, or seek and start.
     void begin();
     void beginSeek();
+    /// Hold a loaded track paused at the position of the host.
+    void holdPaused();
+    /// The player cannot seek to the position. Try again after a short time.
+    void waitForData();
+    void retryAfterWait();
     void onPlaybackRestarted();
     void scheduleStart();
     void unpause();
@@ -101,6 +119,7 @@ private:
     QTimer m_pingTimer;
     QTimer m_controlTimer;
     QTimer m_startTimer;
+    QTimer m_waitTimer;
     Phase m_phase = Phase::Idle;
     int m_burstSent = 0;
     std::optional<StateMessage> m_state;
@@ -108,7 +127,9 @@ private:
     std::optional<quint64> m_appliedSeq; ///< The seq of the last state that was applied.
     bool m_adopt = false; ///< The player started the next track by itself. The next new track of the host is that track.
     qint64 m_heldPositionNs = 0;
+    qint64 m_waitStartNs = 0;
     double m_appliedSpeed = 1.0;
     std::optional<qint64> m_lastErrorNs;
+    Stats m_stats;
 };
 } // namespace Araeplay
