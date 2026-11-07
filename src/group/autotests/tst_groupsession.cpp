@@ -305,6 +305,35 @@ private Q_SLOTS:
         QVERIFY(decodeResult(encode(Result{1, CommandResult::ItemGone, {}})));
     }
 
+    void theLengthOfASongSurvivesTheEncodingAndHasLimits()
+    {
+        using namespace SessionWire;
+        SongInfo withLength = song(QStringLiteral("a"));
+        withLength.durationMs = 200'440;
+        Command command = add(QStringLiteral("a"));
+        command.song = withLength;
+        const auto back = decodeCommand(encode(CommandMessage{1, command}));
+        QVERIFY(back);
+        QCOMPARE(back->command.song.durationMs, 200'440);
+
+        for (const qint64 wrong : {qint64(-1), SessionLimits::maxSongDurationMs + 1}) {
+            command.song.durationMs = wrong;
+            QVERIFY(!command.song.isValid());
+            QVERIFY(!decodeCommand(encode(CommandMessage{1, command})));
+        }
+        command.song.durationMs = SessionLimits::maxSongDurationMs;
+        QVERIFY(command.song.isValid());
+        QVERIFY(decodeCommand(encode(CommandMessage{1, command})));
+
+        // The host keeps the length that a member sent, and every member sees it.
+        Net net;
+        Net::Peer &sam = net.join(QStringLiteral("Sam"));
+        command.song.durationMs = 185'000;
+        QCOMPARE(net.run(sam, command), CommandResult::Ok);
+        QCOMPARE(net.host.state().queue.last().song.durationMs, 185'000);
+        QCOMPARE(sam.member.state().queue.last().song.durationMs, 185'000);
+    }
+
     void probeSurvivesTheEncodingAndHasLimits()
     {
         using namespace SessionWire;

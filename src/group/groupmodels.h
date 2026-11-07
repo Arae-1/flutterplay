@@ -22,6 +22,7 @@ public:
         AddedByRole,
         IsCurrentRole,
         IsUpcomingRole,
+        DurationMsRole,
     };
 
     using QAbstractListModel::QAbstractListModel;

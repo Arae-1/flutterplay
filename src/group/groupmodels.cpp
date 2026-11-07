@@ -43,6 +43,8 @@ QVariant GroupQueueModel::data(const QModelIndex &index, int role) const
         return item.itemId == m_currentItemId;
     case IsUpcomingRole:
         return item.itemId == m_upcomingItemId;
+    case DurationMsRole:
+        return item.song.durationMs;
     default:
         return {};
     }
@@ -57,7 +59,7 @@ QHash<int, QByteArray> GroupQueueModel::roleNames() const
 {
     return {{ItemIdRole, "itemId"},   {SongIdRole, "songId"},       {TitleRole, "title"},
             {ArtistRole, "artist"},   {AlbumRole, "album"},         {AddedByRole, "addedBy"},
-            {IsCurrentRole, "isCurrent"}, {IsUpcomingRole, "isUpcoming"}};
+            {IsCurrentRole, "isCurrent"}, {IsUpcomingRole, "isUpcoming"}, {DurationMsRole, "durationMs"}};
 }
 
 void GroupMembersModel::setState(const GroupState &state, quint32 selfId)

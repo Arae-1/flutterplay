@@ -180,7 +180,7 @@ ListView {
                 opacity: 0.7
                 elide: Text.ElideRight
             }
-            // The group queue has no favorite state and no length. The records of the group are the song id and the texts.
+            // The group queue has no favorite state. The records of the group are the song id, the texts, and the length.
             FavoriteButton {
                 visible: !root.grouped
                 item: Player.queue.item(delegate.index)
@@ -188,8 +188,8 @@ ListView {
                 revealed: delegate.hovered || delegate.highlighted
             }
             QQC2.Label {
-                visible: !root.compact && !root.grouped
-                text: root.grouped ? "" : Backend.formatDuration(delegate.model.durationMs)
+                visible: !root.compact && delegate.model.durationMs > 0
+                text: Backend.formatDuration(delegate.model.durationMs)
                 opacity: 0.7
             }
         }

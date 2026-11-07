@@ -44,7 +44,7 @@ RepeatMode fromQueueRepeat(PlayQueueModel::RepeatMode repeat)
 
 SongInfo toSongInfo(const Song &song)
 {
-    return {song.id, song.title, song.artistName, song.albumName};
+    return {song.id, song.title, song.artistName, song.albumName, std::clamp<qint64>(song.durationMs, 0, SessionLimits::maxSongDurationMs)};
 }
 
 Song defaultSong(const SongInfo &info)
@@ -54,6 +54,7 @@ Song defaultSong(const SongInfo &info)
     song.title = info.title;
     song.artistName = info.artist;
     song.albumName = info.album;
+    song.durationMs = info.durationMs;
     return song;
 }
 

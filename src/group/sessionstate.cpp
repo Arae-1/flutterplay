@@ -18,7 +18,8 @@ bool fits(const QString &text, int maxChars)
 bool SongInfo::isValid() const
 {
     return !songId.isEmpty() && fits(songId, SessionLimits::maxSongIdChars) && fits(title, SessionLimits::maxTextChars)
-        && fits(artist, SessionLimits::maxTextChars) && fits(album, SessionLimits::maxTextChars);
+        && fits(artist, SessionLimits::maxTextChars) && fits(album, SessionLimits::maxTextChars) && durationMs >= 0
+        && durationMs <= SessionLimits::maxSongDurationMs;
 }
 
 qsizetype GroupState::indexOf(quint64 itemId) const

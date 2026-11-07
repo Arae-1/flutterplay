@@ -52,7 +52,7 @@ public:
     }
     Writer &song(const SongInfo &value)
     {
-        return text(value.songId).text(value.title).text(value.artist).text(value.album);
+        return text(value.songId).text(value.title).text(value.artist).text(value.album).i64(value.durationMs);
     }
     Writer &item(const QueueItem &value)
     {
@@ -136,6 +136,11 @@ public:
         value.title = text(SessionLimits::maxTextChars);
         value.artist = text(SessionLimits::maxTextChars);
         value.album = text(SessionLimits::maxTextChars);
+        value.durationMs = i64();
+        if (value.durationMs < 0 || value.durationMs > SessionLimits::maxSongDurationMs) {
+            m_failed = true;
+            value.durationMs = 0;
+        }
         return value;
     }
     ProbeSample probeSample()

@@ -38,17 +38,21 @@ inline constexpr int maxSongIdChars = 64;
 inline constexpr int maxTextChars = 200; ///< title, artist, album
 inline constexpr int maxNameChars = 32;
 inline constexpr int maxProbeSamples = 5; ///< songs in the server probe at the join
+inline constexpr qint64 maxSongDurationMs = 100LL * 3600 * 1000; ///< the length of a song, in milliseconds
 } // namespace SessionLimits
 
 /// The window for conflicting transport commands of different members, in nanoseconds (DESIGN.md section 6.13).
 inline constexpr qint64 transportDebounceNs = 500'000'000;
 
-/// The song text that the UI shows. The member does not look it up on the server.
+/// The song data that the UI shows. The member does not look it up on the server.
 struct SongInfo {
     QString songId;
     QString title;
     QString artist;
     QString album;
+    /// The length of the song in milliseconds, as the server of the device that put the song in the queue gave it. 0 when it is not known.
+    /// The seek bar shows this length. The length that the player finds in a stream is only an estimate when the server transcodes the song.
+    qint64 durationMs = 0;
 
     bool operator==(const SongInfo &) const = default;
     /// True when the id is not empty and all fields are inside the limits.
