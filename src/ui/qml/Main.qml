@@ -215,7 +215,18 @@ Kirigami.ApplicationWindow {
         drawerOpen: root.ready
         showHeaderWhenCollapsed: false
 
+        // A narrow window shows only the icons of the sidebar. The page keeps the width that it needs.
+        // The button of the sidebar still works. The sidebar goes back to its state when the window is wide again.
+        Binding {
+            target: mainDrawer
+            property: "collapsed"
+            value: true
+            when: root.width < Kirigami.Units.gridUnit * 40
+        }
+
         header: RowLayout {
+            // The collapsed sidebar has only the icons of the actions.
+            visible: !mainDrawer.collapsed
             spacing: Kirigami.Units.smallSpacing
 
             Kirigami.Heading {
@@ -316,7 +327,10 @@ Kirigami.ApplicationWindow {
                 SearchBox {
                     id: searchField
                     objectName: "searchField"
-                    Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+                    // The field gets narrower when the window is narrow. The buttons keep their size.
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: Kirigami.Units.gridUnit * 18
+                    Layout.minimumWidth: Kirigami.Units.gridUnit * 6
                     onSearchRequested: text => root.search(text)
                     onCleared: Search.clear()
                 }

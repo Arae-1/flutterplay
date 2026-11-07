@@ -543,7 +543,7 @@ private Q_SLOTS:
         QTest::keyClick(window, Qt::Key_F9);
         QTRY_COMPARE(panel->property("position").toDouble(), 1.0);
         QQuickItem *tab = nullptr;
-        QTRY_VERIFY((tab = buttonWithText(window, QStringLiteral("Equalizer"))) != nullptr);
+        QTRY_VERIFY((tab = itemNamed(window->contentItem(), QStringLiteral("panelTab_equalizer"))) != nullptr);
         click(window, tab);
         QCOMPARE(fixture.settings.sidePanelModule(), QStringLiteral("equalizer"));
 
@@ -590,7 +590,7 @@ private Q_SLOTS:
         QTest::keyClick(window, Qt::Key_F9);
         QTRY_COMPARE(panel->property("position").toDouble(), 1.0);
         QQuickItem *tab = nullptr;
-        QTRY_VERIFY((tab = buttonWithText(window, QStringLiteral("Equalizer"))) != nullptr);
+        QTRY_VERIFY((tab = itemNamed(window->contentItem(), QStringLiteral("panelTab_equalizer"))) != nullptr);
         click(window, tab);
         QQuickItem *link = nullptr;
         QTRY_VERIFY((link = itemNamed(window->contentItem(), QStringLiteral("audioSettingsLink"))) != nullptr);
@@ -649,7 +649,7 @@ private Q_SLOTS:
         QTest::keyClick(window, Qt::Key_F9);
         QTRY_COMPARE(panel->property("position").toDouble(), 1.0);
         QQuickItem *tab = nullptr;
-        QTRY_VERIFY((tab = buttonWithText(window, QStringLiteral("Equalizer"))) != nullptr);
+        QTRY_VERIFY((tab = itemNamed(window->contentItem(), QStringLiteral("panelTab_equalizer"))) != nullptr);
         click(window, tab);
         QQuickItem *link = nullptr;
         QTRY_VERIFY((link = itemNamed(window->contentItem(), QStringLiteral("audioSettingsLink"))) != nullptr);
@@ -815,7 +815,7 @@ private Q_SLOTS:
 
             // The button of the other module selects it.
             QQuickItem *tab = nullptr;
-            QTRY_VERIFY((tab = buttonWithText(window, QStringLiteral("Now playing"))) != nullptr);
+            QTRY_VERIFY((tab = itemNamed(window->contentItem(), QStringLiteral("panelTab_nowplaying"))) != nullptr);
             click(window, tab);
             QCOMPARE(fixture.settings.sidePanelModule(), QStringLiteral("nowplaying"));
             QCOMPARE(panel->property("activeModule").value<QObject *>()->property("moduleId").toString(), QStringLiteral("nowplaying"));

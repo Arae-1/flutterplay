@@ -42,18 +42,21 @@ Kirigami.ScrollablePage {
             icon.name: "system-users"
             text: i18nc("@info:placeholder", "You are not in a group")
 
-            RowLayout {
+            // The buttons are one below the other, so the placeholder fits in a narrow window.
+            ColumnLayout {
                 Layout.alignment: Qt.AlignHCenter
-                spacing: Kirigami.Units.largeSpacing
+                spacing: Kirigami.Units.smallSpacing
 
                 QQC2.Button {
                     objectName: "hostGroupButton"
+                    Layout.fillWidth: true
                     icon.name: "network-wireless"
                     text: i18nc("@action:button", "Host a group…")
                     onClicked: hostDialog.open()
                 }
                 QQC2.Button {
                     objectName: "joinGroupButton"
+                    Layout.fillWidth: true
                     icon.name: "list-add-user"
                     text: i18nc("@action:button", "Join a group…")
                     onClicked: joinDialog.open()

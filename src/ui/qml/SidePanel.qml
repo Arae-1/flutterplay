@@ -37,7 +37,8 @@ Kirigami.OverlayDrawer {
     // A panel next to the page, not over it. The user opens and closes it with the toggle of the window.
     modal: false
     handleVisible: false
-    width: Kirigami.Units.gridUnit * 20
+    // The panel takes at most half of the window, so the page keeps the other half.
+    width: Math.min(Kirigami.Units.gridUnit * 20, (applicationWindow()?.width ?? 0) / 2)
     padding: 0
 
     // The drawer sets "drawerOpen" itself when its animation ends. That would end a plain binding.
@@ -66,8 +67,13 @@ Kirigami.OverlayDrawer {
                     delegate: QQC2.TabButton {
                         required property PanelModule modelData
 
+                        objectName: "panelTab_" + modelData.moduleId
                         icon.name: modelData.iconName
-                        text: modelData.title
+                        // The modules do not fit in the panel with their titles. The title is the tooltip and the name for screen readers.
+                        Accessible.name: modelData.title
+                        QQC2.ToolTip.text: modelData.title
+                        QQC2.ToolTip.visible: hovered
+                        QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
                         onClicked: AppSettings.sidePanelModule = modelData.moduleId
                     }
                 }

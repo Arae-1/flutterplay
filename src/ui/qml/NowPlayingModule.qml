@@ -54,7 +54,9 @@ PanelModule {
                     opacity: 0.7
                     text: view.hasSong ? view.song.albumName : ""
                 }
-                RowLayout {
+                // A flow, because the panel can be narrower than the heart and the stars side by side.
+                Flow {
+                    Layout.fillWidth: true
                     Layout.leftMargin: Kirigami.Units.largeSpacing
                     Layout.rightMargin: Kirigami.Units.largeSpacing
                     spacing: Kirigami.Units.largeSpacing
