@@ -118,6 +118,7 @@ public:
         QList<int> resumes;
         QString logPath;
         bool trace = false;
+        int maxBitRate = 0; ///< kbps. Above 0: the stream address has maxBitRate, and a seek that the player cannot do loads a stream with timeOffset.
     };
 
     explicit GroupTest(const Settings &settings)
@@ -153,6 +154,9 @@ public:
         }
         m_controller = std::make_unique<PlaybackController>(&m_player, &m_queue);
         m_controller->setStreamUrlProvider([this](const Song &song) { return streamUrl(song.id); });
+        m_controller->setSeekUrlProvider([this](const Song &song, int offsetSeconds) {
+            return m_settings.maxBitRate > 0 ? streamUrl(song.id, offsetSeconds) : QString();
+        });
 
         GroupPlayback::Config config;
         config.songResolver = [](const SongInfo &info) {
@@ -191,12 +195,18 @@ public:
     }
 
 private:
-    QString streamUrl(const QString &id) const
+    QString streamUrl(const QString &id, int offsetSeconds = 0) const
     {
         const QString salt = SubsonicAuth::makeSalt();
         QUrl url(m_settings.serverUrl + QStringLiteral("/rest/stream"));
         QUrlQuery query;
         query.addQueryItem(QStringLiteral("id"), id);
+        if (m_settings.maxBitRate > 0) {
+            query.addQueryItem(QStringLiteral("maxBitRate"), QString::number(m_settings.maxBitRate));
+        }
+        if (offsetSeconds > 0) {
+            query.addQueryItem(QStringLiteral("timeOffset"), QString::number(offsetSeconds));
+        }
         query.addQueryItem(QStringLiteral("u"), fakeUser);
         query.addQueryItem(QStringLiteral("s"), salt);
         query.addQueryItem(QStringLiteral("t"), SubsonicAuth::makeToken(fakePassword, salt));
@@ -231,7 +241,7 @@ private:
 
     void sample()
     {
-        const std::optional<double> pts = m_player.audioPts();
+        const std::optional<double> pts = m_controller->audioPts(); // the position in the song, also for a stream with an offset
         const qint64 at = wallClockNs();
         if (pts) {
             write(QStringLiteral("T %1 %2 audio-pts %3").arg(at).arg(m_role, QString::number(*pts, 'f', 6)));
@@ -415,6 +425,7 @@ int main(int argc, char *argv[])
     addValue(QStringLiteral("interval"), QStringLiteral("Milliseconds between two audio-pts lines."), QStringLiteral("250"));
     addValue(QStringLiteral("timeout"), QStringLiteral("Seconds to wait for the join or for the members."), QStringLiteral("60"));
     addValue(QStringLiteral("max-seconds"), QStringLiteral("Member: stop after this time at the latest."), QStringLiteral("300"));
+    addValue(QStringLiteral("max-bitrate"), QStringLiteral("Max. stream bit rate in kbps, like the setting of the app. With a server that transcodes (--stream-unsized), a member loads a stream with timeOffset when it cannot seek."), QStringLiteral("0"));
     parser.addOption({QStringLiteral("trace"), QStringLiteral("Write the sync trace (ping, pong, state) to the log.")});
     addValue(QStringLiteral("log"), QStringLiteral("Write the log lines to this file instead of stdout."));
     parser.process(app);
@@ -440,6 +451,7 @@ int main(int argc, char *argv[])
     settings.timeoutSeconds = parser.value(QStringLiteral("timeout")).toInt();
     settings.maxSeconds = parser.value(QStringLiteral("max-seconds")).toInt();
     settings.port = parser.value(QStringLiteral("port")).toUShort();
+    settings.maxBitRate = parser.value(QStringLiteral("max-bitrate")).toInt();
     settings.address = parser.value(QStringLiteral("advertise"));
     if (settings.serverUrl.isEmpty() || settings.sampleMs < 10) {
         qCritical() << "The option --server is required, and --interval must be 10 or more.";
