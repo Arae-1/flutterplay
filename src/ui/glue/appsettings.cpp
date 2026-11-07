@@ -11,6 +11,7 @@ namespace
 {
 const QString kVisibleKey = QStringLiteral("Visible");
 const QString kModuleKey = QStringLiteral("Module");
+const QString kSidePanelWidthKey = QStringLiteral("Width");
 const QString kGeneralGroup = QStringLiteral("General");
 const QString kCloseToTrayKey = QStringLiteral("CloseToTray");
 const QString kPlaybackGroup = QStringLiteral("Playback");
@@ -109,6 +110,7 @@ AppSettings::AppSettings(KSharedConfig::Ptr config, QObject *parent)
     , m_sidePanel(m_config, QStringLiteral("SidePanel"))
     , m_sidePanelVisible(m_sidePanel.readEntry(kVisibleKey, false))
     , m_sidePanelModule(m_sidePanel.readEntry(kModuleKey, QString()))
+    , m_sidePanelWidth(qMax(0, m_sidePanel.readEntry(kSidePanelWidthKey, 0)))
     , m_closeToTray(KConfigGroup(m_config, kGeneralGroup).readEntry(kCloseToTrayKey, false))
     , m_notifyOnSongChange(KConfigGroup(m_config, kPlaybackGroup).readEntry(kNotifyOnSongChangeKey, true))
     , m_notifyGroupEvents(KConfigGroup(m_config, kPlaybackGroup).readEntry(kNotifyGroupEventsKey, true))
@@ -393,6 +395,17 @@ void AppSettings::setSidePanelModule(const QString &id)
         m_sidePanel.writeEntry(kModuleKey, id);
         m_config->sync();
         Q_EMIT sidePanelModuleChanged();
+    }
+}
+
+void AppSettings::setSidePanelWidth(int width)
+{
+    width = qMax(0, width);
+    if (m_sidePanelWidth != width) {
+        m_sidePanelWidth = width;
+        m_sidePanel.writeEntry(kSidePanelWidthKey, width);
+        m_config->sync();
+        Q_EMIT sidePanelWidthChanged();
     }
 }
 

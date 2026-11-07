@@ -120,3 +120,18 @@ target_link_libraries(tst_uisidebar PRIVATE
 add_test(NAME tst_uisidebar COMMAND tst_uisidebar)
 set_tests_properties(tst_uisidebar PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent")
+
+# The side panel: resizing, the saved width, the tabs, and a guard against a width loop.
+add_executable(tst_uipanel tst_uipanel.cpp)
+araeplay_add_app_qml(tst_uipanel)
+target_link_libraries(tst_uipanel PRIVATE
+    Araeplay::testing
+    Araeplay::integration
+    Qt6::Test
+    Qt6::Widgets
+    KF6::I18n
+    KF6::I18nQml
+    KF6::IconThemes)
+add_test(NAME tst_uipanel COMMAND tst_uipanel)
+set_tests_properties(tst_uipanel PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent")

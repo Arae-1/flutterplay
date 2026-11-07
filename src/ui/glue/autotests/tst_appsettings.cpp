@@ -539,6 +539,10 @@ private Q_SLOTS:
             settings.setSidePanelVisible(true);
             settings.setSidePanelVisible(true);
             settings.setSidePanelModule(QStringLiteral("nowplaying"));
+            QCOMPARE(settings.sidePanelWidth(), 0);
+            settings.setSidePanelWidth(420);
+            settings.setSidePanelWidth(-5);
+            settings.setSidePanelWidth(420);
             QCOMPARE(visibleSpy.size(), 1);
             QCOMPARE(moduleSpy.size(), 1);
         }
@@ -548,6 +552,7 @@ private Q_SLOTS:
         AppSettings settings(second);
         QVERIFY(settings.sidePanelVisible());
         QCOMPARE(settings.sidePanelModule(), QStringLiteral("nowplaying"));
+        QCOMPARE(settings.sidePanelWidth(), 420);
     }
 };
 
