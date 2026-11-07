@@ -8,3 +8,6 @@
 .vscode/
 .idea/
 /dist/
+
+__pycache__/
+*.pyc
