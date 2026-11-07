@@ -410,11 +410,15 @@ private Q_SLOTS:
             options.audioOutput = QStringLiteral("null");
             QVERIFY(playback.initialize(options));
             Scrobbler scrobbler(&session, &playback);
+            LyricsController lyrics(&session, &playback);
             AppSettings settings(KSharedConfig::openConfig(file, KConfig::SimpleConfig));
             settings.bindQueue(&playback);
             settings.bindStreaming(&playback);
             settings.bindReplayGain(playback.replayGain());
             settings.bindScrobbler(&scrobbler);
+            settings.bindLyrics(&lyrics);
+            QVERIFY(!lyrics.lookupOnLrclib());
+            lyrics.setLookupOnLrclib(true);
 
             playback.setRestoreQueue(false);
             settings.setCloseToTray(true);
@@ -442,6 +446,7 @@ private Q_SLOTS:
             QCOMPARE(playback.queueWriteInterval(), 15);
             QVERIFY(scrobbler.isEnabled());
             QVERIFY(!scrobbler.isPrivateMode());
+            QVERIFY(!lyrics.lookupOnLrclib());
             QCOMPARE(playback.maxStreamBitRate(), 128);
 
             settings.resetAudio();

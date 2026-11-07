@@ -17,6 +17,7 @@
 #include <QApplication>
 #include <QDir>
 #include <QIcon>
+#include <QQmlProperty>
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QSignalSpy>
@@ -653,6 +654,57 @@ private Q_SLOTS:
         QTRY_VERIFY(itemNamed(window, QStringLiteral("playPauseButton"))->isEnabled());
         group->leave();
         QTRY_VERIFY(!chip->isVisible());
+    }
+
+    void theLyricsFollowTheSongOfTheGroupAndAMemberCannotSeekWhenTheHostControls()
+    {
+        UiFixture fixture(configFile("lyrics"));
+        // The song of the group is the song 1 of the helper: the lyrics of that song id.
+        Testing::FakeNavidrome::FakeLyrics lyrics;
+        lyrics.synced = true;
+        for (int i = 0; i < 10; ++i) {
+            lyrics.lines.append({1'000 * (i + 1), QStringLiteral("Group line %1").arg(i)});
+        }
+        fixture.server.lyrics.insert(QStringLiteral("s0-0-1"), lyrics);
+        QVERIFY(fixture.load());
+        fixture.window->resize(1400, 700);
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(fixture.activate());
+        Peer peer(m_peerDirectory, fixture.server);
+        QVERIFY(peer.start());
+        QVERIFY(peer.group()->host(QStringLiteral("Sam’s group"), GroupMode::Equal));
+        peer.group()->add(makeSong(1));
+        QVERIFY(joinPeer(fixture, peer, QStringLiteral("Robin")));
+        GroupPlayback *group = fixture.playback.group();
+        QTRY_COMPARE(group->queue()->rowCount(), 1);
+        fixture.settings.setSidePanelModule(QStringLiteral("lyrics"));
+        fixture.settings.setSidePanelVisible(true);
+        QTest::qWait(700);
+
+        peer.group()->playItem(qobject_cast<GroupQueueModel *>(peer.group()->queue())->itemIdAt(0));
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.playback.controller()->queue()->currentSong().id, QStringLiteral("s0-0-1"), 15'000);
+        // The lyrics are the lyrics of the song of the group.
+        QTRY_VERIFY(fixture.lyrics->hasLyrics());
+        QVERIFY(fixture.lyrics->isSynced());
+        QCOMPARE(fixture.lyrics->lines()->index(0, 0).data(Qt::UserRole + 1).toString(), QStringLiteral("Group line 0"));
+
+        // Mode 1: the member controls the playback.
+        QVERIFY(fixture.lyrics->canSeek());
+        QQuickItem *line = nullptr;
+        QTRY_VERIFY((line = itemNamed(fixture.window, QStringLiteral("lyricLine_4"))) != nullptr);
+
+        // Mode 2: the host controls. The member cannot seek, and the click does nothing.
+        peer.group()->setMode(GroupMode::HostControl);
+        QTRY_VERIFY(!group->canControl());
+        QVERIFY(!fixture.lyrics->canSeek());
+        const qint64 positionBefore = fixture.playback.controller()->positionMs();
+        fixture.lyrics->seekToLine(8);
+        click(fixture.window, line);
+        QTest::qWait(500);
+        // The song plays on at its own pace: a seek to line 8 (9 s) would be far ahead of the position.
+        QVERIFY(fixture.playback.controller()->positionMs() < positionBefore + 5'000);
+        QVERIFY(fixture.playback.controller()->positionMs() < 9'000);
+        group->leave();
     }
 
     void theQueueGoesThroughTheGroupAndTheModeForbidsTheChanges()
