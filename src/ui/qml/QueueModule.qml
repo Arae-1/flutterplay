@@ -1,17 +1,48 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import QtQuick.Controls as QQC2
+import QtQuick.Dialogs
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import local.arae.araeplay.app
 
-/// The module of the side panel with the play queue: a header with the switch for the clock times, the list, and a footer with the time that is left.
+/// The module of the side panel with the play queue: a header with the menu for sharing the queue and the switch for the clock times, the list, and a footer with the time that is left.
 PanelModule {
     moduleId: "queue"
     title: i18nc("@title:tab side panel", "Queue")
     iconName: "view-media-playlist"
     component: ColumnLayout {
         spacing: 0
+
+        // A text field for the copy of the code. The text of a label cannot be copied to the clipboard.
+        TextEdit {
+            id: clipboardHelper
+
+            visible: false
+        }
+        QueueImportDialog {
+            id: importDialog
+        }
+        FileDialog {
+            id: saveDialog
+
+            title: i18nc("@title:window", "Save the queue to a file")
+            fileMode: FileDialog.SaveFile
+            defaultSuffix: "araeplay-queue"
+            nameFilters: [i18nc("@item:inlistbox file type filter", "Queue files (*.araeplay-queue)"), i18nc("@item:inlistbox file type filter", "All files (*)")]
+            onAccepted: {
+                if (Player.sharing.saveToFile(selectedFile)) {
+                    applicationWindow().showPassiveNotification(i18nc("@info:status", "Queue saved"));
+                }
+            }
+        }
+        Connections {
+            target: Player.sharing
+
+            function onFailed(text: string): void {
+                applicationWindow().showPassiveNotification(text);
+            }
+        }
 
         QQC2.ToolBar {
             Layout.fillWidth: true
@@ -23,6 +54,61 @@ PanelModule {
                     text: i18nc("@title queue list", "Queue")
                     font.bold: true
                     elide: Text.ElideRight
+                }
+                QQC2.ToolButton {
+                    objectName: "queueMenuButton"
+                    icon.name: "application-menu"
+                    display: QQC2.AbstractButton.IconOnly
+                    text: i18nc("@action:button", "Share the queue")
+                    QQC2.ToolTip.text: text
+                    QQC2.ToolTip.visible: hovered && !shareMenu.visible
+                    QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                    onClicked: shareMenu.visible ? shareMenu.close() : shareMenu.popup(this, 0, height)
+
+                    QQC2.Menu {
+                        id: shareMenu
+
+                        objectName: "queueShareMenu"
+
+                        QQC2.MenuItem {
+                            objectName: "queueCopyCodeItem"
+                            icon.name: "edit-copy"
+                            text: i18nc("@action:inmenu", "Copy queue code")
+                            enabled: Player.queue.count > 0
+                            QQC2.ToolTip.text: i18nc("@info:tooltip", "Copy a text that holds the songs of the queue. Other users can load it.")
+                            QQC2.ToolTip.visible: hovered
+                            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                            onTriggered: {
+                                const code = Player.sharing.queueCode();
+                                if (code.length > 0) {
+                                    clipboardHelper.text = code;
+                                    clipboardHelper.selectAll();
+                                    clipboardHelper.copy();
+                                    applicationWindow().showPassiveNotification(i18nc("@info:status", "Queue code copied"));
+                                }
+                            }
+                        }
+                        QQC2.MenuItem {
+                            objectName: "queueSaveFileItem"
+                            icon.name: "document-save"
+                            text: i18nc("@action:inmenu", "Save queue to file…")
+                            enabled: Player.queue.count > 0
+                            QQC2.ToolTip.text: i18nc("@info:tooltip", "Save the queue code to a file. Use this for a long queue.")
+                            QQC2.ToolTip.visible: hovered
+                            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                            onTriggered: saveDialog.open()
+                        }
+                        QQC2.MenuSeparator {}
+                        QQC2.MenuItem {
+                            objectName: "queueLoadItem"
+                            icon.name: "document-open"
+                            text: i18nc("@action:inmenu", "Load queue code or file…")
+                            QQC2.ToolTip.text: i18nc("@info:tooltip", "Add the songs of a queue code or of a queue file")
+                            QQC2.ToolTip.visible: hovered
+                            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                            onTriggered: importDialog.open()
+                        }
+                    }
                 }
                 QQC2.ToolButton {
                     objectName: "queueClockToggle"

@@ -35,6 +35,7 @@ function(araeplay_add_app_qml target)
         ${dir}/qml/PanelModule.qml
         ${dir}/qml/QueueList.qml
         ${dir}/qml/QueueModule.qml
+        ${dir}/qml/QueueImportDialog.qml
         ${dir}/qml/SearchBox.qml
         ${dir}/qml/SeekBar.qml
         ${dir}/qml/SidePanel.qml

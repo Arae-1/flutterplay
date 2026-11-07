@@ -2,19 +2,27 @@
 // The queue in the side panel: the length of each song, the time that is left, the clock times, the covers, and the layout while a song plays.
 #include "uifixture.h"
 
+#include "core/library/libraryservice.h"
+#include "core/library/librarystore.h"
+#include "core/queue/queuecode.h"
 #include "group/groupplayback.h"
 
 #include <KIconTheme>
 #include <KLocalizedString>
 
 #include <QApplication>
+#include <QClipboard>
+#include <QJSValue>
 #include <QDir>
+#include <QFile>
 #include <QIcon>
 #include <QLocale>
 #include <QMutex>
 #include <QMutexLocker>
+#include <QQmlApplicationEngine>
 #include <QQuickItem>
 #include <QQuickStyle>
+#include <QSignalSpy>
 #include <QTest>
 
 #include <clocale>
@@ -150,6 +158,67 @@ void save(QQuickWindow *window, const QString &name)
         QTest::qWait(500);
         QVERIFY(window->grabWindow().save(QDir(directory).filePath(name + QStringLiteral(".png"))));
     }
+}
+
+/// The item of a menu with an object name. The items of a menu are not children of the menu in the tree of objects.
+QObject *menuItemNamed(QQmlApplicationEngine &engine, QObject *menu, const QString &name)
+{
+    const QJSValue find = engine.evaluate(QStringLiteral(
+        "(function(menu, name) {"
+        "  for (var i = 0; i < menu.count; ++i) {"
+        "    if (menu.itemAt(i).objectName === name) { return menu.itemAt(i); }"
+        "  }"
+        "  return null;"
+        "})"));
+    return find.call({engine.newQObject(menu), name}).toQObject();
+}
+
+bool hasText(QQuickWindow *window, const QString &text)
+{
+    for (QQuickItem *item : itemsBelow(window->contentItem())) {
+        if (item->isVisible() && item->property("text").toString() == text) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// The visible button with a text.
+QQuickItem *buttonWithText(QQuickWindow *window, const QString &text)
+{
+    for (QQuickItem *item : itemsBelow(window->contentItem())) {
+        if (item->isVisible() && item->metaObject()->indexOfProperty("text") >= 0 && item->property("text").toString() == text
+            && item->metaObject()->indexOfSignal("clicked()") >= 0) {
+            return item;
+        }
+    }
+    return nullptr;
+}
+
+void click(QQuickWindow *window, QQuickItem *item)
+{
+    const QPoint point = item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint();
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, point);
+}
+
+/// Remove the songs from the library cache of the session, so that the code import has to ask the server.
+bool emptyLibraryCache(Session &session)
+{
+    bool done = false;
+    session.library()->run<bool>(
+        [](LibraryStore &store) {
+            return store.prune(store.nextGeneration());
+        },
+        &session,
+        [&done](bool) {
+            done = true;
+        });
+    return QTest::qWaitFor([&done]() { return done; }, 5'000);
+}
+
+QString codeOf(const QStringList &ids)
+{
+    return QueueCode::encode(ids);
 }
 
 QString clockText(const QDateTime &start, qint64 offsetMs)
@@ -366,6 +435,338 @@ private Q_SLOTS:
         QVERIFY2(queueCovers.contains(QStringLiteral("thumb-0")), qPrintable(queueCovers.join(QLatin1Char(' '))));
         QVERIFY(!queueCovers.contains(QStringLiteral("thumb-499")));
         save(fixture.window, QStringLiteral("queue-many-rows"));
+    }
+
+    void theQueueMenuHasTheShareEntriesAndTheyNeedASong()
+    {
+        UiFixture fixture(configFile("sharemenu"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(fixture.activate());
+        fixture.window->resize(1000, 700);
+        showQueue(fixture);
+        QQuickItem *button = itemNamed(fixture.window, QStringLiteral("queueMenuButton"));
+        QVERIFY(button);
+        QObject *menu = button->findChild<QObject *>(QStringLiteral("queueShareMenu"));
+        QVERIFY(menu);
+        QObject *copy = menuItemNamed(fixture.engine, menu, QStringLiteral("queueCopyCodeItem"));
+        QObject *saveItem = menuItemNamed(fixture.engine, menu, QStringLiteral("queueSaveFileItem"));
+        QObject *load = menuItemNamed(fixture.engine, menu, QStringLiteral("queueLoadItem"));
+        QVERIFY(copy && saveItem && load);
+        QCOMPARE(copy->property("text").toString(), QStringLiteral("Copy queue code"));
+        QCOMPARE(saveItem->property("text").toString(), QStringLiteral("Save queue to file…"));
+        QCOMPARE(load->property("text").toString(), QStringLiteral("Load queue code or file…"));
+        QVERIFY(!copy->property("enabled").toBool());
+        QVERIFY(!saveItem->property("enabled").toBool());
+        QVERIFY(load->property("enabled").toBool());
+
+        fixture.playback.queue()->replace(makeSongs(3, 60'000), 0);
+        QTRY_VERIFY(copy->property("enabled").toBool());
+        QVERIFY(saveItem->property("enabled").toBool());
+
+        click(fixture.window, button);
+        QTRY_VERIFY(menu->property("visible").toBool());
+        QTest::qWait(300);
+        save(fixture.window, QStringLiteral("share-menu"));
+    }
+
+    void copyQueueCodePutsTheIdsOnTheClipboardAndShowsAMessage()
+    {
+        UiFixture fixture(configFile("sharecopy"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(fixture.activate());
+        showQueue(fixture);
+        // Song 0 and song 3 have the same id: the queue holds a song twice.
+        fixture.playback.queue()->replace(makeSongs(4, 60'000), 0);
+        QObject *menu = itemNamed(fixture.window, QStringLiteral("queueMenuButton"))->findChild<QObject *>(QStringLiteral("queueShareMenu"));
+        QObject *copy = menuItemNamed(fixture.engine, menu, QStringLiteral("queueCopyCodeItem"));
+        QGuiApplication::clipboard()->clear();
+        QTest::failOnWarning(QRegularExpression(QStringLiteral("is not a function")));
+        QVERIFY(QMetaObject::invokeMethod(copy, "triggered"));
+        QTRY_VERIFY(QGuiApplication::clipboard()->text().startsWith(QLatin1String("araeplay-queue:1:")));
+        QTRY_VERIFY(hasText(fixture.window, QStringLiteral("Queue code copied")));
+        const QueueCode::Decoded decoded = QueueCode::decode(QGuiApplication::clipboard()->text());
+        QVERIFY(decoded.ok());
+        QCOMPARE(decoded.ids, (QStringList{QStringLiteral("s0-0-0"), QStringLiteral("s0-0-1"), QStringLiteral("s0-0-2"), QStringLiteral("s0-0-0")}));
+        // The code holds the ids and nothing else.
+        QVERIFY(!QGuiApplication::clipboard()->text().contains(fixture.server.user));
+        QVERIFY(!QGuiApplication::clipboard()->text().contains(QStringLiteral("127.0.0.1")));
+    }
+
+    void anImportFromTheCacheNeedsNoRequestAndCountsTheUnknownIds()
+    {
+        UiFixture fixture(configFile("importcache"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QQuickWindow *window = fixture.window;
+        Q_UNUSED(window);
+        QueueSharing *sharing = fixture.playback.sharing();
+        fixture.server.clearHits();
+        QVERIFY(sharing->load(codeOf({QStringLiteral("s0-0-1"), QStringLiteral("nope"), QStringLiteral("s0-0-2"), QStringLiteral("s0-0-1")})));
+        QTRY_COMPARE(sharing->state(), QueueSharing::State::Ready);
+        QCOMPARE(sharing->found(), 3);
+        QCOMPARE(sharing->missing(), 1);
+        QCOMPARE(sharing->total(), 3);
+        QVERIFY(sharing->summaryText().startsWith(QStringLiteral("3 songs · ")));
+        QCOMPARE(sharing->missingText(), QStringLiteral("1 song is not available on this server."));
+        // Only the id that the cache does not hold goes to the server.
+        QCOMPARE(fixture.server.hits(QStringLiteral("/rest/getSong")), 1);
+    }
+
+    void anImportAsksTheServerForSongsThatTheCacheLacks()
+    {
+        UiFixture fixture(configFile("importserver"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(emptyLibraryCache(fixture.session));
+        QueueSharing *sharing = fixture.playback.sharing();
+        QStringList ids{QStringLiteral("s0-0-1"), QStringLiteral("s1-0-2")};
+        for (int i = 0; i < 40; ++i) {
+            ids.append(QStringLiteral("x%1").arg(i));
+        }
+        fixture.server.clearHits();
+        QVERIFY(sharing->load(codeOf(ids)));
+        QCOMPARE(sharing->state(), QueueSharing::State::Resolving);
+        QTRY_COMPARE(sharing->state(), QueueSharing::State::Ready);
+        QCOMPARE(fixture.server.hits(QStringLiteral("/rest/getSong")), 42);
+        QCOMPARE(sharing->resolved(), 42);
+        QCOMPARE(sharing->found(), 2);
+        QCOMPARE(sharing->missing(), 40);
+        // The songs keep the order of the code, and they are complete songs.
+        QVERIFY(sharing->apply(QueueSharing::Mode::AddToEnd).contains(QStringLiteral("Added 2 songs.")));
+        QCOMPARE(fixture.playback.queue()->songAt(0).id, QStringLiteral("s0-0-1"));
+        QCOMPARE(fixture.playback.queue()->songAt(1).id, QStringLiteral("s1-0-2"));
+        QVERIFY(!fixture.playback.queue()->songAt(1).title.isEmpty());
+    }
+
+    void anAnswerThatSaysNothingStopsTheImport()
+    {
+        UiFixture fixture(configFile("importoffline"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(emptyLibraryCache(fixture.session));
+        fixture.server.offline = true;
+        QueueSharing *sharing = fixture.playback.sharing();
+        QVERIFY(sharing->load(codeOf({QStringLiteral("s0-0-1")})));
+        QTRY_COMPARE(sharing->state(), QueueSharing::State::Failed);
+        QVERIFY(!sharing->errorText().isEmpty());
+    }
+
+    void theThreeModesChangeTheLocalQueue()
+    {
+        UiFixture fixture(configFile("importmodes"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QueueSharing *sharing = fixture.playback.sharing();
+        PlayQueueModel *queue = fixture.playback.queue();
+        queue->replace({makeSong(0, 1000), makeSong(1, 1000), makeSong(2, 1000)}, 0); // s0-0-0, s0-0-1, s0-0-2
+        const auto ids = [queue]() {
+            QStringList result;
+            for (const Song &song : queue->songs()) {
+                result.append(song.id);
+            }
+            return result;
+        };
+        const QString code = codeOf({QStringLiteral("s1-0-0"), QStringLiteral("gone"), QStringLiteral("s1-0-1")});
+
+        QVERIFY(sharing->load(code));
+        QTRY_COMPARE(sharing->state(), QueueSharing::State::Ready);
+        QCOMPARE(sharing->apply(QueueSharing::Mode::AddToEnd), QStringLiteral("Added 2 songs. 1 was not available on this server."));
+        QCOMPARE(sharing->state(), QueueSharing::State::Idle);
+        QCOMPARE(ids(), (QStringList{QStringLiteral("s0-0-0"), QStringLiteral("s0-0-1"), QStringLiteral("s0-0-2"), QStringLiteral("s1-0-0"), QStringLiteral("s1-0-1")}));
+
+        queue->replace({makeSong(0, 1000), makeSong(1, 1000), makeSong(2, 1000)}, 0);
+        QVERIFY(sharing->load(code));
+        QTRY_COMPARE(sharing->state(), QueueSharing::State::Ready);
+        QVERIFY(!sharing->apply(QueueSharing::Mode::AddNext).isEmpty());
+        QCOMPARE(ids(), (QStringList{QStringLiteral("s0-0-0"), QStringLiteral("s1-0-0"), QStringLiteral("s1-0-1"), QStringLiteral("s0-0-1"), QStringLiteral("s0-0-2")}));
+
+        QVERIFY(sharing->load(codeOf({QStringLiteral("s2-0-0")})));
+        QTRY_COMPARE(sharing->state(), QueueSharing::State::Ready);
+        QCOMPARE(sharing->apply(QueueSharing::Mode::Replace), QStringLiteral("Added 1 song."));
+        QCOMPARE(ids(), (QStringList{QStringLiteral("s2-0-0")}));
+
+        // Nothing happens when the state is not Ready.
+        QVERIFY(sharing->apply(QueueSharing::Mode::AddToEnd).isEmpty());
+        QCOMPARE(queue->count(), 1);
+    }
+
+    void aCodeWithoutAvailableSongsAddsNothing()
+    {
+        UiFixture fixture(configFile("importnone"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QueueSharing *sharing = fixture.playback.sharing();
+        QVERIFY(sharing->load(codeOf({QStringLiteral("nope"), QStringLiteral("nada")})));
+        QTRY_COMPARE(sharing->state(), QueueSharing::State::Ready);
+        QCOMPARE(sharing->found(), 0);
+        QVERIFY(sharing->apply(QueueSharing::Mode::AddToEnd).isEmpty());
+        QCOMPARE(fixture.playback.queue()->count(), 0);
+    }
+
+    void everyErrorHasItsOwnText()
+    {
+        UiFixture fixture(configFile("importerrors"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QueueSharing *sharing = fixture.playback.sharing();
+        fixture.server.clearHits();
+        QStringList texts;
+        const QString good = codeOf({QStringLiteral("s0-0-1")});
+        QString newer = good;
+        newer.replace(QLatin1String("queue:1:"), QLatin1String("queue:2:"));
+        QString damaged = good;
+        damaged[damaged.size() - 3] = damaged.at(damaged.size() - 3) == QLatin1Char('A') ? QLatin1Char('B') : QLatin1Char('A');
+        for (const QString &text : {QStringLiteral("hello"), newer, damaged, QString(QStringLiteral("araeplay-queue:1:") + QString(3'000'000, QLatin1Char('A')))}) {
+            QVERIFY(!sharing->load(text));
+            QCOMPARE(sharing->state(), QueueSharing::State::Failed);
+            QVERIFY(!sharing->errorText().isEmpty());
+            texts.append(sharing->errorText());
+        }
+        texts.removeDuplicates();
+        QCOMPARE(texts.size(), 4);
+        QCOMPARE(sharing->errorText(), QStringLiteral("This queue code is too large."));
+        // The ids of a code with a bad id never reach the server.
+        QByteArray payload("s0-0-1\n../../x");
+        QByteArray data;
+        const quint32 sum = QueueCode::crc32(payload);
+        for (int shift = 24; shift >= 0; shift -= 8) {
+            data.append(char((sum >> shift) & 0xFF));
+        }
+        data += qCompress(payload, 9);
+        QVERIFY(!sharing->load(QStringLiteral("araeplay-queue:1:") + QString::fromLatin1(data.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals))));
+        QCOMPARE(sharing->errorText(), QStringLiteral("This queue code contains a song that is not valid."));
+        QCOMPARE(fixture.server.hits(QStringLiteral("/rest/getSong")), 0);
+        // A good code after an error works.
+        QVERIFY(sharing->load(good));
+        QTRY_COMPARE(sharing->state(), QueueSharing::State::Ready);
+    }
+
+    void theQueueSavesToAFileAndLoadsFromIt()
+    {
+        UiFixture fixture(configFile("sharefile"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QueueSharing *sharing = fixture.playback.sharing();
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QUrl file = QUrl::fromLocalFile(dir.filePath(QStringLiteral("queue.araeplay-queue")));
+
+        QSignalSpy failed(sharing, &QueueSharing::failed);
+        QVERIFY(!sharing->saveToFile(file)); // The queue is empty.
+        QCOMPARE(failed.size(), 1);
+        fixture.playback.queue()->replace(makeSongs(3, 60'000), 0);
+        QVERIFY(sharing->saveToFile(file));
+        QFile saved(file.toLocalFile());
+        QVERIFY(saved.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(saved.readAll()).trimmed(), sharing->queueCode());
+        QVERIFY(!sharing->saveToFile(QUrl::fromLocalFile(dir.filePath(QStringLiteral("no/such/dir/file")))));
+        QVERIFY(!sharing->saveToFile(QUrl(QStringLiteral("https://example.invalid/file"))));
+
+        fixture.playback.queue()->replace({makeSong(7, 1000)}, 0);
+        QVERIFY(sharing->loadFile(file));
+        QTRY_COMPARE(sharing->state(), QueueSharing::State::Ready);
+        QCOMPARE(sharing->found(), 3);
+        QVERIFY(!sharing->loadFile(QUrl::fromLocalFile(dir.filePath(QStringLiteral("missing")))));
+        QCOMPARE(sharing->errorText(), QStringLiteral("The file cannot be read."));
+        QFile big(dir.filePath(QStringLiteral("big")));
+        QVERIFY(big.open(QIODevice::WriteOnly));
+        big.write(QByteArray(QueueCode::kMaxFileBytes + 1, 'a'));
+        big.close();
+        QVERIFY(!sharing->loadFile(QUrl::fromLocalFile(big.fileName())));
+        QCOMPARE(sharing->errorText(), QStringLiteral("This queue code is too large."));
+    }
+
+    void theDialogReadsACodeShowsTheCountsAndAddsTheSongs()
+    {
+        UiFixture fixture(configFile("sharedialog"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(fixture.activate());
+        fixture.window->resize(1000, 700);
+        showQueue(fixture);
+        QQuickWindow *window = fixture.window;
+        QQuickItem *button = itemNamed(window, QStringLiteral("queueMenuButton"));
+        QObject *menu = button->findChild<QObject *>(QStringLiteral("queueShareMenu"));
+        QObject *load = menuItemNamed(fixture.engine, menu, QStringLiteral("queueLoadItem"));
+        QVERIFY(QMetaObject::invokeMethod(load, "triggered"));
+        QTRY_VERIFY(itemNamed(window, QStringLiteral("queueCodeField")) && itemNamed(window, QStringLiteral("queueCodeField"))->isVisible());
+        QQuickItem *field = itemNamed(window, QStringLiteral("queueCodeField"));
+        QTest::qWait(600); // The dialog moves while it opens.
+
+        // A damaged code gives the error in the dialog, and the text stays.
+        field->setProperty("text", QStringLiteral("araeplay-queue:1:abcdef"));
+        QTRY_VERIFY(buttonWithText(window, QStringLiteral("Load")));
+        click(window, buttonWithText(window, QStringLiteral("Load")));
+        QTRY_VERIFY(itemNamed(window, QStringLiteral("queueImportError"))->isVisible());
+        QCOMPARE(itemNamed(window, QStringLiteral("queueImportError"))->property("text").toString(), QStringLiteral("This queue code is damaged. Copy it again from its source."));
+        QCOMPARE(field->property("text").toString(), QStringLiteral("araeplay-queue:1:abcdef"));
+        QTest::qWait(300);
+        save(window, QStringLiteral("share-load-error"));
+
+        // A good code, with line breaks and quotes from a chat.
+        QString code = codeOf({QStringLiteral("s0-0-1"), QStringLiteral("s0-0-2"), QStringLiteral("gone")});
+        code.insert(20, QLatin1String("\r\n"));
+        field->setProperty("text", QString(QLatin1String("\"") + code + QLatin1String("\"\n")));
+        click(window, buttonWithText(window, QStringLiteral("Load")));
+        QTRY_VERIFY(itemNamed(window, QStringLiteral("queueImportSummary"))->isVisible());
+        QVERIFY(itemNamed(window, QStringLiteral("queueImportSummary"))->property("text").toString().startsWith(QStringLiteral("2 songs · ")));
+        QCOMPARE(itemNamed(window, QStringLiteral("queueImportMissing"))->property("text").toString(), QStringLiteral("1 song is not available on this server."));
+        QVERIFY(buttonWithText(window, QStringLiteral("Replace the queue")));
+        QVERIFY(buttonWithText(window, QStringLiteral("Add next")));
+        QVERIFY(buttonWithText(window, QStringLiteral("Add to end")));
+        QTest::qWait(300);
+        save(window, QStringLiteral("share-import"));
+
+        click(window, buttonWithText(window, QStringLiteral("Add to end")));
+        QTRY_COMPARE(fixture.playback.queue()->count(), 2);
+        QTRY_VERIFY(hasText(window, QStringLiteral("Added 2 songs. 1 was not available on this server.")));
+        QTRY_VERIFY(!itemNamed(window, QStringLiteral("queueImportSummary")) || !itemNamed(window, QStringLiteral("queueImportSummary"))->isVisible());
+    }
+
+    void inAGroupTheImportFollowsTheRulesOfTheMode()
+    {
+        UiFixture fixture(configFile("sharegroup"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(fixture.activate());
+        Peer peer(m_peerDirectory, fixture.server);
+        QVERIFY(peer.start());
+        GroupPlayback *host = peer.playback.group();
+        QVERIFY(host->host(QStringLiteral("Mode 1"), GroupMode::Equal));
+        host->add(makeSong(0, 60'000));
+        GroupPlayback *group = fixture.playback.group();
+        QueueSharing *sharing = fixture.playback.sharing();
+        group->join(QStringLiteral("127.0.0.1"), host->port(), host->joinKey(), QStringLiteral("Robin"));
+        QVERIFY(QTest::qWaitFor([group]() { return group->inGroup(); }, 10'000));
+        QTRY_COMPARE(fixture.playback.queue()->count(), 1);
+
+        // Mode 1: a member may add and replace.
+        QVERIFY(sharing->canReplace());
+        QVERIFY(sharing->load(codeOf({QStringLiteral("s1-0-0"), QStringLiteral("s1-0-1")})));
+        QTRY_COMPARE(sharing->state(), QueueSharing::State::Ready);
+        QVERIFY(!sharing->apply(QueueSharing::Mode::AddToEnd).isEmpty());
+        QTRY_COMPARE(host->queue()->rowCount(), 3);
+        QVERIFY(sharing->load(codeOf({QStringLiteral("s2-0-0")})));
+        QTRY_COMPARE(sharing->state(), QueueSharing::State::Ready);
+        QVERIFY(!sharing->apply(QueueSharing::Mode::Replace).isEmpty());
+        QTRY_COMPARE(host->queue()->rowCount(), 1);
+
+        // Mode 2: the songs become suggestions, and the queue cannot be replaced.
+        host->setMode(GroupMode::HostControl);
+        QTRY_VERIFY(!group->canControl());
+        QTRY_VERIFY(!sharing->canReplace());
+        QSignalSpy suggested(group, &GroupPlayback::suggested);
+        QVERIFY(sharing->load(codeOf({QStringLiteral("s3-0-0"), QStringLiteral("s3-0-1")})));
+        QTRY_COMPARE(sharing->state(), QueueSharing::State::Ready);
+        QVERIFY(sharing->apply(QueueSharing::Mode::Replace).isEmpty());
+        QCOMPARE(sharing->state(), QueueSharing::State::Ready); // Refused: the import stays.
+        QVERIFY(sharing->apply(QueueSharing::Mode::AddToEnd).isEmpty()); // The group shows its own message.
+        QCOMPARE(suggested.size(), 1);
+        QCOMPARE(suggested.constFirst().constFirst().toInt(), 2);
+        QTRY_COMPARE(host->suggestionCount(), 2);
+        QCOMPARE(host->queue()->rowCount(), 1);
     }
 
     void aSongInAGroupWithoutCoverIdShowsTheCoverOfItsSongId()
