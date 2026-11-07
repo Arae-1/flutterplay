@@ -5,6 +5,7 @@
 #include "group/groupwire.h"
 #include "group/syncguest.h"
 #include "group/synchost.h"
+#include "group/synclog.h"
 
 #include <QDataStream>
 #include <QIODevice>
@@ -93,6 +94,7 @@ SyncHostLink::SyncHostLink(SyncHost &host, GroupHostTransport &transport, QObjec
         m_transport.send(member, quint8(MessageType::State), SyncWire::encode(m_host.currentState()));
     });
     connect(&m_host, &SyncHost::stateChanged, this, [this](const StateMessage &state) {
+        qCDebug(syncLog).noquote() << "state-send seq" << state.seq << "host-time" << state.hostTimeNs << "position" << state.positionNs;
         m_transport.sendToAll(quint8(MessageType::State), SyncWire::encode(state));
     });
 }

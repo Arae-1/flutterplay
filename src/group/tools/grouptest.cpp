@@ -8,6 +8,8 @@
 // Log lines (one per line, to stdout or to the file of --log):
 //   T <ns> <role> audio-pts <seconds>   <ns> is CLOCK_REALTIME in nanoseconds, taken right after the player was read.
 //   T <ns> <role> event <text>          an event of the role.
+//   T <ns> <role> trace <text>          with --trace: a line of the sync trace. The times in the text are on the sync clock
+//                                       (CLOCK_MONOTONIC_RAW), which the containers of one kernel share.
 // The host also prints "JOIN key=<key> address=<address>:<port>" when it listens.
 // Exit codes: 0 ok, 2 wrong arguments, 3 the join failed or the group did not form, 4 the connection was lost.
 
@@ -20,6 +22,7 @@
 #include <QCommandLineParser>
 #include <QCoreApplication>
 #include <QFile>
+#include <QLoggingCategory>
 #include <QHostAddress>
 #include <QMetaEnum>
 #include <QNetworkInterface>
@@ -89,6 +92,9 @@ QString defaultAddress()
     return QStringLiteral("127.0.0.1");
 }
 
+class GroupTest;
+GroupTest *traceTarget = nullptr;
+
 class GroupTest : public QObject
 {
     Q_OBJECT
@@ -110,6 +116,7 @@ public:
         QList<int> pauses;
         QList<int> resumes;
         QString logPath;
+        bool trace = false;
     };
 
     explicit GroupTest(const Settings &settings)
@@ -126,6 +133,15 @@ public:
                 qCritical().noquote() << "Cannot write" << m_settings.logPath << ":" << m_logFile.errorString();
                 return false;
             }
+        }
+        if (m_settings.trace) {
+            traceTarget = this;
+            QLoggingCategory::setFilterRules(QStringLiteral("araeplay.group.sync.debug=true"));
+            qInstallMessageHandler([](QtMsgType, const QMessageLogContext &context, const QString &message) {
+                if (traceTarget && QLatin1String(context.category) == QLatin1String("araeplay.group.sync")) {
+                    traceTarget->trace(message);
+                }
+            });
         }
         MpvPlayer::Options options;
         options.audioOutput = QStringLiteral("null");
@@ -203,6 +219,14 @@ private:
     {
         write(QStringLiteral("T %1 %2 event %3").arg(wallClockNs()).arg(m_role, text));
     }
+
+public:
+    void trace(const QString &text)
+    {
+        write(QStringLiteral("T %1 %2 trace %3").arg(wallClockNs()).arg(m_role, text));
+    }
+
+private:
 
     void sample()
     {
@@ -375,6 +399,7 @@ int main(int argc, char *argv[])
     addValue(QStringLiteral("interval"), QStringLiteral("Milliseconds between two audio-pts lines."), QStringLiteral("250"));
     addValue(QStringLiteral("timeout"), QStringLiteral("Seconds to wait for the join or for the members."), QStringLiteral("60"));
     addValue(QStringLiteral("max-seconds"), QStringLiteral("Member: stop after this time at the latest."), QStringLiteral("300"));
+    parser.addOption({QStringLiteral("trace"), QStringLiteral("Write the sync trace (ping, pong, state) to the log.")});
     addValue(QStringLiteral("log"), QStringLiteral("Write the log lines to this file instead of stdout."));
     parser.process(app);
 
@@ -390,6 +415,7 @@ int main(int argc, char *argv[])
     if (settings.name.isEmpty()) {
         settings.name = settings.isHost ? QStringLiteral("Host") : QStringLiteral("Member");
     }
+    settings.trace = parser.isSet(QStringLiteral("trace"));
     settings.logPath = parser.value(QStringLiteral("log"));
     settings.durationSeconds = parser.value(QStringLiteral("duration")).toInt();
     settings.waitMembers = parser.value(QStringLiteral("wait-members")).toInt();

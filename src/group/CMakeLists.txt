@@ -29,6 +29,7 @@ araeplay_add_module(group
         sessionwire.cpp
         simulatedlink.cpp
         syncguest.cpp
+        synclog.cpp
         synchost.cpp
         syncplayer.cpp
         synctransportlink.cpp

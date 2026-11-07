@@ -3,6 +3,7 @@
 
 #include "group/syncplayer.h"
 #include "group/syncmath.h"
+#include "group/synclog.h"
 
 #include <algorithm>
 #include <chrono>
@@ -45,14 +46,20 @@ void SyncGuest::sendPing()
             m_pingTimer.setInterval(m_config.pingIntervalMs);
         }
     }
-    Q_EMIT pingReady(PingMessage{m_clock.nowNs()});
+    const PingMessage ping{m_clock.nowNs()};
+    qCDebug(syncLog).noquote() << "ping t1" << ping.t1;
+    Q_EMIT pingReady(ping);
 }
 
 void SyncGuest::handlePong(const PongMessage &pong)
 {
     const qint64 t4 = m_clock.nowNs();
     const bool wasSettled = m_clockSync.isSettled();
-    m_clockSync.addSample({pong.t1, pong.t2, pong.t3, t4});
+    const ClockSample sample{pong.t1, pong.t2, pong.t3, t4};
+    m_clockSync.addSample(sample);
+    qCDebug(syncLog).noquote() << "pong t1" << sample.t1 << "t2" << sample.t2 << "t3" << sample.t3 << "t4" << sample.t4
+                               << "delay" << sample.delayNs() << "sample-offset" << sample.offsetNs() << "estimate"
+                               << m_clockSync.offsetNs() << "settled" << m_clockSync.isSettled();
     if (!wasSettled && m_clockSync.isSettled() && m_state) {
         handleState(*m_state);
     }
@@ -61,6 +68,8 @@ void SyncGuest::handlePong(const PongMessage &pong)
 void SyncGuest::handleState(const StateMessage &state)
 {
     m_state = state;
+    qCDebug(syncLog).noquote() << "state seq" << state.seq << "received" << m_clock.nowNs() << "host-time" << state.hostTimeNs << "position"
+                               << state.positionNs << "playing" << state.playing << "estimate" << m_clockSync.offsetNs();
     if (!m_clockSync.isSettled()) {
         return;
     }

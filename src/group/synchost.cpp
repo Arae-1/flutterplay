@@ -2,6 +2,7 @@
 #include "group/synchost.h"
 
 #include "group/syncplayer.h"
+#include "group/synclog.h"
 
 #include <algorithm>
 #include <chrono>
@@ -166,6 +167,7 @@ PongMessage SyncHost::handlePing(const PingMessage &ping) const
     pong.t1 = ping.t1;
     pong.t2 = m_clock.nowNs();
     pong.t3 = m_clock.nowNs();
+    qCDebug(syncLog).noquote() << "ping-handled t1" << pong.t1 << "t2" << pong.t2 << "t3" << pong.t3;
     return pong;
 }
 
