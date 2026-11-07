@@ -30,6 +30,7 @@ struct MockResponse {
     QByteArray body;
     QByteArray contentType = "application/json";
     QList<QPair<QByteArray, QByteArray>> headers;
+    int delayMs = 0; ///< The server waits this long before it sends the answer.
 };
 
 /// A small HTTP server on the loopback interface for tests. It handles one request for each connection.

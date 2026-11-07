@@ -19,6 +19,7 @@ Kirigami.OverlayDrawer {
         QueueModule {},
         NowPlayingModule {},
         EqualizerModule {},
+        LyricsModule {},
         GroupModule {}
     ]
 
@@ -91,6 +92,8 @@ Kirigami.OverlayDrawer {
             spacing: 0
 
             QQC2.ToolBar {
+                id: tabToolBar
+
                 Layout.fillWidth: true
 
                 contentItem: QQC2.TabBar {
@@ -106,6 +109,8 @@ Kirigami.OverlayDrawer {
                         delegate: QQC2.TabButton {
                             required property PanelModule modelData
 
+                            // The tabs get narrower when the panel is too narrow for all of them side by side.
+                            width: Math.min(implicitWidth, tabToolBar.availableWidth / root.modules.length)
                             objectName: "panelTab_" + modelData.moduleId
                             // The tab shows only the icon.
                             display: QQC2.AbstractButton.IconOnly

@@ -249,7 +249,7 @@ private Q_SLOTS:
         window->resize(window->minimumWidth(), 700);
         QVERIFY(fixture.connectToServer());
         openPanel(fixture);
-        for (const QString &id : {QStringLiteral("queue"), QStringLiteral("nowplaying"), QStringLiteral("equalizer"), QStringLiteral("group")}) {
+        for (const QString &id : {QStringLiteral("queue"), QStringLiteral("nowplaying"), QStringLiteral("equalizer"), QStringLiteral("lyrics"), QStringLiteral("group")}) {
             QQuickItem *tab = find(window->contentItem(), QStringLiteral("panelTab_") + id);
             QVERIFY2(tab, qPrintable(id));
             QStringList texts;

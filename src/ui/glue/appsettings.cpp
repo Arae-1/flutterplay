@@ -29,6 +29,8 @@ const QString kMiniPlayerKeepOnTopKey = QStringLiteral("KeepOnTop");
 const QString kMiniPlayerWidthKey = QStringLiteral("Width");
 const QString kMiniPlayerXKey = QStringLiteral("X");
 const QString kMiniPlayerYKey = QStringLiteral("Y");
+const QString kLyricsGroup = QStringLiteral("Lyrics");
+const QString kLyricsLookupKey = QStringLiteral("LookupOnLrclib");
 const QString kScrobbleGroup = QStringLiteral("Scrobbling");
 const QString kScrobbleEnabledKey = QStringLiteral("Enabled");
 const QString kPrivateModeKey = QStringLiteral("PrivateMode");
@@ -280,6 +282,7 @@ void AppSettings::resetPlayback()
 {
     m_scrobbler->setEnabled(true);
     m_scrobbler->setPrivateMode(false);
+    m_lyrics->setLookupOnLrclib(false);
     setNotifyOnSongChange(true);
     setNotifyGroupEvents(true);
     m_playback->setQueueWriteInterval(Playback::kDefaultQueueWriteInterval);
@@ -333,6 +336,18 @@ void AppSettings::bindScrobbler(Scrobbler *scrobbler)
     });
     connect(scrobbler, &Scrobbler::privateModeChanged, this, [=]() {
         write(kPrivateModeKey, scrobbler->isPrivateMode());
+    });
+}
+
+void AppSettings::bindLyrics(LyricsController *lyrics)
+{
+    m_lyrics = lyrics;
+    lyrics->setLookupOnLrclib(KConfigGroup(m_config, kLyricsGroup).readEntry(kLyricsLookupKey, false));
+
+    connect(lyrics, &LyricsController::lookupOnLrclibChanged, this, [this, lyrics]() {
+        KConfigGroup group(m_config, kLyricsGroup);
+        group.writeEntry(kLyricsLookupKey, lyrics->lookupOnLrclib());
+        m_config->sync();
     });
 }
 

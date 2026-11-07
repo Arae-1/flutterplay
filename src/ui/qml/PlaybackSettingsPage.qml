@@ -57,6 +57,23 @@ SettingsPage {
         Kirigami.Heading {
             Kirigami.FormData.isSection: true
             level: 3
+            text: i18nc("@title:group", "Lyrics")
+        }
+
+        QQC2.CheckBox {
+            objectName: "lyricsLookupBox"
+            text: i18nc("@option:check", "Look up missing lyrics on lrclib.net")
+            checked: Lyrics.lookupOnLrclib
+            onToggled: Lyrics.lookupOnLrclib = checked
+
+            QQC2.ToolTip.text: i18nc("@info:tooltip", "Sends the artist, title, album, and length of the song to lrclib.net.")
+            QQC2.ToolTip.visible: hovered
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+        }
+
+        Kirigami.Heading {
+            Kirigami.FormData.isSection: true
+            level: 3
             text: i18nc("@title:group", "Notifications")
         }
 

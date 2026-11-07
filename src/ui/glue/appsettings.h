@@ -4,6 +4,7 @@
 #include "core/player/playbackcontroller.h"
 #include "ui/glue/equalizer.h"
 #include "ui/glue/replaygain.h"
+#include "ui/glue/lyricscontroller.h"
 #include "ui/glue/scrobbler.h"
 
 #include <KConfigGroup>
@@ -129,6 +130,10 @@ public:
     /// each later change at once. The object must outlive the object of the settings.
     void bindScrobbler(Scrobbler *scrobbler);
 
+    /// Set "Look up missing lyrics on lrclib.net" (off by default) to the stored value, and store each later change at once.
+    /// The object must outlive the object of the settings.
+    void bindLyrics(LyricsController *lyrics);
+
     /// Set the maximum streaming bit rate to the stored value (0, the original file, by default), and store each later change at once.
     /// A stored value that is not allowed gives the default. The object must outlive the object of the settings.
     void bindStreaming(Playback *playback);
@@ -143,7 +148,7 @@ public:
     void bindGroup(GroupPlayback *group);
 
     /// Set the options of a page back to the default values. The object that the page needs must be bound before.
-    /// General: restore the queue and close to tray. Playback: scrobbling, the notification for a new song, and the write interval of the queue. Audio: the streaming bit rate and ReplayGain.
+    /// General: restore the queue and close to tray. Playback: scrobbling, the lookup on lrclib.net, the notification for a new song, and the write interval of the queue. Audio: the streaming bit rate and ReplayGain.
     Q_INVOKABLE void resetGeneral();
     Q_INVOKABLE void resetPlayback();
     Q_INVOKABLE void resetAudio();
@@ -183,6 +188,7 @@ private:
     Equalizer *m_equalizer = nullptr;
     Playback *m_playback = nullptr;
     Scrobbler *m_scrobbler = nullptr;
+    LyricsController *m_lyrics = nullptr;
     ReplayGain *m_replayGain = nullptr;
     QTimer m_writeTimer;
     bool m_equalizerPending = false;

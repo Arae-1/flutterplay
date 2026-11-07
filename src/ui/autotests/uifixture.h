@@ -13,6 +13,7 @@
 #include "ui/glue/coverartimageprovider.h"
 #include "ui/glue/globalshortcuts.h"
 #include "ui/glue/groupnotifier.h"
+#include "ui/glue/lyricscontroller.h"
 #include "ui/glue/playback.h"
 #include "ui/glue/scrobbler.h"
 #include "ui/glue/search.h"
@@ -39,6 +40,14 @@ namespace Araeplay
 class UiFixture
 {
 public:
+    /// An address that no one answers (the reserved name ".invalid"), so a test never reaches the real service by mistake.
+    static LrclibClient::Options defaultTestLrclibOptions()
+    {
+        LrclibClient::Options options;
+        options.baseUrl = QUrl(QStringLiteral("https://lrclib.example.invalid"));
+        return options;
+    }
+
     /// The window keeps its settings in "configFile".
     explicit UiFixture(const QString &configFile)
         : server(6, 3, 5)
@@ -68,6 +77,7 @@ public:
         TrayIconForeign::instance = nullptr;
         GlobalShortcutsForeign::instance = nullptr;
         GroupNotifierForeign::instance = nullptr;
+        LyricsForeign::instance = nullptr;
     }
 
     /// Start the server and the player, and load the window. The window shows the setup page.
@@ -113,6 +123,9 @@ public:
         groupSender = fakeSender.get();
         groupNotifier = std::make_unique<GroupNotifier>(playback.group(), &settings, &windowState, std::move(fakeSender));
         GroupNotifierForeign::instance = groupNotifier.get();
+        // The lyrics lookup uses the fake LRCLIB server of the test, and the test may replace its address in "lrclibOptions".
+        lyrics = std::make_unique<LyricsController>(&session, &playback, lrclibOptions);
+        LyricsForeign::instance = lyrics.get();
         // The settings are bound like the application binds them.
         settings.bindPlayback(playback.controller());
         settings.bindEqualizer(playback.equalizer());
@@ -121,6 +134,7 @@ public:
         settings.bindQueue(&playback);
         settings.bindGroup(playback.group());
         settings.bindScrobbler(scrobbler.get());
+        settings.bindLyrics(lyrics.get());
 
         engine.addImageProvider(QStringLiteral("cover"), coverProvider ? coverProvider : new CoverArtImageProvider(&session));
         KLocalization::setupLocalizedContext(&engine);
@@ -162,6 +176,10 @@ public:
     Search search;
     std::unique_ptr<Scrobbler> scrobbler; ///< Made in load(), when the playback object is ready.
     std::unique_ptr<Annotations> annotations;
+    /// The options of the lrclib client. A test sets them before load(). The default address is the real service, which no test may use:
+    /// the default here is an address that no server listens on.
+    LrclibClient::Options lrclibOptions = defaultTestLrclibOptions();
+    std::unique_ptr<LyricsController> lyrics; ///< Made in load().
     AppSettings settings;
     std::unique_ptr<TrayIcon> tray; ///< Made in load(). The item is a fake one.
     Testing::FakeTrayItem *trayItem = nullptr;

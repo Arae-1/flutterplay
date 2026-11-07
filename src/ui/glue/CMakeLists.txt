@@ -10,6 +10,7 @@ araeplay_add_module(uiglue
         globalshortcuts.cpp
         groupnotifier.cpp
         grouptext.cpp
+        lyricscontroller.cpp
         kdenotificationsender.cpp
         kdeshortcutregistry.cpp
         kdetrayitem.cpp
@@ -36,6 +37,7 @@ araeplay_add_module(uiglue
         Araeplay::player
         Araeplay::group
         Araeplay::scrobble
+        Araeplay::lyrics
         Qt6::Core
         Qt6::DBus
         Qt6::Network

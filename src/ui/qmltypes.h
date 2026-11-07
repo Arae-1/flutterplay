@@ -12,6 +12,7 @@
 #include "group/groupplayback.h"
 #include "ui/glue/globalshortcuts.h"
 #include "ui/glue/groupnotifier.h"
+#include "ui/glue/lyricscontroller.h"
 #include "ui/glue/grouptext.h"
 #include "ui/glue/playback.h"
 #include "ui/glue/scrobbler.h"
@@ -132,6 +133,23 @@ public:
     inline static Araeplay::Scrobbler *instance = nullptr;
 
     static Araeplay::Scrobbler *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+struct LyricsForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::LyricsController)
+    QML_NAMED_ELEMENT(Lyrics)
+    QML_SINGLETON
+
+public:
+    /// The application makes the lyrics object and sets it here before it loads the QML.
+    inline static Araeplay::LyricsController *instance = nullptr;
+
+    static Araeplay::LyricsController *create(QQmlEngine *, QJSEngine *)
     {
         QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
         return instance;

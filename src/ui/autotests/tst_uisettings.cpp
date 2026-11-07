@@ -236,6 +236,42 @@ private Q_SLOTS:
         QTRY_VERIFY(box->property("checked").toBool());
     }
 
+    void thePlaybackCategorySwitchesTheLyricsLookupOnLrclib()
+    {
+        const QString file = configFile("lyricslookup");
+        {
+            UiFixture fixture(file);
+            QVERIFY(fixture.load());
+            QVERIFY(openSettings(fixture.window, QStringLiteral("playback")));
+            QQuickWindow *settings = settingsWindow(fixture.window);
+            QQuickItem *box = nullptr;
+            QTRY_VERIFY((box = itemNamed(settings, QStringLiteral("lyricsLookupBox"))) != nullptr);
+            // The lookup is off by default.
+            QVERIFY(!box->property("checked").toBool());
+            QVERIFY(!fixture.lyrics->lookupOnLrclib());
+
+            click(settings, box);
+            QVERIFY(fixture.lyrics->lookupOnLrclib());
+            QVERIFY(box->property("checked").toBool());
+        }
+        {
+            // The next start reads the stored value.
+            UiFixture fixture(file);
+            QVERIFY(fixture.load());
+            QVERIFY(fixture.lyrics->lookupOnLrclib());
+            QVERIFY(openSettings(fixture.window, QStringLiteral("playback")));
+            QQuickWindow *settings = settingsWindow(fixture.window);
+            QQuickItem *box = nullptr;
+            QTRY_VERIFY((box = itemNamed(settings, QStringLiteral("lyricsLookupBox"))) != nullptr);
+            QVERIFY(box->property("checked").toBool());
+
+            // The reset asks first and then sets the default.
+            confirmReset(settings);
+            QVERIFY(!fixture.lyrics->lookupOnLrclib());
+            QTRY_VERIFY(!box->property("checked").toBool());
+        }
+    }
+
     void thePlaybackCategorySwitchesTheNotificationForGroupEvents()
     {
         UiFixture fixture(configFile("notifygroup"));

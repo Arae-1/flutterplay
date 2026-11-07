@@ -6,7 +6,9 @@
 #include <QSslConfiguration>
 #include <QSslKey>
 #include <QSslServer>
+#include <QPointer>
 #include <QTcpServer>
+#include <QTimer>
 #include <QTcpSocket>
 
 namespace Araeplay::Testing
@@ -158,7 +160,16 @@ void MockHttpServer::readFrom(QTcpSocket *socket, QByteArray *buffer)
     }
     reply += "\r\n";
     reply += response.body;
-    socket->write(reply);
-    socket->disconnectFromHost();
+    const auto send = [reply, socket = QPointer<QTcpSocket>(socket)]() {
+        if (socket) {
+            socket->write(reply);
+            socket->disconnectFromHost();
+        }
+    };
+    if (response.delayMs > 0) {
+        QTimer::singleShot(response.delayMs, socket, send);
+    } else {
+        send();
+    }
 }
 } // namespace Araeplay::Testing

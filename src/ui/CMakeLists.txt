@@ -61,6 +61,7 @@ function(araeplay_add_app_qml target)
         ${dir}/qml/JoinGroupDialog.qml
         ${dir}/qml/LatencyOffsetControl.qml
         ${dir}/qml/LeaveGroupButton.qml
+        ${dir}/qml/LyricsModule.qml
         ${dir}/qml/PlayAction.qml
         ${dir}/qml/PlayMenu.qml
         ${dir}/qml/PlaylistList.qml

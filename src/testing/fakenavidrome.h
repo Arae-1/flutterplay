@@ -62,6 +62,7 @@ public:
         QList<QPair<qint64, QString>> lines; ///< Start (ms; ignored when not synced) and text.
     };
     QHash<QString, FakeLyrics> lyrics; ///< By song id.
+    int lyricsDelayMs = 0; ///< The calls getLyricsBySongId and getLyrics answer after this time.
     int missingSongs = 0; ///< The number of records of missing files. Only a request without "missing=false" lists them.
 
     /// The play queue that the server stores for the user. A test can set it before a client reads it.
@@ -138,6 +139,8 @@ private:
     QJsonObject songJsonById(const QString &id) const;
     /// search3: the artists, albums, and songs whose name or title holds the query.
     MockResponse handleSearch(const QUrlQuery &parameters);
+    /// The endpoints "getLyricsBySongId" and "getLyrics".
+    MockResponse handleLyrics(const QString &endpoint, const QUrlQuery &parameters) const;
     MockResponse handlePlayQueue(const QString &endpoint, const QUrlQuery &parameters);
     /// The endpoints "scrobble", "star", "unstar", and "setRating".
     MockResponse handleAnnotation(const QString &endpoint, const QUrlQuery &parameters);

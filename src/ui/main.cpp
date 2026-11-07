@@ -7,6 +7,7 @@
 #include "ui/glue/globalshortcuts.h"
 #include "ui/glue/kdeshortcutregistry.h"
 #include "ui/glue/groupnotifier.h"
+#include "ui/glue/lyricscontroller.h"
 #include "ui/glue/kdenotificationsender.h"
 #include "ui/glue/kdetrayitem.h"
 #include "ui/glue/mpris.h"
@@ -92,6 +93,9 @@ int main(int argc, char *argv[])
     Araeplay::Scrobbler scrobbler(&session, &playback);
     ScrobblerForeign::instance = &scrobbler;
 
+    Araeplay::LyricsController lyrics(&session, &playback);
+    LyricsForeign::instance = &lyrics;
+
     Araeplay::AppSettings settings(KSharedConfig::openConfig());
     AppSettingsForeign::instance = &settings;
     settings.bindPlayback(playback.controller());
@@ -101,6 +105,7 @@ int main(int argc, char *argv[])
     settings.bindQueue(&playback);
     settings.bindGroup(playback.group());
     settings.bindScrobbler(&scrobbler);
+    settings.bindLyrics(&lyrics);
 
     // The tray icon shows the state of the playback. The QML needs the object for the option "Close to tray".
     Araeplay::TrayIcon tray(std::make_unique<Araeplay::KdeTrayItem>(kAppIconName), playback.controller());

@@ -486,6 +486,53 @@ MockResponse FakeNavidrome::handleNative(const MockRequest &request)
     return response;
 }
 
+MockResponse FakeNavidrome::handleLyrics(const QString &endpoint, const QUrlQuery &parameters) const
+{
+    if (endpoint == QLatin1String("getLyricsBySongId")) {
+        if (!songLyricsExtension) {
+            return jsonResponse(subsonicFailed(70, QStringLiteral("Data not found")));
+        }
+        const auto found = lyrics.constFind(parameters.queryItemValue(QStringLiteral("id")));
+        if (found == lyrics.cend()) {
+            // A song without lyrics.
+            return jsonResponse(subsonicOk({{"lyricsList", QJsonObject{}}}));
+        }
+        QJsonArray lines;
+        for (const auto &line : found->lines) {
+            QJsonObject object{{"value", line.second}};
+            if (found->synced) {
+                object.insert(QStringLiteral("start"), line.first);
+            }
+            lines.append(object);
+        }
+        QJsonObject set{{"lang", QStringLiteral("und")}, {"synced", found->synced}, {"line", lines}};
+        if (found->offsetMs != 0) {
+            set.insert(QStringLiteral("offset"), found->offsetMs);
+        }
+        return jsonResponse(subsonicOk({{"lyricsList", QJsonObject{{"structuredLyrics", QJsonArray{set}}}}}));
+    }
+    // The old call finds a song by artist and title. It gives plain text and no times.
+    const QString artistName = parameters.queryItemValue(QStringLiteral("artist"));
+    const QString title = parameters.queryItemValue(QStringLiteral("title"));
+    for (int artist = 0; artist < m_artists; ++artist) {
+        for (int album = 0; album < m_albumsPerArtist; ++album) {
+            for (int song = 0; song < m_songsPerAlbum; ++song) {
+                const QJsonObject json = songJson(artist, album, song);
+                const auto found = lyrics.constFind(json.value(QStringLiteral("id")).toString());
+                if (found == lyrics.cend() || json.value(QStringLiteral("artist")).toString() != artistName || json.value(QStringLiteral("title")).toString() != title) {
+                    continue;
+                }
+                QStringList texts;
+                for (const auto &line : found->lines) {
+                    texts.append(line.second);
+                }
+                return jsonResponse(subsonicOk({{"lyrics", QJsonObject{{"artist", artistName}, {"title", title}, {"value", texts.join(QLatin1Char('\n'))}}}}));
+            }
+        }
+    }
+    return jsonResponse(subsonicOk({{"lyrics", QJsonObject{}}}));
+}
+
 MockResponse FakeNavidrome::handleSubsonic(const MockRequest &request)
 {
     const QString endpoint = request.path.mid(QStringLiteral("/rest/").size());
@@ -535,50 +582,10 @@ MockResponse FakeNavidrome::handleSubsonic(const MockRequest &request)
         }
         return jsonResponse(subsonicOk({{"openSubsonicExtensions", extensions}}));
     }
-    if (endpoint == QLatin1String("getLyricsBySongId")) {
-        if (!songLyricsExtension) {
-            return jsonResponse(subsonicFailed(70, QStringLiteral("Data not found")));
-        }
-        const auto found = lyrics.constFind(parameters.queryItemValue(QStringLiteral("id")));
-        if (found == lyrics.cend()) {
-            // A song without lyrics.
-            return jsonResponse(subsonicOk({{"lyricsList", QJsonObject{}}}));
-        }
-        QJsonArray lines;
-        for (const auto &line : found->lines) {
-            QJsonObject object{{"value", line.second}};
-            if (found->synced) {
-                object.insert(QStringLiteral("start"), line.first);
-            }
-            lines.append(object);
-        }
-        QJsonObject set{{"lang", QStringLiteral("und")}, {"synced", found->synced}, {"line", lines}};
-        if (found->offsetMs != 0) {
-            set.insert(QStringLiteral("offset"), found->offsetMs);
-        }
-        return jsonResponse(subsonicOk({{"lyricsList", QJsonObject{{"structuredLyrics", QJsonArray{set}}}}}));
-    }
-    if (endpoint == QLatin1String("getLyrics")) {
-        // The old call finds a song by artist and title. It gives plain text and no times.
-        const QString artistName = parameters.queryItemValue(QStringLiteral("artist"));
-        const QString title = parameters.queryItemValue(QStringLiteral("title"));
-        for (int artist = 0; artist < m_artists; ++artist) {
-            for (int album = 0; album < m_albumsPerArtist; ++album) {
-                for (int song = 0; song < m_songsPerAlbum; ++song) {
-                    const QJsonObject json = songJson(artist, album, song);
-                    const auto found = lyrics.constFind(json.value(QStringLiteral("id")).toString());
-                    if (found == lyrics.cend() || json.value(QStringLiteral("artist")).toString() != artistName || json.value(QStringLiteral("title")).toString() != title) {
-                        continue;
-                    }
-                    QStringList texts;
-                    for (const auto &line : found->lines) {
-                        texts.append(line.second);
-                    }
-                    return jsonResponse(subsonicOk({{"lyrics", QJsonObject{{"artist", artistName}, {"title", title}, {"value", texts.join(QLatin1Char('\n'))}}}}));
-                }
-            }
-        }
-        return jsonResponse(subsonicOk({{"lyrics", QJsonObject{}}}));
+    if (endpoint == QLatin1String("getLyricsBySongId") || endpoint == QLatin1String("getLyrics")) {
+        MockResponse response = handleLyrics(endpoint, parameters);
+        response.delayMs = lyricsDelayMs;
+        return response;
     }
     if (endpoint == QLatin1String("getArtists")) {
         QJsonArray artists;
