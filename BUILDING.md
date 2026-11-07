@@ -8,12 +8,12 @@ The source code contains no server address, no account, and no personal data.
 ## Requirements
 
 - CMake 3.24 or newer, Ninja, and a C++20 compiler
-- Qt 6.8 or newer (Core, DBus, Gui, Network, Qml, Quick, QuickControls2, Sql, Test, Widgets, WebSockets)
+- Qt 6.8 or newer (Core, DBus, Gui, Network, Qml, Quick, QuickControls2, Sql, Widgets, WebSockets; Test only for the tests)
 - KDE Frameworks 6.10 or newer (Config, CoreAddons, DNSSD, GlobalAccel, I18n, IconThemes, Notifications, StatusNotifierItem)
 - Extra CMake Modules, Kirigami, and Kirigami Addons 1.8 or newer
 - QtKeychain for Qt 6, version 0.14 or newer
 - mpv development files (libmpv)
-- libsodium development files. Group playing needs libsodium. To build without it, add `-DARAEPLAY_BUILD_GROUP=OFF` to the configure command.
+- libsodium development files (required)
 - The Qt SVG runtime plugin, for the icons
 
 Install the packages with the command for your distribution.
@@ -59,6 +59,8 @@ cmake --build build
 ```
 
 If CMake reports a missing package, install it and run the first command again.
+
+To build without the tests, add `-DBUILD_TESTING=OFF` to the configure command. Then Qt Test (package `qt6-qtbase-devel` on Fedora, `qt6-base-dev` on Debian, `qt6-base` on Arch) is not needed.
 
 Optional: run the tests. Some tests start a private session bus and need the program `dbus-daemon` (package `dbus-daemon` on Fedora and Debian, package `dbus` on Arch). These tests skip if it is missing.
 

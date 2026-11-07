@@ -22,10 +22,11 @@ include(FeatureSummary)
 include(CTest)
 include(AraeplayModule)
 
-option(ARAEPLAY_BUILD_GROUP "Build the group playing module (needs libsodium)" ON)
-
 find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS
-    Core DBus Gui Network Qml Quick QuickControls2 Sql Test Widgets WebSockets)
+    Core DBus Gui Network Qml Quick QuickControls2 Sql Widgets WebSockets)
+if(BUILD_TESTING)
+    find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Test)
+endif()
 find_package(KF6 ${KF_MIN_VERSION} REQUIRED COMPONENTS
     Config CoreAddons DNSSD GlobalAccel I18n IconThemes Notifications StatusNotifierItem)
 find_package(KF6KirigamiAddons 1.8.0 REQUIRED)
@@ -33,9 +34,7 @@ find_package(Qt6Keychain 0.14.0 REQUIRED)
 
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(MPV REQUIRED IMPORTED_TARGET mpv)
-if(ARAEPLAY_BUILD_GROUP)
-    pkg_check_modules(SODIUM REQUIRED IMPORTED_TARGET libsodium)
-endif()
+pkg_check_modules(SODIUM REQUIRED IMPORTED_TARGET libsodium)
 
 qt_policy(SET QTP0001 NEW)
 
