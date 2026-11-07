@@ -433,6 +433,7 @@ private Q_SLOTS:
             seen.append(text);
         }
         QVERIFY(GroupText::error(int(Error::None)).isEmpty());
+        QCOMPARE(GroupText::reconnecting(), QStringLiteral("Reconnecting…"));
         QCOMPARE(GroupText::refusal(int(CommandResult::Stale), QStringLiteral("Sam")), QStringLiteral("Sam changed the playback first."));
         QVERIFY(GroupText::refusal(int(CommandResult::Ok), QString()).isEmpty());
         QVERIFY(!GroupText::refusal(int(CommandResult::NotAllowed), QString()).isEmpty());

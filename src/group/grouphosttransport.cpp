@@ -44,7 +44,14 @@ void GroupHostTransport::LowDelayServer::incomingConnection(qintptr descriptor)
 }
 
 GroupHostTransport::Handshake::~Handshake() = default;
-GroupHostTransport::Member::~Member() = default;
+GroupHostTransport::Member::~Member()
+{
+    // The watchdog can be the sender of the signal that removes the member, so it ends later.
+    if (watchdog) {
+        watchdog->stop();
+        watchdog.release()->deleteLater();
+    }
+}
 
 GroupHostTransport::GroupHostTransport(const Config &config, QObject *parent)
     : QObject(parent)
@@ -337,15 +344,24 @@ void GroupHostTransport::handleConfirm(const QByteArray &body)
         return;
     }
     QWebSocket *socket = handshake.socket;
+    const QByteArray guestId = handshake.guestId;
     m_handshake.reset();
     m_handshakeTimer.stop();
 
     socket->setMaxAllowedIncomingFrameSize(GroupWire::maxFrameSize);
     socket->setMaxAllowedIncomingMessageSize(GroupWire::maxFrameSize);
+    if (const MemberId old = memberWithGuestId(guestId); old != 0) {
+        closeSocket(m_members.at(old).socket, CloseCode::Replaced, QStringLiteral("replaced"));
+        removeMember(old);
+    }
     const MemberId id = m_nextMemberId++;
     Member &member = m_members[id];
     member.socket = socket;
+    member.guestId = guestId;
     member.channel = std::make_unique<AeadChannel>(GroupRole::Host, std::move(*keys));
+    member.watchdog = std::make_unique<PeerWatchdog>(*socket, m_config.liveness);
+    connect(member.watchdog.get(), &PeerWatchdog::timedOut, this, [this, id] { dropSilentMember(id); });
+    member.watchdog->start();
     Q_EMIT memberJoined(id);
 }
 
@@ -394,6 +410,27 @@ void GroupHostTransport::removeMember(MemberId id)
     if (m_members.erase(id) != 0) {
         Q_EMIT memberLeft(id);
     }
+}
+
+void GroupHostTransport::dropSilentMember(MemberId id)
+{
+    const auto it = m_members.find(id);
+    if (it == m_members.end()) {
+        return;
+    }
+    QWebSocket *socket = it->second.socket;
+    removeMember(id);
+    socket->abort();
+}
+
+GroupHostTransport::MemberId GroupHostTransport::memberWithGuestId(const QByteArray &guestId) const
+{
+    for (const auto &[id, member] : m_members) {
+        if (member.guestId == guestId) {
+            return id;
+        }
+    }
+    return 0;
 }
 
 GroupHostTransport::MemberId GroupHostTransport::memberOf(const QWebSocket *socket) const

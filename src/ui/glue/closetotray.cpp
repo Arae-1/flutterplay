@@ -11,11 +11,12 @@
 
 namespace Araeplay
 {
-CloseToTray::CloseToTray(QWindow *window, const AppSettings *settings, const TrayIcon *tray, QObject *parent)
+CloseToTray::CloseToTray(QWindow *window, const AppSettings *settings, const TrayIcon *tray, std::function<bool()> needsConfirmation, QObject *parent)
     : QObject(parent)
     , m_window(window)
     , m_settings(settings)
     , m_tray(tray)
+    , m_needsConfirmation(std::move(needsConfirmation))
     , m_quitOnLastWindowClosed(QGuiApplication::quitOnLastWindowClosed())
 {
     QGuiApplication::setQuitOnLastWindowClosed(false);
@@ -38,8 +39,14 @@ bool CloseToTray::eventFilter(QObject *watched, QEvent *event)
             m_window->hide();
             return true;
         }
-        // The window closes. No other window keeps the application alive.
+        // The close quits the application. No other window keeps it alive.
+        // When the user must confirm the quit, the window stays open for the question.
+        const bool confirm = m_needsConfirmation && m_needsConfirmation();
         Q_EMIT quitRequested();
+        if (confirm) {
+            event->ignore();
+            return true;
+        }
     }
     return false;
 }

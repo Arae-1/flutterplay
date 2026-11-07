@@ -62,6 +62,14 @@ Kirigami.ScrollablePage {
         }
 
         Kirigami.InlineMessage {
+            objectName: "reconnectingMessage"
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Information
+            visible: page.group.reconnecting
+            text: GroupText.reconnecting()
+        }
+
+        Kirigami.InlineMessage {
             objectName: "otherServerMessage"
             Layout.fillWidth: true
             type: Kirigami.MessageType.Warning

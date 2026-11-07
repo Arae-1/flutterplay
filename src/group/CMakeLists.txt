@@ -24,6 +24,7 @@ araeplay_add_module(group
         joinkey.cpp
         kdnssdbackend.cpp
         mpvsyncplayer.cpp
+        peerwatchdog.cpp
         sessionstate.cpp
         sessiontransportlink.cpp
         sessionwire.cpp

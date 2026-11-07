@@ -451,6 +451,24 @@ private Q_SLOTS:
         QCOMPARE(quit.count(), 1);
     }
 
+    void aCloseThatNeedsAConfirmationKeepsTheWindowOpen()
+    {
+        for (bool confirm : {true, false}) {
+            Fixture f(m_audio.path());
+            auto settings = makeSettings();
+            settings->setCloseToTray(false);
+            f.tray->setWindow(&f.window);
+            CloseToTray guard(&f.window, settings.get(), f.tray.get(), [confirm] { return confirm; });
+            QSignalSpy quit(&guard, &CloseToTray::quitRequested);
+            f.window.show();
+            QVERIFY(QTest::qWaitForWindowExposed(&f.window));
+
+            f.window.close();
+            QCOMPARE(quit.count(), 1);
+            QCOMPARE(f.window.isVisible(), confirm);
+        }
+    }
+
     void aQuitRequestIsNeverRefused()
     {
         QuitSpy quit;

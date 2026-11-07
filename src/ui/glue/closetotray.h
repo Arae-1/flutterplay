@@ -3,6 +3,8 @@
 
 #include <QObject>
 
+#include <functional>
+
 class QWindow;
 
 namespace Araeplay
@@ -24,7 +26,9 @@ class CloseToTray : public QObject
 
 public:
     /// The window, the settings, and the tray must outlive the object.
-    CloseToTray(QWindow *window, const AppSettings *settings, const TrayIcon *tray, QObject *parent = nullptr);
+    /// "needsConfirmation" tells whether a quit waits for the answer of the user. The window then stays open while the question is open.
+    CloseToTray(QWindow *window, const AppSettings *settings, const TrayIcon *tray, std::function<bool()> needsConfirmation = {},
+                QObject *parent = nullptr);
     ~CloseToTray() override;
 
 Q_SIGNALS:
@@ -40,6 +44,7 @@ private:
     const AppSettings *m_settings;
     const TrayIcon *m_tray;
     bool m_quitOnLastWindowClosed;
+    std::function<bool()> m_needsConfirmation;
     bool m_quitting = false;
 };
 } // namespace Araeplay

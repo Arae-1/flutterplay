@@ -147,6 +147,16 @@ QString GroupText::moreEvents(int count)
     return i18ncp("@info:status group events, %1 is a number", "%1 more group event", "%1 more group events", count);
 }
 
+QString GroupText::reconnecting()
+{
+    return i18nc("@info:status", "Reconnecting…");
+}
+
+QString GroupText::reconnected()
+{
+    return i18nc("@info:status", "Connected to the group again.");
+}
+
 QString GroupText::notificationTitle()
 {
     return i18nc("@title:notification", "Group");

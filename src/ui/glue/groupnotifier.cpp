@@ -62,6 +62,9 @@ GroupNotifier::GroupNotifier(GroupPlayback *group,
     connect(group, &GroupPlayback::suggested, this, [this]() {
         showInWindow(GroupText::suggestedToGroup());
     });
+    connect(group, &GroupPlayback::reconnected, this, [this]() {
+        showInWindow(GroupText::reconnected());
+    });
     connect(group, &GroupPlayback::sessionEnded, this, [this](GroupGuestTransport::Error reason) {
         reportError(GroupText::error(int(reason)));
     });

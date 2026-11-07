@@ -192,6 +192,16 @@ private Q_SLOTS:
         }
     }
 
+    void aNewJoinAfterALossIsShownInTheWindowEvenWithoutGroupEvents()
+    {
+        Fixture f(configFile());
+        f.window.active = true;
+        f.settings.setNotifyGroupEvents(false);
+        Q_EMIT f.group->reconnected();
+        QCOMPARE(f.messages, QStringList{QStringLiteral("Connected to the group again.")});
+        QCOMPARE(f.sender->calls.size(), 0);
+    }
+
     void aFailedJoinIsAPopupOnlyWithoutTheDialog()
     {
         Fixture f(configFile());

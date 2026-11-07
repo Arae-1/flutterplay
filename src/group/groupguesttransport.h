@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "group/peerwatchdog.h"
+
 #include <QByteArray>
 #include <QByteArrayView>
 #include <QObject>
@@ -19,6 +21,7 @@ class CpaceSession;
 ///
 /// The guest connects to a host with the join key and runs the CPace handshake as the initiator.
 /// After that it exchanges encrypted messages with the host. A message has a type byte and a payload.
+/// A host that is silent for `liveness.deadTimeoutMs` counts as lost (Error::ConnectionLost).
 /// The class does not connect again after a loss. The owner decides what to do after disconnected().
 class GroupGuestTransport : public QObject
 {
@@ -58,6 +61,8 @@ public:
         QByteArray guestId;
         /// The time for the connection and the handshake together.
         int handshakeTimeoutMs = 5000;
+        /// The check for a host that has vanished. It runs after the handshake.
+        PeerWatchdog::Config liveness;
     };
 
     explicit GroupGuestTransport(const Config &config, QObject *parent = nullptr);
@@ -101,6 +106,7 @@ private:
     Config m_config;
     QWebSocket m_socket;
     QTimer m_handshakeTimer;
+    PeerWatchdog m_watchdog;
     State m_state = State::Idle;
     Error m_error = Error::None;
     Step m_step = Step::WaitHello;

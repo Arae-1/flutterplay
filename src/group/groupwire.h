@@ -54,6 +54,8 @@ enum class CloseCode : quint16 {
     Busy = 4005,
     HandshakeTimeout = 4006,
     JoinClosed = 4007,
+    /// The same guest joined again on a new connection. The host closes the old connection with this code.
+    Replaced = 4008,
 };
 
 /// The largest payload of one message, in bytes. The type byte and the tag are not part of it.

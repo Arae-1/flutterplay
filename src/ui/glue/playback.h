@@ -152,6 +152,8 @@ public:
     /// Quit the application. While this device hosts a group, the quit ends the group for everyone, so the object does not quit.
     /// It emits quitConfirmationRequested() instead, and the interface asks the user and then quits.
     Q_INVOKABLE void requestQuit();
+    /// True when a quit ends a group for other devices, so the user must confirm it.
+    bool quitNeedsConfirmation() const;
 
     /// Stop or resume the writes of the queue to the server. A group session suspends them, because the queue is then the queue of the group.
     /// The state stays when the server changes.

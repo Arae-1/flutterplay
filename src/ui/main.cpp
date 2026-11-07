@@ -157,7 +157,7 @@ int main(int argc, char *argv[])
     if (mainWindow) {
         tray.setWindow(mainWindow);
         shortcuts.setWindow(mainWindow);
-        closeToTray = std::make_unique<Araeplay::CloseToTray>(mainWindow, &settings, &tray);
+        closeToTray = std::make_unique<Araeplay::CloseToTray>(mainWindow, &settings, &tray, [&playback] { return playback.quitNeedsConfirmation(); });
         QObject::connect(closeToTray.get(), &Araeplay::CloseToTray::quitRequested, &playback, &Araeplay::Playback::requestQuit, Qt::QueuedConnection);
         QObject::connect(&mpris, &Araeplay::Mpris::raiseRequested, &tray, &Araeplay::TrayIcon::showWindow);
         QObject::connect(&tray, &Araeplay::TrayIcon::settingsRequested, mainWindow, [mainWindow]() {

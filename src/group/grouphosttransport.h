@@ -2,6 +2,8 @@
 #pragma once
 
 #include <QByteArray>
+#include "group/peerwatchdog.h"
+
 #include <QByteArrayView>
 #include <QHostAddress>
 #include <QObject>
@@ -28,6 +30,8 @@ class CpaceSession;
 ///
 /// The host runs one handshake at a time. A handshake that does not end with success counts as a failed attempt.
 /// After `maxFailedAttempts` failed attempts the host makes a new join key and emits joinKeyRotated().
+/// A member that is silent for `liveness.deadTimeoutMs` leaves the group (memberLeft()). A guest that joins again with the ID of a member
+/// replaces that member: the host closes the old connection with the code Replaced, and the member list has no second entry.
 /// All calls must come from the thread of the object.
 class GroupHostTransport : public QObject
 {
@@ -43,6 +47,8 @@ public:
         int handshakeTimeoutMs = 5000;
         int maxMembers = 8;
         int maxFailedAttempts = 5;
+        /// The check for members that have vanished. It runs for each member.
+        PeerWatchdog::Config liveness;
     };
 
     explicit GroupHostTransport(const Config &config, QObject *parent = nullptr);
@@ -106,6 +112,9 @@ private:
     struct Member {
         QWebSocket *socket = nullptr;
         std::unique_ptr<AeadChannel> channel;
+        /// The ID of the install of the member. A new member with the same ID replaces this member.
+        QByteArray guestId;
+        std::unique_ptr<PeerWatchdog> watchdog;
         ~Member();
     };
 
@@ -121,7 +130,10 @@ private:
     void abortHandshake(quint16 closeCode, const QString &reason);
     void registerFailedAttempt();
     void removeMember(MemberId id);
+    /// The member is silent: end the connection without a close handshake, because the peer does not answer.
+    void dropSilentMember(MemberId id);
     MemberId memberOf(const QWebSocket *socket) const;
+    MemberId memberWithGuestId(const QByteArray &guestId) const;
 
     /// Accepts the TCP connections with TCP_NODELAY set. QWebSocketServer sets this option only for the sockets that it opens as a client.
     class LowDelayServer : public QTcpServer

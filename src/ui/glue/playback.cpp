@@ -418,9 +418,14 @@ void Playback::addSongToQueue(const QVariant &song)
     }
 }
 
+bool Playback::quitNeedsConfirmation() const
+{
+    return m_group && m_group->role() == GroupPlayback::Role::Host;
+}
+
 void Playback::requestQuit()
 {
-    if (m_group && m_group->role() == GroupPlayback::Role::Host) {
+    if (quitNeedsConfirmation()) {
         Q_EMIT quitConfirmationRequested();
         return;
     }

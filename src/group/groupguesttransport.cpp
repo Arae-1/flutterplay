@@ -41,6 +41,9 @@ GroupGuestTransport::Error errorForCloseCode(quint16 closeCode)
         return Error::HandshakeTimeout;
     case CloseCode::JoinClosed:
         return Error::JoinClosed;
+    case CloseCode::Replaced:
+        // The host has a newer connection of this guest. This connection is lost for the guest.
+        return Error::ConnectionLost;
     }
     return Error::ConnectionLost;
 }
@@ -49,6 +52,7 @@ GroupGuestTransport::Error errorForCloseCode(quint16 closeCode)
 GroupGuestTransport::GroupGuestTransport(const Config &config, QObject *parent)
     : QObject(parent)
     , m_config(config)
+    , m_watchdog(m_socket, config.liveness)
 {
     if (m_config.guestId.isEmpty()) {
         m_config.guestId = GroupWire::randomBytes(Cpace::idSize);
@@ -57,6 +61,11 @@ GroupGuestTransport::GroupGuestTransport(const Config &config, QObject *parent)
     m_handshakeTimer.setInterval(m_config.handshakeTimeoutMs);
     connect(&m_handshakeTimer, &QTimer::timeout, this,
             [this] { finish(Error::HandshakeTimeout, code(CloseCode::HandshakeTimeout)); });
+    connect(&m_watchdog, &PeerWatchdog::timedOut, this, [this] {
+        finish(Error::ConnectionLost, QWebSocketProtocol::CloseCodeNormal);
+        // The host does not answer, so the close handshake would wait for it.
+        m_socket.abort();
+    });
     connect(&m_socket, &QWebSocket::connected, this, [this] {
         m_state = State::Handshaking;
         const GroupWire::Join join{QByteArray(Cpace::protocolVersion), m_config.guestId};
@@ -230,6 +239,7 @@ void GroupGuestTransport::handleConfirm(const QByteArray &body)
     m_socket.setMaxAllowedIncomingFrameSize(GroupWire::maxFrameSize);
     m_socket.setMaxAllowedIncomingMessageSize(GroupWire::maxFrameSize);
     m_state = State::Connected;
+    m_watchdog.start();
     Q_EMIT connected();
 }
 
@@ -251,6 +261,7 @@ void GroupGuestTransport::finish(Error reason, quint16 closeCode)
     m_state = State::Closed;
     m_error = reason;
     m_handshakeTimer.stop();
+    m_watchdog.stop();
     m_session.reset();
     m_channel.reset();
     if (m_socket.state() != QAbstractSocket::UnconnectedState) {

@@ -174,6 +174,14 @@ GroupPlayback::GroupPlayback(PlaybackController &controller, const Config &confi
     m_probeTimer.setSingleShot(true);
     m_probeTimer.setInterval(config.probeTimeoutMs);
     connect(&m_probeTimer, &QTimer::timeout, this, &GroupPlayback::finishProbe);
+    m_reconnectTimer.setSingleShot(true);
+    connect(&m_reconnectTimer, &QTimer::timeout, this, &GroupPlayback::connectMember);
+    m_reconnectBudgetTimer.setSingleShot(true);
+    m_reconnectBudgetTimer.setInterval(config.reconnectBudgetMs);
+    connect(&m_reconnectBudgetTimer, &QTimer::timeout, this, [this] {
+        leaveGroup();
+        Q_EMIT sessionEnded(GroupGuestTransport::Error::ConnectionLost);
+    });
     m_advanceTimer.setSingleShot(true);
     m_advanceTimer.setInterval(config.advanceTimeoutMs);
     connect(&m_advanceTimer, &QTimer::timeout, this, &GroupPlayback::advanceTimedOut);
@@ -198,6 +206,9 @@ GroupPlayback::~GroupPlayback()
 
 const GroupState &GroupPlayback::state() const
 {
+    if (m_reconnecting) {
+        return m_frozenState;
+    }
     if (m_hostRig) {
         return m_hostRig->link.session().state();
     }
@@ -308,6 +319,7 @@ bool GroupPlayback::host(const QString &name, GroupMode mode, quint16 port)
     GroupHostTransport::Config transportConfig;
     transportConfig.hostId = randomId();
     transportConfig.groupId = m_groupId;
+    transportConfig.liveness = m_config.liveness;
     GroupSessionHost::Config sessionConfig;
     sessionConfig.mode = mode;
     sessionConfig.hostName = name;
@@ -386,14 +398,21 @@ void GroupPlayback::join(const QString &address, quint16 port, const QString &ke
     if (m_role != Role::None || m_joining) {
         return;
     }
-    GroupGuestTransport::Config transportConfig;
-    transportConfig.guestId = randomId();
-    auto *rig = new MemberRig(transportConfig, name, m_clock, m_syncPlayer, [this](const StateMessage &state) { onSyncState(state); }, this);
-    rig->guest.setLatencyOffsetNs(qint64(m_latencyOffsetMs) * 1'000'000);
-    attachMemberRig(rig);
+    m_rejoin = {address, port, key, name, randomId()};
     m_joining = true;
     Q_EMIT joiningChanged();
-    rig->transport.connectToHost(address, port, key);
+    connectMember();
+}
+
+void GroupPlayback::connectMember()
+{
+    GroupGuestTransport::Config transportConfig;
+    transportConfig.guestId = m_rejoin.guestId;
+    transportConfig.liveness = m_config.liveness;
+    auto *rig = new MemberRig(transportConfig, m_rejoin.name, m_clock, m_syncPlayer, [this](const StateMessage &state) { onSyncState(state); }, this);
+    rig->guest.setLatencyOffsetNs(qint64(m_latencyOffsetMs) * 1'000'000);
+    attachMemberRig(rig);
+    rig->transport.connectToHost(m_rejoin.address, m_rejoin.port, m_rejoin.key);
 }
 
 void GroupPlayback::attachMemberRig(MemberRig *rig)
@@ -419,6 +438,10 @@ void GroupPlayback::attachMemberRig(MemberRig *rig)
         if (rig != m_memberRig) {
             return;
         }
+        if (m_reconnecting) {
+            endReconnect();
+            return;
+        }
         m_joining = false;
         Q_EMIT joiningChanged();
         enterGroup(Role::Member);
@@ -441,18 +464,65 @@ void GroupPlayback::attachMemberRig(MemberRig *rig)
         if (rig != m_memberRig) {
             return;
         }
-        if (m_inGroup) {
+        if (!m_inGroup) {
+            failJoin(reason);
+        } else if (!canReconnectAfter(reason)) {
             leaveGroup();
             Q_EMIT sessionEnded(reason);
         } else {
-            failJoin(reason);
+            if (!m_reconnecting) {
+                beginReconnect();
+            }
+            dropRigs();
+            scheduleReconnect();
         }
     });
+}
+
+bool GroupPlayback::canReconnectAfter(GroupGuestTransport::Error reason)
+{
+    using Error = GroupGuestTransport::Error;
+    // After every other reason the host or the key has said no: the host ended the group or removed the member, changed the key, or
+    // closed the join window. A new try would not change this.
+    return reason == Error::ConnectionLost || reason == Error::HandshakeTimeout || reason == Error::HostBusy || reason == Error::HostFull;
+}
+
+void GroupPlayback::beginReconnect()
+{
+    // The player stops to follow the host. The queue stays as it was, and the host sets the position again after the join.
+    m_memberRig->guest.stop();
+    m_frozenState = state();
+    m_reconnecting = true;
+    m_reconnectTries = 0;
+    m_advanceTimer.stop();
+    m_pendingSync.reset();
+    m_controller.localPause();
+    m_reconnectBudgetTimer.start();
+    Q_EMIT reconnectingChanged();
+}
+
+void GroupPlayback::scheduleReconnect()
+{
+    const qint64 delay = qint64(m_config.reconnectFirstDelayMs) << qMin(m_reconnectTries, 20);
+    ++m_reconnectTries;
+    m_reconnectTimer.start(int(qMin<qint64>(delay, m_config.reconnectMaxDelayMs)));
+}
+
+void GroupPlayback::endReconnect()
+{
+    m_reconnecting = false;
+    m_reconnectTimer.stop();
+    m_reconnectBudgetTimer.stop();
+    m_frozenState = {};
+    Q_EMIT reconnectingChanged();
+    Q_EMIT reconnected();
+    reconcile();
 }
 
 void GroupPlayback::failJoin(GroupGuestTransport::Error reason)
 {
     dropRigs();
+    m_rejoin = {};
     m_joining = false;
     Q_EMIT joiningChanged();
     Q_EMIT joinFailed(reason);
@@ -493,6 +563,7 @@ void GroupPlayback::leave()
         leaveGroup();
     } else if (m_joining) {
         dropRigs();
+        m_rejoin = {};
         m_joining = false;
         Q_EMIT joiningChanged();
     }
@@ -501,6 +572,11 @@ void GroupPlayback::leave()
 void GroupPlayback::leaveGroup()
 {
     dropRigs();
+    m_rejoin = {};
+    m_reconnectTimer.stop();
+    m_reconnectBudgetTimer.stop();
+    m_frozenState = {};
+    const bool wasReconnecting = std::exchange(m_reconnecting, false);
     m_advanceTimer.stop();
     m_advanceExpired = false;
     m_aheadItem = 0;
@@ -519,6 +595,9 @@ void GroupPlayback::leaveGroup()
     Q_EMIT roleChanged();
     Q_EMIT inGroupChanged();
     Q_EMIT joinKeyChanged();
+    if (wasReconnecting) {
+        Q_EMIT reconnectingChanged();
+    }
 }
 
 void GroupPlayback::startProbe(const QList<ProbeSample> &samples)
@@ -632,7 +711,7 @@ CommandResult GroupPlayback::submit(const Command &command, quint32 *requestId)
         }
         return result;
     }
-    if (!m_memberRig || !m_inGroup) {
+    if (!m_memberRig || !m_inGroup || m_reconnecting) {
         return CommandResult::NotMember;
     }
     if (!allowed(command)) {
@@ -857,7 +936,7 @@ void GroupPlayback::scheduleReconcile()
 
 void GroupPlayback::reconcile()
 {
-    if (!m_inGroup) {
+    if (!m_inGroup || m_reconnecting) {
         return;
     }
     if (m_reconciling) {
@@ -1136,7 +1215,7 @@ void GroupPlayback::onSyncState(const StateMessage &state)
 
 void GroupPlayback::deliverSyncState()
 {
-    if (!m_memberRig || !m_inGroup || !m_pendingSync) {
+    if (!m_memberRig || !m_inGroup || m_reconnecting || !m_pendingSync) {
         return;
     }
     // The state names the item that plays. The queue of the player must have this item as its current item first.

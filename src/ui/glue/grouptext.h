@@ -20,6 +20,8 @@ public:
     Q_INVOKABLE static QString error(int reason);
     /// The name of a group mode (a value of GroupMode).
     Q_INVOKABLE static QString mode(int mode);
+    /// The text that a member shows while it joins the group again after a loss of the connection.
+    Q_INVOKABLE static QString reconnecting();
     /// The text for a value of CommandResult: why a command did not work. "winnerName" is the name of the member whose
     /// command won (Stale, PlayWins, SeekTaken). Empty for Ok.
     Q_INVOKABLE static QString refusal(int result, const QString &winnerName);
@@ -37,6 +39,8 @@ public:
     static QString moreEvents(int count);
     /// The title of the notifications of a group.
     static QString notificationTitle();
+    /// The message after a member joined the group again.
+    static QString reconnected();
     /// The message after the songs of the user went to the host as suggestions.
     static QString suggestedToGroup();
 };

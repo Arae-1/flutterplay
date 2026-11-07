@@ -7,6 +7,7 @@
 #include "group/controllersyncplayer.h"
 #include "group/groupguesttransport.h"
 #include "group/groupmodels.h"
+#include "group/peerwatchdog.h"
 #include "group/sessionmessages.h"
 #include "group/sessionstate.h"
 #include "group/syncmessages.h"
@@ -52,6 +53,8 @@ class GroupPlayback : public QObject
     Q_PROPERTY(bool inGroup READ inGroup NOTIFY inGroupChanged)
     /// True while a join is under way.
     Q_PROPERTY(bool joining READ isJoining NOTIFY joiningChanged)
+    /// True while a member has lost the connection to the host and joins again (see reconnecting()). inGroup stays true.
+    Q_PROPERTY(bool reconnecting READ isReconnecting NOTIFY reconnectingChanged)
     Q_PROPERTY(Role role READ role NOTIFY roleChanged)
     Q_PROPERTY(Araeplay::GroupMode mode READ mode NOTIFY modeChanged)
     /// True when the user can change the queue and the transport. A member cannot in mode 2.
@@ -122,6 +125,13 @@ public:
         qint64 startLeadNs = 500'000'000;
         /// The time that a member waits for its own player to end the song before it jumps to the next song.
         int advanceTimeoutMs = 3000;
+        /// The check for peers that have vanished. It is used by the transport of the host and the transport of a member.
+        PeerWatchdog::Config liveness;
+        /// A member that lost the connection joins again with the same address and key. It waits `reconnectFirstDelayMs` before the
+        /// first new try, and twice as long before each next try, up to `reconnectMaxDelayMs`. It gives up after `reconnectBudgetMs`.
+        int reconnectFirstDelayMs = 500;
+        int reconnectMaxDelayMs = 8000;
+        int reconnectBudgetMs = 60000;
     };
 
     GroupPlayback(PlaybackController &controller, const Config &config, QObject *parent = nullptr);
@@ -134,6 +144,10 @@ public:
     bool isJoining() const
     {
         return m_joining;
+    }
+    bool isReconnecting() const
+    {
+        return m_reconnecting;
     }
     Role role() const
     {
@@ -245,6 +259,9 @@ public:
 Q_SIGNALS:
     void inGroupChanged();
     void joiningChanged();
+    void reconnectingChanged();
+    /// A member that had lost the connection is in the group again.
+    void reconnected();
     void roleChanged();
     void modeChanged();
     void canControlChanged();
@@ -297,6 +314,13 @@ private:
     void attachMemberRig(MemberRig *rig);
     void dropRigs();
     void failJoin(GroupGuestTransport::Error reason);
+    /// Open the connection of a member with the data of m_rejoin.
+    void connectMember();
+    /// A reason after which a new try can work: the link broke, or the host was busy or full for the moment.
+    static bool canReconnectAfter(GroupGuestTransport::Error reason);
+    void beginReconnect();
+    void scheduleReconnect();
+    void endReconnect();
     template<typename Session>
     void forwardEvents(Session &session);
 
@@ -375,6 +399,7 @@ private:
     Role m_role = Role::None;
     bool m_inGroup = false;
     bool m_joining = false;
+    bool m_reconnecting = false;
     bool m_muted = false;
     int m_latencyOffsetMs = 0;
     bool m_otherServerSuspected = false;
@@ -402,6 +427,19 @@ private:
     int m_hostFailures = 0;
 
     // Member.
+    /// What a member needs to join again. It lives in memory only, until the member leaves or the group ends for it.
+    struct Rejoin {
+        QString address;
+        quint16 port = 0;
+        QString key;
+        QString name;
+        QByteArray guestId;
+    };
+    Rejoin m_rejoin;
+    GroupState m_frozenState; ///< The state at the loss, shown while the member joins again.
+    QTimer m_reconnectTimer;
+    QTimer m_reconnectBudgetTimer;
+    int m_reconnectTries = 0;
     std::optional<StateMessage> m_pendingSync;
     QTimer m_advanceTimer;
     struct Probe {

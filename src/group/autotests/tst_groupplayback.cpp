@@ -15,6 +15,7 @@
 #include "group/syncmath.h"
 #include "testing/fakediscovery.h"
 #include "testing/fakenavidrome.h"
+#include "testlink.h"
 
 #include <QNetworkAccessManager>
 #include <QSignalSpy>
@@ -121,6 +122,17 @@ private:
     std::unique_ptr<Device> device(const Clock *clock = nullptr, const QStringList &failing = {})
     {
         return std::make_unique<Device>(m_dir.path(), failing, clock ? clock : &m_clock);
+    }
+
+    /// A device with short times for the heartbeat and for the new tries after a loss. The values are the real values divided by 25 or more.
+    std::unique_ptr<Device> quickDevice(int budgetMs = 20000)
+    {
+        return std::make_unique<Device>(m_dir.path(), QStringList(), &m_clock, nullptr, nullptr, [budgetMs](GroupPlayback::Config &config) {
+            config.liveness = {50, 400};
+            config.reconnectFirstDelayMs = 20;
+            config.reconnectMaxDelayMs = 100;
+            config.reconnectBudgetMs = budgetMs;
+        });
     }
 
     static SongInfo info(const QString &id)
@@ -803,6 +815,172 @@ private Q_SLOTS:
         QCOMPARE(rotated.count(), 1);
         QVERIFY(host->group->joinKey() != oldKey);
         QVERIFY(!two->group->inGroup());
+    }
+
+    void aMemberJoinsAgainAfterTheLinkWasCutAndKeepsItsPlaceInTheList()
+    {
+        auto host = quickDevice();
+        auto member = quickDevice();
+        QVERIFY(host->group->host(QStringLiteral("Party"), GroupMode::Equal));
+        host->group->add(makeSong(QStringLiteral("a")));
+        QTRY_COMPARE_WITH_TIMEOUT(int(host->group->state().queue.size()), 1, waitMs);
+        TestLink link(host->group->port());
+        QVERIFY(link.isListening());
+        member->group->join(QStringLiteral("127.0.0.1"), link.port(), host->group->joinKey(), QStringLiteral("Sam"));
+        QTRY_VERIFY_WITH_TIMEOUT(member->group->inGroup(), waitMs);
+        QTRY_COMPARE_WITH_TIMEOUT(member->queueIds(), QStringList{QStringLiteral("a")}, waitMs);
+        QSignalSpy reconnecting(member->group.get(), &GroupPlayback::reconnectingChanged);
+        QSignalSpy reconnected(member->group.get(), &GroupPlayback::reconnected);
+        QSignalSpy ended(member->group.get(), &GroupPlayback::sessionEnded);
+
+        link.cut();
+        QTRY_VERIFY_WITH_TIMEOUT(member->group->isReconnecting(), waitMs);
+        // The group stays on the screen of the member: the name and the queue are those of the loss.
+        QVERIFY(member->group->inGroup());
+        QCOMPARE(member->group->groupName(), QStringLiteral("Party"));
+        QCOMPARE(member->queueIds(), QStringList{QStringLiteral("a")});
+        QVERIFY(!member->controller->isPlaying());
+        QTRY_COMPARE_WITH_TIMEOUT(int(host->group->state().members.size()), 1, waitMs);
+
+        link.restore();
+        QTRY_VERIFY_WITH_TIMEOUT(!member->group->isReconnecting(), waitMs);
+        QCOMPARE(reconnecting.count(), 2);
+        QCOMPARE(reconnected.count(), 1);
+        QCOMPARE(ended.count(), 0);
+        QVERIFY(member->group->inGroup());
+        QTRY_COMPARE_WITH_TIMEOUT(int(host->group->state().members.size()), 2, waitMs);
+        QCOMPARE(host->group->state().members.last().name, QStringLiteral("Sam"));
+        QCOMPARE(member->group->state().queue.size(), 1);
+    }
+
+    void aMemberThatGivesUpGetsItsOwnQueueBack()
+    {
+        auto host = quickDevice();
+        auto member = quickDevice(300);
+        member->controller->restore({makeSong(QStringLiteral("e"))}, 0, 0);
+        QVERIFY(host->group->host(QStringLiteral("Party"), GroupMode::Equal));
+        TestLink link(host->group->port());
+        QVERIFY(link.isListening());
+        member->group->join(QStringLiteral("127.0.0.1"), link.port(), host->group->joinKey(), QStringLiteral("Sam"));
+        QTRY_VERIFY_WITH_TIMEOUT(member->group->inGroup(), waitMs);
+        QSignalSpy ended(member->group.get(), &GroupPlayback::sessionEnded);
+
+        link.cut();
+
+        QTRY_COMPARE_WITH_TIMEOUT(ended.count(), 1, waitMs);
+        QCOMPARE(ended.first().at(0).value<GroupGuestTransport::Error>(), GroupGuestTransport::Error::ConnectionLost);
+        QVERIFY(!member->group->inGroup());
+        QVERIFY(!member->group->isReconnecting());
+        QCOMPARE(member->queueIds(), QStringList{QStringLiteral("e")});
+    }
+
+    void aMemberThatLeavesDuringTheNewTriesDoesNotComeBack()
+    {
+        auto host = quickDevice();
+        auto member = quickDevice();
+        QVERIFY(host->group->host(QStringLiteral("Party"), GroupMode::Equal));
+        TestLink link(host->group->port());
+        QVERIFY(link.isListening());
+        member->group->join(QStringLiteral("127.0.0.1"), link.port(), host->group->joinKey(), QStringLiteral("Sam"));
+        QTRY_VERIFY_WITH_TIMEOUT(member->group->inGroup(), waitMs);
+        link.cut();
+        QTRY_VERIFY_WITH_TIMEOUT(member->group->isReconnecting(), waitMs);
+
+        member->group->leave();
+        link.restore();
+
+        QVERIFY(!member->group->inGroup());
+        QVERIFY(!member->group->isReconnecting());
+        // The host drops the silent connection. No new connection comes.
+        QTRY_COMPARE_WITH_TIMEOUT(int(host->group->state().members.size()), 1, waitMs);
+        QTest::qWait(300);
+        QCOMPARE(int(host->group->state().members.size()), 1);
+    }
+
+    void aKickedMemberDoesNotTryAgain()
+    {
+        auto host = quickDevice();
+        auto member = quickDevice();
+        QVERIFY(host->group->host(QStringLiteral("Party"), GroupMode::Equal));
+        member->group->join(QStringLiteral("127.0.0.1"), host->group->port(), host->group->joinKey(), QStringLiteral("Sam"));
+        QTRY_VERIFY_WITH_TIMEOUT(member->group->inGroup(), waitMs);
+        QSignalSpy reconnecting(member->group.get(), &GroupPlayback::reconnectingChanged);
+        QSignalSpy ended(member->group.get(), &GroupPlayback::sessionEnded);
+
+        host->group->kick(member->group->selfId());
+
+        QTRY_COMPARE_WITH_TIMEOUT(ended.count(), 1, waitMs);
+        QCOMPARE(ended.first().at(0).value<GroupGuestTransport::Error>(), GroupGuestTransport::Error::Kicked);
+        QTest::qWait(300);
+        QCOMPARE(reconnecting.count(), 0);
+        QCOMPARE(int(host->group->state().members.size()), 1);
+    }
+
+    void aGroupThatEndedDoesNotGetANewTryEither()
+    {
+        auto host = quickDevice();
+        auto member = quickDevice();
+        QVERIFY(host->group->host(QStringLiteral("Party"), GroupMode::Equal));
+        member->group->join(QStringLiteral("127.0.0.1"), host->group->port(), host->group->joinKey(), QStringLiteral("Sam"));
+        QTRY_VERIFY_WITH_TIMEOUT(member->group->inGroup(), waitMs);
+        QSignalSpy reconnecting(member->group.get(), &GroupPlayback::reconnectingChanged);
+        QSignalSpy ended(member->group.get(), &GroupPlayback::sessionEnded);
+
+        host->group->leave();
+
+        QTRY_COMPARE_WITH_TIMEOUT(ended.count(), 1, waitMs);
+        QCOMPARE(ended.first().at(0).value<GroupGuestTransport::Error>(), GroupGuestTransport::Error::SessionEnded);
+        QCOMPARE(reconnecting.count(), 0);
+    }
+
+    void aMemberDoesNotTryAgainWithAKeyThatChanged()
+    {
+        auto host = quickDevice();
+        auto member = quickDevice();
+        auto other = quickDevice();
+        QVERIFY(host->group->host(QStringLiteral("Party"), GroupMode::Equal));
+        TestLink link(host->group->port());
+        QVERIFY(link.isListening());
+        other->group->join(QStringLiteral("127.0.0.1"), host->group->port(), host->group->joinKey(), QStringLiteral("Kim"));
+        QTRY_VERIFY_WITH_TIMEOUT(other->group->inGroup(), waitMs);
+        member->group->join(QStringLiteral("127.0.0.1"), link.port(), host->group->joinKey(), QStringLiteral("Sam"));
+        QTRY_VERIFY_WITH_TIMEOUT(member->group->inGroup(), waitMs);
+        QSignalSpy ended(member->group.get(), &GroupPlayback::sessionEnded);
+        link.cut();
+        QTRY_VERIFY_WITH_TIMEOUT(member->group->isReconnecting(), waitMs);
+
+        // The kick of another member makes a new key.
+        host->group->kick(other->group->selfId());
+        link.restore();
+
+        QTRY_COMPARE_WITH_TIMEOUT(ended.count(), 1, waitMs);
+        QCOMPARE(ended.first().at(0).value<GroupGuestTransport::Error>(), GroupGuestTransport::Error::WrongKey);
+        QVERIFY(!member->group->inGroup());
+        QVERIFY(!member->group->isReconnecting());
+    }
+
+    void aHostThatIsSilentLosesNoOneButTheSilentMember()
+    {
+        auto host = quickDevice();
+        auto kept = quickDevice();
+        auto lost = quickDevice();
+        QVERIFY(host->group->host(QStringLiteral("Party"), GroupMode::Equal));
+        TestLink link(host->group->port());
+        QVERIFY(link.isListening());
+        kept->group->join(QStringLiteral("127.0.0.1"), host->group->port(), host->group->joinKey(), QStringLiteral("Kim"));
+        QTRY_VERIFY_WITH_TIMEOUT(kept->group->inGroup(), waitMs);
+        lost->group->join(QStringLiteral("127.0.0.1"), link.port(), host->group->joinKey(), QStringLiteral("Sam"));
+        QTRY_VERIFY_WITH_TIMEOUT(lost->group->inGroup(), waitMs);
+        QTRY_COMPARE_WITH_TIMEOUT(int(host->group->state().members.size()), 3, waitMs);
+        QSignalSpy left(host->group.get(), &GroupPlayback::memberLeft);
+
+        link.cut();
+
+        QTRY_COMPARE_WITH_TIMEOUT(left.count(), 1, waitMs);
+        QCOMPARE(left.first().at(0).toString(), QStringLiteral("Sam"));
+        QCOMPARE(int(host->group->state().members.size()), 2);
+        QVERIFY(kept->group->inGroup());
+        QVERIFY(!kept->group->isReconnecting());
     }
 };
 
