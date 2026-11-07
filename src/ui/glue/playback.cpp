@@ -80,6 +80,7 @@ bool Playback::initialize(const MpvPlayer::Options &options, QString *error)
     connect(m_controller.get(), &PlaybackController::currentSongChanged, this, &Playback::dismissError);
     connect(m_controller.get(), &PlaybackController::moreSongsNeeded, this, &Playback::findMoreSongs);
     createGroup();
+    m_sharing = std::make_unique<QueueSharing>(m_session, this);
     connect(m_session, &Session::libraryChanged, this, &Playback::bindServer);
     bindServer();
     return true;

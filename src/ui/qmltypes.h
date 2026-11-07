@@ -103,6 +103,14 @@ struct QueueScheduleForeign {
     QML_ANONYMOUS
 };
 
+/// The enums of the state and the modes are used in QML.
+struct QueueSharingForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::QueueSharing)
+    QML_NAMED_ELEMENT(QueueSharing)
+    QML_UNCREATABLE("The queue sharing belongs to the playback object.")
+};
+
 /// The play modes are not made in QML. The name gives QML the enum of the shuffle styles.
 struct PlaybackModesForeign {
     Q_GADGET

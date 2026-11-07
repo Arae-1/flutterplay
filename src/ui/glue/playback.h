@@ -8,6 +8,7 @@
 #include "group/groupplayback.h"
 #include "ui/glue/equalizer.h"
 #include "ui/glue/queueschedule.h"
+#include "ui/glue/queuesharing.h"
 #include "ui/glue/replaygain.h"
 
 #include <QObject>
@@ -47,6 +48,8 @@ class Playback : public QObject
     Q_PROPERTY(Araeplay::PlayQueueModel *queue READ queue CONSTANT)
     /// The lengths and the start times of the songs of the queue. Null until initialize() has worked.
     Q_PROPERTY(Araeplay::QueueSchedule *schedule READ schedule CONSTANT)
+    /// The export and the import of the queue as a text code. Null until initialize() has worked.
+    Q_PROPERTY(Araeplay::QueueSharing *sharing READ sharing CONSTANT)
     Q_PROPERTY(Araeplay::Equalizer *equalizer READ equalizer CONSTANT)
     Q_PROPERTY(Araeplay::ReplayGain *replayGain READ replayGain CONSTANT)
     /// Group playing. Null until initialize() has worked.
@@ -99,6 +102,10 @@ public:
     QueueSchedule *schedule() const
     {
         return m_schedule.get();
+    }
+    QueueSharing *sharing() const
+    {
+        return m_sharing.get();
     }
     Equalizer *equalizer()
     {
@@ -154,6 +161,9 @@ public:
     Q_INVOKABLE void playSongNext(const QVariant &song);
     Q_INVOKABLE void addSongToQueue(const QVariant &song);
 
+    /// Put songs after the current song or at the end of the queue. In a group, the group does it (a member in mode 2 suggests them).
+    void enqueue(const QList<Song> &songs, bool afterCurrent);
+
     Q_INVOKABLE void dismissError();
 
     /// Quit the application. While this device hosts a group, the quit ends the group for everyone, so the object does not quit.
@@ -189,8 +199,6 @@ private:
         int startRow = 0;
     };
 
-    /// Put songs after the current song or at the end of the queue. In a group, the group does it.
-    void enqueue(const QList<Song> &songs, bool afterCurrent);
     void useList(const QVariantMap &list, int row, Mode mode);
     void applySongs(const QList<Song> &songs, int startRow, Mode mode);
     /// Answer the controller when the queue has ended: get similar or random songs from the server.
@@ -213,6 +221,7 @@ private:
     PlayQueueModel m_queue;
     std::unique_ptr<PlaybackController> m_controller;
     std::unique_ptr<QueueSchedule> m_schedule;
+    std::unique_ptr<QueueSharing> m_sharing;
     std::unique_ptr<PlayQueueSync> m_sync;
     DiscoveryPublisher *m_publisher = nullptr;
     DiscoveryBrowserBackend *m_browserBackend = nullptr;
