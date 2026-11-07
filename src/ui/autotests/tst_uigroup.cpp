@@ -15,6 +15,8 @@
 #include <KSharedConfig>
 
 #include <QApplication>
+#include <QClipboard>
+#include <QRegularExpression>
 #include <QDir>
 #include <QIcon>
 #include <QQmlProperty>
@@ -25,6 +27,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <algorithm>
 #include <clocale>
 
 using namespace Araeplay;
@@ -135,6 +138,13 @@ private:
             }
         }
         return result;
+    }
+
+    /// A visible item whose text property is exactly this text.
+    static bool findTextItem(QQuickWindow *window, const QString &text)
+    {
+        const auto items = itemsBelow(window->contentItem());
+        return std::ranges::any_of(items, [&text](QQuickItem *item) { return item->isVisible() && item->property("text").toString() == text; });
     }
 
     static bool visible(QQuickWindow *window, const char *name)
@@ -518,6 +528,26 @@ private Q_SLOTS:
         QTRY_COMPARE(group->memberCount(), 1);
         QVERIFY(group->joinKey() != oldKey);
         QTRY_COMPARE(itemNamed(window, QStringLiteral("joinKeyLabel"))->property("text").toString(), group->joinKey());
+    }
+
+    void theCopyButtonPutsTheJoinKeyOnTheClipboardAndShowsAMessage()
+    {
+        UiFixture fixture(configFile("copykey"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(fixture.activate());
+        QQuickWindow *window = fixture.window;
+        GroupPlayback *group = fixture.playback.group();
+        QVERIFY(group->host(QStringLiteral("Evening"), GroupMode::Equal));
+        QVERIFY(openPage(window, QStringLiteral("GroupPage")));
+        QTRY_VERIFY(visible(window, "copyJoinKeyButton"));
+        QGuiApplication::clipboard()->clear();
+
+        // A call of a function that the page does not have is a warning of the QML engine.
+        QTest::failOnWarning(QRegularExpression(QStringLiteral("is not a function")));
+        click(window, itemNamed(window, QStringLiteral("copyJoinKeyButton")));
+        QTRY_COMPARE(QGuiApplication::clipboard()->text(), group->joinKey());
+        QTRY_VERIFY(findTextItem(window, QStringLiteral("Join key copied")));
     }
 
     void theHostConfirmsBeforeTheGroupEnds()

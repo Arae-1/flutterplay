@@ -172,7 +172,7 @@ Kirigami.ScrollablePage {
                         clipboardHelper.text = page.group.joinKey;
                         clipboardHelper.selectAll();
                         clipboardHelper.copy();
-                        page.showPassiveNotification(i18nc("@info:status", "Join key copied"));
+                        applicationWindow().showPassiveNotification(i18nc("@info:status", "Join key copied"));
                     }
                 }
             }
