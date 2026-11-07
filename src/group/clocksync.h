@@ -23,17 +23,20 @@ struct ClockSample {
 
 /// Estimate of the offset between the clock of the host and the clock of the member.
 ///
-/// The estimator keeps the latest samples and uses the one with the lowest delay.
-/// It smooths the result with a low-pass filter.
-/// Before the window is full, every sample counts. After that, a precise sample (its delay is not much larger
-/// than the best delay) that is more than the jump limit away from the estimate is held back.
+/// The estimator keeps the latest samples. The estimate is the mean offset of the samples with the
+/// lowest delay (the worst quarter is dropped).
+/// The error of one sample is half of the difference of the two one-way delays. This error has a mean of zero, so the mean of many samples is more exact than the best single sample.
+/// The estimate is settled when the window has @c settleCount samples.
+/// After that, a precise sample (its delay is not much larger than the best delay) that is more than the jump
+/// limit away from the estimate is held back.
 /// The estimate moves to the new value only when the last three held samples agree with each other.
 class ClockSyncEstimator
 {
 public:
     struct Config {
-        int windowSize = 8;
-        double smoothing = 0.1; ///< weight of a new best sample in the low-pass filter
+        int windowSize = 32;
+        double keepFraction = 0.75; ///< the part of the samples with the lowest delay that the mean uses
+        int settleCount = 16; ///< the number of samples that make the estimate reliable
         qint64 jumpLimitNs = 5'000'000;
         int jumpConfirmations = 3;
         qint64 jumpAgreementNs = 2'000'000; ///< the held samples must be this close to each other

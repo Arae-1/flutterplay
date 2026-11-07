@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <vector>
 
 namespace Araeplay
 {
@@ -49,7 +50,7 @@ void ClockSyncEstimator::acceptSample(const ClockSample &sample)
     if (int(m_window.size()) > m_config.windowSize) {
         m_window.pop_front();
     }
-    if (int(m_window.size()) == m_config.windowSize) {
+    if (int(m_window.size()) >= m_config.settleCount) {
         m_settled = true;
     }
     updateEstimate();
@@ -65,17 +66,19 @@ bool ClockSyncEstimator::heldSamplesAgree() const
 
 void ClockSyncEstimator::updateEstimate()
 {
-    const auto best = std::min_element(m_window.begin(), m_window.end(), [](const auto &a, const auto &b) {
-        return a.delayNs() < b.delayNs();
-    });
-    m_bestDelayNs = best->delayNs();
-
-    // While the window fills, the best sample is the estimate. After that, the filter makes it smooth.
-    if (!m_hasEstimate || !m_settled) {
-        m_offsetNs = best->offsetNs();
-    } else {
-        m_offsetNs += qint64(m_config.smoothing * double(best->offsetNs() - m_offsetNs));
+    std::vector<const ClockSample *> byDelay;
+    for (const ClockSample &sample : m_window) {
+        byDelay.push_back(&sample);
     }
+    std::sort(byDelay.begin(), byDelay.end(), [](const auto *a, const auto *b) { return a->delayNs() < b->delayNs(); });
+    m_bestDelayNs = byDelay.front()->delayNs();
+
+    const size_t keep = std::max<size_t>(1, size_t(double(byDelay.size()) * m_config.keepFraction + 0.5));
+    qint64 sum = 0;
+    for (size_t i = 0; i < keep; ++i) {
+        sum += byDelay[i]->offsetNs();
+    }
+    m_offsetNs = sum / qint64(keep);
     m_hasEstimate = true;
 }
 } // namespace Araeplay
