@@ -7,6 +7,7 @@
 #include "testing/memorycredentialstore.h"
 #include "testing/silentmp3.h"
 #include "ui/glue/playback.h"
+#include "ui/glue/scrobbler.h"
 #include "ui/glue/session.h"
 
 #include <KLocalizedString>
@@ -34,9 +35,21 @@ constexpr qint64 libraryLengthMaxMs = 200'440;
 constexpr int streamSeconds = 120;
 } // namespace
 
-/// One device: a session for the fake server, and a Playback object.
+/// The clock of the play time of the scrobbler. The time stands still until a test moves it.
+struct FakeClock {
+    static constexpr qint64 baseEpoch = 1'700'000'000'000;
+    qint64 monotonic = 1000;
+    qint64 epoch = baseEpoch;
+    void advance(qint64 ms)
+    {
+        monotonic += ms;
+        epoch += ms;
+    }
+};
+
+/// One device: a session for the fake server, and a Playback object. With a fake clock the device has a scrobbler too.
 struct Device {
-    Device(const QString &name, FakeNavidrome &server, MemoryCredentialStore &credentials)
+    Device(const QString &name, FakeNavidrome &server, MemoryCredentialStore &credentials, FakeClock *clock = nullptr)
         : data(), cache()
         , session(data.path(), cache.path(), &credentials)
         , playback(&session)
@@ -50,6 +63,10 @@ struct Device {
             qFatal("%s", qPrintable(error));
         }
         playback.setRestoreQueue(false);
+        if (clock) {
+            scrobbler = std::make_unique<Scrobbler>(&session, &playback,
+                                                    PlayTracker::Clock{[clock] { return clock->monotonic; }, [clock] { return clock->epoch; }});
+        }
         session.start();
         session.connectToServer(QString(), server.url().toString(), server.user, server.password);
         session.confirmPlainHttp();
@@ -78,6 +95,7 @@ struct Device {
     FakeBrowserBackend browserBackend;
     Session session;
     Playback playback;
+    std::unique_ptr<Scrobbler> scrobbler;
     QString name;
 };
 
@@ -110,6 +128,26 @@ private:
         QTRY_VERIFY_WITH_TIMEOUT(member.group()->inGroup(), 15'000);
         QTRY_COMPARE_WITH_TIMEOUT(int(host.group()->state().queue.size()), 0, 1000);
         QTRY_COMPARE_WITH_TIMEOUT(int(host.group()->state().members.size()), 2, 15'000);
+    }
+
+    static QStringList submittedIds(const FakeNavidrome &server)
+    {
+        QStringList ids;
+        for (const auto &call : server.scrobbles) {
+            if (call.submission) {
+                ids.append(call.songId);
+            }
+        }
+        return ids;
+    }
+
+    static int nowPlayingCount(const FakeNavidrome &server, const QString &songId)
+    {
+        int count = 0;
+        for (const auto &call : server.scrobbles) {
+            count += !call.submission && call.songId == songId ? 1 : 0;
+        }
+        return count;
     }
 
     static QVariantMap album(int number)
@@ -220,7 +258,58 @@ private Q_SLOTS:
         QVERIFY(member.controller()->durationMs() >= libraryLengthMinMs && member.controller()->durationMs() <= libraryLengthMaxMs);
         QVERIFY(host.controller()->durationMs() >= libraryLengthMinMs && host.controller()->durationMs() <= libraryLengthMaxMs);
     }
+
+    void everyDeviceScrobblesEachSongOnceOnItsOwnAccount()
+    {
+        // Each device has its own server object, so the calls of the two accounts are apart. The songs and the ids are the same.
+        FakeNavidrome hostServer(1, 2, 3);
+        FakeNavidrome memberServer(1, 2, 3);
+        configureTranscodingServer(hostServer);
+        configureTranscodingServer(memberServer);
+        QVERIFY(hostServer.start());
+        QVERIFY(memberServer.start());
+        FakeClock clock;
+        Device host(QStringLiteral("host"), hostServer, m_credentials, &clock);
+        // The credential store holds one password for each profile. The two servers have the same user name and password.
+        Device member(QStringLiteral("member"), memberServer, m_credentials, &clock);
+        waitForLibrary(host);
+        waitForLibrary(member);
+        formGroup(host, member, GroupMode::Equal);
+
+        host.playback.play(album(0), 0);
+        QTRY_VERIFY_WITH_TIMEOUT(host.playingNow(QStringLiteral("s0-0-0")), waitMs);
+        QTRY_VERIFY_WITH_TIMEOUT(member.playingNow(QStringLiteral("s0-0-0")), waitMs);
+        // Both accounts show the song as playing now.
+        QTRY_COMPARE_WITH_TIMEOUT(nowPlayingCount(hostServer, QStringLiteral("s0-0-0")), 1, waitMs);
+        QTRY_COMPARE_WITH_TIMEOUT(nowPlayingCount(memberServer, QStringLiteral("s0-0-0")), 1, waitMs);
+        QVERIFY(submittedIds(hostServer).isEmpty());
+        QVERIFY(submittedIds(memberServer).isEmpty());
+
+        // Half of the song is played. The length is the length of the library, 200 s, so the half is 100 s or 100.22 s.
+        clock.advance(101'000);
+        QTRY_COMPARE_WITH_TIMEOUT(submittedIds(hostServer), QStringList{QStringLiteral("s0-0-0")}, 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(submittedIds(memberServer), QStringList{QStringLiteral("s0-0-0")}, 5000);
+
+        // The next song: the member presses next. Each device starts a play and counts it once.
+        member.playback.controller()->next();
+        QTRY_VERIFY_WITH_TIMEOUT(host.playingNow(QStringLiteral("s0-0-1")), waitMs);
+        QTRY_VERIFY_WITH_TIMEOUT(member.playingNow(QStringLiteral("s0-0-1")), waitMs);
+        QTRY_COMPARE_WITH_TIMEOUT(nowPlayingCount(hostServer, QStringLiteral("s0-0-1")), 1, waitMs);
+        QTRY_COMPARE_WITH_TIMEOUT(nowPlayingCount(memberServer, QStringLiteral("s0-0-1")), 1, waitMs);
+        clock.advance(101'000);
+        const QStringList both{QStringLiteral("s0-0-0"), QStringLiteral("s0-0-1")};
+        QTRY_COMPARE_WITH_TIMEOUT(submittedIds(hostServer), both, 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(submittedIds(memberServer), both, 5000);
+        // Nothing comes twice.
+        QTest::qWait(1500);
+        QCOMPARE(submittedIds(hostServer), both);
+        QCOMPARE(submittedIds(memberServer), both);
+        // The time is the time of the start of the play, in milliseconds.
+        QCOMPARE(hostServer.scrobbles.at(1).playedAtMs, FakeClock::baseEpoch);
+    }
 };
 
 QTEST_MAIN(TestGroupGlue)
+
+
 #include "tst_groupglue.moc"
