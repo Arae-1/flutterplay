@@ -41,6 +41,8 @@ function(araeplay_add_app_qml target)
         ${dir}/qml/SidePanel.qml
         ${dir}/qml/SongDelegate.qml
         ${dir}/qml/SongMenu.qml
+        ${dir}/qml/AddToPlaylistMenu.qml
+        ${dir}/qml/NewPlaylistDialog.qml
         ${dir}/qml/AlbumGrid.qml
         ${dir}/qml/AudioSettingsPage.qml
         ${dir}/qml/GeneralSettingsPage.qml

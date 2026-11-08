@@ -165,3 +165,18 @@ target_link_libraries(tst_uiqueue PRIVATE
 add_test(NAME tst_uiqueue COMMAND tst_uiqueue)
 set_tests_properties(tst_uiqueue PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent")
+
+# The playlists: owned and shared playlists, creating, renaming, deleting, reordering, and code import.
+add_executable(tst_uiplaylists tst_uiplaylists.cpp)
+araeplay_add_app_qml(tst_uiplaylists)
+target_link_libraries(tst_uiplaylists PRIVATE
+    Araeplay::testing
+    Araeplay::integration
+    Qt6::Test
+    Qt6::Widgets
+    KF6::I18n
+    KF6::I18nQml
+    KF6::IconThemes)
+add_test(NAME tst_uiplaylists COMMAND tst_uiplaylists)
+set_tests_properties(tst_uiplaylists PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent")

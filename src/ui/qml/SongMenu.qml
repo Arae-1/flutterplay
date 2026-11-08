@@ -27,7 +27,15 @@ PlayMenu {
     onPlayNextRequested: Player.playSongNext(song)
     onAddToQueueRequested: Player.addSongToQueue(song)
 
+    NewPlaylistDialog {
+        id: newPlaylistDialog
+    }
+
     QQC2.MenuSeparator {}
+    AddToPlaylistMenu {
+        song: root.song
+        onNewPlaylistRequested: newPlaylistDialog.openForSong(root.song)
+    }
     FavoriteMenuItem {
         objectName: "favoriteMenuItem"
         item: root.song

@@ -10,6 +10,8 @@ Kirigami.Page {
     property string albumId
     property string playlistId
     property string genre
+    readonly property bool isPlaylist: playlistId.length > 0
+    readonly property bool isOwnedPlaylist: isPlaylist && (Playlists.revision >= 0) && Playlists.isOwned(playlistId)
     readonly property bool limited: albumId.length > 0 || playlistId.length > 0 || genre.length > 0
     readonly property var songList: ({
             albumId: albumId,
@@ -41,8 +43,69 @@ Kirigami.Page {
             mode: PlayAction.Mode.AddToQueue
             list: root.songList
         },
+        Kirigami.Action {
+            objectName: "copyPlaylistCodeAction"
+            visible: root.isPlaylist
+            icon.name: "edit-copy"
+            text: i18nc("@action:button", "Copy playlist code")
+            onTriggered: Playlists.copyCode(root.playlistId)
+        },
+        Kirigami.Action {
+            objectName: "renamePlaylistAction"
+            visible: root.isOwnedPlaylist
+            icon.name: "edit-rename"
+            text: i18nc("@action:button", "Rename…")
+            onTriggered: newPlaylistDialog.openRename(root.playlistId, root.title)
+        },
+        Kirigami.Action {
+            objectName: "deletePlaylistAction"
+            visible: root.isOwnedPlaylist
+            icon.name: "edit-delete"
+            text: i18nc("@action:button", "Delete…")
+            onTriggered: deletePlaylistDialog.open()
+        },
         RefreshAction {}
     ]
+
+    NewPlaylistDialog {
+        id: newPlaylistDialog
+    }
+
+    Kirigami.PromptDialog {
+        id: deletePlaylistDialog
+
+        objectName: "deletePlaylistDialog"
+        title: i18nc("@title:dialog", "Delete playlist")
+        subtitle: i18nc("@info", "Delete the playlist “%1”?", root.title)
+        standardButtons: Kirigami.Dialog.Cancel
+        customFooterActions: [
+            Kirigami.Action {
+                objectName: "deletePlaylistConfirmAction"
+                text: i18nc("@action:button", "Delete")
+                icon.name: "edit-delete"
+                onTriggered: {
+                    deletePlaylistDialog.close();
+                    Playlists.remove(root.playlistId);
+                }
+            }
+        ]
+    }
+
+    Connections {
+        target: Playlists
+
+        function onPlaylistRenamed(id: string, name: string): void {
+            if (id === root.playlistId) {
+                root.title = name;
+            }
+        }
+
+        function onPlaylistDeleted(id: string): void {
+            if (id === root.playlistId && applicationWindow() && applicationWindow().pageStack.depth > 1) {
+                applicationWindow().pageStack.pop();
+            }
+        }
+    }
 
     SongList {
         anchors.fill: parent

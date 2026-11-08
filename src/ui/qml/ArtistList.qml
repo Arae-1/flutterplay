@@ -27,6 +27,10 @@ ListView {
         starredOnly: root.starredOnly
     }
 
+    NewPlaylistDialog {
+        id: newPlaylistDialog
+    }
+
     PlayMenu {
         id: menu
 
@@ -41,6 +45,10 @@ ListView {
         onAddToQueueRequested: Player.addToQueue({artistId: artistId, sort: "album"})
 
         QQC2.MenuSeparator {}
+        AddToPlaylistMenu {
+            list: ({artistId: menu.artistId, sort: "album"})
+            onNewPlaylistRequested: newPlaylistDialog.openForList({artistId: menu.artistId, sort: "album"})
+        }
         FavoriteMenuItem {
             item: menu.artist
         }

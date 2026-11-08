@@ -23,6 +23,9 @@ PanelModule {
         QueueImportDialog {
             id: importDialog
         }
+        NewPlaylistDialog {
+            id: newPlaylistDialog
+        }
         FileDialog {
             id: saveDialog
 
@@ -97,6 +100,13 @@ PanelModule {
                             QQC2.ToolTip.visible: hovered
                             QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
                             onTriggered: saveDialog.open()
+                        }
+                        QQC2.MenuItem {
+                            objectName: "queueSavePlaylistItem"
+                            icon.name: "list-add"
+                            text: i18nc("@action:inmenu", "Save queue as playlist…")
+                            enabled: Player.queue.count > 0
+                            onTriggered: newPlaylistDialog.openForQueue()
                         }
                         QQC2.MenuSeparator {}
                         QQC2.MenuItem {

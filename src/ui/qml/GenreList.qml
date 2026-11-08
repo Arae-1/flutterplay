@@ -24,6 +24,10 @@ ListView {
         entity: "genre"
     }
 
+    NewPlaylistDialog {
+        id: newPlaylistDialog
+    }
+
     PlayMenu {
         id: menu
 
@@ -34,6 +38,12 @@ ListView {
         onShufflePlayRequested: Player.shufflePlay({genre: genre})
         onPlayNextRequested: Player.playNext({genre: genre, sort: "album"})
         onAddToQueueRequested: Player.addToQueue({genre: genre, sort: "album"})
+
+        QQC2.MenuSeparator {}
+        AddToPlaylistMenu {
+            list: ({genre: menu.genre, sort: "album"})
+            onNewPlaylistRequested: newPlaylistDialog.openForList({genre: menu.genre, sort: "album"})
+        }
     }
 
     delegate: QQC2.ItemDelegate {

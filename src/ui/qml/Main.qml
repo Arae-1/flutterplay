@@ -14,6 +14,7 @@ Kirigami.ApplicationWindow {
     /// removes the first page. So the section is right after a way back, and for a page that opens from a link or
     /// from the result of a search. The result page of a search is a section that the sidebar does not list.
     property string currentSection
+    property bool sharedPlaylistsSection: false
 
     title: i18nc("@title:window", "araeplay")
     minimumWidth: Kirigami.Units.gridUnit * 20
@@ -30,8 +31,16 @@ Kirigami.ApplicationWindow {
 
     function openPage(page: string): void {
         currentSection = page;
+        sharedPlaylistsSection = false;
         pageStack.clear();
         pushPage(page, {});
+    }
+
+    function openPlaylistsPage(sharedOnly: bool): void {
+        currentSection = "PlaylistsPage";
+        sharedPlaylistsSection = sharedOnly;
+        pageStack.clear();
+        pushPage("PlaylistsPage", {sharedOnly: sharedOnly});
     }
 
     function showStartPage(): void {
@@ -167,6 +176,18 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    Connections {
+        target: Playlists
+
+        function onMessage(text: string): void {
+            root.showPassiveNotification(text);
+        }
+
+        function onErrorOccurred(text: string): void {
+            root.showPassiveNotification(text);
+        }
+    }
+
     // Quit while the device hosts a group: the quit ends the group for everyone.
     Connections {
         target: Player
@@ -287,10 +308,25 @@ Kirigami.ApplicationWindow {
                 onTriggered: root.openPage("GenresPage")
             },
             Kirigami.Action {
+                objectName: "playlistsAction"
                 text: i18nc("@action:button navigation", "Playlists")
                 icon.name: "view-media-playlist"
+                expandible: true
                 checked: root.currentSection === "PlaylistsPage"
-                onTriggered: root.openPage("PlaylistsPage")
+                onTriggered: root.openPlaylistsPage(false)
+
+                Kirigami.Action {
+                    objectName: "myPlaylistsAction"
+                    text: i18nc("@action:button navigation", "My playlists")
+                    checked: root.currentSection === "PlaylistsPage" && !root.sharedPlaylistsSection
+                    onTriggered: root.openPlaylistsPage(false)
+                }
+                Kirigami.Action {
+                    objectName: "sharedPlaylistsAction"
+                    text: i18nc("@action:button navigation", "Shared playlists")
+                    checked: root.currentSection === "PlaylistsPage" && root.sharedPlaylistsSection
+                    onTriggered: root.openPlaylistsPage(true)
+                }
             },
             Kirigami.Action {
                 text: i18nc("@action:button navigation", "Favorites")

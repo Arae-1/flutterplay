@@ -37,6 +37,10 @@ GridView {
         starredOnly: root.starredOnly
     }
 
+    NewPlaylistDialog {
+        id: newPlaylistDialog
+    }
+
     PlayMenu {
         id: menu
 
@@ -50,6 +54,10 @@ GridView {
         onAddToQueueRequested: Player.addToQueue({albumId: albumId})
 
         QQC2.MenuSeparator {}
+        AddToPlaylistMenu {
+            list: ({albumId: menu.albumId})
+            onNewPlaylistRequested: newPlaylistDialog.openForList({albumId: menu.albumId})
+        }
         FavoriteMenuItem {
             item: menu.album
         }

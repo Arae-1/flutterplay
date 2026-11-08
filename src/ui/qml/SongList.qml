@@ -20,6 +20,7 @@ ListView {
     /// Show the album name next to the artist. Off in the list of one album.
     property bool showAlbum: true
     property string sort
+    readonly property bool editablePlaylist: playlistId.length > 0 && (Playlists.revision >= 0) && Playlists.isOwned(playlistId)
 
     /// The list as Player.play() and the other functions of Player take it.
     readonly property var playList: ({
@@ -40,6 +41,33 @@ ListView {
     activeFocusOnTab: true
     reuseItems: true
 
+    Keys.onDeletePressed: event => {
+        if (root.editablePlaylist && root.currentIndex >= 0) {
+            Playlists.removeSongAt(root.playlistId, root.currentIndex);
+            event.accepted = true;
+        }
+    }
+    Keys.onUpPressed: event => {
+        if (root.editablePlaylist && (event.modifiers & Qt.AltModifier) && root.currentIndex > 0) {
+            const row = root.currentIndex;
+            Playlists.moveSong(root.playlistId, row, row - 1);
+            root.currentIndex = row - 1;
+            event.accepted = true;
+        } else {
+            event.accepted = false;
+        }
+    }
+    Keys.onDownPressed: event => {
+        if (root.editablePlaylist && (event.modifiers & Qt.AltModifier) && root.currentIndex >= 0 && root.currentIndex + 1 < songs.totalCount) {
+            const row = root.currentIndex;
+            Playlists.moveSong(root.playlistId, row, row + 1);
+            root.currentIndex = row + 1;
+            event.accepted = true;
+        } else {
+            event.accepted = false;
+        }
+    }
+
     model: LibraryModel {
         id: songs
         library: Backend.library
@@ -55,6 +83,33 @@ ListView {
         id: menu
 
         onPlayRequested: root.playRow(row)
+
+        QQC2.MenuSeparator {
+            visible: root.editablePlaylist
+        }
+        QQC2.MenuItem {
+            objectName: "movePlaylistSongUpItem"
+            visible: root.editablePlaylist
+            enabled: menu.row > 0
+            icon.name: "go-up"
+            text: i18nc("@action:inmenu", "Move up")
+            onTriggered: Playlists.moveSong(root.playlistId, menu.row, menu.row - 1)
+        }
+        QQC2.MenuItem {
+            objectName: "movePlaylistSongDownItem"
+            visible: root.editablePlaylist
+            enabled: menu.row >= 0 && menu.row + 1 < songs.totalCount
+            icon.name: "go-down"
+            text: i18nc("@action:inmenu", "Move down")
+            onTriggered: Playlists.moveSong(root.playlistId, menu.row, menu.row + 1)
+        }
+        QQC2.MenuItem {
+            objectName: "removeFromPlaylistItem"
+            visible: root.editablePlaylist
+            icon.name: "list-remove"
+            text: i18nc("@action:inmenu", "Remove from playlist")
+            onTriggered: Playlists.removeSongAt(root.playlistId, menu.row)
+        }
     }
 
     delegate: SongDelegate {

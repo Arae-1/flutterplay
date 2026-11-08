@@ -78,6 +78,10 @@ Kirigami.Dialog {
         onAccepted: root.sharing.loadFile(selectedFile)
     }
 
+    NewPlaylistDialog {
+        id: newPlaylistDialog
+    }
+
     ColumnLayout {
         spacing: Kirigami.Units.largeSpacing
 
@@ -154,6 +158,19 @@ Kirigami.Dialog {
                 text: root.sharing.missingText
                 wrapMode: Text.Wrap
                 opacity: 0.7
+            }
+            QQC2.Button {
+                objectName: "queueSaveAsPlaylistButton"
+                Layout.alignment: Qt.AlignLeft
+                visible: root.sharing.found > 0
+                icon.name: "list-add"
+                text: i18nc("@action:button", "Save as new playlist…")
+                onClicked: {
+                    const ids = root.sharing.resolvedSongIds();
+                    const name = root.sharing.importedName;
+                    root.close();
+                    newPlaylistDialog.openForIds(ids, name);
+                }
             }
         }
     }
