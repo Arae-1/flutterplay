@@ -34,7 +34,7 @@ find_package(Qt6Keychain 0.14.0 REQUIRED)
 
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(MPV REQUIRED IMPORTED_TARGET mpv)
-pkg_check_modules(SODIUM REQUIRED IMPORTED_TARGET libsodium)
+pkg_check_modules(SODIUM REQUIRED IMPORTED_TARGET libsodium>=1.0.19)
 
 qt_policy(SET QTP0001 NEW)
 

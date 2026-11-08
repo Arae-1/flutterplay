@@ -13,7 +13,7 @@ The source code contains no server address, no account, and no personal data.
 - Extra CMake Modules, Kirigami, and Kirigami Addons 1.8 or newer
 - QtKeychain for Qt 6, version 0.14 or newer
 - mpv development files (libmpv)
-- libsodium development files (required)
+- libsodium development files, version 1.0.19 or newer (required)
 - The Qt SVG runtime plugin, for the icons
 
 Install the packages with the command for your distribution.
