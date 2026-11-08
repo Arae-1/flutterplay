@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Build environment for the AppImage. Ubuntu 26.04 LTS has Qt 6.10 and KDE Frameworks 6.24.
+FROM docker.io/library/ubuntu:26.04@sha256:157dc3d6e4a3e4f2c68d12df9df9ed6e808b59af6d4c3757b432b4f519916725
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# First block: the packages to build the program. Ubuntu has libsodium 1.0.18, but the program needs 1.0.19 or newer.
+# The build script builds libsodium from source.
+# Second block: the packages that the program loads at run time (QML modules, plugins).
+# Third block: the tools of the bundling step.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+    ca-certificates cmake ninja-build g++ pkgconf extra-cmake-modules \
+    qt6-base-dev qt6-base-dev-tools qt6-declarative-dev qt6-declarative-dev-tools qt6-websockets-dev \
+    libkf6config-dev libkf6coreaddons-dev libkf6dnssd-dev libkf6globalaccel-dev \
+    libkf6i18n-dev libkf6iconthemes-dev libkf6notifications-dev \
+    libkf6statusnotifieritem-dev libkirigami-dev kirigami-addons-dev \
+    qtkeychain-qt6-dev libmpv-dev gettext make \
+    qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
+    qml6-module-qtquick-window qml6-module-qtquick-templates qml6-module-qtquick-dialogs \
+    qml6-module-qtqml-workerscript qml6-module-qt-labs-platform \
+    qml6-module-org-kde-kirigami \
+    qml6-module-org-kde-kirigamiaddons-components qml6-module-org-kde-kirigamiaddons-formcard \
+    qml6-module-org-kde-kirigamiaddons-delegates qml6-module-org-kde-kirigamiaddons-settings \
+    qml6-module-org-kde-desktop \
+    qt6-svg-plugins qt6-image-formats-plugins qt6-wayland \
+    file patchelf desktop-file-utils libglib2.0-bin squashfs-tools \
+ && rm -rf /var/lib/apt/lists/*
