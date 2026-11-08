@@ -15,6 +15,7 @@
 #include "ui/glue/lyricscontroller.h"
 #include "ui/glue/grouptext.h"
 #include "ui/glue/playback.h"
+#include "ui/glue/playlists.h"
 #include "ui/glue/scrobbler.h"
 #include "ui/glue/search.h"
 #include "ui/glue/session.h"
@@ -130,6 +131,23 @@ public:
     inline static Araeplay::Annotations *instance = nullptr;
 
     static Araeplay::Annotations *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+struct PlaylistsForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Playlists)
+    QML_NAMED_ELEMENT(Playlists)
+    QML_SINGLETON
+
+public:
+    /// The application makes the playlists object and sets it here before it loads the QML.
+    inline static Araeplay::Playlists *instance = nullptr;
+
+    static Araeplay::Playlists *create(QQmlEngine *, QJSEngine *)
     {
         QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
         return instance;

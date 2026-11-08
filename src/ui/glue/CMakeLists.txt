@@ -19,6 +19,7 @@ araeplay_add_module(uiglue
         notificationsender.cpp
         notifier.cpp
         playback.cpp
+        playlists.cpp
         queueschedule.cpp
         queuesharing.cpp
         replaygain.cpp

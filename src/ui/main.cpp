@@ -14,6 +14,7 @@
 #include "ui/glue/mprisexporter.h"
 #include "ui/glue/notifier.h"
 #include "ui/glue/playback.h"
+#include "ui/glue/playlists.h"
 #include "ui/glue/scrobbler.h"
 #include "ui/glue/search.h"
 #include "ui/glue/session.h"
@@ -89,6 +90,9 @@ int main(int argc, char *argv[])
 
     Araeplay::Annotations annotations(&session, &playback, &search);
     AnnotationsForeign::instance = &annotations;
+
+    Araeplay::Playlists playlists(&session, &playback);
+    PlaylistsForeign::instance = &playlists;
 
     Araeplay::Scrobbler scrobbler(&session, &playback);
     ScrobblerForeign::instance = &scrobbler;

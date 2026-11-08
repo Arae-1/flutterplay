@@ -43,6 +43,8 @@ class QueueSharing : public QObject
     Q_PROPERTY(QString missingText READ missingText NOTIFY changed)
     /// True when the queue can be replaced: outside of a group, or when the user can control the group.
     Q_PROPERTY(bool canReplace READ canReplace NOTIFY changed)
+    /// The playlist name when the loaded code is a playlist code. Empty for a queue code.
+    Q_PROPERTY(QString importedName READ importedName NOTIFY changed)
 
 public:
     enum class State {
@@ -92,6 +94,13 @@ public:
     QString summaryText() const;
     QString missingText() const;
     bool canReplace() const;
+    QString importedName() const
+    {
+        return m_importedName;
+    }
+
+    /// The song ids in order when the state is Ready. Empty otherwise.
+    Q_INVOKABLE QStringList resolvedSongIds() const;
 
     /// The code of the queue. Return an empty text and emit failed() when the queue is empty or cannot be coded.
     Q_INVOKABLE QString queueCode();
@@ -127,6 +136,7 @@ private:
     Playback *m_playback;
     State m_state = State::Idle;
     QString m_errorText;
+    QString m_importedName;
     /// The ids of the code in order, and the different ids in order of first use.
     QStringList m_entries;
     QStringList m_ids;

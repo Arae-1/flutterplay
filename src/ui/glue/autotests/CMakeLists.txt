@@ -8,6 +8,7 @@ araeplay_add_test(tst_equalizerobject SOURCE tst_equalizerobject.cpp LIBS Araepl
 araeplay_add_test(tst_replaygainobject SOURCE tst_replaygainobject.cpp LIBS Araeplay::uiglue)
 araeplay_add_test(tst_scrobbler SOURCE tst_scrobbler.cpp LIBS Araeplay::uiglue Araeplay::testing)
 araeplay_add_test(tst_annotations SOURCE tst_annotations.cpp LIBS Araeplay::uiglue Araeplay::testing)
+araeplay_add_test(tst_playlists SOURCE tst_playlists.cpp LIBS Araeplay::uiglue Araeplay::testing Qt6::Gui)
 araeplay_add_test(tst_mpris SOURCE tst_mpris.cpp LIBS Araeplay::uiglue Araeplay::testing Qt6::DBus)
 araeplay_add_test(tst_trayicon SOURCE tst_trayicon.cpp LIBS Araeplay::uiglue Araeplay::testing Qt6::DBus Qt6::Widgets)
 set_tests_properties(tst_trayicon PROPERTIES

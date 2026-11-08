@@ -66,6 +66,19 @@ bool QueueSharing::canReplace() const
     return !m_playback->group()->inGroup() || m_playback->group()->canControl();
 }
 
+QStringList QueueSharing::resolvedSongIds() const
+{
+    QStringList ids;
+    if (m_state != State::Ready) {
+        return ids;
+    }
+    ids.reserve(m_songs.size());
+    for (const Song &song : m_songs) {
+        ids.append(song.id);
+    }
+    return ids;
+}
+
 QString QueueSharing::queueCode()
 {
     QStringList ids;
@@ -136,6 +149,7 @@ void QueueSharing::reset()
     ++m_serial;
     m_state = State::Idle;
     m_errorText.clear();
+    m_importedName.clear();
     m_entries.clear();
     m_ids.clear();
     m_known.clear();
@@ -151,6 +165,7 @@ void QueueSharing::reset()
 void QueueSharing::start(const QueueCode::Decoded &decoded)
 {
     reset();
+    m_importedName = decoded.name;
     m_entries = decoded.ids;
     QSet<QString> seen;
     for (const QString &id : m_entries) {
