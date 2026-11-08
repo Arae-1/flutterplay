@@ -21,6 +21,11 @@ Item {
     /// The time in milliseconds that the text needs to scroll to the end. The speed is 25 pixels per second.
     readonly property int travel: Math.max(1, overflow * 40)
 
+    /// How far the text has scrolled: 0 shows the start of the text, 1 shows the end. Only the animation changes it.
+    /// The position of the label comes from this value and from the width of the box. So a change of the width
+    /// moves the label at once, and the label never leaves the range between the start and the end of the text.
+    property real progress: 0
+
     signal clicked
 
     clip: true
@@ -41,18 +46,22 @@ Item {
     QQC2.Label {
         id: label
 
+        x: -root.overflow * root.progress
         color: root.clickable ? Kirigami.Theme.linkColor : Kirigami.Theme.textColor
         font.underline: root.clickable && hover.hovered
         wrapMode: Text.NoWrap
         width: implicitWidth
     }
 
+    // A new text starts at its start.
+    onTextChanged: progress = 0
+
     SequentialAnimation {
         running: root.overflow > 0 && root.visible
         loops: Animation.Infinite
         onRunningChanged: {
             if (!running) {
-                label.x = 0;
+                root.progress = 0;
             }
         }
 
@@ -60,17 +69,17 @@ Item {
             duration: root.pause
         }
         NumberAnimation {
-            target: label
-            property: "x"
-            to: -root.overflow
+            target: root
+            property: "progress"
+            to: 1
             duration: root.travel
         }
         PauseAnimation {
             duration: root.pause
         }
         NumberAnimation {
-            target: label
-            property: "x"
+            target: root
+            property: "progress"
             to: 0
             duration: root.travel
         }

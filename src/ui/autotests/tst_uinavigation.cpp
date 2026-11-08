@@ -186,6 +186,55 @@ private Q_SLOTS:
         QTRY_COMPARE(label->x(), 0.0);
     }
 
+    void scrollingTextStaysInsideTheTextWhenTheWidthChanges()
+    {
+        UiFixture fixture(configFile("marqueeresize"));
+        QVERIFY(fixture.load());
+        QTest::failOnWarning(QRegularExpression(QStringLiteral(".")));
+
+        QQmlComponent component(&fixture.engine, QStringLiteral("local.arae.araeplay.app"), QStringLiteral("ScrollingText"));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        QScopedPointer<QObject> object(component.createWithInitialProperties(
+            {{QStringLiteral("text"), QStringLiteral("A very long line of text that cannot fit in a narrow box")},
+             {QStringLiteral("pause"), 20}}));
+        QVERIFY2(object, qPrintable(component.errorString()));
+        auto *item = qobject_cast<QQuickItem *>(object.data());
+        QVERIFY(item);
+        item->setParentItem(fixture.window->contentItem());
+        auto *label = item->childItems().constFirst();
+
+        // The label never leaves the range from the start to the end of the text. This holds at every step of a resize,
+        // also while the animation runs, so the box never shows a gap after the end or the start together with the end.
+        auto verifyRange = [&]() {
+            const qreal overflow = item->property("overflow").toReal();
+            const qreal progress = item->property("progress").toReal();
+            QVERIFY2(label->x() <= 0.0, qPrintable(QStringLiteral("x %1").arg(label->x())));
+            QVERIFY2(label->x() >= -overflow - 0.001, qPrintable(QStringLiteral("x %1 overflow %2").arg(label->x()).arg(overflow)));
+            QVERIFY2(qFuzzyCompare(label->x() + 1.0, -overflow * progress + 1.0), "x does not follow the progress");
+            // The right edge of the text never ends before the right edge of the box, unless the text fits.
+            if (overflow > 0) {
+                QVERIFY2(label->x() + label->width() >= item->width() - 0.001, "gap after the end of the text");
+            }
+        };
+
+        item->setWidth(60);
+        const qreal textWidth = label->implicitWidth();
+        QVERIFY(textWidth > 60);
+        QTRY_VERIFY_WITH_TIMEOUT(label->x() < -5, 5000);
+        for (int step = 0; step < 60; ++step) {
+            item->setWidth(40 + (step * 37) % (static_cast<int>(textWidth) + 80));
+            verifyRange();
+            QTest::qWait(15);
+            verifyRange();
+        }
+
+        // A box that is wider than the text shows the whole text from its start.
+        item->setWidth(textWidth + 10);
+        QCOMPARE(item->property("overflow").toReal(), 0.0);
+        QTRY_COMPARE(label->x(), 0.0);
+        QCOMPARE(item->property("progress").toReal(), 0.0);
+    }
+
     void sidebarShowsTheSection()
     {
         UiFixture fixture(configFile("section"));
