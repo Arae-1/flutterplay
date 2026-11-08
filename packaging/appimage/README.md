@@ -35,7 +35,7 @@ The build step itself runs with `--network none`. The repository is mounted read
 - `build.sh`: host entry. It downloads the tools into `dist/appimage-tools/`, checks the SHA-256 value of each file, builds the image, and starts the build.
 - `Containerfile`: the build environment. The base is `ubuntu:26.04`, pinned by digest.
 - `build-in-container.sh`: configure and build with CMake (Release, no tests), install into an AppDir, bundle with linuxdeploy and its Qt plugin, and pack with appimagetool.
-- `AppRun`: start script. It adds the AppDir to `XDG_DATA_DIRS`.
+- `AppRun`: start script. It adds the AppDir to `XDG_DATA_DIRS` and selects the Plasma platform theme.
 - `multimedia-audio-player.svg`: the icon file that the AppImage format needs.
 
 ## Versions
@@ -65,11 +65,24 @@ The libraries for graphics and display (libGL, libEGL, libX11, libxcb, libwaylan
 
 ## Size
 
-The AppImage is about 140 MB. About 360 MB is used after the extraction.
+The AppImage is about 148 MB. About 400 MB is used after the extraction.
 Most of the size is libmpv with FFmpeg and its codec libraries, ICU, and Qt.
 `libKF6BreezeIcons` has the Breeze icons inside the library (about 26 MB). It cannot be removed without a break of the link.
 No icon theme directory is in the AppDir. The program uses the icon theme of the system, because the AppRun keeps the system data directories in `XDG_DATA_DIRS`.
 The only icon file is `multimedia-audio-player.svg`, a fallback for the AppImage format.
+
+## Theme
+
+linuxdeploy bundles only the plugins that the program links to. These Qt plugins are copied by `build-in-container.sh`:
+
+- `platformthemes/KDEPlasmaPlatformTheme6.so` (package `plasma-integration`): reads `~/.config/kdeglobals` for the color scheme, the fonts, the icon theme, and the file dialogs
+- `styles/breeze6.so` (package `kde-style-breeze`): the widget style that `org.kde.desktop` draws with
+- `iconengines/libqsvgicon.so`: the SVG icons of the icon themes of the system
+- `wayland-shell-integration`, `wayland-decoration-client`, `wayland-graphics-integration-client`: without them the Wayland platform cannot create a window
+
+The AppRun sets `QT_QPA_PLATFORMTHEME=kde`, unless the user set another value. The hook of linuxdeploy sets `gtk2` on GNOME and XFCE. The AppRun replaces `gtk2`, because the AppImage does not have that theme.
+Without a `kdeglobals` file, the platform theme uses the Breeze defaults.
+The icon theme comes from the system through `XDG_DATA_DIRS`. The AppImage has no icon theme.
 
 ## Settings, passwords, notifications
 
@@ -80,11 +93,12 @@ The only icon file is `multimedia-audio-player.svg`, a fallback for the AppImage
 
 ## Not verified
 
-- A start on a real KDE Plasma desktop (window, tray icon, Kirigami colors with the color scheme of the desktop)
-- Wayland and X11 (only the platform plugin `offscreen` ran)
+- A full check on a real KDE Plasma desktop (tray icon, all pages)
+- X11 (the platform plugins `offscreen` and `wayland` ran)
 - Other distributions and older systems (see the glibc rule)
 - KWallet, Secret Service, notifications, global shortcuts, and MPRIS from the AppImage
 - Playback of audio
-- The KDE platform theme: the AppImage does not bundle the plugin `plasma-integration`. The file dialogs and the style can differ from the native ones.
+- The match of the theme with the native build: fonts, the icon theme of the system, and the file dialogs. Only the accent color and the window icon were compared on a Plasma Wayland session.
+- X11 and GNOME with the Plasma platform theme
 - The check of the AppStream file: appimagetool runs with `--no-appstream`
 - Updates: the AppImage has no update information and no zsync file
