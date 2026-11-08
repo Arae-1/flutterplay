@@ -90,13 +90,14 @@ The icon theme comes from the system through `XDG_DATA_DIRS`. The AppImage has n
 - QtKeychain talks to KWallet or to the Secret Service over D-Bus. D-Bus is a system service. The AppImage needs no library for it.
 - `araeplay.notifyrc` is in `usr/share/knotifications6` of the AppDir. The AppRun puts `usr/share` of the AppDir first in `XDG_DATA_DIRS`.
 - The program has no translation files.
+- MPRIS: the AppImage registers `org.mpris.MediaPlayer2.araeplay` on the session bus. When another instance of the program owns this name, for example the native build, the AppImage registers `org.mpris.MediaPlayer2.araeplay.instance<pid>`. A check with a private session bus showed the name of the extracted AppRun.
 
 ## Not verified
 
 - A full check on a real KDE Plasma desktop (tray icon, all pages)
 - X11 (the platform plugins `offscreen` and `wayland` ran)
 - Other distributions and older systems (see the glibc rule)
-- KWallet, Secret Service, notifications, global shortcuts, and MPRIS from the AppImage
+- KWallet, Secret Service, notifications, and global shortcuts from the AppImage
 - Playback of audio
 - The match of the theme with the native build: fonts, the icon theme of the system, and the file dialogs. Only the accent color and the window icon were compared on a Plasma Wayland session.
 - X11 and GNOME with the Plasma platform theme

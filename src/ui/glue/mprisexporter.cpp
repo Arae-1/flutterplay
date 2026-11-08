@@ -3,6 +3,7 @@
 
 #include "ui/glue/mpris.h"
 
+#include <QCoreApplication>
 #include <QDBusAbstractAdaptor>
 #include <QDBusError>
 #include <QDBusMessage>
@@ -254,6 +255,11 @@ QString MprisExporter::serviceName()
     return QStringLiteral("org.mpris.MediaPlayer2.araeplay");
 }
 
+QString MprisExporter::instanceName(qint64 pid)
+{
+    return serviceName() + QStringLiteral(".instance") + QString::number(pid);
+}
+
 QString MprisExporter::objectPath()
 {
     return QStringLiteral("/org/mpris/MediaPlayer2");
@@ -268,15 +274,15 @@ MprisExporter::MprisExporter(Mpris *mpris, const QDBusConnection &bus, QObject *
 
 MprisExporter::~MprisExporter()
 {
-    if (m_registered) {
+    if (!m_registeredName.isEmpty()) {
         m_bus.unregisterObject(objectPath());
-        m_bus.unregisterService(serviceName());
+        m_bus.unregisterService(m_registeredName);
     }
 }
 
 bool MprisExporter::start(QString *error)
 {
-    Q_ASSERT(!m_registered);
+    Q_ASSERT(m_registeredName.isEmpty());
     const auto fail = [error](const QString &reason) {
         if (error) {
             *error = reason;
@@ -292,13 +298,24 @@ bool MprisExporter::start(QString *error)
     if (!m_bus.registerObject(objectPath(), m_object.get(), QDBusConnection::ExportAdaptors)) {
         return fail(QStringLiteral("The object path %1 is in use.").arg(objectPath()));
     }
-    if (!m_bus.registerService(serviceName())) {
-        m_bus.unregisterObject(objectPath());
-        return fail(QStringLiteral("Another process owns the service name %1.").arg(serviceName()));
+    // The first instance has the plain name. A later instance has a name with its process id.
+    for (const QString &name : {serviceName(), instanceName(QCoreApplication::applicationPid())}) {
+        if (m_bus.registerService(name)) {
+            m_registeredName = name;
+            break;
+        }
     }
-    m_registered = true;
+    if (m_registeredName.isEmpty()) {
+        m_bus.unregisterObject(objectPath());
+        return fail(QStringLiteral("Another process owns the service names %1 and %2.").arg(serviceName(), instanceName(QCoreApplication::applicationPid())));
+    }
     connect(m_mpris, &Mpris::propertiesChanged, this, &MprisExporter::sendPropertiesChanged);
     return true;
+}
+
+QString MprisExporter::registeredName() const
+{
+    return m_registeredName;
 }
 
 void MprisExporter::sendPropertiesChanged(const QVariantMap &changed)

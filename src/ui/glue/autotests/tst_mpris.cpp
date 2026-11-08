@@ -13,6 +13,7 @@
 
 #include <QDBusArgument>
 #include <QDBusConnection>
+#include <QDBusConnectionInterface>
 #include <QDBusMessage>
 #include <QDBusObjectPath>
 #include <QDBusPendingCall>
@@ -485,17 +486,35 @@ private Q_SLOTS:
         QCOMPARE(reply.errorName(), QStringLiteral("org.freedesktop.DBus.Error.NotSupported"));
     }
 
-    void aTakenNameDoesNotCrash()
+    void aSecondInstanceUsesTheNameWithItsProcessId()
     {
         auto f = makeFixture();
+        QCOMPARE(f->exporter->registeredName(), MprisExporter::serviceName());
         // A second process would have its own connection and its own objects.
         QDBusConnection other = QDBusConnection::connectToBus(m_address, QStringLiteral("mpris-second"));
         {
             Mpris second(&f->playback, &f->session);
             MprisExporter exporter(&second, other);
             QString error;
-            QVERIFY(!exporter.start(&error));
-            QVERIFY(!error.isEmpty());
+            QVERIFY2(exporter.start(&error), qPrintable(error));
+            QCOMPARE(exporter.registeredName(), MprisExporter::instanceName(QCoreApplication::applicationPid()));
+            QVERIFY(exporter.registeredName().startsWith(MprisExporter::serviceName() + QStringLiteral(".instance")));
+            // A client sees both players on the bus.
+            const QStringList names = f->bus.interface()->registeredServiceNames().value();
+            QVERIFY(names.contains(MprisExporter::serviceName()));
+            QVERIFY(names.contains(exporter.registeredName()));
+
+            // The name with the process id is not free any more: a third instance in the same process runs without MPRIS.
+            QDBusConnection third = QDBusConnection::connectToBus(m_address, QStringLiteral("mpris-third"));
+            {
+                Mpris last(&f->playback, &f->session);
+                MprisExporter lastExporter(&last, third);
+                QVERIFY(!lastExporter.start(&error));
+                QVERIFY(!error.isEmpty());
+                QVERIFY(lastExporter.registeredName().isEmpty());
+            }
+            third = QDBusConnection(QString());
+            QDBusConnection::disconnectFromBus(QStringLiteral("mpris-third"));
         }
         // The first service still answers.
         Client client(f->bus);
