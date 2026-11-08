@@ -770,6 +770,77 @@ private Q_SLOTS:
         QTest::qWait(100);
         QCOMPARE(f->playback.queue()->count(), 0);
     }
+
+    /// A song without the artist id and the album id (a song of a group) gets them from the server. The server is asked once for each song id.
+    void theLinksOfASongWithoutIdsComeFromOneLookupForEachSongId()
+    {
+        FakeNavidrome server(1, 1, 5);
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(f->session);
+        const auto bare = [](const QString &id) {
+            Song song;
+            song.id = id;
+            song.title = QStringLiteral("Title");
+            song.artistName = QStringLiteral("Artist");
+            song.albumName = QStringLiteral("Album");
+            return song;
+        };
+        SongLinks *links = f->playback.currentLinks();
+        QVERIFY(links);
+        QSignalSpy changed(links, &SongLinks::changed);
+        const auto lookups = [&server]() {
+            return server.hits(QStringLiteral("/rest/getSong"));
+        };
+        server.clearHits();
+
+        // The ids are empty until the answer of the server comes.
+        f->playback.queue()->replace({bare(QStringLiteral("s0-0-1")), bare(QStringLiteral("s0-0-1")), bare(QStringLiteral("s0-0-2")), bare(QStringLiteral("s9-9-9"))});
+        QVERIFY(links->artistId().isEmpty());
+        QVERIFY(links->albumId().isEmpty());
+        QTRY_COMPARE(links->artistId(), QStringLiteral("ar0"));
+        QCOMPARE(links->albumId(), QStringLiteral("al0-0"));
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(lookups(), 1);
+
+        // The same song id again: no request. Another song id: one request.
+        QVERIFY(f->playback.queue()->setCurrentIndex(1));
+        QCOMPARE(links->artistId(), QStringLiteral("ar0"));
+        QVERIFY(f->playback.queue()->setCurrentIndex(2));
+        QTRY_COMPARE(lookups(), 2);
+        QTRY_COMPARE(links->albumId(), QStringLiteral("al0-0"));
+        QVERIFY(f->playback.queue()->setCurrentIndex(0));
+        QCOMPARE(links->artistId(), QStringLiteral("ar0"));
+        QCOMPARE(lookups(), 2);
+
+        // A song that the server does not have keeps empty ids, and the server is asked once.
+        QVERIFY(f->playback.queue()->setCurrentIndex(3));
+        QTRY_COMPARE(lookups(), 3);
+        QTest::qWait(200);
+        QVERIFY(links->artistId().isEmpty());
+        QVERIFY(links->albumId().isEmpty());
+        QVERIFY(f->playback.queue()->setCurrentIndex(0));
+        QVERIFY(f->playback.queue()->setCurrentIndex(3));
+        QTest::qWait(200);
+        QCOMPARE(lookups(), 3);
+        QVERIFY(links->artistId().isEmpty());
+    }
+
+    /// A song that has its ids needs no request.
+    void aSongWithIdsNeedsNoLookup()
+    {
+        FakeNavidrome server(1, 1, 3);
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(f->session);
+        f->playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}});
+        QTRY_COMPARE_WITH_TIMEOUT(f->playback.queue()->count(), 3, 10'000);
+        server.clearHits();
+        QCOMPARE(f->playback.currentLinks()->artistId(), QStringLiteral("ar0"));
+        QCOMPARE(f->playback.currentLinks()->albumId(), QStringLiteral("al0-0"));
+        QTest::qWait(200);
+        QCOMPARE(server.hits(QStringLiteral("/rest/getSong")), 0);
+    }
 };
 
 QTEST_MAIN(TestPlayback)

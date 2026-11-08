@@ -28,6 +28,7 @@ araeplay_add_module(uiglue
         session.cpp
         streamformat.cpp
         shortcutregistry.cpp
+        songlinks.cpp
         trayicon.cpp
         trayitem.cpp
         windowactions.cpp

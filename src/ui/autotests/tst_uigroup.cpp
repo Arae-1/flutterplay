@@ -748,6 +748,73 @@ private Q_SLOTS:
         group->leave();
     }
 
+    void theNamesOfTheSongOfTheGroupBecomeLinksAfterTheLookup()
+    {
+        UiFixture fixture(configFile("barlinks"));
+        QVERIFY(fixture.load());
+        fixture.window->resize(1400, 700);
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(fixture.activate());
+        Peer peer(m_peerDirectory, fixture.server);
+        QVERIFY(peer.start());
+        QQuickWindow *window = fixture.window;
+        GroupPlayback *group = fixture.playback.group();
+        Song missing = makeSong(3);
+        missing.id = QStringLiteral("s9-9-9"); // The server does not know this song.
+        QVERIFY(peer.group()->host(QStringLiteral("Sam’s group"), QStringLiteral("Sam"), GroupMode::Equal));
+        peer.group()->add(makeSong(1));
+        peer.group()->add(makeSong(2));
+        peer.group()->add(missing);
+        auto *artist = itemNamed(window, QStringLiteral("barArtist"));
+        auto *album = itemNamed(window, QStringLiteral("barAlbum"));
+        QVERIFY(artist);
+        QVERIFY(album);
+
+        // The state of the links each time that the song changes, before the server has answered.
+        QList<bool> clickableAtChange;
+        QObject guard;
+        connect(fixture.playback.controller(), &PlaybackController::currentSongInfoChanged, &guard, [&]() {
+            clickableAtChange.append(artist->property("clickable").toBool() || album->property("clickable").toBool());
+        });
+        // The first song of the group is the current song after the join.
+        QVERIFY(joinPeer(fixture, peer, QStringLiteral("Robin")));
+        QTRY_COMPARE(group->queue()->rowCount(), 3);
+        QTRY_COMPARE(barText(window, "barTitle"), makeSong(1).title);
+        QCOMPARE(barText(window, "barArtist"), makeSong(1).artistName);
+        QVERIFY(!clickableAtChange.isEmpty());
+        QVERIFY2(!clickableAtChange.first(), "the names must be plain text until the lookup has ended");
+        QTRY_VERIFY(artist->property("clickable").toBool());
+        QTRY_VERIFY(album->property("clickable").toBool());
+
+        // The artist link opens the page of the artist of the song, and the album link opens the page of the album.
+        click(window, artist);
+        QTRY_COMPARE(currentPage(window)->property("artistId").toString(), QStringLiteral("ar0"));
+        click(window, album);
+        QTRY_COMPARE(currentPage(window)->property("albumId").toString(), QStringLiteral("al0-0"));
+
+        const auto play = [&](int row) {
+            peer.group()->playItem(qobject_cast<GroupQueueModel *>(peer.group()->queue())->itemIdAt(row));
+        };
+        const auto waitFor = [&](const QString &title) {
+            return QTest::qWaitFor([&]() { return barText(window, "barTitle") == title; }, 15'000);
+        };
+
+        // Another song of the group gets its links after its own lookup.
+        play(1);
+        QVERIFY(waitFor(makeSong(2).title));
+        QTRY_VERIFY(artist->property("clickable").toBool());
+        QTRY_VERIFY(album->property("clickable").toBool());
+
+        // A song that the server does not have stays plain text.
+        play(2);
+        QVERIFY(waitFor(missing.title));
+        QTest::qWait(500);
+        QVERIFY(!artist->property("clickable").toBool());
+        QVERIFY(!album->property("clickable").toBool());
+        QCOMPARE(barText(window, "barArtist"), missing.artistName);
+        group->leave();
+    }
+
     void theLyricsFollowTheSongOfTheGroupAndAMemberCannotSeekWhenTheHostControls()
     {
         UiFixture fixture(configFile("lyrics"));

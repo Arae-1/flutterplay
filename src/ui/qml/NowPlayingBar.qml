@@ -14,6 +14,8 @@ ColumnLayout {
 
     readonly property var controller: Player.controller
     readonly property var song: controller.currentSong
+    /// The ids of the artist and the album of the song. A song of a group gets them from the server a short time after it starts.
+    readonly property var links: Player.currentLinks
     /// The queue is in the side panel.
     readonly property bool queueShown: AppSettings.sidePanelVisible && (AppSettings.sidePanelModule === "queue" || AppSettings.sidePanelModule.length === 0)
     /// The width of the bar is too small for the album line and the seek bar in the first row.
@@ -102,22 +104,22 @@ ColumnLayout {
                         font.bold: root.controller.hasSong
                         opacity: root.controller.hasSong ? 1 : 0.7
                     }
-                    // The names show whenever the song has them. A link needs the id: a song of a group has the names, but not the ids.
+                    // The names show whenever the song has them. A name is a link when the id is known.
                     ScrollingText {
                         objectName: "barAlbum"
                         Layout.fillWidth: true
                         visible: !root.narrow && text.length > 0
-                        clickable: root.song.albumId.length > 0
+                        clickable: root.links.albumId.length > 0
                         text: root.controller.hasSong ? root.song.albumName : ""
-                        onClicked: root.albumRequested(root.song.albumId, root.song.albumName)
+                        onClicked: root.albumRequested(root.links.albumId, root.song.albumName)
                     }
                     ScrollingText {
                         objectName: "barArtist"
                         Layout.fillWidth: true
                         visible: text.length > 0
-                        clickable: root.song.artistId.length > 0
+                        clickable: root.links.artistId.length > 0
                         text: root.controller.hasSong ? root.song.artistName : ""
-                        onClicked: root.artistRequested(root.song.artistId, root.song.artistName)
+                        onClicked: root.artistRequested(root.links.artistId, root.song.artistName)
                     }
                 }
 

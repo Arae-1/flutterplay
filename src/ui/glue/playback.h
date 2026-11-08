@@ -10,6 +10,7 @@
 #include "ui/glue/queueschedule.h"
 #include "ui/glue/queuesharing.h"
 #include "ui/glue/replaygain.h"
+#include "ui/glue/songlinks.h"
 
 #include <QObject>
 #include <QVariantMap>
@@ -52,6 +53,8 @@ class Playback : public QObject
     Q_PROPERTY(Araeplay::QueueSharing *sharing READ sharing CONSTANT)
     Q_PROPERTY(Araeplay::Equalizer *equalizer READ equalizer CONSTANT)
     Q_PROPERTY(Araeplay::ReplayGain *replayGain READ replayGain CONSTANT)
+    /// The artist id and the album id of the current song, also for a song of a group. Null until initialize() has worked.
+    Q_PROPERTY(Araeplay::SongLinks *currentLinks READ currentLinks CONSTANT)
     /// Group playing. Null until initialize() has worked.
     Q_PROPERTY(Araeplay::GroupPlayback *group READ group CONSTANT)
     /// The most kilobits per second that the server sends for a song, or 0 for the original file. The value is one of streamBitRates.
@@ -114,6 +117,10 @@ public:
     ReplayGain *replayGain()
     {
         return &m_replayGain;
+    }
+    SongLinks *currentLinks() const
+    {
+        return m_links.get();
     }
     GroupPlayback *group() const
     {
@@ -222,6 +229,7 @@ private:
     std::unique_ptr<PlaybackController> m_controller;
     std::unique_ptr<QueueSchedule> m_schedule;
     std::unique_ptr<QueueSharing> m_sharing;
+    std::unique_ptr<SongLinks> m_links;
     std::unique_ptr<PlayQueueSync> m_sync;
     DiscoveryPublisher *m_publisher = nullptr;
     DiscoveryBrowserBackend *m_browserBackend = nullptr;
