@@ -37,10 +37,10 @@ GridView {
         starredOnly: root.starredOnly
     }
 
-    // One notch of the wheel moves the grid by one row of covers.
+    // One notch of the wheel moves the grid by half a row of covers at the default setting of 3 lines.
     WheelScroll {
         target: root
-        lineHeight: root.cellHeight / 3
+        lineHeight: root.cellHeight / 6
     }
 
     ScrollMemory {
