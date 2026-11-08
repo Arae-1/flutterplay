@@ -89,12 +89,16 @@ QVariant PlayQueueModel::item(int row) const
 
 int PlayQueueModel::rowOfUid(quint64 uid) const
 {
+    return m_rowsByUid.value(uid, -1);
+}
+
+void PlayQueueModel::rebuildRowsByUid()
+{
+    m_rowsByUid.clear();
+    m_rowsByUid.reserve(m_entries.size());
     for (int row = 0; row < count(); ++row) {
-        if (m_entries.at(row).uid == uid) {
-            return row;
-        }
+        m_rowsByUid.insert(m_entries.at(row).uid, row);
     }
-    return -1;
 }
 
 quint64 PlayQueueModel::currentUid() const
@@ -254,6 +258,7 @@ void PlayQueueModel::insertEntries(int row, const QList<Song> &songs, bool playN
     for (int i = 0; i < added.size(); ++i) {
         m_entries.insert(row + i, added.at(i));
     }
+    rebuildRowsByUid();
     if (wasEmpty) {
         m_current = 0;
     } else if (row <= m_current) {
@@ -296,6 +301,7 @@ void PlayQueueModel::replace(const QList<Song> &songs, int startRow)
     for (const Song &song : songs) {
         m_entries.append(Entry{m_nextUid++, song});
     }
+    rebuildRowsByUid();
     if (songs.isEmpty()) {
         m_current = -1;
     } else {
@@ -332,6 +338,7 @@ bool PlayQueueModel::removeAt(int row)
     beginRemoveRows({}, row, row);
     m_order.removeOne(m_entries.at(row).uid);
     m_entries.removeAt(row);
+    rebuildRowsByUid();
     if (m_entries.isEmpty()) {
         m_current = -1;
     } else if (removesCurrent) {
@@ -361,6 +368,7 @@ bool PlayQueueModel::move(int from, int to)
     // The destination of beginMoveRows is the row before which the entry goes. Moving down needs one more.
     beginMoveRows({}, from, from, {}, to > from ? to + 1 : to);
     m_entries.move(from, to);
+    rebuildRowsByUid();
     m_current = rowOfUid(previousUid);
     if (!m_shuffle) {
         rebuildOrder();

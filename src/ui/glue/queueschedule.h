@@ -5,6 +5,7 @@
 #include "core/queue/playqueuemodel.h"
 
 #include <QDateTime>
+#include <QList>
 #include <QObject>
 #include <QTimer>
 
@@ -103,6 +104,7 @@ private:
     PlaybackController *m_controller;
     std::function<QDateTime()> m_clock;
     QTimer m_timer;
+    QList<qint64> m_startOffsetsMs;
     qint64 m_remainingMs = 0;
     qint64 m_totalMs = 0;
     bool m_lengthsComplete = true;

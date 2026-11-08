@@ -32,7 +32,12 @@ bool ScrobbleStore::open(const QString &path)
         m_open = true;
         db.setDatabaseName(path);
         if (db.open()) {
-            ready = applyMigrations(db, applicationMigrationDirectory(), &m_lastError);
+            QSqlQuery pragma(db);
+            if (!pragma.exec(QStringLiteral("PRAGMA journal_mode = WAL")) || !pragma.exec(QStringLiteral("PRAGMA synchronous = NORMAL"))) {
+                m_lastError = pragma.lastError().text();
+            } else {
+                ready = applyMigrations(db, applicationMigrationDirectory(), &m_lastError);
+            }
         } else {
             m_lastError = db.lastError().text();
         }

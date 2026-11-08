@@ -19,11 +19,10 @@ QueueSchedule::QueueSchedule(PlayQueueModel *queue, PlaybackController *controll
 {
     m_timer.setInterval(1000);
     connect(&m_timer, &QTimer::timeout, this, &QueueSchedule::update);
-    m_timer.start();
     const auto onContent = [this]() {
+        update();
         ++m_contentRevision;
         Q_EMIT contentChanged();
-        update();
     };
     connect(m_queue, &PlayQueueModel::contentChanged, this, onContent);
     connect(m_queue, &PlayQueueModel::currentSongDataChanged, this, onContent);
@@ -63,15 +62,31 @@ qint64 QueueSchedule::currentRemainingMs() const
 
 void QueueSchedule::update()
 {
+    const int rowCount = m_queue->count();
+    if (rowCount > 0) {
+        if (!m_timer.isActive()) {
+            m_timer.start();
+        }
+    } else {
+        m_timer.stop();
+    }
+    m_startOffsetsMs.assign(rowCount, -1);
     qint64 total = 0;
     bool complete = true;
-    for (int row = 0; row < m_queue->count(); ++row) {
+    for (int row = 0; row < rowCount; ++row) {
         const qint64 length = durationOf(row);
         total += length;
         complete = complete && length > 0;
     }
+    const int current = m_queue->currentIndex();
+    if (current >= 0 && current < rowCount) {
+        m_startOffsetsMs[current] = 0;
+    }
     qint64 remaining = currentRemainingMs();
     for (const int row : m_queue->upcomingRows()) {
+        if (row >= 0 && row < rowCount && m_startOffsetsMs.at(row) < 0) {
+            m_startOffsetsMs[row] = remaining;
+        }
         remaining += durationOf(row);
     }
     // The text of a row depends on the clock, so the revision changes at every call. The sums change the texts of the footer only
@@ -118,21 +133,10 @@ QString QueueSchedule::lengthText(int row) const
 
 qint64 QueueSchedule::startOffsetMs(int row) const
 {
-    const int current = m_queue->currentIndex();
-    if (row < 0 || row >= m_queue->count() || current < 0) {
+    if (row < 0 || row >= m_startOffsetsMs.size()) {
         return -1;
     }
-    if (row == current) {
-        return 0;
-    }
-    qint64 offset = currentRemainingMs();
-    for (const int upcoming : m_queue->upcomingRows()) {
-        if (upcoming == row) {
-            return offset;
-        }
-        offset += durationOf(upcoming);
-    }
-    return -1;
+    return m_startOffsetsMs.at(row);
 }
 
 QString QueueSchedule::startText(int row) const

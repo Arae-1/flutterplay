@@ -129,6 +129,9 @@ ListView {
             return Player.schedule.lengthText(index);
         }
         readonly property string otherTimeText: {
+            if (!timeHover.hovered) {
+                return "";
+            }
             if (root.clockTimes) {
                 Player.schedule.contentRevision;
                 return Player.schedule.lengthText(index);

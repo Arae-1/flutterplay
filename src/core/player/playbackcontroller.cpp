@@ -520,9 +520,14 @@ void PlaybackController::step(bool forward)
         return;
     }
     if (forward) {
+        QScopedValueRollback lock(m_prefetchLocked, true);
         m_queue->goToNext();
     } else {
+        QScopedValueRollback lock(m_prefetchLocked, true);
         m_queue->goToPrevious();
+    }
+    if (!m_active) {
+        updatePrefetch();
     }
 }
 
@@ -573,6 +578,7 @@ void PlaybackController::localPlayIndex(int row)
     }
     // The load happens in handleQueueSongChanged(). It needs the active state.
     setActive(true);
+    QScopedValueRollback lock(m_prefetchLocked, true);
     m_queue->setCurrentIndex(row);
 }
 
@@ -585,6 +591,7 @@ void PlaybackController::localPlaySongs(const QList<Song> &songs, int startRow)
     setWantPlaying(true);
     // The new queue has other entries, so the queue always reports a new current song.
     setActive(true);
+    QScopedValueRollback lock(m_prefetchLocked, true);
     m_queue->replace(songs, startRow);
 }
 
@@ -621,6 +628,7 @@ void PlaybackController::handleQueueSongChanged()
     const bool followed = !m_followedSongId.isEmpty() && m_followedSongId == m_queue->currentSong().id;
     m_followedSongId.clear();
     if (m_active && !m_followingPlayer && !followed) {
+        QScopedValueRollback unlock(m_prefetchLocked, false);
         loadCurrent();
         return;
     }

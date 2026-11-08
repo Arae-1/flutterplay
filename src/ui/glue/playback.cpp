@@ -355,6 +355,12 @@ void Playback::applySongs(const QList<Song> &songs, int startRow, Mode mode)
         m_controller->playSongs(songs, startRow);
         break;
     case Mode::ShufflePlay: {
+        // The queue shuffles the play order in replace() when shuffle is on. Do not shuffle the list two times.
+        if (m_queue.shuffle() && !m_group->inGroup()) {
+            const QList<int> order = shuffledOrder(songs, m_queue.modes()->shuffleStyle(), *QRandomGenerator::global());
+            m_controller->playSongs(songs, order.isEmpty() ? 0 : order.first());
+            break;
+        }
         QList<Song> shuffled;
         shuffled.reserve(songs.size());
         for (const int index : shuffledOrder(songs, m_queue.modes()->shuffleStyle(), *QRandomGenerator::global())) {

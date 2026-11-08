@@ -5,6 +5,7 @@
 #include "core/queue/playbackmodes.h"
 
 #include <QAbstractListModel>
+#include <QHash>
 #include <QList>
 #include <QRandomGenerator>
 #include <QVariant>
@@ -158,6 +159,8 @@ private:
     quint64 currentUid() const;
     /// The position of the current entry in the play order, or -1.
     int orderPosition() const;
+    /// Build the map from entry uid to row index again.
+    void rebuildRowsByUid();
     /// Build the play order again from the rows (shuffle off) or at random (shuffle on).
     /// With shuffle on, the current entry comes first and the other entries follow in the shuffle style.
     void rebuildOrder();
@@ -168,6 +171,7 @@ private:
     void announceCurrent(int previousRow, quint64 previousUid);
 
     QList<Entry> m_entries;
+    QHash<quint64, int> m_rowsByUid; ///< Maps the uid of an entry to its row in m_entries.
     QList<quint64> m_order; ///< The uids of all entries in the play order.
     int m_current = -1;
     bool m_shuffle = false;
