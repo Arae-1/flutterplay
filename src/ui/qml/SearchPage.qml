@@ -14,6 +14,12 @@ Kirigami.ScrollablePage {
     title: Search.query.length > 0 ? i18nc("@title %1 is the text of the search", "Search: %1", Search.query) : i18nc("@title", "Search")
     padding: 0
 
+    ScrollMemory {
+        view: root.flickable
+        key: `search|${Search.query}`
+        busy: Search.state === Search.Searching
+    }
+
     SongMenu {
         id: menu
 

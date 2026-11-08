@@ -12,7 +12,7 @@ function(araeplay_add_app_qml target)
     target_sources(${target} PRIVATE ${dir}/qmltypes.h)
     target_include_directories(${target} PRIVATE ${dir})
 
-    set_source_files_properties(${dir}/qml/Hearts.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+    set_source_files_properties(${dir}/qml/Hearts.qml ${dir}/qml/ScrollPositions.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
     ecm_target_qml_sources(${target} SOURCES
         ${dir}/qml/Main.qml
@@ -28,6 +28,8 @@ function(araeplay_add_app_qml target)
         ${dir}/qml/FavoriteButton.qml
         ${dir}/qml/HeartIcon.qml
         ${dir}/qml/ScrollingText.qml
+        ${dir}/qml/ScrollMemory.qml
+        ${dir}/qml/ScrollPositions.qml
         ${dir}/qml/FavoriteMenuItem.qml
         ${dir}/qml/PlaybackSettingsPage.qml
         ${dir}/qml/StarRating.qml

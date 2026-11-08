@@ -37,6 +37,11 @@ GridView {
         starredOnly: root.starredOnly
     }
 
+    ScrollMemory {
+        view: root
+        key: `albums|${root.artistId}|${root.genre}|${root.starredOnly}`
+    }
+
     NewPlaylistDialog {
         id: newPlaylistDialog
     }

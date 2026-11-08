@@ -79,6 +79,11 @@ ListView {
         starredOnly: root.starredOnly
     }
 
+    ScrollMemory {
+        view: root
+        key: `songs|${root.albumId}|${root.playlistId}|${root.genre}|${root.starredOnly}`
+    }
+
     SongMenu {
         id: menu
 

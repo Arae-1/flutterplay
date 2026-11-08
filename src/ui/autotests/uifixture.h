@@ -49,9 +49,9 @@ public:
         return options;
     }
 
-    /// The window keeps its settings in "configFile".
-    explicit UiFixture(const QString &configFile)
-        : server(6, 3, 5)
+    /// The window keeps its settings in "configFile". The fake library has "artists" artists with "albums" albums each and "songs" songs in each album.
+    explicit UiFixture(const QString &configFile, int artists = 6, int albums = 3, int songs = 5)
+        : server(artists, albums, songs)
         , session(data.path(), cache.path(), &credentials)
         , playback(&session)
         , search(&session)

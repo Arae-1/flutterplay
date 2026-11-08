@@ -235,6 +235,124 @@ private Q_SLOTS:
         QCOMPARE(item->property("progress").toReal(), 0.0);
     }
 
+    /// The first view below an item that scrolls (a list or a grid) and has a content that is taller than the view.
+    static QQuickItem *scrollView(QQuickItem *root)
+    {
+        const auto items = itemsBelow(root);
+        for (QQuickItem *item : items) {
+            if (item->isVisible() && item->metaObject()->indexOfProperty("contentY") >= 0 && item->property("contentHeight").toReal() > item->height() + 1
+                && item->width() > 100) {
+                return item;
+            }
+        }
+        return nullptr;
+    }
+
+    /// The page that the stack shows, or the root item of the window while the stack has no page.
+    static QQuickItem *currentPage(QObject *pageStack)
+    {
+        auto *page = pageStack->property("currentItem").value<QQuickItem *>();
+        return page ? page : qobject_cast<QQuickItem *>(pageStack);
+    }
+
+    void scrollPositionStaysAfterTheWayBack()
+    {
+        UiFixture fixture(configFile("scrollback"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QQuickWindow *window = fixture.window;
+        window->resize(900, 360);
+        QObject *pageStack = window->property("pageStack").value<QObject *>();
+        QVERIFY(pageStack);
+
+        struct Case {
+            QString page;
+            QVariantMap detail;
+            QString detailPage;
+        };
+        const QList<Case> cases{
+            {QStringLiteral("AlbumsPage"), {{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, QStringLiteral("SongsPage")},
+            {QStringLiteral("ArtistsPage"), {{QStringLiteral("artistId"), QStringLiteral("ar0")}}, QStringLiteral("AlbumsPage")},
+            {QStringLiteral("SongsPage"), {{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, QStringLiteral("SongsPage")},
+        };
+        for (const Case &testCase : cases) {
+            QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, testCase.page)));
+            QQuickItem *view = nullptr;
+            QTRY_VERIFY_WITH_TIMEOUT((view = scrollView(currentPage(pageStack))) != nullptr, 10'000);
+            QTest::qWait(300);
+            const qreal target = (view->property("contentHeight").toReal() - view->height()) / 2;
+            view->setProperty("contentY", target);
+            const qreal before = view->property("contentY").toReal();
+            QVERIFY2(before > 10, qPrintable(testCase.page));
+
+                        QVERIFY(QMetaObject::invokeMethod(window, "pushPage", Q_ARG(QString, testCase.detailPage), Q_ARG(QVariant, testCase.detail)));
+            QCOMPARE(pageStack->property("depth").toInt(), 2);
+            QTest::qWait(300);
+            QVERIFY(QMetaObject::invokeMethod(pageStack, "pop", Q_ARG(QVariant, QVariant())));
+            QTRY_COMPARE(pageStack->property("depth").toInt(), 1);
+            QTest::qWait(500);
+            QQuickItem *again = nullptr;
+            QTRY_VERIFY((again = scrollView(currentPage(pageStack))) != nullptr);
+            QVERIFY2(qAbs(again->property("contentY").toReal() - before) < 1.0,
+                     qPrintable(QStringLiteral("%1: before %2 after %3").arg(testCase.page).arg(before).arg(again->property("contentY").toReal())));
+        }
+    }
+
+    void scrollPositionStaysWhenThePageIsBuiltAgain()
+    {
+        // 12 artists with 5 albums of 5 songs: 300 songs. The model loads them in pages of 100.
+        UiFixture fixture(configFile("scrollrebuild"), 12, 5, 5);
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QQuickWindow *window = fixture.window;
+        window->resize(900, 360);
+        QObject *pageStack = window->property("pageStack").value<QObject *>();
+        QVERIFY(pageStack);
+
+        for (const QString &page : {QStringLiteral("AlbumsPage"), QStringLiteral("SongsPage")}) {
+            QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, page)));
+            QQuickItem *view = nullptr;
+            QTRY_VERIFY_WITH_TIMEOUT((view = scrollView(currentPage(pageStack))) != nullptr, 10'000);
+            QTest::qWait(300);
+            // The view loads the next rows at the end of its content. The loop scrolls to the end until all rows are there.
+            const int total = page == QLatin1String("AlbumsPage") ? 60 : 300;
+            QVERIFY(page == QLatin1String("AlbumsPage") || view->property("count").toInt() < total); // Only the songs need more than one page.
+            for (int step = 0; step < 40 && view->property("count").toInt() < total; ++step) {
+                view->setProperty("contentY", view->property("contentHeight").toReal() - view->height());
+                QTest::qWait(150);
+            }
+            QCOMPARE(view->property("count").toInt(), total);
+            view->setProperty("contentY", view->property("contentHeight").toReal() - view->height());
+            QTest::qWait(800); // The height of the content settles after the last rows have come.
+            // The position is far below the first rows, but not at the end, where the view moves its content a little.
+            view->setProperty("contentY", (view->property("contentHeight").toReal() - view->height()) * 0.8);
+            QTest::qWait(300);
+            const qreal before = view->property("contentY").toReal();
+
+            // The way through the sidebar builds the page again. The old page is gone.
+            QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("GenresPage"))));
+            QTest::qWait(300);
+            QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, page)));
+            QQuickItem *again = nullptr;
+            QTRY_VERIFY_WITH_TIMEOUT((again = scrollView(currentPage(pageStack))) != nullptr, 10'000);
+            // The new view may differ by a few pixels: the scroll bar of the old view changes the width of the cells while the page leaves.
+            QTRY_VERIFY2_WITH_TIMEOUT(qAbs(again->property("contentY").toReal() - before) < 60.0,
+                                      qPrintable(QStringLiteral("%1: before %2 after %3 count %4").arg(page).arg(before).arg(again->property("contentY").toReal()).arg(again->property("count").toInt())),
+                                      10'000);
+            QCOMPARE(window->property("currentSection").toString(), page);
+
+            // A position that is set after the restore stays.
+            QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("GenresPage"))));
+            QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, page)));
+            QTRY_VERIFY_WITH_TIMEOUT((again = scrollView(currentPage(pageStack))) != nullptr, 10'000);
+            QTRY_VERIFY_WITH_TIMEOUT(qAbs(again->property("contentY").toReal() - before) < 60.0, 10'000);
+            QVERIFY(QMetaObject::invokeMethod(again, "returnToBounds"));
+            again->setProperty("contentY", 0);
+            QTest::qWait(500);
+            QCOMPARE(again->property("contentY").toReal(), 0.0);
+        }
+    }
+
     void sidebarShowsTheSection()
     {
         UiFixture fixture(configFile("section"));

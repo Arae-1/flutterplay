@@ -29,6 +29,11 @@ ListView {
         sharedPlaylistsOnly: root.sharedOnly
     }
 
+    ScrollMemory {
+        view: root
+        key: `playlists|${root.sharedOnly}`
+    }
+
     NewPlaylistDialog {
         id: newDialog
     }

@@ -27,6 +27,11 @@ ListView {
         starredOnly: root.starredOnly
     }
 
+    ScrollMemory {
+        view: root
+        key: `artists|${root.starredOnly}`
+    }
+
     NewPlaylistDialog {
         id: newPlaylistDialog
     }

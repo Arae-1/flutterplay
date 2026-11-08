@@ -24,6 +24,11 @@ ListView {
         entity: "genre"
     }
 
+    ScrollMemory {
+        view: root
+        key: "genres"
+    }
+
     NewPlaylistDialog {
         id: newPlaylistDialog
     }
