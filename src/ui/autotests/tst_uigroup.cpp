@@ -209,6 +209,13 @@ private:
         return QTest::qWaitFor([host, &peer]() { return host->memberCount() == 2 && peer.group()->inGroup(); }, 10'000);
     }
 
+    /// The text of an item of the bar, or a text that says that the item is not there or hidden.
+    static QString barText(QQuickWindow *window, const char *name)
+    {
+        const QQuickItem *item = itemNamed(window, QString::fromLatin1(name));
+        return item && item->isVisible() ? item->property("text").toString() : QStringLiteral("(hidden)");
+    }
+
 private Q_SLOTS:
     void initTestCase()
     {
@@ -690,6 +697,55 @@ private Q_SLOTS:
         QTRY_VERIFY(itemNamed(window, QStringLiteral("playPauseButton"))->isEnabled());
         group->leave();
         QTRY_VERIFY(!chip->isVisible());
+    }
+
+    void theBarShowsTitleArtistAndAlbumOfTheSongOfTheGroup()
+    {
+        UiFixture fixture(configFile("barnames"));
+        QVERIFY(fixture.load());
+        fixture.window->resize(1400, 700);
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(fixture.activate());
+        Peer peer(m_peerDirectory, fixture.server);
+        QVERIFY(peer.start());
+        QQuickWindow *window = fixture.window;
+        GroupPlayback *group = fixture.playback.group();
+        const auto checkBar = [window](const Song &song) {
+            QTRY_COMPARE(barText(window, "barTitle"), song.title);
+            QTRY_COMPARE(barText(window, "barArtist"), song.artistName);
+            QTRY_COMPARE(barText(window, "barAlbum"), song.albumName);
+        };
+
+        // The window is a guest. The song starts after the join.
+        QVERIFY(peer.group()->host(QStringLiteral("Sam’s group"), QStringLiteral("Sam"), GroupMode::Equal));
+        peer.group()->add(makeSong(1));
+        peer.group()->add(makeSong(2));
+        QVERIFY(joinPeer(fixture, peer, QStringLiteral("Robin")));
+        QTRY_COMPARE(group->queue()->rowCount(), 2);
+        peer.group()->playItem(qobject_cast<GroupQueueModel *>(peer.group()->queue())->itemIdAt(0));
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.playback.controller()->queue()->currentSong().id, makeSong(1).id, 15'000);
+        checkBar(makeSong(1));
+        group->leave();
+        QTRY_VERIFY(!group->inGroup());
+        peer.group()->leave();
+
+        // The window is the host.
+        QVERIFY(group->host(QStringLiteral("Own group"), QStringLiteral("Robin"), GroupMode::Equal));
+        group->add(makeSong(2));
+        group->add(makeSong(1));
+        QTRY_COMPARE(group->queue()->rowCount(), 2);
+        group->playItem(qobject_cast<GroupQueueModel *>(group->queue())->itemIdAt(0));
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.playback.controller()->queue()->currentSong().id, makeSong(2).id, 15'000);
+        checkBar(makeSong(2));
+
+        // A late joiner gets the song that already plays, with the same names.
+        QVERIFY(peerJoins(fixture, peer, QStringLiteral("Sam")));
+        QTRY_COMPARE_WITH_TIMEOUT(peer.playback.controller()->queue()->currentSong().id, makeSong(2).id, 15'000);
+        const Song joined = peer.playback.controller()->queue()->currentSong();
+        QCOMPARE(joined.title, makeSong(2).title);
+        QCOMPARE(joined.artistName, makeSong(2).artistName);
+        QCOMPARE(joined.albumName, makeSong(2).albumName);
+        group->leave();
     }
 
     void theLyricsFollowTheSongOfTheGroupAndAMemberCannotSeekWhenTheHostControls()

@@ -102,17 +102,20 @@ ColumnLayout {
                         font.bold: root.controller.hasSong
                         opacity: root.controller.hasSong ? 1 : 0.7
                     }
+                    // The names show whenever the song has them. A link needs the id: a song of a group has the names, but not the ids.
                     ScrollingText {
+                        objectName: "barAlbum"
                         Layout.fillWidth: true
-                        visible: !root.narrow && text.length > 0 && root.song.albumId.length > 0
-                        clickable: true
+                        visible: !root.narrow && text.length > 0
+                        clickable: root.song.albumId.length > 0
                         text: root.controller.hasSong ? root.song.albumName : ""
                         onClicked: root.albumRequested(root.song.albumId, root.song.albumName)
                     }
                     ScrollingText {
+                        objectName: "barArtist"
                         Layout.fillWidth: true
-                        visible: text.length > 0 && root.song.artistId.length > 0
-                        clickable: true
+                        visible: text.length > 0
+                        clickable: root.song.artistId.length > 0
                         text: root.controller.hasSong ? root.song.artistName : ""
                         onClicked: root.artistRequested(root.song.artistId, root.song.artistName)
                     }
