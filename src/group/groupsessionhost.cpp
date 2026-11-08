@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "group/groupsessionhost.h"
 
+#include "group/discoveryrecord.h"
 #include "group/groupwire.h"
 
 #include <QRandomGenerator>
@@ -26,6 +27,7 @@ GroupSessionHost::GroupSessionHost(Sender &sender, const Config &config, QObject
     , m_sampleSongs(config.sampleSongs)
 {
     m_state.mode = config.mode;
+    m_state.groupName = Discovery::sanitizeGroupName(config.groupName);
     m_state.members.append({hostMemberId, sanitizeMemberName(config.hostName, QStringLiteral("Host"))});
 }
 

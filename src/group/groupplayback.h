@@ -217,8 +217,8 @@ public:
     Q_INVOKABLE void stopBrowsing();
 
     /// Start a group. The port 0 selects a free port. Return false when the device cannot listen or is in a group already.
-    /// The name is the name of the group and the name of the host in the member list.
-    Q_INVOKABLE bool host(const QString &name, Araeplay::GroupMode mode, quint16 port = 0);
+    /// The group name is the label of the group. The display name is the name of the host in the member list and in the queue.
+    Q_INVOKABLE bool host(const QString &groupName, const QString &displayName, Araeplay::GroupMode mode, quint16 port = 0);
     /// Join a group. The signal joinFailed() comes when it does not work. The state `inGroup` is true when the join has worked.
     Q_INVOKABLE void join(const QString &address, quint16 port, const QString &key, const QString &name);
     /// True when the text is a join key (see JoinKey).

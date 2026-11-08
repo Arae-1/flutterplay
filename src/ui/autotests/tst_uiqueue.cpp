@@ -734,7 +734,7 @@ private Q_SLOTS:
         Peer peer(m_peerDirectory, fixture.server);
         QVERIFY(peer.start());
         GroupPlayback *host = peer.playback.group();
-        QVERIFY(host->host(QStringLiteral("Mode 1"), GroupMode::Equal));
+        QVERIFY(host->host(QStringLiteral("Mode 1"), QStringLiteral("Mode 1"), GroupMode::Equal));
         host->add(makeSong(0, 60'000));
         GroupPlayback *group = fixture.playback.group();
         QueueSharing *sharing = fixture.playback.sharing();
@@ -779,7 +779,7 @@ private Q_SLOTS:
         fixture.window->resize(1000, 700);
         Peer peer(m_peerDirectory, fixture.server);
         QVERIFY(peer.start());
-        QVERIFY(peer.playback.group()->host(QStringLiteral("Sam’s group"), GroupMode::HostControl));
+        QVERIFY(peer.playback.group()->host(QStringLiteral("Sam’s group"), QStringLiteral("Sam"), GroupMode::HostControl));
         Song song = makeSong(1, 123'000);
         song.coverArtId.clear(); // The group item has no cover art id.
         peer.playback.group()->add(song);

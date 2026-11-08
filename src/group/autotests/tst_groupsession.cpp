@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "group/clock.h"
+#include "group/discoveryrecord.h"
 #include "group/groupguesttransport.h"
 #include "group/groupsessionhost.h"
 #include "group/groupsessionmember.h"
@@ -106,7 +107,7 @@ public:
     struct Peer;
 
     explicit Net(GroupMode mode = GroupMode::Equal)
-        : host(*this, {mode, QStringLiteral("Host"), &clock, [this](int count) { return sampler ? sampler(count) : QList<SongInfo>(); }})
+        : host(*this, {mode, QStringLiteral("Host"), &clock, [this](int count) { return sampler ? sampler(count) : QList<SongInfo>(); }, QStringLiteral("Friday")})
     {
     }
 
@@ -281,6 +282,7 @@ private Q_SLOTS:
         }
 
         Snapshot snapshot;
+        snapshot.state.groupName = QStringLiteral("Friday");
         snapshot.state.mode = GroupMode::HostControl;
         snapshot.state.version = 12;
         snapshot.state.queue = {{1, song(QStringLiteral("a")), QStringLiteral("Sam")}};
@@ -304,6 +306,34 @@ private Q_SLOTS:
         QCOMPARE(notice->action, NoticeAction::Seek);
         QVERIFY(decodePlayback(encode(Playback{3, 1, true, 5, false, RepeatMode::One})));
         QVERIFY(decodeResult(encode(Result{1, CommandResult::ItemGone, {}})));
+    }
+
+    void aGroupNameWithForbiddenCharactersOrTooLongIsRejected()
+    {
+        using namespace SessionWire;
+        GroupLogCapture log;
+        const QList<QString> bad = {QStringLiteral("Fri\nday"), QStringLiteral("Fri\x01") + QStringLiteral("day"), QStringLiteral("Fri\u200Bday"),
+                                    QStringLiteral(" Friday"), QString(SessionLimits::maxGroupNameUnits + 1, QLatin1Char('x')),
+                                    QString(Discovery::maxNameBytes / 2 + 1, QChar(0x00E9))};
+        for (const QString &name : bad) {
+            Snapshot snapshot;
+            snapshot.state.groupName = name;
+            QVERIFY2(!decodeSnapshot(encode(snapshot)), qPrintable(name));
+        }
+        QVERIFY2(log.text().contains(QStringLiteral("the name of the group has characters that are not allowed")), qPrintable(log.text()));
+        QVERIFY2(log.text().contains(QStringLiteral("a text is longer than the limit")), qPrintable(log.text()));
+        Snapshot good;
+        good.state.groupName = QStringLiteral("Friday \u00E9");
+        QVERIFY(decodeSnapshot(encode(good)));
+    }
+
+    void theHostCleansTheGroupNameAndKeepsItApartFromTheHostName()
+    {
+        Net net;
+        QCOMPARE(net.host.state().groupName, QStringLiteral("Friday"));
+        GroupSessionHost host(net, {GroupMode::Equal, QStringLiteral("Alex"), nullptr, {}, QStringLiteral(" Fri\nday ")});
+        QCOMPARE(host.state().groupName, QStringLiteral("Friday"));
+        QCOMPARE(host.state().members.first().name, QStringLiteral("Alex"));
     }
 
     void aMessageThatCannotBeReadIsLoggedWithItsKindAndTheProblem()
@@ -514,6 +544,9 @@ private Q_SLOTS:
         QCOMPARE(sam.member.state().members, net.host.state().members);
         QCOMPARE(sam.member.state().queue, net.host.state().queue);
         QCOMPARE(late.member.selfName(), QStringLiteral("Late"));
+        QCOMPARE(late.member.state().groupName, QStringLiteral("Friday"));
+        QCOMPARE(sam.member.state().groupName, QStringLiteral("Friday"));
+        QCOMPARE(net.host.state().members.first().name, QStringLiteral("Host"));
         QCOMPARE(late.member.selfId(), late.id);
     }
 

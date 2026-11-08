@@ -12,7 +12,7 @@ namespace Araeplay::Discovery
 /// The mDNS service type of a group.
 inline constexpr char serviceType[] = "_araeplay._tcp";
 /// The version of the TXT record format. It is the value of the key `v`.
-inline constexpr int recordVersion = 2;
+inline constexpr int recordVersion = 3;
 /// A TXT entry is `key=value` and has at most 255 bytes (RFC 6763, section 6.1).
 inline constexpr int maxEntryBytes = 255;
 /// The longest group name in bytes of UTF-8. The entry is `name=` and the name.

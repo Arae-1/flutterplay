@@ -114,7 +114,7 @@ private Q_SLOTS:
         record.locked = true;
         const auto txt = toTxt(record);
         QVERIFY(txt);
-        QCOMPARE(txt->value(QStringLiteral("v")), QByteArray("2"));
+        QCOMPARE(txt->value(QStringLiteral("v")), QByteArray("3"));
         QCOMPARE(txt->value(QStringLiteral("n")), QByteArray("2"));
         QCOMPARE(txt->value(QStringLiteral("locked")), QByteArray("1"));
         const auto back = fromTxt(*txt);
@@ -286,8 +286,8 @@ private Q_SLOTS:
         FakeBrowserBackend backend;
         GroupBrowser browser(&backend);
         TxtMap txt;
-        txt.insert(QStringLiteral("v"), "3");
-        txt.insert(QStringLiteral("name"), "Future");
+        txt.insert(QStringLiteral("v"), "2");
+        txt.insert(QStringLiteral("name"), "Previous");
         DiscoveredService service;
         service.key = QStringLiteral("f");
         service.hostName = QStringLiteral("future.local");
@@ -296,7 +296,7 @@ private Q_SLOTS:
         backend.add(service);
         QCOMPARE(browser.rowCount(), 1);
         const QModelIndex row = browser.index(0);
-        QCOMPARE(row.data(GroupBrowser::ProtocolVersionRole).toInt(), 3);
+        QCOMPARE(row.data(GroupBrowser::ProtocolVersionRole).toInt(), 2);
         QVERIFY(!row.data(GroupBrowser::JoinableRole).toBool());
         QCOMPARE(row.data(GroupBrowser::AvailabilityRole).value<GroupBrowser::Availability>(),
                  GroupBrowser::Availability::VersionMismatch);

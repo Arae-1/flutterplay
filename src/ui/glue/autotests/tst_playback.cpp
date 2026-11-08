@@ -565,7 +565,7 @@ private Q_SLOTS:
         QTRY_COMPARE_WITH_TIMEOUT(server.playQueueSaves, 1, 10'000);
         GroupPlayback *group = f->playback.group();
         QVERIFY(group);
-        QVERIFY(group->host(QStringLiteral("Room"), GroupMode::Equal));
+        QVERIFY(group->host(QStringLiteral("Room"), QStringLiteral("Room"), GroupMode::Equal));
         QVERIFY(f->publisher.active);
         QVERIFY(f->playback.queue()->count() == 0);
 
@@ -624,7 +624,7 @@ private:
         waitForLibrary(host->session);
         waitForLibrary(member->session);
         GroupPlayback *hostGroup = host->playback.group();
-        if (!hostGroup->host(QStringLiteral("Room"), GroupMode::Equal)) {
+        if (!hostGroup->host(QStringLiteral("Room"), QStringLiteral("Room"), GroupMode::Equal)) {
             return;
         }
         host->playback.addSongToQueue(QVariant::fromValue(song));

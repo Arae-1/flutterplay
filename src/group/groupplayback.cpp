@@ -243,8 +243,7 @@ bool GroupPlayback::canControl() const
 
 QString GroupPlayback::groupName() const
 {
-    const GroupState &current = state();
-    return current.members.isEmpty() ? QString() : current.members.first().name;
+    return state().groupName;
 }
 
 QString GroupPlayback::joinKey() const
@@ -313,7 +312,7 @@ void GroupPlayback::stopBrowsing()
 
 // ---- The life of the group ----
 
-bool GroupPlayback::host(const QString &name, GroupMode mode, quint16 port)
+bool GroupPlayback::host(const QString &groupName, const QString &displayName, GroupMode mode, quint16 port)
 {
     if (m_role != Role::None || m_joining) {
         return false;
@@ -325,7 +324,8 @@ bool GroupPlayback::host(const QString &name, GroupMode mode, quint16 port)
     transportConfig.liveness = m_config.liveness;
     GroupSessionHost::Config sessionConfig;
     sessionConfig.mode = mode;
-    sessionConfig.hostName = name;
+    sessionConfig.hostName = displayName;
+    sessionConfig.groupName = groupName;
     sessionConfig.sampleSongs = m_config.sampleSongs;
     auto *rig = new HostRig(transportConfig, sessionConfig, m_clock, m_syncPlayer, this);
     if (!rig->transport.listen(QHostAddress::Any, port)) {
@@ -334,7 +334,7 @@ bool GroupPlayback::host(const QString &name, GroupMode mode, quint16 port)
     }
     if (m_config.publisher) {
         rig->advertiser = std::make_unique<GroupAdvertiser>(m_config.publisher, rig);
-        rig->advertiser->start({m_groupId, name}, rig->transport.port());
+        rig->advertiser->start({m_groupId, groupName}, rig->transport.port());
     }
     if (m_browser) {
         m_browser->setOwnGroupId(m_groupId);

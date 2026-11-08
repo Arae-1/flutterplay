@@ -262,7 +262,7 @@ private:
 
     void runHost()
     {
-        if (!m_group->host(m_settings.name, GroupMode::Equal, m_settings.port)) {
+        if (!m_group->host(m_settings.name, m_settings.name, GroupMode::Equal, m_settings.port)) {
             qCritical() << "Cannot listen on the port" << m_settings.port;
             QCoreApplication::exit(exitJoinFailed);
             return;

@@ -254,9 +254,11 @@ private Q_SLOTS:
         QTRY_VERIFY(dialog->property("visible").toBool());
         auto *nameField = qobject_cast<QQuickItem *>(inPage(window, QStringLiteral("groupNameField")));
         auto *portField = qobject_cast<QQuickItem *>(inPage(window, QStringLiteral("groupPortField")));
-        QVERIFY(nameField && portField);
-        // The default name has the user name.
+        auto *displayNameField = qobject_cast<QQuickItem *>(inPage(window, QStringLiteral("hostDisplayNameField")));
+        QVERIFY(nameField && portField && displayNameField);
+        // The default group name and the default own name have the user name.
         QCOMPARE(nameField->property("text").toString(), QStringLiteral("%1’s group").arg(fixture.server.user));
+        QCOMPARE(displayNameField->property("text").toString(), fixture.server.user);
         QVERIFY(dialog->property("valid").toBool());
         QCOMPARE(dialog->property("port").toInt(), 0);
 
@@ -285,12 +287,16 @@ private Q_SLOTS:
         nameField->setProperty("text", QStringLiteral("  "));
         QVERIFY(!dialog->property("valid").toBool());
         nameField->setProperty("text", QStringLiteral("Evening"));
+        displayNameField->setProperty("text", QStringLiteral(" "));
+        QVERIFY(!dialog->property("valid").toBool());
+        displayNameField->setProperty("text", QStringLiteral("Alex"));
         portField->setProperty("text", QString());
         save(window, QStringLiteral("host-dialog"));
         QVERIFY(QMetaObject::invokeMethod(start, "trigger"));
         QVERIFY(fixture.playback.group()->inGroup());
         QCOMPARE(fixture.playback.group()->role(), GroupPlayback::Role::Host);
         QCOMPARE(fixture.playback.group()->groupName(), QStringLiteral("Evening"));
+        QCOMPARE(fixture.playback.group()->state().members.first().name, QStringLiteral("Alex"));
         QCOMPARE(fixture.playback.group()->mode(), GroupMode::Equal);
         QTRY_VERIFY(!dialog->property("visible").toBool());
         QTRY_VERIFY(visible(window, "groupHeading"));
@@ -398,7 +404,7 @@ private Q_SLOTS:
         QVERIFY(fixture.activate());
         Peer peer(m_peerDirectory, fixture.server);
         QVERIFY(peer.start());
-        QVERIFY(peer.group()->host(QStringLiteral("Sam’s group"), GroupMode::HostControl));
+        QVERIFY(peer.group()->host(QStringLiteral("Sam’s group"), QStringLiteral("Sam"), GroupMode::HostControl));
         QQuickWindow *window = fixture.window;
         QVERIFY(openPage(window, QStringLiteral("GroupPage")));
         QObject *dialog = inPage(window, QStringLiteral("joinGroupDialog"));
@@ -460,7 +466,7 @@ private Q_SLOTS:
         QVERIFY(peer.start());
         QQuickWindow *window = fixture.window;
         GroupPlayback *group = fixture.playback.group();
-        QVERIFY(group->host(QStringLiteral("Evening"), GroupMode::Equal));
+        QVERIFY(group->host(QStringLiteral("Evening"), QStringLiteral("Evening"), GroupMode::Equal));
         QVERIFY(openPage(window, QStringLiteral("GroupPage")));
         QVERIFY(peerJoins(fixture, peer, QStringLiteral("Sam")));
         group->add(makeSong(1));
@@ -538,7 +544,7 @@ private Q_SLOTS:
         QVERIFY(fixture.activate());
         QQuickWindow *window = fixture.window;
         GroupPlayback *group = fixture.playback.group();
-        QVERIFY(group->host(QStringLiteral("Evening"), GroupMode::Equal));
+        QVERIFY(group->host(QStringLiteral("Evening"), QStringLiteral("Evening"), GroupMode::Equal));
         QVERIFY(openPage(window, QStringLiteral("GroupPage")));
         QTRY_VERIFY(visible(window, "copyJoinKeyButton"));
         QGuiApplication::clipboard()->clear();
@@ -558,7 +564,7 @@ private Q_SLOTS:
         QVERIFY(fixture.activate());
         QQuickWindow *window = fixture.window;
         GroupPlayback *group = fixture.playback.group();
-        QVERIFY(group->host(QStringLiteral("Evening"), GroupMode::Equal));
+        QVERIFY(group->host(QStringLiteral("Evening"), QStringLiteral("Evening"), GroupMode::Equal));
         QVERIFY(openPage(window, QStringLiteral("GroupPage")));
         QTRY_VERIFY(visible(window, "leaveGroupButton"));
 
@@ -586,7 +592,7 @@ private Q_SLOTS:
         QVERIFY(fixture.activate());
         Peer peer(m_peerDirectory, fixture.server);
         QVERIFY(peer.start());
-        QVERIFY(peer.group()->host(QStringLiteral("Sam’s group"), GroupMode::Equal));
+        QVERIFY(peer.group()->host(QStringLiteral("Sam’s group"), QStringLiteral("Sam"), GroupMode::Equal));
         QVERIFY(joinPeer(fixture, peer, QStringLiteral("Robin")));
         QQuickWindow *window = fixture.window;
         QVERIFY(openPage(window, QStringLiteral("GroupPage")));
@@ -615,7 +621,7 @@ private Q_SLOTS:
         QVERIFY(fixture.activate());
         Peer peer(m_peerDirectory, fixture.server);
         QVERIFY(peer.start());
-        QVERIFY(peer.group()->host(QStringLiteral("Sam’s group"), GroupMode::Equal));
+        QVERIFY(peer.group()->host(QStringLiteral("Sam’s group"), QStringLiteral("Sam"), GroupMode::Equal));
         QSignalSpy messages(fixture.groupNotifier.get(), &GroupNotifier::message);
         QVERIFY(joinPeer(fixture, peer, QStringLiteral("Robin")));
         QQuickWindow *window = fixture.window;
@@ -651,7 +657,7 @@ private Q_SLOTS:
         QVERIFY(fixture.activate());
         Peer peer(m_peerDirectory, fixture.server);
         QVERIFY(peer.start());
-        QVERIFY(peer.group()->host(QStringLiteral("Sam’s group"), GroupMode::Equal));
+        QVERIFY(peer.group()->host(QStringLiteral("Sam’s group"), QStringLiteral("Sam"), GroupMode::Equal));
         peer.group()->add(makeSong(1));
         peer.group()->add(makeSong(2));
         QQuickWindow *window = fixture.window;
@@ -702,7 +708,7 @@ private Q_SLOTS:
         QVERIFY(fixture.activate());
         Peer peer(m_peerDirectory, fixture.server);
         QVERIFY(peer.start());
-        QVERIFY(peer.group()->host(QStringLiteral("Sam’s group"), GroupMode::Equal));
+        QVERIFY(peer.group()->host(QStringLiteral("Sam’s group"), QStringLiteral("Sam"), GroupMode::Equal));
         peer.group()->add(makeSong(1));
         QVERIFY(joinPeer(fixture, peer, QStringLiteral("Robin")));
         GroupPlayback *group = fixture.playback.group();
@@ -747,7 +753,7 @@ private Q_SLOTS:
         QVERIFY(peer.start());
         QQuickWindow *window = fixture.window;
         GroupPlayback *group = fixture.playback.group();
-        QVERIFY(group->host(QStringLiteral("Evening"), GroupMode::Equal));
+        QVERIFY(group->host(QStringLiteral("Evening"), QStringLiteral("Evening"), GroupMode::Equal));
         QVERIFY(peerJoins(fixture, peer, QStringLiteral("Sam")));
         for (int i = 1; i <= 3; ++i) {
             group->add(makeSong(i));
@@ -784,7 +790,7 @@ private Q_SLOTS:
         QVERIFY(fixture.activate());
         Peer peer(m_peerDirectory, fixture.server);
         QVERIFY(peer.start());
-        QVERIFY(peer.group()->host(QStringLiteral("Sam’s group"), GroupMode::HostControl));
+        QVERIFY(peer.group()->host(QStringLiteral("Sam’s group"), QStringLiteral("Sam"), GroupMode::HostControl));
         peer.group()->add(makeSong(1));
         peer.group()->add(makeSong(2));
         QVERIFY(joinPeer(fixture, peer, QStringLiteral("Robin")));
@@ -813,7 +819,7 @@ private Q_SLOTS:
         QVERIFY(fixture.activate());
         Peer peer(m_peerDirectory, fixture.server);
         QVERIFY(peer.start());
-        QVERIFY(peer.group()->host(QStringLiteral("Sam’s group"), GroupMode::HostControl));
+        QVERIFY(peer.group()->host(QStringLiteral("Sam’s group"), QStringLiteral("Sam"), GroupMode::HostControl));
         QVERIFY(joinPeer(fixture, peer, QStringLiteral("Robin")));
         QQuickWindow *window = fixture.window;
         GroupPlayback *group = fixture.playback.group();
@@ -859,7 +865,7 @@ private Q_SLOTS:
         QVERIFY(fixture.activate());
         Peer peer(m_peerDirectory, fixture.server);
         QVERIFY(peer.start());
-        QVERIFY(peer.group()->host(QStringLiteral("Sam’s group"), GroupMode::Equal));
+        QVERIFY(peer.group()->host(QStringLiteral("Sam’s group"), QStringLiteral("Sam"), GroupMode::Equal));
         QVERIFY(joinPeer(fixture, peer, QStringLiteral("Robin")));
         QQuickWindow *window = fixture.window;
         showModule(fixture, QStringLiteral("group"));
@@ -903,7 +909,7 @@ private Q_SLOTS:
         QVERIFY(fixture.activate());
         QSignalSpy requested(&fixture.playback, &Playback::quitConfirmationRequested);
         GroupPlayback *group = fixture.playback.group();
-        QVERIFY(group->host(QStringLiteral("Evening"), GroupMode::Equal));
+        QVERIFY(group->host(QStringLiteral("Evening"), QStringLiteral("Evening"), GroupMode::Equal));
         fixture.playback.requestQuit();
         QCOMPARE(requested.size(), 1);
         QVERIFY(group->inGroup());
@@ -923,7 +929,7 @@ private Q_SLOTS:
         QVERIFY(peer.start());
         QQuickWindow *window = fixture.window;
         GroupPlayback *group = fixture.playback.group();
-        QVERIFY(group->host(QStringLiteral("An evening with a long name for the group"), GroupMode::HostControl));
+        QVERIFY(group->host(QStringLiteral("An evening with a long name for the group"), QStringLiteral("An evening with a long name for the group"), GroupMode::HostControl));
         QVERIFY(peerJoins(fixture, peer, QStringLiteral("Sam with a long display name")));
         group->add(makeSong(1));
         peer.group()->suggest(makeSong(7));

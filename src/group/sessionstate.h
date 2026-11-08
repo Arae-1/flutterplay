@@ -37,6 +37,7 @@ inline constexpr int maxSuggestions = 100;
 inline constexpr int maxSongIdChars = 64;
 inline constexpr int maxTextChars = 200; ///< title, artist, album
 inline constexpr int maxNameChars = 32;
+inline constexpr int maxGroupNameUnits = 250; ///< the name of the group in UTF-16 units; the sanitizer also limits it to 250 bytes of UTF-8
 inline constexpr int maxProbeSamples = 5; ///< songs in the server probe at the join
 inline constexpr qint64 maxSongDurationMs = 100LL * 3600 * 1000; ///< the length of a song, in milliseconds
 } // namespace SessionLimits
@@ -97,6 +98,7 @@ inline constexpr quint32 hostMemberId = 0;
 
 /// The state that the host owns and the members mirror. A late joiner gets all of it in one snapshot.
 struct GroupState {
+    QString groupName; ///< the label of the group; the host sets it once, and it does not change
     GroupMode mode = GroupMode::Equal;
     quint64 version = 0;
     QList<QueueItem> queue;

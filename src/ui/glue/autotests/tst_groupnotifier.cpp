@@ -133,7 +133,7 @@ private Q_SLOTS:
         Q_EMIT f.group->suggestionAdded(makeSuggestion(QStringLiteral("Sam"), QStringLiteral("Blue")));
         QCOMPARE(f.sender->calls.size(), 0);
 
-        QVERIFY(f.group->host(QStringLiteral("Party"), GroupMode::HostControl));
+        QVERIFY(f.group->host(QStringLiteral("Party"), QStringLiteral("Party"), GroupMode::HostControl));
         Q_EMIT f.group->suggestionAdded(makeSuggestion(QStringLiteral("Sam"), QStringLiteral("Blue")));
         QCOMPARE(f.lastPopup(), QStringLiteral("Sam suggested Blue"));
 
@@ -275,7 +275,7 @@ private Q_SLOTS:
         Q_EMIT f.group->modeChanged();
         QCOMPARE(f.sender->calls.size(), 0);
         // The host made the change itself.
-        QVERIFY(f.group->host(QStringLiteral("Party"), GroupMode::Equal));
+        QVERIFY(f.group->host(QStringLiteral("Party"), QStringLiteral("Party"), GroupMode::Equal));
         f.group->setMode(GroupMode::HostControl);
         QCOMPARE(f.sender->calls.size(), 0);
     }

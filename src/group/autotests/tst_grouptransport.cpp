@@ -507,6 +507,20 @@ private Q_SLOTS:
         QCOMPARE(host.memberCount(), 0);
     }
 
+    void hostRefusesAGuestWithTheProtocolVersionOfTheLastRelease()
+    {
+        GroupHostTransport host(hostConfig());
+        QVERIFY(host.listen(QHostAddress::LocalHost, 0));
+        RawGuest raw;
+        QVERIFY(raw.open(host.port()));
+        raw.sendHandshake(GroupWire::HandshakeType::Join,
+                          GroupWire::encodeJoin({QByteArrayLiteral("araeplay/3 cpace-ristretto255-sha512 draft-irtf-cfrg-cpace-21"), randomId()}));
+        QVERIFY(raw.waitClosed());
+        QCOMPARE(closeCodeValue(raw.socket), quint16(GroupWire::CloseCode::VersionMismatch));
+        QCOMPARE(host.memberCount(), 0);
+        QVERIFY(Cpace::protocolVersion.startsWith("araeplay/4 "));
+    }
+
     void guestRefusesAHostWithAWrongProtocolVersion()
     {
         // A host that answers with another version.

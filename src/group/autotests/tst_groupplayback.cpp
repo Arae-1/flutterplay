@@ -143,7 +143,7 @@ private:
     /// Start a group on the host and let the members join.
     void formGroup(Device &host, const QList<Device *> &members, GroupMode mode)
     {
-        QVERIFY(host.group->host(QStringLiteral("Party"), mode));
+        QVERIFY(host.group->host(QStringLiteral("Party"), QStringLiteral("Party"), mode));
         QVERIFY(host.group->inGroup());
         QVERIFY(!host.group->joinKey().isEmpty());
         int index = 1;
@@ -401,6 +401,39 @@ private Q_SLOTS:
         waitForQueue({host.get(), one.get()}, expected);
     }
 
+    void theHostNameIsNotTheGroupName()
+    {
+        FakePublisher publisher;
+        auto host = std::make_unique<Device>(m_dir.path(), QStringList(), &m_clock, &publisher);
+        auto one = device();
+        QVERIFY(host->group->host(QStringLiteral("Kitchen"), QStringLiteral("Alex"), GroupMode::Equal));
+        one->group->join(QStringLiteral("127.0.0.1"), host->group->port(), host->group->joinKey(), QStringLiteral("Sam"));
+        QTRY_VERIFY_WITH_TIMEOUT(one->group->inGroup(), waitMs);
+        QTRY_COMPARE_WITH_TIMEOUT(int(host->group->state().members.size()), 2, waitMs);
+
+        // The group name is only the label. The member list and the announcement keep the two names apart.
+        QCOMPARE(host->group->groupName(), QStringLiteral("Kitchen"));
+        QCOMPARE(publisher.txt.value(QStringLiteral("name")), QByteArray("Kitchen"));
+        QCOMPARE(host->group->state().members.first().name, QStringLiteral("Alex"));
+
+        // A song of the host says "Alex" on the host and on the member.
+        fillQueue(*host, {QStringLiteral("a")});
+        waitForQueue({host.get(), one.get()}, {QStringLiteral("a")});
+        QCOMPARE(host->group->state().queue.first().addedBy, QStringLiteral("Alex"));
+        QTRY_COMPARE_WITH_TIMEOUT(one->group->state().queue.first().addedBy, QStringLiteral("Alex"), waitMs);
+        QCOMPARE(one->group->state().members.first().name, QStringLiteral("Alex"));
+        QCOMPARE(one->group->groupName(), QStringLiteral("Kitchen"));
+    }
+
+    void anEmptyHostNameGetsTheDefaultName()
+    {
+        auto host = device();
+        QVERIFY(host->group->host(QStringLiteral("Kitchen"), QString(), GroupMode::Equal));
+        fillQueue(*host, {QStringLiteral("a")});
+        QTRY_COMPARE_WITH_TIMEOUT(host->queueIds(), QStringList{QStringLiteral("a")}, waitMs);
+        QCOMPARE(host->group->state().queue.first().addedBy, QStringLiteral("Host"));
+    }
+
     void aLateJoinerSeeksToTheGroupPosition()
     {
         auto host = device();
@@ -598,7 +631,7 @@ private Q_SLOTS:
         auto other = std::make_unique<Device>(m_dir.path(), QStringList(), &m_clock, nullptr, &memberBackend);
         QVERIFY(!publisher.active);
 
-        QVERIFY(host->group->host(QStringLiteral("Kitchen"), GroupMode::Equal));
+        QVERIFY(host->group->host(QStringLiteral("Kitchen"), QStringLiteral("Kitchen"), GroupMode::Equal));
         QVERIFY(publisher.active);
         QCOMPARE(publisher.port, host->group->port());
         QCOMPARE(publisher.txt.value(QStringLiteral("name")), QByteArray("Kitchen"));
@@ -648,7 +681,7 @@ private:
     /// Run a join with the probe. The host queue has the songs. Return the answer of the probe: matched and checked.
     std::optional<ProbeAnswer> probe(Device &host, Device &member, const QStringList &songIds)
     {
-        if (!host.group->host(QStringLiteral("Party"), GroupMode::Equal)) {
+        if (!host.group->host(QStringLiteral("Party"), QStringLiteral("Party"), GroupMode::Equal)) {
             return std::nullopt;
         }
         for (const QString &id : songIds) {
@@ -740,7 +773,7 @@ private Q_SLOTS:
                 pending = std::move(done);
             };
         });
-        QVERIFY(host->group->host(QStringLiteral("Party"), GroupMode::Equal));
+        QVERIFY(host->group->host(QStringLiteral("Party"), QStringLiteral("Party"), GroupMode::Equal));
         host->group->add(makeSong(QStringLiteral("a")));
         QTRY_COMPARE_WITH_TIMEOUT(int(host->group->state().queue.size()), 1, waitMs);
         QSignalSpy finished(member->group.get(), &GroupPlayback::serverProbeFinished);
@@ -756,7 +789,7 @@ private Q_SLOTS:
     {
         auto host = device();
         auto member = device();
-        QVERIFY(host->group->host(QStringLiteral("Party"), GroupMode::Equal));
+        QVERIFY(host->group->host(QStringLiteral("Party"), QStringLiteral("Party"), GroupMode::Equal));
         host->group->add(makeSong(QStringLiteral("a")));
         QTRY_COMPARE_WITH_TIMEOUT(int(host->group->state().queue.size()), 1, waitMs);
         QSignalSpy finished(member->group.get(), &GroupPlayback::serverProbeFinished);
@@ -792,7 +825,7 @@ private Q_SLOTS:
         auto one = device();
         auto two = device();
         one->controller->restore({makeSong(QStringLiteral("e"))}, 0, 0);
-        QVERIFY(host->group->host(QStringLiteral("Party"), GroupMode::Equal));
+        QVERIFY(host->group->host(QStringLiteral("Party"), QStringLiteral("Party"), GroupMode::Equal));
         QSignalSpy failed(one->group.get(), &GroupPlayback::joinFailed);
         one->group->join(QStringLiteral("127.0.0.1"), host->group->port(), QStringLiteral("wrong1"), QStringLiteral("Sam"));
         QVERIFY(one->group->isJoining());
@@ -821,7 +854,7 @@ private Q_SLOTS:
     {
         auto host = quickDevice();
         auto member = quickDevice();
-        QVERIFY(host->group->host(QStringLiteral("Party"), GroupMode::Equal));
+        QVERIFY(host->group->host(QStringLiteral("Party"), QStringLiteral("Alex"), GroupMode::Equal));
         host->group->add(makeSong(QStringLiteral("a")));
         QTRY_COMPARE_WITH_TIMEOUT(int(host->group->state().queue.size()), 1, waitMs);
         TestLink link(host->group->port());
@@ -851,6 +884,9 @@ private Q_SLOTS:
         QTRY_COMPARE_WITH_TIMEOUT(int(host->group->state().members.size()), 2, waitMs);
         QCOMPARE(host->group->state().members.last().name, QStringLiteral("Sam"));
         QCOMPARE(member->group->state().queue.size(), 1);
+        // The new snapshot after the join again has the group name, and the host name is not the group name.
+        QCOMPARE(member->group->groupName(), QStringLiteral("Party"));
+        QCOMPARE(member->group->state().members.first().name, QStringLiteral("Alex"));
     }
 
     void aMemberThatGivesUpGetsItsOwnQueueBack()
@@ -858,7 +894,7 @@ private Q_SLOTS:
         auto host = quickDevice();
         auto member = quickDevice(300);
         member->controller->restore({makeSong(QStringLiteral("e"))}, 0, 0);
-        QVERIFY(host->group->host(QStringLiteral("Party"), GroupMode::Equal));
+        QVERIFY(host->group->host(QStringLiteral("Party"), QStringLiteral("Party"), GroupMode::Equal));
         TestLink link(host->group->port());
         QVERIFY(link.isListening());
         member->group->join(QStringLiteral("127.0.0.1"), link.port(), host->group->joinKey(), QStringLiteral("Sam"));
@@ -878,7 +914,7 @@ private Q_SLOTS:
     {
         auto host = quickDevice();
         auto member = quickDevice();
-        QVERIFY(host->group->host(QStringLiteral("Party"), GroupMode::Equal));
+        QVERIFY(host->group->host(QStringLiteral("Party"), QStringLiteral("Party"), GroupMode::Equal));
         TestLink link(host->group->port());
         QVERIFY(link.isListening());
         member->group->join(QStringLiteral("127.0.0.1"), link.port(), host->group->joinKey(), QStringLiteral("Sam"));
@@ -901,7 +937,7 @@ private Q_SLOTS:
     {
         auto host = quickDevice();
         auto member = quickDevice();
-        QVERIFY(host->group->host(QStringLiteral("Party"), GroupMode::Equal));
+        QVERIFY(host->group->host(QStringLiteral("Party"), QStringLiteral("Party"), GroupMode::Equal));
         member->group->join(QStringLiteral("127.0.0.1"), host->group->port(), host->group->joinKey(), QStringLiteral("Sam"));
         QTRY_VERIFY_WITH_TIMEOUT(member->group->inGroup(), waitMs);
         QSignalSpy reconnecting(member->group.get(), &GroupPlayback::reconnectingChanged);
@@ -920,7 +956,7 @@ private Q_SLOTS:
     {
         auto host = quickDevice();
         auto member = quickDevice();
-        QVERIFY(host->group->host(QStringLiteral("Party"), GroupMode::Equal));
+        QVERIFY(host->group->host(QStringLiteral("Party"), QStringLiteral("Party"), GroupMode::Equal));
         member->group->join(QStringLiteral("127.0.0.1"), host->group->port(), host->group->joinKey(), QStringLiteral("Sam"));
         QTRY_VERIFY_WITH_TIMEOUT(member->group->inGroup(), waitMs);
         QSignalSpy reconnecting(member->group.get(), &GroupPlayback::reconnectingChanged);
@@ -938,7 +974,7 @@ private Q_SLOTS:
         auto host = quickDevice();
         auto member = quickDevice();
         auto other = quickDevice();
-        QVERIFY(host->group->host(QStringLiteral("Party"), GroupMode::Equal));
+        QVERIFY(host->group->host(QStringLiteral("Party"), QStringLiteral("Party"), GroupMode::Equal));
         TestLink link(host->group->port());
         QVERIFY(link.isListening());
         other->group->join(QStringLiteral("127.0.0.1"), host->group->port(), host->group->joinKey(), QStringLiteral("Kim"));
@@ -964,7 +1000,7 @@ private Q_SLOTS:
         auto host = quickDevice();
         auto kept = quickDevice();
         auto lost = quickDevice();
-        QVERIFY(host->group->host(QStringLiteral("Party"), GroupMode::Equal));
+        QVERIFY(host->group->host(QStringLiteral("Party"), QStringLiteral("Party"), GroupMode::Equal));
         TestLink link(host->group->port());
         QVERIFY(link.isListening());
         kept->group->join(QStringLiteral("127.0.0.1"), host->group->port(), host->group->joinKey(), QStringLiteral("Kim"));

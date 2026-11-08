@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "group/discoveryrecord.h"
 #include "group/grouplog.h"
 #include "group/sessionmessages.h"
 
@@ -130,6 +131,16 @@ public:
         }
         return value;
     }
+    /// The name of the group. It must be what `sanitizeGroupName` gives: no control or format characters, no edge spaces, at most 250 bytes of UTF-8.
+    QString groupName()
+    {
+        const QString value = text(SessionLimits::maxGroupNameUnits);
+        if (Discovery::sanitizeGroupName(value) != value) {
+            fail("the name of the group has characters that are not allowed");
+            return {};
+        }
+        return value;
+    }
     SongInfo song()
     {
         SongInfo value;
@@ -245,6 +256,7 @@ std::optional<Message> result(Reader &reader, const char *name, Message &&messag
 
 void writeState(Writer &writer, const GroupState &state)
 {
+    writer.text(state.groupName);
     writer.u8(quint8(state.mode)).u64(state.version).u64(state.currentItemId).boolean(state.playing).i64(state.positionNs);
     writer.boolean(state.shuffle).u8(quint8(state.repeat)).u64(state.upcomingItemId).boolean(state.advanced);
     writer.u32(quint32(state.queue.size()));
@@ -264,6 +276,7 @@ void writeState(Writer &writer, const GroupState &state)
 GroupState readState(Reader &reader)
 {
     GroupState state;
+    state.groupName = reader.groupName();
     state.mode = reader.enumeration<GroupMode>(1, 2);
     state.version = reader.u64();
     state.currentItemId = reader.u64();

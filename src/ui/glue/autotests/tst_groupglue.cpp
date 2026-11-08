@@ -142,7 +142,7 @@ private:
             waitForLibrary(*member);
             host->playback.setMaxStreamBitRate(limit);
             member->playback.setMaxStreamBitRate(limit);
-            QVERIFY(host->group()->host(QStringLiteral("Room"), GroupMode::Equal));
+            QVERIFY(host->group()->host(QStringLiteral("Room"), QStringLiteral("Room"), GroupMode::Equal));
             host->playback.play(album(0), 0);
             QTRY_VERIFY_WITH_TIMEOUT(host->playingNow(QStringLiteral("s0-0-0")), waitMs);
             QTest::qWait(playedMs);
@@ -185,7 +185,7 @@ private:
     /// Both devices in a group. The host has the group in the given mode.
     void formGroup(Device &host, Device &member, GroupMode mode)
     {
-        QVERIFY(host.group()->host(QStringLiteral("Room"), mode));
+        QVERIFY(host.group()->host(QStringLiteral("Room"), QStringLiteral("Room"), mode));
         member.group()->join(QStringLiteral("127.0.0.1"), host.group()->port(), host.group()->joinKey(), QStringLiteral("Sam"));
         QTRY_VERIFY_WITH_TIMEOUT(member.group()->inGroup(), 15'000);
         QTRY_COMPARE_WITH_TIMEOUT(int(host.group()->state().queue.size()), 0, 1000);

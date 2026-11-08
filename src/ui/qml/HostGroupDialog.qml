@@ -20,7 +20,7 @@ Kirigami.Dialog {
         const value = Number(text);
         return Number.isInteger(value) && value >= minPort && value <= maxPort ? value : -1;
     }
-    readonly property bool valid: nameField.text.trim().length > 0 && port >= 0
+    readonly property bool valid: nameField.text.trim().length > 0 && displayNameField.text.trim().length > 0 && port >= 0
 
     /// Start the group with the values of the form. The dialog closes when the group runs.
     function start(): void {
@@ -28,7 +28,7 @@ Kirigami.Dialog {
             return;
         }
         const mode = modeBox.currentValue;
-        if (Player.group.host(nameField.text.trim(), mode, port)) {
+        if (Player.group.host(nameField.text.trim(), displayNameField.text.trim(), mode, port)) {
             close();
         } else {
             errorText = i18nc("@info", "The group cannot start. The port is in use, or the device cannot accept connections. Try another port.");
@@ -53,6 +53,7 @@ Kirigami.Dialog {
     onAboutToShow: {
         errorText = "";
         nameField.text = i18nc("@label default name of a group, %1 is the user name", "%1’s group", Backend.userName);
+        displayNameField.text = Backend.userName;
         modeBox.currentIndex = 0;
         portField.text = "";
     }
@@ -76,6 +77,14 @@ Kirigami.Dialog {
 
                 objectName: "groupNameField"
                 Kirigami.FormData.label: i18nc("@label:textbox", "Group name:")
+                maximumLength: 32
+                onAccepted: root.start()
+            }
+            QQC2.TextField {
+                id: displayNameField
+
+                objectName: "hostDisplayNameField"
+                Kirigami.FormData.label: i18nc("@label:textbox", "Your name:")
                 maximumLength: 32
                 onAccepted: root.start()
             }

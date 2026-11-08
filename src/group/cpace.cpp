@@ -10,8 +10,8 @@ namespace
 constexpr QByteArrayView dsi = "CPaceRistretto255";
 constexpr QByteArrayView dsiIsk = "CPaceRistretto255_ISK";
 constexpr QByteArrayView macLabel = "CPaceMac";
-constexpr QByteArrayView guestToHostLabel = "araeplay/3 guest-to-host";
-constexpr QByteArrayView hostToGuestLabel = "araeplay/3 host-to-guest";
+constexpr QByteArrayView guestToHostLabel = "araeplay/4 guest-to-host";
+constexpr QByteArrayView hostToGuestLabel = "araeplay/4 host-to-guest";
 
 const unsigned char *bytes(QByteArrayView data)
 {

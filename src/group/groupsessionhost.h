@@ -39,6 +39,8 @@ public:
         const Clock *clock = nullptr;
         /// Gives up to `count` songs of the library for the server probe, when the queue has too few songs. Optional.
         std::function<QList<SongInfo>(int count)> sampleSongs;
+        /// The label of the group. It is not the name of the host in the member list.
+        QString groupName;
     };
 
     /// The sender must stay valid as long as this object exists.
