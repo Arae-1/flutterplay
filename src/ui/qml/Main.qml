@@ -300,7 +300,7 @@ Kirigami.ApplicationWindow {
             },
             Kirigami.Action {
                 objectName: "groupAction"
-                text: i18nc("@action:button navigation", "Listening together")
+                text: i18nc("@action:button navigation", "Listen together")
                 icon.name: "system-users"
                 checked: root.currentSection === "GroupPage"
                 onTriggered: root.openPage("GroupPage")

@@ -171,7 +171,7 @@ ColumnLayout {
                     icon.name: "system-users"
                     display: root.narrow ? QQC2.AbstractButton.IconOnly : QQC2.AbstractButton.TextBesideIcon
                     text: root.group.reconnecting ? GroupText.reconnecting() : root.group.groupName
-                    QQC2.ToolTip.text: i18nc("@info:tooltip %1 is the name of the group", "Listening together: %1", root.group.groupName)
+                    QQC2.ToolTip.text: i18nc("@info:tooltip %1 is the name of the group", "Listen together: %1", root.group.groupName)
                     QQC2.ToolTip.visible: hovered
                     QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
                     onClicked: root.groupRequested()

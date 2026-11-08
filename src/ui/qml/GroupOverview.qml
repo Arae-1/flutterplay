@@ -21,7 +21,7 @@ Item {
         text: i18nc("@info:placeholder", "You are not in a group")
         helpfulAction: Kirigami.Action {
             icon.name: "system-users"
-            text: i18nc("@action:button", "Open Listening together")
+            text: i18nc("@action:button", "Open Listen together")
             onTriggered: applicationWindow().openPage("GroupPage")
         }
     }

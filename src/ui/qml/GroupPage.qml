@@ -15,7 +15,7 @@ Kirigami.ScrollablePage {
     readonly property bool suggestionsShown: group.mode === GroupMode.HostControl
 
     objectName: "groupPage"
-    title: i18nc("@title", "Listening together")
+    title: i18nc("@title", "Listen together")
 
     HostGroupDialog {
         id: hostDialog
