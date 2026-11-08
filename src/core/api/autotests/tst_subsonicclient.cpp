@@ -329,6 +329,74 @@ private Q_SLOTS:
         }
     }
 
+    void playlistMutationCallsSendTheirArguments()
+    {
+        MockHttpServer server;
+        QVERIFY(server.start());
+        server.setHandler([](const MockRequest &request) {
+            if (request.path.endsWith(QLatin1String("createPlaylist"))) {
+                return json(okBody(R"("playlist":{"id":"p9","name":"Road","entry":[{"id":"s1"},{"id":"s2"}]})"));
+            }
+            return json(okBody());
+        });
+
+        SubsonicClient client(profileFor(server.url()), kPassword, &m_transport);
+
+        Capture<PlaylistDetail> created;
+        client.createPlaylist(QStringLiteral("Road"), {QStringLiteral("s1"), QStringLiteral("s2")}, this, created.callback());
+        QTRY_VERIFY(created.done());
+        QVERIFY(created.result().ok());
+        QCOMPARE(created.result().value().playlist.id, QStringLiteral("p9"));
+        QCOMPARE(created.result().value().songs.size(), 2);
+        const MockRequest createReq = server.requests().last();
+        QCOMPARE(createReq.path, QStringLiteral("/rest/createPlaylist"));
+        QCOMPARE(createReq.query.queryItemValue(QStringLiteral("name")), QStringLiteral("Road"));
+        QCOMPARE(createReq.query.allQueryItemValues(QStringLiteral("songId")), (QStringList{QStringLiteral("s1"), QStringLiteral("s2")}));
+
+        Capture<PlaylistDetail> replaced;
+        client.replacePlaylistSongs(QStringLiteral("p9"), {QStringLiteral("s2")}, this, replaced.callback());
+        QTRY_VERIFY(replaced.done());
+        QVERIFY(replaced.result().ok());
+        const MockRequest replaceReq = server.requests().last();
+        QCOMPARE(replaceReq.path, QStringLiteral("/rest/createPlaylist"));
+        QCOMPARE(replaceReq.query.queryItemValue(QStringLiteral("playlistId")), QStringLiteral("p9"));
+        QCOMPARE(replaceReq.query.allQueryItemValues(QStringLiteral("songId")), QStringList{QStringLiteral("s2")});
+
+        Capture<Nothing> updated;
+        client.updatePlaylist(QStringLiteral("p9"),
+                              QStringLiteral("Renamed"),
+                              true,
+                              {QStringLiteral("s3"), QStringLiteral("s4")},
+                              {0, 2},
+                              this,
+                              updated.callback());
+        QTRY_VERIFY(updated.done());
+        QVERIFY(updated.result().ok());
+        const MockRequest updateReq = server.requests().last();
+        QCOMPARE(updateReq.path, QStringLiteral("/rest/updatePlaylist"));
+        QCOMPARE(updateReq.query.queryItemValue(QStringLiteral("playlistId")), QStringLiteral("p9"));
+        QCOMPARE(updateReq.query.queryItemValue(QStringLiteral("name")), QStringLiteral("Renamed"));
+        QCOMPARE(updateReq.query.queryItemValue(QStringLiteral("public")), QStringLiteral("true"));
+        QCOMPARE(updateReq.query.allQueryItemValues(QStringLiteral("songIdToAdd")), (QStringList{QStringLiteral("s3"), QStringLiteral("s4")}));
+        QCOMPARE(updateReq.query.allQueryItemValues(QStringLiteral("songIndexToRemove")), (QStringList{QStringLiteral("0"), QStringLiteral("2")}));
+
+        Capture<Nothing> updatedPartial;
+        client.updatePlaylist(QStringLiteral("p9"), std::nullopt, std::nullopt, {}, {}, this, updatedPartial.callback());
+        QTRY_VERIFY(updatedPartial.done());
+        QVERIFY(updatedPartial.result().ok());
+        const MockRequest partialReq = server.requests().last();
+        QVERIFY(!partialReq.query.hasQueryItem(QStringLiteral("name")));
+        QVERIFY(!partialReq.query.hasQueryItem(QStringLiteral("public")));
+
+        Capture<Nothing> deleted;
+        client.deletePlaylist(QStringLiteral("p9"), this, deleted.callback());
+        QTRY_VERIFY(deleted.done());
+        QVERIFY(deleted.result().ok());
+        const MockRequest deleteReq = server.requests().last();
+        QCOMPARE(deleteReq.path, QStringLiteral("/rest/deletePlaylist"));
+        QCOMPARE(deleteReq.query.queryItemValue(QStringLiteral("id")), QStringLiteral("p9"));
+    }
+
     void simpleListsParse()
     {
         MockHttpServer server;

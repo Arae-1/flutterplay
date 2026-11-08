@@ -29,6 +29,8 @@ struct LibraryQuery {
     QString artistId; ///< Albums or songs of this artist.
     QString genre; ///< Albums or songs of this genre.
     QString playlistId; ///< Songs of this playlist.
+    QString playlistOwner; ///< Playlists of this owner, or of another owner when sharedPlaylistsOnly is true.
+    bool sharedPlaylistsOnly = false; ///< Only playlists of another owner when playlistOwner is set.
     bool starredOnly = false; ///< Only starred artists, albums, or songs.
 
     friend bool operator==(const LibraryQuery &, const LibraryQuery &) = default;

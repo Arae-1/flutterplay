@@ -137,6 +137,23 @@ void LibraryModel::setPlaylistId(const QString &playlistId)
 {
     if (changeQuery(&LibraryQuery::playlistId, playlistId)) {
         Q_EMIT playlistIdChanged();
+        Q_EMIT filterChanged();
+    }
+}
+
+void LibraryModel::setPlaylistOwner(const QString &playlistOwner)
+{
+    if (changeQuery(&LibraryQuery::playlistOwner, playlistOwner)) {
+        Q_EMIT playlistOwnerChanged();
+        Q_EMIT filterChanged();
+    }
+}
+
+void LibraryModel::setSharedPlaylistsOnly(bool sharedPlaylistsOnly)
+{
+    if (changeQuery(&LibraryQuery::sharedPlaylistsOnly, sharedPlaylistsOnly)) {
+        Q_EMIT sharedPlaylistsOnlyChanged();
+        Q_EMIT filterChanged();
     }
 }
 
@@ -144,6 +161,7 @@ void LibraryModel::setStarredOnly(bool starredOnly)
 {
     if (changeQuery(&LibraryQuery::starredOnly, starredOnly)) {
         Q_EMIT starredOnlyChanged();
+        Q_EMIT filterChanged();
     }
 }
 

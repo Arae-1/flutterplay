@@ -59,10 +59,62 @@ FakeNavidrome::FakeNavidrome(int artists, int albumsPerArtist, int songsPerAlbum
     , m_albumsPerArtist(albumsPerArtist)
     , m_songsPerAlbum(songsPerAlbum)
     , m_http(useTls)
+    , m_playlists{
+          {QStringLiteral("p1"), QStringLiteral("Favourites mix"), user, false, {QStringLiteral("s0-0-1"), QStringLiteral("s0-0-0")}},
+          {QStringLiteral("p2"), QStringLiteral("Empty"), user, true, {}},
+      }
 {
     m_http.setHandler([this](const MockRequest &request) {
         return handle(request);
     });
+}
+
+void FakeNavidrome::addPlaylist(const QString &id, const QString &name, const QString &owner, bool isPublic, const QStringList &songIds)
+{
+    if (StoredPlaylist *existing = findPlaylist(id)) {
+        existing->name = name;
+        existing->owner = owner;
+        existing->isPublic = isPublic;
+        existing->songIds = songIds;
+        return;
+    }
+    m_playlists.append({id, name, owner, isPublic, songIds});
+}
+
+FakeNavidrome::StoredPlaylist *FakeNavidrome::findPlaylist(const QString &id)
+{
+    for (StoredPlaylist &playlist : m_playlists) {
+        if (playlist.id == id) {
+            return &playlist;
+        }
+    }
+    return nullptr;
+}
+
+QJsonObject FakeNavidrome::playlistJson(const StoredPlaylist &playlist, bool withEntries) const
+{
+    QJsonArray entries;
+    int duration = 0;
+    for (const QString &songId : playlist.songIds) {
+        const QJsonObject song = songJsonById(songId);
+        if (!song.isEmpty()) {
+            duration += song.value(QStringLiteral("duration")).toInt();
+            entries.append(song);
+        }
+    }
+    QJsonObject object{{"id", playlist.id},
+                       {"name", playlist.name},
+                       {"owner", playlist.owner},
+                       {"public", playlist.isPublic},
+                       {"songCount", static_cast<int>(entries.size())},
+                       {"duration", duration},
+                       {"created", QStringLiteral("2026-09-01T00:00:00.5Z")},
+                       {"changed", QStringLiteral("2026-10-01T00:00:00.5Z")},
+                       {"coverArt", QStringLiteral("pl-%1").arg(playlist.id)}};
+    if (withEntries && !entries.isEmpty()) {
+        object.insert(QStringLiteral("entry"), entries);
+    }
+    return object;
 }
 
 bool FakeNavidrome::start()
@@ -631,27 +683,76 @@ MockResponse FakeNavidrome::handleSubsonic(const MockRequest &request)
         return jsonResponse(subsonicOk({{"genres", withList({}, QStringLiteral("genre"), genres)}}));
     }
     if (endpoint == QLatin1String("getPlaylists")) {
-        const auto playlist = [this](const QString &id, const QString &name, bool isPublic, int songCount) {
-            return QJsonObject{{"id", id},
-                               {"name", name},
-                               {"owner", user},
-                               {"public", isPublic},
-                               {"songCount", songCount},
-                               {"duration", songCount * 200},
-                               {"created", QStringLiteral("2026-09-01T00:00:00.5Z")},
-                               {"changed", QStringLiteral("2026-10-01T00:00:00.5Z")},
-                               {"coverArt", QStringLiteral("pl-%1").arg(id)}};
-        };
-        const QJsonArray playlists{playlist(QStringLiteral("p1"), QStringLiteral("Favourites mix"), false, 2), playlist(QStringLiteral("p2"), QStringLiteral("Empty"), true, 0)};
-        return jsonResponse(subsonicOk({{"playlists", QJsonObject{{"playlist", playlists}}}}));
+        QJsonArray playlists;
+        for (const StoredPlaylist &playlist : std::as_const(m_playlists)) {
+            playlists.append(playlistJson(playlist, false));
+        }
+        return jsonResponse(subsonicOk({{"playlists", withList({}, QStringLiteral("playlist"), playlists)}}));
     }
     if (endpoint == QLatin1String("getPlaylist")) {
-        const bool first = request.query.queryItemValue(QStringLiteral("id")) == QLatin1String("p1");
-        QJsonObject playlist{{"id", first ? "p1" : "p2"}, {"name", first ? "Favourites mix" : "Empty"}, {"owner", user}};
-        if (first) {
-            playlist.insert(QStringLiteral("entry"), QJsonArray{songJson(0, 0, 1), songJson(0, 0, 0)});
+        const StoredPlaylist *playlist = findPlaylist(parameters.queryItemValue(QStringLiteral("id")));
+        if (!playlist) {
+            return jsonResponse(subsonicFailed(70, QStringLiteral("Playlist not found")));
         }
-        return jsonResponse(subsonicOk({{"playlist", playlist}}));
+        return jsonResponse(subsonicOk({{"playlist", playlistJson(*playlist, true)}}));
+    }
+    if (endpoint == QLatin1String("createPlaylist")) {
+        const QString playlistId = parameters.queryItemValue(QStringLiteral("playlistId"));
+        const QString name = parameters.queryItemValue(QStringLiteral("name"), QUrl::FullyDecoded);
+        const QStringList songIds = parameters.allQueryItemValues(QStringLiteral("songId"));
+        if (!playlistId.isEmpty()) {
+            StoredPlaylist *playlist = findPlaylist(playlistId);
+            if (!playlist) {
+                return jsonResponse(subsonicFailed(70, QStringLiteral("Playlist not found")));
+            }
+            if (parameters.hasQueryItem(QStringLiteral("name"))) {
+                playlist->name = name;
+            }
+            playlist->songIds = songIds;
+            return jsonResponse(subsonicOk({{"playlist", playlistJson(*playlist, true)}}));
+        }
+        if (name.isEmpty()) {
+            return jsonResponse(subsonicFailed(10, QStringLiteral("Required parameter is missing: name")));
+        }
+        const QString id = QStringLiteral("p%1").arg(m_nextPlaylistId++);
+        m_playlists.append({id, name, user, false, songIds});
+        return jsonResponse(subsonicOk({{"playlist", playlistJson(m_playlists.constLast(), true)}}));
+    }
+    if (endpoint == QLatin1String("updatePlaylist")) {
+        StoredPlaylist *playlist = findPlaylist(parameters.queryItemValue(QStringLiteral("playlistId")));
+        if (!playlist) {
+            return jsonResponse(subsonicFailed(70, QStringLiteral("Playlist not found")));
+        }
+        if (parameters.hasQueryItem(QStringLiteral("name"))) {
+            playlist->name = parameters.queryItemValue(QStringLiteral("name"), QUrl::FullyDecoded);
+        }
+        if (parameters.hasQueryItem(QStringLiteral("public"))) {
+            playlist->isPublic = parameters.queryItemValue(QStringLiteral("public")) == QLatin1String("true");
+        }
+        QList<int> indexes;
+        for (const QString &value : parameters.allQueryItemValues(QStringLiteral("songIndexToRemove"))) {
+            bool ok = false;
+            const int index = value.toInt(&ok);
+            if (ok && index >= 0 && index < playlist->songIds.size() && !indexes.contains(index)) {
+                indexes.append(index);
+            }
+        }
+        std::sort(indexes.begin(), indexes.end(), std::greater<int>());
+        for (int index : indexes) {
+            playlist->songIds.removeAt(index);
+        }
+        playlist->songIds.append(parameters.allQueryItemValues(QStringLiteral("songIdToAdd")));
+        return jsonResponse(subsonicOk({}));
+    }
+    if (endpoint == QLatin1String("deletePlaylist")) {
+        const QString id = parameters.queryItemValue(QStringLiteral("id"));
+        for (qsizetype i = 0; i < m_playlists.size(); ++i) {
+            if (m_playlists.at(i).id == id) {
+                m_playlists.removeAt(i);
+                return jsonResponse(subsonicOk({}));
+            }
+        }
+        return jsonResponse(subsonicFailed(70, QStringLiteral("Playlist not found")));
     }
     if (endpoint == QLatin1String("getStarred2")) {
         if (emptyStarred) {

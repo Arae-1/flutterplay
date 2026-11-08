@@ -227,6 +227,17 @@ private Q_SLOTS:
         const auto detail = SubsonicParser::parsePlaylistDetail(object(R"({"playlist":{"id":"p1","name":"Mix","entry":[{"id":"s1"},{"id":"s2"},{"id":"s1"}]}})"));
         QVERIFY(detail.ok());
         QCOMPARE(detail.value().songs.size(), 3);
+
+        const auto created = SubsonicParser::parseCreatePlaylist(object(R"({"playlist":{"id":"p9","name":"New","entry":[{"id":"s1"}]}})"));
+        QVERIFY(created.ok());
+        QCOMPARE(created.value().playlist.id, QStringLiteral("p9"));
+        QCOMPARE(created.value().playlist.name, QStringLiteral("New"));
+        QCOMPARE(created.value().songs.size(), 1);
+
+        const auto createdEmptyBody = SubsonicParser::parseCreatePlaylist(object(R"({})"));
+        QVERIFY(createdEmptyBody.ok());
+        QVERIFY(createdEmptyBody.value().playlist.id.isEmpty());
+        QVERIFY(createdEmptyBody.value().songs.isEmpty());
     }
 
     void starred()

@@ -29,6 +29,7 @@ public:
     };
 
     struct Decoded {
+        QString name;
         QStringList ids;
         Error error = Error::None;
         bool ok() const
@@ -44,12 +45,16 @@ public:
     /// The most bytes of a file that is read.
     static constexpr qint64 kMaxFileBytes = 2 * 1024 * 1024;
     static constexpr int kMaxIdLength = 64;
+    static constexpr int kMaxNameLength = 256;
 
     /// True when the id has 1 to kMaxIdLength characters from A-Z, a-z, 0-9, "-", and "_".
     static bool isSafeId(const QString &id);
 
     /// Make the code of a list of ids. Return an empty text and set "error" when the list is empty, is too long, or holds an id that is not safe.
     static QString encode(const QStringList &ids, Error *error = nullptr);
+
+    /// Make the code of a playlist with its name and song ids.
+    static QString encodePlaylist(const QString &name, const QStringList &ids, Error *error = nullptr);
 
     /// Read a code. The text can have white space (also line breaks in the middle), and quotes or brackets around it.
     static Decoded decode(const QString &text);

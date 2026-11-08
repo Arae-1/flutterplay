@@ -143,6 +143,58 @@ void SubsonicClient::getPlaylist(const QString &playlistId, QObject *context, Ca
     call<PlaylistDetail>(QStringLiteral("getPlaylist"), parameters, context, SubsonicParser::parsePlaylistDetail, std::move(done));
 }
 
+void SubsonicClient::createPlaylist(const QString &name, const QStringList &songIds, QObject *context, Callback<PlaylistDetail> done)
+{
+    QUrlQuery parameters;
+    parameters.addQueryItem(QStringLiteral("name"), name);
+    for (const QString &id : songIds) {
+        parameters.addQueryItem(QStringLiteral("songId"), id);
+    }
+    call<PlaylistDetail>(QStringLiteral("createPlaylist"), parameters, context, SubsonicParser::parseCreatePlaylist, std::move(done));
+}
+
+void SubsonicClient::replacePlaylistSongs(const QString &playlistId, const QStringList &songIds, QObject *context, Callback<PlaylistDetail> done)
+{
+    QUrlQuery parameters;
+    parameters.addQueryItem(QStringLiteral("playlistId"), playlistId);
+    for (const QString &id : songIds) {
+        parameters.addQueryItem(QStringLiteral("songId"), id);
+    }
+    call<PlaylistDetail>(QStringLiteral("createPlaylist"), parameters, context, SubsonicParser::parseCreatePlaylist, std::move(done));
+}
+
+void SubsonicClient::updatePlaylist(const QString &playlistId,
+                                    const std::optional<QString> &name,
+                                    const std::optional<bool> &isPublic,
+                                    const QStringList &songIdsToAdd,
+                                    const QList<int> &songIndexesToRemove,
+                                    QObject *context,
+                                    Callback<void> done)
+{
+    QUrlQuery parameters;
+    parameters.addQueryItem(QStringLiteral("playlistId"), playlistId);
+    if (name.has_value()) {
+        parameters.addQueryItem(QStringLiteral("name"), *name);
+    }
+    if (isPublic.has_value()) {
+        parameters.addQueryItem(QStringLiteral("public"), *isPublic ? QStringLiteral("true") : QStringLiteral("false"));
+    }
+    for (const QString &id : songIdsToAdd) {
+        parameters.addQueryItem(QStringLiteral("songIdToAdd"), id);
+    }
+    for (int index : songIndexesToRemove) {
+        parameters.addQueryItem(QStringLiteral("songIndexToRemove"), QString::number(index));
+    }
+    sendAction(QStringLiteral("updatePlaylist"), parameters, context, std::move(done));
+}
+
+void SubsonicClient::deletePlaylist(const QString &playlistId, QObject *context, Callback<void> done)
+{
+    QUrlQuery parameters;
+    parameters.addQueryItem(QStringLiteral("id"), playlistId);
+    sendAction(QStringLiteral("deletePlaylist"), parameters, context, std::move(done));
+}
+
 void SubsonicClient::getStarred(QObject *context, Callback<StarredItems> done)
 {
     call<StarredItems>(QStringLiteral("getStarred2"), {}, context, SubsonicParser::parseStarred, std::move(done));

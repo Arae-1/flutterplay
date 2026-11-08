@@ -11,6 +11,8 @@
 #include <QUrlQuery>
 
 #include <functional>
+#include <optional>
+#include <type_traits>
 
 namespace Araeplay
 {
@@ -23,7 +25,7 @@ class SubsonicClient : public QObject
 
 public:
     template<typename T>
-    using Callback = std::function<void(ApiResult<T>)>;
+    using Callback = std::function<void(ApiResult<std::conditional_t<std::is_void_v<T>, Nothing, T>>)>;
 
     /// The largest page size that Navidrome accepts for getAlbumList2.
     static constexpr int kMaxAlbumPageSize = 500;
@@ -67,6 +69,20 @@ public:
     void getGenres(QObject *context, Callback<QList<Genre>> done);
     void getPlaylists(QObject *context, Callback<QList<Playlist>> done);
     void getPlaylist(const QString &playlistId, QObject *context, Callback<PlaylistDetail> done);
+    /// Create a playlist on the server with the given name and songs.
+    void createPlaylist(const QString &name, const QStringList &songIds, QObject *context, Callback<PlaylistDetail> done);
+    /// Replace all songs of a playlist on the server.
+    void replacePlaylistSongs(const QString &playlistId, const QStringList &songIds, QObject *context, Callback<PlaylistDetail> done);
+    /// Change the name, the public state, or the songs of a playlist on the server.
+    void updatePlaylist(const QString &playlistId,
+                        const std::optional<QString> &name,
+                        const std::optional<bool> &isPublic,
+                        const QStringList &songIdsToAdd,
+                        const QList<int> &songIndexesToRemove,
+                        QObject *context,
+                        Callback<void> done);
+    /// Delete a playlist on the server.
+    void deletePlaylist(const QString &playlistId, QObject *context, Callback<void> done);
     void getStarred(QObject *context, Callback<StarredItems> done);
     /// Search the artists, albums, and songs on the server. "count" is the largest number of results of each kind.
     /// The call only reads. An empty query returns everything on Navidrome, so callers send a query with text.

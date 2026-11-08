@@ -231,6 +231,40 @@ private Q_SLOTS:
         QCOMPARE(model.item(0).value<Song>().id, QStringLiteral("s0001"));
     }
 
+    void playlistOwnerAndSharedFilters()
+    {
+        write([](LibraryStore &store) {
+            Playlist own;
+            own.id = QStringLiteral("p1");
+            own.name = QStringLiteral("Own");
+            own.owner = QStringLiteral("ann");
+            Playlist shared;
+            shared.id = QStringLiteral("p2");
+            shared.name = QStringLiteral("Shared");
+            shared.owner = QStringLiteral("bob");
+            return store.replacePlaylists({own, shared});
+        });
+
+        LibraryModel model;
+        QSignalSpy filterSpy(&model, &LibraryModel::filterChanged);
+        model.setEntity(QStringLiteral("playlist"));
+        model.setPlaylistOwner(QStringLiteral("ann"));
+        QCOMPARE(model.playlistOwner(), QStringLiteral("ann"));
+        QVERIFY(!model.sharedPlaylistsOnly());
+        QCOMPARE(filterSpy.size(), 1);
+        model.setLibrary(&m_service);
+        loadAll(model);
+        QCOMPARE(model.rowCount(), 1);
+        QCOMPARE(model.item(0).value<Playlist>().id, QStringLiteral("p1"));
+
+        model.setSharedPlaylistsOnly(true);
+        QVERIFY(model.sharedPlaylistsOnly());
+        QCOMPARE(filterSpy.size(), 2);
+        loadAll(model);
+        QCOMPARE(model.rowCount(), 1);
+        QCOMPARE(model.item(0).value<Playlist>().id, QStringLiteral("p2"));
+    }
+
     void newRowsAppearAfterTheLibraryChanges()
     {
         write([](LibraryStore &store) {

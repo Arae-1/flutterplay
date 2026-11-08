@@ -456,6 +456,79 @@ private Q_SLOTS:
         QCOMPARE(answer.body, QByteArray("RIFFdata"));
         QCOMPARE(answer.contentType, QStringLiteral("audio/wav"));
     }
+
+    void playlistCrudOperations()
+    {
+        FakeNavidrome server(1, 1, 4);
+        QVERIFY(server.start());
+        server.addPlaylist(QStringLiteral("shared1"), QStringLiteral("Friend Mix"), QStringLiteral("bob"), true, {QStringLiteral("s0-0-2")});
+
+        const QJsonArray initial = fetch(restUrl(server, QStringLiteral("getPlaylists")))
+                                       .subsonic()
+                                       .value(QStringLiteral("playlists"))
+                                       .toObject()
+                                       .value(QStringLiteral("playlist"))
+                                       .toArray();
+        QCOMPARE(initial.size(), 3);
+        QCOMPARE(initial.at(2).toObject().value(QStringLiteral("owner")).toString(), QStringLiteral("bob"));
+
+        const QJsonObject unknown = fetch(restUrl(server, QStringLiteral("getPlaylist"), {{QStringLiteral("id"), QStringLiteral("unknown")}})).subsonic();
+        QCOMPARE(unknown.value(QStringLiteral("status")).toString(), QStringLiteral("failed"));
+        QCOMPARE(unknown.value(QStringLiteral("error")).toObject().value(QStringLiteral("code")).toInt(), 70);
+
+        const QJsonObject created = fetch(restUrl(server,
+                                                  QStringLiteral("createPlaylist"),
+                                                  {{QStringLiteral("name"), QStringLiteral("New Mix")},
+                                                   {QStringLiteral("songId"), QStringLiteral("s0-0-0")},
+                                                   {QStringLiteral("songId"), QStringLiteral("s0-0-2")},
+                                                   {QStringLiteral("songId"), QStringLiteral("s0-0-3")}}))
+                                        .subsonic()
+                                        .value(QStringLiteral("playlist"))
+                                        .toObject();
+        const QString newId = created.value(QStringLiteral("id")).toString();
+        QVERIFY(!newId.isEmpty());
+        QCOMPARE(created.value(QStringLiteral("name")).toString(), QStringLiteral("New Mix"));
+        QCOMPARE(created.value(QStringLiteral("songCount")).toInt(), 3);
+        QCOMPARE(created.value(QStringLiteral("entry")).toArray().size(), 3);
+
+        const QJsonObject updated = fetch(restUrl(server,
+                                                  QStringLiteral("updatePlaylist"),
+                                                  {{QStringLiteral("playlistId"), newId},
+                                                   {QStringLiteral("name"), QStringLiteral("Edited Mix")},
+                                                   {QStringLiteral("public"), QStringLiteral("true")},
+                                                   {QStringLiteral("songIndexToRemove"), QStringLiteral("0")},
+                                                   {QStringLiteral("songIndexToRemove"), QStringLiteral("2")},
+                                                   {QStringLiteral("songIndexToRemove"), QStringLiteral("0")},
+                                                   {QStringLiteral("songIdToAdd"), QStringLiteral("s0-0-1")}}))
+                                        .subsonic();
+        QCOMPARE(updated.value(QStringLiteral("status")).toString(), QStringLiteral("ok"));
+
+        const QJsonObject afterUpdate = fetch(restUrl(server, QStringLiteral("getPlaylist"), {{QStringLiteral("id"), newId}}))
+                                            .subsonic()
+                                            .value(QStringLiteral("playlist"))
+                                            .toObject();
+        QCOMPARE(afterUpdate.value(QStringLiteral("name")).toString(), QStringLiteral("Edited Mix"));
+        QVERIFY(afterUpdate.value(QStringLiteral("public")).toBool());
+        const QJsonArray entries = afterUpdate.value(QStringLiteral("entry")).toArray();
+        QCOMPARE(entries.size(), 2);
+        QCOMPARE(entries.at(0).toObject().value(QStringLiteral("id")).toString(), QStringLiteral("s0-0-2"));
+        QCOMPARE(entries.at(1).toObject().value(QStringLiteral("id")).toString(), QStringLiteral("s0-0-1"));
+
+        const QJsonObject replaced = fetch(restUrl(server,
+                                                   QStringLiteral("createPlaylist"),
+                                                   {{QStringLiteral("playlistId"), newId}, {QStringLiteral("songId"), QStringLiteral("s0-0-3")}}))
+                                         .subsonic()
+                                         .value(QStringLiteral("playlist"))
+                                         .toObject();
+        QCOMPARE(replaced.value(QStringLiteral("songCount")).toInt(), 1);
+        QCOMPARE(replaced.value(QStringLiteral("entry")).toArray().first().toObject().value(QStringLiteral("id")).toString(), QStringLiteral("s0-0-3"));
+
+        const QJsonObject deleted = fetch(restUrl(server, QStringLiteral("deletePlaylist"), {{QStringLiteral("id"), newId}})).subsonic();
+        QCOMPARE(deleted.value(QStringLiteral("status")).toString(), QStringLiteral("ok"));
+        const QJsonObject deletedAgain = fetch(restUrl(server, QStringLiteral("deletePlaylist"), {{QStringLiteral("id"), newId}})).subsonic();
+        QCOMPARE(deletedAgain.value(QStringLiteral("status")).toString(), QStringLiteral("failed"));
+        QCOMPARE(deletedAgain.value(QStringLiteral("error")).toObject().value(QStringLiteral("code")).toInt(), 70);
+    }
 };
 
 QTEST_MAIN(TestFakeNavidrome)

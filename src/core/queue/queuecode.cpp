@@ -11,6 +11,7 @@ namespace Araeplay
 namespace
 {
 const QLatin1String kPrefix("araeplay-queue:");
+const QLatin1String kPlaylistPrefix("araeplay-playlist:");
 constexpr int kChecksumBytes = 4;
 /// The most characters of a code that is read. The base64 text of the largest data, with some room.
 constexpr qsizetype kMaxTextChars = QueueCode::kMaxDataBytes * 4 / 3 + 64;
@@ -122,6 +123,51 @@ QString QueueCode::encode(const QStringList &ids, Error *error)
     return kPrefix + QString::number(kVersion) + QLatin1Char(':') + QString::fromLatin1(data.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals));
 }
 
+QString QueueCode::encodePlaylist(const QString &name, const QStringList &ids, Error *error)
+{
+    const auto fail = [error](Error reason) {
+        if (error) {
+            *error = reason;
+        }
+        return QString();
+    };
+    if (ids.isEmpty()) {
+        return fail(Error::NoSongs);
+    }
+    if (ids.size() > kMaxSongs) {
+        return fail(Error::TooLarge);
+    }
+    for (const QString &id : ids) {
+        if (!isSafeId(id)) {
+            return fail(Error::InvalidId);
+        }
+    }
+    QString normalizedName = name;
+    for (QChar &c : normalizedName) {
+        if (c == QLatin1Char('\r') || c == QLatin1Char('\n') || c.unicode() < 0x20) {
+            c = QLatin1Char(' ');
+        }
+    }
+    normalizedName = normalizedName.trimmed();
+    if (normalizedName.isEmpty()) {
+        normalizedName = QStringLiteral("Playlist");
+    }
+    normalizedName.truncate(kMaxNameLength);
+    const QByteArray payload = (normalizedName + QLatin1Char('\n') + ids.join(QLatin1Char('\n'))).toUtf8();
+    QByteArray data;
+    data.reserve(kChecksumBytes + payload.size());
+    const quint32 checksum = crc32(payload);
+    for (int shift = 24; shift >= 0; shift -= 8) {
+        data.append(char((checksum >> shift) & 0xFF));
+    }
+    data.append(qCompress(payload, 9));
+    if (error) {
+        *error = Error::None;
+    }
+    return kPlaylistPrefix + QString::number(kVersion) + QLatin1Char(':')
+        + QString::fromLatin1(data.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals));
+}
+
 QueueCode::Decoded QueueCode::decode(const QString &text)
 {
     if (text.size() > kMaxTextChars * 2) {
@@ -129,14 +175,17 @@ QueueCode::Decoded QueueCode::decode(const QString &text)
         return failure(Error::TooLarge);
     }
     const QString code = cleaned(text);
-    if (!code.startsWith(kPrefix, Qt::CaseInsensitive)) {
+    const bool isQueue = code.startsWith(kPrefix, Qt::CaseInsensitive);
+    const bool isPlaylist = !isQueue && code.startsWith(kPlaylistPrefix, Qt::CaseInsensitive);
+    if (!isQueue && !isPlaylist) {
         return failure(Error::NotACode);
     }
-    const qsizetype versionEnd = code.indexOf(QLatin1Char(':'), kPrefix.size());
+    const qsizetype prefixSize = isPlaylist ? kPlaylistPrefix.size() : kPrefix.size();
+    const qsizetype versionEnd = code.indexOf(QLatin1Char(':'), prefixSize);
     if (versionEnd < 0) {
         return failure(Error::NotACode);
     }
-    const QString versionText = code.mid(kPrefix.size(), versionEnd - kPrefix.size());
+    const QString versionText = code.mid(prefixSize, versionEnd - prefixSize);
     if (versionText.isEmpty() || versionText.size() > 9) {
         return failure(Error::NotACode);
     }
@@ -193,14 +242,31 @@ QueueCode::Decoded QueueCode::decode(const QString &text)
         return failure(Error::NoSongs);
     }
     // Count the lines before the list is made, so a payload of many empty lines costs no memory.
-    if (payload.count('\n') >= kMaxSongs) {
+    const qsizetype maxNewlines = isPlaylist ? kMaxSongs : (kMaxSongs - 1);
+    if (payload.count('\n') > maxNewlines) {
         return failure(Error::TooLarge);
     }
     Decoded decoded;
     const QList<QByteArray> lines = payload.split('\n');
-    decoded.ids.reserve(lines.size());
-    for (const QByteArray &line : lines) {
-        const QString id = QString::fromUtf8(line);
+    qsizetype startLine = 0;
+    if (isPlaylist) {
+        decoded.name = QString::fromUtf8(lines.constFirst());
+        if (decoded.name.isEmpty() || decoded.name.size() > kMaxNameLength) {
+            return failure(Error::Damaged);
+        }
+        for (const QChar c : std::as_const(decoded.name)) {
+            if (c.unicode() < 0x20) {
+                return failure(Error::Damaged);
+            }
+        }
+        if (lines.size() < 2) {
+            return failure(Error::NoSongs);
+        }
+        startLine = 1;
+    }
+    decoded.ids.reserve(lines.size() - startLine);
+    for (qsizetype i = startLine; i < lines.size(); ++i) {
+        const QString id = QString::fromUtf8(lines.at(i));
         if (!isSafeId(id)) {
             return failure(Error::InvalidId);
         }

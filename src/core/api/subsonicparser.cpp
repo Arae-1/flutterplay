@@ -276,6 +276,14 @@ ApiResult<PlaylistDetail> parsePlaylistDetail(const QJsonObject &response)
     return detail;
 }
 
+ApiResult<PlaylistDetail> parseCreatePlaylist(const QJsonObject &response)
+{
+    if (response.value(QStringLiteral("playlist")).isObject()) {
+        return parsePlaylistDetail(response);
+    }
+    return PlaylistDetail{};
+}
+
 ApiResult<StarredItems> parseStarred(const QJsonObject &response)
 {
     const auto starred = requireObject(response, QStringLiteral("starred2"));

@@ -11,6 +11,7 @@
 #include <QVariantList>
 
 #include <functional>
+#include <optional>
 
 namespace Araeplay
 {
@@ -53,6 +54,10 @@ public:
     bool replaceGenres(const QList<Genre> &genres);
     /// Store the playlists and remove the playlists that are not in the list.
     bool replacePlaylists(const QList<Playlist> &playlists);
+    /// Insert or update one playlist without removing other playlists.
+    bool upsertPlaylist(const Playlist &playlist);
+    /// Remove a playlist and its song list from the cache.
+    bool deletePlaylist(const QString &playlistId);
     bool setPlaylistSongs(const QString &playlistId, const QStringList &songIds);
     /// Mark exactly these items as starred and all other items as not starred.
     bool replaceStarred(const StarredItems &starred);
@@ -79,6 +84,8 @@ public:
     QList<Song> songsByIds(const QStringList &ids) const;
     QStringList albumIds() const;
     QStringList playlistIds() const;
+    std::optional<Playlist> playlistById(const QString &playlistId) const;
+    QStringList playlistSongIds(const QString &playlistId) const;
 
 private:
     bool exec(const QString &sql, const QVariantList &binds = {});

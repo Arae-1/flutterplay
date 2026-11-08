@@ -443,6 +443,63 @@ private Q_SLOTS:
         QCOMPARE(ids<Song>(store.fetch(q, 0, 10)), list({"s1"}));
     }
 
+    void playlistCrudAndOwnerFilters()
+    {
+        LibraryStore store;
+        QVERIFY(store.open(QStringLiteral(":memory:")));
+        Song s1 = makeSong(QStringLiteral("s1"), QStringLiteral("A"));
+        s1.durationMs = 120'000;
+        Song s2 = makeSong(QStringLiteral("s2"), QStringLiteral("B"));
+        s2.durationMs = 180'000;
+        QVERIFY(store.upsertSongs({s1, s2}, 1));
+
+        Playlist own;
+        own.id = QStringLiteral("p1");
+        own.name = QStringLiteral("Mine");
+        own.owner = QStringLiteral("ann");
+
+        Playlist noOwner;
+        noOwner.id = QStringLiteral("p2");
+        noOwner.name = QStringLiteral("Local");
+        noOwner.owner = QString();
+
+        Playlist shared;
+        shared.id = QStringLiteral("p3");
+        shared.name = QStringLiteral("Shared");
+        shared.owner = QStringLiteral("bob");
+        shared.isPublic = true;
+
+        QVERIFY(store.upsertPlaylist(own));
+        QVERIFY(store.upsertPlaylist(noOwner));
+        QVERIFY(store.upsertPlaylist(shared));
+
+        QVERIFY(store.setPlaylistSongs(QStringLiteral("p1"), {QStringLiteral("s1"), QStringLiteral("s2"), QStringLiteral("s1")}));
+        QCOMPARE(store.playlistSongIds(QStringLiteral("p1")), list({"s1", "s2", "s1"}));
+
+        const std::optional<Playlist> loaded = store.playlistById(QStringLiteral("p1"));
+        QVERIFY(loaded.has_value());
+        QCOMPARE(loaded->name, QStringLiteral("Mine"));
+        QCOMPARE(loaded->songCount, 3);
+        QCOMPARE(loaded->durationMs, 420'000);
+        QVERIFY(!store.playlistById(QStringLiteral("missing")).has_value());
+
+        LibraryQuery ownQuery = query(LibraryEntity::Playlist);
+        ownQuery.playlistOwner = QStringLiteral("ann");
+        ownQuery.sharedPlaylistsOnly = false;
+        QCOMPARE(ids<Playlist>(store.fetch(ownQuery, 0, 10)), list({"p2", "p1"}));
+        QCOMPARE(store.count(ownQuery), 2);
+
+        LibraryQuery sharedQuery = query(LibraryEntity::Playlist);
+        sharedQuery.playlistOwner = QStringLiteral("ann");
+        sharedQuery.sharedPlaylistsOnly = true;
+        QCOMPARE(ids<Playlist>(store.fetch(sharedQuery, 0, 10)), list({"p3"}));
+        QCOMPARE(store.count(sharedQuery), 1);
+
+        QVERIFY(store.deletePlaylist(QStringLiteral("p1")));
+        QVERIFY(!store.playlistById(QStringLiteral("p1")).has_value());
+        QVERIFY(store.playlistSongIds(QStringLiteral("p1")).isEmpty());
+    }
+
     void replacePlaylistsRemovesMissingPlaylistsAndTheirSongs()
     {
         LibraryStore store;

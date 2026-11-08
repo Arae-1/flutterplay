@@ -25,6 +25,8 @@ ApiResult<AlbumDetail> parseAlbumDetail(const QJsonObject &response);
 ApiResult<QList<Genre>> parseGenres(const QJsonObject &response);
 ApiResult<QList<Playlist>> parsePlaylists(const QJsonObject &response);
 ApiResult<PlaylistDetail> parsePlaylistDetail(const QJsonObject &response);
+/// The reply of createPlaylist. Return an empty PlaylistDetail when the answer has no "playlist" object.
+ApiResult<PlaylistDetail> parseCreatePlaylist(const QJsonObject &response);
 ApiResult<StarredItems> parseStarred(const QJsonObject &response);
 /// The reply of search3.
 ApiResult<SearchResults> parseSearchResults(const QJsonObject &response);

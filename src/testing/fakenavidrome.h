@@ -96,6 +96,21 @@ public:
     /// The number of plays of a song by id. A scrobble with "submission=true" raises it.
     QHash<QString, qint64> playCounts;
 
+    /// A playlist that the fake server stores.
+    struct StoredPlaylist {
+        QString id;
+        QString name;
+        QString owner;
+        bool isPublic = false;
+        QStringList songIds;
+    };
+    /// Add or replace a playlist in the fake server.
+    void addPlaylist(const QString &id, const QString &name, const QString &owner, bool isPublic, const QStringList &songIds);
+    const QList<StoredPlaylist> &playlists() const
+    {
+        return m_playlists;
+    }
+
     /// The ReplayGain values of a generated song. A song has none when its index in the album, plus 1, is a multiple of 4.
     /// Then the song has the empty object "replayGain" (OpenSubsonic: the object must be there, and a missing value is left out).
     /// The Subsonic answers hold "baseGain" and "fallbackGain" too. The native answers hold only the four values with the prefix "rg".
@@ -156,6 +171,8 @@ private:
     QJsonObject withUserState(QJsonObject song) const;
     QJsonObject albumJson(int artist, int album) const;
     QJsonObject artistJson(int artist) const;
+    QJsonObject playlistJson(const StoredPlaylist &playlist, bool withEntries) const;
+    StoredPlaylist *findPlaylist(const QString &id);
     QByteArray subsonicOk(const QJsonObject &content) const;
     QByteArray subsonicFailed(int code, const QString &message) const;
     /// An error answer with the HTTP status 200: JSON when the request asks for "f=json", XML otherwise.
@@ -167,5 +184,7 @@ private:
     MockHttpServer m_http;
     QHash<QString, int> m_hits;
     QByteArray m_nativeToken;
+    QList<StoredPlaylist> m_playlists;
+    int m_nextPlaylistId = 3;
 };
 } // namespace Araeplay::Testing

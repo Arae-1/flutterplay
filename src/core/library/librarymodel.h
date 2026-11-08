@@ -29,6 +29,8 @@ class LibraryModel : public QAbstractListModel
     Q_PROPERTY(QString artistId READ artistId WRITE setArtistId NOTIFY artistIdChanged)
     Q_PROPERTY(QString genre READ genre WRITE setGenre NOTIFY genreChanged)
     Q_PROPERTY(QString playlistId READ playlistId WRITE setPlaylistId NOTIFY playlistIdChanged)
+    Q_PROPERTY(QString playlistOwner READ playlistOwner WRITE setPlaylistOwner NOTIFY filterChanged)
+    Q_PROPERTY(bool sharedPlaylistsOnly READ sharedPlaylistsOnly WRITE setSharedPlaylistsOnly NOTIFY filterChanged)
     Q_PROPERTY(bool starredOnly READ starredOnly WRITE setStarredOnly NOTIFY starredOnlyChanged)
     /// The number of items in the whole list. -1 until the first page has arrived.
     Q_PROPERTY(int totalCount READ totalCount NOTIFY totalCountChanged)
@@ -80,6 +82,18 @@ public:
     }
     void setPlaylistId(const QString &playlistId);
 
+    QString playlistOwner() const
+    {
+        return m_query.playlistOwner;
+    }
+    void setPlaylistOwner(const QString &playlistOwner);
+
+    bool sharedPlaylistsOnly() const
+    {
+        return m_query.sharedPlaylistsOnly;
+    }
+    void setSharedPlaylistsOnly(bool sharedPlaylistsOnly);
+
     bool starredOnly() const
     {
         return m_query.starredOnly;
@@ -113,7 +127,10 @@ Q_SIGNALS:
     void artistIdChanged();
     void genreChanged();
     void playlistIdChanged();
+    void playlistOwnerChanged();
+    void sharedPlaylistsOnlyChanged();
     void starredOnlyChanged();
+    void filterChanged();
     void totalCountChanged();
     void loadingChanged();
 

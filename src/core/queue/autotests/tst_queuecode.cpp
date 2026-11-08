@@ -417,6 +417,44 @@ private Q_SLOTS:
         const QString code = QueueCode::encode(makeIds(3));
         QCOMPARE(QueueCode::decodeFile(write(QStringLiteral("bom"), QByteArray("\xEF\xBB\xBF") + code.toUtf8() + "\r\n")).ids, makeIds(3));
     }
+
+    void playlistCodeRoundTripAndNormalization()
+    {
+        const QStringList ids{QStringLiteral("s0-0-0"), QStringLiteral("s0-0-1")};
+        Error error = Error::Damaged;
+        const QString code = QueueCode::encodePlaylist(QStringLiteral("  My\r\nFavourites  "), ids, &error);
+        QCOMPARE(error, Error::None);
+        QVERIFY(code.startsWith(QLatin1String("araeplay-playlist:1:")));
+
+        const QueueCode::Decoded decoded = QueueCode::decode(QStringLiteral(" \n ") + code.toUpper().left(18) + code.mid(18) + QStringLiteral(" \n"));
+        QVERIFY(decoded.ok());
+        QCOMPARE(decoded.name, QStringLiteral("My  Favourites"));
+        QCOMPARE(decoded.ids, ids);
+
+        const QString emptyNameCode = QueueCode::encodePlaylist(QStringLiteral(" \r\n\t "), ids);
+        const QueueCode::Decoded emptyNameDecoded = QueueCode::decode(emptyNameCode);
+        QVERIFY(emptyNameDecoded.ok());
+        QCOMPARE(emptyNameDecoded.name, QStringLiteral("Playlist"));
+
+        const QString longName(QueueCode::kMaxNameLength + 50, QLatin1Char('Z'));
+        const QueueCode::Decoded longNameDecoded = QueueCode::decode(QueueCode::encodePlaylist(longName, ids));
+        QVERIFY(longNameDecoded.ok());
+        QCOMPARE(longNameDecoded.name.size(), QueueCode::kMaxNameLength);
+    }
+
+    void playlistCodeRejectsBadPayloads()
+    {
+        const auto playlistCodeOfPayload = [](const QByteArray &payload) {
+            return QStringLiteral("araeplay-playlist:1:")
+                + QString::fromLatin1(dataOfPayload(payload).toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals));
+        };
+        QCOMPARE(QueueCode::decode(playlistCodeOfPayload(QByteArray())).error, Error::NoSongs);
+        QCOMPARE(QueueCode::decode(playlistCodeOfPayload(QByteArray("OnlyName"))).error, Error::NoSongs);
+        QCOMPARE(QueueCode::decode(playlistCodeOfPayload(QByteArray("\ns1"))).error, Error::Damaged);
+        QCOMPARE(QueueCode::decode(playlistCodeOfPayload(QByteArray("Bad\x07Name\ns1"))).error, Error::Damaged);
+        QCOMPARE(QueueCode::decode(playlistCodeOfPayload(QByteArray(QueueCode::kMaxNameLength + 1, 'A') + "\ns1")).error, Error::Damaged);
+        QCOMPARE(QueueCode::decode(playlistCodeOfPayload(QByteArray("Name\nbad/id"))).error, Error::InvalidId);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestQueueCode)

@@ -214,6 +214,14 @@ SelectParts selectParts(const LibraryQuery &query)
     case LibraryEntity::Playlist:
         parts.columns = QLatin1String(kPlaylistColumns);
         parts.from = QStringLiteral("playlist");
+        if (!query.playlistOwner.isEmpty()) {
+            if (query.sharedPlaylistsOnly) {
+                parts.where.append(QStringLiteral("owner <> '' AND owner <> ?"));
+            } else {
+                parts.where.append(QStringLiteral("(owner = ? OR owner = '')"));
+            }
+            parts.binds.append(query.playlistOwner);
+        }
         parts.orderBy = QStringLiteral("sort_key, id");
         break;
     }
@@ -526,6 +534,31 @@ bool LibraryStore::replacePlaylists(const QList<Playlist> &playlists)
     });
 }
 
+bool LibraryStore::upsertPlaylist(const Playlist &playlist)
+{
+    return exec(QStringLiteral(
+                    "INSERT INTO playlist(id, name, sort_key, owner, public, song_count, duration_ms, updated_at, cover_art_id) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT(id) DO UPDATE SET name = excluded.name, sort_key = excluded.sort_key, owner = excluded.owner, public = excluded.public, "
+                    "song_count = excluded.song_count, duration_ms = excluded.duration_ms, updated_at = excluded.updated_at, cover_art_id = excluded.cover_art_id"),
+                {text(playlist.id),
+                 text(playlist.name),
+                 text(playlist.name.toCaseFolded()),
+                 text(playlist.owner),
+                 playlist.isPublic ? 1 : 0,
+                 playlist.songCount,
+                 playlist.durationMs,
+                 text(playlist.updatedAt),
+                 text(playlist.coverArtId)});
+}
+
+bool LibraryStore::deletePlaylist(const QString &playlistId)
+{
+    return transaction([&]() {
+        return exec(QStringLiteral("DELETE FROM playlist_song WHERE playlist_id = ?"), {text(playlistId)})
+            && exec(QStringLiteral("DELETE FROM playlist WHERE id = ?"), {text(playlistId)});
+    });
+}
+
 bool LibraryStore::setPlaylistSongs(const QString &playlistId, const QStringList &songIds)
 {
     return transaction([&]() {
@@ -543,7 +576,11 @@ bool LibraryStore::setPlaylistSongs(const QString &playlistId, const QStringList
                 return fail(query.lastError().text());
             }
         }
-        return true;
+        return exec(QStringLiteral(
+                        "UPDATE playlist SET song_count = ?, duration_ms = COALESCE(("
+                        "SELECT SUM(song.duration_ms) FROM playlist_song JOIN song ON song.id = playlist_song.song_id WHERE playlist_song.playlist_id = ?"
+                        "), 0) WHERE id = ?"),
+                    {static_cast<int>(songIds.size()), text(playlistId), text(playlistId)});
     });
 }
 
@@ -712,6 +749,31 @@ QStringList LibraryStore::playlistIds() const
     QStringList ids;
     QSqlQuery q(database());
     if (q.exec(QStringLiteral("SELECT id FROM playlist ORDER BY id"))) {
+        while (q.next()) {
+            ids.append(q.value(0).toString());
+        }
+    }
+    return ids;
+}
+
+std::optional<Playlist> LibraryStore::playlistById(const QString &playlistId) const
+{
+    QSqlQuery q(database());
+    q.prepare(QStringLiteral("SELECT %1 FROM playlist WHERE id = ?").arg(QLatin1String(kPlaylistColumns)));
+    q.addBindValue(playlistId);
+    if (q.exec() && q.next()) {
+        return playlistFromRow(q);
+    }
+    return std::nullopt;
+}
+
+QStringList LibraryStore::playlistSongIds(const QString &playlistId) const
+{
+    QStringList ids;
+    QSqlQuery q(database());
+    q.prepare(QStringLiteral("SELECT song_id FROM playlist_song WHERE playlist_id = ? ORDER BY position"));
+    q.addBindValue(playlistId);
+    if (q.exec()) {
         while (q.next()) {
             ids.append(q.value(0).toString());
         }
