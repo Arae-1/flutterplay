@@ -69,6 +69,7 @@ public:
     };
     QHash<QString, FakeLyrics> lyrics; ///< By song id.
     int lyricsDelayMs = 0; ///< The calls getLyricsBySongId and getLyrics answer after this time.
+    int latencyMs = 0; ///< Every answer comes after at least this time. It models a slow network.
     int missingSongs = 0; ///< The number of records of missing files. Only a request without "missing=false" lists them.
 
     /// The play queue that the server stores for the user. A test can set it before a client reads it.

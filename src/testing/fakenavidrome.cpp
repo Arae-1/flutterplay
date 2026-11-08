@@ -451,6 +451,7 @@ MockResponse FakeNavidrome::handle(const MockRequest &request)
     if (!m_nativeToken.isEmpty() && response.status != 401) {
         response.headers.append({"X-Nd-Authorization", m_nativeToken});
     }
+    response.delayMs = std::max(response.delayMs, latencyMs);
     return response;
 }
 

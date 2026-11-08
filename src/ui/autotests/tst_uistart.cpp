@@ -1,0 +1,295 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The start of an album and the change of a song: the time from the request to the first audio, and the stalls of the event loop.
+// The test prints a timeline. Set these variables to change the load:
+//   ARAEPLAY_BENCH_SONGS      the number of songs in the album (20 by default)
+//   ARAEPLAY_BENCH_LATENCY_MS the delay of each answer of the fake server (0 by default)
+//   ARAEPLAY_BENCH_PANEL      0 hides the queue in the side panel (1 by default)
+//   ARAEPLAY_BENCH_PROFILE    the file for the samples of the stack of the start of an album (see stacksampler.h)
+//   ARAEPLAY_BENCH_REPEAT     the number of extra starts of an album after the measure, for a sampling profiler (0 by default)
+#include "stacksampler.h"
+#include "uifixture.h"
+
+#include <KIconTheme>
+#include <KLocalizedString>
+
+#include <QApplication>
+#include <QElapsedTimer>
+#include <QIcon>
+#include <QQuickStyle>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QTimer>
+
+#include <clocale>
+
+using namespace Araeplay;
+
+namespace
+{
+constexpr int kTickMs = 10;
+
+/// Records when things happen after a start, and the longest time in which the event loop did not run.
+class Timeline : public QObject
+{
+public:
+    explicit Timeline(QObject *parent = nullptr)
+        : QObject(parent)
+    {
+        m_tick.setInterval(kTickMs);
+        connect(&m_tick, &QTimer::timeout, this, [this]() {
+            const qint64 now = m_clock.nsecsElapsed();
+            const qint64 gap = now - m_lastTick;
+            m_lastTick = now;
+            if (gap > m_longestGapNs) {
+                m_longestGapNs = gap;
+            }
+            if (gap > 30 * 1000 * 1000) {
+                m_stalls.append({(now - gap) / 1000000, gap / 1000000});
+            }
+        });
+    }
+
+    void begin()
+    {
+        m_marks.clear();
+        m_stalls.clear();
+        m_longestGapNs = 0;
+        m_clock.start();
+        m_lastTick = 0;
+        m_tick.start();
+    }
+
+    void end()
+    {
+        m_tick.stop();
+    }
+
+    void mark(const QString &name)
+    {
+        for (const auto &entry : std::as_const(m_marks)) {
+            if (entry.first == name) {
+                return; // Only the first time counts.
+            }
+        }
+        m_marks.append({name, m_clock.nsecsElapsed() / 1000000});
+    }
+
+    qint64 at(const QString &name) const
+    {
+        for (const auto &entry : m_marks) {
+            if (entry.first == name) {
+                return entry.second;
+            }
+        }
+        return -1;
+    }
+
+    /// True when both events happened, and the first one came before the second one.
+    bool happenedBefore(const QString &first, const QString &second) const
+    {
+        int firstIndex = -1;
+        int secondIndex = -1;
+        for (int i = 0; i < m_marks.size(); ++i) {
+            if (m_marks.at(i).first == first) {
+                firstIndex = i;
+            } else if (m_marks.at(i).first == second) {
+                secondIndex = i;
+            }
+        }
+        return firstIndex >= 0 && secondIndex >= 0 && firstIndex < secondIndex;
+    }
+
+    qint64 longestGapMs() const
+    {
+        return m_longestGapNs / 1000000;
+    }
+
+    void print(const QString &title) const
+    {
+        QStringList lines;
+        lines << QStringLiteral("--- %1").arg(title);
+        for (const auto &entry : m_marks) {
+            lines << QStringLiteral("  %1 ms  %2").arg(entry.second, 6).arg(entry.first);
+        }
+        for (const auto &stall : m_stalls) {
+            lines << QStringLiteral("  stall of %1 ms at %2 ms").arg(stall.second).arg(stall.first);
+        }
+        lines << QStringLiteral("  longest gap of the event loop: %1 ms").arg(longestGapMs());
+        qInfo().noquote() << lines.join(QLatin1Char('\n'));
+    }
+
+private:
+    QElapsedTimer m_clock;
+    QTimer m_tick;
+    qint64 m_lastTick = 0;
+    qint64 m_longestGapNs = 0;
+    QList<QPair<QString, qint64>> m_marks;
+    QList<QPair<qint64, qint64>> m_stalls;
+};
+
+int environmentInt(const char *name, int fallback)
+{
+    bool ok = false;
+    const int value = qEnvironmentVariableIntValue(name, &ok);
+    return ok ? value : fallback;
+}
+} // namespace
+
+class TestUiStart : public QObject
+{
+    Q_OBJECT
+
+private:
+    QTemporaryDir m_config;
+
+    /// Connect the timeline to the signals of the playback, from the queue to the first audio.
+    void watch(UiFixture &fixture, Timeline &timeline)
+    {
+        PlaybackController *controller = fixture.playback.controller();
+        PlayQueueModel *queue = fixture.playback.queue();
+        connect(queue, &QAbstractItemModel::modelReset, &timeline, [&timeline]() { timeline.mark(QStringLiteral("queue reset")); });
+        connect(queue, &QAbstractItemModel::rowsInserted, &timeline, [&timeline]() { timeline.mark(QStringLiteral("queue rows inserted")); });
+        connect(queue, &PlayQueueModel::currentSongChanged, &timeline, [&timeline]() { timeline.mark(QStringLiteral("current song changed")); });
+        connect(controller, &PlaybackController::playBegan, &timeline, [&timeline]() { timeline.mark(QStringLiteral("play began (load sent)")); });
+        connect(controller, &PlaybackController::fileLoaded, &timeline, [&timeline]() { timeline.mark(QStringLiteral("file loaded")); });
+        connect(controller, &PlaybackController::playbackRestarted, &timeline, [&timeline]() { timeline.mark(QStringLiteral("first audio")); });
+        connect(fixture.window, &QQuickWindow::frameSwapped, &timeline, [&timeline]() { timeline.mark(QStringLiteral("first frame")); });
+    }
+
+    /// Prepare a window with an album of the size in the environment, and the queue panel.
+    bool prepare(UiFixture &fixture)
+    {
+        if (!fixture.load()) {
+            return false;
+        }
+        fixture.server.latencyMs = 0; // The sign-in is not part of the measure.
+        if (!fixture.connectToServer()) {
+            return false;
+        }
+        fixture.window->resize(1100, 700);
+        QMetaObject::invokeMethod(fixture.window, "openPage", Q_ARG(QString, QStringLiteral("AlbumsPage")));
+        if (environmentInt("ARAEPLAY_BENCH_PANEL", 1) != 0) {
+            fixture.settings.setSidePanelModule(QStringLiteral("queue"));
+            fixture.settings.setSidePanelVisible(true);
+        }
+        QTest::qWait(800);
+        fixture.server.latencyMs = environmentInt("ARAEPLAY_BENCH_LATENCY_MS", 0);
+        return true;
+    }
+
+    static bool audioRuns(UiFixture &fixture)
+    {
+        return fixture.playback.controller()->isPlaying() && !fixture.playback.controller()->isLoading();
+    }
+
+    void startAlbum(UiFixture &fixture, const QString &albumId, Timeline &timeline)
+    {
+        // The call is the one that the QML action "PlayAction" makes.
+        timeline.begin();
+        fixture.playback.play({{QStringLiteral("albumId"), albumId}});
+        timeline.mark(QStringLiteral("play() returned"));
+    }
+
+private Q_SLOTS:
+    void initTestCase()
+    {
+        KLocalizedString::setApplicationDomain("araeplay");
+        QIcon::setThemeName(QStringLiteral("breeze"));
+    }
+
+    void startOfAnAlbum()
+    {
+        const int songs = environmentInt("ARAEPLAY_BENCH_SONGS", 20);
+        UiFixture fixture(m_config.filePath(QStringLiteral("album")), 2, 2, songs);
+        QVERIFY(prepare(fixture));
+        Timeline timeline;
+        watch(fixture, timeline);
+
+        StackSampler sampler(qgetenv("ARAEPLAY_BENCH_PROFILE"));
+        sampler.start(1000);
+        QSignalSpy resets(fixture.playback.queue(), &QAbstractItemModel::modelReset);
+        QSignalSpy inserts(fixture.playback.queue(), &QAbstractItemModel::rowsInserted);
+        sampler.setEnabled(true);
+        startAlbum(fixture, QStringLiteral("al0-0"), timeline);
+        QVERIFY(QTest::qWaitFor([&]() { return timeline.at(QStringLiteral("first audio")) >= 0; }, 20'000));
+        QTest::qWait(1500); // The work after the first audio counts too.
+        timeline.end();
+        timeline.print(QStringLiteral("start of an album with %1 songs").arg(songs));
+
+        QCOMPARE(fixture.playback.queue()->count(), songs);
+        // One change of the model brings the whole album into the queue.
+        QCOMPARE(resets.size() + inserts.size(), 1);
+        QVERIFY(audioRuns(fixture));
+        // The player gets the load before the views build the rows of the queue.
+        QVERIFY(timeline.happenedBefore(QStringLiteral("play began (load sent)"), QStringLiteral("queue reset")));
+        // A generous limit. A block of the event loop for seconds is a defect on any machine.
+        QVERIFY2(timeline.longestGapMs() < 3000, qPrintable(QStringLiteral("The event loop stood still for %1 ms.").arg(timeline.longestGapMs())));
+
+        for (int turn = 0; turn < environmentInt("ARAEPLAY_BENCH_REPEAT", 0); ++turn) {
+            fixture.playback.play({{QStringLiteral("albumId"), turn % 2 == 0 ? QStringLiteral("al0-1") : QStringLiteral("al0-0")}});
+            QTest::qWait(400);
+        }
+        sampler.setEnabled(false);
+        sampler.stop();
+    }
+
+    void nextSongInAnAlbum()
+    {
+        const int songs = environmentInt("ARAEPLAY_BENCH_SONGS", 20);
+        UiFixture fixture(m_config.filePath(QStringLiteral("next")), 2, 2, songs);
+        QVERIFY(prepare(fixture));
+        Timeline warmup;
+        startAlbum(fixture, QStringLiteral("al0-0"), warmup);
+        QVERIFY(QTest::qWaitFor([&]() { return audioRuns(fixture); }, 20'000));
+        QTest::qWait(1000);
+        warmup.end();
+
+        Timeline timeline;
+        watch(fixture, timeline);
+        timeline.begin();
+        fixture.playback.controller()->next();
+        timeline.mark(QStringLiteral("next() returned"));
+        QVERIFY(QTest::qWaitFor([&]() { return timeline.at(QStringLiteral("first audio")) >= 0; }, 20'000));
+        QTest::qWait(1000);
+        timeline.end();
+        timeline.print(QStringLiteral("next song in an album with %1 songs").arg(songs));
+        QCOMPARE(fixture.playback.queue()->currentIndex(), 1);
+    }
+
+    void skipToAFarSong()
+    {
+        const int songs = environmentInt("ARAEPLAY_BENCH_SONGS", 20);
+        UiFixture fixture(m_config.filePath(QStringLiteral("skip")), 2, 2, songs);
+        QVERIFY(prepare(fixture));
+        Timeline warmup;
+        startAlbum(fixture, QStringLiteral("al0-0"), warmup);
+        QVERIFY(QTest::qWaitFor([&]() { return audioRuns(fixture); }, 20'000));
+        QTest::qWait(1000);
+        warmup.end();
+
+        Timeline timeline;
+        watch(fixture, timeline);
+        timeline.begin();
+        fixture.playback.controller()->playIndex(songs - 1);
+        timeline.mark(QStringLiteral("playIndex() returned"));
+        QVERIFY(QTest::qWaitFor([&]() { return timeline.at(QStringLiteral("first audio")) >= 0; }, 20'000));
+        QTest::qWait(1000);
+        timeline.end();
+        timeline.print(QStringLiteral("jump to the last song of %1").arg(songs));
+        QCOMPARE(fixture.playback.queue()->currentIndex(), songs - 1);
+    }
+};
+
+int main(int argc, char *argv[])
+{
+    KIconTheme::initTheme();
+    QApplication app(argc, argv);
+    std::setlocale(LC_NUMERIC, "C"); // mpv needs the numeric locale "C".
+    QQuickStyle::setStyle(QStringLiteral("org.kde.desktop"));
+    QTEST_SET_MAIN_SOURCE_PATH
+    TestUiStart test;
+    return QTest::qExec(&test, argc, argv);
+}
+
+#include "tst_uistart.moc"
