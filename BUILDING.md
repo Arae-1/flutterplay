@@ -81,3 +81,8 @@ The build creates the notification file and the desktop file. Run the install st
 ```sh
 sudo cmake --install build
 ```
+
+## AppImage (optional)
+
+Run `packaging/appimage/build.sh` to build an AppImage in a podman container. The file is `dist/araeplay-<version>-<shorthash>-x86_64.AppImage`.
+Read `packaging/appimage/README.md` for the requirements and the limits. The AppImage runs only on a system with a glibc that is as new as 2.43 or newer.
