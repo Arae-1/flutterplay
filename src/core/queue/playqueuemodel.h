@@ -110,6 +110,8 @@ public:
     void playNext(const QList<Song> &songs);
     /// Replace the whole queue. The song in the row "startRow" becomes the current song.
     /// An empty list or a row outside the list gives the current row 0 (or -1 for an empty list).
+    /// The signal currentSongChanged() comes before the views get the change of the rows (modelReset()). The player then starts the
+    /// audio before the views build their rows.
     void replace(const QList<Song> &songs, int startRow = 0);
     /// Remove one song. When it is the current song, the next song in the play order becomes the current song.
     /// When there is no next song, the previous song becomes the current song.
@@ -168,7 +170,11 @@ private:
     /// Make a row the current row without a change of the play order. Used to follow the play order.
     bool moveCursor(int row);
     /// Emit the signals for a change of the current row from "previousUid" and "previousRow".
-    void announceCurrent(int previousRow, quint64 previousUid);
+    /// With "songAnnounced" the signal currentSongChanged() came already, from announceSongBeforeViews().
+    void announceCurrent(int previousRow, quint64 previousUid, bool songAnnounced = false);
+    /// Emit currentSongChanged() when the current entry is not the entry "previousUid". Call it before the end of a change of the
+    /// rows that adds the entries. Return true when it emitted the signal.
+    bool announceSongBeforeViews(quint64 previousUid);
 
     QList<Entry> m_entries;
     QHash<quint64, int> m_rowsByUid; ///< Maps the uid of an entry to its row in m_entries.

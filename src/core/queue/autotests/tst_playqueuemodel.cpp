@@ -105,6 +105,56 @@ private Q_SLOTS:
         QCOMPARE(content.count(), 1);
     }
 
+    void replaceAnnouncesTheSongBeforeTheViewsGetTheReset()
+    {
+        PlayQueueModel queue;
+        queue.append(makeSongs({QStringLiteral("x")}));
+        QStringList events;
+        QStringList idsAtAnnouncement;
+        connect(&queue, &QAbstractItemModel::modelAboutToBeReset, this, [&]() { events << QStringLiteral("about to reset"); });
+        connect(&queue, &PlayQueueModel::currentSongChanged, this, [&]() {
+            events << QStringLiteral("song");
+            idsAtAnnouncement = idsOf(queue);
+        });
+        connect(&queue, &QAbstractItemModel::modelReset, this, [&]() { events << QStringLiteral("reset"); });
+        connect(&queue, &PlayQueueModel::contentChanged, this, [&]() { events << QStringLiteral("content"); });
+
+        queue.replace(makeSongs({QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}), 1);
+
+        // The player starts the audio from the signal. The views build their rows at the reset, which takes long on a slow machine.
+        QCOMPARE(events, (QStringList{QStringLiteral("about to reset"), QStringLiteral("song"), QStringLiteral("reset"), QStringLiteral("content")}));
+        // The listener sees the new queue already.
+        QCOMPARE(idsAtAnnouncement, (QStringList{QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}));
+        QCOMPARE(currentId(queue), QStringLiteral("b"));
+    }
+
+    void replaceReplacesTheRowsInOneReset()
+    {
+        PlayQueueModel queue;
+        QSignalSpy resets(&queue, &QAbstractItemModel::modelReset);
+        QSignalSpy inserts(&queue, &QAbstractItemModel::rowsInserted);
+        QSignalSpy removes(&queue, &QAbstractItemModel::rowsRemoved);
+        QList<Song> songs;
+        for (int i = 0; i < 200; ++i) {
+            songs.append(makeSongs({QString::number(i)}).first());
+        }
+        queue.replace(songs, 0);
+        QCOMPARE(resets.count(), 1);
+        QCOMPARE(inserts.count(), 0);
+        QCOMPARE(removes.count(), 0);
+        QCOMPARE(queue.count(), 200);
+    }
+
+    void appendToEmptyQueueAnnouncesTheSongBeforeTheRows()
+    {
+        PlayQueueModel queue;
+        QStringList events;
+        connect(&queue, &PlayQueueModel::currentSongChanged, this, [&]() { events << QStringLiteral("song"); });
+        connect(&queue, &QAbstractItemModel::rowsInserted, this, [&]() { events << QStringLiteral("rows"); });
+        queue.append(makeSongs({QStringLiteral("a"), QStringLiteral("b")}));
+        QCOMPARE(events, (QStringList{QStringLiteral("song"), QStringLiteral("rows")}));
+    }
+
     void appendKeepsCurrentSong()
     {
         PlayQueueModel queue;

@@ -139,7 +139,7 @@ void PlayQueueModel::rebuildOrder()
     }
 }
 
-void PlayQueueModel::announceCurrent(int previousRow, quint64 previousUid)
+void PlayQueueModel::announceCurrent(int previousRow, quint64 previousUid, bool songAnnounced)
 {
     const quint64 uid = currentUid();
     if (uid != previousUid) {
@@ -154,9 +154,21 @@ void PlayQueueModel::announceCurrent(int previousRow, quint64 previousUid)
     if (m_current != previousRow) {
         Q_EMIT currentIndexChanged();
     }
-    if (uid != previousUid) {
+    if (uid != previousUid && !songAnnounced) {
         Q_EMIT currentSongChanged();
     }
+}
+
+bool PlayQueueModel::announceSongBeforeViews(quint64 previousUid)
+{
+    // The views build their rows when the change of the rows ends. On a slow machine this takes long, and the player starts the audio
+    // from this signal. So the signal comes first. The listeners read the queue through its own functions and not through the
+    // interface of the model, so they see the new entries already.
+    if (currentUid() == previousUid) {
+        return false;
+    }
+    Q_EMIT currentSongChanged();
+    return true;
 }
 
 int PlayQueueModel::nextIndex() const
@@ -274,11 +286,12 @@ void PlayQueueModel::insertEntries(int row, const QList<Song> &songs, bool playN
             m_order.insert(place, added.at(i).uid);
         }
     }
+    const bool songAnnounced = announceSongBeforeViews(previousUid);
     endInsertRows();
 
     Q_EMIT countChanged();
     Q_EMIT contentChanged();
-    announceCurrent(previousRow, previousUid);
+    announceCurrent(previousRow, previousUid, songAnnounced);
 }
 
 void PlayQueueModel::append(const QList<Song> &songs)
@@ -308,11 +321,12 @@ void PlayQueueModel::replace(const QList<Song> &songs, int startRow)
         m_current = startRow >= 0 && startRow < songs.size() ? startRow : 0;
     }
     rebuildOrder();
+    const bool songAnnounced = announceSongBeforeViews(previousUid);
     endResetModel();
 
     Q_EMIT countChanged();
     Q_EMIT contentChanged();
-    announceCurrent(previousRow, previousUid);
+    announceCurrent(previousRow, previousUid, songAnnounced);
 }
 
 bool PlayQueueModel::removeAt(int row)
