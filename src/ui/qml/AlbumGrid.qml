@@ -37,6 +37,12 @@ GridView {
         starredOnly: root.starredOnly
     }
 
+    // One notch of the wheel moves the grid by one row of covers.
+    WheelScroll {
+        target: root
+        lineHeight: root.cellHeight / 3
+    }
+
     ScrollMemory {
         view: root
         key: `albums|${root.artistId}|${root.genre}|${root.starredOnly}`

@@ -29,6 +29,7 @@ function(araeplay_add_app_qml target)
         ${dir}/qml/HeartIcon.qml
         ${dir}/qml/ScrollingText.qml
         ${dir}/qml/ScrollMemory.qml
+        ${dir}/qml/WheelScroll.qml
         ${dir}/qml/ScrollPositions.qml
         ${dir}/qml/FavoriteMenuItem.qml
         ${dir}/qml/PlaybackSettingsPage.qml

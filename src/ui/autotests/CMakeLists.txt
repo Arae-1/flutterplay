@@ -180,3 +180,18 @@ target_link_libraries(tst_uiplaylists PRIVATE
 add_test(NAME tst_uiplaylists COMMAND tst_uiplaylists)
 set_tests_properties(tst_uiplaylists PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent")
+
+# The mouse wheel moves the lists and the grids by the same distance as the system setting says.
+add_executable(tst_uiwheel tst_uiwheel.cpp)
+araeplay_add_app_qml(tst_uiwheel)
+target_link_libraries(tst_uiwheel PRIVATE
+    Araeplay::testing
+    Araeplay::integration
+    Qt6::Test
+    Qt6::Widgets
+    KF6::I18n
+    KF6::I18nQml
+    KF6::IconThemes)
+add_test(NAME tst_uiwheel COMMAND tst_uiwheel)
+set_tests_properties(tst_uiwheel PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent")
