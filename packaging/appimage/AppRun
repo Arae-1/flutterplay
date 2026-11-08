@@ -10,4 +10,11 @@ export APPDIR
 # The system data directories stay in the list, so the program finds the icon theme of the system.
 export XDG_DATA_DIRS="$APPDIR/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
 
+# The AppImage has the Plasma platform theme. It reads the settings of the desktop (~/.config/kdeglobals).
+# The hook of linuxdeploy sets the platform theme gtk2 on GNOME and XFCE. The AppImage does not have this theme.
+# An explicit choice of the user stays. Without KDE settings, the platform theme uses the Breeze defaults.
+case "${QT_QPA_PLATFORMTHEME:-}" in
+    ""|gtk2) export QT_QPA_PLATFORMTHEME=kde ;;
+esac
+
 exec "$APPDIR/usr/bin/araeplay" "$@"

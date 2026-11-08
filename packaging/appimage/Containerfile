@@ -7,6 +7,8 @@ ENV DEBIAN_FRONTEND=noninteractive
 # First block: the packages to build the program. Ubuntu has libsodium 1.0.18, but the program needs 1.0.19 or newer.
 # The build script builds libsodium from source.
 # Second block: the packages that the program loads at run time (QML modules, plugins).
+# plasma-integration is the Plasma platform theme (colors, fonts, icon theme, and dialogs from the settings of the desktop).
+# kde-style-breeze is the widget style that the QML style org.kde.desktop draws with.
 # Third block: the tools of the bundling step.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
@@ -24,5 +26,6 @@ RUN apt-get update \
     qml6-module-org-kde-kirigamiaddons-delegates qml6-module-org-kde-kirigamiaddons-settings \
     qml6-module-org-kde-desktop \
     qt6-svg-plugins qt6-image-formats-plugins qt6-wayland \
+    plasma-integration kde-style-breeze \
     file patchelf desktop-file-utils libglib2.0-bin squashfs-tools \
  && rm -rf /var/lib/apt/lists/*
