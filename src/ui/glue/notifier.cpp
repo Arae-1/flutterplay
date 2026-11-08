@@ -5,6 +5,7 @@
 #include "core/player/playbackcontroller.h"
 #include "ui/glue/annotations.h"
 #include "ui/glue/appsettings.h"
+#include "ui/glue/imagedecodejob.h"
 #include "ui/glue/playback.h"
 #include "ui/glue/session.h"
 #include "ui/glue/windowstate.h"
@@ -119,12 +120,27 @@ void Notifier::handlePlayBegan(const Song &song)
         if (request != m_songRequest) {
             return;
         }
-        m_coverTimer.stop();
-        QImage cover = result.ok() ? QImage::fromData(result.value()) : QImage();
-        if (!cover.isNull()) {
-            cover = cover.scaled(kCoverShownSize, kCoverShownSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        if (!result.ok()) {
+            m_coverTimer.stop();
+            sendSong(m_pendingSong, QImage());
+            return;
         }
-        sendSong(m_pendingSong, cover);
+        // The decoding and the scaling take long on a slow machine. They run on a thread of the pool. The timer of the wait for the
+        // cover keeps running, so a slow job does not hold the notification.
+        auto *job = new ImageDecodeJob(result.value(), kCoverShownSize);
+        connect(
+            job,
+            &ImageDecodeJob::decoded,
+            this,
+            [this, request](const QImage &cover) {
+                if (request != m_songRequest) {
+                    return;
+                }
+                m_coverTimer.stop();
+                sendSong(m_pendingSong, cover);
+            },
+            Qt::QueuedConnection);
+        job->start();
     });
 }
 

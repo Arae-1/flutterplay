@@ -8,6 +8,7 @@ araeplay_add_module(uiglue
         coverartimageprovider.cpp
         equalizer.cpp
         globalshortcuts.cpp
+        imagedecodejob.cpp
         groupnotifier.cpp
         grouptext.cpp
         lyricscontroller.cpp

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/glue/coverartimageprovider.h"
 
+#include "ui/glue/imagedecodejob.h"
 #include "ui/glue/session.h"
 
 #include <QImage>
@@ -32,7 +33,27 @@ public:
                     return;
                 }
                 cache->request(id, size, self, [self](ApiResult<QByteArray> result) {
-                    self->finish(result.ok() ? QImage::fromData(result.value()) : QImage());
+                    if (!self) {
+                        return;
+                    }
+                    if (!result.ok()) {
+                        self->finish(QImage());
+                        return;
+                    }
+                    // The decoding of a large cover takes long on a slow machine. It runs on a thread of the pool, and the result
+                    // goes to the thread of the response.
+                    auto *job = new ImageDecodeJob(result.value());
+                    QObject::connect(
+                        job,
+                        &ImageDecodeJob::decoded,
+                        self.data(),
+                        [self](const QImage &image) {
+                            if (self) {
+                                self->finish(image);
+                            }
+                        },
+                        Qt::QueuedConnection);
+                    job->start();
                 });
             },
             Qt::QueuedConnection);
