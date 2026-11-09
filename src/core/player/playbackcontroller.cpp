@@ -790,6 +790,12 @@ void PlaybackController::processSongEnd(MpvPlayer::EndReason reason, bool contin
         return;
     case Kind::Next:
         if (playerFollows) {
+            // The step of a song that loads tells its skipped songs itself (see step()). The player went on by itself here.
+            int skipped = 0;
+            m_queue->nextIndex(&skipped);
+            if (skipped > 0) {
+                Q_EMIT songsSkipped(skipped);
+            }
             traceRequest(StartTrace::Reason::Auto, next.row, true);
             followPlayer();
             Q_EMIT playBegan(m_queue->currentSong());

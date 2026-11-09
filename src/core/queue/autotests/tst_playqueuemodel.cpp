@@ -587,6 +587,115 @@ private Q_SLOTS:
         queue.updateSong(QStringLiteral("z"), [](Song &) {});
         QCOMPARE(changed.size(), before);
     }
+
+    // The songs that cannot play (the offline mode): the queue keeps them, and the order of play skips them.
+    void theFilterSkipsSongsThatCannotPlayInBothDirections()
+    {
+        PlayQueueModel queue;
+        queue.append(makeSongs(ids(QStringLiteral("abcde"))));
+        QSignalSpy changed(&queue, &PlayQueueModel::playableChanged);
+        queue.setPlayableFilter([](const Song &song) {
+            return song.id != QStringLiteral("b") && song.id != QStringLiteral("c");
+        });
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(queue.count(), 5); // The queue keeps all songs.
+        QVERIFY(queue.isPlayable(0));
+        QVERIFY(!queue.isPlayable(1));
+        QVERIFY(!queue.isPlayable(99));
+
+        int skipped = -1;
+        QCOMPARE(queue.nextIndex(&skipped), 3);
+        QCOMPARE(skipped, 2);
+        QVERIFY(queue.goToNext());
+        QCOMPARE(currentId(queue), QStringLiteral("d"));
+        QCOMPARE(queue.previousIndex(&skipped), 0);
+        QCOMPARE(skipped, 2);
+        QVERIFY(queue.goToPrevious());
+        QCOMPARE(currentId(queue), QStringLiteral("a"));
+
+        queue.setPlayableFilter({});
+        QCOMPARE(queue.nextIndex(&skipped), 1);
+        QCOMPARE(skipped, 0);
+    }
+
+    void theFilterSkipsSongsAtTheEndOfTheQueueToo()
+    {
+        PlayQueueModel queue;
+        queue.append(makeSongs(ids(QStringLiteral("abc"))));
+        queue.setPlayableFilter([](const Song &song) {
+            return song.id == QStringLiteral("a");
+        });
+        int skipped = 0;
+        QCOMPARE(queue.nextIndex(&skipped), -1);
+        QVERIFY(!queue.goToNext());
+        QCOMPARE(currentId(queue), QStringLiteral("a"));
+    }
+
+    void repeatAllWrapsToTheFirstSongThatCanPlay()
+    {
+        PlayQueueModel queue;
+        queue.append(makeSongs(ids(QStringLiteral("abcd"))));
+        queue.setRepeat(PlayQueueModel::RepeatAll);
+        queue.setPlayableFilter([](const Song &song) {
+            return song.id == QStringLiteral("c") || song.id == QStringLiteral("d");
+        });
+        QVERIFY(queue.setCurrentIndex(3));
+        int skipped = 0;
+        QCOMPARE(queue.nextIndex(&skipped), 2); // The wrap passes a and b.
+        QCOMPARE(skipped, 2);
+        QCOMPARE(queue.previousIndex(&skipped), 2);
+        QCOMPARE(skipped, 0);
+        QVERIFY(queue.setCurrentIndex(2));
+        QCOMPARE(queue.previousIndex(&skipped), 3); // The wrap passes b and a.
+        QCOMPARE(skipped, 2);
+    }
+
+    void aQueueWithNoSongThatCanPlayHasNoNextSongAlsoWithRepeatAll()
+    {
+        PlayQueueModel queue;
+        queue.append(makeSongs(ids(QStringLiteral("abc"))));
+        queue.setRepeat(PlayQueueModel::RepeatAll);
+        queue.setPlayableFilter([](const Song &) {
+            return false;
+        });
+        QCOMPARE(queue.nextIndex(), -1);
+        QCOMPARE(queue.previousIndex(), -1);
+        // One song that can play and is the current song: repeat all gives the song itself.
+        queue.setPlayableFilter([](const Song &song) {
+            return song.id == QStringLiteral("a");
+        });
+        int skipped = 0;
+        QCOMPARE(queue.nextIndex(&skipped), 0);
+        QCOMPARE(skipped, 2);
+    }
+
+    void theShuffleOrderSkipsTheSongsThatCannotPlayAndVisitsTheOthersOnce()
+    {
+        PlayQueueModel queue;
+        queue.seedRandom(7);
+        queue.append(makeSongs(ids(QStringLiteral("abcdefgh"))));
+        queue.setShuffle(true);
+        queue.setPlayableFilter([](const Song &song) {
+            return song.id != QStringLiteral("b") && song.id != QStringLiteral("e") && song.id != QStringLiteral("f");
+        });
+        QStringList visited{currentId(queue)};
+        while (queue.goToNext()) {
+            visited.append(currentId(queue));
+        }
+        for (const QString &blocked : {QStringLiteral("b"), QStringLiteral("e"), QStringLiteral("f")}) {
+            QVERIFY(!visited.contains(blocked) || blocked == visited.first());
+        }
+        QSet<QString> unique(visited.begin(), visited.end());
+        QCOMPARE(unique.size(), visited.size());
+    }
+
+    void refreshPlayableSendsTheSignal()
+    {
+        PlayQueueModel queue;
+        QSignalSpy changed(&queue, &PlayQueueModel::playableChanged);
+        queue.refreshPlayable();
+        QCOMPARE(changed.count(), 1);
+    }
 };
 
 QTEST_APPLESS_MAIN(TestPlayQueueModel)

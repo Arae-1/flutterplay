@@ -23,3 +23,4 @@ araeplay_add_test(tst_groupnotifier SOURCE tst_groupnotifier.cpp LIBS Araeplay::
 araeplay_add_test(tst_offlineerrortext SOURCE tst_offlineerrortext.cpp LIBS Araeplay::uiglue)
 araeplay_add_test(tst_playbackoffline SOURCE tst_playbackoffline.cpp LIBS Araeplay::uiglue Araeplay::testing)
 araeplay_add_test(tst_offlineglue SOURCE tst_offlineglue.cpp LIBS Araeplay::uiglue Araeplay::testing Qt6::Gui Qt6::Quick)
+araeplay_add_test(tst_offlinemodeapp SOURCE tst_offlinemodeapp.cpp LIBS Araeplay::uiglue Araeplay::testing)

@@ -1061,6 +1061,110 @@ private Q_SLOTS:
         f->controller->setVolume(0);
         QCOMPARE(changed.count(), 3);
     }
+
+    // Songs that cannot play (the offline mode): the controller skips them with one signal for each run.
+    void aSongThatCannotPlayIsSkippedWhenTheSongBeforeItEnds()
+    {
+        auto f = makeFixture();
+        const QSet<QString> blocked{QStringLiteral("b")};
+        f->queue.setPlayableFilter([blocked](const Song &song) { return !blocked.contains(song.id); });
+        QStringList asked;
+        f->controller->setStreamUrlProvider([this, &asked](const Song &song) {
+            asked.append(song.id);
+            return m_files.value(song.id);
+        });
+        QSignalSpy skipped(f->controller.get(), &PlaybackController::songsSkipped);
+        f->queue.append(songs({QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}, 1000));
+        f->controller->play();
+        // The player never gets the next file "b": the prefetch picks the next song that can play.
+        QTRY_COMPARE_WITH_TIMEOUT(f->queue.currentIndex(), 2, waitMs);
+        QVERIFY(!asked.contains(QStringLiteral("b")));
+        QVERIFY(asked.contains(QStringLiteral("c")));
+        QTRY_COMPARE_WITH_TIMEOUT(skipped.count(), 1, waitMs);
+        QCOMPARE(skipped.first().first().toInt(), 1); // One song was passed. Gapless or not, the run is one signal.
+    }
+
+    void aCurrentSongThatCannotPlayGivesOneSignalForTheWholeRun()
+    {
+        auto f = makeFixture();
+        f->queue.setPlayableFilter([](const Song &song) { return song.id == QStringLiteral("c"); });
+        QSignalSpy skipped(f->controller.get(), &PlaybackController::songsSkipped);
+        QSignalSpy nothing(f->controller.get(), &PlaybackController::noSongCanPlay);
+        f->queue.append(songs({QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}, 30'000));
+        f->controller->play();
+        QTRY_COMPARE_WITH_TIMEOUT(f->queue.currentIndex(), 2, waitMs);
+        QTRY_VERIFY_WITH_TIMEOUT(f->controller->isPlaying(), waitMs);
+        QCOMPARE(skipped.count(), 1);
+        QCOMPARE(skipped.first().first().toInt(), 2);
+        QCOMPARE(nothing.count(), 0);
+    }
+
+    void whenNoSongCanPlayTheControllerStopsWithOneSignal()
+    {
+        auto f = makeFixture();
+        f->queue.setPlayableFilter([](const Song &) { return false; });
+        QSignalSpy skipped(f->controller.get(), &PlaybackController::songsSkipped);
+        QSignalSpy nothing(f->controller.get(), &PlaybackController::noSongCanPlay);
+        f->queue.append(songs({QStringLiteral("a"), QStringLiteral("b")}, 1000));
+        f->controller->play();
+        QTRY_COMPARE_WITH_TIMEOUT(nothing.count(), 1, waitMs);
+        QVERIFY(!f->controller->isPlaying());
+        QVERIFY(!f->controller->isActive());
+        QCOMPARE(skipped.count(), 0);
+        QCOMPARE(f->queue.count(), 2); // The queue keeps its songs.
+        // A jump to a row does the same.
+        f->controller->playIndex(1);
+        QTRY_COMPARE_WITH_TIMEOUT(nothing.count(), 2, waitMs);
+        QVERIFY(!f->controller->isPlaying());
+    }
+
+    void nextAndPreviousSkipTheSongsThatCannotPlay()
+    {
+        auto f = makeFixture();
+        f->queue.setPlayableFilter([](const Song &song) { return song.id == QStringLiteral("a") || song.id == QStringLiteral("d"); });
+        f->queue.append(songs({QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c"), QStringLiteral("d")}, 30'000));
+        QVERIFY(f->controller->hasNext());
+        QSignalSpy skipped(f->controller.get(), &PlaybackController::songsSkipped);
+        f->controller->next();
+        QCOMPARE(f->queue.currentIndex(), 3);
+        QCOMPARE(skipped.count(), 1);
+        QCOMPARE(skipped.last().first().toInt(), 2);
+        QVERIFY(!f->controller->hasNext());
+        f->controller->previous();
+        QCOMPARE(f->queue.currentIndex(), 0);
+        QCOMPARE(skipped.count(), 2);
+        QCOMPARE(skipped.last().first().toInt(), 2);
+    }
+
+    void aChangeOfTheFilterChangesTheNextFileAndTheNextButton()
+    {
+        auto f = makeFixture();
+        bool bCanPlay = false;
+        f->queue.setPlayableFilter([&bCanPlay](const Song &song) { return song.id != QStringLiteral("b") || bCanPlay; });
+        f->queue.append(songs({QStringLiteral("a"), QStringLiteral("b")}, 30'000));
+        QVERIFY(!f->controller->hasNext());
+        bCanPlay = true;
+        f->queue.refreshPlayable();
+        QVERIFY(f->controller->hasNext());
+    }
+
+    void repeatAllAndShuffleOnlyChooseSongsThatCanPlay()
+    {
+        auto f = makeFixture();
+        f->queue.setPlayableFilter([](const Song &song) { return song.id != QStringLiteral("b"); });
+        f->queue.append(songs({QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}, 30'000));
+        f->queue.setRepeat(PlayQueueModel::RepeatAll);
+        f->controller->next();
+        QCOMPARE(f->queue.currentIndex(), 2);
+        f->controller->next();
+        QCOMPARE(f->queue.currentIndex(), 0); // The wrap passes no song that cannot play, and the order never stops at "b".
+        f->queue.seedRandom(3);
+        f->queue.setShuffle(true);
+        for (int i = 0; i < 6; ++i) {
+            f->controller->next();
+            QVERIFY(f->queue.currentSong().id != QStringLiteral("b"));
+        }
+    }
 };
 
 QTEST_GUILESS_MAIN(TestPlaybackController)
