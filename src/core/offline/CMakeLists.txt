@@ -2,6 +2,7 @@
 araeplay_add_module(offline
     SOURCES
         offlinedownloader.cpp
+        offlinemanager.cpp
         offlinesettings.cpp
         offlinestorage.cpp
         offlinestore.cpp

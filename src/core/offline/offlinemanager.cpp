@@ -1,0 +1,737 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "core/offline/offlinemanager.h"
+
+#include <QDir>
+#include <QFileInfo>
+#include <QPointer>
+#include <QThread>
+
+#include <algorithm>
+
+namespace Araeplay
+{
+namespace
+{
+/// The error code of the OpenSubsonic API for "the data was not found".
+constexpr int kNotFoundCode = 70;
+
+bool isNotFound(const ApiError &error)
+{
+    return error.kind == ApiError::Kind::Server && error.code == kNotFoundCode;
+}
+
+/// True when the file on the disk is not the file that the server has now.
+/// The update time counts only when the record and the library cache both have one.
+bool changedOnTheServer(const OfflineFile &file, const Song &song)
+{
+    if (file.server.size != song.size || file.server.suffix != song.suffix) {
+        return true;
+    }
+    return !file.server.marker.isEmpty() && !song.updatedAt.isEmpty() && file.server.marker != song.updatedAt;
+}
+} // namespace
+
+struct OfflineManager::SyncRun {
+    QList<OfflinePin> queue;
+    OfflineSyncReport report;
+};
+
+OfflineManager::OfflineManager(LibraryService *library, HttpTransport *transport, QObject *parent)
+    : QObject(parent)
+    , m_library(library)
+    , m_transport(transport)
+    , m_downloader(library, transport)
+{
+    // The state of the songs changes with each file. The models of the user interface read the pins again.
+    connect(&m_downloader, &OfflineDownloader::overviewChanged, this, &OfflineManager::pinsChanged);
+}
+
+OfflineManager::~OfflineManager()
+{
+    // The thread of a move posts its results to this object. It ends before the object goes away.
+    if (m_moveCancelled) {
+        m_moveCancelled->store(true);
+    }
+    if (m_moveThread) {
+        m_moveThread->wait();
+    }
+}
+
+// Environment.
+
+void OfflineManager::setServer(SubsonicClient *client, LyricsService *lyrics, const QString &profileId)
+{
+    m_client = client;
+    m_profileId = profileId;
+    m_downloader.setClient(client);
+    m_downloader.setLyricsService(lyrics);
+    if (!m_moving) {
+        m_downloader.setStorage(m_settings.storageChosen ? storageRoot() : QString(), m_profileId);
+    }
+}
+
+QString OfflineManager::storageRoot() const
+{
+    return m_settings.effectiveDirectory(m_dataDirectory);
+}
+
+void OfflineManager::setSettings(const OfflineSettings &settings, const QString &dataDirectory)
+{
+    if (m_moving) {
+        return;
+    }
+    m_settings = settings;
+    m_dataDirectory = dataDirectory;
+    m_downloader.setQuality(settings.quality);
+    // Without the choice of the user there is no folder. The downloader does nothing then.
+    m_downloader.setStorage(settings.storageChosen ? storageRoot() : QString(), m_profileId);
+    m_downloader.kick();
+}
+
+void OfflineManager::start()
+{
+    m_downloader.start();
+}
+
+void OfflineManager::setAllowed(bool allowed)
+{
+    m_allowed = allowed;
+    m_downloader.setAllowed(allowed);
+}
+
+bool OfflineManager::isLostConnection(const ApiError &error)
+{
+    switch (error.kind) {
+    case ApiError::Kind::Network:
+    case ApiError::Kind::Certificate:
+    case ApiError::Kind::NotTls:
+    case ApiError::Kind::TlsFailed:
+    case ApiError::Kind::NeedsTls:
+    case ApiError::Kind::Auth:
+    case ApiError::Kind::Http:
+        return true;
+    default:
+        return false;
+    }
+}
+
+QString OfflineManager::describe(const ApiError &error)
+{
+    switch (error.kind) {
+    case ApiError::Kind::Network:
+        return QStringLiteral("The server cannot be reached.");
+    case ApiError::Kind::Auth:
+        return QStringLiteral("The server refused the login.");
+    case ApiError::Kind::Http:
+        return QStringLiteral("The server answered with the HTTP status %1.").arg(error.code);
+    case ApiError::Kind::Server:
+        return QStringLiteral("The server answered with an error (code %1): %2").arg(error.code).arg(error.detail);
+    case ApiError::Kind::Parse:
+        return QStringLiteral("The answer of the server is not valid.");
+    case ApiError::Kind::Storage:
+        return QStringLiteral("The library cache failed: %1").arg(error.detail);
+    default:
+        return QStringLiteral("The secure connection to the server failed.");
+    }
+}
+
+// Reading a container from the server.
+
+void OfflineManager::fetchContainer(PinKind kind, const QString &itemId, std::function<void(ApiResult<Container>)> done)
+{
+    switch (kind) {
+    case PinKind::Album:
+        m_client->getAlbum(itemId, this, [itemId, done = std::move(done)](ApiResult<AlbumDetail> result) {
+            if (!result.ok()) {
+                done(result.error());
+                return;
+            }
+            Container container;
+            container.kind = PinKind::Album;
+            container.id = itemId;
+            container.name = result.value().album.name;
+            container.coverArtId = result.value().album.coverArtId;
+            container.songs = result.value().songs;
+            container.album = result.value().album;
+            // The answer of an album may leave the id of the album out of its songs.
+            for (Song &song : container.songs) {
+                if (song.albumId.isEmpty()) {
+                    song.albumId = itemId;
+                }
+            }
+            done(std::move(container));
+        });
+        break;
+    case PinKind::Playlist:
+        m_client->getPlaylist(itemId, this, [itemId, done = std::move(done)](ApiResult<PlaylistDetail> result) {
+            if (!result.ok()) {
+                done(result.error());
+                return;
+            }
+            Container container;
+            container.kind = PinKind::Playlist;
+            container.id = itemId;
+            container.name = result.value().playlist.name;
+            container.coverArtId = result.value().playlist.coverArtId;
+            container.songs = result.value().songs;
+            container.playlist = result.value().playlist;
+            done(std::move(container));
+        });
+        break;
+    case PinKind::Song:
+        m_client->getSong(itemId, this, [itemId, done = std::move(done)](ApiResult<Song> result) {
+            if (!result.ok()) {
+                done(result.error());
+                return;
+            }
+            Container container;
+            container.kind = PinKind::Song;
+            container.id = itemId;
+            container.name = result.value().title;
+            container.coverArtId = result.value().coverArtKey();
+            container.songs = {result.value()};
+            done(std::move(container));
+        });
+        break;
+    }
+}
+
+// Storing a container.
+
+void OfflineManager::applyContainer(const Container &container, bool create, const QStringList &keepMissing, std::function<void(ApplyResult)> done)
+{
+    m_library->run<ApplyResult>(
+        [container, create, keepMissing](LibraryStore &library) {
+            OfflineStore store(library);
+            ApplyResult result;
+            const auto fail = [&](const QString &error) {
+                result.error = error.isEmpty() ? QStringLiteral("The library cache failed.") : error;
+                return result;
+            };
+
+            // The rows of the library cache. The generation of the last sync keeps them out of the next prune of that sync.
+            QStringList ids;
+            for (const Song &song : container.songs) {
+                ids.append(song.id);
+            }
+            QHash<QString, Song> existing;
+            for (const Song &song : library.songsByIds(ids)) {
+                existing.insert(song.id, song);
+            }
+            QList<Song> songs = container.songs;
+            QList<Artist> artists;
+            for (Song &song : songs) {
+                // The cover of a song in the cache is the cover of its album. A row that exists keeps its value.
+                const QString known = existing.value(song.id).coverArtId;
+                if (!known.isEmpty()) {
+                    song.coverArtId = known;
+                } else if (container.album && !container.album->coverArtId.isEmpty()) {
+                    song.coverArtId = container.album->coverArtId;
+                }
+                Artist artist;
+                artist.id = song.artistId;
+                artist.name = song.artistName;
+                if (!artist.id.isEmpty()) {
+                    artists.append(artist);
+                }
+            }
+            const int generation = library.currentGeneration();
+            if (!library.upsertSongs(songs, generation)) {
+                return fail(library.lastError());
+            }
+            if (container.album) {
+                Artist artist;
+                artist.id = container.album->artistId;
+                artist.name = container.album->artistName;
+                if (!artist.id.isEmpty()) {
+                    artists.append(artist);
+                }
+                if (!library.upsertAlbums({*container.album}, generation)) {
+                    return fail(library.lastError());
+                }
+            }
+            if (!library.insertMissingArtists(artists, generation)) {
+                return fail(library.lastError());
+            }
+            if (container.playlist && (!library.upsertPlaylist(*container.playlist) || !library.setPlaylistSongs(container.id, ids))) {
+                return fail(library.lastError());
+            }
+
+            // The members: the songs of the server, and the songs that the server has deleted but that the pin keeps.
+            const QStringList oldMembers = store.memberSongIds(container.kind, container.id);
+            QStringList members = ids;
+            for (const QString &id : keepMissing) {
+                if (!members.contains(id)) {
+                    members.append(id);
+                }
+            }
+            const bool stored = create ? store.pin(container.kind, container.id, container.name, container.coverArtId, members)
+                                       : store.updatePinInfo(container.kind, container.id, container.name, container.coverArtId)
+                    && store.setMembers(container.kind, container.id, members);
+            if (!stored) {
+                return fail(store.lastError());
+            }
+            for (const QString &id : members) {
+                if (!oldMembers.contains(id)) {
+                    ++result.added;
+                }
+            }
+            for (const QString &id : oldMembers) {
+                if (!members.contains(id)) {
+                    ++result.removed;
+                }
+            }
+
+            // The state of each song against the file on the disk.
+            const QSet<QString> fromServer(ids.begin(), ids.end());
+            const QList<Song> current = library.songsByIds(ids); // With the update time of the library cache.
+            for (const Song &song : current) {
+                const std::optional<OfflineFile> file = store.file(song.id);
+                if (!file) {
+                    continue;
+                }
+                OfflineFile state = *file;
+                if (state.remote == RemoteState::Missing && store.markPresent(song.id)) {
+                    state.remote = RemoteState::Current;
+                }
+                if (state.hasFile() && state.remote == RemoteState::Current && changedOnTheServer(state, song) && store.markChanged(song.id)) {
+                    ++result.changed;
+                }
+            }
+            for (const QString &id : keepMissing) {
+                const std::optional<OfflineFile> file = store.file(id);
+                if (!fromServer.contains(id) && file && file->remote != RemoteState::Missing && store.markMissing(id)) {
+                    ++result.missing;
+                }
+            }
+            result.ok = true;
+            return result;
+        },
+        this,
+        [this, done = std::move(done)](ApplyResult result) {
+            m_library->notifyChanged();
+            done(std::move(result));
+        });
+}
+
+void OfflineManager::markAllMissing(PinKind kind, const QString &itemId, std::function<void(ApplyResult)> done)
+{
+    m_library->run<ApplyResult>(
+        [kind, itemId](LibraryStore &library) {
+            OfflineStore store(library);
+            ApplyResult result;
+            for (const QString &id : store.memberSongIds(kind, itemId)) {
+                const std::optional<OfflineFile> file = store.file(id);
+                if (file && file->remote != RemoteState::Missing && store.markMissing(id)) {
+                    ++result.missing;
+                }
+            }
+            result.ok = true;
+            return result;
+        },
+        this,
+        std::move(done));
+}
+
+// Pins.
+
+void OfflineManager::pin(PinKind kind, const QString &itemId)
+{
+    const QString key = QString::number(static_cast<int>(kind)) + QLatin1Char('/') + itemId;
+    const auto finish = [this, kind, itemId, key](bool ok, const QString &error) {
+        m_pinning.remove(key);
+        Q_EMIT pinFinished(kind, itemId, ok, error);
+        if (ok) {
+            Q_EMIT pinsChanged();
+            m_downloader.kick();
+            if (!m_settings.storageChosen) {
+                Q_EMIT storageNotChosen();
+            }
+        }
+    };
+    if (!m_client || m_pinning.contains(key)) {
+        QMetaObject::invokeMethod(
+            this,
+            [finish, busy = m_client != nullptr]() {
+                finish(false, busy ? QStringLiteral("The pin is being stored.") : QStringLiteral("No server is set."));
+            },
+            Qt::QueuedConnection);
+        return;
+    }
+    m_pinning.insert(key);
+    fetchContainer(kind, itemId, [this, finish](ApiResult<Container> result) {
+        if (!result.ok()) {
+            finish(false, describe(result.error()));
+            return;
+        }
+        applyContainer(result.value(), true, {}, [finish](ApplyResult applied) {
+            finish(applied.ok, applied.error);
+        });
+    });
+}
+
+void OfflineManager::unpin(PinKind kind, const QString &itemId)
+{
+    m_library->run<bool>(
+        [kind, itemId](LibraryStore &library) {
+            return OfflineStore(library).unpin(kind, itemId);
+        },
+        this,
+        [this, kind, itemId](bool) {
+            m_downloader.collectGarbage();
+            m_downloader.kick();
+            Q_EMIT unpinFinished(kind, itemId);
+            Q_EMIT pinsChanged();
+        });
+}
+
+void OfflineManager::pins(QObject *context, std::function<void(QList<OfflinePin>)> done)
+{
+    m_library->run<QList<OfflinePin>>(
+        [](LibraryStore &library) {
+            return OfflineStore(library).pins();
+        },
+        context,
+        std::move(done));
+}
+
+void OfflineManager::pinById(PinKind kind, const QString &itemId, QObject *context, std::function<void(std::optional<OfflinePin>)> done)
+{
+    m_library->run<std::optional<OfflinePin>>(
+        [kind, itemId](LibraryStore &library) {
+            return OfflineStore(library).pinById(kind, itemId);
+        },
+        context,
+        std::move(done));
+}
+
+// Sync.
+
+void OfflineManager::sync()
+{
+    if (m_syncing) {
+        return;
+    }
+    if (!m_client) {
+        OfflineSyncReport report;
+        report.outcome = OfflineSyncReport::Outcome::NoServer;
+        Q_EMIT syncFinished(report);
+        return;
+    }
+    if (!m_allowed) {
+        OfflineSyncReport report;
+        report.outcome = OfflineSyncReport::Outcome::NotAllowed;
+        Q_EMIT syncFinished(report);
+        return;
+    }
+    m_syncing = true;
+    m_run = std::make_unique<SyncRun>();
+    Q_EMIT syncStarted();
+    pins(this, [this](QList<OfflinePin> pins) {
+        if (!m_run) {
+            return;
+        }
+        m_run->queue = std::move(pins);
+        syncNext();
+    });
+}
+
+void OfflineManager::syncNext()
+{
+    if (!m_run) {
+        return;
+    }
+    if (!m_allowed) {
+        finishSync(OfflineSyncReport::Outcome::NotAllowed, QString());
+        return;
+    }
+    if (m_run->queue.isEmpty()) {
+        finishSync(OfflineSyncReport::Outcome::Done, m_run->report.error);
+        return;
+    }
+    const OfflinePin pin = m_run->queue.takeFirst();
+    syncPin(pin);
+}
+
+void OfflineManager::syncPin(const OfflinePin &pin)
+{
+    OfflineSyncReport &report = m_run->report;
+    ++report.pinsChecked;
+    const auto pinFailed = [this](const ApiError &error) {
+        OfflineSyncReport &report = m_run->report;
+        report.error = describe(error);
+        if (isLostConnection(error)) {
+            finishSync(OfflineSyncReport::Outcome::Unreachable, report.error);
+            return;
+        }
+        ++report.pinsFailed;
+        syncNext();
+    };
+    const PinKind kind = pin.kind;
+    const QString itemId = pin.itemId;
+    fetchContainer(kind, itemId, [this, kind, itemId, pinFailed](ApiResult<Container> result) {
+        if (!m_run) {
+            return;
+        }
+        if (!result.ok()) {
+            if (!isNotFound(result.error())) {
+                pinFailed(result.error());
+                return;
+            }
+            // The server has no more the container. A playlist keeps its songs as they are. The songs of an album or of a song
+            // pin are not on the server any more.
+            if (kind == PinKind::Playlist) {
+                syncNext();
+                return;
+            }
+            markAllMissing(kind, itemId, [this](ApplyResult marked) {
+                if (m_run) {
+                    m_run->report.songsMissing += marked.missing;
+                    syncNext();
+                }
+            });
+            return;
+        }
+        const Container container = result.value();
+        // A song that the container lost: ask the server whether the song is still there.
+        m_library->run<QStringList>(
+            [container](LibraryStore &library) {
+                QStringList fresh;
+                for (const Song &song : container.songs) {
+                    fresh.append(song.id);
+                }
+                QStringList removed;
+                for (const QString &id : OfflineStore(library).memberSongIds(container.kind, container.id)) {
+                    if (!fresh.contains(id)) {
+                        removed.append(id);
+                    }
+                }
+                return removed;
+            },
+            this,
+            [this, container](QStringList removed) {
+                if (m_run) {
+                    checkRemoved(container, removed, 0, {}, {});
+                }
+            });
+    });
+}
+
+void OfflineManager::checkRemoved(const Container &container, const QStringList &removed, int index, QStringList keep, QStringList missing)
+{
+    if (!m_run) {
+        return;
+    }
+    if (index >= removed.size()) {
+        // The members that stay deleted on the server are kept. The others are marked by applyContainer.
+        QStringList keepAll = keep;
+        keepAll.append(missing);
+        applyContainer(container, false, keepAll, [this](ApplyResult applied) {
+            if (!m_run) {
+                return;
+            }
+            OfflineSyncReport &report = m_run->report;
+            if (!applied.ok) {
+                ++report.pinsFailed;
+                report.error = applied.error;
+            } else {
+                report.songsAdded += applied.added;
+                report.songsRemoved += applied.removed;
+                report.songsChanged += applied.changed;
+                report.songsMissing += applied.missing;
+            }
+            syncNext();
+        });
+        return;
+    }
+    const QString id = removed.at(index);
+    m_client->getSong(id, this, [this, container, removed, index, keep, missing, id](ApiResult<Song> result) mutable {
+        if (!m_run) {
+            return;
+        }
+        if (result.ok()) {
+            // The song is on the server in another container. It leaves this pin.
+        } else if (isNotFound(result.error())) {
+            missing.append(id);
+        } else if (isLostConnection(result.error())) {
+            m_run->report.error = describe(result.error());
+            finishSync(OfflineSyncReport::Outcome::Unreachable, m_run->report.error);
+            return;
+        } else {
+            // The state is not known. The pin keeps the song, and the next sync looks again.
+            keep.append(id);
+        }
+        checkRemoved(container, removed, index + 1, keep, missing);
+    });
+}
+
+void OfflineManager::finishSync(OfflineSyncReport::Outcome outcome, const QString &error)
+{
+    if (!m_run) {
+        return;
+    }
+    OfflineSyncReport report = m_run->report;
+    report.outcome = outcome;
+    report.error = error;
+    m_run.reset();
+    m_syncing = false;
+    m_downloader.collectGarbage();
+    m_downloader.kick();
+    Q_EMIT pinsChanged();
+    Q_EMIT syncFinished(report);
+}
+
+// Quality.
+
+void OfflineManager::redownloadAll()
+{
+    const QString key = m_settings.quality.key();
+    m_library->run<int>(
+        [key](LibraryStore &library) {
+            return OfflineStore(library).requeueForQuality(key);
+        },
+        this,
+        [this](int count) {
+            m_downloader.kick();
+            Q_EMIT redownloadQueued(count);
+            Q_EMIT pinsChanged();
+        });
+}
+
+// Folder.
+
+void OfflineManager::cancelStorageMove()
+{
+    if (m_moveCancelled) {
+        m_moveCancelled->store(true);
+    }
+}
+
+void OfflineManager::finishMove(bool ok, bool cancelled, const QString &error)
+{
+    m_moving = false;
+    m_moveCancelled.reset();
+    m_downloader.setMoving(false);
+    m_downloader.kick();
+    Q_EMIT storageMoveFinished(ok, cancelled, error);
+}
+
+void OfflineManager::changeStorageDirectory(const QString &newDirectory)
+{
+    if (m_moving) {
+        return;
+    }
+    const QString target = OfflineSettings::cleanDirectory(newDirectory);
+    const QString oldRoot = QDir::cleanPath(storageRoot());
+    const auto refuse = [this](const QString &error) {
+        QMetaObject::invokeMethod(
+            this,
+            [this, error]() {
+                Q_EMIT storageMoveFinished(false, false, error);
+            },
+            Qt::QueuedConnection);
+    };
+    if (target.isEmpty()) {
+        refuse(QStringLiteral("The folder is not a valid absolute path."));
+        return;
+    }
+    if (target == oldRoot) {
+        refuse(QStringLiteral("The folder is the folder that is in use."));
+        return;
+    }
+    const auto contains = [](const QString &outer, const QString &inner) {
+        return inner.startsWith(outer + QLatin1Char('/'));
+    };
+    if (contains(oldRoot, target) || contains(target, oldRoot)) {
+        refuse(QStringLiteral("One folder is inside the other folder."));
+        return;
+    }
+    // The folder is created now, so a path that cannot be used fails before anything stops.
+    if (OfflineStorage::checkRoot(target, true) != OfflineStorage::RootProblem::None) {
+        refuse(QStringLiteral("The folder cannot be used. It shall be a folder that the application can write to."));
+        return;
+    }
+
+    m_moving = true;
+    m_moveCancelled = std::make_shared<std::atomic<bool>>(false);
+    // The downloads stop and keep no file open. The files that are final stay in the old folder.
+    m_downloader.setMoving(true);
+
+    const auto cancelled = m_moveCancelled;
+    QPointer<OfflineManager> self(this);
+    QThread *thread = QThread::create([self, oldRoot, target, cancelled]() {
+        const auto deliver = [self](std::function<void(OfflineManager &)> call) {
+            if (self) {
+                QMetaObject::invokeMethod(
+                    self.data(),
+                    [self, call = std::move(call)]() {
+                        if (self) {
+                            call(*self);
+                        }
+                    },
+                    Qt::QueuedConnection);
+            }
+        };
+        // The copy needs the space of all files, and a margin.
+        const qint64 used = [&]() {
+            qint64 total = 0;
+            const QDir root(oldRoot);
+            for (const QString &profile : root.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+                total += OfflineStorage(oldRoot, profile).usedBytes();
+            }
+            return total;
+        }();
+        const qint64 freeBytes = OfflineStorage::freeBytes(target);
+        if (freeBytes >= 0 && freeBytes < used + OfflineDownloader::kFreeSpaceMargin) {
+            deliver([](OfflineManager &manager) {
+                manager.finishMove(false, false, QStringLiteral("The new folder has not enough free space."));
+            });
+            return;
+        }
+        const OfflineStorage::MoveResult copied = OfflineStorage::copyRoot(
+            oldRoot,
+            target,
+            [&deliver](const OfflineStorage::MoveProgress &progress) {
+                deliver([progress](OfflineManager &manager) {
+                    Q_EMIT manager.storageMoveProgress(progress);
+                });
+            },
+            [cancelled]() {
+                return cancelled->load();
+            });
+        if (!copied.ok) {
+            deliver([copied](OfflineManager &manager) {
+                manager.finishMove(false, copied.cancelled, copied.error);
+            });
+            return;
+        }
+        // The new folder is complete. Switch to it, then remove the old files.
+        deliver([oldRoot, target](OfflineManager &manager) {
+            manager.m_settings.storageDirectory = target;
+            manager.m_downloader.setStorage(target, manager.m_profileId);
+            Q_EMIT manager.settingsChanged(manager.m_settings);
+            QPointer<OfflineManager> guarded(&manager);
+            QThread *remover = QThread::create([guarded, oldRoot]() {
+                QString error;
+                const bool removed = OfflineStorage::removeRoot(oldRoot, &error);
+                if (guarded) {
+                    QMetaObject::invokeMethod(
+                        guarded.data(),
+                        [guarded, removed, error]() {
+                            if (guarded) {
+                                guarded->finishMove(true, false, removed ? QString() : error);
+                            }
+                        },
+                        Qt::QueuedConnection);
+                }
+            });
+            QObject::connect(remover, &QThread::finished, remover, &QObject::deleteLater);
+            manager.m_moveThread = remover;
+            remover->start(QThread::LowPriority);
+        });
+    });
+    QObject::connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+    m_moveThread = thread;
+    thread->start(QThread::LowPriority);
+}
+} // namespace Araeplay
