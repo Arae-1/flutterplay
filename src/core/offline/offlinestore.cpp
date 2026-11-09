@@ -400,6 +400,12 @@ bool OfflineStore::markDownloading(const QString &songId)
     return exec(QStringLiteral("UPDATE offline_file SET state = 1, bytes_done = 0, error = '' WHERE song_id = ?"), {songId});
 }
 
+bool OfflineStore::requeue(const QString &songId)
+{
+    m_lastError.clear();
+    return exec(QStringLiteral("UPDATE offline_file SET state = 0 WHERE song_id = ? AND state = 1"), {songId});
+}
+
 bool OfflineStore::setPartValidator(const QString &songId, const QString &validator)
 {
     m_lastError.clear();

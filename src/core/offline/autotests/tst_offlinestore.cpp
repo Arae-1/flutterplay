@@ -124,6 +124,22 @@ private Q_SLOTS:
         QVERIFY(f.store.file(QStringLiteral("s1"))->partValidator.isEmpty());
     }
 
+    void aStoppedDownloadGoesBackToTheQueueAndKeepsItsPartInformation()
+    {
+        Fixture f;
+        QVERIFY(f.store.pinSong(QStringLiteral("s1"), QStringLiteral("One"), QStringLiteral("c1")));
+        QVERIFY(f.store.markDownloading(QStringLiteral("s1")));
+        QVERIFY(f.store.setPartValidator(QStringLiteral("s1"), QStringLiteral("v")));
+        QVERIFY(f.store.requeue(QStringLiteral("s1")));
+        const OfflineFile file = *f.store.file(QStringLiteral("s1"));
+        QCOMPARE(file.state, FileState::Queued);
+        QCOMPARE(file.partValidator, QStringLiteral("v"));
+        // Only a running download goes back. A failed file stays failed.
+        QVERIFY(f.store.markFailed(QStringLiteral("s1"), QStringLiteral("x")));
+        QVERIFY(f.store.requeue(QStringLiteral("s1")));
+        QCOMPARE(f.store.file(QStringLiteral("s1"))->state, FileState::Failed);
+    }
+
     void theCountsOfTheNeededFilesHaveTheSizes()
     {
         Fixture f;

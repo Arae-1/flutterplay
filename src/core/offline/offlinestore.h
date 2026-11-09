@@ -183,6 +183,9 @@ public:
     bool markDownloading(const QString &songId);
     /// Store the validator of the part file (see OfflineFile::partValidator). It stays until the file is final or the song changes.
     bool setPartValidator(const QString &songId, const QString &validator);
+    /// A download that stopped: Downloading becomes Queued. The part file and the validator stay. Use it for a pause and for the wait
+    /// before a new try.
+    bool requeue(const QString &songId);
     /// Store the bytes of the running download. It changes only a record with the state Downloading.
     bool setProgress(const QString &songId, qint64 bytesDone);
     /// The state Failed with a reason. A file that exists stays playable.
