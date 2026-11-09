@@ -29,6 +29,8 @@ QByteArray reasonPhrase(int status)
     switch (status) {
     case 200:
         return "OK";
+    case 206:
+        return "Partial Content";
     case 400:
         return "Bad Request";
     case 401:
@@ -37,8 +39,12 @@ QByteArray reasonPhrase(int status)
         return "Forbidden";
     case 404:
         return "Not Found";
+    case 416:
+        return "Range Not Satisfiable";
     case 500:
         return "Internal Server Error";
+    case 503:
+        return "Service Unavailable";
     default:
         return "Status";
     }
@@ -66,7 +72,18 @@ bool MockHttpServer::start()
         m_server = new QTcpServer(this);
     }
     connect(m_server, &QTcpServer::pendingConnectionAvailable, this, &MockHttpServer::acceptConnection);
-    return m_server->listen(QHostAddress::LocalHost, 0);
+    if (!m_server->listen(QHostAddress::LocalHost, 0)) {
+        return false;
+    }
+    m_port = m_server->serverPort();
+    return true;
+}
+
+void MockHttpServer::stop()
+{
+    if (m_server) {
+        m_server->close();
+    }
 }
 
 QUrl MockHttpServer::url() const
@@ -74,7 +91,7 @@ QUrl MockHttpServer::url() const
     QUrl url;
     url.setScheme(m_useTls ? QStringLiteral("https") : QStringLiteral("http"));
     url.setHost(QStringLiteral("127.0.0.1"));
-    url.setPort(m_server->serverPort());
+    url.setPort(m_port);
     return url;
 }
 
@@ -175,7 +192,7 @@ void MockHttpServer::readFrom(QTcpSocket *socket, QByteArray *buffer)
         reply += header.first + ": " + header.second + "\r\n";
     }
     reply += "\r\n";
-    reply += response.body;
+    reply += response.cutBodyAfter >= 0 ? response.body.left(response.cutBodyAfter) : response.body;
     const auto send = [reply, socket = QPointer<QTcpSocket>(socket)]() {
         if (socket) {
             socket->write(reply);
@@ -208,7 +225,9 @@ void MockHttpServer::sendUnsized(QTcpSocket *socket, const MockResponse &respons
     auto sent = std::make_shared<qsizetype>(0);
     auto *timer = new QTimer(socket);
     timer->setTimerType(Qt::PreciseTimer);
-    const auto step = [socket, timer, body = response.body, sliceBytes, sent]() {
+    const qsizetype limit = response.cutBodyAfter >= 0 ? std::min<qsizetype>(response.cutBodyAfter, response.body.size()) : response.body.size();
+    const bool cut = limit < response.body.size();
+    const auto step = [socket, timer, body = response.body.left(limit), cut, sliceBytes, sent]() {
         const QByteArray slice = body.mid(*sent, sliceBytes);
         *sent += slice.size();
         if (!slice.isEmpty()) {
@@ -216,7 +235,9 @@ void MockHttpServer::sendUnsized(QTcpSocket *socket, const MockResponse &respons
         }
         if (*sent >= body.size()) {
             timer->stop();
-            socket->write("0\r\n\r\n");
+            if (!cut) {
+                socket->write("0\r\n\r\n");
+            }
             socket->disconnectFromHost();
         }
     };

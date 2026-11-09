@@ -17,6 +17,7 @@ namespace
 {
 struct Answer {
     int status = 0;
+    QNetworkReply::NetworkError error = QNetworkReply::NoError;
     QByteArray body;
     QString contentType;
     QList<QPair<QByteArray, QByteArray>> headers;
@@ -49,9 +50,12 @@ class TestFakeNavidrome : public QObject
 private:
     QNetworkAccessManager m_manager;
 
-    Answer fetch(const QUrl &url, const QByteArray &authorization = {}, const QByteArray &postBody = {})
+    Answer fetch(const QUrl &url, const QByteArray &authorization = {}, const QByteArray &postBody = {}, const QList<QPair<QByteArray, QByteArray>> &headers = {})
     {
         QNetworkRequest request(url);
+        for (const auto &header : headers) {
+            request.setRawHeader(header.first, header.second);
+        }
         if (!authorization.isEmpty()) {
             request.setRawHeader("X-ND-Authorization", authorization);
         }
@@ -67,6 +71,7 @@ private:
         loop.exec();
         Answer answer;
         answer.status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        answer.error = reply->error();
         answer.body = reply->readAll();
         answer.contentType = reply->header(QNetworkRequest::ContentTypeHeader).toString();
         answer.headers = reply->rawHeaderPairs();
@@ -455,6 +460,154 @@ private Q_SLOTS:
         const Answer answer = fetch(url);
         QCOMPARE(answer.body, QByteArray("RIFFdata"));
         QCOMPARE(answer.contentType, QStringLiteral("audio/wav"));
+    }
+
+    void songFilesAreServedWithRangesLikeTheServer()
+    {
+        FakeNavidrome server(1, 1, 2);
+        server.serveSongFiles = true;
+        QVERIFY(server.start());
+        const QByteArray file = server.fileOf(QStringLiteral("s0-0-1"));
+        const auto url = [&server, this]() {
+            return restUrl(server, QStringLiteral("stream"), {{QStringLiteral("id"), QStringLiteral("s0-0-1")}, {QStringLiteral("format"), QStringLiteral("raw")}});
+        };
+
+        const Answer whole = fetch(url());
+        QCOMPARE(whole.status, 200);
+        QCOMPARE(whole.body, file);
+        QCOMPARE(whole.header("Accept-Ranges"), QByteArray("bytes"));
+        QCOMPARE(whole.header("Last-Modified"), QByteArray("Thu, 01 Oct 2026 08:00:00 GMT"));
+
+        const Answer part = fetch(url(), {}, {}, {{"Range", "bytes=100-"}});
+        QCOMPARE(part.status, 206);
+        QCOMPARE(part.body, file.mid(100));
+        QCOMPARE(part.header("Content-Range"), "bytes 100-" + QByteArray::number(file.size() - 1) + '/' + QByteArray::number(file.size()));
+
+        // A date that is not the date of the file: the server sends the whole file.
+        const Answer changed = fetch(url(), {}, {}, {{"Range", "bytes=100-"}, {"If-Range", "Thu, 01 Oct 2026 07:00:00 GMT"}});
+        QCOMPARE(changed.status, 200);
+        QCOMPARE(changed.body, file);
+        const Answer same = fetch(url(), {}, {}, {{"Range", "bytes=100-"}, {"If-Range", "Thu, 01 Oct 2026 08:00:00 GMT"}});
+        QCOMPARE(same.status, 206);
+
+        QCOMPARE(fetch(url(), {}, {}, {{"Range", "bytes=999999-"}}).status, 416);
+        server.rangeSupported = false;
+        const Answer refused = fetch(url(), {}, {}, {{"Range", "bytes=100-"}});
+        QCOMPARE(refused.status, 200);
+        QCOMPARE(refused.header("Accept-Ranges"), QByteArray("none"));
+        QCOMPARE(server.streamCalls.size(), 6);
+        QCOMPARE(server.streamCalls.at(1).range, QStringLiteral("bytes=100-"));
+    }
+
+    void transcodeHasNoLengthUnlessTheClientAsksForTheEstimate()
+    {
+        FakeNavidrome server(1, 1, 2);
+        server.serveSongFiles = true;
+        QVERIFY(server.start());
+        const QString id = QStringLiteral("s0-0-0");
+        const auto url = [&](bool estimate, int bitRate) {
+            QList<QPair<QString, QString>> parameters{{QStringLiteral("id"), id}, {QStringLiteral("maxBitRate"), QString::number(bitRate)}, {QStringLiteral("format"), QStringLiteral("mp3")}};
+            if (estimate) {
+                parameters.append({QStringLiteral("estimateContentLength"), QStringLiteral("true")});
+            }
+            return restUrl(server, QStringLiteral("stream"), parameters);
+        };
+        const Answer plain = fetch(url(false, 320));
+        QCOMPARE(plain.status, 200);
+        QCOMPARE(plain.body, FakeNavidrome::transcodeOf(server.fileOf(id), 320));
+        QVERIFY(plain.header("Content-Length").isEmpty());
+        QCOMPARE(plain.header("Accept-Ranges"), QByteArray("none"));
+        QCOMPARE(plain.contentType, QStringLiteral("audio/mpeg"));
+
+        const Answer estimated = fetch(url(true, 64));
+        QCOMPARE(estimated.header("Content-Length"), QByteArray::number(estimated.body.size()));
+        QVERIFY(estimated.body.size() < plain.body.size());
+        QVERIFY(server.streamCalls.last().estimateContentLength);
+
+        server.transcodeSeekable = true;
+        QCOMPARE(fetch(url(false, 64), {}, {}, {{"Range", "bytes=5-"}}).status, 206);
+    }
+
+    void streamFailuresAndCutsAreSimulated()
+    {
+        FakeNavidrome server(1, 1, 3);
+        server.serveSongFiles = true;
+        QVERIFY(server.start());
+        const auto url = [&](const QString &id, bool transcode) {
+            QList<QPair<QString, QString>> parameters{{QStringLiteral("id"), id}};
+            parameters.append(transcode ? QPair<QString, QString>{QStringLiteral("maxBitRate"), QStringLiteral("128")} : QPair<QString, QString>{QStringLiteral("format"), QStringLiteral("raw")});
+            return restUrl(server, QStringLiteral("stream"), parameters);
+        };
+
+        server.errorBodySongs.insert(QStringLiteral("s0-0-0"));
+        const Answer errorBody = fetch(url(QStringLiteral("s0-0-0"), false));
+        QCOMPARE(errorBody.status, 200);
+        QVERIFY(errorBody.contentType.startsWith(QLatin1String("application/json")));
+        QCOMPARE(errorBody.subsonic().value(QStringLiteral("status")).toString(), QStringLiteral("failed"));
+
+        server.failNextStreams = 1;
+        QCOMPARE(fetch(url(QStringLiteral("s0-0-1"), false)).status, 500);
+        QCOMPARE(fetch(url(QStringLiteral("s0-0-1"), false)).status, 200);
+        server.failingSongs.insert(QStringLiteral("s0-0-1"));
+        QCOMPARE(fetch(url(QStringLiteral("s0-0-1"), false)).status, 500);
+
+        // A raw transfer that stops: the length is the one of the whole file, and the body is shorter.
+        server.streamCuts.insert(QStringLiteral("s0-0-2"), {1000, true});
+        const Answer cut = fetch(url(QStringLiteral("s0-0-2"), false));
+        QVERIFY(cut.error != QNetworkReply::NoError);
+        QVERIFY(cut.body.size() < server.fileOf(QStringLiteral("s0-0-2")).size());
+        // The cut was for one request only.
+        QCOMPARE(fetch(url(QStringLiteral("s0-0-2"), false)).body, server.fileOf(QStringLiteral("s0-0-2")));
+
+        // A transcode without a length that stops has no end chunk.
+        server.streamCuts.insert(QStringLiteral("s0-0-2"), {1000, false});
+        QVERIFY(fetch(url(QStringLiteral("s0-0-2"), true)).error != QNetworkReply::NoError);
+        QVERIFY(fetch(url(QStringLiteral("s0-0-2"), true)).error != QNetworkReply::NoError);
+
+        // A song that the server does not have: the error document with the status 200.
+        server.removedSongs.insert(QStringLiteral("s0-0-2"));
+        const Answer gone = fetch(url(QStringLiteral("s0-0-2"), false));
+        QCOMPARE(gone.status, 200);
+        QCOMPARE(gone.subsonic().value(QStringLiteral("error")).toObject().value(QStringLiteral("code")).toInt(), 70);
+    }
+
+    void libraryChangesOfTheServerShowInTheAnswers()
+    {
+        FakeNavidrome server(1, 1, 3);
+        QVERIFY(server.start());
+        const auto albumSongs = [&]() {
+            QStringList ids;
+            const QJsonArray songs = fetch(restUrl(server, QStringLiteral("getAlbum"), {{QStringLiteral("id"), QStringLiteral("al0-0")}}))
+                                         .subsonic()
+                                         .value(QStringLiteral("album"))
+                                         .toObject()
+                                         .value(QStringLiteral("song"))
+                                         .toArray();
+            for (const QJsonValue &song : songs) {
+                ids.append(song.toObject().value(QStringLiteral("id")).toString());
+            }
+            return ids;
+        };
+        QCOMPARE(albumSongs(), (QStringList{QStringLiteral("s0-0-0"), QStringLiteral("s0-0-1"), QStringLiteral("s0-0-2")}));
+        server.setAlbumSongCount(0, 0, 4);
+        server.removedSongs.insert(QStringLiteral("s0-0-1"));
+        QCOMPARE(albumSongs(), (QStringList{QStringLiteral("s0-0-0"), QStringLiteral("s0-0-2"), QStringLiteral("s0-0-3")}));
+        QCOMPARE(fetch(restUrl(server, QStringLiteral("getSong"), {{QStringLiteral("id"), QStringLiteral("s0-0-1")}})).subsonic().value(QStringLiteral("error")).toObject().value(QStringLiteral("code")).toInt(), 70);
+        QCOMPARE(fetch(restUrl(server, QStringLiteral("getSong"), {{QStringLiteral("id"), QStringLiteral("s0-0-3")}})).subsonic().value(QStringLiteral("status")).toString(), QStringLiteral("ok"));
+
+        server.songSizes.insert(QStringLiteral("s0-0-0"), 1234);
+        server.songSuffixes.insert(QStringLiteral("s0-0-0"), QStringLiteral("mp3"));
+        const QJsonObject song = fetch(restUrl(server, QStringLiteral("getSong"), {{QStringLiteral("id"), QStringLiteral("s0-0-0")}})).subsonic().value(QStringLiteral("song")).toObject();
+        QCOMPARE(song.value(QStringLiteral("size")).toInt(), 1234);
+        QCOMPARE(song.value(QStringLiteral("suffix")).toString(), QStringLiteral("mp3"));
+
+        QVERIFY(!server.playlists().isEmpty());
+        server.removePlaylist(QStringLiteral("p1"));
+        QCOMPARE(fetch(restUrl(server, QStringLiteral("getPlaylist"), {{QStringLiteral("id"), QStringLiteral("p1")}})).subsonic().value(QStringLiteral("error")).toObject().value(QStringLiteral("code")).toInt(), 70);
+
+        // After stop() the address refuses connections.
+        server.http().stop();
+        QVERIFY(fetch(restUrl(server, QStringLiteral("ping"))).error != QNetworkReply::NoError);
     }
 
     void playlistCrudOperations()

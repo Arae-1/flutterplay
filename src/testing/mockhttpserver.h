@@ -36,6 +36,9 @@ struct MockResponse {
     bool unsized = false;
     /// For an unsized answer: the rate of the body in bytes each second. 0 sends the whole body at once.
     int bytesPerSecond = 0;
+    /// The server sends only this many bytes of the body and then closes the connection. A sized answer keeps the "Content-Length" of
+    /// the whole body. An unsized answer ends without the last chunk. So the client sees a transfer that stopped too soon. -1 sends all.
+    int cutBodyAfter = -1;
 };
 
 /// A small HTTP server on the loopback interface for tests. It handles one request for each connection.
@@ -52,6 +55,9 @@ public:
 
     /// Start to listen on a free port. Return false on failure.
     bool start();
+
+    /// Stop to listen. A later request to the address fails with "connection refused". The address stays the same for a new start.
+    void stop();
 
     /// The base address of the server, for example "http://127.0.0.1:41234".
     QUrl url() const;
@@ -78,6 +84,7 @@ private:
 
     bool m_useTls;
     QTcpServer *m_server = nullptr;
+    quint16 m_port = 0;
     Handler m_handler;
     QList<MockRequest> m_requests;
 };

@@ -72,6 +72,56 @@ public:
     int latencyMs = 0; ///< Every answer comes after at least this time. It models a slow network.
     int missingSongs = 0; ///< The number of records of missing files. Only a request without "missing=false" lists them.
 
+    // The library as the server changes it while tests run. They are for the offline cache.
+    /// The update time of a file that has no entry in "songUpdatedAt". The native API sends it. The OpenSubsonic answers have no such field.
+    static constexpr const char *kDefaultUpdatedAt = "2026-10-01T08:00:00Z";
+    QHash<QString, qint64> songSizes; ///< The size of a song by id. The default is 30000000.
+    QHash<QString, QString> songSuffixes; ///< The suffix of a song by id. The default is "flac".
+    QHash<QString, QString> songUpdatedAt; ///< The update time of the file of a song by id.
+    QSet<QString> removedSongs; ///< The server has no more these songs. Albums and playlists leave them out, and "getSong" answers with the error 70.
+    /// Change the number of songs of an album. A new song has the next index, and the last songs go first.
+    void setAlbumSongCount(int artist, int album, int count);
+    /// Delete a playlist as another client would.
+    void removePlaylist(const QString &id);
+
+    // The files that the endpoint "stream" serves. They hold the answer of a download.
+    /// When true, "stream" serves the file of a song (see fileOf()) and ignores "streamData" and "streamUnsized".
+    bool serveSongFiles = false;
+    /// The original files by song id. A song without an entry has the file defaultSongFile().
+    QHash<QString, QByteArray> songFiles;
+    /// The original file of a song.
+    QByteArray fileOf(const QString &id) const;
+    /// The file that a song has when "songFiles" has no entry. It is a small valid MP3 stream. The size depends on the id.
+    static QByteArray defaultSongFile(const QString &id);
+    /// The file that a transcode gives: the first part of the original. The part is larger for a higher bit rate.
+    static QByteArray transcodeOf(const QByteArray &original, int bitRateKbps);
+    /// The original file answers a request with "Range" (status 206). When false, it answers with the whole file and "Accept-Ranges: none".
+    bool rangeSupported = true;
+    /// A transcode answers like a file that the cache of the server serves: it has "Content-Length" and it accepts "Range".
+    /// Otherwise it has no length and no ranges. With "estimateContentLength=true" it always has the exact length of the body here.
+    bool transcodeSeekable = false;
+    QSet<QString> errorBodySongs; ///< "stream" answers with the HTTP status 200 and an error document.
+    QSet<QString> failingSongs; ///< "stream" answers with the HTTP status 500.
+    int failNextStreams = 0; ///< The next requests of "stream" get the status 500. The count goes down with each request.
+    /// A transfer that stops early: the server sends "bytes" bytes of the answer and closes the connection. With "once" the entry
+    /// goes away after the first request, so a second request gets the whole file.
+    struct StreamCut {
+        int bytes = 0;
+        bool once = true;
+    };
+    QHash<QString, StreamCut> streamCuts;
+    /// What a request of "stream" asked for. The log has no credentials.
+    struct StreamCall {
+        QString songId;
+        QString format;
+        int maxBitRate = 0;
+        bool estimateContentLength = false;
+        QString range; ///< The header "Range".
+        QString ifRange; ///< The header "If-Range".
+        int status = 0;
+    };
+    QList<StreamCall> streamCalls;
+
     /// The play queue that the server stores for the user. A test can set it before a client reads it.
     struct StoredPlayQueue {
         QStringList ids;
@@ -155,6 +205,10 @@ private:
     MockResponse handle(const MockRequest &request);
     MockResponse handleNative(const MockRequest &request);
     MockResponse handleSubsonic(const MockRequest &request);
+    /// The endpoint "stream" when "serveSongFiles" is true.
+    MockResponse handleSongStream(const MockRequest &request);
+    int songsInAlbum(int artist, int album) const;
+    QList<QString> allSongIds() const;
     QString genreOf(int album) const;
     QJsonObject songJson(int artist, int album, int song) const;
     /// The song with an id of the form "s<artist>-<album>-<song>". An empty object for any other id.
@@ -186,6 +240,7 @@ private:
     QHash<QString, int> m_hits;
     QByteArray m_nativeToken;
     QList<StoredPlaylist> m_playlists;
+    QHash<QString, int> m_albumSongCounts;
     int m_nextPlaylistId = 3;
 };
 } // namespace Araeplay::Testing

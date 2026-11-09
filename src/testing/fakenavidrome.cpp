@@ -4,7 +4,9 @@
 #include "core/api/subsonicauth.h"
 #include "testing/silentmp3.h"
 
+#include <QDateTime>
 #include <QJsonDocument>
+#include <QLocale>
 #include <QtEndian>
 
 #include <algorithm>
@@ -51,6 +53,27 @@ QString songId(int artist, int album, int song)
 {
     return QStringLiteral("s%1-%2-%3").arg(artist).arg(album).arg(song);
 }
+
+/// The HTTP date of a time stamp, as "Last-Modified" has it.
+QByteArray httpDate(const QString &timeStamp)
+{
+    const QDateTime time = QDateTime::fromString(timeStamp, Qt::ISODate).toUTC();
+    return QLocale::c().toString(time, QStringLiteral("ddd, dd MMM yyyy HH:mm:ss 'GMT'")).toLatin1();
+}
+
+QByteArray contentTypeOf(const QString &suffix)
+{
+    if (suffix == QLatin1String("flac")) {
+        return "audio/flac";
+    }
+    if (suffix == QLatin1String("opus") || suffix == QLatin1String("ogg")) {
+        return "audio/ogg";
+    }
+    if (suffix == QLatin1String("aac") || suffix == QLatin1String("m4a")) {
+        return "audio/aac";
+    }
+    return "audio/mpeg";
+}
 } // namespace
 
 FakeNavidrome::FakeNavidrome(int artists, int albumsPerArtist, int songsPerAlbum, bool useTls, QObject *parent)
@@ -79,6 +102,60 @@ void FakeNavidrome::addPlaylist(const QString &id, const QString &name, const QS
         return;
     }
     m_playlists.append({id, name, owner, isPublic, songIds});
+}
+
+void FakeNavidrome::removePlaylist(const QString &id)
+{
+    for (qsizetype i = 0; i < m_playlists.size(); ++i) {
+        if (m_playlists.at(i).id == id) {
+            m_playlists.removeAt(i);
+            return;
+        }
+    }
+}
+
+void FakeNavidrome::setAlbumSongCount(int artist, int album, int count)
+{
+    m_albumSongCounts.insert(QStringLiteral("%1-%2").arg(artist).arg(album), count);
+}
+
+int FakeNavidrome::songsInAlbum(int artist, int album) const
+{
+    return m_albumSongCounts.value(QStringLiteral("%1-%2").arg(artist).arg(album), m_songsPerAlbum);
+}
+
+QList<QString> FakeNavidrome::allSongIds() const
+{
+    QList<QString> ids;
+    for (int artist = 0; artist < m_artists; ++artist) {
+        for (int album = 0; album < m_albumsPerArtist; ++album) {
+            for (int song = 0; song < songsInAlbum(artist, album); ++song) {
+                if (!removedSongs.contains(songId(artist, album, song))) {
+                    ids.append(songId(artist, album, song));
+                }
+            }
+        }
+    }
+    return ids;
+}
+
+QByteArray FakeNavidrome::defaultSongFile(const QString &id)
+{
+    return silentMp3(1) + id.toUtf8();
+}
+
+QByteArray FakeNavidrome::fileOf(const QString &id) const
+{
+    const auto found = songFiles.constFind(id);
+    return found != songFiles.cend() ? *found : defaultSongFile(id);
+}
+
+QByteArray FakeNavidrome::transcodeOf(const QByteArray &original, int bitRateKbps)
+{
+    constexpr int kFullRate = 320;
+    constexpr qsizetype kMinimum = 2048;
+    const qsizetype wanted = original.size() * std::min(bitRateKbps, kFullRate) / kFullRate;
+    return original.left(std::max<qsizetype>(kMinimum, wanted));
 }
 
 FakeNavidrome::StoredPlaylist *FakeNavidrome::findPlaylist(const QString &id)
@@ -200,9 +277,9 @@ QJsonObject FakeNavidrome::songJson(int artist, int album, int song) const
                        {"duration", 200},
                        {"year", 1990 + album},
                        {"genre", genreOf(album)},
-                       {"suffix", QStringLiteral("flac")},
+                       {"suffix", songSuffixes.value(songId(artist, album, song), QStringLiteral("flac"))},
                        {"bitRate", 900},
-                       {"size", 30'000'000},
+                       {"size", songSizes.value(songId(artist, album, song), 30'000'000)},
                        {"path", QStringLiteral("a/b/c.flac")},
                        {"coverArt", QString(QStringLiteral("mf-") + songId(artist, album, song))}});
 }
@@ -237,7 +314,8 @@ bool FakeNavidrome::knows(const QString &id) const
     if (id.startsWith(QLatin1String("al"))) {
         return parts.size() == 2 && inRange(0, m_artists) && inRange(1, m_albumsPerArtist);
     }
-    return id.startsWith(QLatin1Char('s')) && parts.size() == 3 && inRange(0, m_artists) && inRange(1, m_albumsPerArtist) && inRange(2, m_songsPerAlbum);
+    return id.startsWith(QLatin1Char('s')) && parts.size() == 3 && inRange(0, m_artists) && inRange(1, m_albumsPerArtist)
+        && inRange(2, songsInAlbum(parts.at(0).toInt(), parts.at(1).toInt())) && !removedSongs.contains(id);
 }
 
 MockResponse FakeNavidrome::handleAnnotation(const QString &endpoint, const QUrlQuery &parameters)
@@ -304,7 +382,7 @@ MockResponse FakeNavidrome::handleAnnotation(const QString &endpoint, const QUrl
 QJsonObject FakeNavidrome::songJsonById(const QString &id) const
 {
     const QStringList parts = id.mid(1).split(QLatin1Char('-'));
-    if (!id.startsWith(QLatin1Char('s')) || parts.size() != 3) {
+    if (!id.startsWith(QLatin1Char('s')) || parts.size() != 3 || removedSongs.contains(id)) {
         return {};
     }
     return songJson(parts.at(0).toInt(), parts.at(1).toInt(), parts.at(2).toInt());
@@ -488,13 +566,7 @@ MockResponse FakeNavidrome::handleNative(const MockRequest &request)
     const bool onlyPresent = request.query.queryItemValue(QStringLiteral("missing")) == QLatin1String("false");
     QStringList ids;
     ids.reserve(totalSongs() + (onlyPresent ? 0 : missingSongs));
-    for (int artist = 0; artist < m_artists; ++artist) {
-        for (int album = 0; album < m_albumsPerArtist; ++album) {
-            for (int song = 0; song < m_songsPerAlbum; ++song) {
-                ids.append(songId(artist, album, song));
-            }
-        }
-    }
+    ids.append(allSongIds());
     for (int i = 0; !onlyPresent && i < missingSongs; ++i) {
         ids.append(QStringLiteral("m%1").arg(i, 6, 10, QLatin1Char('0')));
     }
@@ -533,6 +605,7 @@ MockResponse FakeNavidrome::handleNative(const MockRequest &request)
         }
         song.insert(QStringLiteral("duration"), 200.44000244140625);
         song.insert(QStringLiteral("missing"), missing);
+        song.insert(QStringLiteral("updatedAt"), songUpdatedAt.value(ids.at(i), QString::fromLatin1(kDefaultUpdatedAt)));
         items.append(song);
     }
     MockResponse response = jsonResponse(QJsonDocument(items).toJson(QJsonDocument::Compact));
@@ -585,6 +658,83 @@ MockResponse FakeNavidrome::handleLyrics(const QString &endpoint, const QUrlQuer
         }
     }
     return jsonResponse(subsonicOk({{"lyrics", QJsonObject{}}}));
+}
+
+MockResponse FakeNavidrome::handleSongStream(const MockRequest &request)
+{
+    const QString id = request.query.queryItemValue(QStringLiteral("id"));
+    StreamCall call;
+    call.songId = id;
+    call.format = request.query.queryItemValue(QStringLiteral("format"));
+    call.maxBitRate = request.query.queryItemValue(QStringLiteral("maxBitRate")).toInt();
+    call.estimateContentLength = request.query.queryItemValue(QStringLiteral("estimateContentLength")) == QLatin1String("true");
+    call.range = QString::fromLatin1(request.headers.value("range"));
+    call.ifRange = QString::fromLatin1(request.headers.value("if-range"));
+    const auto answer = [this, &call](MockResponse response) {
+        call.status = response.status;
+        streamCalls.append(call);
+        return response;
+    };
+
+    if (failNextStreams > 0 || failingSongs.contains(id)) {
+        failNextStreams = std::max(0, failNextStreams - 1);
+        return answer(jsonResponse("Internal error", 500));
+    }
+    if (!knows(id) || !id.startsWith(QLatin1Char('s'))) {
+        return answer(errorDocument(request, 70, QStringLiteral("Media file not found")));
+    }
+    if (errorBodySongs.contains(id)) {
+        return answer(errorDocument(request, 0, QStringLiteral("Transcoding failed")));
+    }
+
+    const bool transcode = call.maxBitRate > 0 || (!call.format.isEmpty() && call.format != QLatin1String("raw"));
+    const QString suffix = songSuffixes.value(id, QStringLiteral("flac"));
+    const QByteArray original = fileOf(id);
+    const QByteArray body = transcode ? transcodeOf(original, call.maxBitRate > 0 ? call.maxBitRate : 320) : original;
+
+    MockResponse response;
+    response.contentType = transcode ? contentTypeOf(call.format.isEmpty() ? QStringLiteral("mp3") : call.format) : contentTypeOf(suffix);
+    response.body = body;
+    if (const auto cut = streamCuts.constFind(id); cut != streamCuts.cend()) {
+        response.cutBodyAfter = cut->bytes;
+        if (cut->once) {
+            streamCuts.remove(id);
+        }
+    }
+
+    const bool seekable = transcode ? transcodeSeekable : rangeSupported;
+    if (transcode && !transcodeSeekable && !call.estimateContentLength) {
+        response.unsized = true;
+        return answer(response);
+    }
+    response.headers.append({"Accept-Ranges", QByteArray(seekable ? "bytes" : "none")});
+    if (!seekable) {
+        return answer(response);
+    }
+    // A file that the server serves from the disk, like http.ServeContent: Last-Modified, Range, and If-Range.
+    const QByteArray lastModified = httpDate(songUpdatedAt.value(id, QString::fromLatin1(kDefaultUpdatedAt)));
+    response.headers.append({"Last-Modified", lastModified});
+    const QByteArray rangeHeader = request.headers.value("range");
+    const QByteArray ifRange = request.headers.value("if-range");
+    if (!rangeHeader.startsWith("bytes=") || (!ifRange.isEmpty() && ifRange != lastModified)) {
+        return answer(response);
+    }
+    const QList<QByteArray> bounds = rangeHeader.mid(6).split('-');
+    bool ok = false;
+    const qint64 first = bounds.value(0).toLongLong(&ok);
+    const qint64 total = body.size();
+    if (!ok || first < 0 || first >= total || bounds.size() != 2) {
+        response.status = 416;
+        response.body.clear();
+        response.cutBodyAfter = -1;
+        response.headers.append({"Content-Range", "bytes */" + QByteArray::number(total)});
+        return answer(response);
+    }
+    const qint64 last = bounds.at(1).isEmpty() ? total - 1 : std::min<qint64>(bounds.at(1).toLongLong(), total - 1);
+    response.status = 206;
+    response.body = body.mid(first, last - first + 1);
+    response.headers.append({"Content-Range", "bytes " + QByteArray::number(first) + '-' + QByteArray::number(last) + '/' + QByteArray::number(total)});
+    return answer(response);
 }
 
 MockResponse FakeNavidrome::handleSubsonic(const MockRequest &request)
@@ -668,8 +818,10 @@ MockResponse FakeNavidrome::handleSubsonic(const MockRequest &request)
         const int artist = parts.at(0).toInt();
         const int album = parts.at(1).toInt();
         QJsonArray songs;
-        for (int i = 0; i < m_songsPerAlbum; ++i) {
-            songs.append(songJson(artist, album, i));
+        for (int i = 0; i < songsInAlbum(artist, album); ++i) {
+            if (!removedSongs.contains(songId(artist, album, i))) {
+                songs.append(songJson(artist, album, i));
+            }
         }
         QJsonObject albumObject = albumJson(artist, album);
         albumObject.insert(QStringLiteral("song"), songs);
@@ -816,6 +968,9 @@ MockResponse FakeNavidrome::handleSubsonic(const MockRequest &request)
     }
     if (endpoint.endsWith(QLatin1String("PlayQueue")) || endpoint.endsWith(QLatin1String("PlayQueueByIndex"))) {
         return handlePlayQueue(endpoint, parameters);
+    }
+    if (endpoint == QLatin1String("stream") && serveSongFiles) {
+        return handleSongStream(request);
     }
     if (endpoint == QLatin1String("stream")) {
         if (streamData.isEmpty()) {
