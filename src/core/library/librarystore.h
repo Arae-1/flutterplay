@@ -41,6 +41,13 @@ public:
         return m_lastError;
     }
 
+    /// The database connection. Other stores of the same file (OfflineStore) use it, so that one connection on one thread
+    /// serves all writes. Use it only on the thread of the store. Do not call it inside a transaction of another store.
+    QSqlDatabase connection() const
+    {
+        return database();
+    }
+
     // Sync state.
     QString syncState(const QString &key) const;
     bool setSyncState(const QString &key, const QString &value);

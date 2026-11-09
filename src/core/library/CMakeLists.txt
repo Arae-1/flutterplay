@@ -17,6 +17,7 @@ qt_add_resources(araeplay_library araeplay_library_migrations
     FILES
         migrations/0001_initial.sql
         migrations/0002_genre_nocase_indexes.sql
+        migrations/0003_offline_cache.sql
         profile_migrations/0001_initial.sql
         profile_migrations/0002_plain_http_confirmation.sql
         profile_migrations/0003_profile_name.sql

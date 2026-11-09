@@ -641,13 +641,16 @@ bool LibraryStore::addSongPlay(const QString &id)
 
 bool LibraryStore::prune(int generation)
 {
+    // The offline cache needs some rows: the songs that a pin needs, the albums and artists of these songs, and the pinned albums.
+    // These rows stay, also when the server does not list them any more.
+    static const QString neededSongs = QStringLiteral("SELECT song_id FROM offline_pin_member");
+    static const QString neededAlbums = QStringLiteral("SELECT album_id FROM song WHERE id IN (%1) UNION SELECT item_id FROM offline_pin WHERE kind = 1").arg(neededSongs);
+    static const QString neededArtists =
+        QStringLiteral("SELECT artist_id FROM song WHERE id IN (%1) UNION SELECT artist_id FROM album WHERE id IN (%2)").arg(neededSongs, neededAlbums);
     return transaction([&]() {
-        for (const QString &table : {QStringLiteral("artist"), QStringLiteral("album"), QStringLiteral("song")}) {
-            if (!exec(QStringLiteral("DELETE FROM %1 WHERE seen < ?").arg(table), {generation})) {
-                return false;
-            }
-        }
-        return true;
+        return exec(QStringLiteral("DELETE FROM song WHERE seen < ? AND id NOT IN (%1)").arg(neededSongs), {generation})
+            && exec(QStringLiteral("DELETE FROM album WHERE seen < ? AND id NOT IN (%1)").arg(neededAlbums), {generation})
+            && exec(QStringLiteral("DELETE FROM artist WHERE seen < ? AND id NOT IN (%1)").arg(neededArtists), {generation});
     });
 }
 
