@@ -2,6 +2,7 @@
 #include "core/queue/playqueuemodel.h"
 
 #include "core/queue/shuffle.h"
+#include "core/queue/starttrace.h"
 
 #include <QMetaProperty>
 
@@ -292,6 +293,7 @@ void PlayQueueModel::insertEntries(int row, const QList<Song> &songs, bool playN
     Q_EMIT countChanged();
     Q_EMIT contentChanged();
     announceCurrent(previousRow, previousUid, songAnnounced);
+    StartTrace::step(StartTrace::Step::QueueChanged, QStringLiteral("insert"));
 }
 
 void PlayQueueModel::append(const QList<Song> &songs)
@@ -327,6 +329,7 @@ void PlayQueueModel::replace(const QList<Song> &songs, int startRow)
     Q_EMIT countChanged();
     Q_EMIT contentChanged();
     announceCurrent(previousRow, previousUid, songAnnounced);
+    StartTrace::step(StartTrace::Step::QueueChanged, QStringLiteral("replace"));
 }
 
 bool PlayQueueModel::removeAt(int row)
