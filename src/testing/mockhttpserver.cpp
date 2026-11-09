@@ -61,18 +61,21 @@ MockHttpServer::~MockHttpServer() = default;
 
 bool MockHttpServer::start()
 {
-    if (m_useTls) {
-        auto *server = new QSslServer(this);
-        QSslConfiguration configuration = QSslConfiguration::defaultConfiguration();
-        configuration.setLocalCertificate(QSslCertificate(readResource(QStringLiteral(":/araeplay/testing/testcert.pem")), QSsl::Pem));
-        configuration.setPrivateKey(QSslKey(readResource(QStringLiteral(":/araeplay/testing/testkey.pem")), QSsl::Rsa, QSsl::Pem));
-        server->setSslConfiguration(configuration);
-        m_server = server;
-    } else {
-        m_server = new QTcpServer(this);
+    if (!m_server) {
+        if (m_useTls) {
+            auto *server = new QSslServer(this);
+            QSslConfiguration configuration = QSslConfiguration::defaultConfiguration();
+            configuration.setLocalCertificate(QSslCertificate(readResource(QStringLiteral(":/araeplay/testing/testcert.pem")), QSsl::Pem));
+            configuration.setPrivateKey(QSslKey(readResource(QStringLiteral(":/araeplay/testing/testkey.pem")), QSsl::Rsa, QSsl::Pem));
+            server->setSslConfiguration(configuration);
+            m_server = server;
+        } else {
+            m_server = new QTcpServer(this);
+        }
+        connect(m_server, &QTcpServer::pendingConnectionAvailable, this, &MockHttpServer::acceptConnection);
     }
-    connect(m_server, &QTcpServer::pendingConnectionAvailable, this, &MockHttpServer::acceptConnection);
-    if (!m_server->listen(QHostAddress::LocalHost, 0)) {
+    // A new start after stop() listens on the port of the first start, so the address of the server stays the same.
+    if (!m_server->listen(QHostAddress::LocalHost, m_port)) {
         return false;
     }
     m_port = m_server->serverPort();

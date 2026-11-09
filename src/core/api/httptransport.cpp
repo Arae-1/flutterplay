@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core/api/httptransport.h"
 
+#include <QMetaObject>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QSslError>
@@ -11,6 +12,41 @@ namespace
 {
 constexpr int kTransferTimeoutMs = 20'000;
 const char *const kCertificateDetailProperty = "araeplayCertificateDetail";
+const char *const kBlockedProperty = "araeplayBlocked";
+
+/// The reply of a request that the gate stopped. It has no network access. It fails and finishes in the next turn of the event loop,
+/// so the caller can connect to its signals after the call returns, as it does for a real reply.
+class BlockedReply : public QNetworkReply
+{
+public:
+    explicit BlockedReply(const QNetworkRequest &request)
+    {
+        setRequest(request);
+        setUrl(request.url());
+        setOpenMode(QIODevice::ReadOnly);
+        setProperty(kBlockedProperty, true);
+        // The text has no address, because the address of a request holds the login token.
+        setError(QNetworkReply::ProtocolUnknownError, QStringLiteral("The application is in offline mode."));
+        QMetaObject::invokeMethod(
+            this,
+            [this]() {
+                setFinished(true);
+                Q_EMIT errorOccurred(error());
+                Q_EMIT finished();
+            },
+            Qt::QueuedConnection);
+    }
+
+    void abort() override
+    {
+    }
+
+protected:
+    qint64 readData(char *, qint64) override
+    {
+        return -1;
+    }
+};
 
 /// True when the text of a failed handshake shows that the peer did not answer with TLS. OpenSSL gives these texts when the
 /// first bytes of the answer are not a TLS record, for example the text of an HTTP error.
@@ -38,10 +74,10 @@ HttpTransport::HttpTransport(QNetworkAccessManager *manager)
 {
 }
 
-QNetworkRequest HttpTransport::makeRequest(const QUrl &url)
+QNetworkRequest HttpTransport::makeRequest(const QUrl &url, int timeoutMs)
 {
     QNetworkRequest request(url);
-    request.setTransferTimeout(kTransferTimeoutMs);
+    request.setTransferTimeout(timeoutMs > 0 ? timeoutMs : kTransferTimeoutMs);
     request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("araeplay"));
     return request;
 }
@@ -57,25 +93,25 @@ QUrl HttpTransport::appendPath(const QUrl &base, const QString &path)
     return url;
 }
 
-QNetworkReply *HttpTransport::get(const QNetworkRequest &request)
+QNetworkReply *HttpTransport::get(const QNetworkRequest &request, Gate gate)
 {
-    QNetworkReply *reply = m_manager->get(request);
+    QNetworkReply *reply = m_blocked && gate == Gate::Respect ? new BlockedReply(request) : m_manager->get(request);
     prepareReply(reply);
     return reply;
 }
 
-QNetworkReply *HttpTransport::postJson(QNetworkRequest request, const QByteArray &body)
+QNetworkReply *HttpTransport::postJson(QNetworkRequest request, const QByteArray &body, Gate gate)
 {
     request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
-    QNetworkReply *reply = m_manager->post(request, body);
+    QNetworkReply *reply = m_blocked && gate == Gate::Respect ? new BlockedReply(request) : m_manager->post(request, body);
     prepareReply(reply);
     return reply;
 }
 
-QNetworkReply *HttpTransport::postForm(QNetworkRequest request, const QByteArray &body)
+QNetworkReply *HttpTransport::postForm(QNetworkRequest request, const QByteArray &body, Gate gate)
 {
     request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/x-www-form-urlencoded"));
-    QNetworkReply *reply = m_manager->post(request, body);
+    QNetworkReply *reply = m_blocked && gate == Gate::Respect ? new BlockedReply(request) : m_manager->post(request, body);
     prepareReply(reply);
     return reply;
 }
@@ -94,8 +130,20 @@ void HttpTransport::prepareReply(QNetworkReply *reply)
     });
 }
 
+ApiResult<QByteArray> HttpTransport::takeApiBody(QNetworkReply *reply) const
+{
+    ApiResult<QByteArray> result = takeBody(reply);
+    if (m_observer) {
+        m_observer(result.ok() ? ApiError() : result.error());
+    }
+    return result;
+}
+
 ApiResult<QByteArray> HttpTransport::takeBody(QNetworkReply *reply)
 {
+    if (reply->property(kBlockedProperty).toBool()) {
+        return ApiError{ApiError::Kind::Offline, QStringLiteral("The application is in offline mode."), 0};
+    }
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     const QNetworkReply::NetworkError networkError = reply->error();
 

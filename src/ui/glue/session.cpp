@@ -127,6 +127,8 @@ QString Session::describe(const ApiError &error) const
         return i18nc("@info", "The answer of the server is not valid. Check that the address is the one of a Navidrome server.");
     case ApiError::Kind::Storage:
         return i18nc("@info", "The library cache failed: %1", error.detail);
+    case ApiError::Kind::Offline:
+        return i18nc("@info", "The application is offline.");
     case ApiError::Kind::None:
         break;
     }

@@ -22,6 +22,7 @@ struct ApiError {
         Server, ///< The server answered with an API error.
         Parse, ///< The answer is not in the expected format.
         Storage, ///< The local cache failed.
+        Offline, ///< The application is in offline mode. The transport did not send the request.
     };
 
     Kind kind = Kind::None;
@@ -33,6 +34,17 @@ struct ApiError {
     bool isError() const
     {
         return kind != Kind::None;
+    }
+
+    /// True when the request did not reach the server because of the connection: no route, a refused connection, a lost
+    /// connection, or a time-out. An answer of the server is never a connection failure, also not an HTTP error status or an API
+    /// error. A request that the application stopped or did not send (Offline) is none either. The offline mode counts these failures.
+    bool isConnectionFailure() const
+    {
+        // The code of a network failure is the number of QNetworkReply::NetworkError. 5 is OperationCanceledError: the application
+        // stopped the request itself.
+        constexpr int kOperationCanceledError = 5;
+        return kind == Kind::Network && code != kOperationCanceledError;
     }
 };
 

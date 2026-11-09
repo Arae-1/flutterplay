@@ -71,19 +71,26 @@ QUrl SubsonicClient::streamUrl(const QString &songId, int maxBitRateKbps, int st
     return requestUrl(QStringLiteral("stream"), parameters);
 }
 
-void SubsonicClient::send(const QString &endpoint, const QUrlQuery &parameters, QObject *context, EnvelopeCallback done, bool post)
+void SubsonicClient::send(const QString &endpoint, const QUrlQuery &parameters, QObject *context, EnvelopeCallback done)
+{
+    send(endpoint, parameters, context, std::move(done), SendOptions());
+}
+
+void SubsonicClient::send(const QString &endpoint, const QUrlQuery &parameters, QObject *context, EnvelopeCallback done, const SendOptions &options)
 {
     QUrl url = requestUrl(endpoint, parameters);
+    const HttpTransport::Gate gate = options.bypassGate ? HttpTransport::Gate::Bypass : HttpTransport::Gate::Respect;
     QNetworkReply *reply = nullptr;
-    if (post) {
+    if (options.post) {
         const QByteArray body = url.query(QUrl::FullyEncoded).toUtf8();
         url.setQuery(QString());
-        reply = m_transport->postForm(HttpTransport::makeRequest(url), body);
+        reply = m_transport->postForm(HttpTransport::makeRequest(url, options.timeoutMs), body, gate);
     } else {
-        reply = m_transport->get(HttpTransport::makeRequest(url));
+        reply = m_transport->get(HttpTransport::makeRequest(url, options.timeoutMs), gate);
     }
-    connect(reply, &QNetworkReply::finished, context, [reply, done = std::move(done)]() {
-        const ApiResult<QByteArray> body = HttpTransport::takeBody(reply);
+    // The callback must not use the client: the client can end before the answer comes.
+    connect(reply, &QNetworkReply::finished, context, [transport = m_transport, reply, done = std::move(done)]() {
+        const ApiResult<QByteArray> body = transport->takeApiBody(reply);
         if (!body.ok()) {
             done(body.error());
             return;
@@ -92,15 +99,23 @@ void SubsonicClient::send(const QString &endpoint, const QUrlQuery &parameters, 
     });
 }
 
-void SubsonicClient::ping(QObject *context, Callback<ServerInfo> done)
+void SubsonicClient::ping(QObject *context, Callback<ServerInfo> done, int timeoutMs)
 {
-    send(QStringLiteral("ping"), {}, context, [done = std::move(done)](ApiResult<QJsonObject> envelope) {
-        if (!envelope.ok()) {
-            done(envelope.error());
-            return;
-        }
-        done(SubsonicParser::parseServerInfo(envelope.value()));
-    });
+    SendOptions options;
+    options.bypassGate = true;
+    options.timeoutMs = timeoutMs;
+    send(
+        QStringLiteral("ping"),
+        {},
+        context,
+        [done = std::move(done)](ApiResult<QJsonObject> envelope) {
+            if (!envelope.ok()) {
+                done(envelope.error());
+                return;
+            }
+            done(SubsonicParser::parseServerInfo(envelope.value()));
+        },
+        options);
 }
 
 void SubsonicClient::getScanStatus(QObject *context, Callback<ScanStatus> done)
@@ -304,7 +319,7 @@ void SubsonicClient::sendAction(const QString &endpoint, const QUrlQuery &parame
             }
             done(Nothing());
         },
-        m_capabilities.formPost);
+        SendOptions{m_capabilities.formPost});
 }
 
 void SubsonicClient::scrobble(const QString &songId, qint64 playedAtMs, bool submission, QObject *context, Callback<Nothing> done)

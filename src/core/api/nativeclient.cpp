@@ -34,7 +34,7 @@ void NativeClient::login(QObject *context, Callback<QString> done)
     const QUrl url = HttpTransport::appendPath(m_profile.baseUrl, QStringLiteral("auth/login"));
     QNetworkReply *reply = m_transport->postJson(HttpTransport::makeRequest(url), QJsonDocument(body).toJson(QJsonDocument::Compact));
     connect(reply, &QNetworkReply::finished, context, [this, reply, done = std::move(done)]() {
-        const ApiResult<QByteArray> answer = HttpTransport::takeBody(reply);
+        const ApiResult<QByteArray> answer = m_transport->takeApiBody(reply);
         if (!answer.ok()) {
             m_token.clear();
             done(answer.error());
@@ -93,7 +93,7 @@ void NativeClient::sendList(const NativeListRequest &request, bool mayLoginAgain
         const QByteArray refreshedToken = reply->rawHeader(kAuthorizationHeader);
         const QByteArray totalHeader = reply->rawHeader(kTotalCountHeader);
 
-        const ApiResult<QByteArray> answer = HttpTransport::takeBody(reply);
+        const ApiResult<QByteArray> answer = m_transport->takeApiBody(reply);
         if (!answer.ok()) {
             if (answer.error().kind == ApiError::Kind::Auth && mayLoginAgain) {
                 m_token.clear();

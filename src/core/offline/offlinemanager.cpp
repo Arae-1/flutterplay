@@ -243,6 +243,7 @@ bool OfflineManager::isLostConnection(const ApiError &error)
     case ApiError::Kind::NeedsTls:
     case ApiError::Kind::Auth:
     case ApiError::Kind::Http:
+    case ApiError::Kind::Offline:
         return true;
     default:
         return false;

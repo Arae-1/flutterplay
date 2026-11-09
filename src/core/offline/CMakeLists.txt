@@ -5,6 +5,7 @@ araeplay_add_module(offline
         offlineerror.cpp
         offlinelocalfiles.cpp
         offlinemanager.cpp
+        offlinemode.cpp
         offlinesettings.cpp
         offlinestorage.cpp
         offlinestore.cpp

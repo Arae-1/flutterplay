@@ -62,7 +62,9 @@ public:
     /// read is done. A server that fails the read is treated like a server without extensions.
     void detectCapabilities(QObject *context, std::function<void()> done);
 
-    void ping(QObject *context, Callback<ServerInfo> done);
+    /// Ask the server if it is there. This is the one call that the gate of the transport lets through in the offline mode (the health
+    /// probe). A "timeoutMs" above 0 replaces the standard time-out of a request.
+    void ping(QObject *context, Callback<ServerInfo> done, int timeoutMs = 0);
     void getScanStatus(QObject *context, Callback<ScanStatus> done);
     void getArtists(QObject *context, Callback<QList<Artist>> done);
     /// type is a getAlbumList2 type such as "alphabeticalByName". size is at most kMaxAlbumPageSize.
@@ -120,8 +122,16 @@ public:
 
 private:
     using EnvelopeCallback = std::function<void(ApiResult<QJsonObject>)>;
-    /// With "post" the arguments, also the login token, go in the body of a POST request and not in the address.
-    void send(const QString &endpoint, const QUrlQuery &parameters, QObject *context, EnvelopeCallback done, bool post = false);
+    struct SendOptions {
+        /// The arguments, also the login token, go in the body of a POST request and not in the address.
+        bool post = false;
+        /// The request goes out also in the offline mode (the gate of the transport).
+        bool bypassGate = false;
+        /// A time-out in milliseconds that replaces the standard one. 0 keeps the standard.
+        int timeoutMs = 0;
+    };
+    void send(const QString &endpoint, const QUrlQuery &parameters, QObject *context, EnvelopeCallback done);
+    void send(const QString &endpoint, const QUrlQuery &parameters, QObject *context, EnvelopeCallback done, const SendOptions &options);
 
     /// Send a call that changes data and returns no data. The arguments go in a POST body when the server supports it.
     void sendAction(const QString &endpoint, const QUrlQuery &parameters, QObject *context, Callback<Nothing> done);
