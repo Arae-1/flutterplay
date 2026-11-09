@@ -130,6 +130,19 @@ Playlist playlistFromRow(const QSqlQuery &q)
     return playlist;
 }
 
+/// The ids of the songs that are ready offline: the file is on the disk and a pin needs the song (the rule of OfflineStore::playableSongIds()).
+/// The subselect does not depend on the outer query, so SQLite reads it once.
+const char *const kReadySongs =
+    "(SELECT song_id FROM offline_file WHERE path <> '' AND song_id IN (SELECT song_id FROM offline_pin_member))";
+
+/// The text for a LIKE filter: the characters that LIKE treats in a special way are escaped, with the backslash as escape character.
+QString likePattern(const QString &text)
+{
+    QString escaped = text;
+    escaped.replace(QLatin1Char('\\'), QStringLiteral("\\\\")).replace(QLatin1Char('%'), QStringLiteral("\\%")).replace(QLatin1Char('_'), QStringLiteral("\\_"));
+    return QLatin1Char('%') + escaped + QLatin1Char('%');
+}
+
 /// The parts of a SELECT statement for a query. Every value goes through a bound parameter.
 struct SelectParts {
     QString columns;
@@ -156,8 +169,23 @@ void addGenreFilter(SelectParts &parts, const QString &value)
     }
 }
 
+/// Add a filter that matches when one of the columns holds the text of the query.
+void addTextFilter(SelectParts &parts, const QString &text, const QStringList &columns)
+{
+    if (text.isEmpty()) {
+        return;
+    }
+    QStringList conditions;
+    for (const QString &column : columns) {
+        conditions.append(column + QStringLiteral(" LIKE ? ESCAPE '\\'"));
+        parts.binds.append(likePattern(text));
+    }
+    parts.where.append(QLatin1Char('(') + conditions.join(QStringLiteral(" OR ")) + QLatin1Char(')'));
+}
+
 SelectParts selectParts(const LibraryQuery &query)
 {
+    const QString ready = QLatin1String(kReadySongs);
     SelectParts parts;
     switch (query.entity) {
     case LibraryEntity::Album:
@@ -167,6 +195,14 @@ SelectParts selectParts(const LibraryQuery &query)
         addGenreFilter(parts, query.genre);
         if (query.starredOnly) {
             parts.where.append(QStringLiteral("starred_at <> ''"));
+        }
+        addTextFilter(parts, query.text, {QStringLiteral("name"), QStringLiteral("artist_name")});
+        if (query.playableOnly) {
+            parts.where.append(QStringLiteral("EXISTS (SELECT 1 FROM song WHERE song.album_id = album.id AND song.id IN %1)").arg(ready));
+            // The numbers of the album are the numbers of its ready songs.
+            parts.columns.replace(QStringLiteral(" song_count,"), QStringLiteral(" (SELECT COUNT(*) FROM song WHERE song.album_id = album.id AND song.id IN %1) AS song_count,").arg(ready));
+            parts.columns.replace(QStringLiteral(" duration_ms,"),
+                                  QStringLiteral(" (SELECT COALESCE(SUM(duration_ms), 0) FROM song WHERE song.album_id = album.id AND song.id IN %1) AS duration_ms,").arg(ready));
         }
         if (query.sort == QLatin1String("artist")) {
             parts.orderBy = QStringLiteral("artist_name COLLATE NOCASE, year, sort_key, id");
@@ -184,6 +220,13 @@ SelectParts selectParts(const LibraryQuery &query)
         if (query.starredOnly) {
             parts.where.append(QStringLiteral("starred_at <> ''"));
         }
+        addTextFilter(parts, query.text, {QStringLiteral("name")});
+        if (query.playableOnly) {
+            // An artist is there with its own songs and with the songs of its albums (a compilation has other artists on its songs).
+            const QString albums = QStringLiteral("SELECT 1 FROM album WHERE album.artist_id = artist.id AND EXISTS (SELECT 1 FROM song WHERE song.album_id = album.id AND song.id IN %1)").arg(ready);
+            parts.where.append(QStringLiteral("(EXISTS (SELECT 1 FROM song WHERE song.artist_id = artist.id AND song.id IN %1) OR EXISTS (%2))").arg(ready, albums));
+            parts.columns.replace(QStringLiteral(" album_count,"), QStringLiteral(" (SELECT COUNT(*) FROM (%1)) AS album_count,").arg(albums));
+        }
         parts.orderBy = QStringLiteral("sort_key, id");
         break;
     case LibraryEntity::Song:
@@ -194,6 +237,10 @@ SelectParts selectParts(const LibraryQuery &query)
         addGenreFilter(parts, query.genre);
         if (query.starredOnly) {
             parts.where.append(QStringLiteral("starred_at <> ''"));
+        }
+        addTextFilter(parts, query.text, {QStringLiteral("title"), QStringLiteral("artist_name"), QStringLiteral("album_name")});
+        if (query.playableOnly) {
+            parts.where.append(QStringLiteral("song.id IN %1").arg(ready));
         }
         if (!query.playlistId.isEmpty()) {
             parts.from = QStringLiteral("playlist_song JOIN song ON song.id = playlist_song.song_id");
@@ -210,6 +257,13 @@ SelectParts selectParts(const LibraryQuery &query)
     case LibraryEntity::Genre:
         parts.columns = QLatin1String(kGenreColumns);
         parts.from = QStringLiteral("genre");
+        addTextFilter(parts, query.text, {QStringLiteral("name")});
+        if (query.playableOnly) {
+            const QString songs = QStringLiteral("FROM song WHERE song.genre = genre.name COLLATE NOCASE AND song.id IN %1").arg(ready);
+            parts.where.append(QStringLiteral("EXISTS (SELECT 1 %1)").arg(songs));
+            parts.columns.replace(QStringLiteral(" song_count,"), QStringLiteral(" (SELECT COUNT(*) %1) AS song_count,").arg(songs));
+            parts.columns.replace(QStringLiteral(" album_count"), QStringLiteral(" (SELECT COUNT(DISTINCT song.album_id) %1) AS album_count").arg(songs));
+        }
         parts.orderBy = QStringLiteral("sort_key, name");
         break;
     case LibraryEntity::Playlist:
@@ -222,6 +276,15 @@ SelectParts selectParts(const LibraryQuery &query)
                 parts.where.append(QStringLiteral("(owner = ? OR owner = '')"));
             }
             parts.binds.append(query.playlistOwner);
+        }
+        addTextFilter(parts, query.text, {QStringLiteral("name")});
+        if (query.playableOnly) {
+            const QString entries = QStringLiteral("FROM playlist_song WHERE playlist_song.playlist_id = playlist.id AND playlist_song.song_id IN %1").arg(ready);
+            parts.where.append(QStringLiteral("EXISTS (SELECT 1 %1)").arg(entries));
+            parts.columns.replace(QStringLiteral(" song_count,"), QStringLiteral(" (SELECT COUNT(*) %1) AS song_count,").arg(entries));
+            parts.columns.replace(QStringLiteral(" duration_ms,"),
+                                  QStringLiteral(" (SELECT COALESCE(SUM(song.duration_ms), 0) FROM playlist_song JOIN song ON song.id = playlist_song.song_id "
+                                                 "WHERE playlist_song.playlist_id = playlist.id AND song.id IN %1) AS duration_ms,").arg(ready));
         }
         parts.orderBy = QStringLiteral("sort_key, id");
         break;

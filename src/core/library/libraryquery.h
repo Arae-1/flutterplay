@@ -33,6 +33,16 @@ struct LibraryQuery {
     bool sharedPlaylistsOnly = false; ///< Only playlists of another owner when playlistOwner is set.
     bool starredOnly = false; ///< Only starred artists, albums, or songs.
 
+    /// Only what is ready offline (the offline mode). A song is ready when a pin needs it and its file is on the disk. An album, an artist,
+    /// a playlist, and a genre are in the list when at least one of their songs is ready. The counts of these items (song_count, duration_ms,
+    /// album_count) are the counts of the ready songs, so the list shows what can play. The songs of an album or a playlist are the ready ones.
+    /// The filter combines with all others (favorites, genre, search text).
+    bool playableOnly = false;
+
+    /// Only items whose name holds this text, without regard to the case (for ASCII letters). Album: name and artist name. Artist: name.
+    /// Song: title, artist name, and album name. Playlist and genre: name. Empty means no filter. The offline mode uses it for the search.
+    QString text;
+
     friend bool operator==(const LibraryQuery &, const LibraryQuery &) = default;
 };
 } // namespace Araeplay
