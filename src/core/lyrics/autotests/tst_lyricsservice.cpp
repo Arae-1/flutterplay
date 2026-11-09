@@ -62,17 +62,23 @@ private:
             return QTest::qWaitFor([this]() { return detected; }, 5'000);
         }
 
-        /// Ask for the lyrics of a song and wait for the answer.
-        std::optional<Lyrics> fetch(const QString &songId = kSong, const QString &artist = kArtist, const QString &title = kTitle)
+        /// Ask for the lyrics of a song and wait for the answer. A lookup that gets no answer in time gives the status Failed.
+        LyricsResult fetchResult(const QString &songId = kSong, const QString &artist = kArtist, const QString &title = kTitle)
         {
-            std::optional<Lyrics> result;
+            LyricsResult result = LyricsResult::failed();
             bool done = false;
-            service->fetch({songId, artist, title, QStringLiteral("Album 0000-0"), 200'400}, service.get(), [&](std::optional<Lyrics> lyrics) {
-                result = std::move(lyrics);
+            service->fetch({songId, artist, title, QStringLiteral("Album 0000-0"), 200'400}, service.get(), [&](LyricsResult answer) {
+                result = std::move(answer);
                 done = true;
             });
             static_cast<void>(QTest::qWaitFor([&]() { return done; }, 15'000));
             return result;
+        }
+
+        /// The lyrics of fetchResult(), or nothing for "not found" and for a failure.
+        std::optional<Lyrics> fetch(const QString &songId = kSong, const QString &artist = kArtist, const QString &title = kTitle)
+        {
+            return fetchResult(songId, artist, title).value();
         }
 
         FakeNavidrome navidrome;
@@ -286,8 +292,8 @@ private Q_SLOTS:
         service.setLookupOnLrclib(true);
         bool done = false;
         std::optional<Lyrics> result;
-        service.fetch({kSong, kArtist, kTitle, QString(), 0}, &service, [&](std::optional<Lyrics> lyrics) {
-            result = std::move(lyrics);
+        service.fetch({kSong, kArtist, kTitle, QString(), 0}, &service, [&](LyricsResult answer) {
+            result = answer.value();
             done = true;
         });
         QTRY_VERIFY(done);
@@ -318,8 +324,8 @@ private Q_SLOTS:
         timer.start();
         bool done = false;
         std::optional<Lyrics> result;
-        service.fetch({kSong, kArtist, kTitle, QString(), 0}, &service, [&](std::optional<Lyrics> lyrics) {
-            result = std::move(lyrics);
+        service.fetch({kSong, kArtist, kTitle, QString(), 0}, &service, [&](LyricsResult answer) {
+            result = answer.value();
             done = true;
         });
         QTRY_VERIFY_WITH_TIMEOUT(done, 10'000);
@@ -328,7 +334,7 @@ private Q_SLOTS:
         QCOMPARE(sockets.size(), 1);
         // A time-out is not cached: the next request asks again.
         done = false;
-        service.fetch({kSong, kArtist, kTitle, QString(), 0}, &service, [&](std::optional<Lyrics>) {
+        service.fetch({kSong, kArtist, kTitle, QString(), 0}, &service, [&](LyricsResult) {
             done = true;
         });
         QTRY_VERIFY_WITH_TIMEOUT(done, 10'000);
@@ -386,12 +392,94 @@ private Q_SLOTS:
         LrclibClient lrclib{LrclibClient::Options{}};
         LyricsService service(&lrclib);
         bool done = false;
-        service.fetch({kSong, kArtist, kTitle, QString(), 0}, &service, [&](std::optional<Lyrics> lyrics) {
-            QVERIFY(!lyrics.has_value());
+        service.fetch({kSong, kArtist, kTitle, QString(), 0}, &service, [&](LyricsResult answer) {
+            QCOMPARE(answer.status, LyricsResult::Status::Failed);
             done = true;
         });
         QTRY_VERIFY(done);
         QCOMPARE(service.cache().size(), 0);
+    }
+
+    void theResultTellsNotFoundFromAFailure()
+    {
+        Setup setup;
+        setup.navidrome.lyrics.insert(kSong, synced());
+        QVERIFY(setup.start());
+        QCOMPARE(setup.fetchResult().status, LyricsResult::Status::Found);
+        // A song without lyrics is an answer. The service keeps it.
+        const QString other = QStringLiteral("s0-0-1");
+        QCOMPARE(setup.fetchResult(other).status, LyricsResult::Status::NotFound);
+        QCOMPARE(setup.service->cache().size(), 2);
+        // A server that fails is a failure. The service keeps nothing.
+        setup.service->cache().clear();
+        setup.navidrome.offline = true;
+        QCOMPARE(setup.fetchResult().status, LyricsResult::Status::Failed);
+        QCOMPARE(setup.service->cache().size(), 0);
+    }
+
+    void theLocalSourceAnswersBeforeTheServer()
+    {
+        Setup setup;
+        setup.navidrome.lyrics.insert(kSong, synced());
+        QVERIFY(setup.start());
+        QStringList asked;
+        setup.service->setLocalSource([&](const QString &songId, QObject *context, std::function<void(std::optional<LyricsResult>)> answer) {
+            asked.append(songId);
+            QMetaObject::invokeMethod(
+                context,
+                [songId, answer = std::move(answer)]() {
+                    Lyrics lyrics;
+                    lyrics.lines = {{0, QStringLiteral("local")}};
+                    if (songId == kSong) {
+                        answer(LyricsResult::found(lyrics));
+                    } else if (songId == QLatin1String("s0-0-1")) {
+                        answer(LyricsResult::notFound());
+                    } else {
+                        answer(std::nullopt);
+                    }
+                },
+                Qt::QueuedConnection);
+        });
+        // A record: no call of the server.
+        const LyricsResult found = setup.fetchResult();
+        QCOMPARE(found.status, LyricsResult::Status::Found);
+        QCOMPARE(found.lyrics.lines.first().text, QStringLiteral("local"));
+        QCOMPARE(setup.fetchResult(QStringLiteral("s0-0-1")).status, LyricsResult::Status::NotFound);
+        QCOMPARE(setup.navidrome.hits(QStringLiteral("/rest/getLyricsBySongId")), 0);
+        // No record: the server answers.
+        setup.navidrome.lyrics.insert(QStringLiteral("s0-0-2"), synced());
+        QCOMPARE(setup.fetchResult(QStringLiteral("s0-0-2")).status, LyricsResult::Status::Found);
+        QCOMPARE(setup.navidrome.hits(QStringLiteral("/rest/getLyricsBySongId")), 1);
+        // The cache answers a second request without the source.
+        asked.clear();
+        QCOMPARE(setup.fetchResult().status, LyricsResult::Status::Found);
+        QVERIFY(asked.isEmpty());
+        // A source that is removed asks nothing.
+        setup.service->cache().clear();
+        setup.service->setLocalSource({});
+        QCOMPARE(setup.fetchResult().lyrics.lines.first().text, QStringLiteral("First"));
+    }
+
+    void theLocalSourceWorksWithoutAServer()
+    {
+        LrclibClient lrclib{LrclibClient::Options{}};
+        LyricsService service(&lrclib);
+        service.setLocalSource([](const QString &, QObject *context, std::function<void(std::optional<LyricsResult>)> answer) {
+            QMetaObject::invokeMethod(
+                context,
+                [answer = std::move(answer)]() {
+                    Lyrics lyrics;
+                    lyrics.lines = {{0, QStringLiteral("offline")}};
+                    answer(LyricsResult::found(lyrics));
+                },
+                Qt::QueuedConnection);
+        });
+        bool done = false;
+        service.fetch({kSong, kArtist, kTitle, QString(), 0}, &service, [&](LyricsResult answer) {
+            QVERIFY(answer.isFound());
+            done = true;
+        });
+        QTRY_VERIFY(done);
     }
 };
 

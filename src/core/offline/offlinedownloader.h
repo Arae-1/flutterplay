@@ -217,7 +217,7 @@ Q_SIGNALS:
     void storageProblem(Araeplay::OfflineDownloader::StopReason reason, const QString &message);
     /// The downloader is running and has nothing more to do.
     void idle();
-    /// The lyrics or a cover of a needed song is new.
+    /// The lyrics of a needed song are stored (also "none"), or a cover is new.
     void auxiliaryFilesChanged();
 
 private:

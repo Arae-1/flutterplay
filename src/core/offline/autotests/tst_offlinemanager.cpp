@@ -939,6 +939,45 @@ private Q_SLOTS:
         }));
     }
 
+    void storedLyricsAnswerWithTheServerStopped()
+    {
+        Setup s;
+        s.f.server.lyrics.insert(QStringLiteral("s0-0-2"), {true, 0, {{0, QStringLiteral("la la")}, {2000, QStringLiteral("li li")}}});
+        QVERIFY(s.pin(PinKind::Album, QStringLiteral("al0-0")));
+        QVERIFY(s.waitIdle());
+        s.f.server.http().stop();
+        s.f.server.clearHits();
+
+        const auto fetch = [&](const QString &songId) {
+            s.f.lyrics.cache().clear();
+            LyricsResult result = LyricsResult::failed();
+            bool done = false;
+            s.f.lyrics.fetch({songId, QStringLiteral("Artist"), QStringLiteral("Title"), QStringLiteral("Album"), 200'000}, &s.f.probe, [&](LyricsResult answer) {
+                result = std::move(answer);
+                done = true;
+            });
+            waitFor([&]() {
+                return done;
+            });
+            return result;
+        };
+        // The set of the songs with lyrics is read after the lyrics are stored. Wait until it has the song.
+        LyricsResult found = fetch(QStringLiteral("s0-0-2"));
+        QVERIFY(waitFor([&]() {
+            found = fetch(QStringLiteral("s0-0-2"));
+            return found.isFound();
+        }));
+        QVERIFY(found.lyrics.synced);
+        QCOMPARE(found.lyrics.lines.size(), 2);
+        QCOMPARE(found.lyrics.lines.at(1).text, QStringLiteral("li li"));
+        QCOMPARE(found.lyrics.source, Lyrics::Source::Server);
+        // A song that has the record "none" is not looked up. The answer is "not found", and not a failure.
+        QCOMPARE(fetch(QStringLiteral("s0-0-0")).status, LyricsResult::Status::NotFound);
+        // A song of no pin goes to the server, which does not answer.
+        QCOMPARE(fetch(QStringLiteral("s0-1-0")).status, LyricsResult::Status::Failed);
+        QCOMPARE(s.f.server.hits(QStringLiteral("/rest/getLyricsBySongId")), 0);
+    }
+
     void thePinsListAndTheSignalsFollowThePins()
     {
         Setup s;

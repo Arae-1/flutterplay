@@ -581,6 +581,12 @@ std::optional<OfflineLyrics> OfflineStore::lyrics(const QString &songId) const
     return result;
 }
 
+QSet<QString> OfflineStore::songsWithLyrics() const
+{
+    const QStringList ids = stringColumn(QStringLiteral("SELECT song_id FROM offline_lyrics WHERE %1").arg(kIsMember));
+    return QSet<QString>(ids.begin(), ids.end());
+}
+
 QStringList OfflineStore::songsWithoutLyrics() const
 {
     return stringColumn(QStringLiteral("SELECT DISTINCT song_id FROM offline_pin_member WHERE song_id NOT IN (SELECT song_id FROM offline_lyrics) ORDER BY song_id"));

@@ -1429,11 +1429,9 @@ void OfflineDownloader::fetchLyricsOf(const Song &song)
     request.title = song.title;
     request.album = song.albumName;
     request.durationMs = song.durationMs;
-    m_lyrics->fetch(request, this, [this, song](std::optional<Lyrics> lyrics) {
-        // An empty answer is "no lyrics" or a failure. The cache of the service has an entry only for "no lyrics".
-        std::optional<Lyrics> cached;
-        const bool known = lyrics.has_value() || m_lyrics->cache().lookup(song.id, &cached);
-        if (!known) {
+    m_lyrics->fetch(request, this, [this, song](LyricsResult result) {
+        // A failed lookup stores nothing. The next kick() tries again. "Not found" is an answer, and it is stored as "none".
+        if (result.status == LyricsResult::Status::Failed) {
             m_lyricsSkipped.insert(song.id);
             m_lyricsBusy = false;
             schedulePump();
@@ -1441,23 +1439,21 @@ void OfflineDownloader::fetchLyricsOf(const Song &song)
         }
         std::optional<StructuredLyrics> stored;
         QString source;
-        if (lyrics) {
+        if (result.isFound()) {
             StructuredLyrics structured;
-            structured.synced = lyrics->synced;
-            structured.lines = lyrics->lines;
+            structured.synced = result.lyrics.synced;
+            structured.lines = result.lyrics.lines;
             stored = structured;
-            source = lyrics->source == Lyrics::Source::Lrclib ? QStringLiteral("lrclib") : QStringLiteral("server");
+            source = result.lyrics.source == Lyrics::Source::Lrclib ? QStringLiteral("lrclib") : QStringLiteral("server");
         }
         const QString songId = song.id;
         database<bool>(
             [songId, stored, source](OfflineStore &store, LibraryStore &) {
                 return store.setLyrics(songId, stored, source);
             },
-            [this, found = stored.has_value()](bool) {
+            [this](bool) {
                 m_lyricsBusy = false;
-                if (found) {
-                    Q_EMIT auxiliaryFilesChanged();
-                }
+                Q_EMIT auxiliaryFilesChanged();
                 schedulePump();
             });
     });

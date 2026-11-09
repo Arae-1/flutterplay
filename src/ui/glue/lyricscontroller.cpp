@@ -141,11 +141,11 @@ void LyricsController::refresh()
     // The old lines go at once, so the module never shows the lyrics of another song.
     applyLyrics(std::nullopt);
     setLoading(true);
-    m_service.fetch({song.id, song.artistName, song.title, song.albumName, song.durationMs}, this, [this, token](std::optional<Lyrics> lyrics) {
+    m_service.fetch({song.id, song.artistName, song.title, song.albumName, song.durationMs}, this, [this, token](LyricsResult result) {
         if (token != m_token) {
             return;
         }
-        applyLyrics(lyrics);
+        applyLyrics(result.value());
         setLoading(false);
     });
 }

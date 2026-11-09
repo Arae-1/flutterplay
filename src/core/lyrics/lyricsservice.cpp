@@ -73,37 +73,55 @@ void LyricsService::setLookupOnLrclib(bool enabled)
     }
 }
 
+void LyricsService::setLocalSource(LocalSource source)
+{
+    m_localSource = std::move(source);
+}
+
 void LyricsService::fetch(const LyricsRequest &request, QObject *context, Callback done)
 {
     std::optional<Lyrics> cached;
     if (m_cache.lookup(request.songId, &cached)) {
         QMetaObject::invokeMethod(
             context,
-            [cached = std::move(cached), done = std::move(done)]() {
-                done(cached);
+            [result = cached ? LyricsResult::found(*cached) : LyricsResult::notFound(), done = std::move(done)]() {
+                done(result);
             },
             Qt::QueuedConnection);
         return;
     }
-    if (!m_client) {
-        finish(request, std::nullopt, false, context, done);
+    if (!m_localSource) {
+        askServer(request, context, std::move(done));
         return;
     }
-    askServer(request, context, std::move(done));
+    m_localSource(request.songId, this, [this, request, context = QPointer<QObject>(context), done = std::move(done)](std::optional<LyricsResult> local) {
+        if (!context) {
+            return;
+        }
+        if (local) {
+            finish(request, std::move(*local), context, done);
+        } else {
+            askServer(request, context, done);
+        }
+    });
 }
 
 void LyricsService::askServer(const LyricsRequest &request, QObject *context, Callback done)
 {
+    if (!m_client) {
+        finish(request, LyricsResult::failed(), context, done);
+        return;
+    }
     // The service is the context of the server call, so the cache keeps the result also when the caller is gone.
     auto handle = [this, request, context = QPointer<QObject>(context), done = std::move(done)](bool failed, std::optional<Lyrics> lyrics) {
         if (failed) {
-            finish(request, std::nullopt, false, context, done);
+            finish(request, LyricsResult::failed(), context, done);
         } else if (lyrics) {
-            finish(request, std::move(lyrics), true, context, done);
+            finish(request, LyricsResult::found(std::move(*lyrics)), context, done);
         } else if (m_lookupOnLrclib) {
             askLrclib(request, context, done);
         } else {
-            finish(request, std::nullopt, true, context, done);
+            finish(request, LyricsResult::notFound(), context, done);
         }
     };
     if (m_client->capabilities().songLyrics) {
@@ -123,30 +141,30 @@ void LyricsService::askLrclib(const LyricsRequest &request, QObject *context, Ca
     m_lrclib->get(query, this, [this, request, context = QPointer<QObject>(context), done = std::move(done)](LrclibClient::Result result) {
         switch (result.status) {
         case LrclibClient::Status::Found:
-            finish(request, std::move(result.lyrics), true, context, done);
+            finish(request, LyricsResult::found(std::move(result.lyrics)), context, done);
             break;
         case LrclibClient::Status::NotFound:
-            finish(request, std::nullopt, true, context, done);
+            finish(request, LyricsResult::notFound(), context, done);
             break;
         case LrclibClient::Status::Failed:
-            finish(request, std::nullopt, false, context, done);
+            finish(request, LyricsResult::failed(), context, done);
             break;
         }
     });
 }
 
-void LyricsService::finish(const LyricsRequest &request, std::optional<Lyrics> lyrics, bool cacheable, QObject *context, const Callback &done)
+void LyricsService::finish(const LyricsRequest &request, LyricsResult result, QObject *context, const Callback &done)
 {
-    if (cacheable) {
-        m_cache.insert(request.songId, lyrics);
+    if (result.status != LyricsResult::Status::Failed) {
+        m_cache.insert(request.songId, result.value());
     }
     if (!context) {
         return;
     }
     QMetaObject::invokeMethod(
         context,
-        [lyrics = std::move(lyrics), done]() {
-            done(lyrics);
+        [result = std::move(result), done]() {
+            done(result);
         },
         Qt::QueuedConnection);
 }

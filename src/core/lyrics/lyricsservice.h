@@ -21,21 +21,60 @@ struct LyricsRequest {
     qint64 durationMs = 0;
 };
 
+/// The answer of a lookup. "Not found" and "failed" differ: a song that has no lyrics is a final answer (the service keeps it),
+/// and a failed lookup (network error, time-out) may work next time.
+struct LyricsResult {
+    enum class Status {
+        Found,
+        NotFound, ///< The sources answered and have no lyrics for the song.
+        Failed, ///< A source did not answer, or answered with an error.
+    };
+
+    Status status = Status::NotFound;
+    Lyrics lyrics; ///< The lyrics when the status is Found.
+
+    static LyricsResult found(Lyrics lyrics)
+    {
+        return {Status::Found, std::move(lyrics)};
+    }
+    static LyricsResult notFound()
+    {
+        return {Status::NotFound, {}};
+    }
+    static LyricsResult failed()
+    {
+        return {Status::Failed, {}};
+    }
+    bool isFound() const
+    {
+        return status == Status::Found;
+    }
+    /// The lyrics when they are found, else nothing.
+    std::optional<Lyrics> value() const
+    {
+        return isFound() ? std::optional<Lyrics>(lyrics) : std::nullopt;
+    }
+};
+
 /// Finds the lyrics of a song.
 ///
-/// Order: (1) the Navidrome server. The call getLyricsBySongId is used when the server has the extension "songLyrics",
+/// Order: (0) the local source, when there is one (the offline cache; see setLocalSource()). (1) the Navidrome server. The call getLyricsBySongId is used when the server has the extension "songLyrics",
 /// else the older call getLyrics (artist and title). (2) Only when the server has no lyrics, and the setting is on:
 /// lrclib.net. When the server fails (network or API error), the service does not ask lrclib.net.
 ///
 /// The cache keeps the results by song id, also "no lyrics". A failure (network error, time-out) is not cached, so the
 /// next request tries again. The cache is empty after the client or the setting changes.
+/// The local source (the offline cache) answers before the server. It answers also when no server is set.
 class LyricsService : public QObject
 {
     Q_OBJECT
 
 public:
-    /// The result is empty when there are no lyrics, or when the lookup failed.
-    using Callback = std::function<void(std::optional<Lyrics>)>;
+    using Callback = std::function<void(LyricsResult)>;
+    /// A source that is asked first. It gives its answer later, with the context. It gives no value when it has no record of the
+    /// song: the service then asks the server. A value NotFound is a record: the service asks nothing more. The source shall not
+    /// answer with the status Failed. The callback of the source may not run when the context is deleted.
+    using LocalSource = std::function<void(const QString &songId, QObject *context, std::function<void(std::optional<LyricsResult>)> answer)>;
 
     /// The service uses the lrclib client. The service does not own it.
     explicit LyricsService(LrclibClient *lrclib, QObject *parent = nullptr);
@@ -49,6 +88,9 @@ public:
     /// Look up lyrics on lrclib.net when the server has none. Off by default.
     void setLookupOnLrclib(bool enabled);
 
+    /// Set the local source, or an empty function for none.
+    void setLocalSource(LocalSource source);
+
     LyricsCache &cache()
     {
         return m_cache;
@@ -60,12 +102,13 @@ public:
 private:
     void askServer(const LyricsRequest &request, QObject *context, Callback done);
     void askLrclib(const LyricsRequest &request, QObject *context, Callback done);
-    /// Store a final result in the cache and give it to the caller.
-    void finish(const LyricsRequest &request, std::optional<Lyrics> lyrics, bool cacheable, QObject *context, const Callback &done);
+    /// Store a final result (not a failure) in the cache and give it to the caller.
+    void finish(const LyricsRequest &request, LyricsResult result, QObject *context, const Callback &done);
 
     LrclibClient *m_lrclib;
     SubsonicClient *m_client = nullptr;
     bool m_lookupOnLrclib = false;
+    LocalSource m_localSource;
     LyricsCache m_cache;
 };
 } // namespace Araeplay

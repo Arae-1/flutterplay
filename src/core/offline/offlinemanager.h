@@ -51,6 +51,9 @@ struct OfflineSyncReport {
 /// Thread: the object and its network calls live in the main thread. The database work runs on the thread of the LibraryService.
 /// The copy of the files to a new folder runs on its own thread with a low priority.
 ///
+/// The lyrics service of the application asks the manager first (LyricsService::setLocalSource): a song that has a record in the
+/// offline cache gets its lyrics, or "none", from the cache and causes no lookup on a server.
+///
 /// The rows of the library cache that a pin needs (see DESIGN.md): the songs of the pin, the album and the artist of an album pin,
 /// the playlist and its entries of a playlist pin. They stay in the cache when a sync of the library does not list them any more.
 ///
@@ -188,8 +191,11 @@ private:
     void fetchContainer(PinKind kind, const QString &itemId, std::function<void(ApiResult<Container>)> done);
     void applyContainer(const Container &container, bool create, const QStringList &keepMissing, std::function<void(ApplyResult)> done);
     void markAllMissing(PinKind kind, const QString &itemId, std::function<void(ApplyResult)> done);
-    /// Read the paths of the playable files from the database into the index. Calls that come during a read give one more read.
-    void reloadLocalFiles();
+    /// Read the paths of the playable files and the songs that have lyrics from the database into memory. Calls that come during
+    /// a read give one more read.
+    void reloadLocalState();
+    /// The local source of the lyrics service: the lyrics that the offline cache stores for a song.
+    void lookUpLyrics(const QString &songId, QObject *context, std::function<void(std::optional<LyricsResult>)> answer);
     /// Set the folder of the downloader and of the index.
     void applyStorage();
     /// Store the album rows (and their artist rows) of the songs that the library cache has not. The pin of a playlist or of a song needs
@@ -212,6 +218,8 @@ private:
     QString m_profileId;
     OfflineDownloader m_downloader;
     OfflineLocalFiles m_files;
+    QSet<QString> m_songsWithLyrics; ///< The needed songs that have a lyrics record. The service asks the database for these only.
+    QPointer<LyricsService> m_lyricsService;
     bool m_reloadingFiles = false;
     bool m_reloadFilesAgain = false;
     QSet<QString> m_albumRowIds; ///< The albums that wait for their rows.

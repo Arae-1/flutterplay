@@ -45,11 +45,15 @@ OfflineManager::OfflineManager(HttpTransport *transport, QObject *parent)
     // The state of the songs changes with each file. The models of the user interface read the pins again.
     connect(&m_downloader, &OfflineDownloader::overviewChanged, this, &OfflineManager::pinsChanged);
     // The set of the playable files changes when a file is final and when the clean up removes files.
-    connect(&m_downloader, &OfflineDownloader::playableFilesChanged, this, &OfflineManager::reloadLocalFiles);
+    connect(&m_downloader, &OfflineDownloader::playableFilesChanged, this, &OfflineManager::reloadLocalState);
+    connect(&m_downloader, &OfflineDownloader::auxiliaryFilesChanged, this, &OfflineManager::reloadLocalState);
 }
 
 OfflineManager::~OfflineManager()
 {
+    if (m_lyricsService) {
+        m_lyricsService->setLocalSource({});
+    }
     // The thread of a move posts its results to this object. It ends before the object goes away.
     if (m_moveCancelled) {
         m_moveCancelled->store(true);
@@ -68,6 +72,18 @@ void OfflineManager::setServer(LibraryService *library, SubsonicClient *client, 
     m_downloader.setClient(client);
     m_downloader.setLyricsService(lyrics);
     m_downloader.setLibrary(library);
+    if (m_lyricsService != lyrics) {
+        if (m_lyricsService) {
+            m_lyricsService->setLocalSource({});
+        }
+        m_lyricsService = lyrics;
+        if (lyrics) {
+            lyrics->setLocalSource([this](const QString &songId, QObject *context, std::function<void(std::optional<LyricsResult>)> answer) {
+                lookUpLyrics(songId, context, std::move(answer));
+            });
+        }
+    }
+    m_songsWithLyrics.clear();
     m_library = library;
     m_client = client;
     m_profileId = profileId;
@@ -86,7 +102,7 @@ void OfflineManager::setServer(LibraryService *library, SubsonicClient *client, 
     if (!m_moving) {
         applyStorage();
     }
-    reloadLocalFiles();
+    reloadLocalState();
 }
 
 void OfflineManager::applyStorage()
@@ -96,10 +112,11 @@ void OfflineManager::applyStorage()
     m_files.setStorage(root, m_profileId);
 }
 
-void OfflineManager::reloadLocalFiles()
+void OfflineManager::reloadLocalState()
 {
     if (!m_library) {
         m_files.setFiles({});
+        m_songsWithLyrics.clear();
         return;
     }
     if (m_reloadingFiles) {
@@ -107,27 +124,68 @@ void OfflineManager::reloadLocalFiles()
         return;
     }
     m_reloadingFiles = true;
-    m_library->run<QHash<QString, QString>>(
+    struct State {
+        QHash<QString, QString> paths;
+        QSet<QString> songsWithLyrics;
+    };
+    m_library->run<State>(
         [](LibraryStore &library) {
-            return OfflineStore(library).playablePaths();
+            const OfflineStore store(library);
+            return State{store.playablePaths(), store.songsWithLyrics()};
         },
         this,
-        [this, generation = m_serverGeneration](QHash<QString, QString> paths) {
+        [this, generation = m_serverGeneration](State state) {
             if (generation != m_serverGeneration) {
                 return;
             }
             m_reloadingFiles = false;
-            m_files.setFiles(paths);
+            m_songsWithLyrics = std::move(state.songsWithLyrics);
+            m_files.setFiles(state.paths);
             if (std::exchange(m_reloadFilesAgain, false)) {
-                reloadLocalFiles();
+                reloadLocalState();
             }
+        });
+}
+
+void OfflineManager::lookUpLyrics(const QString &songId, QObject *context, std::function<void(std::optional<LyricsResult>)> answer)
+{
+    if (!m_library || !m_songsWithLyrics.contains(songId)) {
+        QMetaObject::invokeMethod(
+            context,
+            [answer = std::move(answer)]() {
+                answer(std::nullopt);
+            },
+            Qt::QueuedConnection);
+        return;
+    }
+    m_library->run<std::optional<OfflineLyrics>>(
+        [songId](LibraryStore &library) {
+            return OfflineStore(library).lyrics(songId);
+        },
+        context,
+        [answer = std::move(answer)](std::optional<OfflineLyrics> stored) {
+            if (!stored) {
+                answer(std::nullopt);
+                return;
+            }
+            if (!stored->found) {
+                answer(LyricsResult::notFound());
+                return;
+            }
+            Lyrics lyrics;
+            lyrics.synced = stored->lyrics.synced;
+            lyrics.lines = stored->lyrics.lines;
+            lyrics.source = stored->source == QLatin1String("lrclib") ? Lyrics::Source::Lrclib : Lyrics::Source::Server;
+            answer(LyricsResult::found(std::move(lyrics)));
         });
 }
 
 void OfflineManager::reportLostFile(const QString &songId)
 {
     m_files.remove(songId);
-    if (!m_library) {
+    // A folder of a drive that is not mounted looks like a folder with lost files. Then the records stay.
+    const OfflineStorage storage(m_files.hasStorage() ? storageRoot() : QString(), m_profileId);
+    if (!m_library || !storage.isValid() || !QFileInfo(storage.profileDirectory()).isDir()) {
         return;
     }
     m_library->run<bool>(

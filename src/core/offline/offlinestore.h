@@ -223,6 +223,8 @@ public:
     std::optional<OfflineLyrics> lyrics(const QString &songId) const;
     /// The needed songs that have no lyrics record. Also a song that has "no lyrics" has a record.
     QStringList songsWithoutLyrics() const;
+    /// The songs that have a lyrics record, also a record "none".
+    QSet<QString> songsWithLyrics() const;
 
 private:
     bool exec(const QString &sql, const QVariantList &binds = {});
