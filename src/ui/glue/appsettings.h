@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "core/offline/offlinesettings.h"
 #include "core/player/playbackcontroller.h"
 #include "ui/glue/equalizer.h"
 #include "ui/glue/replaygain.h"
@@ -154,6 +155,11 @@ public:
     /// at once. The offset belongs to the device. The object must outlive the object of the settings.
     void bindGroup(GroupPlayback *group);
 
+    /// The settings of the offline cache: the folder, the quality, and the flag that the user has chosen the folder.
+    /// A stored value that is not valid gives the default. A new value is written at once.
+    OfflineSettings offlineSettings() const;
+    void setOfflineSettings(const OfflineSettings &settings);
+
     /// Set the options of a page back to the default values. The object that the page needs must be bound before.
     /// General: restore the queue and close to tray. Playback: scrobbling, the lookup on lrclib.net, the notification for a new song, and the write interval of the queue. Audio: the streaming bit rate and ReplayGain.
     Q_INVOKABLE void resetGeneral();
@@ -172,6 +178,7 @@ Q_SIGNALS:
     void miniPlayerKeepOnTopChanged();
     void miniPlayerWidthChanged();
     void miniPlayerPositionChanged();
+    void offlineSettingsChanged();
 
 private:
     /// Write the values and the user presets of the equalizer to the file.

@@ -39,6 +39,7 @@ araeplay_add_module(uiglue
         Araeplay::library
         Araeplay::integration
         Araeplay::queue
+        Araeplay::offline
         Araeplay::player
         Araeplay::group
         Araeplay::scrobble

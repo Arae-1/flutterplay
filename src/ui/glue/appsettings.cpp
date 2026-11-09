@@ -37,6 +37,10 @@ const QString kScrobbleEnabledKey = QStringLiteral("Enabled");
 const QString kPrivateModeKey = QStringLiteral("PrivateMode");
 const QString kStreamingGroup = QStringLiteral("Streaming");
 const QString kMaxBitRateKey = QStringLiteral("MaxBitRate");
+const QString kOfflineGroup = QStringLiteral("Offline");
+const QString kStorageDirectoryKey = QStringLiteral("StorageDirectory");
+const QString kQualityKey = QStringLiteral("Quality");
+const QString kStorageChosenKey = QStringLiteral("StorageChosen");
 const QString kGroupGroup = QStringLiteral("Group");
 const QString kLatencyOffsetKey = QStringLiteral("LatencyOffsetMs");
 const QString kQueueGroup = QStringLiteral("Queue");
@@ -294,6 +298,29 @@ void AppSettings::resetAudio()
 {
     m_playback->setMaxStreamBitRate(0);
     m_replayGain->setSettings(ReplayGainSettings());
+}
+
+OfflineSettings AppSettings::offlineSettings() const
+{
+    const KConfigGroup stored(m_config, kOfflineGroup);
+    return OfflineSettings::fromStored(stored.readEntry(kStorageDirectoryKey, QString()),
+                                       stored.readEntry(kQualityKey, QString()),
+                                       stored.readEntry(kStorageChosenKey, false));
+}
+
+void AppSettings::setOfflineSettings(const OfflineSettings &settings)
+{
+    const OfflineSettings clean = OfflineSettings::fromStored(settings.storageDirectory, settings.quality.key(), settings.storageChosen);
+    const OfflineSettings current = offlineSettings();
+    if (clean.storageDirectory == current.storageDirectory && clean.quality == current.quality && clean.storageChosen == current.storageChosen) {
+        return;
+    }
+    KConfigGroup group(m_config, kOfflineGroup);
+    group.writeEntry(kStorageDirectoryKey, clean.storageDirectory);
+    group.writeEntry(kQualityKey, clean.quality.key());
+    group.writeEntry(kStorageChosenKey, clean.storageChosen);
+    m_config->sync();
+    Q_EMIT offlineSettingsChanged();
 }
 
 void AppSettings::bindGroup(GroupPlayback *group)

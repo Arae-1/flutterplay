@@ -277,6 +277,52 @@ private Q_SLOTS:
         QCOMPARE(equalizer.userPresets().first().gainsDb[0], 0.0);
     }
 
+    void offlineSettingsHaveDefaultsAndAreStored()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(QStringLiteral("rc"));
+        {
+            AppSettings settings(KSharedConfig::openConfig(file, KConfig::SimpleConfig));
+            QVERIFY(settings.offlineSettings().storageDirectory.isEmpty());
+            QVERIFY(settings.offlineSettings().quality.isOriginal());
+            QVERIFY(!settings.offlineSettings().storageChosen);
+
+            QSignalSpy changed(&settings, &AppSettings::offlineSettingsChanged);
+            OfflineSettings value;
+            value.storageDirectory = QStringLiteral("/data/offline/");
+            value.quality = *OfflineQuality::transcoded(192, QStringLiteral("opus"));
+            value.storageChosen = true;
+            settings.setOfflineSettings(value);
+            QCOMPARE(changed.count(), 1);
+            settings.setOfflineSettings(value); // The same value is no change.
+            QCOMPARE(changed.count(), 1);
+        }
+        KSharedConfig::Ptr second = KSharedConfig::openConfig(file, KConfig::SimpleConfig);
+        second->reparseConfiguration();
+        AppSettings settings(second);
+        const OfflineSettings stored = settings.offlineSettings();
+        QCOMPARE(stored.storageDirectory, QStringLiteral("/data/offline"));
+        QCOMPARE(stored.quality.key(), QStringLiteral("opus@192"));
+        QVERIFY(stored.storageChosen);
+    }
+
+    void storedOfflineValuesThatAreNotValidGiveTheDefaults()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(QStringLiteral("rc"));
+        {
+            KConfigGroup group(KSharedConfig::openConfig(file, KConfig::SimpleConfig), QStringLiteral("Offline"));
+            group.writeEntry("StorageDirectory", QStringLiteral("relative/path"));
+            group.writeEntry("Quality", QStringLiteral("mp3@7"));
+            group.sync();
+        }
+        AppSettings settings(KSharedConfig::openConfig(file, KConfig::SimpleConfig));
+        QVERIFY(settings.offlineSettings().storageDirectory.isEmpty());
+        QVERIFY(settings.offlineSettings().quality.isOriginal());
+    }
+
     void streamingKeepsTheOriginalFileByDefault()
     {
         QTemporaryDir dir;
