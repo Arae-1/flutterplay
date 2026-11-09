@@ -3,6 +3,7 @@
 
 #include "core/library/coverartcache.h"
 #include "core/player/playbackcontroller.h"
+#include "core/queue/starttrace.h"
 #include "ui/glue/annotations.h"
 #include "ui/glue/appsettings.h"
 #include "ui/glue/imagedecodejob.h"
@@ -147,6 +148,7 @@ void Notifier::handlePlayBegan(const Song &song)
 void Notifier::sendSong(const Song &song, const QImage &cover)
 {
     m_sender->send(NotificationSender::Kind::Song, song.title, detailsOf(song), cover);
+    StartTrace::step(StartTrace::Step::NotificationSent);
 }
 
 void Notifier::reportError(const QString &title, const QString &message)

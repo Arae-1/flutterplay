@@ -8,6 +8,8 @@ Item {
     id: root
 
     property string coverArtId
+    /// True when the image is loaded.
+    readonly property bool imageReady: image.status === Image.Ready
     property string fallbackIcon: "media-optical-audio"
 
     /// The side of the image in device pixels, rounded up to a power of two between 64 and 1024. The provider

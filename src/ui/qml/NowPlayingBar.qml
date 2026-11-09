@@ -26,6 +26,8 @@ ColumnLayout {
     /// The side of the cover: the height of the bar without the seek bar of a narrow bar.
     readonly property real coverSize: buttons.implicitHeight + 2 * Kirigami.Units.smallSpacing
 
+    onSongChanged: Player.traceBarUpdated(root)
+
     signal artistRequested(string artistId, string artistName)
     signal albumRequested(string albumId, string albumName)
     /// The user clicked the name of the group.
@@ -80,6 +82,11 @@ ColumnLayout {
                     Layout.preferredWidth: root.coverSize
                     Layout.preferredHeight: root.coverSize
                     coverArtId: root.controller.hasSong ? root.song.coverArtKey : ""
+                    onImageReadyChanged: {
+                        if (imageReady) {
+                            Player.traceCoverShown();
+                        }
+                    }
                 }
 
                 // The track, the album, and the artist. The box has one fixed width, so the buttons never move when the song
