@@ -46,7 +46,19 @@ public:
     };
     Q_ENUM(RepeatMode)
 
+    /// Tells if a song can play now. The offline mode sets one: a song that is not ready offline cannot play.
+    using PlayableFilter = std::function<bool(const Song &)>;
+
     explicit PlayQueueModel(QObject *parent = nullptr);
+
+    /// Set the function that tells which songs can play, or an empty function when all songs can. The queue keeps all songs in all cases.
+    /// Only the order of play skips the songs that cannot play: nextIndex(), previousIndex(), goToNext(), and goToPrevious() never give such
+    /// a song. The function shall be fast and shall not read a database. A call sends playableChanged().
+    void setPlayableFilter(PlayableFilter filter);
+    /// The filter gives other answers now, for example because the files of the offline cache changed. Sends playableChanged().
+    void refreshPlayable();
+    /// True when the song in the row can play. A row outside the queue gives false.
+    bool isPlayable(int row) const;
 
     int count() const
     {
@@ -88,14 +100,15 @@ public:
         return currentUid();
     }
 
-    /// The row of the song that follows the current song in the play order. -1 when there is none.
+    /// The row of the song that follows the current song in the play order and can play. -1 when there is none.
     /// At the end of the play order the result is the first row when the repeat mode is RepeatAll.
     /// The repeat mode RepeatOne does not change the result. The player handles it.
-    int nextIndex() const;
+    /// The songs that cannot play (see setPlayableFilter()) are skipped. "skipped" gets their number.
+    int nextIndex(int *skipped = nullptr) const;
     /// The rows of the songs after the current song in the play order, in that order. The repeat mode does not add rows.
     QList<int> upcomingRows() const;
-    /// The row of the song before the current song in the play order. -1 when there is none.
-    int previousIndex() const;
+    /// The row of the song before the current song in the play order that can play. -1 when there is none. "skipped" is as for nextIndex().
+    int previousIndex(int *skipped = nullptr) const;
 
     /// Set the current song. Return false when the row is outside the queue.
     Q_INVOKABLE bool setCurrentIndex(int row);
@@ -150,6 +163,8 @@ Q_SIGNALS:
     void contentChanged();
     void shuffleChanged();
     void repeatChanged();
+    /// The filter of the songs that can play changed, or gives other answers. The song that follows can be another one.
+    void playableChanged();
 
 private:
     struct Entry {
@@ -177,6 +192,7 @@ private:
     bool announceSongBeforeViews(quint64 previousUid);
 
     QList<Entry> m_entries;
+    PlayableFilter m_playable;
     QHash<quint64, int> m_rowsByUid; ///< Maps the uid of an entry to its row in m_entries.
     QList<quint64> m_order; ///< The uids of all entries in the play order.
     int m_current = -1;

@@ -16,9 +16,10 @@ class Session;
 /// The marks that the user sets on library items: stars (favorites) on songs, albums, and artists, and the rating of a song.
 ///
 /// A mark takes effect at once. The object writes it to the library cache and to the copies of the song in the play queue and
-/// in the search results, and then it sends the call to the server. The lists that read the cache show the mark when the
-/// cache has changed. When the server refuses the call or cannot be reached, the object puts the earlier value back
-/// everywhere and sets errorMessage. The user interface shows this text.
+/// in the search results, and then the queue of writes (WriteQueue) sends the call to the server. The lists that read the cache show the
+/// mark when the cache has changed. In offline mode, or when the connection fails, the queue keeps the call for the server, and the mark
+/// stays. When the server refuses the call, the object puts the earlier value back everywhere and sets errorMessage.
+/// The user interface shows this text.
 ///
 /// The "items" in the functions below are Song, Album, or Artist values, for example from LibraryModel::item().
 /// The session, the playback object, and the search object must outlive this object.

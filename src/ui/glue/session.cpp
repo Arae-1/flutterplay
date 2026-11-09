@@ -19,6 +19,7 @@ struct Session::Server {
     std::unique_ptr<LibraryService> library;
     std::unique_ptr<LibrarySync> sync;
     std::unique_ptr<CoverArtCache> coverArt;
+    std::unique_ptr<WriteQueue> writes;
 };
 
 Session::Session(const QString &dataDirectory, const QString &cacheDirectory, CredentialStore *credentials, QObject *parent)
@@ -28,6 +29,11 @@ Session::Session(const QString &dataDirectory, const QString &cacheDirectory, Cr
     , m_credentials(credentials)
     , m_transport(&m_manager)
 {
+    connect(&m_offline, &OfflineMode::wentOnline, this, &Session::serverReachable);
+    connect(&m_offline, &OfflineMode::startedOffline, this, &Session::checkCachedLibrary);
+    connect(&m_offline, &OfflineMode::goOnlineFailed, this, [this]() {
+        setAwaitingServer(false);
+    });
 }
 
 Session::~Session() = default;
@@ -44,12 +50,25 @@ QString Session::serverName() const
 
 bool Session::isSyncing() const
 {
-    return m_server && m_server->sync && m_server->sync->isRunning();
+    return m_server && m_server->sync && (m_awaitingServer || m_server->sync->isRunning());
+}
+
+void Session::setAwaitingServer(bool awaiting)
+{
+    if (m_awaitingServer != awaiting) {
+        m_awaitingServer = awaiting;
+        Q_EMIT syncingChanged();
+    }
 }
 
 LibraryService *Session::library() const
 {
     return m_server ? m_server->library.get() : nullptr;
+}
+
+WriteQueue *Session::writeQueue() const
+{
+    return m_server ? m_server->writes.get() : nullptr;
 }
 
 CoverArtCache *Session::coverArtCache() const
@@ -193,7 +212,7 @@ void Session::start()
                          : i18nc("@info", "The saved password cannot be read from the wallet: %1", result.error));
             return;
         }
-        openLibrary(makeServer(profile, result.password));
+        openLibrary(makeServer(profile, result.password), false);
     });
 }
 
@@ -295,10 +314,10 @@ void Session::finishConnect(std::unique_ptr<Server> server, const QString &passw
             setError(i18nc("@info", "The password could not be saved in the wallet: %1", result.error));
         }
     });
-    openLibrary(std::move(server));
+    openLibrary(std::move(server), true);
 }
 
-void Session::openLibrary(std::unique_ptr<Server> server)
+void Session::openLibrary(std::unique_ptr<Server> server, bool fresh)
 {
     const QString profileDirectory = m_dataDirectory + QLatin1Char('/') + server->profile.id;
     if (!QDir().mkpath(profileDirectory)) {
@@ -314,9 +333,10 @@ void Session::openLibrary(std::unique_ptr<Server> server)
                                                        m_cacheDirectory + QLatin1Char('/') + server->profile.id + QLatin1String("/covers"));
 
     LibraryService *library = server->library.get();
+    server->writes = std::make_unique<WriteQueue>(library, server->subsonic.get(), &m_offline);
     const int run = ++m_connectRun;
     auto holder = std::make_shared<std::unique_ptr<Server>>(std::move(server));
-    library->open(profileDirectory + QLatin1String("/library.sqlite"), this, [this, run, holder](QString error) mutable {
+    library->open(profileDirectory + QLatin1String("/library.sqlite"), this, [this, run, holder, fresh](QString error) mutable {
         if (run != m_connectRun) {
             return;
         }
@@ -330,11 +350,54 @@ void Session::openLibrary(std::unique_ptr<Server> server)
         m_formProfile = m_server->profile;
         connectSyncSignals();
         readLastSyncTime();
+        m_offline.setClient(m_server->subsonic.get());
         Q_EMIT libraryChanged();
         Q_EMIT profileChanged();
         setState(Ready);
-        refresh();
+        if (m_offline.isManualOffline() && !fresh) {
+            checkCachedLibrary();
+        } else {
+            // The server answers, and the sync starts (serverReachable()). A connect of the user ends the manual offline mode.
+            setAwaitingServer(true);
+            if (m_offline.isManualOffline()) {
+                m_offline.goOnline();
+            } else {
+                m_offline.start();
+            }
+        }
     });
+}
+
+void Session::serverReachable()
+{
+    refresh();
+    setAwaitingServer(false);
+    if (m_server && m_server->writes) {
+        m_server->writes->flush();
+    }
+}
+
+void Session::checkCachedLibrary()
+{
+    setAwaitingServer(false);
+    LibraryService *service = library();
+    if (!service) {
+        return;
+    }
+    service->run<QDateTime>(
+        [](LibraryStore &store) {
+            return LibrarySync::lastSyncTime(store);
+        },
+        this,
+        [this, service](QDateTime time) {
+            // The answer of a server that has gone away does not count. A library that synced once is the cache that the application shows.
+            if (service != library() || time.isValid()) {
+                return;
+            }
+            discardServer();
+            setState(NoServer);
+            setError(i18nc("@info", "The server cannot be reached, and there is no copy of its library on this computer yet. Check the connection and sign in again."));
+        });
 }
 
 void Session::connectSyncSignals()
@@ -409,7 +472,8 @@ void Session::setLastSyncTime(const QDateTime &time)
 
 void Session::refresh(bool force)
 {
-    if (m_server && m_server->sync) {
+    // Offline mode: the sync needs the server, and it would only fail.
+    if (m_server && m_server->sync && !m_offline.isOffline()) {
         setSyncError({}, false);
         m_server->sync->start(force);
     }
@@ -421,6 +485,8 @@ void Session::discardServer()
         return;
     }
     // Models may still hold the pointer to the library until they have seen the signal.
+    m_offline.setClient(nullptr);
+    m_awaitingServer = false;
     std::unique_ptr<Server> old = std::move(m_server);
     old->sync->cancel();
     Q_EMIT libraryChanged();

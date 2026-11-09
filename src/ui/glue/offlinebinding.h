@@ -18,6 +18,8 @@ class Session;
 /// - The sync of the pins runs after each sync of the library, because it compares the update times of the library cache.
 ///   It does not run while the user has not chosen a folder.
 /// - The downloader starts once, here.
+/// - The offline mode: the manager is allowed to use the network only while the application is online. The choice of the user for offline
+///   mode is stored, and the stored choice is the state at the start. The lyrics service looks up lyrics on a server only while online.
 ///
 /// The session, the manager, the lyrics service, and the settings must outlive this object.
 class OfflineBinding : public QObject
@@ -30,6 +32,7 @@ public:
 private:
     void bindServer();
     void applySettings();
+    void applyMode();
     void syncPins();
 
     Session *m_session;

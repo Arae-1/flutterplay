@@ -108,7 +108,7 @@ void LyricsService::fetch(const LyricsRequest &request, QObject *context, Callba
 
 void LyricsService::askServer(const LyricsRequest &request, QObject *context, Callback done)
 {
-    if (!m_client) {
+    if (!m_client || m_offline) {
         finish(request, LyricsResult::failed(), context, done);
         return;
     }

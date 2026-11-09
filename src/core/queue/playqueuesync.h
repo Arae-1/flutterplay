@@ -9,6 +9,8 @@
 #include <QObject>
 #include <QTimer>
 
+#include <functional>
+
 namespace Araeplay
 {
 /// Keeps the play queue in step with the play queue that the server stores for the user.
@@ -33,11 +35,28 @@ public:
         int positionIntervalMs = 15000; ///< The interval of the writes while a song plays.
     };
 
+    /// The function that writes the queue. The default is SubsonicClient::savePlayQueue(). The application sets another one that keeps
+    /// the last queue while the server cannot be reached (WriteQueue). The function calls "done" once. A result with a value means that
+    /// the queue is stored, on the server or in the queue of writes.
+    using SaveFunction = std::function<void(const QStringList &songIds, int currentIndex, qint64 positionMs, std::function<void(ApiResult<Nothing>)> done)>;
+
     /// The client and the queue must outlive the sync.
     PlayQueueSync(SubsonicClient *client, PlayQueueModel *queue, QObject *parent = nullptr);
     PlayQueueSync(SubsonicClient *client, PlayQueueModel *queue, const Timing &timing, QObject *parent = nullptr);
 
-    /// Read the stored queue. The signal restored() comes when the local queue is still untouched
+    void setSaveFunction(SaveFunction save)
+    {
+        m_save = std::move(save);
+    }
+
+    /// True when the sync writes the queue: the stored queue was read (or skipped). A read that failed leaves this false. Call restore()
+    /// again when the server is back. The writes that the user made in the meantime win (see below).
+    bool isEnabled() const
+    {
+        return m_enabled;
+    }
+
+    /// Read the stored queue. A call while a read runs does nothing. The signal restored() comes when the local queue is still untouched
     /// and the stored queue has songs.
     void restore();
 
@@ -102,6 +121,8 @@ private:
     bool m_applying = false;
     bool m_suspended = false;
     bool m_saving = false;
+    bool m_restoring = false;
+    SaveFunction m_save;
     bool m_savePending = false; ///< A write was due while another write was on its way.
 };
 } // namespace Araeplay

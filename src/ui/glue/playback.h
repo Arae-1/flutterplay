@@ -45,6 +45,13 @@ class Session;
 ///
 /// Offline cache: with setOfflineCache(), a song that the cache has plays from its file, and not from the server. A group always streams.
 ///
+/// Offline mode (the offline mode of the session): a song that is not ready offline cannot play. The queue keeps all songs, but next,
+/// previous, the end of a song, shuffle, repeat, and the next file for gapless playback skip such songs. The signal offlineNotice() tells
+/// it once for each run of skipped songs, and once when no song of the queue can play. The player never opens a stream address then.
+/// The saved play queue goes through the queue of writes: the last queue waits for the server while the application is offline, and the
+/// application reads the queue of the server again when the server is back (when it could not be read at the start). A group cannot start
+/// in offline mode, and the application does not switch to offline mode by itself while a group exists.
+///
 /// When the play mode "auto continue" is on and the queue ends, the object asks the server for similar songs
 /// (getSimilarSongs2, for the artist of the last song) and, if there are none, for random songs.
 class Playback : public QObject
@@ -202,6 +209,8 @@ public:
     void shutdown();
 
 Q_SIGNALS:
+    /// A short translated message for the user: songs were skipped because they are not ready offline, or no song can play.
+    void offlineNotice(const QString &message);
     void errorChanged();
     void quitConfirmationRequested();
     void maxStreamBitRateChanged();
@@ -238,6 +247,8 @@ private:
     QString localFile(const Song &song);
     /// The offline cache has other files. The next song of the player gets its file again when its file changed.
     void localFilesChanged(const QStringList &songIds);
+    /// True when the song can play now: the application is online, or the offline cache has its file.
+    bool isPlayable(const Song &song) const;
 
     Session *m_session;
     OfflineManager *m_offline = nullptr;

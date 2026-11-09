@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "core/offline/writequeue.h"
 #include "core/scrobble/playtracker.h"
-#include "core/scrobble/scrobblequeue.h"
 #include "core/scrobble/scrobblestore.h"
 
 #include <QObject>
+#include <QPointer>
 
 #include <memory>
 
@@ -18,7 +19,8 @@ class Session;
 ///
 /// The rule: when the audio of a song runs, the server gets "now playing". When the song has played for at least half of
 /// its length or 4 minutes, whichever is first, and the song is longer than 30 seconds, the play counts. The play goes
-/// into the queue of plays (ScrobbleQueue) with the time at which it started. A song that repeats is a new play.
+/// goes to the server with the time at which it started (WriteQueue): at once when online, and later when the application is offline or
+/// the connection fails. A song that repeats is a new play. The "now playing" call is never kept: it is sent only when online.
 /// Only the time in which the audio runs counts: a seek or a pause adds nothing.
 ///
 /// The user can turn the whole function off ("Scrobble plays") and can turn on the private mode. With one of them, the
@@ -29,8 +31,9 @@ class Session;
 /// After the server took a play, the play count of the song in the library cache goes up by one, and the lists that show it
 /// read the cache again. So the weighted shuffle sees the play.
 ///
-/// The object follows the server of the session like Playback does. The queue of plays is one for each server profile and lives in
-/// app.sqlite. The playback object must be initialized, and the session and the playback object must outlive this object.
+/// The object follows the server of the session like Playback does. The plays wait in the queue of writes of the server profile (library
+/// cache). Plays that an older version kept in app.sqlite move into that queue. The playback object must be initialized, and the session
+/// and the playback object must outlive this object.
 class Scrobbler : public QObject
 {
     Q_OBJECT
@@ -67,17 +70,17 @@ public:
     }
     int pendingCount() const
     {
-        return m_queue ? m_queue->pendingCount() : 0;
+        return m_writes ? m_writes->pendingScrobbleCount() : 0;
     }
     QString errorMessage() const
     {
         return m_errorMessage;
     }
 
-    /// The queue of plays of the active server. Null when no server is set up. For tests.
-    ScrobbleQueue *queue() const
+    /// The queue of writes of the active server. Null when no server is set up. For tests.
+    WriteQueue *queue() const
     {
-        return m_queue.get();
+        return m_writes;
     }
 
 Q_SIGNALS:
@@ -89,6 +92,8 @@ Q_SIGNALS:
 
 private:
     void bindServer();
+    /// Move the plays that an older version stored in app.sqlite into the queue of writes. A play is removed there when the queue has it.
+    void importOldPlays();
     void sendNowPlaying(const Song &song, qint64 startedAtMs);
     void recordPlay(const Song &song, qint64 startedAtMs);
     /// Count one more play of a song in the library cache.
@@ -101,7 +106,7 @@ private:
     PlayTracker m_tracker;
     ScrobbleStore m_store;
     bool m_storeOpen = false;
-    std::unique_ptr<ScrobbleQueue> m_queue;
+    QPointer<WriteQueue> m_writes;
     SubsonicClient *m_client = nullptr;
     QString m_errorMessage;
     bool m_enabled = true;

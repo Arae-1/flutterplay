@@ -3,6 +3,7 @@
 
 #include "core/api/subsonicclient.h"
 #include "core/library/libraryservice.h"
+#include "core/offline/writequeue.h"
 #include "ui/glue/playback.h"
 #include "ui/glue/search.h"
 #include "ui/glue/session.h"
@@ -72,8 +73,8 @@ void Annotations::setStarred(const QVariant &item, bool starred)
 {
     const Target target = targetOf(item);
     SubsonicClient *client = m_session->subsonic();
-    LibraryService *library = m_session->library();
-    if (!target.valid || !client || !library) {
+    WriteQueue *writes = m_session->writeQueue();
+    if (!target.valid || !client || !writes) {
         return;
     }
     // The text is a time stamp like the one of the server. The cache only needs it to be not empty.
@@ -81,31 +82,17 @@ void Annotations::setStarred(const QVariant &item, bool starred)
     applyStar(target.kind, target.id, starredAt);
     setError({});
 
-    // The cache job reads the earlier value in the same step, so that a failed call can put it back.
-    // The answers come later. The server of the session may be another one by then, and its library is another object:
-    // the ids mean nothing to it, and the old library may be gone.
-    library->run<QString>(
-        [kind = target.kind, id = target.id, starredAt](LibraryStore &store) {
-            const QString previous = store.starredAt(kind, id);
-            store.setStarredAt(kind, id, starredAt);
-            return previous;
-        },
-        this,
-        [this, client, target, starred](QString previous) {
-            if (client != m_session->subsonic()) {
-                return;
-            }
-            m_session->library()->notifyChanged();
-            client->setStarred(target.kind, target.id, starred, this, [this, client, target, starred, previous](ApiResult<Nothing> result) {
-                if (result.ok() || client != m_session->subsonic()) {
-                    return;
-                }
-                applyStar(target.kind, target.id, previous);
-                restoreStar(target, previous);
-                setError(starred ? i18nc("@info %1 is the name of a song, an album, or an artist; %2 is the reason", "\"%1\" could not be added to the favorites: %2", target.name, m_session->describe(result.error()))
-                                 : i18nc("@info %1 is the name of a song, an album, or an artist; %2 is the reason", "\"%1\" could not be removed from the favorites: %2", target.name, m_session->describe(result.error())));
-            });
-        });
+    // The queue of writes changes the cache and sends the call, or keeps it for the server (offline, or no connection). The answer comes
+    // later. The server of the session may be another one by then, and its library is another object: the ids mean nothing to it.
+    writes->setStarred(target.kind, target.id, starred, starredAt, this, [this, client, target, starred](const QString &previous, ApiResult<Nothing> result) {
+        if (result.ok() || client != m_session->subsonic()) {
+            return;
+        }
+        applyStar(target.kind, target.id, previous);
+        restoreStar(target, previous);
+        setError(starred ? i18nc("@info %1 is the name of a song, an album, or an artist; %2 is the reason", "\"%1\" could not be added to the favorites: %2", target.name, m_session->describe(result.error()))
+                         : i18nc("@info %1 is the name of a song, an album, or an artist; %2 is the reason", "\"%1\" could not be removed from the favorites: %2", target.name, m_session->describe(result.error())));
+    });
 }
 
 void Annotations::restoreStar(const Target &target, const QString &starredAt)
@@ -127,35 +114,22 @@ void Annotations::setRating(const QVariant &item, int rating)
 {
     const Target target = targetOf(item);
     SubsonicClient *client = m_session->subsonic();
-    LibraryService *library = m_session->library();
-    if (!target.valid || target.kind != ItemKind::Song || !client || !library) {
+    WriteQueue *writes = m_session->writeQueue();
+    if (!target.valid || target.kind != ItemKind::Song || !client || !writes) {
         return;
     }
     rating = qBound(0, rating, 5);
     applyRating(target.id, rating);
     setError({});
 
-    library->run<int>(
-        [id = target.id, rating](LibraryStore &store) {
-            const int previous = store.songRating(id);
-            store.setSongRating(id, rating);
-            return previous;
-        },
-        this,
-        [this, client, target, rating](int previous) {
-            if (client != m_session->subsonic()) {
-                return;
-            }
-            m_session->library()->notifyChanged();
-            client->setRating(target.id, rating, this, [this, client, target, previous](ApiResult<Nothing> result) {
-                if (result.ok() || client != m_session->subsonic()) {
-                    return;
-                }
-                applyRating(target.id, previous);
-                restoreRating(target.id, previous);
-                setError(i18nc("@info %1 is the name of a song; %2 is the reason", "The rating of \"%1\" could not be saved: %2", target.name, m_session->describe(result.error())));
-            });
-        });
+    writes->setRating(target.id, rating, this, [this, client, target](int previous, ApiResult<Nothing> result) {
+        if (result.ok() || client != m_session->subsonic()) {
+            return;
+        }
+        applyRating(target.id, previous);
+        restoreRating(target.id, previous);
+        setError(i18nc("@info %1 is the name of a song; %2 is the reason", "The rating of \"%1\" could not be saved: %2", target.name, m_session->describe(result.error())));
+    });
 }
 
 void Annotations::restoreRating(const QString &songId, int rating)

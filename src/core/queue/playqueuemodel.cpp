@@ -172,16 +172,55 @@ bool PlayQueueModel::announceSongBeforeViews(quint64 previousUid)
     return true;
 }
 
-int PlayQueueModel::nextIndex() const
+void PlayQueueModel::setPlayableFilter(PlayableFilter filter)
 {
+    m_playable = std::move(filter);
+    Q_EMIT playableChanged();
+}
+
+void PlayQueueModel::refreshPlayable()
+{
+    Q_EMIT playableChanged();
+}
+
+bool PlayQueueModel::isPlayable(int row) const
+{
+    if (row < 0 || row >= count()) {
+        return false;
+    }
+    return !m_playable || m_playable(m_entries.at(row).song);
+}
+
+int PlayQueueModel::nextIndex(int *skipped) const
+{
+    if (skipped) {
+        *skipped = 0;
+    }
     const int position = orderPosition();
     if (position < 0) {
         return -1;
     }
-    if (position + 1 < m_order.size()) {
-        return rowOfUid(m_order.at(position + 1));
+    // The walk goes once around the play order at most. It wraps only with the repeat mode "all".
+    const int length = static_cast<int>(m_order.size());
+    int passed = 0;
+    for (int step = 1; step <= length; ++step) {
+        int index = position + step;
+        if (index >= length) {
+            if (m_repeat != RepeatAll) {
+                break;
+            }
+            index -= length;
+        }
+        const int row = rowOfUid(m_order.at(index));
+        if (isPlayable(row)) {
+            if (skipped) {
+                *skipped = passed;
+            }
+            return row;
+        }
+        ++passed;
     }
-    return m_repeat == RepeatAll ? rowOfUid(m_order.first()) : -1;
+    return -1;
 }
 
 QList<int> PlayQueueModel::upcomingRows() const
@@ -198,16 +237,35 @@ QList<int> PlayQueueModel::upcomingRows() const
     return rows;
 }
 
-int PlayQueueModel::previousIndex() const
+int PlayQueueModel::previousIndex(int *skipped) const
 {
+    if (skipped) {
+        *skipped = 0;
+    }
     const int position = orderPosition();
     if (position < 0) {
         return -1;
     }
-    if (position > 0) {
-        return rowOfUid(m_order.at(position - 1));
+    const int length = static_cast<int>(m_order.size());
+    int passed = 0;
+    for (int step = 1; step <= length; ++step) {
+        int index = position - step;
+        if (index < 0) {
+            if (m_repeat != RepeatAll) {
+                break;
+            }
+            index += length;
+        }
+        const int row = rowOfUid(m_order.at(index));
+        if (isPlayable(row)) {
+            if (skipped) {
+                *skipped = passed;
+            }
+            return row;
+        }
+        ++passed;
     }
-    return m_repeat == RepeatAll ? rowOfUid(m_order.last()) : -1;
+    return -1;
 }
 
 bool PlayQueueModel::setCurrentIndex(int row)

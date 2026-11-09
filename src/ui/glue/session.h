@@ -10,6 +10,8 @@
 #include "core/library/libraryservice.h"
 #include "core/library/librarysync.h"
 #include "core/library/profilestore.h"
+#include "core/offline/offlinemode.h"
+#include "core/offline/writequeue.h"
 #include "integration/credentialstore.h"
 
 #include <QDateTime>
@@ -58,6 +60,10 @@ class Session : public QObject
     Q_PROPERTY(QDateTime lastSyncTime READ lastSyncTime NOTIFY lastSyncTimeChanged)
     /// The cache of the library. Null until a server is set up.
     Q_PROPERTY(Araeplay::LibraryService *library READ library NOTIFY libraryChanged)
+    /// The offline mode of the application. It decides when the application uses the network.
+    Q_PROPERTY(Araeplay::OfflineMode *offlineMode READ offlineMode CONSTANT)
+    /// The queue of the writes to the server of the active server. Null when no server is set up.
+    Q_PROPERTY(Araeplay::WriteQueue *writeQueue READ writeQueue NOTIFY libraryChanged)
 
 public:
     enum State {
@@ -121,6 +127,13 @@ public:
     }
     LibraryService *library() const;
 
+    OfflineMode *offlineMode()
+    {
+        return &m_offline;
+    }
+    /// The writes of the user to the server (scrobbles, stars, ratings, the saved play queue) go through this queue. See WriteQueue.
+    WriteQueue *writeQueue() const;
+
     /// The cover art cache of the active server. Null when no server is set up.
     CoverArtCache *coverArtCache() const;
 
@@ -160,7 +173,7 @@ public:
     /// True when the address (as typed) leads to a connection without TLS.
     Q_INVOKABLE bool isPlainHttp(const QString &url) const;
 
-    /// Read the library from the server again. With "force" the sync also reads the albums and songs
+    /// Read the library from the server again. Nothing happens in offline mode. With "force" the sync also reads the albums and songs
     /// when the server reports no change.
     Q_INVOKABLE void refresh(bool force = false);
 
@@ -208,8 +221,16 @@ private:
 
     /// Create the clients for a profile and password.
     std::unique_ptr<Server> makeServer(const ServerProfile &profile, const QString &password);
-    /// Open the library cache of the server, show it, and start a sync.
-    void openLibrary(std::unique_ptr<Server> server);
+    /// Open the library cache of the server and show it. The offline mode then checks the server (see OfflineMode::start()), and the sync
+    /// starts when the server answers. "fresh" is true after a connect of the user: that leaves a manual offline mode.
+    void openLibrary(std::unique_ptr<Server> server, bool fresh);
+    /// The server cannot be reached, or the user chose offline mode. The application shows the library cache. A profile that never
+    /// synced has no cache: then the setup form shows the reason.
+    void checkCachedLibrary();
+    /// The server answered after the state was offline, or at the start: sync the library and send the writes that wait.
+    void serverReachable();
+    /// The time between the open library and the first answer of the server counts as a sync that runs: the sync starts when the server answers.
+    void setAwaitingServer(bool awaiting);
     void discardServer();
     void connectSyncSignals();
     /// Read the time of the last sync from the library cache.
@@ -224,6 +245,7 @@ private:
     CredentialStore *m_credentials;
     QNetworkAccessManager m_manager;
     HttpTransport m_transport;
+    OfflineMode m_offline{&m_transport};
     ProfileStore m_profiles;
 
     State m_state = NoServer;
@@ -236,6 +258,7 @@ private:
     QDateTime m_lastSyncTime;
     std::optional<PendingConnect> m_pendingConnect;
     std::unique_ptr<Server> m_server;
+    bool m_awaitingServer = false;
     int m_connectRun = 0; ///< Changes when a connect attempt starts or ends. Callbacks of an old attempt do nothing.
 };
 } // namespace Araeplay

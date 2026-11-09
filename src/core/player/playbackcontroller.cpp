@@ -44,7 +44,8 @@ PlaybackController::PlaybackController(MpvPlayer *player, PlayQueueModel *queue,
     connect(m_queue, &PlayQueueModel::repeatChanged, this, [this]() {
         m_repeatsDone = 0;
     });
-    for (auto signal : {&PlayQueueModel::contentChanged, &PlayQueueModel::repeatChanged, &PlayQueueModel::shuffleChanged, &PlayQueueModel::currentIndexChanged}) {
+    for (auto signal : {&PlayQueueModel::contentChanged, &PlayQueueModel::repeatChanged, &PlayQueueModel::shuffleChanged, &PlayQueueModel::currentIndexChanged,
+                        &PlayQueueModel::playableChanged}) {
         connect(m_queue, signal, this, &PlaybackController::updateHasNext);
         connect(m_queue, signal, this, &PlaybackController::updatePrefetch);
     }
@@ -261,8 +262,28 @@ void PlaybackController::loadStream(const StreamStart &start)
     updatePrefetch();
 }
 
+void PlaybackController::skipCurrentSong()
+{
+    int skipped = 0;
+    const int row = m_queue->nextIndex(&skipped);
+    if (row < 0) {
+        halt();
+        Q_EMIT noSongCanPlay();
+        return;
+    }
+    // One message for the whole run: the current song and the songs that the step passes.
+    Q_EMIT songsSkipped(skipped + 1);
+    setActive(true);
+    QScopedValueRollback lock(m_prefetchLocked, true);
+    m_queue->goToNext();
+}
+
 void PlaybackController::loadCurrent()
 {
+    if (!m_externalSequencing && m_queue->currentIndex() >= 0 && !m_queue->isPlayable(m_queue->currentIndex())) {
+        skipCurrentSong();
+        return;
+    }
     const Song song = m_queue->currentSong();
     const StreamStart start = streamStartAt(song, m_pendingSeekMs);
     if (start.url.isEmpty()) {
@@ -547,9 +568,13 @@ void PlaybackController::localStop()
 
 void PlaybackController::step(bool forward, bool automatic)
 {
-    const int row = forward ? m_queue->nextIndex() : m_queue->previousIndex();
+    int skipped = 0;
+    const int row = forward ? m_queue->nextIndex(&skipped) : m_queue->previousIndex(&skipped);
     if (row < 0) {
         return;
+    }
+    if (skipped > 0) {
+        Q_EMIT songsSkipped(skipped);
     }
     if (m_active) {
         // A step without a song that loads is no start.

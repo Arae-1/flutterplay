@@ -491,7 +491,7 @@ private Q_SLOTS:
         FakeClock clock;
         Fixture f(this, server, &clock);
         f.connectToServer(server);
-        f.scrobbler->queue()->setRetryDelays(50, 100);
+        f.scrobbler->queue()->setTimings(50, 1);
 
         f.playback.playSong(QVariant::fromValue(song(3)));
         QTRY_VERIFY_WITH_TIMEOUT(f.playback.controller()->positionMs() > 300, waitMs);
@@ -521,7 +521,7 @@ private Q_SLOTS:
         {
             Fixture f(this, server, &clock);
             f.connectToServer(server);
-            f.scrobbler->queue()->setRetryDelays(60'000, 60'000);
+            f.scrobbler->queue()->setTimings(60000, 1);
             f.playback.playSong(QVariant::fromValue(song(4)));
             QTRY_VERIFY_WITH_TIMEOUT(f.playback.controller()->positionMs() > 300, waitMs);
             QTRY_COMPARE_WITH_TIMEOUT(nowPlaying(server).size(), 1, waitMs);

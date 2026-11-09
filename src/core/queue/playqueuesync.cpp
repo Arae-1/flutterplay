@@ -49,8 +49,13 @@ void PlayQueueSync::handleQueueChange()
 
 void PlayQueueSync::restore()
 {
+    if (m_restoring) {
+        return;
+    }
+    m_restoring = true;
     m_client->detectCapabilities(this, [this]() {
         m_client->getPlayQueue(this, [this](ApiResult<ServerPlayQueue> result) {
+            m_restoring = false;
             if (!result.ok()) {
                 Q_EMIT restoreFailed(result.error());
                 return;
@@ -107,7 +112,7 @@ void PlayQueueSync::saveNow()
         ids.append(song.id);
     }
     m_saving = true;
-    m_client->savePlayQueue(ids, m_queue->currentIndex(), m_positionMs, this, [this](ApiResult<Nothing> result) {
+    const auto finish = [this](ApiResult<Nothing> result) {
         m_saving = false;
         if (!result.ok()) {
             Q_EMIT saveFailed(result.error());
@@ -117,6 +122,11 @@ void PlayQueueSync::saveNow()
             m_savePending = false;
             saveNow();
         }
-    });
+    };
+    if (m_save) {
+        m_save(ids, m_queue->currentIndex(), m_positionMs, finish);
+    } else {
+        m_client->savePlayQueue(ids, m_queue->currentIndex(), m_positionMs, this, finish);
+    }
 }
 } // namespace Araeplay

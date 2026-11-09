@@ -56,6 +56,9 @@ public:
 /// ended, makes the next song the current song, and clears itself. With "auto continue", the controller asks
 /// for more songs when the last song of the queue ends (see moreSongsNeeded()).
 /// A song that cannot play is skipped. The controller stops when the queue has no song that plays.
+/// A song that the queue says cannot play (PlayQueueModel::setPlayableFilter(), for example a song that is not ready offline) is skipped
+/// the same way, also at the start of the queue and when the user picks it. The signals songsSkipped() and noSongCanPlay() tell it.
+/// The next file for gapless playback is always a song that can play.
 ///
 /// Gapless playback: while a song plays, the controller tells the player which song follows (MpvPlayer::setNext()).
 /// The queue stays the only source of truth. The controller asks the queue and the play modes again after every
@@ -299,6 +302,11 @@ Q_SIGNALS:
     /// The play that began last is over, and no other play follows: the playback was stopped or halted, the end of the queue
     /// came, or the controller waits for more songs.
     void playEnded();
+    /// Songs of the queue that cannot play now (see PlayQueueModel::setPlayableFilter()) were skipped on the way to the song that plays.
+    /// One signal comes for each step of the user or of the end of a song, with the number of the skipped songs: not one for each song.
+    void songsSkipped(int count);
+    /// No song of the queue can play now. The controller stopped. The queue stays as it is.
+    void noSongCanPlay();
     /// The last song of the queue has ended and the play mode "auto continue" is on. The application answers
     /// with continueWith(). The playback stays in the state "playing" until it does.
     void moreSongsNeeded(const Song &lastSong);
@@ -306,6 +314,8 @@ Q_SIGNALS:
 private:
     /// Load the current song of the queue into the player. This is a new play.
     void loadCurrent();
+    /// The current song cannot play (the filter of the queue). Go to the next song that can play, or stop.
+    void skipCurrentSong();
     /// The stream that starts the current song at "startMs": its address, and the time in the song at which it begins.
     struct StreamStart {
         QString url; ///< The address, or the path of a local file.

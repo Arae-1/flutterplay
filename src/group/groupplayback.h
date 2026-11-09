@@ -53,6 +53,9 @@ class GroupPlayback : public QObject
     Q_PROPERTY(bool inGroup READ inGroup NOTIFY inGroupChanged)
     /// True while a join is under way.
     Q_PROPERTY(bool joining READ isJoining NOTIFY joiningChanged)
+    /// False while the application cannot host or join a group, for example in offline mode: a group needs the server for the songs.
+    /// host() and join() then do nothing and send unavailable(). A group that exists is not affected.
+    Q_PROPERTY(bool available READ isAvailable NOTIFY availableChanged)
     /// True while a member has lost the connection to the host and joins again (see reconnecting()). inGroup stays true.
     Q_PROPERTY(bool reconnecting READ isReconnecting NOTIFY reconnectingChanged)
     Q_PROPERTY(Role role READ role NOTIFY roleChanged)
@@ -256,7 +259,16 @@ public:
     Q_INVOKABLE void reject(quint64 suggestionId);
     Q_INVOKABLE void withdraw(quint64 suggestionId);
 
+    bool isAvailable() const
+    {
+        return m_available;
+    }
+    void setAvailable(bool available);
+
 Q_SIGNALS:
+    void availableChanged();
+    /// host() or join() was refused because the group is not available (see the property "available").
+    void unavailable();
     void inGroupChanged();
     void joiningChanged();
     void reconnectingChanged();
@@ -296,6 +308,7 @@ Q_SIGNALS:
 
 private:
     class Delegate;
+    bool m_available = true;
     struct HostRig;
     struct MemberRig;
     /// The own queue of the user, kept aside while the device is in a group.

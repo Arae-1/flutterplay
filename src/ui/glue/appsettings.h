@@ -159,6 +159,9 @@ public:
     /// A stored value that is not valid gives the default. A new value is written at once.
     OfflineSettings offlineSettings() const;
     void setOfflineSettings(const OfflineSettings &settings);
+    /// The choice of the user for offline mode. It stays until the user changes it.
+    bool manualOffline() const;
+    void setManualOffline(bool manual);
 
     /// Set the options of a page back to the default values. The object that the page needs must be bound before.
     /// General: restore the queue and close to tray. Playback: scrobbling, the lookup on lrclib.net, the notification for a new song, and the write interval of the queue. Audio: the streaming bit rate and ReplayGain.

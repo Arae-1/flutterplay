@@ -312,9 +312,21 @@ void GroupPlayback::stopBrowsing()
 
 // ---- The life of the group ----
 
+void GroupPlayback::setAvailable(bool available)
+{
+    if (m_available != available) {
+        m_available = available;
+        Q_EMIT availableChanged();
+    }
+}
+
 bool GroupPlayback::host(const QString &groupName, const QString &displayName, GroupMode mode, quint16 port)
 {
     if (m_role != Role::None || m_joining) {
+        return false;
+    }
+    if (!m_available) {
+        Q_EMIT unavailable();
         return false;
     }
     m_groupId = randomId();
@@ -399,6 +411,10 @@ void GroupPlayback::attachHostRig(HostRig *rig)
 void GroupPlayback::join(const QString &address, quint16 port, const QString &key, const QString &name)
 {
     if (m_role != Role::None || m_joining) {
+        return;
+    }
+    if (!m_available) {
+        Q_EMIT unavailable();
         return;
     }
     m_rejoin = {address, port, key, name, randomId()};

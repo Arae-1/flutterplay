@@ -2,7 +2,6 @@
 araeplay_add_module(scrobble
     SOURCES
         playtracker.cpp
-        scrobblequeue.cpp
         scrobblerule.cpp
         scrobblestore.cpp
     PUBLIC_LIBS Araeplay::api Araeplay::library Qt6::Core Qt6::Sql)

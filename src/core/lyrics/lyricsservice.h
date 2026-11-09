@@ -91,6 +91,13 @@ public:
     /// Set the local source, or an empty function for none.
     void setLocalSource(LocalSource source);
 
+    /// In offline mode the service asks no server and not lrclib.net. A song that the cache and the local source do not have gives the
+    /// result Failed, which is not cached.
+    void setOffline(bool offline)
+    {
+        m_offline = offline;
+    }
+
     LyricsCache &cache()
     {
         return m_cache;
@@ -109,6 +116,7 @@ private:
     SubsonicClient *m_client = nullptr;
     bool m_lookupOnLrclib = false;
     LocalSource m_localSource;
+    bool m_offline = false;
     LyricsCache m_cache;
 };
 } // namespace Araeplay

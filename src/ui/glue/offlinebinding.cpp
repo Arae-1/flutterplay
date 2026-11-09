@@ -19,9 +19,26 @@ OfflineBinding::OfflineBinding(Session *session, OfflineManager *manager, Lyrics
     // The manager calls this while it holds the new folder. The settings keep the folder for the next start.
     connect(m_manager, &OfflineManager::settingsChanged, m_settings, &AppSettings::setOfflineSettings);
 
+    // The state of the offline mode is the stored choice at the start. The signals are connected before, so the manager and the lyrics
+    // service follow the first state too.
+    OfflineMode *mode = m_session->offlineMode();
+    connect(mode, &OfflineMode::stateChanged, this, &OfflineBinding::applyMode);
+    connect(mode, &OfflineMode::manualOfflineChanged, m_settings, &AppSettings::setManualOffline);
+    mode->setManualOffline(m_settings->manualOffline());
+
     applySettings();
     bindServer();
+    applyMode();
     m_manager->start();
+}
+
+void OfflineBinding::applyMode()
+{
+    const bool offline = m_session->offlineMode()->isOffline();
+    m_manager->setAllowed(!offline);
+    if (m_lyrics) {
+        m_lyrics->setOffline(offline);
+    }
 }
 
 void OfflineBinding::bindServer()

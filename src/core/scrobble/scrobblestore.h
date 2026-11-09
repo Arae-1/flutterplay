@@ -15,6 +15,9 @@ struct PendingScrobble {
 
 /// The plays that the server has not accepted yet, in the application database (app.sqlite).
 ///
+/// Older versions kept the plays that wait for the server here. Now the queue of writes (WriteQueue) in the library cache keeps them.
+/// The class stays so that the application can move the plays of an older version into that queue.
+///
 /// Each play is one row. A row stays until the owner removes it, so a play is not lost when the program ends or
 /// crashes. The class opens its own connection to the file, next to the connection of the profile store. Both bring the
 /// schema to the newest version. A write is one statement and is on disk when the call returns.

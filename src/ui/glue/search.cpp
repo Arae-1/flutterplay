@@ -2,6 +2,7 @@
 #include "ui/glue/search.h"
 
 #include "core/api/subsonicclient.h"
+#include "core/library/libraryservice.h"
 #include "ui/glue/session.h"
 
 namespace Araeplay
@@ -83,6 +84,45 @@ void Search::setSongRating(const QString &id, int rating)
     }
 }
 
+void Search::searchOffline(const QString &query, int run)
+{
+    LibraryService *library = m_session->library();
+    if (!library) {
+        setState(Done);
+        return;
+    }
+    // The server is not asked. The search reads the library cache, and only what is ready offline.
+    library->run<SearchResults>(
+        [query](LibraryStore &store) {
+            SearchResults results;
+            LibraryQuery filter;
+            filter.playableOnly = true;
+            filter.text = query;
+            filter.entity = LibraryEntity::Artist;
+            for (const QVariant &row : store.fetch(filter, 0, kResultsPerKind)) {
+                results.artists.append(row.value<Artist>());
+            }
+            filter.entity = LibraryEntity::Album;
+            for (const QVariant &row : store.fetch(filter, 0, kResultsPerKind)) {
+                results.albums.append(row.value<Album>());
+            }
+            filter.entity = LibraryEntity::Song;
+            for (const QVariant &row : store.fetch(filter, 0, kResultsPerKind)) {
+                results.songs.append(row.value<Song>());
+            }
+            return results;
+        },
+        this,
+        [this, run](SearchResults results) {
+            if (run != m_run) {
+                return;
+            }
+            m_results = std::move(results);
+            Q_EMIT resultsChanged();
+            setState(Done);
+        });
+}
+
 void Search::search(const QString &text)
 {
     const QString query = text.trimmed();
@@ -98,6 +138,10 @@ void Search::search(const QString &text)
         Q_EMIT queryChanged();
     }
     setState(Searching);
+    if (m_session->offlineMode()->isOffline()) {
+        searchOffline(query, run);
+        return;
+    }
     client->search(query, kResultsPerKind, this, [this, run](ApiResult<SearchResults> result) {
         if (run != m_run) {
             return;

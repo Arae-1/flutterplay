@@ -41,6 +41,7 @@ const QString kOfflineGroup = QStringLiteral("Offline");
 const QString kStorageDirectoryKey = QStringLiteral("StorageDirectory");
 const QString kQualityKey = QStringLiteral("Quality");
 const QString kStorageChosenKey = QStringLiteral("StorageChosen");
+const QString kManualOfflineKey = QStringLiteral("ManualOffline");
 const QString kGroupGroup = QStringLiteral("Group");
 const QString kLatencyOffsetKey = QStringLiteral("LatencyOffsetMs");
 const QString kQueueGroup = QStringLiteral("Queue");
@@ -321,6 +322,21 @@ void AppSettings::setOfflineSettings(const OfflineSettings &settings)
     group.writeEntry(kStorageChosenKey, clean.storageChosen);
     m_config->sync();
     Q_EMIT offlineSettingsChanged();
+}
+
+bool AppSettings::manualOffline() const
+{
+    return KConfigGroup(m_config, kOfflineGroup).readEntry(kManualOfflineKey, false);
+}
+
+void AppSettings::setManualOffline(bool manual)
+{
+    if (manual == manualOffline()) {
+        return;
+    }
+    KConfigGroup group(m_config, kOfflineGroup);
+    group.writeEntry(kManualOfflineKey, manual);
+    m_config->sync();
 }
 
 void AppSettings::bindGroup(GroupPlayback *group)

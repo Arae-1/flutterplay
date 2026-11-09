@@ -11,7 +11,8 @@ namespace Araeplay
 class Session;
 class SubsonicClient;
 
-/// A search on the server with the OpenSubsonic call search3. The call only reads.
+/// A search on the server with the OpenSubsonic call search3. The call only reads. In offline mode the search reads the library cache: the
+/// artists, albums, and songs that are ready offline and whose names hold the text.
 ///
 /// A new search replaces the running one: the answer of the old search is ignored. The results stay until
 /// the next search ends or clear() runs. When the server of the session goes away, the results are cleared.
@@ -95,6 +96,7 @@ private:
     }
 
     void setState(State state, const QString &errorMessage = {});
+    void searchOffline(const QString &query, int run);
 
     Session *m_session;
     SubsonicClient *m_client = nullptr;

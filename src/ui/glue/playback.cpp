@@ -75,8 +75,15 @@ QString Playback::localFile(const Song &song)
     return {};
 }
 
+bool Playback::isPlayable(const Song &song) const
+{
+    // The index of the files is in memory. The function never reads the database or the disk.
+    return !m_session->offlineMode()->isOffline() || (m_offline && m_offline->localFiles()->hasSong(song.id));
+}
+
 void Playback::localFilesChanged(const QStringList &songIds)
 {
+    m_queue.refreshPlayable();
     if (!m_controller || !m_controller->isActive()) {
         return;
     }
@@ -106,10 +113,26 @@ bool Playback::initialize(const MpvPlayer::Options &options, QString *error)
         // The change can come while the controller chooses a file, so the reaction waits for the event loop.
         connect(m_offline->localFiles(), &OfflineLocalFiles::changed, this, &Playback::localFilesChanged, Qt::QueuedConnection);
     }
+    m_queue.setPlayableFilter([this](const Song &song) {
+        return isPlayable(song);
+    });
+    connect(m_session->offlineMode(), &OfflineMode::stateChanged, &m_queue, &PlayQueueModel::refreshPlayable);
+    connect(m_session->offlineMode(), &OfflineMode::wentOnline, this, [this]() {
+        // The stored queue could not be read at the start. The queue that the user made in the meantime wins (see PlayQueueSync).
+        if (m_sync && !m_sync->isEnabled() && m_restoreQueue) {
+            m_sync->restore();
+        }
+    });
+    connect(m_controller.get(), &PlaybackController::songsSkipped, this, [this](int count) {
+        Q_EMIT offlineNotice(i18ncp("@info:status", "One song that is not available offline was skipped.", "%1 songs that are not available offline were skipped.", count));
+    });
+    connect(m_controller.get(), &PlaybackController::noSongCanPlay, this, [this]() {
+        Q_EMIT offlineNotice(i18nc("@info:status", "None of the songs in the queue is available offline."));
+    });
     m_controller->setStreamUrlProvider([this](const Song &song) {
-        // The address holds the login token. It goes to the player and nowhere else.
+        // The address holds the login token. It goes to the player and nowhere else. In offline mode the player opens no address.
         const SubsonicClient *client = m_session->subsonic();
-        return client ? client->streamUrl(song.id, m_maxStreamBitRate).toString(QUrl::FullyEncoded) : QString();
+        return client && !m_session->offlineMode()->isOffline() ? client->streamUrl(song.id, m_maxStreamBitRate).toString(QUrl::FullyEncoded) : QString();
     });
     m_controller->setSeekUrlProvider([this](const Song &song, int offsetSeconds) {
         // A stream that the server sends as it is can seek by bytes. The server transcodes a song when its bit rate is above the limit.
@@ -119,7 +142,7 @@ bool Playback::initialize(const MpvPlayer::Options &options, QString *error)
         // with the ability to seek.
         const SubsonicClient *client = m_session->subsonic();
         const bool unknownRateIsFine = song.bitRate <= 0 && m_group && m_group->inGroup();
-        if (!client || !client->capabilities().transcodeOffset || m_maxStreamBitRate <= 0
+        if (!client || m_session->offlineMode()->isOffline() || !client->capabilities().transcodeOffset || m_maxStreamBitRate <= 0
             || (song.bitRate <= m_maxStreamBitRate && !unknownRateIsFine)) {
             return QString();
         }
@@ -168,6 +191,18 @@ void Playback::createGroup()
     connect(m_group.get(), &GroupPlayback::inGroupChanged, this, [this]() {
         setQueueSyncSuspended(m_group->inGroup());
     });
+    // A group needs the server, so it is not available in offline mode. The mode does not switch by itself while a group exists.
+    OfflineMode *mode = m_session->offlineMode();
+    const auto followGroup = [this, mode]() {
+        mode->setGroupActive(m_group->inGroup() || m_group->isJoining());
+    };
+    connect(m_group.get(), &GroupPlayback::inGroupChanged, mode, followGroup);
+    connect(m_group.get(), &GroupPlayback::joiningChanged, mode, followGroup);
+    const auto followMode = [this, mode]() {
+        m_group->setAvailable(mode->groupAvailable());
+    };
+    connect(mode, &OfflineMode::stateChanged, m_group.get(), followMode);
+    followMode();
     connect(m_group.get(), &GroupPlayback::roleChanged, this, [this]() {
         if (m_group->role() == GroupPlayback::Role::Host) {
             refreshProbeSamples();
@@ -328,6 +363,14 @@ void Playback::bindServer()
     timing.positionIntervalMs = m_queueWriteInterval * 1000;
     m_sync = std::make_unique<PlayQueueSync>(client, &m_queue, timing);
     m_sync->setSuspended(m_queueSyncSuspended);
+    // The queue of writes sends the queue at once when online, and keeps the last queue for the server in offline mode.
+    m_sync->setSaveFunction([this](const QStringList &songIds, int currentIndex, qint64 positionMs, std::function<void(ApiResult<Nothing>)> done) {
+        if (WriteQueue *writes = m_session->writeQueue()) {
+            writes->savePlayQueue(songIds, currentIndex, positionMs, this, std::move(done));
+        } else {
+            done(ApiError{ApiError::Kind::Storage, QStringLiteral("There is no server."), 0});
+        }
+    });
     connect(m_sync.get(), &PlayQueueSync::restored, this, [this](const ServerPlayQueue &stored) {
         m_controller->restore(stored.songs, stored.currentIndex, stored.positionMs);
     });
@@ -355,7 +398,8 @@ void Playback::setQueueSyncSuspended(bool suspended)
 void Playback::findMoreSongs(const Song &lastSong)
 {
     SubsonicClient *client = m_client;
-    if (!client) {
+    // Offline mode has no source of more songs: they come from the server.
+    if (!client || m_session->offlineMode()->isOffline()) {
         m_controller->continueWith({});
         return;
     }

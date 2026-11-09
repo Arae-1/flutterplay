@@ -79,13 +79,30 @@ void Scrobbler::bindServer()
     if (client == m_client) {
         return;
     }
-    m_queue.reset();
+    if (m_writes) {
+        m_writes->disconnect(this);
+    }
+    m_writes = nullptr;
     m_client = client;
     setError({});
     Q_EMIT pendingCountChanged();
     if (!client) {
         return;
     }
+    m_writes = m_session->writeQueue();
+    connect(m_writes, &WriteQueue::pendingChanged, this, &Scrobbler::pendingCountChanged);
+    connect(m_writes, &WriteQueue::scrobbleSubmitted, this, [this](const QString &songId) {
+        countPlayInCache(songId);
+    });
+    connect(m_writes, &WriteQueue::storageFailed, this, [this](const QString &message) {
+        setError(i18nc("@info", "Plays cannot be saved for the server: %1", message));
+    });
+    Q_EMIT pendingCountChanged();
+    importOldPlays();
+}
+
+void Scrobbler::importOldPlays()
+{
     if (!m_storeOpen) {
         m_storeOpen = m_store.open(m_session->dataDirectory() + QLatin1String("/app.sqlite"));
     }
@@ -93,23 +110,31 @@ void Scrobbler::bindServer()
         setError(i18nc("@info", "Plays cannot be saved for the server: %1", m_store.lastError()));
         return;
     }
-
-    m_queue = std::make_unique<ScrobbleQueue>(&m_store, client, m_session->profileId());
-    connect(m_queue.get(), &ScrobbleQueue::pendingChanged, this, &Scrobbler::pendingCountChanged);
-    connect(m_queue.get(), &ScrobbleQueue::submitted, this, [this](const QString &songId) {
-        countPlayInCache(songId);
+    // A play stays in the old store until the queue of writes has it. A stop between the two steps gives the play twice to the
+    // queue at the next start, and the queue keeps one play for a song and a time.
+    const QString profileId = m_session->profileId();
+    const QList<PendingScrobble> old = m_store.pending(profileId, 100'000);
+    if (old.isEmpty()) {
+        return;
+    }
+    QList<WriteQueue::Play> plays;
+    for (const PendingScrobble &play : old) {
+        plays.append({play.songId, play.playedAtMs});
+    }
+    m_writes->adoptScrobbles(plays, this, [this, old, writes = m_writes](bool stored) {
+        if (!stored || writes != m_writes) {
+            return;
+        }
+        for (const PendingScrobble &play : old) {
+            m_store.remove(play.id);
+        }
     });
-    connect(m_queue.get(), &ScrobbleQueue::storageFailed, this, [this](const QString &message) {
-        setError(i18nc("@info", "Plays cannot be saved for the server: %1", message));
-    });
-    Q_EMIT pendingCountChanged();
-    // The plays of an earlier run go out now.
-    m_queue->flush();
 }
 
 void Scrobbler::sendNowPlaying(const Song &song, qint64 startedAtMs)
 {
-    if (!isRecording() || !m_client) {
+    // The call is never kept for later. Offline, the next song replaces it anyway.
+    if (!isRecording() || !m_client || m_session->offlineMode()->isOffline()) {
         return;
     }
     // The server shows the song as "now playing". A failed call is not worth a retry: the next song replaces it.
@@ -118,8 +143,8 @@ void Scrobbler::sendNowPlaying(const Song &song, qint64 startedAtMs)
 
 void Scrobbler::recordPlay(const Song &song, qint64 startedAtMs)
 {
-    if (isRecording() && m_queue) {
-        m_queue->enqueue(song.id, startedAtMs);
+    if (isRecording() && m_writes) {
+        m_writes->scrobble(song.id, startedAtMs, this, [](ApiResult<Nothing>) {});
     }
 }
 
