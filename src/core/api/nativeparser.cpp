@@ -24,6 +24,7 @@ Song parseSong(const QJsonObject &object)
     song.starredAt = object.value(QStringLiteral("starredAt")).toString();
     song.rating = object.value(QStringLiteral("rating")).toInt();
     song.playCount = object.value(QStringLiteral("playCount")).toInteger();
+    song.updatedAt = object.value(QStringLiteral("updatedAt")).toString();
 
     const auto optionalNumber = [&object](const char *key) {
         const QJsonValue value = object.value(QLatin1String(key));

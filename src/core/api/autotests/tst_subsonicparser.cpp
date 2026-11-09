@@ -312,6 +312,17 @@ private Q_SLOTS:
         QVERIFY(song.coverArtId.isEmpty());
     }
 
+    void nativeSongHasTheUpdateTimeAndTheOpenSubsonicSongHasNone()
+    {
+        const Song native = NativeParser::parseSong(object(R"({"id":"s1","updatedAt":"2026-05-06T07:08:09.5Z"})"));
+        QCOMPARE(native.updatedAt, QStringLiteral("2026-05-06T07:08:09.5Z"));
+        QVERIFY(NativeParser::parseSong(object(R"({"id":"s1"})")).updatedAt.isEmpty());
+        // The field "created" of an OpenSubsonic song is not the update time of the file.
+        const auto song = SubsonicParser::parseSongResponse(object(R"({"song":{"id":"s1","created":"2026-05-06T07:08:09Z"}})"));
+        QVERIFY(song.ok());
+        QVERIFY(song.value().updatedAt.isEmpty());
+    }
+
     void nativeSongOfTheRealServer()
     {
         // A real record: a fractional duration, and no starredAt, rating, or playCount.

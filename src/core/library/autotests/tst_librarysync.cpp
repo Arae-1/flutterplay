@@ -158,6 +158,25 @@ private Q_SLOTS:
         QCOMPARE(songs.first().value<Song>().trackNumber, 1);
     }
 
+    void updateTimeOfTheFileComesFromTheNativeApiOnly()
+    {
+        for (const bool native : {true, false}) {
+            Environment env(1, 1, 3);
+            env.server.nativeEnabled = native;
+            env.server.songUpdatedAt.insert(QStringLiteral("s0-0-1"), QStringLiteral("2026-03-03T03:03:03Z"));
+            QVERIFY(env.runSync());
+            const QVariantList songs = env.read<QVariantList>([](LibraryStore &store) {
+                return store.fetch(query(LibraryEntity::Song), 0, 100);
+            });
+            QCOMPARE(songs.size(), 3);
+            for (const QVariant &row : songs) {
+                const Song song = row.value<Song>();
+                const QString expected = song.id == QLatin1String("s0-0-1") ? QStringLiteral("2026-03-03T03:03:03Z") : QString::fromLatin1(FakeNavidrome::kDefaultUpdatedAt);
+                QCOMPARE(song.updatedAt, native ? expected : QString());
+            }
+        }
+    }
+
     void theEndOfASyncStoresItsTime()
     {
         Environment env(2, 2, 4);

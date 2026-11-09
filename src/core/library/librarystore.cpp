@@ -20,7 +20,7 @@ const char *const kArtistColumns = "id, name, sort_name, album_count, cover_art_
 const char *const kAlbumColumns = "id, name, sort_name, artist_id, artist_name, year, genre, song_count, duration_ms, cover_art_id, created_at, starred_at, rating";
 const char *const kSongColumns =
     "id, album_id, album_name, artist_id, artist_name, title, track_no, disc_no, duration_ms, year, genre, suffix, bitrate, size, path, "
-    "cover_art_id, starred_at, rating, play_count, rg_track_gain, rg_album_gain, rg_track_peak, rg_album_peak";
+    "cover_art_id, starred_at, rating, play_count, rg_track_gain, rg_album_gain, rg_track_peak, rg_album_peak, updated_at";
 const char *const kGenreColumns = "name, song_count, album_count";
 const char *const kPlaylistColumns = "id, name, owner, public, song_count, duration_ms, updated_at, cover_art_id";
 
@@ -103,6 +103,7 @@ Song songFromRow(const QSqlQuery &q)
     song.replayGainAlbumGain = doubleOrNaN(q.value(20));
     song.replayGainTrackPeak = doubleOrNaN(q.value(21));
     song.replayGainAlbumPeak = doubleOrNaN(q.value(22));
+    song.updatedAt = q.value(23).toString();
     return song;
 }
 
@@ -432,14 +433,16 @@ bool LibraryStore::upsertSongs(const QList<Song> &songs, int generation)
         query.prepare(QStringLiteral(
             "INSERT INTO song(id, album_id, album_name, artist_id, artist_name, title, sort_key, track_no, disc_no, duration_ms, year, genre, "
             "suffix, bitrate, size, path, cover_art_id, starred_at, rating, play_count, rg_track_gain, rg_album_gain, rg_track_peak, "
-            "rg_album_peak, seen) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "rg_album_peak, updated_at, seen) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(id) DO UPDATE SET album_id = excluded.album_id, album_name = excluded.album_name, artist_id = excluded.artist_id, "
             "artist_name = excluded.artist_name, title = excluded.title, sort_key = excluded.sort_key, track_no = excluded.track_no, "
             "disc_no = excluded.disc_no, duration_ms = excluded.duration_ms, year = excluded.year, genre = excluded.genre, "
             "suffix = excluded.suffix, bitrate = excluded.bitrate, size = excluded.size, path = excluded.path, "
             "cover_art_id = excluded.cover_art_id, starred_at = excluded.starred_at, rating = excluded.rating, "
             "play_count = excluded.play_count, rg_track_gain = excluded.rg_track_gain, rg_album_gain = excluded.rg_album_gain, "
-            "rg_track_peak = excluded.rg_track_peak, rg_album_peak = excluded.rg_album_peak, seen = excluded.seen"));
+            "rg_track_peak = excluded.rg_track_peak, rg_album_peak = excluded.rg_album_peak, "
+            // An answer without the update time (OpenSubsonic) does not know it. It does not erase a value that the native API gave.
+            "updated_at = CASE WHEN excluded.updated_at = '' THEN song.updated_at ELSE excluded.updated_at END, seen = excluded.seen"));
         for (const Song &song : songs) {
             int column = 0;
             query.bindValue(column++, text(song.id));
@@ -466,6 +469,7 @@ bool LibraryStore::upsertSongs(const QList<Song> &songs, int generation)
             query.bindValue(column++, nullableDouble(song.replayGainAlbumGain));
             query.bindValue(column++, nullableDouble(song.replayGainTrackPeak));
             query.bindValue(column++, nullableDouble(song.replayGainAlbumPeak));
+            query.bindValue(column++, text(song.updatedAt));
             query.bindValue(column++, generation);
             if (!query.exec()) {
                 return fail(query.lastError().text());

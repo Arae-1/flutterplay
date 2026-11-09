@@ -623,7 +623,7 @@ private Q_SLOTS:
             OfflineStore store(library);
             QVERIFY(store.pinSong(QStringLiteral("old-song"), QStringLiteral("Old title"), QStringLiteral("cv")));
             QVERIFY(store.recordFinished(finished(QStringLiteral("old-song"))));
-            QCOMPARE(column(library, QStringLiteral("PRAGMA user_version")), ids({"3"}));
+            QCOMPARE(column(library, QStringLiteral("PRAGMA user_version")), ids({"4"}));
         }
         {
             // The data stays after a new start, and a second migration does nothing.

@@ -107,6 +107,7 @@ struct Song {
     Q_PROPERTY(int rating MEMBER rating)
     Q_PROPERTY(qint64 playCount MEMBER playCount)
     Q_PROPERTY(QString coverArtKey READ coverArtKey)
+    Q_PROPERTY(QString updatedAt MEMBER updatedAt)
 
 public:
     QString id{};
@@ -128,6 +129,10 @@ public:
     QString starredAt{};
     int rating = 0;
     qint64 playCount = 0;
+    /// The update time of the file on the server (the modification time of the file). Only the native API of Navidrome sends it.
+    /// The OpenSubsonic answers hold no such value: their "created" is the time of the first scan or the update time,
+    /// depending on a server setting, so the parser does not use it. Empty when the value is not known.
+    QString updatedAt{};
     // ReplayGain values. NaN means that the server sent no value.
     double replayGainTrackGain = qQNaN();
     double replayGainAlbumGain = qQNaN();

@@ -143,6 +143,58 @@ private Q_SLOTS:
         QCOMPARE(rows.first().value<Album>().name, QStringLiteral("New"));
     }
 
+    void updateTimeOfASongIsStoredAndAnAnswerWithoutItKeepsTheValue()
+    {
+        LibraryStore store;
+        QVERIFY(store.open(QStringLiteral(":memory:")));
+        Song song = makeSong(QStringLiteral("s1"), QStringLiteral("One"));
+        song.updatedAt = QStringLiteral("2026-01-02T03:04:05Z");
+        QVERIFY(store.upsertSongs({song}, 1));
+        QCOMPARE(store.songsByIds({QStringLiteral("s1")}).first().updatedAt, QStringLiteral("2026-01-02T03:04:05Z"));
+
+        // An OpenSubsonic answer does not know the time. It does not erase the value.
+        song.updatedAt.clear();
+        song.title = QStringLiteral("Two");
+        QVERIFY(store.upsertSongs({song}, 2));
+        const Song kept = store.songsByIds({QStringLiteral("s1")}).first();
+        QCOMPARE(kept.title, QStringLiteral("Two"));
+        QCOMPARE(kept.updatedAt, QStringLiteral("2026-01-02T03:04:05Z"));
+
+        song.updatedAt = QStringLiteral("2026-06-06T00:00:00Z");
+        QVERIFY(store.upsertSongs({song}, 3));
+        QCOMPARE(store.songsByIds({QStringLiteral("s1")}).first().updatedAt, QStringLiteral("2026-06-06T00:00:00Z"));
+    }
+
+    void migrationToVersionFourMakesTheNextSyncReadAllSongs()
+    {
+        QTemporaryDir directory;
+        const QString path = directory.filePath(QStringLiteral("library.sqlite"));
+        {
+            // A cache of schema version 3: no column updated_at, and a last scan time that lets a sync skip the content.
+            LibraryStore store;
+            QVERIFY(store.open(path));
+            QVERIFY(store.upsertSongs({makeSong(QStringLiteral("s1"), QStringLiteral("One"))}, 1));
+            QVERIFY(store.setSyncState(QStringLiteral("last_scan"), QStringLiteral("T")));
+            QVERIFY(store.setSyncState(QStringLiteral("content_complete"), QStringLiteral("1")));
+            QSqlDatabase db = store.connection();
+            QVERIFY(QSqlQuery(db).exec(QStringLiteral("ALTER TABLE song DROP COLUMN updated_at")));
+            QVERIFY(QSqlQuery(db).exec(QStringLiteral("PRAGMA user_version = 3")));
+        }
+        LibraryStore store;
+        QVERIFY2(store.open(path), qPrintable(store.lastError()));
+        QCOMPARE(store.syncState(QStringLiteral("last_scan")), QString());
+        // The songs stay, and the new column is empty.
+        const QList<Song> songs = store.songsByIds({QStringLiteral("s1")});
+        QCOMPARE(songs.size(), 1);
+        QVERIFY(songs.first().updatedAt.isEmpty());
+        // The scan time is reset once: the next migration run does not touch a new value.
+        QVERIFY(store.setSyncState(QStringLiteral("last_scan"), QStringLiteral("U")));
+        store.close();
+        LibraryStore again;
+        QVERIFY(again.open(path));
+        QCOMPARE(again.syncState(QStringLiteral("last_scan")), QStringLiteral("U"));
+    }
+
     void songsByIdsGivesTheKnownSongs()
     {
         LibraryStore store;
