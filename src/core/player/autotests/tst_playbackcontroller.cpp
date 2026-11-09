@@ -169,6 +169,106 @@ private Q_SLOTS:
         QCOMPARE(asked, (QStringList{QStringLiteral("long"), QStringLiteral("a"), QStringLiteral("a")}));
     }
 
+    void aLocalFileComesBeforeTheAddress()
+    {
+        auto f = makeFixture();
+        QStringList streams;
+        QStringList files;
+        f->controller->setStreamUrlProvider([&streams](const Song &song) {
+            streams.append(song.id);
+            return QString(); // A song that would stream cannot play here.
+        });
+        f->controller->setLocalFileProvider([this, &files](const Song &song) {
+            files.append(song.id);
+            return m_files.value(song.id);
+        });
+        f->queue.append(songs({QStringLiteral("a"), QStringLiteral("b")}, 1000));
+        f->controller->play();
+        // The current song and the next song play from the files. The address is never asked.
+        QTRY_COMPARE_WITH_TIMEOUT(f->queue.currentIndex(), 1, waitMs);
+        QVERIFY(f->controller->isPlaying());
+        QVERIFY(streams.isEmpty());
+        QVERIFY(files.contains(QStringLiteral("a")));
+        QVERIFY(files.contains(QStringLiteral("b")));
+        QTRY_VERIFY_WITH_TIMEOUT(!f->controller->isPlaying(), waitMs);
+    }
+
+    void aSongWithoutALocalFileUsesTheAddressAndTheNextSongCanBeLocal()
+    {
+        auto f = makeFixture();
+        QStringList streams;
+        f->controller->setStreamUrlProvider([this, &streams](const Song &song) {
+            streams.append(song.id);
+            return m_files.value(song.id);
+        });
+        f->controller->setLocalFileProvider([this](const Song &song) {
+            return song.id == QLatin1String("b") ? m_files.value(song.id) : QString();
+        });
+        f->queue.append(songs({QStringLiteral("a"), QStringLiteral("b")}, 1000));
+        f->controller->play();
+        QTRY_COMPARE_WITH_TIMEOUT(f->queue.currentIndex(), 1, waitMs);
+        QCOMPARE(streams, (QStringList{QStringLiteral("a")}));
+        QTRY_VERIFY_WITH_TIMEOUT(!f->controller->isPlaying(), waitMs);
+    }
+
+    void aSeekInALocalFileSeeksInTheFileAndAsksNoOffsetStream()
+    {
+        auto f = makeFixture();
+        QList<int> asked;
+        setOffsetStreams(*f->controller, asked);
+        f->controller->setLocalFileProvider([this](const Song &song) {
+            return m_files.value(song.id);
+        });
+        f->queue.append(songs({QStringLiteral("long")}, 30000));
+        QSignalSpy loaded(&f->player, &MpvPlayer::fileLoaded);
+        f->controller->play();
+        QTRY_COMPARE_WITH_TIMEOUT(f->player.state(), PlaybackState::Playing, waitMs);
+        f->controller->seek(20500);
+        QVERIFY(asked.isEmpty());
+        QTRY_VERIFY_WITH_TIMEOUT(f->controller->positionMs() >= 20400, waitMs);
+        QCOMPARE(loaded.count(), 1);
+        QVERIFY(f->controller->isPlaying());
+    }
+
+    void aSongThatGetsALocalFileWhilePlayingChangesToTheFileAtTheSeek()
+    {
+        auto f = makeFixture();
+        bool hasFile = false;
+        f->controller->setLocalFileProvider([this, &hasFile](const Song &song) {
+            return hasFile ? m_files.value(song.id) : QString();
+        });
+        f->queue.append(songs({QStringLiteral("long")}, 30000));
+        QSignalSpy loaded(&f->player, &MpvPlayer::fileLoaded);
+        f->controller->play();
+        QTRY_COMPARE_WITH_TIMEOUT(f->player.state(), PlaybackState::Playing, waitMs);
+        hasFile = true;
+        f->controller->seek(20500);
+        QTRY_COMPARE_WITH_TIMEOUT(loaded.count(), 2, waitMs);
+        QTRY_VERIFY_WITH_TIMEOUT(f->controller->positionMs() >= 20400, waitMs);
+        // The file is a local file now. The next seek stays in it.
+        f->controller->seek(10000);
+        QTRY_VERIFY_WITH_TIMEOUT(f->controller->positionMs() >= 9900 && f->controller->positionMs() < 12000, waitMs);
+        QCOMPARE(loaded.count(), 2);
+    }
+
+    void theExternalSequencingNeverUsesALocalFile()
+    {
+        auto f = makeFixture();
+        bool asked = false;
+        f->controller->setLocalFileProvider([&asked](const Song &) {
+            asked = true;
+            return QString(QStringLiteral("/does/not/exist.wav"));
+        });
+        f->queue.append(songs({QStringLiteral("a"), QStringLiteral("b")}, 1000));
+        f->controller->setExternalSequencing(true);
+        f->controller->setUpcoming(f->queue.songAt(1));
+        QSignalSpy finished(f->controller.get(), &PlaybackController::songFinished);
+        f->controller->play();
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, waitMs);
+        QVERIFY(!asked);
+        QCOMPARE(finished.first().at(1).toBool(), true); // The player went on with the upcoming song from the address.
+    }
+
     void theLengthOfTheServerComesBeforeTheLengthOfTheStream()
     {
         auto f = makeFixture();

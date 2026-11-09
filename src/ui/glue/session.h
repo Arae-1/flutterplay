@@ -136,6 +136,12 @@ public:
     /// libraryChanged() signal.
     SubsonicClient *subsonic() const;
 
+    /// The transport of the network requests, for the objects that make their own requests (the offline cache).
+    HttpTransport *transport()
+    {
+        return &m_transport;
+    }
+
     /// Load the saved profile. Call this once after the construction.
     Q_INVOKABLE void start();
 
@@ -179,6 +185,8 @@ Q_SIGNALS:
     void syncStatusChanged();
     void syncErrorChanged();
     void libraryChanged();
+    /// A sync of the library ended without an error. The rows of the library cache are current.
+    void syncFinished();
     void lastSyncTimeChanged();
 
 private:

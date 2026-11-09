@@ -18,6 +18,7 @@ araeplay_add_module(uiglue
         mpris.cpp
         mprisexporter.cpp
         notificationsender.cpp
+        offlinebinding.cpp
         offlineerrortext.cpp
         notifier.cpp
         playback.cpp

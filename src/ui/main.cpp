@@ -13,6 +13,7 @@
 #include "ui/glue/mpris.h"
 #include "ui/glue/mprisexporter.h"
 #include "ui/glue/notifier.h"
+#include "ui/glue/offlinebinding.h"
 #include "ui/glue/playback.h"
 #include "ui/glue/playlists.h"
 #include "ui/glue/scrobbler.h"
@@ -76,7 +77,9 @@ int main(int argc, char *argv[])
 
     // mpv needs the numeric locale "C". Qt sets the locale of the environment when the application starts.
     std::setlocale(LC_NUMERIC, "C");
+    Araeplay::OfflineManager offline(session.transport());
     Araeplay::Playback playback(&session);
+    playback.setOfflineCache(&offline);
     QString playerError;
     if (!playback.initialize({}, &playerError)) {
         std::fprintf(stderr, "%s\n", qPrintable(i18nc("@info", "The audio player cannot start: %1", playerError)));
@@ -110,6 +113,7 @@ int main(int argc, char *argv[])
     settings.bindGroup(playback.group());
     settings.bindScrobbler(&scrobbler);
     settings.bindLyrics(&lyrics);
+    Araeplay::OfflineBinding offlineBinding(&session, &offline, lyrics.service(), &settings);
 
     // The tray icon shows the state of the playback. The QML needs the object for the option "Close to tray".
     Araeplay::TrayIcon tray(std::make_unique<Araeplay::KdeTrayItem>(kAppIconName), playback.controller());

@@ -374,6 +374,7 @@ void Session::connectSyncSignals()
     connect(sync, &LibrarySync::finished, this, [this]() {
         readLastSyncTime();
         setSyncError({}, false);
+        Q_EMIT syncFinished();
     });
     connect(sync, &LibrarySync::failed, this, [this](const ApiError &error) {
         setSyncError(describe(error), error.kind == ApiError::Kind::Auth);

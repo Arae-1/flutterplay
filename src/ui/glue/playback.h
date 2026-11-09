@@ -24,6 +24,7 @@ namespace Araeplay
 {
 class DiscoveryBrowserBackend;
 class DiscoveryPublisher;
+class OfflineManager;
 class Session;
 
 /// Playback for the user interface: the audio player, the play queue, and the sync of the queue with the server.
@@ -41,6 +42,8 @@ class Session;
 /// - play, shufflePlay, and playSong replace the queue of the group. A member in mode 2 cannot do that: the group refuses the command.
 /// - playNext, addToQueue, playSongNext, and addSongToQueue put songs in the queue of the group. A member in mode 2 suggests the songs.
 /// The group reports a refusal with its signal commandRefused(). Outside of a group, nothing changes. A change of the server ends the group.
+///
+/// Offline cache: with setOfflineCache(), a song that the cache has plays from its file, and not from the server. A group always streams.
 ///
 /// When the play mode "auto continue" is on and the queue ends, the object asks the server for similar songs
 /// (getSimilarSongs2, for the artist of the last song) and, if there are none, for random songs.
@@ -91,6 +94,9 @@ public:
     /// Use these objects to announce and to find groups, instead of the mDNS service of the system. The objects must outlive this object.
     /// Call this before initialize().
     void setGroupDiscovery(DiscoveryPublisher *publisher, DiscoveryBrowserBackend *browserBackend);
+
+    /// Play the songs that the offline cache has from their files. The manager must outlive this object. Call this before initialize().
+    void setOfflineCache(OfflineManager *offline);
 
     /// Start the audio player. Return false on failure. The error text is then in "error".
     /// Call this once, before any other function.
@@ -228,8 +234,13 @@ private:
     /// Check a song of the host on the own server for the probe of a member.
     void checkProbeSong(const QString &songId, const QString &title, const QString &artist, std::function<void(GroupPlayback::SongCheck)> done);
     void setError(const QString &message);
+    /// The path of the local file of a song for the controller, or an empty text. A file that is gone is reported to the offline cache.
+    QString localFile(const Song &song);
+    /// The offline cache has other files. The next song of the player gets its file again when its file changed.
+    void localFilesChanged(const QStringList &songIds);
 
     Session *m_session;
+    OfflineManager *m_offline = nullptr;
     MpvPlayer m_player;
     Equalizer m_equalizer{&m_player};
     ReplayGain m_replayGain;

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/glue/playback.h"
 
+#include "core/offline/offlinemanager.h"
 #include "core/queue/shuffle.h"
 #include "core/queue/starttrace.h"
 #include "group/kdnssdbackend.h"
@@ -10,6 +11,7 @@
 
 #include <QCoreApplication>
 #include <QEventLoop>
+#include <QFileInfo>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QRandomGenerator>
@@ -50,6 +52,40 @@ void Playback::setGroupDiscovery(DiscoveryPublisher *publisher, DiscoveryBrowser
     m_browserBackend = browserBackend;
 }
 
+void Playback::setOfflineCache(OfflineManager *offline)
+{
+    m_offline = offline;
+}
+
+QString Playback::localFile(const Song &song)
+{
+    if (!m_offline) {
+        return {};
+    }
+    const QString path = m_offline->localFiles()->songPath(song.id);
+    if (path.isEmpty()) {
+        return {};
+    }
+    const QFileInfo info(path);
+    if (info.isFile() && info.isReadable()) {
+        return path;
+    }
+    // The player streams the song. The cache makes the file again.
+    m_offline->reportLostFile(song.id);
+    return {};
+}
+
+void Playback::localFilesChanged(const QStringList &songIds)
+{
+    if (!m_controller || !m_controller->isActive()) {
+        return;
+    }
+    const QString nextId = m_queue.songAt(m_queue.nextIndex()).id;
+    if (songIds.contains(nextId) || songIds.contains(m_queue.currentSong().id)) {
+        m_controller->refreshNext();
+    }
+}
+
 bool Playback::initialize(const MpvPlayer::Options &options, QString *error)
 {
     if (!m_player.initialize(options, error)) {
@@ -63,6 +99,13 @@ bool Playback::initialize(const MpvPlayer::Options &options, QString *error)
     connect(&m_replayGain, &ReplayGain::settingsChanged, this, [this]() {
         m_controller->setReplayGain(m_replayGain.settings());
     });
+    m_controller->setLocalFileProvider([this](const Song &song) {
+        return localFile(song);
+    });
+    if (m_offline) {
+        // The change can come while the controller chooses a file, so the reaction waits for the event loop.
+        connect(m_offline->localFiles(), &OfflineLocalFiles::changed, this, &Playback::localFilesChanged, Qt::QueuedConnection);
+    }
     m_controller->setStreamUrlProvider([this](const Song &song) {
         // The address holds the login token. It goes to the player and nowhere else.
         const SubsonicClient *client = m_session->subsonic();

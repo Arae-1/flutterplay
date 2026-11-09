@@ -45,6 +45,10 @@ public:
 ///
 /// The controller does not know the network. The application sets a function that gives the address of
 /// a song. The controller never logs the address, because it holds the login token.
+/// Local files: the application can also set a function that gives the path of a file on this computer for a song
+/// (setLocalFileProvider()). The controller then loads the file and not the address, for the current song and for the next song.
+/// A file plays as it is: a seek is a seek in the file. A song that plays from the address, and gets a file while it plays, changes to
+/// the file at its next seek. The controller never uses a local file in the external sequencing (a group streams).
 ///
 /// The player and the queue must outlive the controller. The player must be initialized.
 /// The repeat mode "one song" plays the current song again as often as the play modes say, and then sets
@@ -104,6 +108,9 @@ public:
     /// Gives the address of a song for the player. An empty address means that no song can play, for example
     /// because no server is set up.
     using StreamUrlProvider = std::function<QString(const Song &)>;
+    /// Gives the path of a file on this computer that has the audio of a song, or an empty text when there is none. The function
+    /// shall be fast: the controller calls it each time that it chooses the file of a song.
+    using LocalFileProvider = std::function<QString(const Song &)>;
     /// Gives the address of a stream that starts "offsetSeconds" (more than 0) into the song. An empty address means that
     /// the song has no such stream, and a seek uses the stream that plays.
     using SeekUrlProvider = std::function<QString(const Song &, int offsetSeconds)>;
@@ -116,6 +123,9 @@ public:
     PlaybackController(MpvPlayer *player, PlayQueueModel *queue, QObject *parent = nullptr);
 
     void setStreamUrlProvider(StreamUrlProvider provider);
+    /// Set the function for the local files, or an empty function for none. It has no effect on a song that plays now.
+    /// Call refreshNext() when the files change.
+    void setLocalFileProvider(LocalFileProvider provider);
     void setSeekUrlProvider(SeekUrlProvider provider);
     void setStreamTraceProvider(StreamTraceProvider provider);
 
@@ -298,10 +308,13 @@ private:
     void loadCurrent();
     /// The stream that starts the current song at "startMs": its address, and the time in the song at which it begins.
     struct StreamStart {
-        QString url;
+        QString url; ///< The address, or the path of a local file.
         qint64 offsetMs = 0;
+        bool local = false; ///< The url is the path of a local file.
     };
     StreamStart streamStartAt(const Song &song, qint64 startMs) const;
+    /// The path of the local file of a song. Empty when there is none, and always empty in the external sequencing.
+    QString localFileFor(const Song &song) const;
     /// Replace the file of the player with the stream, and set the next file again.
     void loadStream(const StreamStart &start);
     /// Move the song that is ready in the player to the position of m_pendingSeekMs.
@@ -366,6 +379,7 @@ private:
     QString m_followedSongId; ///< External sequencing: the song that the player plays already. A change of the queue to it loads nothing.
     QString m_lastPlayerError; ///< The last error text of the player, for songFailed().
     StreamUrlProvider m_streamUrl;
+    LocalFileProvider m_localFile;
     SeekUrlProvider m_seekUrl;
     StreamTraceProvider m_streamTrace;
 
@@ -374,6 +388,7 @@ private:
     qint64 m_positionMs = 0;
     qint64 m_durationMs = 0;
     qint64 m_pendingSeekMs = 0; ///< A position to seek to when the song has loaded.
+    bool m_loadedLocal = false; ///< The file of the player is a local file.
     qint64 m_offsetMs = 0; ///< The time in the song at which the stream of the player begins. 0 for a stream of the whole song.
     int m_consecutiveErrors = 0;
     int m_repeatsDone = 0; ///< The repeats of the current song so far, for the repeat mode "one song".
@@ -384,6 +399,7 @@ private:
     ReplayGainSettings m_replayGain;
     QString m_prefetchedSongId; ///< The id of the song that is the next file of the player. Empty when there is none.
     double m_prefetchedGainDb = 0.0; ///< The gain of that file. 0 when there is none.
+    bool m_prefetchedLocal = false; ///< That file is a local file.
     bool m_prefetchLocked = false; ///< A change of the queue is under way. updatePrefetch() waits until it is done.
     bool m_followingPlayer = false; ///< The queue moves to the song that the player plays already.
 };

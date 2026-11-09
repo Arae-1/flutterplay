@@ -64,6 +64,16 @@ void PlaybackController::setStreamUrlProvider(StreamUrlProvider provider)
     m_streamUrl = std::move(provider);
 }
 
+void PlaybackController::setLocalFileProvider(LocalFileProvider provider)
+{
+    m_localFile = std::move(provider);
+}
+
+QString PlaybackController::localFileFor(const Song &song) const
+{
+    return m_localFile && !m_externalSequencing && !song.id.isEmpty() ? m_localFile(song) : QString();
+}
+
 void PlaybackController::setSeekUrlProvider(SeekUrlProvider provider)
 {
     m_seekUrl = std::move(provider);
@@ -218,7 +228,13 @@ void PlaybackController::updateHasNext()
 
 PlaybackController::StreamStart PlaybackController::streamStartAt(const Song &song, qint64 startMs) const
 {
-    if (song.id.isEmpty() || !m_streamUrl) {
+    if (song.id.isEmpty()) {
+        return {};
+    }
+    if (const QString file = localFileFor(song); !file.isEmpty()) {
+        return {file, 0, true};
+    }
+    if (!m_streamUrl) {
         return {};
     }
     const int seconds = static_cast<int>(startMs / 1000);
@@ -234,10 +250,13 @@ PlaybackController::StreamStart PlaybackController::streamStartAt(const Song &so
 void PlaybackController::loadStream(const StreamStart &start)
 {
     m_offsetMs = start.offsetMs;
+    m_loadedLocal = start.local;
     forgetPrefetch(); // A load replaces the playlist of the player.
     m_player->load(start.url, !m_wantPlaying, gainFor(m_queue->currentIndex()));
     if (StartTrace::awaitsLoad()) {
-        StartTrace::step(StartTrace::Step::Loadfile, m_streamTrace ? m_streamTrace(m_queue->currentSong()) : QString());
+        // The text holds no address and no path.
+        const QString trace = start.local ? QStringLiteral("stream=cached") : m_streamTrace ? m_streamTrace(m_queue->currentSong()) : QString();
+        StartTrace::step(StartTrace::Step::Loadfile, trace);
     }
     updatePrefetch();
 }
@@ -278,7 +297,8 @@ void PlaybackController::applyPendingSeek()
     const StreamStart start = streamStartAt(m_queue->currentSong(), positionMs);
     // The local player loads a stream that can have an offset again at each seek. The group player seeks in the stream when the player
     // can (its cache holds the position): its corrections are small and often. Else the stream loads again at the position.
-    const bool streamChanges = start.offsetMs > 0 || m_offsetMs > 0;
+    // A song that gets a local file while it plays, or loses it, changes the file at the seek.
+    const bool streamChanges = start.offsetMs > 0 || m_offsetMs > 0 || start.local != m_loadedLocal;
     if (streamChanges && (!m_externalSequencing || !canSeekTo(positionMs))) {
         // The stream changes. A new stream of the whole song gets a normal seek when it has loaded.
         if (start.url.isEmpty()) {
@@ -327,23 +347,26 @@ void PlaybackController::forgetPrefetch()
 {
     m_prefetchedSongId.clear();
     m_prefetchedGainDb = 0.0;
+    m_prefetchedLocal = false;
 }
 
 void PlaybackController::updatePrefetch()
 {
-    if (m_prefetchLocked || !m_active || !m_streamUrl) {
+    if (m_prefetchLocked || !m_active || (!m_streamUrl && !m_localFile)) {
         return;
     }
     // The gain of the playing song depends on the queue and on the options. The player does nothing when the gain is the same.
     m_player->setGain(gainFor(m_queue->currentIndex()));
 
     const PrefetchTarget target = prefetchTarget();
-    const QString url = target.valid ? m_streamUrl(target.song) : QString();
+    const QString file = target.valid ? localFileFor(target.song) : QString();
+    const QString url = !file.isEmpty() ? file : target.valid && m_streamUrl ? m_streamUrl(target.song) : QString();
     const QString songId = url.isEmpty() ? QString() : target.song.id;
     const double gainDb = url.isEmpty() ? 0.0 : target.gainDb;
     if (songId != m_prefetchedSongId || gainDb != m_prefetchedGainDb) {
         m_prefetchedSongId = songId;
         m_prefetchedGainDb = gainDb;
+        m_prefetchedLocal = !file.isEmpty();
         m_player->setNext(url, songId, gainDb);
     }
 }
@@ -717,6 +740,9 @@ void PlaybackController::processSongEnd(MpvPlayer::EndReason reason, bool contin
     }
     // The player went on by itself. Its file is right only when it is the file of the song that follows now.
     const bool playerFollows = continues && next.kind != Kind::Stop && m_queue->songAt(next.row).id == nextId;
+    if (playerFollows) {
+        m_loadedLocal = m_prefetchedLocal;
+    }
     forgetPrefetch();
     m_offsetMs = 0; // The next file, or the same song again, is a stream of the whole song.
     if (continues && !playerFollows) {
