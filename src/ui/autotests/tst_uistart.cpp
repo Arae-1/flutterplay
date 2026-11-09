@@ -234,6 +234,30 @@ private Q_SLOTS:
         sampler.stop();
     }
 
+    void startOfAnAlbumDuringALibrarySync()
+    {
+        // A big library: the sync parses the answers and writes the songs while the user starts an album.
+        // The fake server runs in this process, on this thread. The stalls of the loop hold the work of the server too.
+        UiFixture fixture(m_config.filePath(QStringLiteral("sync")), 20, 10, 50);
+        QVERIFY(prepare(fixture));
+        Timeline timeline;
+        watch(fixture, timeline);
+        timeline.begin();
+        fixture.session.refresh(true);
+        QVERIFY(QTest::qWaitFor([&]() { return fixture.session.isSyncing(); }, 5'000));
+        timeline.mark(QStringLiteral("sync running"));
+        QTest::qWait(300);
+        const qint64 playAt = timeline.at(QStringLiteral("sync running")) + 300;
+        fixture.playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}});
+        timeline.mark(QStringLiteral("play() returned"));
+        QVERIFY(QTest::qWaitFor([&]() { return timeline.at(QStringLiteral("first audio")) >= 0; }, 60'000));
+        const qint64 audioAt = timeline.at(QStringLiteral("first audio"));
+        QVERIFY(QTest::qWaitFor([&]() { return !fixture.session.isSyncing(); }, 120'000));
+        timeline.mark(QStringLiteral("sync done"));
+        timeline.end();
+        timeline.print(QStringLiteral("album start during a sync of 10000 songs (click at about %1 ms, audio %2 ms after it)").arg(playAt).arg(audioAt - playAt));
+    }
+
     void nextSongInAnAlbum()
     {
         const int songs = environmentInt("ARAEPLAY_BENCH_SONGS", 20);
