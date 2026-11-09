@@ -10,6 +10,8 @@
 #include <QFile>
 #include <QLoggingCategory>
 #include <QNetworkAccessManager>
+#include <QDir>
+#include <QFileInfo>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -54,7 +56,8 @@ private:
     QtMessageHandler m_previousHandler = nullptr;
 
     /// Play two songs of the fake server from the first one, and wait until the audio of the first song runs.
-    void playTwoSongs()
+    /// With "localFile" the first song plays from this file.
+    void playTwoSongs(const QString &localFile = QString())
     {
         FakeNavidrome server(1, 1, 2);
         server.streamData = m_wav;
@@ -73,6 +76,11 @@ private:
         controller.setStreamTraceProvider([](const Song &) {
             return QStringLiteral("stream=direct max-kbps=0");
         });
+        if (!localFile.isEmpty()) {
+            controller.setLocalFileProvider([&localFile](const Song &song) {
+                return song.id == QLatin1String("s0-0-0") ? localFile : QString();
+            });
+        }
         QList<Song> songs;
         for (const QString &id : {QStringLiteral("s0-0-0"), QStringLiteral("s0-0-1")}) {
             Song song;
@@ -145,6 +153,25 @@ private Q_SLOTS:
         }
         QVERIFY(g_traceLines.at(0).contains(QStringLiteral("reason=click")));
         QVERIFY(g_traceLines.at(names.indexOf(QStringLiteral("loadfile"))).contains(QStringLiteral("stream=direct max-kbps=0")));
+    }
+
+    void aSongFromAFileHasTheStreamKindCachedAndNoPath()
+    {
+        QLoggingCategory::setFilterRules(QStringLiteral("araeplay.start.debug=true"));
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(QStringLiteral("a folder ä/click.wav"));
+        QVERIFY(QDir().mkpath(QFileInfo(path).absolutePath()));
+        QVERIFY(writeClickTrack(path, 5));
+        playTwoSongs(path);
+
+        const QStringList names = stepNames();
+        QVERIFY(names.contains(QStringLiteral("loadfile")));
+        const QString line = g_traceLines.at(names.indexOf(QStringLiteral("loadfile")));
+        QVERIFY2(line.contains(QStringLiteral("stream=cached")), qPrintable(line));
+        for (const QString &traceLine : std::as_const(g_traceLines)) {
+            QVERIFY2(!traceLine.contains(dir.path()), qPrintable(traceLine));
+        }
     }
 
     void nothingIsLoggedWhenTheCategoryIsOff()
