@@ -45,8 +45,9 @@ private:
     struct Setup {
         explicit Setup(int songs = 3, int albums = 1)
             : f(songs, albums)
-            , downloader(&f.library, &f.transport)
+            , downloader(&f.transport)
         {
+            downloader.setLibrary(&f.library);
             downloader.setClient(f.client.get());
             downloader.setLyricsService(&f.lyrics);
             downloader.setStorage(f.root(), Fixture::profileId());
@@ -273,7 +274,7 @@ private Q_SLOTS:
             const OfflineFile file = *s.f.file(id);
             QCOMPARE(file.state, FileState::Failed);
             QVERIFY(!file.hasFile());
-            QVERIFY(!file.error.isEmpty());
+            QCOMPARE(file.error.code(), OfflineError::Code::Network);
             QCOMPARE(s.f.server.streamCalls.size(), int(OfflineDownloader::kMaxAttempts));
             QVERIFY(partFilesIn(s.f.root()).isEmpty());
             QVERIFY(s.f.offline<QStringList>([](OfflineStore &store) {
@@ -292,7 +293,7 @@ private Q_SLOTS:
 
         const OfflineFile bad = *s.f.file(QStringLiteral("s0-0-0"));
         QCOMPARE(bad.state, FileState::Failed);
-        QVERIFY2(bad.error.contains(QLatin1String("Transcoding failed")), qPrintable(bad.error));
+        QCOMPARE(bad.error.code(), OfflineError::Code::ServerError);
         QVERIFY(!bad.hasFile());
         // The other song is not affected.
         QCOMPARE(s.f.file(QStringLiteral("s0-0-1"))->state, FileState::Ready);
@@ -316,7 +317,7 @@ private Q_SLOTS:
 
         const OfflineFile file = *s.f.file(id);
         QCOMPARE(file.state, FileState::Failed);
-        QVERIFY2(file.error.contains(QLatin1String("too small")), qPrintable(file.error));
+        QCOMPARE(file.error.code(), OfflineError::Code::TooSmall);
         QVERIFY(!file.hasFile());
     }
 
@@ -353,7 +354,7 @@ private Q_SLOTS:
             }));
             QCOMPARE(s.downloader.progressOf(id)->retryAt, retryAt);
             QCOMPARE(s.downloader.progressOf(id)->attempt, calls + 1);
-            QVERIFY(!s.downloader.progressOf(id)->error.isEmpty());
+            QCOMPARE(s.downloader.progressOf(id)->error, OfflineError(OfflineError::Code::HttpError, 500));
             // The state in the database is Queued, so a restart takes the file again.
             QCOMPARE(s.f.file(id)->state, FileState::Queued);
         };
@@ -382,7 +383,7 @@ private Q_SLOTS:
             return s.f.file(id)->state == FileState::Failed;
         }));
         QCOMPARE(s.f.server.streamCalls.size(), 4);
-        QVERIFY(s.f.file(id)->error.contains(QLatin1String("500")));
+        QCOMPARE(s.f.file(id)->error, OfflineError(OfflineError::Code::HttpError, 500));
         QVERIFY(!s.downloader.progressOf(id));
 
         // A manual retry gives new tries.
@@ -393,18 +394,19 @@ private Q_SLOTS:
         }));
     }
 
-    void theErrorTextHoldsNoAddressAndNoToken()
+    void theStoredErrorIsACodeWithoutAddressAndToken()
     {
         Setup s(1);
         const QString id = QStringLiteral("s0-0-0");
         s.f.server.failingSongs.insert(id);
         s.f.pinAlbum(Fixture::songIds(1));
         QVERIFY(s.runUntilIdle());
-        const QString error = s.f.file(id)->error;
-        QVERIFY(!error.isEmpty());
-        QVERIFY(!error.contains(QLatin1String("127.0.0.1")));
-        QVERIFY(!error.contains(QLatin1String("http")));
-        QVERIFY(!error.contains(s.f.server.password));
+        const QString stored = s.f.offline<QString>([id](OfflineStore &store) {
+            return store.file(id)->error.key();
+        });
+        QCOMPARE(stored, QStringLiteral("http-error:500"));
+        QVERIFY(!stored.contains(QLatin1String("127.0.0.1")));
+        QVERIFY(!stored.contains(s.f.server.password));
     }
 
     void aFullDiskStopsAllDownloadsUntilTheUserResumes()
@@ -532,7 +534,7 @@ private Q_SLOTS:
         QVERIFY(waitFor([&]() {
             return s.f.file(id)->state == FileState::Failed;
         }));
-        QCOMPARE(s.f.file(id)->error, QStringLiteral("Cancelled"));
+        QCOMPARE(s.f.file(id)->error.code(), OfflineError::Code::Cancelled);
         QVERIFY(!s.downloader.progressOf(id));
     }
 

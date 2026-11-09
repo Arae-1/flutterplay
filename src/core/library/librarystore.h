@@ -94,6 +94,8 @@ public:
     /// The songs of the cache that have one of the ids, in no fixed order. An id that the cache does not hold gives no song.
     QList<Song> songsByIds(const QStringList &ids) const;
     QStringList albumIds() const;
+    /// The ids of the list that the cache has no album row for.
+    QStringList missingAlbumIds(const QStringList &ids) const;
     QStringList playlistIds() const;
     std::optional<Playlist> playlistById(const QString &playlistId) const;
     QStringList playlistSongIds(const QString &playlistId) const;

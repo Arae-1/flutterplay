@@ -2,8 +2,10 @@
 #pragma once
 
 #include "core/api/records.h"
+#include "core/offline/offlineerror.h"
 #include "core/library/librarystore.h"
 
+#include <QHash>
 #include <QList>
 #include <QSet>
 #include <QString>
@@ -61,7 +63,7 @@ struct OfflineFile {
     qint64 bytesDone = 0; ///< The progress of the running download.
     qint64 requestedAt = 0; ///< In milliseconds since 1 January 1970.
     qint64 finishedAt = 0;
-    QString error; ///< The reason of the last failure. Empty otherwise.
+    OfflineError error; ///< The reason of the last failure. None otherwise.
     /// The header "Last-Modified" of the answer that the part file comes from. Empty without a part file or without a value.
     QString partValidator;
 
@@ -170,6 +172,8 @@ public:
     /// The record of a needed song that has a complete file. Nothing for a song that is not needed.
     std::optional<OfflineFile> playableFile(const QString &songId) const;
     QStringList playableSongIds() const;
+    /// The relative path of the file of each playable song, by song id.
+    QHash<QString, QString> playablePaths() const;
     /// The paths of all records that have a file. Use it for OfflineStorage::orphanFiles().
     QSet<QString> knownPaths() const;
     /// The needed songs with the state Queued that the server has (not Missing), oldest request first. At most "limit" records.
@@ -189,10 +193,13 @@ public:
     /// Store the bytes of the running download. It changes only a record with the state Downloading.
     bool setProgress(const QString &songId, qint64 bytesDone);
     /// The state Failed with a reason. A file that exists stays playable.
-    bool markFailed(const QString &songId, const QString &error);
+    bool markFailed(const QString &songId, const OfflineError &error);
     /// Record a file that is final on the disk: the state Ready, a state Changed becomes Current. When the song had a file at another
     /// path, "replacedPath" gets the old relative path, and the caller removes that file. Otherwise it gets an empty text.
     bool recordFinished(const FinishedFile &file, QString *replacedPath = nullptr);
+    /// The file is not on the disk any more. The record loses the file, gets the state Queued, and the downloader makes the file again.
+    /// A record without a file does nothing.
+    bool markFileLost(const QString &songId);
     /// The server has another file. Only a record with a file and the state Current changes: it gets Changed and Queued.
     bool markChanged(const QString &songId);
     /// The server has no more the song.

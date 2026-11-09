@@ -5,6 +5,7 @@
 #include "core/api/subsonicclient.h"
 #include "core/library/libraryservice.h"
 #include "core/lyrics/lyricsservice.h"
+#include "core/offline/offlineerror.h"
 #include "core/offline/offlinesettings.h"
 #include "core/offline/offlinestorage.h"
 #include "core/offline/offlinestore.h"
@@ -52,8 +53,9 @@ class OfflineIoWorker;
 ///    kMinimumFileBytes bytes.
 ///
 /// Errors: a failed file waits for 5, 15, and 60 seconds and then gets a new try. After the fourth failure it has the state Failed
-/// with the text of the error. A write error or a disk that is full stops all downloads (see StopReason). The texts of the errors are
-/// English texts for the diagnosis, the user interface translates its own text. They never hold the address of a request.
+/// with the code of the error (OfflineError). A write error or a disk that is full stops all downloads (see StopReason).
+/// The code never holds the address of a request. The user interface translates the code. The text of storageProblem() is English
+/// text for the diagnosis.
 class OfflineDownloader : public QObject
 {
     Q_OBJECT
@@ -104,7 +106,7 @@ public:
         qint64 bytesTotal = 0; ///< 0 when it is not known.
         bool totalIsEstimate = false; ///< True for a transcode. The final size can differ.
         int attempt = 1; ///< 1 for the first try.
-        QString error; ///< The reason of the last failed try. Empty when there was none.
+        OfflineError error; ///< The reason of the last failed try. None when there was none.
         qint64 retryAt = 0; ///< In milliseconds since 1 January 1970, for the state WaitingForRetry.
     };
 
@@ -120,10 +122,13 @@ public:
         qint64 activeBytesDone = 0; ///< The bytes that the running downloads have written.
     };
 
-    OfflineDownloader(LibraryService *library, HttpTransport *transport, QObject *parent = nullptr);
+    OfflineDownloader(HttpTransport *transport, QObject *parent = nullptr);
     ~OfflineDownloader() override;
 
     // Environment. Set it before start(). The settings can change at any time.
+    /// The library cache of the active server. Null stops the downloader (NoServer). A new library replaces the state of the old one:
+    /// the running downloads stop and the queues are empty. The old library shall stay valid until this call returns.
+    void setLibrary(LibraryService *library);
     /// The client of the active server. Null stops the downloader. The pointer shall stay valid until it is replaced.
     void setClient(SubsonicClient *client);
     /// The lyrics source of the application. Null: no lyrics are downloaded.
@@ -204,6 +209,9 @@ Q_SIGNALS:
     void fileStateChanged(const QString &songId);
     /// The numbers of overview() changed.
     void overviewChanged();
+    /// The set of the songs with a complete file changed, or the file of a song is another file: a file is final, or the clean up
+    /// removed files.
+    void playableFilesChanged();
     void stopReasonChanged();
     /// A write failed. All downloads stopped. The text is English. Call resume() when the user has solved the problem.
     void storageProblem(Araeplay::OfflineDownloader::StopReason reason, const QString &message);
@@ -217,29 +225,41 @@ private:
     struct Waiting {
         int attempt = 1;
         qint64 retryAt = 0;
-        QString error;
+        OfflineError error;
     };
 
+    /// Run work on the database thread. The result of a job for an earlier library is dropped. Without a library nothing runs.
     template<typename R>
     void database(std::function<R(OfflineStore &, LibraryStore &)> work, std::function<void(R)> done)
     {
+        if (!m_library) {
+            return;
+        }
         m_library->run<R>(
             [work = std::move(work)](LibraryStore &library) {
                 OfflineStore store(library);
                 return work(store, library);
             },
             this,
-            std::move(done));
+            [this, generation = m_libraryGeneration, done = std::move(done)](R result) {
+                if (generation == m_libraryGeneration) {
+                    done(std::move(result));
+                }
+            });
     }
     /// Run the work on the file thread. "done" runs in the thread of this object.
     template<typename R>
     void fileThread(std::function<R(OfflineIoWorker &)> work, std::function<void(R)> done);
 
+    /// The jobs for the start: a download that was running becomes queued, and the files that no pin needs go.
+    void runStartup();
+    /// Forget the state that belongs to a library: the queues, the counts, and the flags of the jobs that wait for the database.
+    void resetLibraryState();
     void schedulePump();
     void pump();
     void loadQueue();
     void startJob(const OfflineFile &file);
-    void onPrepared(int jobId, bool ok, const QString &error, const Song &song);
+    void onPrepared(int jobId, bool ok, const OfflineError &error, const Song &song);
     void onFilePrepared(int jobId, qint64 partBytes);
     void beginRequest(const std::shared_ptr<Job> &job);
     void onHeaders(int jobId);
@@ -250,7 +270,7 @@ private:
     void onWritten(int jobId, qint64 bytes, bool ok, bool diskFull, const QString &error);
     void maybeFinalize(const std::shared_ptr<Job> &job);
     void finalize(const std::shared_ptr<Job> &job);
-    void fail(const std::shared_ptr<Job> &job, const QString &error, bool removePart);
+    void fail(const std::shared_ptr<Job> &job, const OfflineError &error, bool removePart);
     void restartFromZero(const std::shared_ptr<Job> &job);
     void storageFailure(StopReason reason, const QString &message);
     void abortJob(const std::shared_ptr<Job> &job, bool removePart);
@@ -270,7 +290,8 @@ private:
     void sweep();
     void checkIdle();
 
-    LibraryService *m_library;
+    LibraryService *m_library = nullptr;
+    quint64 m_libraryGeneration = 0; ///< Changes with each new library. The results of the jobs of an older library do nothing.
     HttpTransport *m_transport;
     SubsonicClient *m_client = nullptr;
     LyricsService *m_lyrics = nullptr;

@@ -158,32 +158,14 @@ QString errorMessageOf(const QByteArray &body)
     return message.left(200);
 }
 
-/// A fixed English text. The text of Qt can hold the address of the request, which has the login token.
-QString describe(QNetworkReply *reply)
+/// The code of a failed transfer. The text of Qt is never used: it can hold the address of the request, which has the login token.
+OfflineError describe(QNetworkReply *reply)
 {
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     if (status >= 400) {
-        return QStringLiteral("The server answered with the HTTP status %1.").arg(status);
+        return OfflineError(OfflineError::Code::HttpError, status);
     }
-    switch (reply->error()) {
-    case QNetworkReply::ConnectionRefusedError:
-        return QStringLiteral("The server refused the connection.");
-    case QNetworkReply::RemoteHostClosedError:
-        return QStringLiteral("The server closed the connection before the end of the file.");
-    case QNetworkReply::HostNotFoundError:
-        return QStringLiteral("The server was not found.");
-    case QNetworkReply::TimeoutError:
-        return QStringLiteral("The server did not answer in time.");
-    case QNetworkReply::OperationCanceledError:
-        return QStringLiteral("The transfer was cancelled.");
-    case QNetworkReply::SslHandshakeFailedError:
-        return QStringLiteral("The secure connection to the server failed.");
-    case QNetworkReply::ProtocolFailure:
-    case QNetworkReply::ProtocolInvalidOperationError:
-        return QStringLiteral("The server sent an answer that is not valid.");
-    default:
-        return QStringLiteral("A network error occurred (code %1).").arg(static_cast<int>(reply->error()));
-    }
+    return OfflineError(OfflineError::Code::Network);
 }
 
 qint64 estimatedBytes(const Song &song, const OfflineQuality &quality)
@@ -224,12 +206,11 @@ struct OfflineDownloader::Job {
     bool finalizing = false;
     qint64 lastSignal = 0;
     qint64 lastSaved = 0;
-    QString lastError;
+    OfflineError lastError;
 };
 
-OfflineDownloader::OfflineDownloader(LibraryService *library, HttpTransport *transport, QObject *parent)
+OfflineDownloader::OfflineDownloader(HttpTransport *transport, QObject *parent)
     : QObject(parent)
-    , m_library(library)
     , m_transport(transport)
     , m_now([]() {
         return QDateTime::currentMSecsSinceEpoch();
@@ -274,6 +255,46 @@ void OfflineDownloader::fileThread(std::function<R(OfflineIoWorker &)> work, std
 }
 
 // Environment.
+
+void OfflineDownloader::setLibrary(LibraryService *library)
+{
+    if (library == m_library) {
+        return;
+    }
+    // The running downloads go back to the queue of the old library, which is still valid.
+    abortAll();
+    m_library = library;
+    ++m_libraryGeneration;
+    resetLibraryState();
+    if (m_started && m_library) {
+        runStartup();
+    }
+    updateRunning();
+}
+
+void OfflineDownloader::resetLibraryState()
+{
+    m_waiting.clear();
+    m_attempts.clear();
+    m_cancelling.clear();
+    m_retryTimer.stop();
+    m_counts = OfflineFileCounts();
+    m_loading = false;
+    m_queueEmpty = false;
+    m_sweepWanted = false;
+    m_sweeping = false;
+    m_overviewQueued = false;
+    m_overviewDirty = false;
+    m_garbageBusy = false;
+    m_idleReported = false;
+    m_coversChecked = false;
+    m_coverBusy = !m_coverReply.isNull();
+    m_coverQueue.clear();
+    m_lyricsChecked = false;
+    m_lyricsBusy = false;
+    m_lyricsQueue.clear();
+    m_lyricsSkipped.clear();
+}
 
 void OfflineDownloader::setClient(SubsonicClient *client)
 {
@@ -330,6 +351,11 @@ void OfflineDownloader::start()
         return;
     }
     m_started = true;
+    runStartup();
+}
+
+void OfflineDownloader::runStartup()
+{
     database<bool>(
         [](OfflineStore &store, LibraryStore &) {
             return store.resetInterrupted();
@@ -342,7 +368,7 @@ void OfflineDownloader::start()
 
 OfflineDownloader::StopReason OfflineDownloader::stopReason() const
 {
-    if (!m_client) {
+    if (!m_client || !m_library) {
         return StopReason::NoServer;
     }
     if (!m_storage.isValid() || m_storage.root().isEmpty()) {
@@ -414,7 +440,7 @@ bool OfflineDownloader::cancel(const QString &songId)
     m_cancelling.insert(songId);
     database<bool>(
         [songId](OfflineStore &store, LibraryStore &) {
-            return store.markFailed(songId, QStringLiteral("Cancelled"));
+            return store.markFailed(songId, OfflineError(OfflineError::Code::Cancelled));
         },
         [this, songId](bool) {
             m_cancelling.remove(songId);
@@ -611,7 +637,7 @@ void OfflineDownloader::startJob(const OfflineFile &file)
 
     struct Prepared {
         bool ok = false;
-        QString error;
+        OfflineError error;
         Song song;
     };
     const QString songId = file.songId;
@@ -621,13 +647,15 @@ void OfflineDownloader::startJob(const OfflineFile &file)
             Prepared prepared;
             const QList<Song> songs = library.songsByIds({songId});
             if (songs.isEmpty()) {
-                prepared.error = QStringLiteral("The song is not in the library cache.");
+                prepared.error = OfflineError(OfflineError::Code::NotInLibrary);
                 store.markFailed(songId, prepared.error);
                 return prepared;
             }
             prepared.song = songs.first();
             prepared.ok = store.markDownloading(songId);
-            prepared.error = store.lastError();
+            if (!prepared.ok) {
+                prepared.error = OfflineError(OfflineError::Code::Database);
+            }
             return prepared;
         },
         [this, jobId](Prepared prepared) {
@@ -635,7 +663,7 @@ void OfflineDownloader::startJob(const OfflineFile &file)
         });
 }
 
-void OfflineDownloader::onPrepared(int jobId, bool ok, const QString &error, const Song &song)
+void OfflineDownloader::onPrepared(int jobId, bool ok, const OfflineError &error, const Song &song)
 {
     const auto job = jobFor(jobId);
     if (!job) {
@@ -908,10 +936,7 @@ void OfflineDownloader::onFinished(int jobId)
     if (job->badBody) {
         job->badBuffer += reply->read(kMaxBadBodyBytes - job->badBuffer.size());
         const QString message = errorMessageOf(job->badBuffer);
-        fail(job,
-             message.isEmpty() ? QStringLiteral("The server did not send an audio file (content type %1).").arg(job->contentType)
-                               : QStringLiteral("The server answered with an error: %1").arg(message),
-             true);
+        fail(job, OfflineError(message.isEmpty() ? OfflineError::Code::RefusedBody : OfflineError::Code::ServerError), true);
         return;
     }
     if (reply->error() != QNetworkReply::NoError || (status != 200 && status != 206)) {
@@ -936,11 +961,11 @@ void OfflineDownloader::maybeFinalize(const std::shared_ptr<Job> &job)
         return;
     }
     if (job->received < kMinimumFileBytes) {
-        fail(job, QStringLiteral("The file has only %1 bytes. It is too small for an audio file.").arg(job->received), true);
+        fail(job, OfflineError(OfflineError::Code::TooSmall), true);
         return;
     }
     if (job->expected >= 0 && job->received != job->expected) {
-        fail(job, QStringLiteral("The transfer stopped early: %1 of %2 bytes.").arg(job->received).arg(job->expected), true);
+        fail(job, OfflineError(OfflineError::Code::Truncated), true);
         return;
     }
     finalize(job);
@@ -986,13 +1011,11 @@ void OfflineDownloader::finalize(const std::shared_ptr<Job> &job)
                 bool ok = false;
                 bool needed = true;
                 QString replaced;
-                QString error;
             };
             database<Recorded>(
                 [finished](OfflineStore &store, LibraryStore &) {
                     Recorded recorded;
                     recorded.ok = store.recordFinished(finished, &recorded.replaced);
-                    recorded.error = store.lastError();
                     recorded.needed = store.isNeeded(finished.songId);
                     return recorded;
                 },
@@ -1002,7 +1025,7 @@ void OfflineDownloader::finalize(const std::shared_ptr<Job> &job)
                         return;
                     }
                     if (!recorded.ok) {
-                        fail(job, recorded.error, true);
+                        fail(job, OfflineError(OfflineError::Code::Database), true);
                         return;
                     }
                     if (!recorded.replaced.isEmpty()) {
@@ -1018,6 +1041,7 @@ void OfflineDownloader::finalize(const std::shared_ptr<Job> &job)
                     m_attempts.remove(songId);
                     jobEnded(job);
                     Q_EMIT fileStateChanged(songId);
+                    Q_EMIT playableFilesChanged();
                     scheduleOverview();
                     if (!recorded.needed) {
                         collectGarbage();
@@ -1026,7 +1050,7 @@ void OfflineDownloader::finalize(const std::shared_ptr<Job> &job)
         });
 }
 
-void OfflineDownloader::fail(const std::shared_ptr<Job> &job, const QString &error, bool removePart)
+void OfflineDownloader::fail(const std::shared_ptr<Job> &job, const OfflineError &error, bool removePart)
 {
     const QString songId = job->songId;
     const int attempt = job->attempt;
@@ -1234,9 +1258,12 @@ void OfflineDownloader::collectGarbage()
                 [storage, paths](OfflineIoWorker &worker) {
                     return worker.removeFiles(storage, paths);
                 },
-                [this](bool) {
+                [this, removedAny = !removed.isEmpty()](bool) {
                     m_garbageBusy = false;
                     m_sweepWanted = true;
+                    if (removedAny) {
+                        Q_EMIT playableFilesChanged();
+                    }
                     scheduleOverview();
                     schedulePump();
                 });

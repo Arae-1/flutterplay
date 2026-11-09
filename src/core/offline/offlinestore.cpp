@@ -46,7 +46,7 @@ OfflineFile fileFromRow(const QSqlQuery &q)
     file.bytesDone = q.value(11).toLongLong();
     file.requestedAt = q.value(12).toLongLong();
     file.finishedAt = q.value(13).toLongLong();
-    file.error = q.value(14).toString();
+    file.error = OfflineError::fromKey(q.value(14).toString());
     file.partValidator = q.value(15).toString();
     return file;
 }
@@ -353,6 +353,19 @@ QStringList OfflineStore::playableSongIds() const
     return stringColumn(QStringLiteral("SELECT song_id FROM offline_file WHERE path <> '' AND %1 ORDER BY song_id").arg(kIsMember));
 }
 
+QHash<QString, QString> OfflineStore::playablePaths() const
+{
+    QHash<QString, QString> paths;
+    QSqlQuery query(m_library.connection());
+    query.setForwardOnly(true);
+    if (query.exec(QStringLiteral("SELECT song_id, path FROM offline_file WHERE path <> '' AND %1").arg(kIsMember))) {
+        while (query.next()) {
+            paths.insert(query.value(0).toString(), query.value(1).toString());
+        }
+    }
+    return paths;
+}
+
 QSet<QString> OfflineStore::knownPaths() const
 {
     const QStringList paths = stringColumn(QStringLiteral("SELECT path FROM offline_file WHERE path <> ''"));
@@ -418,10 +431,18 @@ bool OfflineStore::setProgress(const QString &songId, qint64 bytesDone)
     return exec(QStringLiteral("UPDATE offline_file SET bytes_done = ? WHERE song_id = ? AND state = 1"), {bytesDone, songId});
 }
 
-bool OfflineStore::markFailed(const QString &songId, const QString &error)
+bool OfflineStore::markFailed(const QString &songId, const OfflineError &error)
 {
     m_lastError.clear();
-    return exec(QStringLiteral("UPDATE offline_file SET state = 3, error = ? WHERE song_id = ?"), {text(error), songId});
+    return exec(QStringLiteral("UPDATE offline_file SET state = 3, error = ? WHERE song_id = ?"), {error.key(), songId});
+}
+
+bool OfflineStore::markFileLost(const QString &songId)
+{
+    m_lastError.clear();
+    return exec(QStringLiteral("UPDATE offline_file SET state = 0, path = '', size = 0, suffix = '', content_type = '', quality = '', bytes_done = 0, "
+                               "error = '', part_validator = '', requested_at = ? WHERE song_id = ? AND path <> ''"),
+                {now(), songId});
 }
 
 bool OfflineStore::recordFinished(const FinishedFile &file, QString *replacedPath)

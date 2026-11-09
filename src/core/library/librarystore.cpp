@@ -769,6 +769,29 @@ QList<Song> LibraryStore::songsByIds(const QStringList &ids) const
     return songs;
 }
 
+QStringList LibraryStore::missingAlbumIds(const QStringList &ids) const
+{
+    constexpr qsizetype kChunk = 500;
+    QSet<QString> missing(ids.begin(), ids.end());
+    for (qsizetype start = 0; start < ids.size(); start += kChunk) {
+        const QStringList chunk = ids.mid(start, kChunk);
+        const QString marks = QStringList(chunk.size(), QStringLiteral("?")).join(QLatin1Char(','));
+        QSqlQuery q(database());
+        q.setForwardOnly(true);
+        q.prepare(QStringLiteral("SELECT id FROM album WHERE id IN (%1)").arg(marks));
+        for (const QString &id : chunk) {
+            q.addBindValue(id);
+        }
+        if (!q.exec()) {
+            continue;
+        }
+        while (q.next()) {
+            missing.remove(q.value(0).toString());
+        }
+    }
+    return QStringList(missing.begin(), missing.end());
+}
+
 QStringList LibraryStore::albumIds() const
 {
     QStringList ids;

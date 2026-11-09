@@ -54,9 +54,9 @@ private:
     struct Setup {
         explicit Setup(bool chosen = true, int songs = 4, int albums = 2)
             : f(songs, albums)
-            , manager(&f.library, &f.transport)
+            , manager(&f.transport)
         {
-            manager.setServer(f.client.get(), &f.lyrics, Fixture::profileId());
+            manager.setServer(&f.library, f.client.get(), &f.lyrics, Fixture::profileId());
             manager.setSettings(OfflineSettings::fromStored(f.root(), QStringLiteral("original"), chosen), f.dir.path());
             manager.downloader()->setFreeSpaceFunction([](const QString &) {
                 return kPlentyOfSpace;
@@ -705,6 +705,238 @@ private Q_SLOTS:
             return !again.isEmpty();
         }));
         QCOMPARE(again.first().first().toInt(), 0);
+    }
+
+    void aPinnedPlaylistGivesTheAlbumAndArtistRowsOfItsSongsAndTheyStayAfterAPrune()
+    {
+        Setup s;
+        s.f.server.addPlaylist(QStringLiteral("p2"), QStringLiteral("Mix"), s.f.server.user, false, {QStringLiteral("s0-0-0"), QStringLiteral("s0-1-2")});
+        QVERIFY(s.pin(PinKind::Playlist, QStringLiteral("p2")));
+        QVERIFY(s.waitIdle());
+
+        const auto rows = [&]() {
+            return s.f.read<QStringList>([](LibraryStore &store) {
+                QStringList ids;
+                for (const QString &id : store.albumIds()) {
+                    ids.append(QStringLiteral("album:") + id);
+                }
+                LibraryQuery artists;
+                artists.entity = LibraryEntity::Artist;
+                for (const QVariant &row : store.fetch(artists, 0, 100)) {
+                    ids.append(QStringLiteral("artist:") + row.value<Artist>().id);
+                }
+                ids.sort();
+                return ids;
+            });
+        };
+        const QStringList expected = {QStringLiteral("album:al0-0"), QStringLiteral("album:al0-1"), QStringLiteral("artist:ar0")};
+        // The rows come after the pin is stored.
+        QVERIFY(waitFor([&]() {
+            return rows() == expected;
+        }));
+        // Only the rows of the albums, not the other songs of these albums.
+        QCOMPARE(s.f.read<int>([](LibraryStore &store) {
+                     LibraryQuery songs;
+                     songs.entity = LibraryEntity::Song;
+                     return store.count(songs);
+                 }),
+                 2);
+
+        // A row that no pin needs goes in the prune. The rows of the pinned songs stay.
+        Album stray;
+        stray.id = QStringLiteral("stray");
+        stray.name = QStringLiteral("Stray");
+        QVERIFY(s.f.read<bool>([stray](LibraryStore &store) {
+            return store.upsertAlbums({stray}, 1);
+        }));
+        QVERIFY(s.f.read<bool>([](LibraryStore &store) {
+            return store.prune(1'000'000);
+        }));
+        QCOMPARE(rows(), expected);
+        QCOMPARE(s.f.read<int>([](LibraryStore &store) {
+                     LibraryQuery songs;
+                     songs.entity = LibraryEntity::Song;
+                     return store.count(songs);
+                 }),
+                 2);
+    }
+
+    void aSongPinGivesItsAlbumRowAndASecondSyncAsksNoAgain()
+    {
+        Setup s;
+        QVERIFY(s.pin(PinKind::Song, QStringLiteral("s0-1-3")));
+        QVERIFY(s.waitIdle());
+        QVERIFY(waitFor([&]() {
+            return s.f.read<QStringList>([](LibraryStore &store) {
+                       return store.albumIds();
+                   }) == QStringList{QStringLiteral("al0-1")};
+        }));
+        s.f.server.clearHits();
+        QVERIFY(s.sync().outcome == OfflineSyncReport::Outcome::Done);
+        QTest::qWait(300);
+        // The sync reads the pin (getSong) and finds the album row. It asks for no album.
+        QCOMPARE(s.f.server.hits(QStringLiteral("/rest/getAlbum")), 0);
+    }
+
+    void aDownloadThatRunsDuringAMoveStartsAgainInTheNewFolderWithoutAPartFile()
+    {
+        Setup s(true, 1, 1);
+        const QString id = QStringLiteral("s0-0-0");
+        qint64 now = 1'000'000;
+        s.manager.downloader()->setClock([&now]() {
+            return now;
+        });
+        s.manager.downloader()->setRetryDelays({60'000, 60'000, 60'000});
+        // The server breaks the first transfer. The part file stays, and the file waits for its new try.
+        s.f.server.streamCuts.insert(id, {3000, true});
+        QVERIFY(s.pin(PinKind::Song, id));
+        QVERIFY(waitFor([&]() {
+            const auto progress = s.manager.downloader()->progressOf(id);
+            return progress && progress->state == OfflineDownloader::TransferState::WaitingForRetry;
+        }));
+        const auto partFiles = [](const QString &root) {
+            QStringList parts;
+            for (const QString &file : filesUnder(root)) {
+                if (file.endsWith(QLatin1String(".part"))) {
+                    parts.append(file);
+                }
+            }
+            return parts;
+        };
+        QCOMPARE(partFiles(s.f.root()).size(), 1);
+
+        const QString newRoot = s.f.dir.filePath(QStringLiteral("moved"));
+        QSignalSpy finished(&s.manager, &OfflineManager::storageMoveFinished);
+        s.manager.changeStorageDirectory(newRoot);
+        QVERIFY(waitFor([&]() {
+            return !finished.isEmpty();
+        }));
+        QVERIFY2(finished.first().at(0).toBool(), qPrintable(finished.first().at(2).toString()));
+        // The move copied no part file, and the old folder is empty.
+        QVERIFY(partFiles(newRoot).isEmpty());
+        QVERIFY(filesUnder(s.f.root()).isEmpty());
+
+        // The new try starts at 0 in the new folder.
+        const int callsBefore = static_cast<int>(s.f.server.streamCalls.size());
+        now += 60'000;
+        s.manager.downloader()->processRetries();
+        QVERIFY(s.waitIdle());
+        QCOMPARE(s.f.file(id)->state, FileState::Ready);
+        QCOMPARE(s.f.server.streamCalls.size(), callsBefore + 1);
+        QVERIFY(s.f.server.streamCalls.last().range.isEmpty());
+        QCOMPARE(contentOf(s.absolute(s.f.file(id)->path)), s.f.server.fileOf(id));
+        QVERIFY(s.absolute(s.f.file(id)->path).startsWith(newRoot));
+        QVERIFY(partFiles(newRoot).isEmpty());
+    }
+
+    void theIndexOfLocalFilesFollowsReadyRemovedMovedAndReplacedFiles()
+    {
+        Setup s;
+        OfflineLocalFiles *index = s.manager.localFiles();
+        const auto pathsMatch = [&](const QStringList &ids) {
+            for (const QString &id : ids) {
+                const auto file = s.f.file(id);
+                if (!file || index->songPath(id) != s.absolute(file->path)) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        QCOMPARE(index->count(), 0);
+
+        // Ready.
+        QVERIFY(s.pin(PinKind::Album, QStringLiteral("al0-0")));
+        QVERIFY(s.waitIdle());
+        QVERIFY(waitFor([&]() {
+            return index->count() == 4 && pathsMatch(Fixture::songIds(4));
+        }));
+        const QString before = index->songPath(QStringLiteral("s0-0-0"));
+        QVERIFY(QFileInfo::exists(before));
+
+        // Moved.
+        const QString newRoot = s.f.dir.filePath(QStringLiteral("folder with spaces and ä"));
+        QSignalSpy finished(&s.manager, &OfflineManager::storageMoveFinished);
+        s.manager.changeStorageDirectory(newRoot);
+        QVERIFY(waitFor([&]() {
+            return !finished.isEmpty();
+        }));
+        QVERIFY(finished.first().at(0).toBool());
+        QVERIFY(index->songPath(QStringLiteral("s0-0-0")).startsWith(newRoot));
+        QVERIFY(QFileInfo::exists(index->songPath(QStringLiteral("s0-0-0"))));
+        QCOMPARE(index->count(), 4);
+
+        // Replaced by a new quality: the path has another suffix.
+        s.manager.setSettings(OfflineSettings::fromStored(newRoot, QStringLiteral("mp3@64"), true), s.f.dir.path());
+        s.manager.redownloadAll();
+        QVERIFY(waitFor([&]() {
+            return s.manager.downloader()->isIdle() && index->songPath(QStringLiteral("s0-0-0")).endsWith(QLatin1String(".mp3"));
+        }));
+        QVERIFY(waitFor([&]() {
+            return pathsMatch(Fixture::songIds(4));
+        }));
+        QVERIFY(QFileInfo::exists(index->songPath(QStringLiteral("s0-0-3"))));
+
+        // Removed.
+        QVERIFY(s.unpin(PinKind::Album, QStringLiteral("al0-0")));
+        QVERIFY(waitFor([&]() {
+            return index->count() == 0;
+        }));
+    }
+
+    void aLostFileLeavesTheIndexAndTheDownloaderMakesItAgain()
+    {
+        Setup s;
+        const QString id = QStringLiteral("s0-0-1");
+        QVERIFY(s.pin(PinKind::Song, id));
+        QVERIFY(s.waitIdle());
+        OfflineLocalFiles *index = s.manager.localFiles();
+        QVERIFY(waitFor([&]() {
+            return index->hasSong(id);
+        }));
+        const QString path = index->songPath(id);
+        QVERIFY(QFile::remove(path));
+
+        s.manager.reportLostFile(id);
+        QVERIFY(!index->hasSong(id));
+        QVERIFY(waitFor([&]() {
+            return s.f.file(id)->state == FileState::Ready && QFileInfo::exists(path);
+        }));
+        QVERIFY(s.waitIdle());
+        QCOMPARE(contentOf(path), s.f.server.fileOf(id));
+        QVERIFY(waitFor([&]() {
+            return index->songPath(id) == path;
+        }));
+    }
+
+    void aNewServerReplacesTheLibraryAndTheIndex()
+    {
+        Setup s;
+        QVERIFY(s.pin(PinKind::Album, QStringLiteral("al0-0")));
+        QVERIFY(s.waitIdle());
+        OfflineLocalFiles *index = s.manager.localFiles();
+        QVERIFY(waitFor([&]() {
+            return index->count() == 4;
+        }));
+
+        // No server: nothing runs and no file is listed.
+        s.manager.setServer(nullptr, nullptr, nullptr, QString());
+        QCOMPARE(index->count(), 0);
+        QCOMPARE(s.manager.downloader()->stopReason(), OfflineDownloader::StopReason::NoServer);
+
+        // The server is back: the files of its library are listed again.
+        s.manager.setServer(&s.f.library, s.f.client.get(), &s.f.lyrics, Fixture::profileId());
+        QVERIFY(waitFor([&]() {
+            return index->count() == 4;
+        }));
+        QVERIFY(waitFor([&]() {
+            return s.manager.downloader()->isIdle();
+        }));
+        // A pin works after the switch.
+        QVERIFY(s.pin(PinKind::Album, QStringLiteral("al0-1")));
+        QVERIFY(s.waitIdle());
+        QVERIFY(waitFor([&]() {
+            return index->count() == 8;
+        }));
     }
 
     void thePinsListAndTheSignalsFollowThePins()

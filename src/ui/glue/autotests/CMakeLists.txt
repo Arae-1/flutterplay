@@ -20,3 +20,4 @@ araeplay_add_test(tst_windowactivity SOURCE tst_windowactivity.cpp LIBS Araeplay
 araeplay_add_test(tst_notifier SOURCE tst_notifier.cpp LIBS Araeplay::uiglue Araeplay::testing)
 araeplay_add_test(tst_streamformat SOURCE tst_streamformat.cpp LIBS Araeplay::uiglue)
 araeplay_add_test(tst_groupnotifier SOURCE tst_groupnotifier.cpp LIBS Araeplay::uiglue Araeplay::testing)
+araeplay_add_test(tst_offlineerrortext SOURCE tst_offlineerrortext.cpp LIBS Araeplay::uiglue)

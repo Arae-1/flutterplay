@@ -124,6 +124,52 @@ private Q_SLOTS:
         QVERIFY(f.store.file(QStringLiteral("s1"))->partValidator.isEmpty());
     }
 
+    void aLostFileLeavesNoPathAndIsQueuedAgain()
+    {
+        Fixture f;
+        QVERIFY(f.store.pinSong(QStringLiteral("s1"), QStringLiteral("One"), QStringLiteral("c1")));
+        QVERIFY(f.store.pinSong(QStringLiteral("s2"), QStringLiteral("Two"), QStringLiteral("c2")));
+        QVERIFY(f.store.recordFinished(finished(QStringLiteral("s1"))));
+        QVERIFY(f.store.recordFinished(finished(QStringLiteral("s2"))));
+        QCOMPARE(f.store.playablePaths().size(), 2);
+        QCOMPARE(f.store.playablePaths().value(QStringLiteral("s1")), QStringLiteral("media/00/00/s1.flac"));
+
+        QVERIFY(f.store.markFileLost(QStringLiteral("s1")));
+        const OfflineFile file = *f.store.file(QStringLiteral("s1"));
+        QVERIFY(!file.hasFile());
+        QCOMPARE(file.state, FileState::Queued);
+        QCOMPARE(file.size, qint64(0));
+        QVERIFY(file.quality.isEmpty());
+        QVERIFY(!f.store.playableFile(QStringLiteral("s1")));
+        QCOMPARE(f.store.playablePaths().keys(), (QStringList{QStringLiteral("s2")}));
+        QCOMPARE(f.store.filesToDownload(10).size(), 1);
+        // A record without a file does not change.
+        QVERIFY(f.store.markFileLost(QStringLiteral("s1")));
+        QCOMPARE(f.store.file(QStringLiteral("s1"))->state, FileState::Queued);
+    }
+
+    void onlyNeededSongsAreInThePlayablePaths()
+    {
+        Fixture f;
+        QVERIFY(f.store.pinSong(QStringLiteral("s1"), QStringLiteral("One"), QStringLiteral("c1")));
+        QVERIFY(f.store.recordFinished(finished(QStringLiteral("s1"))));
+        QVERIFY(f.store.unpin(PinKind::Song, QStringLiteral("s1")));
+        QVERIFY(f.store.playablePaths().isEmpty());
+    }
+
+    void aStoredTextThatIsNotACodeReadsAsUnknown()
+    {
+        Fixture f;
+        QVERIFY(f.store.pinSong(QStringLiteral("s1"), QStringLiteral("One"), QStringLiteral("c1")));
+        QVERIFY(f.store.markFailed(QStringLiteral("s1"), OfflineError(OfflineError::Code::HttpError, 503)));
+        QCOMPARE(f.store.file(QStringLiteral("s1"))->error, OfflineError(OfflineError::Code::HttpError, 503));
+        QSqlQuery query(f.library.connection());
+        QVERIFY(query.exec(QStringLiteral("UPDATE offline_file SET error = 'The server answered with the HTTP status 500.'")));
+        QCOMPARE(f.store.file(QStringLiteral("s1"))->error.code(), OfflineError::Code::Unknown);
+        QVERIFY(f.store.markDownloading(QStringLiteral("s1")));
+        QVERIFY(f.store.file(QStringLiteral("s1"))->error.isNone());
+    }
+
     void aStoppedDownloadGoesBackToTheQueueAndKeepsItsPartInformation()
     {
         Fixture f;
@@ -135,7 +181,7 @@ private Q_SLOTS:
         QCOMPARE(file.state, FileState::Queued);
         QCOMPARE(file.partValidator, QStringLiteral("v"));
         // Only a running download goes back. A failed file stays failed.
-        QVERIFY(f.store.markFailed(QStringLiteral("s1"), QStringLiteral("x")));
+        QVERIFY(f.store.markFailed(QStringLiteral("s1"), OfflineError(OfflineError::Code::Network)));
         QVERIFY(f.store.requeue(QStringLiteral("s1")));
         QCOMPARE(f.store.file(QStringLiteral("s1"))->state, FileState::Failed);
     }
@@ -153,7 +199,7 @@ private Q_SLOTS:
         QVERIFY(f.store.pin(PinKind::Album, QStringLiteral("al"), QStringLiteral("Album"), {}, ids({"s1", "s2", "s3"})));
         QVERIFY(f.store.recordFinished(finished(QStringLiteral("s1"))));
         QVERIFY(f.store.markDownloading(QStringLiteral("s2")));
-        QVERIFY(f.store.markFailed(QStringLiteral("s3"), QStringLiteral("x")));
+        QVERIFY(f.store.markFailed(QStringLiteral("s3"), OfflineError(OfflineError::Code::Network)));
 
         OfflineFileCounts counts = f.store.fileCounts();
         QCOMPARE(counts.queued, 0);
@@ -354,16 +400,16 @@ private Q_SLOTS:
         QVERIFY(f.store.setProgress(QStringLiteral("s1"), 400));
         QCOMPARE(f.store.file(QStringLiteral("s1"))->bytesDone, 400);
 
-        QVERIFY(f.store.markFailed(QStringLiteral("s1"), QStringLiteral("Network error")));
+        QVERIFY(f.store.markFailed(QStringLiteral("s1"), OfflineError(OfflineError::Code::Network)));
         QCOMPARE(f.store.file(QStringLiteral("s1"))->state, FileState::Failed);
-        QCOMPARE(f.store.file(QStringLiteral("s1"))->error, QStringLiteral("Network error"));
+        QCOMPARE(f.store.file(QStringLiteral("s1"))->error, OfflineError(OfflineError::Code::Network));
         QVERIFY(f.store.filesToDownload(10).isEmpty()); // A failure does not start again by itself.
         QVERIFY(f.store.setProgress(QStringLiteral("s1"), 999)); // No effect: the state is not Downloading.
         QCOMPARE(f.store.file(QStringLiteral("s1"))->bytesDone, 400);
 
         QVERIFY(f.store.retryFailed());
         QCOMPARE(f.store.file(QStringLiteral("s1"))->state, FileState::Queued);
-        QVERIFY(f.store.file(QStringLiteral("s1"))->error.isEmpty());
+        QVERIFY(f.store.file(QStringLiteral("s1"))->error.isNone());
         QCOMPARE(f.store.filesToDownload(10).size(), 1);
 
         QVERIFY(f.store.markDownloading(QStringLiteral("s1")));
@@ -386,7 +432,7 @@ private Q_SLOTS:
         Fixture f;
         QVERIFY(f.store.pin(PinKind::Album, QStringLiteral("a1"), QStringLiteral("A"), QString(), ids({"s1", "s2"})));
         QVERIFY(f.store.markDownloading(QStringLiteral("s1")));
-        QVERIFY(f.store.markFailed(QStringLiteral("s2"), QStringLiteral("x")));
+        QVERIFY(f.store.markFailed(QStringLiteral("s2"), OfflineError(OfflineError::Code::Network)));
         QVERIFY(f.store.resetInterrupted());
         QCOMPARE(f.store.file(QStringLiteral("s1"))->state, FileState::Queued);
         QCOMPARE(f.store.file(QStringLiteral("s2"))->state, FileState::Failed); // Only a running download is reset.
@@ -526,7 +572,7 @@ private Q_SLOTS:
         QVERIFY(f.store.recordFinished(finished(QStringLiteral("s1"))));
         QVERIFY(f.store.recordFinished(finished(QStringLiteral("s2"))));
         QVERIFY(f.store.markChanged(QStringLiteral("s2")));
-        QVERIFY(f.store.markFailed(QStringLiteral("s3"), QStringLiteral("x")));
+        QVERIFY(f.store.markFailed(QStringLiteral("s3"), OfflineError(OfflineError::Code::Network)));
         QVERIFY(f.store.markMissing(QStringLiteral("s1")));
         QVERIFY(f.store.markDownloading(QStringLiteral("s4")));
 

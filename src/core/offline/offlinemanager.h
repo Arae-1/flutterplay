@@ -8,6 +8,7 @@
 #include "core/library/libraryservice.h"
 #include "core/lyrics/lyricsservice.h"
 #include "core/offline/offlinedownloader.h"
+#include "core/offline/offlinelocalfiles.h"
 #include "core/offline/offlinesettings.h"
 #include "core/offline/offlinestorage.h"
 #include "core/offline/offlinestore.h"
@@ -70,12 +71,14 @@ class OfflineManager : public QObject
     Q_OBJECT
 
 public:
-    OfflineManager(LibraryService *library, HttpTransport *transport, QObject *parent = nullptr);
+    explicit OfflineManager(HttpTransport *transport, QObject *parent = nullptr);
     ~OfflineManager() override;
 
     // Environment.
-    /// The active server. A null client stops everything that needs the server. "lyrics" may be null.
-    void setServer(SubsonicClient *client, LyricsService *lyrics, const QString &profileId);
+    /// The active server: the library cache, the client, and the lyrics source. A null client or a null library stops everything that
+    /// needs the server. "lyrics" may be null. A new library ends a sync and the pins that run, and the old library shall stay valid
+    /// until this call returns. Call it again when the server of the application changes.
+    void setServer(LibraryService *library, SubsonicClient *client, LyricsService *lyrics, const QString &profileId);
     /// The settings of the application. Call it at the start and when the user changes the quality. The folder is changed by
     /// changeStorageDirectory(): a call of setSettings() during a move does nothing.
     void setSettings(const OfflineSettings &settings, const QString &dataDirectory);
@@ -94,6 +97,14 @@ public:
     {
         return &m_downloader;
     }
+    /// The playable files in memory. The player and the cover provider use it. See OfflineLocalFiles.
+    OfflineLocalFiles *localFiles()
+    {
+        return &m_files;
+    }
+    /// A caller found that the file of a song is not on the disk or cannot be read. The song leaves the index at once, and its record
+    /// loses the file and is queued, so the downloader makes the file again.
+    void reportLostFile(const QString &songId);
     /// Start the downloader. Call it once, after setServer() and setSettings().
     void start();
     /// The offline mode of the application sets this to false. Then nothing uses the network: no download and no sync.
@@ -177,6 +188,15 @@ private:
     void fetchContainer(PinKind kind, const QString &itemId, std::function<void(ApiResult<Container>)> done);
     void applyContainer(const Container &container, bool create, const QStringList &keepMissing, std::function<void(ApplyResult)> done);
     void markAllMissing(PinKind kind, const QString &itemId, std::function<void(ApplyResult)> done);
+    /// Read the paths of the playable files from the database into the index. Calls that come during a read give one more read.
+    void reloadLocalFiles();
+    /// Set the folder of the downloader and of the index.
+    void applyStorage();
+    /// Store the album rows (and their artist rows) of the songs that the library cache has not. The pin of a playlist or of a song needs
+    /// them for the display of its songs. The rows come after the pin is stored.
+    void requestAlbumRows(const QList<Song> &songs);
+    void pumpAlbumRows();
+    void fetchAlbumRows(QStringList missing, QList<Album> found);
     void syncNext();
     void syncPin(const OfflinePin &pin);
     void checkRemoved(const Container &container, const QStringList &removed, int index, QStringList keep, QStringList missing);
@@ -185,11 +205,17 @@ private:
     static bool isLostConnection(const ApiError &error);
     static QString describe(const ApiError &error);
 
-    LibraryService *m_library;
+    LibraryService *m_library = nullptr;
     HttpTransport *m_transport;
+    quint64 m_serverGeneration = 0; ///< Changes with each call of setServer(). The answers of an older server do nothing.
     SubsonicClient *m_client = nullptr;
     QString m_profileId;
     OfflineDownloader m_downloader;
+    OfflineLocalFiles m_files;
+    bool m_reloadingFiles = false;
+    bool m_reloadFilesAgain = false;
+    QSet<QString> m_albumRowIds; ///< The albums that wait for their rows.
+    bool m_albumRowsBusy = false;
     OfflineSettings m_settings;
     QString m_dataDirectory;
     bool m_allowed = true;
