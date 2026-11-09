@@ -242,6 +242,9 @@ private Q_SLOTS:
         QVERIFY(prepare(fixture));
         Timeline timeline;
         watch(fixture, timeline);
+        StackSampler sampler(qgetenv("ARAEPLAY_BENCH_PROFILE"));
+        sampler.start(1000);
+        sampler.setEnabled(true);
         timeline.begin();
         fixture.session.refresh(true);
         QVERIFY(QTest::qWaitFor([&]() { return fixture.session.isSyncing(); }, 5'000));
@@ -255,6 +258,8 @@ private Q_SLOTS:
         QVERIFY(QTest::qWaitFor([&]() { return !fixture.session.isSyncing(); }, 120'000));
         timeline.mark(QStringLiteral("sync done"));
         timeline.end();
+        sampler.setEnabled(false);
+        sampler.stop();
         timeline.print(QStringLiteral("album start during a sync of 10000 songs (click at about %1 ms, audio %2 ms after it)").arg(playAt).arg(audioAt - playAt));
     }
 
