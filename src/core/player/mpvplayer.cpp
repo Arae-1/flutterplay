@@ -2,6 +2,7 @@
 #include "core/player/mpvplayer.h"
 
 #include "core/player/logredaction.h"
+#include "core/queue/starttrace.h"
 
 #include <QLoggingCategory>
 #include <QMetaObject>
@@ -370,6 +371,7 @@ void MpvPlayer::processEvents()
         }
         switch (event->event_id) {
         case MPV_EVENT_START_FILE:
+            StartTrace::step(StartTrace::Step::MpvStartFile);
             m_streamOpen = true;
             // A new observation reports the bit rate of the new file also when it is the same as the bit rate of the file before.
             observeBitRate();
@@ -381,6 +383,7 @@ void MpvPlayer::processEvents()
             m_transition = false;
             break;
         case MPV_EVENT_FILE_LOADED:
+            StartTrace::step(StartTrace::Step::MpvFileLoaded);
             m_loading = false;
             m_fileLoaded = true;
             setState();
@@ -419,6 +422,7 @@ void MpvPlayer::processEvents()
             break;
         }
         case MPV_EVENT_PLAYBACK_RESTART:
+            StartTrace::step(StartTrace::Step::FirstAudio, QStringLiteral("playback-restart"));
             readStreamFormat();
             Q_EMIT playbackRestarted();
             break;

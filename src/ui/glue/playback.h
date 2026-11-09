@@ -18,6 +18,8 @@
 #include <functional>
 #include <memory>
 
+class QQuickItem;
+
 namespace Araeplay
 {
 class DiscoveryBrowserBackend;
@@ -172,6 +174,12 @@ public:
     void enqueue(const QList<Song> &songs, bool afterCurrent);
 
     Q_INVOKABLE void dismissError();
+
+    /// The bar of the user interface got the new song. This is a step of the trace of the start (see StartTrace). It does nothing when the trace is off.
+    /// The bar gives the item whose window shows the first frame after the update.
+    Q_INVOKABLE void traceBarUpdated(QQuickItem *bar);
+    /// The cover image of the bar is loaded. This is a step of the trace of the start.
+    Q_INVOKABLE void traceCoverShown();
 
     /// Quit the application. While this device hosts a group, the quit ends the group for everyone, so the object does not quit.
     /// It emits quitConfirmationRequested() instead, and the interface asks the user and then quits.

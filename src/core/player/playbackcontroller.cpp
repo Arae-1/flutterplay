@@ -69,6 +69,18 @@ void PlaybackController::setSeekUrlProvider(SeekUrlProvider provider)
     m_seekUrl = std::move(provider);
 }
 
+void PlaybackController::setStreamTraceProvider(StreamTraceProvider provider)
+{
+    m_streamTrace = std::move(provider);
+}
+
+void PlaybackController::traceRequest(StartTrace::Reason reason, int row, bool playerLoads) const
+{
+    if (StartTrace::enabled()) {
+        StartTrace::begin(m_externalSequencing ? StartTrace::Reason::Group : reason, m_queue->songAt(row).id, playerLoads);
+    }
+}
+
 void PlaybackController::refreshNext()
 {
     forgetPrefetch();
@@ -224,6 +236,9 @@ void PlaybackController::loadStream(const StreamStart &start)
     m_offsetMs = start.offsetMs;
     forgetPrefetch(); // A load replaces the playlist of the player.
     m_player->load(start.url, !m_wantPlaying, gainFor(m_queue->currentIndex()));
+    if (StartTrace::awaitsLoad()) {
+        StartTrace::step(StartTrace::Step::Loadfile, m_streamTrace ? m_streamTrace(m_queue->currentSong()) : QString());
+    }
     updatePrefetch();
 }
 
@@ -242,6 +257,10 @@ void PlaybackController::loadCurrent()
         return;
     }
     setActive(true);
+    if (StartTrace::enabled() && !StartTrace::awaitsLoad()) {
+        // No call of the user began the request: the group, or a play command that loads the song.
+        StartTrace::begin(m_externalSequencing ? StartTrace::Reason::Group : StartTrace::Reason::Click, song.id);
+    }
     m_followedSongId.clear();
     m_durationMs = song.durationMs;
     Q_EMIT durationChanged();
@@ -503,11 +522,15 @@ void PlaybackController::localStop()
     halt();
 }
 
-void PlaybackController::step(bool forward)
+void PlaybackController::step(bool forward, bool automatic)
 {
     const int row = forward ? m_queue->nextIndex() : m_queue->previousIndex();
     if (row < 0) {
         return;
+    }
+    if (m_active) {
+        // A step without a song that loads is no start.
+        traceRequest(automatic ? StartTrace::Reason::Auto : forward ? StartTrace::Reason::Next : StartTrace::Reason::Previous, row);
     }
     m_pendingSeekMs = 0;
     if (row == m_queue->currentIndex()) {
@@ -571,6 +594,7 @@ void PlaybackController::localPlayIndex(int row)
     }
     m_pendingSeekMs = 0;
     m_repeatsDone = 0;
+    traceRequest(StartTrace::Reason::Jump, row);
     setWantPlaying(true);
     if (row == m_queue->currentIndex()) {
         loadCurrent();
@@ -588,6 +612,9 @@ void PlaybackController::localPlaySongs(const QList<Song> &songs, int startRow)
         return;
     }
     m_pendingSeekMs = 0;
+    if (StartTrace::enabled()) {
+        StartTrace::begin(m_externalSequencing ? StartTrace::Reason::Group : StartTrace::Reason::Click, songs.value(startRow >= 0 && startRow < songs.size() ? startRow : 0).id);
+    }
     setWantPlaying(true);
     // The new queue has other entries, so the queue always reports a new current song.
     setActive(true);
@@ -617,6 +644,7 @@ void PlaybackController::handleQueueSongChanged()
     m_repeatsDone = 0;
     m_waitingForSongs = false;
     updateHasNext();
+    StartTrace::step(StartTrace::Step::CurrentSongChanged);
     Q_EMIT currentSongChanged();
     Q_EMIT currentSongInfoChanged();
     if (!hasSong()) {
@@ -702,6 +730,7 @@ void PlaybackController::processSongEnd(MpvPlayer::EndReason reason, bool contin
         }
         m_pendingSeekMs = 0;
         setPosition(0);
+        traceRequest(StartTrace::Reason::Auto, next.row, playerFollows);
         if (playerFollows) {
             Q_EMIT playBegan(m_queue->currentSong());
         } else {
@@ -710,10 +739,11 @@ void PlaybackController::processSongEnd(MpvPlayer::EndReason reason, bool contin
         return;
     case Kind::Next:
         if (playerFollows) {
+            traceRequest(StartTrace::Reason::Auto, next.row, true);
             followPlayer();
             Q_EMIT playBegan(m_queue->currentSong());
         } else {
-            step(true);
+            step(true, true);
         }
         return;
     case Kind::Stop:
@@ -742,6 +772,9 @@ void PlaybackController::processExternalEnd(MpvPlayer::EndReason reason, bool co
     m_pendingSeekMs = 0;
     if (playerFollows) {
         // The owner moves the queue to this song. A change of the queue to it loads nothing.
+        if (StartTrace::enabled()) {
+            StartTrace::begin(StartTrace::Reason::Group, nextId, true);
+        }
         m_followedSongId = nextId;
         setPosition(0);
         m_durationMs = upcoming->durationMs;
@@ -778,7 +811,7 @@ void PlaybackController::continueWith(const QList<Song> &songs)
         return;
     }
     m_queue->append(songs);
-    step(true);
+    step(true, true);
 }
 
 void PlaybackController::handlePlayerPosition(double seconds)

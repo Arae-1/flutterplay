@@ -2,6 +2,7 @@
 #include "ui/glue/playback.h"
 
 #include "core/queue/shuffle.h"
+#include "core/queue/starttrace.h"
 #include "group/kdnssdbackend.h"
 #include "ui/glue/session.h"
 
@@ -9,6 +10,8 @@
 
 #include <QCoreApplication>
 #include <QEventLoop>
+#include <QQuickItem>
+#include <QQuickWindow>
 #include <QRandomGenerator>
 #include <QSet>
 #include <QTimer>
@@ -78,6 +81,11 @@ bool Playback::initialize(const MpvPlayer::Options &options, QString *error)
             return QString();
         }
         return client->streamUrl(song.id, m_maxStreamBitRate, offsetSeconds).toString(QUrl::FullyEncoded);
+    });
+    m_controller->setStreamTraceProvider([this](const Song &song) {
+        // Only the kind of the stream and the limit. The text holds no address and no login data.
+        const bool transcoded = m_maxStreamBitRate > 0 && song.bitRate > m_maxStreamBitRate;
+        return QStringLiteral("stream=%1 max-kbps=%2").arg(transcoded ? QStringLiteral("transcoded") : QStringLiteral("direct")).arg(m_maxStreamBitRate);
     });
     connect(m_controller.get(), &PlaybackController::errorOccurred, this, [this](const QString &detail) {
         setError(i18nc("@info", "This song cannot be played: %1", detail));
@@ -221,6 +229,29 @@ void Playback::setError(const QString &message)
         m_errorMessage = message;
         Q_EMIT errorChanged();
     }
+}
+
+void Playback::traceBarUpdated(QQuickItem *bar)
+{
+    if (!StartTrace::enabled() || !StartTrace::step(StartTrace::Step::BarUpdated)) {
+        return;
+    }
+    if (bar && bar->window()) {
+        // The signal can come from the render thread. The context object makes the call run in this thread.
+        connect(
+            bar->window(),
+            &QQuickWindow::frameSwapped,
+            this,
+            []() {
+                StartTrace::step(StartTrace::Step::FirstFrame);
+            },
+            Qt::SingleShotConnection);
+    }
+}
+
+void Playback::traceCoverShown()
+{
+    StartTrace::step(StartTrace::Step::CoverShown);
 }
 
 void Playback::dismissError()

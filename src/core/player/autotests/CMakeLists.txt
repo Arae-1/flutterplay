@@ -10,3 +10,4 @@ araeplay_add_test(tst_gaplessplayback SOURCE tst_gaplessplayback.cpp LIBS Araepl
 araeplay_add_test(tst_equalizer SOURCE tst_equalizer.cpp LIBS Araeplay::player)
 araeplay_add_test(tst_replaygain SOURCE tst_replaygain.cpp LIBS Araeplay::player)
 araeplay_add_test(tst_replaygaincontroller SOURCE tst_replaygaincontroller.cpp LIBS Araeplay::player Araeplay::queue)
+araeplay_add_test(tst_starttrace SOURCE tst_starttrace.cpp LIBS Araeplay::player Araeplay::api Araeplay::testing)

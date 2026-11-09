@@ -5,6 +5,7 @@
 #include "core/player/mpvplayer.h"
 #include "core/player/replaygain.h"
 #include "core/queue/playqueuemodel.h"
+#include "core/queue/starttrace.h"
 
 #include <QObject>
 #include <QVariant>
@@ -106,6 +107,8 @@ public:
     /// Gives the address of a stream that starts "offsetSeconds" (more than 0) into the song. An empty address means that
     /// the song has no such stream, and a seek uses the stream that plays.
     using SeekUrlProvider = std::function<QString(const Song &, int offsetSeconds)>;
+    /// Describes the stream of a song for the trace of the start (see StartTrace). The text holds no address and no login data.
+    using StreamTraceProvider = std::function<QString(const Song &)>;
 
     /// A song that plays longer than this restarts when the user goes to the previous song.
     static constexpr qint64 kRestartThresholdMs = 3000;
@@ -114,6 +117,7 @@ public:
 
     void setStreamUrlProvider(StreamUrlProvider provider);
     void setSeekUrlProvider(SeekUrlProvider provider);
+    void setStreamTraceProvider(StreamTraceProvider provider);
 
     /// Ask the provider for the address of the next file again. Call this when the rules of the provider change.
     /// The song that plays keeps its address.
@@ -307,7 +311,11 @@ private:
     /// Stop the audio, and make the next song of the queue the current song. The playback does not start.
     void haltAtNext();
     /// Go to the row that the queue gives as next or previous. "forward" selects the direction.
-    void step(bool forward);
+    /// "automatic" is true when the end of a song causes the step, and false when the user does.
+    void step(bool forward, bool automatic = false);
+    /// Begin the trace of the start of the song in a row of the queue (see StartTrace). The function does nothing when the trace is off.
+    /// "playerLoads" is true when the player already has the file of the song (it goes on by itself), so no load command follows.
+    void traceRequest(StartTrace::Reason reason, int row, bool playerLoads = false) const;
     /// What follows the current song when it ends.
     struct Continuation {
         enum class Kind {
@@ -359,6 +367,7 @@ private:
     QString m_lastPlayerError; ///< The last error text of the player, for songFailed().
     StreamUrlProvider m_streamUrl;
     SeekUrlProvider m_seekUrl;
+    StreamTraceProvider m_streamTrace;
 
     bool m_active = false; ///< A song is loaded or loading in the player.
     bool m_wantPlaying = false;
