@@ -105,6 +105,70 @@ private:
     };
 
 private Q_SLOTS:
+    void thePartValidatorStaysUntilTheFileIsFinalOrTheSongChanges()
+    {
+        Fixture f;
+        QVERIFY(f.store.pinSong(QStringLiteral("s1"), QStringLiteral("One"), QStringLiteral("c1")));
+        QVERIFY(f.store.markDownloading(QStringLiteral("s1")));
+        QVERIFY(f.store.setPartValidator(QStringLiteral("s1"), QStringLiteral("Thu, 01 Oct 2026 08:00:00 GMT")));
+        QCOMPARE(f.store.file(QStringLiteral("s1"))->partValidator, QStringLiteral("Thu, 01 Oct 2026 08:00:00 GMT"));
+        // A stop and a new start keep the validator, because the part file stays too.
+        QVERIFY(f.store.resetInterrupted());
+        QCOMPARE(f.store.file(QStringLiteral("s1"))->partValidator, QStringLiteral("Thu, 01 Oct 2026 08:00:00 GMT"));
+
+        QVERIFY(f.store.recordFinished(finished(QStringLiteral("s1"))));
+        QVERIFY(f.store.file(QStringLiteral("s1"))->partValidator.isEmpty());
+
+        QVERIFY(f.store.setPartValidator(QStringLiteral("s1"), QStringLiteral("x")));
+        QVERIFY(f.store.markChanged(QStringLiteral("s1")));
+        QVERIFY(f.store.file(QStringLiteral("s1"))->partValidator.isEmpty());
+    }
+
+    void theCountsOfTheNeededFilesHaveTheSizes()
+    {
+        Fixture f;
+        Song one = makeSong(QStringLiteral("s1"), QStringLiteral("al"), QStringLiteral("ar"));
+        one.size = 500;
+        Song two = makeSong(QStringLiteral("s2"), QStringLiteral("al"), QStringLiteral("ar"));
+        two.size = 700;
+        Song three = makeSong(QStringLiteral("s3"), QStringLiteral("al"), QStringLiteral("ar"));
+        three.size = 900;
+        QVERIFY(f.library.upsertSongs({one, two, three}, 1));
+        QVERIFY(f.store.pin(PinKind::Album, QStringLiteral("al"), QStringLiteral("Album"), {}, ids({"s1", "s2", "s3"})));
+        QVERIFY(f.store.recordFinished(finished(QStringLiteral("s1"))));
+        QVERIFY(f.store.markDownloading(QStringLiteral("s2")));
+        QVERIFY(f.store.markFailed(QStringLiteral("s3"), QStringLiteral("x")));
+
+        OfflineFileCounts counts = f.store.fileCounts();
+        QCOMPARE(counts.queued, 0);
+        QCOMPARE(counts.downloading, 1);
+        QCOMPARE(counts.ready, 1);
+        QCOMPARE(counts.failed, 1);
+        QCOMPARE(counts.readyBytes, 1000);
+        QCOMPARE(counts.pendingBytes, 1600);
+
+        // A song that no pin needs is not counted.
+        QVERIFY(f.store.setMembers(PinKind::Album, QStringLiteral("al"), ids({"s1"})));
+        counts = f.store.fileCounts();
+        QCOMPARE(counts.downloading + counts.failed, 0);
+        QCOMPARE(counts.ready, 1);
+        QCOMPARE(counts.pendingBytes, 0);
+    }
+
+    void aPinGetsANewNameAndCover()
+    {
+        Fixture f;
+        QVERIFY(!f.store.updatePinInfo(PinKind::Album, QStringLiteral("al"), QStringLiteral("x"), QStringLiteral("y")));
+        QVERIFY(f.store.pin(PinKind::Album, QStringLiteral("al"), QStringLiteral("Old"), QStringLiteral("c1"), ids({"s1"})));
+        const qint64 pinnedAt = f.store.pinById(PinKind::Album, QStringLiteral("al"))->pinnedAt;
+        QVERIFY(f.store.updatePinInfo(PinKind::Album, QStringLiteral("al"), QStringLiteral("New"), QStringLiteral("c2")));
+        const OfflinePin pin = *f.store.pinById(PinKind::Album, QStringLiteral("al"));
+        QCOMPARE(pin.name, QStringLiteral("New"));
+        QCOMPARE(pin.coverArtId, QStringLiteral("c2"));
+        QCOMPARE(pin.pinnedAt, pinnedAt);
+        QCOMPARE(f.store.memberSongIds(PinKind::Album, QStringLiteral("al")), ids({"s1"}));
+    }
+
     void aPinnedSongIsNeededAndQueued()
     {
         Fixture f;
@@ -623,7 +687,7 @@ private Q_SLOTS:
             OfflineStore store(library);
             QVERIFY(store.pinSong(QStringLiteral("old-song"), QStringLiteral("Old title"), QStringLiteral("cv")));
             QVERIFY(store.recordFinished(finished(QStringLiteral("old-song"))));
-            QCOMPARE(column(library, QStringLiteral("PRAGMA user_version")), ids({"4"}));
+            QCOMPARE(column(library, QStringLiteral("PRAGMA user_version")), ids({"5"}));
         }
         {
             // The data stays after a new start, and a second migration does nothing.

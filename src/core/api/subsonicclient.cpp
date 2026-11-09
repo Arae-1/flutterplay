@@ -53,13 +53,16 @@ QUrl SubsonicClient::coverArtUrl(const QString &coverArtId, int size) const
     return requestUrl(QStringLiteral("getCoverArt"), parameters);
 }
 
-QUrl SubsonicClient::streamUrl(const QString &songId, int maxBitRateKbps, int startOffsetSeconds) const
+QUrl SubsonicClient::streamUrl(const QString &songId, int maxBitRateKbps, int startOffsetSeconds, const QString &format) const
 {
     QUrlQuery parameters;
     parameters.addQueryItem(QStringLiteral("id"), songId);
     if (maxBitRateKbps > 0) {
         parameters.addQueryItem(QStringLiteral("maxBitRate"), QString::number(maxBitRateKbps));
-    } else {
+    }
+    if (!format.isEmpty()) {
+        parameters.addQueryItem(QStringLiteral("format"), format);
+    } else if (maxBitRateKbps <= 0) {
         parameters.addQueryItem(QStringLiteral("format"), QStringLiteral("raw"));
     }
     if (startOffsetSeconds > 0) {

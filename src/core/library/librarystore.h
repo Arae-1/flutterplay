@@ -53,9 +53,13 @@ public:
     bool setSyncState(const QString &key, const QString &value);
     /// Raise the sync number by one and return the new number. Return 0 on failure.
     int nextGeneration();
+    /// The number of the last sync that started. 0 when no sync has started.
+    int currentGeneration() const;
 
     // Writes. Each call is one transaction.
     bool upsertArtists(const QList<Artist> &artists, int generation);
+    /// Add the artists that the cache does not hold. An artist that the cache holds stays as it is, because the record may be a stub.
+    bool insertMissingArtists(const QList<Artist> &artists, int generation);
     bool upsertAlbums(const QList<Album> &albums, int generation);
     bool upsertSongs(const QList<Song> &songs, int generation);
     bool replaceGenres(const QList<Genre> &genres);

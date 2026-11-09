@@ -346,6 +346,11 @@ int LibraryStore::nextGeneration()
     return setSyncState(QStringLiteral("generation"), QString::number(generation)) ? generation : 0;
 }
 
+int LibraryStore::currentGeneration() const
+{
+    return syncState(QStringLiteral("generation")).toInt();
+}
+
 bool LibraryStore::transaction(const std::function<bool()> &body)
 {
     QSqlDatabase db = database();
@@ -371,6 +376,31 @@ bool LibraryStore::upsertArtists(const QList<Artist> &artists, int generation)
             "ON CONFLICT(id) DO UPDATE SET name = excluded.name, sort_name = excluded.sort_name, sort_key = excluded.sort_key, "
             "album_count = excluded.album_count, cover_art_id = excluded.cover_art_id, starred_at = excluded.starred_at, "
             "rating = excluded.rating, seen = excluded.seen"));
+        for (const Artist &artist : artists) {
+            int column = 0;
+            query.bindValue(column++, text(artist.id));
+            query.bindValue(column++, text(artist.name));
+            query.bindValue(column++, text(artist.sortName));
+            query.bindValue(column++, sortKey(artist.sortName, artist.name));
+            query.bindValue(column++, artist.albumCount);
+            query.bindValue(column++, text(artist.coverArtId));
+            query.bindValue(column++, text(artist.starredAt));
+            query.bindValue(column++, artist.rating);
+            query.bindValue(column++, generation);
+            if (!query.exec()) {
+                return fail(query.lastError().text());
+            }
+        }
+        return true;
+    });
+}
+
+bool LibraryStore::insertMissingArtists(const QList<Artist> &artists, int generation)
+{
+    return transaction([&]() {
+        QSqlQuery query(database());
+        query.prepare(QStringLiteral(
+            "INSERT OR IGNORE INTO artist(id, name, sort_name, sort_key, album_count, cover_art_id, starred_at, rating, seen) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)"));
         for (const Artist &artist : artists) {
             int column = 0;
             query.bindValue(column++, text(artist.id));

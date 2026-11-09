@@ -62,12 +62,26 @@ struct OfflineFile {
     qint64 requestedAt = 0; ///< In milliseconds since 1 January 1970.
     qint64 finishedAt = 0;
     QString error; ///< The reason of the last failure. Empty otherwise.
+    /// The header "Last-Modified" of the answer that the part file comes from. Empty without a part file or without a value.
+    QString partValidator;
 
     /// A complete file is on the disk. A file that is queued again for a new quality or a changed song still has a file.
     bool hasFile() const
     {
         return !path.isEmpty();
     }
+};
+
+/// The sum of the files of the needed songs.
+struct OfflineFileCounts {
+    int queued = 0;
+    int downloading = 0;
+    int ready = 0; ///< The state Ready.
+    int failed = 0;
+    qint64 readyBytes = 0; ///< The size of the files on the disk, for all needed songs that have a file.
+    /// The sum of the sizes that the library cache has for the songs that are Queued, Downloading, or Failed and have no file.
+    /// It is the size of the original files. A transcode is smaller, so the value is an upper limit.
+    qint64 pendingBytes = 0;
 };
 
 /// The data of a file that a download has finished and that is final on the disk.
@@ -135,6 +149,8 @@ public:
     /// Replace the members of a pin that exists, for example after a sync of an album or a playlist. The members of other pins stay.
     /// A song that no pin needs now has a record that "filesToRemove" lists. Return false when the pin does not exist.
     bool setMembers(PinKind kind, const QString &itemId, const QStringList &songIds);
+    /// Change the name and the cover art id of a pin that exists. Return false when the pin does not exist.
+    bool updatePinInfo(PinKind kind, const QString &itemId, const QString &name, const QString &coverArtId);
     /// Remove a pin and its members. The records and the files stay until "removeFile".
     bool unpin(PinKind kind, const QString &itemId);
     std::optional<OfflinePin> pinById(PinKind kind, const QString &itemId) const;
@@ -161,7 +177,12 @@ public:
     /// The records of the songs that no pin needs. The caller removes the file and then calls removeFile.
     QList<OfflineFile> filesToRemove() const;
 
+    /// The counts of the needed songs by state, and their sizes.
+    OfflineFileCounts fileCounts() const;
+
     bool markDownloading(const QString &songId);
+    /// Store the validator of the part file (see OfflineFile::partValidator). It stays until the file is final or the song changes.
+    bool setPartValidator(const QString &songId, const QString &validator);
     /// Store the bytes of the running download. It changes only a record with the state Downloading.
     bool setProgress(const QString &songId, qint64 bytesDone);
     /// The state Failed with a reason. A file that exists stays playable.

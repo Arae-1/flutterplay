@@ -48,7 +48,9 @@ public:
     /// The signed URL that streams a song. Without a bit rate limit the URL asks for the original file (format "raw").
     /// A limit is in kilobits per second. A start offset above 0 (in whole seconds) makes the server start the stream at that
     /// time of the song. Use it only when the server has the capability "transcodeOffset". The URL holds the login token: do not log it.
-    QUrl streamUrl(const QString &songId, int maxBitRateKbps = 0, int startOffsetSeconds = 0) const;
+    /// A "format" (for example "mp3", "opus", or "aac") asks for a transcode to that format. Without a limit and without a format
+    /// the URL asks for the original file. The offline cache sets the format, so the file has the format that the user chose.
+    QUrl streamUrl(const QString &songId, int maxBitRateKbps = 0, int startOffsetSeconds = 0, const QString &format = {}) const;
 
     /// What the server supports. Plain until detectCapabilities() has finished.
     const ServerCapabilities &capabilities() const

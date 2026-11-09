@@ -530,6 +530,15 @@ private Q_SLOTS:
         QVERIFY(!query.hasQueryItem(QStringLiteral("format")));
     }
 
+    void streamUrlWithAFormatTranscodesToThatFormat()
+    {
+        SubsonicClient client(profileFor(QUrl(QStringLiteral("http://host"))), kPassword, &m_transport);
+        const QUrlQuery query(client.streamUrl(QStringLiteral("s1"), 128, 0, QStringLiteral("opus")));
+        QCOMPARE(query.queryItemValue(QStringLiteral("maxBitRate")), QStringLiteral("128"));
+        QCOMPARE(query.queryItemValue(QStringLiteral("format")), QStringLiteral("opus"));
+        QVERIFY(!query.hasQueryItem(QStringLiteral("estimateContentLength")));
+    }
+
     void streamUrlWithAnOffsetStartsLaterInTheSong()
     {
         SubsonicClient client(profileFor(QUrl(QStringLiteral("http://host"))), kPassword, &m_transport);

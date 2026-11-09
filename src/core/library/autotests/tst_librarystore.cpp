@@ -178,6 +178,7 @@ private Q_SLOTS:
             QVERIFY(store.setSyncState(QStringLiteral("content_complete"), QStringLiteral("1")));
             QSqlDatabase db = store.connection();
             QVERIFY(QSqlQuery(db).exec(QStringLiteral("ALTER TABLE song DROP COLUMN updated_at")));
+            QVERIFY(QSqlQuery(db).exec(QStringLiteral("ALTER TABLE offline_file DROP COLUMN part_validator")));
             QVERIFY(QSqlQuery(db).exec(QStringLiteral("PRAGMA user_version = 3")));
         }
         LibraryStore store;
@@ -193,6 +194,30 @@ private Q_SLOTS:
         LibraryStore again;
         QVERIFY(again.open(path));
         QCOMPARE(again.syncState(QStringLiteral("last_scan")), QStringLiteral("U"));
+    }
+
+    void missingArtistsAreAddedAndKnownArtistsStayAsTheyAre()
+    {
+        LibraryStore store;
+        QVERIFY(store.open(QStringLiteral(":memory:")));
+        QCOMPARE(store.currentGeneration(), 0);
+        QCOMPARE(store.nextGeneration(), 1);
+        QCOMPARE(store.currentGeneration(), 1);
+        Artist known = makeArtist(QStringLiteral("a1"), QStringLiteral("Real name"));
+        known.albumCount = 7;
+        QVERIFY(store.upsertArtists({known}, 1));
+        QVERIFY(store.insertMissingArtists({makeArtist(QStringLiteral("a1"), QStringLiteral("Stub")), makeArtist(QStringLiteral("a2"), QStringLiteral("New"))}, 1));
+        const QVariantList rows = store.fetch(query(LibraryEntity::Artist), 0, 10);
+        QCOMPARE(rows.size(), 2);
+        for (const QVariant &row : rows) {
+            const Artist artist = row.value<Artist>();
+            if (artist.id == QLatin1String("a1")) {
+                QCOMPARE(artist.name, QStringLiteral("Real name"));
+                QCOMPARE(artist.albumCount, 7);
+            } else {
+                QCOMPARE(artist.name, QStringLiteral("New"));
+            }
+        }
     }
 
     void songsByIdsGivesTheKnownSongs()

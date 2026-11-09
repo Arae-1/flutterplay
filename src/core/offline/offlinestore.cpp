@@ -15,7 +15,7 @@ namespace
 {
 const char *const kFileColumns =
     "song_id, state, remote, path, size, suffix, content_type, quality, server_size, server_suffix, server_marker, bytes_done, requested_at, "
-    "finished_at, error";
+    "finished_at, error, part_validator";
 
 const QString kIsMember = QStringLiteral("song_id IN (SELECT song_id FROM offline_pin_member)");
 
@@ -47,6 +47,7 @@ OfflineFile fileFromRow(const QSqlQuery &q)
     file.requestedAt = q.value(12).toLongLong();
     file.finishedAt = q.value(13).toLongLong();
     file.error = q.value(14).toString();
+    file.partValidator = q.value(15).toString();
     return file;
 }
 
@@ -249,6 +250,21 @@ bool OfflineStore::setMembers(PinKind kind, const QString &itemId, const QString
     });
 }
 
+bool OfflineStore::updatePinInfo(PinKind kind, const QString &itemId, const QString &name, const QString &coverArtId)
+{
+    m_lastError.clear();
+    QSqlQuery query(m_library.connection());
+    query.prepare(QStringLiteral("UPDATE offline_pin SET name = ?, cover_art_id = ? WHERE kind = ? AND item_id = ?"));
+    query.addBindValue(text(name));
+    query.addBindValue(text(coverArtId));
+    query.addBindValue(kindNumber(kind));
+    query.addBindValue(itemId);
+    if (!query.exec()) {
+        return fail(query.lastError().text());
+    }
+    return query.numRowsAffected() > 0 || fail(QStringLiteral("The pin does not exist."));
+}
+
 bool OfflineStore::unpin(PinKind kind, const QString &itemId)
 {
     return transaction([&]() {
@@ -353,10 +369,41 @@ QList<OfflineFile> OfflineStore::filesToRemove() const
     return files(QStringLiteral("NOT (%1)").arg(kIsMember), {}, QStringLiteral("ORDER BY song_id"));
 }
 
+OfflineFileCounts OfflineStore::fileCounts() const
+{
+    OfflineFileCounts counts;
+    QSqlQuery query(m_library.connection());
+    query.setForwardOnly(true);
+    // The sizes of the songs that have no file are the sizes of the library cache.
+    if (!query.exec(QStringLiteral("SELECT COALESCE(SUM(f.state = 0), 0), COALESCE(SUM(f.state = 1), 0), COALESCE(SUM(f.state = 2), 0), COALESCE(SUM(f.state = 3), 0), "
+                                   "COALESCE(SUM(CASE WHEN f.path <> '' THEN f.size ELSE 0 END), 0), "
+                                   "COALESCE(SUM(CASE WHEN f.path = '' AND f.state <> 2 THEN COALESCE(s.size, 0) ELSE 0 END), 0) "
+                                   "FROM offline_file f LEFT JOIN song s ON s.id = f.song_id WHERE f.%1")
+                        .arg(kIsMember))) {
+        m_lastError = query.lastError().text();
+        return counts;
+    }
+    if (query.next()) {
+        counts.queued = query.value(0).toInt();
+        counts.downloading = query.value(1).toInt();
+        counts.ready = query.value(2).toInt();
+        counts.failed = query.value(3).toInt();
+        counts.readyBytes = query.value(4).toLongLong();
+        counts.pendingBytes = query.value(5).toLongLong();
+    }
+    return counts;
+}
+
 bool OfflineStore::markDownloading(const QString &songId)
 {
     m_lastError.clear();
     return exec(QStringLiteral("UPDATE offline_file SET state = 1, bytes_done = 0, error = '' WHERE song_id = ?"), {songId});
+}
+
+bool OfflineStore::setPartValidator(const QString &songId, const QString &validator)
+{
+    m_lastError.clear();
+    return exec(QStringLiteral("UPDATE offline_file SET part_validator = ? WHERE song_id = ?"), {text(validator), songId});
 }
 
 bool OfflineStore::setProgress(const QString &songId, qint64 bytesDone)
@@ -390,7 +437,7 @@ bool OfflineStore::recordFinished(const FinishedFile &file, QString *replacedPat
         }
         return exec(QStringLiteral("UPDATE offline_file SET state = 2, remote = CASE WHEN remote = 1 THEN 0 ELSE remote END, path = ?, size = ?, suffix = ?, "
                                    "content_type = ?, quality = ?, server_size = ?, server_suffix = ?, server_marker = ?, bytes_done = ?, "
-                                   "finished_at = ?, error = '' WHERE song_id = ?"),
+                                   "finished_at = ?, error = '', part_validator = '' WHERE song_id = ?"),
                     {text(file.path),
                      file.size,
                      text(file.suffix),
@@ -408,7 +455,7 @@ bool OfflineStore::recordFinished(const FinishedFile &file, QString *replacedPat
 bool OfflineStore::markChanged(const QString &songId)
 {
     m_lastError.clear();
-    return exec(QStringLiteral("UPDATE offline_file SET remote = 1, state = 0, bytes_done = 0 WHERE song_id = ? AND path <> '' AND remote = 0"), {songId});
+    return exec(QStringLiteral("UPDATE offline_file SET remote = 1, state = 0, bytes_done = 0, part_validator = '' WHERE song_id = ? AND path <> '' AND remote = 0"), {songId});
 }
 
 bool OfflineStore::markMissing(const QString &songId)
