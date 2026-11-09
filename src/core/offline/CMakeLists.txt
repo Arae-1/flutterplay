@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 araeplay_add_module(offline
     SOURCES
-        cachepolicy.cpp
         offlinesettings.cpp
         offlinestorage.cpp
         offlinestore.cpp
