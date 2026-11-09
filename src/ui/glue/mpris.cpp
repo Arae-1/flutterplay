@@ -108,8 +108,8 @@ QString Mpris::coverUrl() const
     if (!cache || id.isEmpty()) {
         return {};
     }
-    const QFileInfo file(cache->cachePath(id, kCoverSize));
-    return file.exists() && file.size() > 0 ? QUrl::fromLocalFile(file.filePath()).toString() : QString();
+    const QString file = cache->existingFile(id, kCoverSize);
+    return file.isEmpty() ? QString() : QUrl::fromLocalFile(file).toString();
 }
 
 QVariantMap Mpris::metadata() const

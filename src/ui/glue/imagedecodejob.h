@@ -5,6 +5,7 @@
 #include <QImage>
 #include <QObject>
 #include <QRunnable>
+#include <QString>
 
 namespace Araeplay
 {
@@ -19,6 +20,9 @@ public:
     /// "side" greater than 0 scales the image down to fit a square of this size, with smooth scaling. 0 keeps the size.
     explicit ImageDecodeJob(QByteArray data, int side = 0, QObject *parent = nullptr);
 
+    /// A job that reads the image from a file on the thread of the pool. A file that cannot be read gives a null image.
+    static ImageDecodeJob *fromFile(const QString &path, int side = 0, QObject *parent = nullptr);
+
     /// Give the job to the global thread pool.
     void start();
 
@@ -30,6 +34,7 @@ Q_SIGNALS:
 
 private:
     QByteArray m_data;
+    QString m_path; ///< When it is not empty, the job reads this file and not "m_data".
     int m_side;
 };
 } // namespace Araeplay

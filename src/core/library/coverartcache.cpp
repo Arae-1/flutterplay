@@ -4,6 +4,7 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QNetworkReply>
 #include <QSaveFile>
 
@@ -24,7 +25,32 @@ QString CoverArtCache::cachePath(const QString &coverArtId, int size) const
     return m_directory + QLatin1Char('/') + QString::fromLatin1(hash) + QLatin1Char('_') + QString::number(size);
 }
 
-void CoverArtCache::request(const QString &coverArtId, int size, QObject *context, Callback done)
+void CoverArtCache::setOfflineCovers(std::function<QString(const QString &coverArtId)> path)
+{
+    m_offlinePath = std::move(path);
+}
+
+QString CoverArtCache::offlineFile(const QString &coverArtId) const
+{
+    if (!m_offlinePath || coverArtId.isEmpty()) {
+        return {};
+    }
+    const QString path = m_offlinePath(coverArtId);
+    const QFileInfo info(path);
+    return !path.isEmpty() && info.isFile() && info.size() > 0 ? path : QString();
+}
+
+QString CoverArtCache::existingFile(const QString &coverArtId, int size) const
+{
+    if (const QString offline = offlineFile(coverArtId); !offline.isEmpty()) {
+        return offline;
+    }
+    const QString path = cachePath(coverArtId, size);
+    const QFileInfo info(path);
+    return info.isFile() && info.size() > 0 ? path : QString();
+}
+
+void CoverArtCache::request(const QString &coverArtId, int size, QObject *context, Callback done, bool useOfflineFile)
 {
     if (coverArtId.isEmpty()) {
         // An album or a song can have no cover art. The server answers a request with an empty id with an error.
@@ -38,11 +64,17 @@ void CoverArtCache::request(const QString &coverArtId, int size, QObject *contex
     }
     const QString key = cachePath(coverArtId, size);
 
-    QFile file(key);
-    if (file.open(QIODevice::ReadOnly)) {
+    // The offline file first, and then the file of the cache. Both answer from the event loop.
+    for (const QString &path : {useOfflineFile ? offlineFile(coverArtId) : QString(), key}) {
+        if (path.isEmpty()) {
+            continue;
+        }
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly)) {
+            continue;
+        }
         const QByteArray data = file.readAll();
         if (!data.isEmpty()) {
-            // Answer from the event loop, so that the callback never runs inside the call.
             QMetaObject::invokeMethod(
                 context,
                 [done = std::move(done), data]() {
@@ -52,7 +84,6 @@ void CoverArtCache::request(const QString &coverArtId, int size, QObject *contex
             return;
         }
     }
-
     const bool downloading = m_waiting.contains(key);
     m_waiting[key].append(Waiter{context, std::move(done)});
     if (!downloading) {

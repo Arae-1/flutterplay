@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/glue/coverartimageprovider.h"
 
+#include "core/offline/offlinedownloader.h"
 #include "ui/glue/imagedecodejob.h"
 #include "ui/glue/session.h"
 
@@ -13,6 +14,9 @@ namespace Araeplay
 {
 namespace
 {
+/// The size of the offline cover files.
+constexpr int kOfflineCoverSize = OfflineDownloader::kCoverSize;
+
 class CoverArtResponse : public QQuickImageResponse
 {
 public:
@@ -27,34 +31,13 @@ public:
                 if (!self) {
                     return;
                 }
-                CoverArtCache *cache = session->coverArtCache();
-                if (!cache || id.isEmpty()) {
-                    self->finish(QImage());
+                const CoverArtCache *cache = session->coverArtCache();
+                const QString path = cache ? cache->offlineFile(id) : QString();
+                if (!path.isEmpty()) {
+                    self->fromFile(session, path, id, size);
                     return;
                 }
-                cache->request(id, size, self, [self](ApiResult<QByteArray> result) {
-                    if (!self) {
-                        return;
-                    }
-                    if (!result.ok()) {
-                        self->finish(QImage());
-                        return;
-                    }
-                    // The decoding of a large cover takes long on a slow machine. It runs on a thread of the pool, and the result
-                    // goes to the thread of the response.
-                    auto *job = new ImageDecodeJob(result.value());
-                    QObject::connect(
-                        job,
-                        &ImageDecodeJob::decoded,
-                        self.data(),
-                        [self](const QImage &image) {
-                            if (self) {
-                                self->finish(image);
-                            }
-                        },
-                        Qt::QueuedConnection);
-                    job->start();
-                });
+                self->fromCache(session, id, size);
             },
             Qt::QueuedConnection);
     }
@@ -65,6 +48,63 @@ public:
     }
 
 private:
+    /// The offline file has the cover at the size 512. A smaller size is made from it. A file that is not an image gives the other sources.
+    void fromFile(Session *session, const QString &path, const QString &id, int size)
+    {
+        QPointer<CoverArtResponse> self(this);
+        auto *job = ImageDecodeJob::fromFile(path, size < kOfflineCoverSize ? size : 0);
+        QObject::connect(
+            job,
+            &ImageDecodeJob::decoded,
+            this,
+            [self, session, id, size](const QImage &image) {
+                if (!self) {
+                    return;
+                }
+                if (image.isNull()) {
+                    self->fromCache(session, id, size, false);
+                } else {
+                    self->finish(image);
+                }
+            },
+            Qt::QueuedConnection);
+        job->start();
+    }
+
+    void fromCache(Session *session, const QString &id, int size, bool useOfflineFile = true)
+    {
+        QPointer<CoverArtResponse> self(this);
+        CoverArtCache *cache = session->coverArtCache();
+        if (!cache || id.isEmpty()) {
+            finish(QImage());
+            return;
+        }
+        cache->request(id, size, this, [self](ApiResult<QByteArray> result) {
+            if (!self) {
+                return;
+            }
+            if (!result.ok()) {
+                self->finish(QImage());
+                return;
+            }
+            // The decoding of a large cover takes long on a slow machine. It runs on a thread of the pool, and the result
+            // goes to the thread of the response.
+            auto *job = new ImageDecodeJob(result.value());
+            QObject::connect(
+                job,
+                &ImageDecodeJob::decoded,
+                self.data(),
+                [self](const QImage &image) {
+                    if (self) {
+                        self->finish(image);
+                    }
+                },
+                Qt::QueuedConnection);
+            job->start();
+        },
+        useOfflineFile);
+    }
+
     void finish(const QImage &image)
     {
         // Qt Quick reads the image after the signal. An empty image shows the error status of the Image item.

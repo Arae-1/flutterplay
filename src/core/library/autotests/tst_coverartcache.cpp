@@ -43,6 +43,56 @@ private Q_SLOTS:
         QCOMPARE(server.hits(QStringLiteral("/rest/getCoverArt")), 1);
     }
 
+    void anOfflineFileComesBeforeTheCacheAndTheServer()
+    {
+        FakeNavidrome server(1, 1, 1);
+        QVERIFY(server.start());
+        QTemporaryDir directory;
+        QTemporaryDir offline;
+        SubsonicClient client(ServerProfile{server.url(), server.user}, server.password, &m_transport);
+        CoverArtCache cache(&client, &m_transport, directory.path(), nullptr);
+        const QString file = offline.filePath(QStringLiteral("cover with space ä"));
+        cache.setOfflineCovers([file](const QString &id) {
+            return id == QLatin1String("al-al0-0") ? file : QString();
+        });
+
+        // Without the file, the server answers and the cache keeps the answer.
+        Capture<QByteArray> network;
+        cache.request(QStringLiteral("al-al0-0"), 256, this, network.callback());
+        QTRY_VERIFY(network.done());
+        QCOMPARE(server.hits(QStringLiteral("/rest/getCoverArt")), 1);
+        QVERIFY(cache.offlineFile(QStringLiteral("al-al0-0")).isEmpty());
+        QCOMPARE(cache.existingFile(QStringLiteral("al-al0-0"), 256), cache.cachePath(QStringLiteral("al-al0-0"), 256));
+
+        // With the file, every size gets the file, also a size that the cache has.
+        QFile out(file);
+        QVERIFY(out.open(QIODevice::WriteOnly));
+        out.write("offline image");
+        out.close();
+        for (const int size : {64, 256, 1024}) {
+            Capture<QByteArray> local;
+            cache.request(QStringLiteral("al-al0-0"), size, this, local.callback());
+            QTRY_VERIFY(local.done());
+            QCOMPARE(local.result().value(), QByteArray("offline image"));
+        }
+        QCOMPARE(server.hits(QStringLiteral("/rest/getCoverArt")), 1);
+        QCOMPARE(cache.offlineFile(QStringLiteral("al-al0-0")), file);
+        QCOMPARE(cache.existingFile(QStringLiteral("al-al0-0"), 64), file);
+
+        // Another cover has no offline file: the server is asked.
+        Capture<QByteArray> other;
+        cache.request(QStringLiteral("al-other"), 64, this, other.callback());
+        QTRY_VERIFY(other.done());
+        QCOMPARE(server.hits(QStringLiteral("/rest/getCoverArt")), 2);
+
+        // An empty file counts as no file, and so does a removed source.
+        QVERIFY(out.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        out.close();
+        QVERIFY(cache.offlineFile(QStringLiteral("al-al0-0")).isEmpty());
+        cache.setOfflineCovers({});
+        QVERIFY(cache.offlineFile(QStringLiteral("al-al0-0")).isEmpty());
+    }
+
     void cacheSurvivesANewInstance()
     {
         FakeNavidrome server(1, 1, 1);
