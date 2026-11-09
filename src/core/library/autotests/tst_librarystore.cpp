@@ -179,6 +179,7 @@ private Q_SLOTS:
             QSqlDatabase db = store.connection();
             QVERIFY(QSqlQuery(db).exec(QStringLiteral("ALTER TABLE song DROP COLUMN updated_at")));
             QVERIFY(QSqlQuery(db).exec(QStringLiteral("ALTER TABLE offline_file DROP COLUMN part_validator")));
+            QVERIFY(QSqlQuery(db).exec(QStringLiteral("DROP TABLE write_queue")));
             QVERIFY(QSqlQuery(db).exec(QStringLiteral("PRAGMA user_version = 3")));
         }
         LibraryStore store;
