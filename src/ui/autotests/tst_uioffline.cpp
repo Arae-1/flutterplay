@@ -116,6 +116,11 @@ void saveImage(QQuickWindow *window, const QString &name)
     // Wait for the images and the icons.
     QTest::qWait(700);
     QDir().mkpath(directory);
+    // The first grab can show the frame that the window drew before the last changes.
+    for (int i = 0; i < 3; ++i) {
+        static_cast<void>(window->grabWindow());
+        QTest::qWait(300);
+    }
     const QImage image = window->grabWindow();
     QVERIFY2(!image.isNull(), qPrintable(name));
     QVERIFY(image.save(QDir(directory).filePath(name + QStringLiteral(".png"))));
@@ -465,6 +470,281 @@ private Q_SLOTS:
         QTRY_VERIFY(fixture.search.state() == Search::Done);
         QTRY_VERIFY(!visibleItemsNamed(fixture.window, QStringLiteral("songOfflineIcon")).isEmpty());
         saveImage(fixture.window, QStringLiteral("offline-search-songs"));
+    }
+
+    // Case 1: the button of the top bar is hidden with no pin, and it shows after a pin.
+    void theButtonShowsOnlyWhenAPinExists()
+    {
+        UiFixture fixture(configFile("button"));
+        QVERIFY(prepare(fixture));
+        QQuickItem *button = itemNamed(fixture.window, QStringLiteral("offlineButton"));
+        QVERIFY(button);
+        QVERIFY(!button->isVisible());
+
+        QVERIFY(pinAndWait(fixture, OfflineController::Album, kAlbum));
+        QTRY_VERIFY(button->isVisible());
+        // All is ready: no bar, no mark.
+        QQuickItem *bar = itemNamed(fixture.window, QStringLiteral("offlineButtonProgress"));
+        QQuickItem *mark = itemNamed(fixture.window, QStringLiteral("offlineButtonError"));
+        QVERIFY(bar && mark);
+        QVERIFY(!bar->isVisible());
+        QVERIFY(!mark->isVisible());
+        saveImage(fixture.window, QStringLiteral("offline-button"));
+
+        fixture.offlineController->setPinned(OfflineController::Album, kAlbum, kAlbum, false);
+        QTRY_VERIFY(!button->isVisible());
+    }
+
+    // Case 6: the popup opens from the button, lists the pins, shows the progress label during a slow download, and pauses.
+    void thePopupListsThePinsAndPausesTheDownload()
+    {
+        UiFixture fixture(configFile("popup"));
+        QVERIFY(prepare(fixture));
+        OfflineController *controller = fixture.offlineController.get();
+        controller->confirmFolder(fixture.data.filePath(QStringLiteral("offline-files")));
+        QTRY_VERIFY(controller->storageChosen());
+
+        fixture.server.latencyMs = 1'000;
+        controller->setPinned(OfflineController::Album, kAlbum, kAlbum, true);
+        QTRY_VERIFY_WITH_TIMEOUT(controller->isDownloading(), 30'000);
+        QQuickItem *button = itemNamed(fixture.window, QStringLiteral("offlineButton"));
+        QVERIFY(button);
+        QTRY_VERIFY(button->isVisible());
+        QObject *popup = button->findChild<QObject *>(QStringLiteral("offlinePopup"));
+        QVERIFY(popup);
+
+        // The content exists only while the popup is open.
+        QVERIFY(!popup->property("visible").toBool());
+        QVERIFY(itemsNamed(fixture.window, QStringLiteral("offlinePinList")).isEmpty());
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QTRY_VERIFY(popup->property("visible").toBool());
+        QTRY_COMPARE(itemsNamed(fixture.window, QStringLiteral("offlinePinList")).size(), 1);
+        QQuickItem *list = itemsNamed(fixture.window, QStringLiteral("offlinePinList")).constFirst();
+        QTRY_COMPARE(list->property("count").toInt(), 1);
+        QTRY_COMPARE(itemsNamed(fixture.window, QStringLiteral("offlinePinRow")).size(), 1);
+        QCOMPARE(itemsNamed(fixture.window, QStringLiteral("offlinePinRow")).constFirst()->property("itemId").toString(), kAlbum);
+
+        // The popup stays inside the window.
+        QQuickItem *popupItem = qobject_cast<QQuickItem *>(popup->property("contentItem").value<QObject *>());
+        QVERIFY(popupItem);
+        const QRectF area = popupItem->mapRectToScene(popupItem->boundingRect());
+        QVERIFY(area.left() >= 0);
+        QVERIFY(area.right() <= fixture.window->width());
+        QVERIFY(area.bottom() <= fixture.window->height());
+
+        QQuickItem *run = nullptr;
+        QTRY_VERIFY((run = itemNamed(fixture.window, QStringLiteral("offlineRunLabel"))) != nullptr);
+        QTRY_VERIFY(run->isVisible());
+        QTRY_VERIFY(run->property("text").toString().startsWith(QStringLiteral("Downloading ")));
+        QQuickItem *runBar = itemNamed(fixture.window, QStringLiteral("offlineRunProgress"));
+        QVERIFY(runBar && runBar->isVisible());
+        QQuickItem *buttonBar = itemNamed(fixture.window, QStringLiteral("offlineButtonProgress"));
+        QVERIFY(buttonBar && buttonBar->isVisible());
+        // The image shows the bars with a part of the work done.
+        QTRY_VERIFY_WITH_TIMEOUT(controller->batchDone() >= 2, 30'000);
+        QVERIFY(controller->isDownloading());
+        saveImage(fixture.window, QStringLiteral("offline-popup-downloading"));
+
+        // The pause button pauses and resumes.
+        QQuickItem *pause = itemNamed(fixture.window, QStringLiteral("offlinePauseButton"));
+        QVERIFY(pause && pause->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(pause, "clicked"));
+        QTRY_VERIFY(controller->isPaused());
+        QTRY_VERIFY(run->property("text").toString().startsWith(QStringLiteral("Paused: ")));
+        QVERIFY(!runBar->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(pause, "clicked"));
+        QTRY_VERIFY(!controller->isPaused());
+        QTRY_VERIFY(run->property("text").toString().startsWith(QStringLiteral("Downloading ")));
+
+        // A click on the button closes the popup, and the content goes away.
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QTRY_VERIFY(!popup->property("visible").toBool());
+        QTRY_VERIFY(itemsNamed(fixture.window, QStringLiteral("offlinePinList")).isEmpty());
+
+        fixture.server.latencyMs = 0;
+        QTRY_VERIFY_WITH_TIMEOUT(controller->waitingCount() == 0, 60'000);
+    }
+
+    // Case 6: the footer shows the space, and the button of the settings opens the settings window and closes the popup.
+    void theSettingsButtonOpensTheSettingsAndClosesThePopup()
+    {
+        UiFixture fixture(configFile("popupsettings"));
+        QVERIFY(prepare(fixture));
+        QVERIFY(pinAndWait(fixture, OfflineController::Song, kSong));
+        QQuickItem *button = itemNamed(fixture.window, QStringLiteral("offlineButton"));
+        QVERIFY(button);
+        QObject *popup = button->findChild<QObject *>(QStringLiteral("offlinePopup"));
+        QVERIFY(popup);
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QTRY_VERIFY(popup->property("visible").toBool());
+        QQuickItem *space = nullptr;
+        QTRY_VERIFY((space = itemNamed(fixture.window, QStringLiteral("offlineSpaceLabel"))) != nullptr);
+        QVERIFY(!space->property("text").toString().isEmpty());
+        QCOMPARE(space->property("text").toString().contains(fixture.offlineController->usedText()), true);
+
+        // The category "offline" has no page yet. The window shows the first category and does not fail.
+        QQuickItem *settingsButton = itemNamed(fixture.window, QStringLiteral("offlineSettingsButton"));
+        QVERIFY(settingsButton);
+        QVERIFY(QMetaObject::invokeMethod(settingsButton, "clicked"));
+        QTRY_VERIFY(!popup->property("visible").toBool());
+        QObject *settingsWindow = fixture.window->findChild<QObject *>(QStringLiteral("settingsWindow"));
+        QVERIFY(settingsWindow);
+        QTRY_VERIFY(settingsWindow->property("visible").toBool());
+        QCOMPARE(settingsWindow->property("currentCategory").toString(), QStringLiteral("general"));
+    }
+
+    // The popup shows a problem that stops all downloads.
+    void thePopupShowsAProblemOfTheDownloads()
+    {
+        UiFixture fixture(configFile("problem"));
+        QVERIFY(prepare(fixture));
+        OfflineController *controller = fixture.offlineController.get();
+        // The disk has no room.
+        fixture.offline.downloader()->setFreeSpaceFunction([](const QString &) {
+            return qint64(0);
+        });
+        controller->confirmFolder(fixture.data.filePath(QStringLiteral("offline-files")));
+        QTRY_VERIFY(controller->storageChosen());
+        controller->setPinned(OfflineController::Album, kAlbum, kAlbum, true);
+        QTRY_COMPARE_WITH_TIMEOUT(controller->problem(), OfflineController::DiskFull, 30'000);
+
+        QQuickItem *button = itemNamed(fixture.window, QStringLiteral("offlineButton"));
+        QVERIFY(button);
+        QQuickItem *mark = itemNamed(fixture.window, QStringLiteral("offlineButtonError"));
+        QVERIFY(mark);
+        QTRY_VERIFY(mark->isVisible());
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QQuickItem *message = nullptr;
+        QTRY_VERIFY((message = itemNamed(fixture.window, QStringLiteral("offlineProblemMessage"))) != nullptr);
+        QTRY_VERIFY(message->isVisible());
+        QCOMPARE(message->property("text").toString(), controller->problemText());
+        QVERIFY(!message->property("text").toString().isEmpty());
+        saveImage(fixture.window, QStringLiteral("offline-popup-problem"));
+
+        // "Try again" asks the downloader to go on. With room on the disk the problem goes away.
+        fixture.offline.downloader()->setFreeSpaceFunction([](const QString &) {
+            return kPlentyOfSpace;
+        });
+        controller->resume();
+        QTRY_COMPARE_WITH_TIMEOUT(controller->problem(), OfflineController::NoProblem, 30'000);
+        QTRY_VERIFY(!message->isVisible());
+        QTRY_VERIFY_WITH_TIMEOUT(controller->waitingCount() == 0, 30'000);
+    }
+
+    /// Open the popup and return the row of a pin.
+    static QQuickItem *rowOf(UiFixture &fixture, const QString &itemId)
+    {
+        for (QQuickItem *row : itemsNamed(fixture.window, QStringLiteral("offlinePinRow"))) {
+            if (row->property("itemId").toString() == itemId) {
+                return row;
+            }
+        }
+        return nullptr;
+    }
+
+    static QQuickItem *removeButtonOf(QQuickItem *row)
+    {
+        for (QQuickItem *item : itemsBelow(row)) {
+            if (item->objectName() == QStringLiteral("offlinePinRemoveButton")) {
+                return item;
+            }
+        }
+        return nullptr;
+    }
+
+    // Case 7: the remove button of an album asks first. The remove button of a song removes at once.
+    void removeAsksForAnAlbumAndNotForASong()
+    {
+        UiFixture fixture(configFile("remove"));
+        QVERIFY(prepare(fixture));
+        OfflineController *controller = fixture.offlineController.get();
+        QVERIFY(pinAndWait(fixture, OfflineController::Album, kAlbum));
+        QVERIFY(pinAndWait(fixture, OfflineController::Song, kSong));
+
+        QQuickItem *button = itemNamed(fixture.window, QStringLiteral("offlineButton"));
+        QVERIFY(button);
+        QObject *popup = button->findChild<QObject *>(QStringLiteral("offlinePopup"));
+        QVERIFY(popup);
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QTRY_COMPARE(itemsNamed(fixture.window, QStringLiteral("offlinePinRow")).size(), 2);
+        QObject *dialog = popup->findChild<QObject *>(QStringLiteral("offlineRemoveDialog"));
+        QVERIFY(dialog);
+        QVERIFY(!dialog->property("visible").toBool());
+
+        // The album: the dialog opens, and Cancel keeps the pin.
+        QQuickItem *albumRow = rowOf(fixture, kAlbum);
+        QVERIFY(albumRow);
+        QQuickItem *albumRemove = removeButtonOf(albumRow);
+        QVERIFY(albumRemove);
+        QVERIFY(QMetaObject::invokeMethod(albumRemove, "clicked"));
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        QVERIFY(controller->isPinned(OfflineController::Album, kAlbum));
+        QVERIFY(!albumRow->property("name").toString().isEmpty());
+        QVERIFY(dialog->property("subtitle").toString().contains(albumRow->property("name").toString()));
+        QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QVERIFY(controller->isPinned(OfflineController::Album, kAlbum));
+        QCOMPARE(itemsNamed(fixture.window, QStringLiteral("offlinePinRow")).size(), 2);
+
+        // The song: no dialog, the pin goes at once.
+        QQuickItem *songRow = rowOf(fixture, kSong);
+        QVERIFY(songRow);
+        QQuickItem *songRemove = removeButtonOf(songRow);
+        QVERIFY(songRemove);
+        QVERIFY(QMetaObject::invokeMethod(songRemove, "clicked"));
+        QVERIFY(!dialog->property("visible").toBool());
+        QTRY_VERIFY(!controller->isPinned(OfflineController::Song, kSong));
+        QTRY_COMPARE(itemsNamed(fixture.window, QStringLiteral("offlinePinRow")).size(), 1);
+
+        // The album again, and now the user confirms.
+        albumRow = rowOf(fixture, kAlbum);
+        QVERIFY(albumRow);
+        QVERIFY(QMetaObject::invokeMethod(removeButtonOf(albumRow), "clicked"));
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        QObject *confirm = dialog->findChild<QObject *>(QStringLiteral("offlineRemoveConfirmAction"));
+        QVERIFY(confirm);
+        QVERIFY(QMetaObject::invokeMethod(confirm, "trigger"));
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QTRY_VERIFY(!controller->isPinned(OfflineController::Album, kAlbum));
+        QTRY_COMPARE(itemsNamed(fixture.window, QStringLiteral("offlinePinRow")).size(), 0);
+        QTRY_VERIFY(!controller->hasPins());
+    }
+
+    // Case 8: a click on an album row opens the album page and closes the popup. A click on a song row does nothing.
+    void aClickOnARowOpensThePageAndClosesThePopup()
+    {
+        UiFixture fixture(configFile("rowclick"));
+        QVERIFY(prepare(fixture));
+        QVERIFY(pinAndWait(fixture, OfflineController::Song, kSong));
+        QVERIFY(pinAndWait(fixture, OfflineController::Album, kAlbum));
+
+        QQuickItem *button = itemNamed(fixture.window, QStringLiteral("offlineButton"));
+        QVERIFY(button);
+        QObject *popup = button->findChild<QObject *>(QStringLiteral("offlinePopup"));
+        QVERIFY(popup);
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QTRY_COMPARE(itemsNamed(fixture.window, QStringLiteral("offlinePinRow")).size(), 2);
+        QTRY_VERIFY(popup->property("visible").toBool());
+
+        QObject *stack = fixture.window->property("pageStack").value<QObject *>();
+        QVERIFY(stack);
+        const int depth = stack->property("depth").toInt();
+
+        QQuickItem *songRow = rowOf(fixture, kSong);
+        QVERIFY(songRow);
+        QVERIFY(!songRow->property("hoverEnabled").toBool());
+        QVERIFY(QMetaObject::invokeMethod(songRow, "clicked"));
+        QCOMPARE(stack->property("depth").toInt(), depth);
+        QVERIFY(popup->property("visible").toBool());
+
+        QQuickItem *albumRow = rowOf(fixture, kAlbum);
+        QVERIFY(albumRow);
+        QVERIFY(QMetaObject::invokeMethod(albumRow, "clicked"));
+        QTRY_COMPARE(stack->property("depth").toInt(), depth + 1);
+        QObject *page = stack->property("currentItem").value<QObject *>();
+        QVERIFY(page);
+        QCOMPARE(page->property("albumId").toString(), kAlbum);
+        QTRY_VERIFY(!popup->property("visible").toBool());
     }
 
     // Commit 6: in offline mode a queue row of a song that is not ready is dimmed.

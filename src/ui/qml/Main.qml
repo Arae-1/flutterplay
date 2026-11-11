@@ -389,6 +389,8 @@ Kirigami.ApplicationWindow {
                     onSearchRequested: text => root.search(text)
                     onCleared: Search.clear()
                 }
+                OfflineButton {
+                }
                 QQC2.ToolButton {
                     objectName: "miniPlayerButton"
                     action: miniPlayerAction

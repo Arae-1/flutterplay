@@ -13,21 +13,25 @@ Kirigami.ApplicationWindow {
 
     readonly property bool hasServer: Backend.state === Backend.Ready
 
-    /// Show a category. The categories that need a server are not available without one: the window then shows the first category.
-    function openCategory(category: string): void {
-        const needsServer = category === "library" || category === "server";
-        const id = needsServer && !hasServer ? "general" : category;
-        if (id === currentCategory) {
-            return;
-        }
-        currentCategory = id;
-        const component = Qt.createComponent("local.arae.araeplay.app", {
+    /// The page of each category.
+    readonly property var pages: ({
             general: "GeneralSettingsPage",
             playback: "PlaybackSettingsPage",
             audio: "AudioSettingsPage",
             library: "LibrarySettingsPage",
             server: "ServerSettingsPage"
-        }[id]);
+        })
+
+    /// Show a category. The categories that need a server are not available without one: the window then shows the first category.
+    /// A category that has no page shows the first category too.
+    function openCategory(category: string): void {
+        const needsServer = category === "library" || category === "server";
+        const id = (needsServer && !hasServer) || !(category in pages) ? "general" : category;
+        if (id === currentCategory) {
+            return;
+        }
+        currentCategory = id;
+        const component = Qt.createComponent("local.arae.araeplay.app", pages[id]);
         pageStack.clear();
         pageStack.push(component.createObject(null));
     }

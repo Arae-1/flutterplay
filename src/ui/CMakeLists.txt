@@ -70,8 +70,10 @@ function(araeplay_add_app_qml target)
         ${dir}/qml/LyricsModule.qml
         ${dir}/qml/OfflineAction.qml
         ${dir}/qml/OfflineBadge.qml
+        ${dir}/qml/OfflineButton.qml
         ${dir}/qml/OfflineFolderDialog.qml
         ${dir}/qml/OfflineMenuItem.qml
+        ${dir}/qml/OfflinePopup.qml
         ${dir}/qml/OfflineStateIcon.qml
         ${dir}/qml/PlayAction.qml
         ${dir}/qml/PlayMenu.qml
