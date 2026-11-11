@@ -408,6 +408,32 @@ private Q_SLOTS:
         QCOMPARE(result.toString(), QStringLiteral("Albums|Artists|Songs|Genres|Playlists|Favorites|Listen together"));
     }
 
+    /// In offline mode the entry "Listen together" is off, with a tooltip. The other entries stay on. A manual offline
+    /// mode ends with the click on "Go online", and the entry works again.
+    void theListenTogetherEntryIsOffInOfflineMode()
+    {
+        UiFixture fixture(configFile("sidebaroffline"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        fixture.engine.globalObject().setProperty(QStringLiteral("testWindow"), fixture.engine.newQObject(fixture.window));
+        const auto entry = [&fixture](const QString &text, const QString &property) {
+            return fixture.engine
+                .evaluate(QStringLiteral("testWindow.globalDrawer.actions.filter(function(a) { return a.text === '%1'; })[0].%2").arg(text, property))
+                .toVariant();
+        };
+        QVERIFY(entry(QStringLiteral("Listen together"), QStringLiteral("enabled")).toBool());
+        QVERIFY(entry(QStringLiteral("Albums"), QStringLiteral("enabled")).toBool());
+
+        QVERIFY(fixture.session.offlineMode()->setManualOffline(true));
+        QTRY_VERIFY(!entry(QStringLiteral("Listen together"), QStringLiteral("enabled")).toBool());
+        QCOMPARE(entry(QStringLiteral("Listen together"), QStringLiteral("tooltip")).toString(), QStringLiteral("Not available in offline mode"));
+        QVERIFY(entry(QStringLiteral("Albums"), QStringLiteral("enabled")).toBool());
+        QVERIFY(entry(QStringLiteral("Genres"), QStringLiteral("enabled")).toBool());
+
+        fixture.session.offlineMode()->goOnline();
+        QTRY_VERIFY(entry(QStringLiteral("Listen together"), QStringLiteral("enabled")).toBool());
+    }
+
     /// The window with the settings, or null.
     static QQuickWindow *settingsWindow(QQuickWindow *window)
     {

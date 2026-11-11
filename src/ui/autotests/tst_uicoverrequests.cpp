@@ -10,6 +10,7 @@
 #include <QIcon>
 #include <QMutex>
 #include <QMutexLocker>
+#include <QQuickItem>
 #include <QQuickStyle>
 #include <QTest>
 
@@ -44,6 +45,20 @@ private:
     mutable QMutex m_mutex;
     QList<QPair<QString, QSize>> m_requests;
 };
+
+QQuickItem *itemNamed(QQuickItem *root, const QString &name)
+{
+    const auto children = root->childItems();
+    for (QQuickItem *child : children) {
+        if (child->objectName() == name) {
+            return child;
+        }
+        if (QQuickItem *found = itemNamed(child, name)) {
+            return found;
+        }
+    }
+    return nullptr;
+}
 } // namespace
 
 class TestUiCoverRequests : public QObject
@@ -93,6 +108,49 @@ private Q_SLOTS:
         fixture.settings.setSidePanelVisible(false);
         QTest::qWait(500);
         QCOMPARE(provider->requests().size(), first.size());
+    }
+
+    /// The popup of the downloads asks for covers only while it is open. A closed popup makes no request.
+    void theClosedOfflinePopupRequestsNoCover()
+    {
+        UiFixture fixture(m_config.filePath(QStringLiteral("araeplayrc-popup")));
+        fixture.server.serveSongFiles = true;
+        fixture.offline.downloader()->setFreeSpaceFunction([](const QString &) {
+            return 100LL * 1024 * 1024 * 1024;
+        });
+        auto *provider = new CountingProvider(&fixture.session);
+        QVERIFY(fixture.load(provider));
+        QVERIFY(fixture.connectToServer());
+        OfflineController *controller = fixture.offlineController.get();
+        controller->confirmFolder(fixture.data.filePath(QStringLiteral("offline-files")));
+        QTRY_VERIFY(controller->storageChosen());
+        QQuickWindow *window = fixture.window;
+        window->resize(1000, 700);
+        QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("AlbumsPage"))));
+        QTest::qWait(800);
+
+        // Pins change while the popup is closed. The pins model has rows, but no cover is requested for them.
+        const QString album = QStringLiteral("al0-0");
+        controller->setPinned(OfflineController::Album, album, album, true);
+        QTRY_VERIFY_WITH_TIMEOUT(controller->hasPins() && controller->waitingCount() == 0, 30'000);
+        QTRY_COMPARE(controller->pins()->rowCount(), 1);
+        QTest::qWait(800);
+        const auto closed = provider->requests();
+        controller->setPinned(OfflineController::Playlist, QStringLiteral("p1"), QStringLiteral("p1"), true);
+        QTRY_COMPARE_WITH_TIMEOUT(controller->pins()->rowCount(), 2, 30'000);
+        QTRY_VERIFY_WITH_TIMEOUT(controller->waitingCount() == 0, 30'000);
+        QTest::qWait(800);
+        // The playlist and the new covers of the album pins are not requested by the closed popup.
+        QCOMPARE(provider->requests().size(), closed.size());
+
+        // An open popup asks for the covers of its rows.
+        QQuickItem *button = itemNamed(window->contentItem(), QStringLiteral("offlineButton"));
+        QVERIFY(button);
+        QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
+        QObject *popup = button->findChild<QObject *>(QStringLiteral("offlinePopup"));
+        QVERIFY(popup);
+        QTRY_VERIFY(popup->property("visible").toBool());
+        QTRY_VERIFY_WITH_TIMEOUT(provider->requests().size() > closed.size(), 10'000);
     }
 };
 
