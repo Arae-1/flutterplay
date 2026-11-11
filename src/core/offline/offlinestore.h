@@ -164,6 +164,14 @@ public:
     // Needed songs.
     bool isNeeded(const QString &songId) const;
     QStringList neededSongIds() const;
+    /// The state of a needed song.
+    struct NeededSong {
+        FileState state = FileState::Queued;
+        bool hasFile = false; ///< A complete file is on the disk.
+        OfflineError error; ///< The reason of the state Failed. None otherwise.
+    };
+    /// The state of each needed song, by song id. One query.
+    QHash<QString, NeededSong> neededSongs() const;
     /// The ids to ask the server for the covers: the cover of each needed song (else its album), and the covers of the pins.
     QStringList neededCoverArtIds() const;
 

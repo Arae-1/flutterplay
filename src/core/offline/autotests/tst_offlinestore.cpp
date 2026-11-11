@@ -217,6 +217,43 @@ private Q_SLOTS:
         QCOMPARE(counts.pendingBytes, 0);
     }
 
+    void theStateOfTheNeededSongsIsReadInOneQuery()
+    {
+        Fixture f;
+        QVERIFY(f.store.pin(PinKind::Album, QStringLiteral("al"), QStringLiteral("Album"), {}, ids({"queued", "ready", "failed", "failedWithFile", "dropped"})));
+        QVERIFY(f.store.recordFinished(finished(QStringLiteral("ready"))));
+        QVERIFY(f.store.markFailed(QStringLiteral("failed"), OfflineError(OfflineError::Code::Network)));
+        QVERIFY(f.store.recordFinished(finished(QStringLiteral("failedWithFile"))));
+        QVERIFY(f.store.markFailed(QStringLiteral("failedWithFile"), OfflineError(OfflineError::Code::HttpError, 503)));
+        // The record of a song that no pin needs stays until its file is removed. It is not in the result.
+        QVERIFY(f.store.setMembers(PinKind::Album, QStringLiteral("al"), ids({"queued", "ready", "failed", "failedWithFile"})));
+        QVERIFY(f.store.file(QStringLiteral("dropped")).has_value());
+
+        const QHash<QString, OfflineStore::NeededSong> songs = f.store.neededSongs();
+        QCOMPARE(songs.size(), 4);
+        QVERIFY(!songs.contains(QStringLiteral("dropped")));
+
+        const OfflineStore::NeededSong queued = songs.value(QStringLiteral("queued"));
+        QCOMPARE(queued.state, FileState::Queued);
+        QVERIFY(!queued.hasFile);
+        QVERIFY(queued.error.isNone());
+
+        const OfflineStore::NeededSong ready = songs.value(QStringLiteral("ready"));
+        QCOMPARE(ready.state, FileState::Ready);
+        QVERIFY(ready.hasFile);
+        QVERIFY(ready.error.isNone());
+
+        const OfflineStore::NeededSong failed = songs.value(QStringLiteral("failed"));
+        QCOMPARE(failed.state, FileState::Failed);
+        QVERIFY(!failed.hasFile);
+        QCOMPARE(failed.error, OfflineError(OfflineError::Code::Network));
+
+        const OfflineStore::NeededSong failedWithFile = songs.value(QStringLiteral("failedWithFile"));
+        QCOMPARE(failedWithFile.state, FileState::Failed);
+        QVERIFY(failedWithFile.hasFile);
+        QCOMPARE(failedWithFile.error, OfflineError(OfflineError::Code::HttpError, 503));
+    }
+
     void aPinGetsANewNameAndCover()
     {
         Fixture f;

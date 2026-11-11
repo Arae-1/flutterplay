@@ -322,6 +322,25 @@ QStringList OfflineStore::neededSongIds() const
     return stringColumn(QStringLiteral("SELECT DISTINCT song_id FROM offline_pin_member ORDER BY song_id"));
 }
 
+QHash<QString, OfflineStore::NeededSong> OfflineStore::neededSongs() const
+{
+    QHash<QString, NeededSong> songs;
+    QSqlQuery query(m_library.connection());
+    query.setForwardOnly(true);
+    if (!query.exec(QStringLiteral("SELECT song_id, state, path <> '', error FROM offline_file WHERE %1").arg(kIsMember))) {
+        m_lastError = query.lastError().text();
+        return songs;
+    }
+    while (query.next()) {
+        NeededSong song;
+        song.state = static_cast<FileState>(query.value(1).toInt());
+        song.hasFile = query.value(2).toBool();
+        song.error = OfflineError::fromKey(query.value(3).toString());
+        songs.insert(query.value(0).toString(), song);
+    }
+    return songs;
+}
+
 QStringList OfflineStore::neededCoverArtIds() const
 {
     // The cover of a song is its cover art id, else the id of its album (see Song::coverArtKey()).
