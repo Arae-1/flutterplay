@@ -80,6 +80,8 @@ ListView {
     SongMenu {
         id: menu
 
+        offlineItemVisible: !root.grouped
+
         onPlayRequested: Player.controller.playIndex(row)
 
         QQC2.MenuSeparator {}

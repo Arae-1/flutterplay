@@ -210,3 +210,18 @@ target_link_libraries(tst_uistart PRIVATE
 add_test(NAME tst_uistart COMMAND tst_uistart)
 set_tests_properties(tst_uistart PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent")
+
+# The offline interface: the menu items, the page action, the folder dialog, and the state icons.
+add_executable(tst_uioffline tst_uioffline.cpp)
+araeplay_add_app_qml(tst_uioffline)
+target_link_libraries(tst_uioffline PRIVATE
+    Araeplay::testing
+    Araeplay::integration
+    Qt6::Test
+    Qt6::Widgets
+    KF6::I18n
+    KF6::I18nQml
+    KF6::IconThemes)
+add_test(NAME tst_uioffline COMMAND tst_uioffline)
+set_tests_properties(tst_uioffline PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent")

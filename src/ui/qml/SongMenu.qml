@@ -14,6 +14,8 @@ PlayMenu {
     property var song
     /// The row of the song in its list.
     property int row: -1
+    /// The item "Available offline" shows. A song of a group has no library data, so the queue hides the item in a group.
+    property bool offlineItemVisible: true
 
     /// Open the menu for the song in a row.
     function openFor(song: var, row: int): void {
@@ -61,5 +63,11 @@ PlayMenu {
             text: i18nc("@action:inmenu", "No rating")
             onTriggered: Annotations.setRating(root.song, 0)
         }
+    }
+    OfflineMenuItem {
+        visible: root.offlineItemVisible
+        kind: Offline.Song
+        itemId: root.song ? root.song.id : ""
+        itemName: root.song ? root.song.title : ""
     }
 }

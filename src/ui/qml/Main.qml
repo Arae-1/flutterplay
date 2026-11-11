@@ -198,6 +198,25 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    // The first pin asks for the folder of the offline files. The messages are the results of pins and of the new download of all files.
+    OfflineFolderDialog {
+        id: offlineFolderDialog
+
+        objectName: "offlineFolderDialog"
+    }
+    Connections {
+        target: Offline
+
+        function onFolderChoiceNeeded(): void {
+            root.showMainWindow();
+            offlineFolderDialog.open();
+        }
+
+        function onMessage(text: string): void {
+            root.showPassiveNotification(text);
+        }
+    }
+
     Kirigami.PromptDialog {
         id: quitDialog
 

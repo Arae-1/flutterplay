@@ -43,6 +43,12 @@ Kirigami.Page {
             mode: PlayAction.Mode.AddToQueue
             list: root.songList
         },
+        OfflineAction {
+            visible: root.albumId.length > 0 || root.isPlaylist
+            kind: root.isPlaylist ? Offline.Playlist : Offline.Album
+            itemId: root.isPlaylist ? root.playlistId : root.albumId
+            itemName: root.title
+        },
         Kirigami.Action {
             objectName: "copyPlaylistCodeAction"
             visible: root.isPlaylist

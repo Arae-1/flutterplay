@@ -88,6 +88,11 @@ ListView {
             list: ({playlistId: menu.playlistId})
             onNewPlaylistRequested: newDialog.openForList({playlistId: menu.playlistId})
         }
+        OfflineMenuItem {
+            kind: Offline.Playlist
+            itemId: menu.playlistId
+            itemName: menu.playlistName
+        }
         QQC2.MenuItem {
             objectName: "copyPlaylistCodeItem"
             icon.name: "edit-copy"

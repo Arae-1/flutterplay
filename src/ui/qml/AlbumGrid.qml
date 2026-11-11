@@ -9,6 +9,8 @@ import local.arae.araeplay.app
 GridView {
     id: root
 
+    objectName: "albumGrid"
+
     property string artistId
     property string genre
     property bool starredOnly: false
@@ -55,6 +57,8 @@ GridView {
     PlayMenu {
         id: menu
 
+        objectName: "albumMenu"
+
         property string albumId
         /// The album as a value, for the favorite item.
         property var album
@@ -71,6 +75,11 @@ GridView {
         }
         FavoriteMenuItem {
             item: menu.album
+        }
+        OfflineMenuItem {
+            kind: Offline.Album
+            itemId: menu.albumId
+            itemName: menu.album ? menu.album.name : ""
         }
     }
 
