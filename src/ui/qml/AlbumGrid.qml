@@ -123,6 +123,11 @@ GridView {
                 Layout.fillWidth: true
                 Layout.preferredHeight: width
                 coverArtId: delegate.coverArtId
+
+                OfflineBadge {
+                    iconObjectName: "albumOfflineIcon"
+                    itemState: Offline.revision >= 0 ? Offline.albumState(delegate.id) : Offline.NotPinned
+                }
             }
             QQC2.Label {
                 Layout.fillWidth: true

@@ -177,6 +177,19 @@ ListView {
                 elide: Text.ElideRight
                 opacity: 0.7
             }
+            // One column for all rows, so the rows stay in line. The column is there only when the cache has pins.
+            Item {
+                visible: Offline.hasPins
+                Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                Layout.preferredHeight: Kirigami.Units.iconSizes.small
+
+                OfflineStateIcon {
+                    objectName: "songOfflineIcon"
+                    anchors.fill: parent
+                    songId: delegate.id
+                    itemState: Offline.revision >= 0 ? Offline.songState(delegate.id) : Offline.NotPinned
+                }
+            }
             FavoriteButton {
                 item: songs.item(delegate.index)
                 starred: delegate.starred

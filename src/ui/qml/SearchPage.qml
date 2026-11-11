@@ -115,6 +115,11 @@ Kirigami.ScrollablePage {
                     CoverArt {
                         implicitWidth: Kirigami.Units.gridUnit * 2.5
                         coverArtId: albumDelegate.modelData.coverArtId
+
+                        OfflineBadge {
+                            iconObjectName: "albumOfflineIcon"
+                            itemState: Offline.revision >= 0 ? Offline.albumState(albumDelegate.modelData.id) : Offline.NotPinned
+                        }
                     }
                     QQC2.Label {
                         Layout.fillWidth: true
@@ -174,6 +179,19 @@ Kirigami.ScrollablePage {
                         text: i18nc("@item artist and album", "%1 — %2", songDelegate.modelData.artistName, songDelegate.modelData.albumName)
                         elide: Text.ElideRight
                         opacity: 0.7
+                    }
+                    // The same column as in the lists of songs.
+                    Item {
+                        visible: Offline.hasPins
+                        Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                        Layout.preferredHeight: Kirigami.Units.iconSizes.small
+
+                        OfflineStateIcon {
+                            objectName: "songOfflineIcon"
+                            anchors.fill: parent
+                            songId: songDelegate.modelData.id
+                            itemState: Offline.revision >= 0 ? Offline.songState(songDelegate.modelData.id) : Offline.NotPinned
+                        }
                     }
                     FavoriteButton {
                         item: songDelegate.modelData

@@ -192,6 +192,10 @@ ListView {
                 opacity: 0.7
                 elide: Text.ElideRight
             }
+            OfflineStateIcon {
+                objectName: "playlistOfflineIcon"
+                itemState: Offline.revision >= 0 ? Offline.playlistState(delegate.id) : Offline.NotPinned
+            }
             QQC2.Label {
                 text: i18ncp("@info number of songs", "%1 song", "%1 songs", delegate.songCount)
                 opacity: 0.7

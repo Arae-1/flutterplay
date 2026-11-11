@@ -169,6 +169,8 @@ ListView {
         }
 
         contentItem: RowLayout {
+            // In offline mode a song that is not ready cannot play. A group is never offline.
+            opacity: !root.grouped && Backend.offlineMode.offline && Offline.revision >= 0 && Offline.songState(delegate.model.id) !== Offline.Ready ? 0.5 : 1
             spacing: Kirigami.Units.largeSpacing
 
             Item {

@@ -7,6 +7,8 @@
 #include <KLocalizedString>
 
 #include <QApplication>
+#include <QDir>
+#include <QImage>
 #include <QIcon>
 #include <QJSValue>
 #include <QQmlApplicationEngine>
@@ -25,6 +27,8 @@ constexpr qint64 kPlentyOfSpace = 100LL * 1024 * 1024 * 1024;
 const QString kAlbum = QStringLiteral("al0-0");
 const QString kOtherAlbum = QStringLiteral("al0-1");
 const QString kSong = QStringLiteral("s1-0-0");
+/// A song in the first rows of the list of all songs.
+const QString kFirstSong = QStringLiteral("s0-0-1");
 const QString kPlaylist = QStringLiteral("p1");
 
 QList<QQuickItem *> itemsBelow(QQuickItem *root)
@@ -77,6 +81,65 @@ QObject *folderDialog(UiFixture &fixture)
 QObject *footerAction(QObject *dialog, const QString &name)
 {
     return dialog->findChild<QObject *>(name);
+}
+
+/// All visible items with an object name.
+QList<QQuickItem *> visibleItemsNamed(QQuickWindow *window, const QString &name)
+{
+    QList<QQuickItem *> result;
+    for (QQuickItem *item : itemsBelow(window->contentItem())) {
+        if (item->objectName() == name && item->isVisible()) {
+            result.append(item);
+        }
+    }
+    return result;
+}
+
+/// All items with an object name, also the hidden ones.
+QList<QQuickItem *> itemsNamed(QQuickWindow *window, const QString &name)
+{
+    QList<QQuickItem *> result;
+    for (QQuickItem *item : itemsBelow(window->contentItem())) {
+        if (item->objectName() == name) {
+            result.append(item);
+        }
+    }
+    return result;
+}
+
+void saveImage(QQuickWindow *window, const QString &name)
+{
+    const QString directory = qEnvironmentVariable("ARAEPLAY_SHOT_DIR");
+    if (directory.isEmpty()) {
+        return;
+    }
+    // Wait for the images and the icons.
+    QTest::qWait(700);
+    QDir().mkpath(directory);
+    const QImage image = window->grabWindow();
+    QVERIFY2(!image.isNull(), qPrintable(name));
+    QVERIFY(image.save(QDir(directory).filePath(name + QStringLiteral(".png"))));
+}
+
+/// Choose the folder and wait until all files of the pins are on the disk.
+bool pinAndWait(UiFixture &fixture, OfflineController::Kind kind, const QString &id)
+{
+    OfflineController *controller = fixture.offlineController.get();
+    if (!controller->storageChosen()) {
+        controller->confirmFolder(fixture.data.filePath(QStringLiteral("offline-files")));
+        if (!QTest::qWaitFor([controller]() { return controller->storageChosen(); }, 5'000)) {
+            return false;
+        }
+    }
+    controller->setPinned(kind, id, id, true);
+    return QTest::qWaitFor(
+        [controller, kind, id]() {
+            return controller->isPinned(kind, id) && controller->hasPins() && controller->waitingCount() == 0
+                && (kind == OfflineController::Song ? controller->songState(id) == OfflineController::Ready
+                    : kind == OfflineController::Album ? controller->albumState(id) == OfflineController::Ready
+                                                      : controller->playlistState(id) == OfflineController::Ready);
+        },
+        30'000);
 }
 } // namespace
 
@@ -320,6 +383,125 @@ private Q_SLOTS:
         QTRY_VERIFY(!item->property("checked").toBool());
         QVERIFY(!fixture.offlineController->hasPins());
         closeMenu(songMenu);
+    }
+
+    // Commit 6: the badge on the album tile follows the pin.
+    void albumTileShowsABadgeForAPinnedAlbum()
+    {
+        UiFixture fixture(configFile("badge"));
+        QVERIFY(prepare(fixture));
+        QVERIFY(QMetaObject::invokeMethod(fixture.window, "openPage", Q_ARG(QString, QStringLiteral("AlbumsPage"))));
+        QTRY_VERIFY(itemNamed(fixture.window, QStringLiteral("albumGrid")) != nullptr);
+        QTRY_VERIFY(!itemsNamed(fixture.window, QStringLiteral("albumOfflineIcon")).isEmpty());
+        // No pin: no badge.
+        QVERIFY(visibleItemsNamed(fixture.window, QStringLiteral("albumOfflineIcon")).isEmpty());
+
+        QVERIFY(pinAndWait(fixture, OfflineController::Album, kAlbum));
+        QTRY_COMPARE(visibleItemsNamed(fixture.window, QStringLiteral("albumOfflineIcon")).size(), 1);
+        QQuickItem *badge = visibleItemsNamed(fixture.window, QStringLiteral("albumOfflineIcon")).constFirst();
+        QTRY_COMPARE(badge->property("itemState").toInt(), int(OfflineController::Ready));
+        QCOMPARE(badge->property("source").toString(), QStringLiteral("state-ok"));
+        QVERIFY(!badge->property("stateText").toString().isEmpty());
+        saveImage(fixture.window, QStringLiteral("offline-album-badge"));
+
+        fixture.offlineController->setPinned(OfflineController::Album, kAlbum, kAlbum, false);
+        QTRY_VERIFY(visibleItemsNamed(fixture.window, QStringLiteral("albumOfflineIcon")).isEmpty());
+    }
+
+    // Commit 6: the state icon of a song row, in one column for all rows.
+    void songRowShowsTheStateOfAPinnedSong()
+    {
+        UiFixture fixture(configFile("songicon"));
+        QVERIFY(prepare(fixture));
+        QVERIFY(QMetaObject::invokeMethod(fixture.window, "openPage", Q_ARG(QString, QStringLiteral("SongsPage"))));
+        QQuickItem *list = nullptr;
+        QTRY_VERIFY((list = itemNamed(fixture.window, QStringLiteral("songList"))) != nullptr);
+        QTRY_VERIFY(!itemsNamed(fixture.window, QStringLiteral("songOfflineIcon")).isEmpty() || list->property("count").toInt() > 0);
+        // No pin: the column is not there.
+        QVERIFY(visibleItemsNamed(fixture.window, QStringLiteral("songOfflineIcon")).isEmpty());
+
+        QVERIFY(pinAndWait(fixture, OfflineController::Song, kFirstSong));
+        QTRY_VERIFY(!visibleItemsNamed(fixture.window, QStringLiteral("songOfflineIcon")).isEmpty());
+        // Only the pinned song shows an icon. The other rows keep the empty column.
+        QTRY_COMPARE(visibleItemsNamed(fixture.window, QStringLiteral("songOfflineIcon")).size(), 1);
+        QQuickItem *icon = visibleItemsNamed(fixture.window, QStringLiteral("songOfflineIcon")).constFirst();
+        QCOMPARE(icon->property("songId").toString(), kFirstSong);
+        QTRY_COMPARE(icon->property("itemState").toInt(), int(OfflineController::Ready));
+        saveImage(fixture.window, QStringLiteral("offline-song-icon"));
+    }
+
+    // Commit 6: the state icon of a playlist row.
+    void playlistRowShowsTheStateOfAPinnedPlaylist()
+    {
+        UiFixture fixture(configFile("playlisticon"));
+        QVERIFY(prepare(fixture));
+        QVERIFY(QMetaObject::invokeMethod(fixture.window, "openPlaylistsPage", Q_ARG(bool, false)));
+        QQuickItem *list = nullptr;
+        QTRY_VERIFY((list = itemNamed(fixture.window, QStringLiteral("myPlaylistList"))) != nullptr);
+        QTRY_COMPARE(list->property("count").toInt(), 2);
+        QTRY_VERIFY(!itemsNamed(fixture.window, QStringLiteral("playlistOfflineIcon")).isEmpty());
+        QVERIFY(visibleItemsNamed(fixture.window, QStringLiteral("playlistOfflineIcon")).isEmpty());
+
+        QVERIFY(pinAndWait(fixture, OfflineController::Playlist, kPlaylist));
+        QTRY_COMPARE(visibleItemsNamed(fixture.window, QStringLiteral("playlistOfflineIcon")).size(), 1);
+        QTRY_COMPARE(visibleItemsNamed(fixture.window, QStringLiteral("playlistOfflineIcon")).constFirst()->property("itemState").toInt(),
+                     int(OfflineController::Ready));
+        saveImage(fixture.window, QStringLiteral("offline-playlist-icon"));
+    }
+
+    // Commit 6: the result of a search shows the badge of an album and the icon of a song.
+    void searchResultsShowTheState()
+    {
+        UiFixture fixture(configFile("searchicon"));
+        QVERIFY(prepare(fixture));
+        QVERIFY(pinAndWait(fixture, OfflineController::Album, kAlbum));
+        QVERIFY(pinAndWait(fixture, OfflineController::Song, kSong));
+        // The search matches the names. The albums are named "Album ...", and the songs "Song ...".
+        QVERIFY(QMetaObject::invokeMethod(fixture.window, "search", Q_ARG(QString, QStringLiteral("Album"))));
+        QTRY_VERIFY(fixture.search.state() == Search::Done);
+        QTRY_VERIFY(!visibleItemsNamed(fixture.window, QStringLiteral("albumOfflineIcon")).isEmpty());
+        saveImage(fixture.window, QStringLiteral("offline-search-albums"));
+        QVERIFY(QMetaObject::invokeMethod(fixture.window, "search", Q_ARG(QString, QStringLiteral("Song"))));
+        QTRY_VERIFY(fixture.search.state() == Search::Done);
+        QTRY_VERIFY(!visibleItemsNamed(fixture.window, QStringLiteral("songOfflineIcon")).isEmpty());
+        saveImage(fixture.window, QStringLiteral("offline-search-songs"));
+    }
+
+    // Commit 6: in offline mode a queue row of a song that is not ready is dimmed.
+    void queueRowIsDimmedInOfflineModeWhenTheSongIsNotReady()
+    {
+        UiFixture fixture(configFile("queuedim"));
+        QVERIFY(prepare(fixture));
+        QVERIFY(pinAndWait(fixture, OfflineController::Song, kSong));
+        fixture.settings.setSidePanelModule(QStringLiteral("queue"));
+        fixture.settings.setSidePanelVisible(true);
+
+        const QString other = QStringLiteral("s1-0-1");
+        Song ready;
+        ready.id = kSong;
+        ready.title = QStringLiteral("Ready song");
+        ready.durationMs = 30'000;
+        Song notReady;
+        notReady.id = other;
+        notReady.title = QStringLiteral("Other song");
+        notReady.durationMs = 30'000;
+        fixture.playback.controller()->playSongs({ready, notReady}, 0);
+        fixture.playback.controller()->setVolume(0);
+        QTRY_COMPARE(itemsNamed(fixture.window, QStringLiteral("queueTime")).size(), 2);
+
+        auto rowOpacity = [&fixture](int row) {
+            return itemsNamed(fixture.window, QStringLiteral("queueTime")).at(row)->parentItem()->opacity();
+        };
+        // Online all rows are the same.
+        QCOMPARE(rowOpacity(0), 1.0);
+        QCOMPARE(rowOpacity(1), 1.0);
+
+        QVERIFY(fixture.session.offlineMode()->setManualOffline(true));
+        QTRY_VERIFY(fixture.session.offlineMode()->isOffline());
+        QTRY_COMPARE(itemsNamed(fixture.window, QStringLiteral("queueTime")).size(), 2);
+        QCOMPARE(rowOpacity(0), 1.0);
+        QCOMPARE(rowOpacity(1), 0.5);
+        saveImage(fixture.window, QStringLiteral("offline-queue-dimmed"));
     }
 };
 
