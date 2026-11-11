@@ -167,7 +167,8 @@ private Q_SLOTS:
         QQuickWindow *settings = settingsWindow(fixture.window);
         QVERIFY(settings);
         const QStringList categories{
-            QStringLiteral("general"), QStringLiteral("playback"), QStringLiteral("audio"), QStringLiteral("library"), QStringLiteral("server")};
+            QStringLiteral("general"), QStringLiteral("playback"), QStringLiteral("audio"), QStringLiteral("library"), QStringLiteral("offline"),
+            QStringLiteral("server")};
         for (const QString &category : categories) {
             QVERIFY(openSettings(fixture.window, category));
             QTRY_COMPARE(settings->property("currentCategory").toString(), category);
@@ -187,13 +188,76 @@ private Q_SLOTS:
         QVERIFY(settings);
         QVERIFY(openSettings(fixture.window, QStringLiteral("server")));
         QCOMPARE(settings->property("currentCategory").toString(), QStringLiteral("general"));
+        // The entry of the category "Offline" is there only with a server.
+        QVERIFY(openSettings(fixture.window, QStringLiteral("offline")));
+        QCOMPARE(settings->property("currentCategory").toString(), QStringLiteral("general"));
+        const auto entryVisible = [&settings]() {
+            for (QObject *action : settings->findChildren<QObject *>(QStringLiteral("offlineCategory"))) {
+                if (action->property("visible").toBool()) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        QVERIFY(!entryVisible());
 
         // When the server goes away while the window shows its category, the window goes back to the first category.
         QVERIFY(fixture.connectToServer());
+        QTRY_VERIFY(entryVisible());
         QVERIFY(openSettings(fixture.window, QStringLiteral("server")));
         QCOMPARE(settings->property("currentCategory").toString(), QStringLiteral("server"));
         fixture.session.forgetServer();
         QTRY_COMPARE(settings->property("currentCategory").toString(), QStringLiteral("general"));
+        QTRY_VERIFY(!entryVisible());
+
+        // The same for the category "Offline".
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(openSettings(fixture.window, QStringLiteral("offline")));
+        QCOMPARE(settings->property("currentCategory").toString(), QStringLiteral("offline"));
+        fixture.session.forgetServer();
+        QTRY_COMPARE(settings->property("currentCategory").toString(), QStringLiteral("general"));
+    }
+
+    void theOfflineCategoryWritesTheQuality()
+    {
+        UiFixture fixture(configFile("offlinequality"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(openSettings(fixture.window, QStringLiteral("offline")));
+        QQuickWindow *settings = settingsWindow(fixture.window);
+        QQuickItem *format = nullptr;
+        QQuickItem *bitRate = nullptr;
+        QTRY_VERIFY((format = itemNamed(settings, QStringLiteral("offlineFormatBox"))) != nullptr);
+        QTRY_VERIFY((bitRate = itemNamed(settings, QStringLiteral("offlineBitRateBox"))) != nullptr);
+        QVERIFY(currentPage(settings)->property("resettable").isValid());
+        QVERIFY(!currentPage(settings)->property("resettable").toBool());
+
+        // The default is the original file. The bit rate does not apply to it.
+        QVERIFY(fixture.settings.offlineSettings().quality.isOriginal());
+        QCOMPARE(format->property("currentText").toString(), QStringLiteral("Original file"));
+        QVERIFY(!bitRate->isEnabled());
+
+        // The first choice of a format uses 192 kbit/s. The list is original, mp3, opus, aac.
+        QVERIFY(QMetaObject::invokeMethod(format, "activated", Q_ARG(int, 1)));
+        QCOMPARE(fixture.settings.offlineSettings().quality.key(), QStringLiteral("mp3@192"));
+        QTRY_VERIFY(bitRate->isEnabled());
+        QTRY_COMPARE(format->property("currentText").toString(), QStringLiteral("MP3"));
+        QTRY_COMPARE(bitRate->property("currentText").toString(), QStringLiteral("192 kbit/s"));
+
+        // The list of bit rates is 64, 96, 128, 192, 256, 320.
+        QVERIFY(QMetaObject::invokeMethod(bitRate, "activated", Q_ARG(int, 4)));
+        QCOMPARE(fixture.settings.offlineSettings().quality.key(), QStringLiteral("mp3@256"));
+        QTRY_COMPARE(bitRate->property("currentText").toString(), QStringLiteral("256 kbit/s"));
+
+        // Another format keeps the bit rate.
+        QVERIFY(QMetaObject::invokeMethod(format, "activated", Q_ARG(int, 2)));
+        QCOMPARE(fixture.settings.offlineSettings().quality.key(), QStringLiteral("opus@256"));
+        QTRY_COMPARE(format->property("currentText").toString(), QStringLiteral("Opus"));
+
+        // Back to the original file.
+        QVERIFY(QMetaObject::invokeMethod(format, "activated", Q_ARG(int, 0)));
+        QVERIFY(fixture.settings.offlineSettings().quality.isOriginal());
+        QTRY_VERIFY(!bitRate->isEnabled());
     }
 
     void theGeneralCategorySwitchesTheRestoreOfTheQueue()

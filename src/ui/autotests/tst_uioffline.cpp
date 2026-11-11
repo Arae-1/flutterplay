@@ -204,9 +204,31 @@ private:
         }
     }
 
+    static QQuickWindow *settingsWindow(UiFixture &fixture)
+    {
+        return fixture.window->findChild<QQuickWindow *>(QStringLiteral("settingsWindow"));
+    }
+
+    /// Open the settings category "Offline" and return the settings window.
+    static QQuickWindow *openOfflineSettings(UiFixture &fixture)
+    {
+        if (!QMetaObject::invokeMethod(fixture.window, "openSettings", Q_ARG(QString, QStringLiteral("offline")))) {
+            return nullptr;
+        }
+        QQuickWindow *settings = settingsWindow(fixture);
+        return settings && QTest::qWaitFor([&fixture]() { return itemNamed(settingsWindow(fixture), QStringLiteral("workOfflineBox")) != nullptr; }, 10'000) ? settings : nullptr;
+    }
+
+    static void click(QQuickWindow *window, QQuickItem *item)
+    {
+        const QPoint point = item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint();
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, point);
+    }
+
     // The values of Kirigami.MessageType.
     static constexpr int kInformation = 0;
     static constexpr int kWarning = 2;
+    static constexpr int kError = 3;
 
     /// True when an item of the window shows the text. Kirigami shows a passive notification as a label in the overlay of the window.
     static bool textShown(UiFixture &fixture, const QString &text)
@@ -609,7 +631,7 @@ private Q_SLOTS:
         QVERIFY(!space->property("text").toString().isEmpty());
         QCOMPARE(space->property("text").toString().contains(fixture.offlineController->usedText()), true);
 
-        // The category "offline" has no page yet. The window shows the first category and does not fail.
+        // The button opens the settings category "Offline".
         QQuickItem *settingsButton = itemNamed(fixture.window, QStringLiteral("offlineSettingsButton"));
         QVERIFY(settingsButton);
         QVERIFY(QMetaObject::invokeMethod(settingsButton, "clicked"));
@@ -617,7 +639,7 @@ private Q_SLOTS:
         QObject *settingsWindow = fixture.window->findChild<QObject *>(QStringLiteral("settingsWindow"));
         QVERIFY(settingsWindow);
         QTRY_VERIFY(settingsWindow->property("visible").toBool());
-        QCOMPARE(settingsWindow->property("currentCategory").toString(), QStringLiteral("general"));
+        QCOMPARE(settingsWindow->property("currentCategory").toString(), QStringLiteral("offline"));
     }
 
     // The popup shows a problem that stops all downloads.
@@ -820,8 +842,17 @@ private Q_SLOTS:
         QVERIFY(bar);
         QVERIFY(!bar->isVisible());
 
-        QVERIFY(fixture.session.offlineMode()->setManualOffline(true));
+        // The check box "Work offline" of the settings page switches the mode.
+        QQuickWindow *settings = openOfflineSettings(fixture);
+        QVERIFY(settings);
+        QQuickItem *box = itemNamed(settings, QStringLiteral("workOfflineBox"));
+        QVERIFY(box);
+        QVERIFY(box->isEnabled());
+        QVERIFY(!box->property("checked").toBool());
+        click(settings, box);
+        QVERIFY(fixture.session.offlineMode()->isManualOffline());
         QTRY_VERIFY(bar->isVisible());
+        QVERIFY(box->property("checked").toBool());
         QCOMPARE(bar->property("type").toInt(), kInformation);
         QCOMPARE(bar->property("text").toString(), QStringLiteral("Offline mode is on."));
         QObject *action = bar->findChild<QObject *>(QStringLiteral("goOnlineAction"));
@@ -834,6 +865,14 @@ private Q_SLOTS:
 
         QVERIFY(QMetaObject::invokeMethod(action, "trigger"));
         QTRY_VERIFY(!fixture.session.offlineMode()->isOffline());
+        QTRY_VERIFY(!bar->isVisible());
+        QTRY_VERIFY(!box->property("checked").toBool());
+
+        // The box switches the manual choice off again.
+        click(settings, box);
+        QTRY_VERIFY(fixture.session.offlineMode()->isManualOffline());
+        click(settings, box);
+        QTRY_VERIFY(!fixture.session.offlineMode()->isManualOffline());
         QTRY_VERIFY(!bar->isVisible());
     }
 
@@ -1120,6 +1159,115 @@ private Q_SLOTS:
         QTRY_VERIFY(textShown(fixture, text));
     }
 
+    // Case 15: "Download all again…" asks first. Cancel does nothing. "Download" starts the new downloads.
+    void downloadAllAgainAsksFirst()
+    {
+        UiFixture fixture(configFile("redownload"));
+        QVERIFY(prepare(fixture));
+        QQuickWindow *settings = nullptr;
+        QQuickItem *button = nullptr;
+
+        // Without a pin the button is off.
+        QVERIFY((settings = openOfflineSettings(fixture)) != nullptr);
+        QTRY_VERIFY((button = itemNamed(settings, QStringLiteral("redownloadButton"))) != nullptr);
+        QVERIFY(!button->isEnabled());
+        QVERIFY(pinAndWait(fixture, OfflineController::Album, kAlbum));
+        QTRY_VERIFY(button->isEnabled());
+
+        QObject *page = settings->property("pageStack").value<QObject *>()->property("currentItem").value<QObject *>();
+        QVERIFY(page);
+        QObject *dialog = page->findChild<QObject *>(QStringLiteral("redownloadDialog"));
+        QObject *confirm = page->findChild<QObject *>(QStringLiteral("redownloadConfirmAction"));
+        QVERIFY(dialog && confirm);
+        QVERIFY(!dialog->property("visible").toBool());
+        QSignalSpy messages(fixture.offlineController.get(), &OfflineController::message);
+
+        // The click asks. Cancel leaves all as it is.
+        click(settings, button);
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        QVERIFY(messages.isEmpty());
+        QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QVERIFY(messages.isEmpty());
+
+        // The files have the quality of the setting: nothing is queued.
+        click(settings, button);
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        QVERIFY(QMetaObject::invokeMethod(confirm, "trigger"));
+        QTRY_COMPARE_WITH_TIMEOUT(messages.count(), 1, 15'000);
+        QCOMPARE(messages.constFirst().constFirst().toString(), QStringLiteral("All songs have this quality already."));
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+
+        // A new quality: the confirmation queues the five songs of the album.
+        QQuickItem *format = itemNamed(settings, QStringLiteral("offlineFormatBox"));
+        QVERIFY(format);
+        QVERIFY(QMetaObject::invokeMethod(format, "activated", Q_ARG(int, 1)));
+        click(settings, button);
+        QTRY_VERIFY(dialog->property("visible").toBool());
+        QVERIFY(QMetaObject::invokeMethod(confirm, "trigger"));
+        QTRY_COMPARE_WITH_TIMEOUT(messages.count(), 2, 15'000);
+        QCOMPARE(messages.at(1).constFirst().toString(), QStringLiteral("5 songs are queued for a new download."));
+        saveImage(settings, QStringLiteral("offline-settings-quality"));
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.offlineController->waitingCount(), 0, 60'000);
+
+        // The button is off in offline mode, with a tooltip.
+        QVERIFY(fixture.session.offlineMode()->setManualOffline(true));
+        QTRY_VERIFY(!button->isEnabled());
+    }
+
+    // Case 16: a new folder moves the files, and the label shows it. A nested folder gives an error in the page.
+    void changeFolderMovesTheFilesAndTheLabelFollows()
+    {
+        UiFixture fixture(configFile("changefolder"));
+        QVERIFY(prepare(fixture));
+        QVERIFY(pinAndWait(fixture, OfflineController::Song, kSong));
+        QQuickWindow *settings = openOfflineSettings(fixture);
+        QVERIFY(settings);
+        QQuickItem *label = itemNamed(settings, QStringLiteral("settingsFolderLabel"));
+        QQuickItem *used = itemNamed(settings, QStringLiteral("settingsUsedLabel"));
+        QQuickItem *message = itemNamed(settings, QStringLiteral("settingsMoveMessage"));
+        QQuickItem *change = itemNamed(settings, QStringLiteral("settingsFolderChangeButton"));
+        QVERIFY(label && used && message && change);
+        const QString oldFolder = fixture.data.filePath(QStringLiteral("offline-files"));
+        QCOMPARE(label->property("text").toString(), oldFolder);
+        QVERIFY(change->isEnabled());
+        QVERIFY(!message->isVisible());
+        QTRY_COMPARE(used->property("text").toString().right(8), QStringLiteral("(1 song)"));
+        saveImage(settings, QStringLiteral("offline-settings"));
+
+        // A nested folder is refused, and the page tells why.
+        QSignalSpy finished(fixture.offlineController.get(), &OfflineController::moveFinished);
+        fixture.offlineController->changeFolder(oldFolder + QStringLiteral("/inside"));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 15'000);
+        QVERIFY(!finished.constFirst().at(0).toBool());
+        QTRY_VERIFY(message->isVisible());
+        QCOMPARE(message->property("text").toString(), QStringLiteral("One folder is inside the other folder."));
+        QCOMPARE(message->property("type").toInt(), kError);
+        QCOMPARE(label->property("text").toString(), oldFolder);
+        saveImage(settings, QStringLiteral("offline-settings-error"));
+
+        // A good folder: the files move. The message goes, and the label shows the new folder.
+        const QString newFolder = fixture.data.filePath(QStringLiteral("moved-files"));
+        fixture.offlineController->changeFolder(newFolder);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 2, 30'000);
+        QVERIFY(finished.at(1).at(0).toBool());
+        QVERIFY(finished.at(1).at(2).toString().isEmpty());
+        QTRY_COMPARE(label->property("text").toString(), newFolder);
+        QTRY_VERIFY(!message->isVisible());
+        QVERIFY(fixture.offlineController->songState(kSong) == OfflineController::Ready);
+        QVERIFY(change->isEnabled());
+
+        // The close button of a message hides it, and a later message shows again.
+        fixture.offlineController->changeFolder(newFolder + QStringLiteral("/inside"));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 3, 15'000);
+        QTRY_VERIFY(message->isVisible());
+        message->setVisible(false);
+        QTRY_VERIFY(!message->isVisible());
+        fixture.offlineController->changeFolder(newFolder + QStringLiteral("/inside"));
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 4, 15'000);
+        QTRY_VERIFY(message->isVisible());
+    }
+
     // Case 17: a device in a group cannot switch to offline mode, and the page of the group stays open.
     void aDeviceInAGroupCannotGoOffline()
     {
@@ -1134,6 +1282,18 @@ private Q_SLOTS:
         QVERIFY(groupAction);
         QVERIFY(groupAction->property("enabled").toBool());
         QVERIFY(group->isAvailable());
+
+        // The check box "Work offline" is off in a group, with a tooltip. A click changes nothing.
+        QQuickWindow *settings = openOfflineSettings(fixture);
+        QVERIFY(settings);
+        QQuickItem *box = itemNamed(settings, QStringLiteral("workOfflineBox"));
+        QQuickItem *row = itemNamed(settings, QStringLiteral("workOfflineRow"));
+        QVERIFY(box && row);
+        QTRY_VERIFY(!box->isEnabled());
+        QCOMPARE(row->property("hint").toString(), QStringLiteral("Not available while you are in a group"));
+        click(settings, box);
+        QVERIFY(!fixture.session.offlineMode()->isOffline());
+        QVERIFY(!box->property("checked").toBool());
 
         // A request to host in offline mode (before the group) gives the message of the notifier.
         group->leave();

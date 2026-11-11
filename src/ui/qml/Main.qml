@@ -79,7 +79,7 @@ Kirigami.ApplicationWindow {
     }
 
     /// Show the settings window. It is one window that the application shows again. "category" selects a category: general,
-    /// playback, audio, library, or server. Without a category the window keeps the category that it shows.
+    /// playback, audio, library, offline, or server. Without a category the window keeps the category that it shows.
     function openSettings(category: string): void {
         if (category) {
             settingsWindow.openCategory(category);

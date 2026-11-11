@@ -8,7 +8,7 @@ import local.arae.araeplay.app
 Kirigami.ApplicationWindow {
     id: root
 
-    /// The id of the category that the window shows: general, playback, audio, library, or server.
+    /// The id of the category that the window shows: general, playback, audio, library, offline, or server.
     property string currentCategory
 
     readonly property bool hasServer: Backend.state === Backend.Ready
@@ -19,13 +19,17 @@ Kirigami.ApplicationWindow {
             playback: "PlaybackSettingsPage",
             audio: "AudioSettingsPage",
             library: "LibrarySettingsPage",
+            offline: "OfflineSettingsPage",
             server: "ServerSettingsPage"
         })
+
+    /// The categories that need a server.
+    readonly property var serverCategories: ["library", "offline", "server"]
 
     /// Show a category. The categories that need a server are not available without one: the window then shows the first category.
     /// A category that has no page shows the first category too.
     function openCategory(category: string): void {
-        const needsServer = category === "library" || category === "server";
+        const needsServer = serverCategories.includes(category);
         const id = (needsServer && !hasServer) || !(category in pages) ? "general" : category;
         if (id === currentCategory) {
             return;
@@ -48,8 +52,17 @@ Kirigami.ApplicationWindow {
     Component.onCompleted: openCategory("general")
 
     onHasServerChanged: {
-        if (!hasServer && (currentCategory === "library" || currentCategory === "server")) {
+        if (!hasServer && serverCategories.includes(currentCategory)) {
             openCategory("general");
+        }
+    }
+
+    // The settings window is a second window. It shows the result of "Download all again" itself.
+    Connections {
+        target: Offline
+
+        function onMessage(text: string): void {
+            root.showPassiveNotification(text);
         }
     }
 
@@ -94,6 +107,14 @@ Kirigami.ApplicationWindow {
                 visible: root.hasServer
                 checked: root.currentCategory === "library"
                 onTriggered: root.openCategory("library")
+            },
+            Kirigami.Action {
+                objectName: "offlineCategory"
+                text: i18nc("@action:button settings category", "Offline")
+                icon.name: "folder-download"
+                visible: root.hasServer
+                checked: root.currentCategory === "offline"
+                onTriggered: root.openCategory("offline")
             },
             Kirigami.Action {
                 objectName: "serverCategory"
