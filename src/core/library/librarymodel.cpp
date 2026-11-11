@@ -165,6 +165,14 @@ void LibraryModel::setStarredOnly(bool starredOnly)
     }
 }
 
+void LibraryModel::setPlayableOnly(bool playableOnly)
+{
+    if (changeQuery(&LibraryQuery::playableOnly, playableOnly)) {
+        Q_EMIT playableOnlyChanged();
+        Q_EMIT filterChanged();
+    }
+}
+
 void LibraryModel::setPending(bool pending)
 {
     if (m_pending != pending) {

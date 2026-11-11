@@ -24,10 +24,12 @@ namespace Araeplay
 {
 namespace
 {
-LibraryQuery queryFromList(const QVariantMap &list)
+/// The query of the list that a page shows. In the offline mode "playableOnly" is true, so the page and the queue hold the same songs.
+LibraryQuery queryFromList(const QVariantMap &list, bool playableOnly)
 {
     LibraryQuery query;
     query.entity = LibraryEntity::Song;
+    query.playableOnly = playableOnly;
     query.albumId = list.value(QStringLiteral("albumId")).toString();
     query.artistId = list.value(QStringLiteral("artistId")).toString();
     query.genre = list.value(QStringLiteral("genre")).toString();
@@ -445,7 +447,7 @@ void Playback::useList(const QVariantMap &list, int row, Mode mode)
     if (!library) {
         return;
     }
-    LibraryQuery query = queryFromList(list);
+    LibraryQuery query = queryFromList(list, m_session->offlineMode()->isOffline());
     if (mode == Mode::ShufflePlay) {
         // A list that is too long for the queue gives a random sample, and not its first songs.
         query.sort = QStringLiteral("random");

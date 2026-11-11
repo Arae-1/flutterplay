@@ -9,3 +9,4 @@ araeplay_add_test(tst_offlinemanager SOURCE tst_offlinemanager.cpp LIBS Araeplay
 araeplay_add_test(tst_offlinemode SOURCE tst_offlinemode.cpp LIBS Araeplay::offline Araeplay::testing)
 araeplay_add_test(tst_writequeue SOURCE tst_writequeue.cpp LIBS Araeplay::offline Araeplay::testing)
 araeplay_add_test(tst_playablefilter SOURCE tst_playablefilter.cpp LIBS Araeplay::offline)
+araeplay_add_test(tst_playablemodel SOURCE tst_playablemodel.cpp LIBS Araeplay::offline)

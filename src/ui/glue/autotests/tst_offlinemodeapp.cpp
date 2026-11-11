@@ -441,6 +441,30 @@ private Q_SLOTS:
         QVERIFY(server.http().requests().isEmpty());
     }
 
+    void playingAnAlbumInTheOfflineModeQueuesOnlyTheReadySongs()
+    {
+        FakeNavidrome server(1, 2, 3);
+        prepare(server);
+        QVERIFY(server.start());
+        auto app = connectedApp(server);
+        // Two of the three songs of the second album are ready.
+        QVERIFY(pin(*app, PinKind::Song, QStringLiteral("s0-1-0"), 1));
+        QVERIFY(pin(*app, PinKind::Song, QStringLiteral("s0-1-2"), 2));
+        app->session.offlineMode()->setManualOffline(true);
+        server.clearHits();
+
+        app->playback.addToQueue({{QStringLiteral("albumId"), QStringLiteral("al0-1")}});
+        QTRY_COMPARE_WITH_TIMEOUT(app->playback.queue()->count(), 2, kLongWait);
+        QCOMPARE(app->playback.queue()->songAt(0).id, QStringLiteral("s0-1-0"));
+        QCOMPARE(app->playback.queue()->songAt(1).id, QStringLiteral("s0-1-2"));
+
+        // Online the same list holds all songs of the album.
+        app->session.offlineMode()->goOnline();
+        QTRY_VERIFY_WITH_TIMEOUT(!app->session.offlineMode()->isOffline(), kLongWait);
+        app->playback.addToQueue({{QStringLiteral("albumId"), QStringLiteral("al0-1")}});
+        QTRY_COMPARE_WITH_TIMEOUT(app->playback.queue()->count(), 5, kLongWait);
+    }
+
     void theQueueSkipsSongsThatAreNotReadyWithOneMessageForEachRun()
     {
         FakeNavidrome server(1, 2, 3);

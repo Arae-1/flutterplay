@@ -32,6 +32,8 @@ class LibraryModel : public QAbstractListModel
     Q_PROPERTY(QString playlistOwner READ playlistOwner WRITE setPlaylistOwner NOTIFY filterChanged)
     Q_PROPERTY(bool sharedPlaylistsOnly READ sharedPlaylistsOnly WRITE setSharedPlaylistsOnly NOTIFY filterChanged)
     Q_PROPERTY(bool starredOnly READ starredOnly WRITE setStarredOnly NOTIFY starredOnlyChanged)
+    /// Only what is ready offline (see LibraryQuery::playableOnly). The counts of the items are the counts of the ready songs.
+    Q_PROPERTY(bool playableOnly READ playableOnly WRITE setPlayableOnly NOTIFY playableOnlyChanged)
     /// The number of items in the whole list. -1 until the first page has arrived.
     Q_PROPERTY(int totalCount READ totalCount NOTIFY totalCountChanged)
     /// True while a page is on its way.
@@ -100,6 +102,12 @@ public:
     }
     void setStarredOnly(bool starredOnly);
 
+    bool playableOnly() const
+    {
+        return m_query.playableOnly;
+    }
+    void setPlayableOnly(bool playableOnly);
+
     int totalCount() const
     {
         return m_total;
@@ -130,6 +138,7 @@ Q_SIGNALS:
     void playlistOwnerChanged();
     void sharedPlaylistsOnlyChanged();
     void starredOnlyChanged();
+    void playableOnlyChanged();
     void filterChanged();
     void totalCountChanged();
     void loadingChanged();
