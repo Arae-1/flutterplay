@@ -28,19 +28,6 @@ QString extractSongId(const QVariant &song)
     return song.toMap().value(QStringLiteral("id")).toString();
 }
 
-LibraryQuery queryFromList(const QVariantMap &list)
-{
-    LibraryQuery query;
-    query.entity = LibraryEntity::Song;
-    query.albumId = list.value(QStringLiteral("albumId")).toString();
-    query.artistId = list.value(QStringLiteral("artistId")).toString();
-    query.genre = list.value(QStringLiteral("genre")).toString();
-    query.playlistId = list.value(QStringLiteral("playlistId")).toString();
-    query.starredOnly = list.value(QStringLiteral("starredOnly")).toBool();
-    query.sort = list.value(QStringLiteral("sort")).toString();
-    return query;
-}
-
 QStringList readListSongIds(LibraryStore &store, const LibraryQuery &query)
 {
     QStringList ids;
@@ -221,7 +208,7 @@ void Playlists::createPlaylistFromList(const QString &name, bool isPublic, const
     if (!client || !library || trimmedName.isEmpty()) {
         return;
     }
-    const LibraryQuery query = queryFromList(list);
+    const LibraryQuery query = songQueryFromList(list, m_session->offlineMode()->isOffline());
     library->run<QStringList>(
         [query](LibraryStore &store) {
             return readListSongIds(store, query);
@@ -302,7 +289,7 @@ void Playlists::addList(const QString &playlistId, const QVariantMap &list)
     if (!client || !library || playlistId.isEmpty()) {
         return;
     }
-    const LibraryQuery query = queryFromList(list);
+    const LibraryQuery query = songQueryFromList(list, m_session->offlineMode()->isOffline());
     library->run<QStringList>(
         [query](LibraryStore &store) {
             return readListSongIds(store, query);

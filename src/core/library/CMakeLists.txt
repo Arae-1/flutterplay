@@ -3,6 +3,7 @@ araeplay_add_module(library
     SOURCES
         coverartcache.cpp
         librarymodel.cpp
+        libraryquery.cpp
         libraryservice.cpp
         librarystore.cpp
         librarysync.cpp

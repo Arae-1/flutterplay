@@ -22,24 +22,6 @@
 
 namespace Araeplay
 {
-namespace
-{
-/// The query of the list that a page shows. In the offline mode "playableOnly" is true, so the page and the queue hold the same songs.
-LibraryQuery queryFromList(const QVariantMap &list, bool playableOnly)
-{
-    LibraryQuery query;
-    query.entity = LibraryEntity::Song;
-    query.playableOnly = playableOnly;
-    query.albumId = list.value(QStringLiteral("albumId")).toString();
-    query.artistId = list.value(QStringLiteral("artistId")).toString();
-    query.genre = list.value(QStringLiteral("genre")).toString();
-    query.playlistId = list.value(QStringLiteral("playlistId")).toString();
-    query.starredOnly = list.value(QStringLiteral("starredOnly")).toBool();
-    query.sort = list.value(QStringLiteral("sort")).toString();
-    return query;
-}
-} // namespace
-
 Playback::Playback(Session *session, QObject *parent)
     : QObject(parent)
     , m_session(session)
@@ -447,7 +429,7 @@ void Playback::useList(const QVariantMap &list, int row, Mode mode)
     if (!library) {
         return;
     }
-    LibraryQuery query = queryFromList(list, m_session->offlineMode()->isOffline());
+    LibraryQuery query = songQueryFromList(list, m_session->offlineMode()->isOffline());
     if (mode == Mode::ShufflePlay) {
         // A list that is too long for the queue gives a random sample, and not its first songs.
         query.sort = QStringLiteral("random");

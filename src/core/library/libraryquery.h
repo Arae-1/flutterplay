@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <QMap>
 #include <QString>
+#include <QVariant>
 
 namespace Araeplay
 {
@@ -45,4 +47,8 @@ struct LibraryQuery {
 
     friend bool operator==(const LibraryQuery &, const LibraryQuery &) = default;
 };
+
+/// The query for the songs of a list that a page shows. "list" has the keys of the page: albumId, artistId, genre, playlistId,
+/// starredOnly, and sort. Give "playableOnly" true in the offline mode, so the page and the songs that go to the queue are the same.
+LibraryQuery songQueryFromList(const QVariantMap &list, bool playableOnly);
 } // namespace Araeplay

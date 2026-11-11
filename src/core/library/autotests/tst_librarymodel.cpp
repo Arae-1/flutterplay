@@ -69,6 +69,33 @@ private:
     }
 
 private Q_SLOTS:
+    void theQueryOfAListTakesTheKeysOfThePage()
+    {
+        const QVariantMap list{{QStringLiteral("albumId"), QStringLiteral("a1")},
+                               {QStringLiteral("artistId"), QStringLiteral("r1")},
+                               {QStringLiteral("genre"), QStringLiteral("Rock")},
+                               {QStringLiteral("playlistId"), QStringLiteral("p1")},
+                               {QStringLiteral("starredOnly"), true},
+                               {QStringLiteral("sort"), QStringLiteral("title")}};
+        const LibraryQuery online = songQueryFromList(list, false);
+        QCOMPARE(online.entity, LibraryEntity::Song);
+        QCOMPARE(online.albumId, QStringLiteral("a1"));
+        QCOMPARE(online.artistId, QStringLiteral("r1"));
+        QCOMPARE(online.genre, QStringLiteral("Rock"));
+        QCOMPARE(online.playlistId, QStringLiteral("p1"));
+        QVERIFY(online.starredOnly);
+        QCOMPARE(online.sort, QStringLiteral("title"));
+        QVERIFY(!online.playableOnly);
+        LibraryQuery offline = online;
+        offline.playableOnly = true;
+        QCOMPARE(songQueryFromList(list, true), offline);
+        QCOMPARE(songQueryFromList({}, false), [] {
+            LibraryQuery query;
+            query.entity = LibraryEntity::Song;
+            return query;
+        }());
+    }
+
     void init()
     {
         std::optional<QString> error;
