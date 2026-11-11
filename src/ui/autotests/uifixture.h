@@ -14,6 +14,8 @@
 #include "ui/glue/globalshortcuts.h"
 #include "ui/glue/groupnotifier.h"
 #include "ui/glue/lyricscontroller.h"
+#include "ui/glue/offlinebinding.h"
+#include "ui/glue/offlinecontroller.h"
 #include "ui/glue/playback.h"
 #include "ui/glue/playlists.h"
 #include "ui/glue/scrobbler.h"
@@ -55,6 +57,7 @@ public:
         , session(data.path(), cache.path(), &credentials)
         , playback(&session)
         , search(&session)
+        , offline(session.transport())
         , settings(KSharedConfig::openConfig(configFile, KConfig::SimpleConfig))
     {
     }
@@ -80,6 +83,7 @@ public:
         GlobalShortcutsForeign::instance = nullptr;
         GroupNotifierForeign::instance = nullptr;
         LyricsForeign::instance = nullptr;
+        OfflineForeign::instance = nullptr;
     }
 
     /// Start the server and the player, and load the window. The window shows the setup page.
@@ -102,6 +106,7 @@ public:
 
         // The groups are announced and found with fake objects, so no test touches the network of the machine.
         playback.setGroupDiscovery(&publisher, &browserBackend);
+        playback.setOfflineCache(&offline);
         MpvPlayer::Options playerOptions;
         playerOptions.audioOutput = QStringLiteral("null");
         if (!playback.initialize(playerOptions)) {
@@ -139,6 +144,10 @@ public:
         settings.bindGroup(playback.group());
         settings.bindScrobbler(scrobbler.get());
         settings.bindLyrics(lyrics.get());
+        // The offline cache is wired like in the application. Its files go to the data folder of the fixture, which is a temporary folder.
+        offlineBinding = std::make_unique<OfflineBinding>(&session, &offline, lyrics->service(), &settings);
+        offlineController = std::make_unique<OfflineController>(&session, &offline, &settings);
+        OfflineForeign::instance = offlineController.get();
 
         engine.addImageProvider(QStringLiteral("cover"), coverProvider ? coverProvider : new CoverArtImageProvider(&session));
         KLocalization::setupLocalizedContext(&engine);
@@ -178,6 +187,7 @@ public:
     Session session;
     Playback playback;
     Search search;
+    OfflineManager offline;
     std::unique_ptr<Scrobbler> scrobbler; ///< Made in load(), when the playback object is ready.
     std::unique_ptr<Annotations> annotations;
     std::unique_ptr<Playlists> playlists;
@@ -186,6 +196,8 @@ public:
     LrclibClient::Options lrclibOptions = defaultTestLrclibOptions();
     std::unique_ptr<LyricsController> lyrics; ///< Made in load().
     AppSettings settings;
+    std::unique_ptr<OfflineBinding> offlineBinding; ///< Made in load(), after the lyrics object.
+    std::unique_ptr<OfflineController> offlineController; ///< Made in load().
     std::unique_ptr<TrayIcon> tray; ///< Made in load(). The item is a fake one.
     Testing::FakeTrayItem *trayItem = nullptr;
     Testing::FakeWindowState windowState{true}; ///< The window counts as active, so the group events are messages in the window.

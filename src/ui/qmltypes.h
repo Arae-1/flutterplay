@@ -14,6 +14,8 @@
 #include "ui/glue/groupnotifier.h"
 #include "ui/glue/lyricscontroller.h"
 #include "ui/glue/grouptext.h"
+#include "ui/glue/offlinecontroller.h"
+#include "ui/glue/offlinepinsmodel.h"
 #include "ui/glue/playback.h"
 #include "ui/glue/playlists.h"
 #include "ui/glue/scrobbler.h"
@@ -135,6 +137,45 @@ public:
         QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
         return instance;
     }
+};
+
+/// The offline cache for the user interface. The application makes the object and sets it here before it loads the QML.
+struct OfflineForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::OfflineController)
+    QML_NAMED_ELEMENT(Offline)
+    QML_SINGLETON
+
+public:
+    inline static Araeplay::OfflineController *instance = nullptr;
+
+    static Araeplay::OfflineController *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+/// The list of the pins belongs to the offline object.
+struct OfflinePinsModelForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::OfflinePinsModel)
+    QML_ANONYMOUS
+};
+
+/// The offline mode belongs to the session. The name gives QML the enum of the states.
+struct OfflineModeForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::OfflineMode)
+    QML_NAMED_ELEMENT(OfflineMode)
+    QML_UNCREATABLE("The offline mode belongs to the session.")
+};
+
+/// The queue of the writes belongs to the session. QML reads the number of writes that wait.
+struct WriteQueueForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::WriteQueue)
+    QML_ANONYMOUS
 };
 
 struct PlaylistsForeign {

@@ -97,12 +97,12 @@ public:
 
     /// Choose offline mode (true) or leave it (false). Offline mode is refused (false is returned) while the device is in a group.
     /// Leaving works like goOnline(). Call this with the stored choice before start(). It then sends no signal manualOfflineChanged().
-    bool setManualOffline(bool manual);
+    Q_INVOKABLE bool setManualOffline(bool manual);
 
     /// Leave an offline state: probe the server at once. The state changes to Online when the server answers. When it does not,
     /// the state stays and goOnlineFailed() comes. A manual choice ends at once (manualOfflineChanged(false)), and the state is
     /// OfflineAutomatic until the probe answers.
-    void goOnline();
+    Q_INVOKABLE void goOnline();
 
     /// Check the server at the start of a server: one ping. An answer (of any kind) gives Online, and wentOnline() comes. A connection
     /// failure gives OfflineAutomatic, and startedOffline() comes. In OfflineManual nothing is asked.

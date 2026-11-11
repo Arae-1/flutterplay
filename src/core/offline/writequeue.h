@@ -34,6 +34,8 @@ namespace Araeplay
 class WriteQueue : public QObject
 {
     Q_OBJECT
+    /// The number of writes that wait for the server. For the user interface.
+    Q_PROPERTY(int pendingCount READ pendingCount NOTIFY pendingChanged)
 
 public:
     using Done = std::function<void(ApiResult<Nothing>)>;

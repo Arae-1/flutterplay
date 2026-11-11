@@ -14,6 +14,7 @@
 #include "ui/glue/mprisexporter.h"
 #include "ui/glue/notifier.h"
 #include "ui/glue/offlinebinding.h"
+#include "ui/glue/offlinecontroller.h"
 #include "ui/glue/playback.h"
 #include "ui/glue/playlists.h"
 #include "ui/glue/scrobbler.h"
@@ -114,6 +115,8 @@ int main(int argc, char *argv[])
     settings.bindScrobbler(&scrobbler);
     settings.bindLyrics(&lyrics);
     Araeplay::OfflineBinding offlineBinding(&session, &offline, lyrics.service(), &settings);
+    Araeplay::OfflineController offlineController(&session, &offline, &settings);
+    OfflineForeign::instance = &offlineController;
 
     // The tray icon shows the state of the playback. The QML needs the object for the option "Close to tray".
     Araeplay::TrayIcon tray(std::make_unique<Araeplay::KdeTrayItem>(kAppIconName), playback.controller());

@@ -19,7 +19,9 @@ araeplay_add_module(uiglue
         mprisexporter.cpp
         notificationsender.cpp
         offlinebinding.cpp
+        offlinecontroller.cpp
         offlineerrortext.cpp
+        offlinepinsmodel.cpp
         notifier.cpp
         playback.cpp
         playlists.cpp
@@ -52,6 +54,7 @@ araeplay_add_module(uiglue
         Qt6::Quick
         Qt6::Widgets
         KF6::ConfigCore
+        KF6::CoreAddons
         KF6::GlobalAccel
         KF6::I18n
         KF6::Notifications
