@@ -9,6 +9,8 @@ QQC2.Menu {
 
     objectName: "addToPlaylistMenu"
     title: i18nc("@title:menu", "Add to playlist")
+    // A playlist is on the server.
+    enabled: !Backend.offlineMode.offline
 
     property var song
     property var list

@@ -32,6 +32,7 @@ class WindowState;
 /// | mode changed (member only) | GroupText::modeSwitched | no window active | window active |
 /// | song cannot play here | GroupText::cannotPlayHere | no window active | window active |
 /// | command refused | GroupText::refusal | never | always |
+/// | host or join in the offline mode | GroupText::unavailable | never | always |
 /// | songs went to the host | GroupText::suggestedToGroup | never | always |
 /// | group ended, removed, connection lost | GroupText::error | always | never |
 /// | join failed | GroupText::error | always, but not while the join dialog shows the error | never |

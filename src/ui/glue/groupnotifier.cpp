@@ -59,6 +59,9 @@ GroupNotifier::GroupNotifier(GroupPlayback *group,
     connect(group, &GroupPlayback::commandRefused, this, [this](CommandResult reason, const QString &winnerName) {
         showInWindow(GroupText::refusal(int(reason), winnerName));
     });
+    connect(group, &GroupPlayback::unavailable, this, [this]() {
+        showInWindow(GroupText::unavailable());
+    });
     connect(group, &GroupPlayback::suggested, this, [this]() {
         showInWindow(GroupText::suggestedToGroup());
     });

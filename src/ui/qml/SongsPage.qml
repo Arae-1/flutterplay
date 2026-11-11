@@ -61,6 +61,8 @@ Kirigami.Page {
             visible: root.isOwnedPlaylist
             icon.name: "edit-rename"
             text: i18nc("@action:button", "Rename…")
+            enabled: !Backend.offlineMode.offline
+            tooltip: Backend.offlineMode.offline ? i18nc("@info:tooltip", "Not available in offline mode") : ""
             onTriggered: newPlaylistDialog.openRename(root.playlistId, root.title)
         },
         Kirigami.Action {
@@ -68,6 +70,8 @@ Kirigami.Page {
             visible: root.isOwnedPlaylist
             icon.name: "edit-delete"
             text: i18nc("@action:button", "Delete…")
+            enabled: !Backend.offlineMode.offline
+            tooltip: Backend.offlineMode.offline ? i18nc("@info:tooltip", "Not available in offline mode") : ""
             onTriggered: deletePlaylistDialog.open()
         },
         RefreshAction {}

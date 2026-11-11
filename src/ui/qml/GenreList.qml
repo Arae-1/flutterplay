@@ -22,6 +22,7 @@ ListView {
         id: genres
         library: Backend.library
         entity: "genre"
+        playableOnly: Backend.offlineMode.offline
     }
 
     ScrollMemory {
@@ -100,7 +101,7 @@ ListView {
         anchors.centerIn: parent
         width: parent.width - Kirigami.Units.gridUnit * 4
         visible: genres.totalCount === 0
-        text: i18nc("@info:placeholder", "No genres")
+        text: Backend.offlineMode.offline ? i18nc("@info:placeholder", "No genres are available offline") : i18nc("@info:placeholder", "No genres")
     }
 
     QQC2.ScrollBar.vertical: QQC2.ScrollBar {}

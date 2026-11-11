@@ -33,6 +33,7 @@ GridView {
         id: albums
         library: Backend.library
         entity: "album"
+        playableOnly: Backend.offlineMode.offline
         sort: root.sort
         artistId: root.artistId
         genre: root.genre
@@ -152,7 +153,7 @@ GridView {
         anchors.centerIn: parent
         width: parent.width - Kirigami.Units.gridUnit * 4
         visible: albums.totalCount === 0
-        text: i18nc("@info:placeholder", "No albums")
+        text: Backend.offlineMode.offline ? i18nc("@info:placeholder", "No albums are available offline") : i18nc("@info:placeholder", "No albums")
     }
 
     QQC2.ScrollBar.vertical: QQC2.ScrollBar {}

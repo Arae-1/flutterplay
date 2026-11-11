@@ -43,5 +43,7 @@ public:
     static QString reconnected();
     /// The message after the songs of the user went to the host as suggestions.
     static QString suggestedToGroup();
+    /// The message after a request to host or join a group in the offline mode.
+    static QString unavailable();
 };
 } // namespace Araeplay

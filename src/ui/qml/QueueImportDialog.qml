@@ -163,6 +163,7 @@ Kirigami.Dialog {
                 objectName: "queueSaveAsPlaylistButton"
                 Layout.alignment: Qt.AlignLeft
                 visible: root.sharing.found > 0
+                enabled: !Backend.offlineMode.offline
                 icon.name: "list-add"
                 text: i18nc("@action:button", "Save as new playlist…")
                 onClicked: {

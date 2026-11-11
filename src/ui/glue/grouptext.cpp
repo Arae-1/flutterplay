@@ -154,6 +154,11 @@ QString GroupText::reconnecting()
     return i18nc("@info:status", "Reconnecting…");
 }
 
+QString GroupText::unavailable()
+{
+    return i18nc("@info:status", "Listen together is not available in offline mode.");
+}
+
 QString GroupText::reconnected()
 {
     return i18nc("@info:status", "Connected to the group again.");

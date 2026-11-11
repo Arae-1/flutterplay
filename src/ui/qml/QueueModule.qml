@@ -105,7 +105,10 @@ PanelModule {
                             objectName: "queueSavePlaylistItem"
                             icon.name: "list-add"
                             text: i18nc("@action:inmenu", "Save queue as playlist…")
-                            enabled: Player.queue.count > 0
+                            enabled: Player.queue.count > 0 && !Backend.offlineMode.offline
+                            QQC2.ToolTip.text: i18nc("@info:tooltip", "Not available in offline mode")
+                            QQC2.ToolTip.visible: hovered && Backend.offlineMode.offline
+                            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
                             onTriggered: newPlaylistDialog.openForQueue()
                         }
                         QQC2.MenuSeparator {}
@@ -113,7 +116,9 @@ PanelModule {
                             objectName: "queueLoadItem"
                             icon.name: "document-open"
                             text: i18nc("@action:inmenu", "Load queue code or file…")
-                            QQC2.ToolTip.text: i18nc("@info:tooltip", "Add the songs of a queue code or of a queue file")
+                            // The lookup asks the server for each song that the cache does not have.
+                            enabled: !Backend.offlineMode.offline
+                            QQC2.ToolTip.text: Backend.offlineMode.offline ? i18nc("@info:tooltip", "Not available in offline mode") : i18nc("@info:tooltip", "Add the songs of a queue code or of a queue file")
                             QQC2.ToolTip.visible: hovered
                             QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
                             onTriggered: importDialog.open()

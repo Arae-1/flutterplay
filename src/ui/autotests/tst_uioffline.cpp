@@ -192,6 +192,33 @@ private:
         QMetaObject::invokeMethod(menu, "close");
     }
 
+    /// Make three API requests that fail. The third one switches the mode to OfflineAutomatic.
+    static void failThreeRequests(UiFixture &fixture)
+    {
+        for (int i = 0; i < OfflineMode::kFailuresBeforeOffline; ++i) {
+            bool done = false;
+            fixture.session.subsonic()->getGenres(&fixture.session, [&done](ApiResult<QList<Genre>>) {
+                done = true;
+            });
+            QTRY_VERIFY_WITH_TIMEOUT(done, 30'000);
+        }
+    }
+
+    // The values of Kirigami.MessageType.
+    static constexpr int kInformation = 0;
+    static constexpr int kWarning = 2;
+
+    /// True when an item of the window shows the text. Kirigami shows a passive notification as a label in the overlay of the window.
+    static bool textShown(UiFixture &fixture, const QString &text)
+    {
+        for (QQuickItem *item : itemsBelow(fixture.window->contentItem())) {
+            if (item->isVisible() && item->property("text").toString() == text) {
+                return true;
+            }
+        }
+        return false;
+    }
+
 private Q_SLOTS:
     void initTestCase()
     {
@@ -782,6 +809,341 @@ private Q_SLOTS:
         QCOMPARE(rowOpacity(0), 1.0);
         QCOMPARE(rowOpacity(1), 0.5);
         saveImage(fixture.window, QStringLiteral("offline-queue-dimmed"));
+    }
+
+    // Case 9: the offline bar. Hidden online. Manual offline shows it as information, and "Go online" hides it.
+    void theBarShowsTheManualOfflineModeAndGoOnlineHidesIt()
+    {
+        UiFixture fixture(configFile("barmanual"));
+        QVERIFY(prepare(fixture));
+        QQuickItem *bar = itemNamed(fixture.window, QStringLiteral("offlineBar"));
+        QVERIFY(bar);
+        QVERIFY(!bar->isVisible());
+
+        QVERIFY(fixture.session.offlineMode()->setManualOffline(true));
+        QTRY_VERIFY(bar->isVisible());
+        QCOMPARE(bar->property("type").toInt(), kInformation);
+        QCOMPARE(bar->property("text").toString(), QStringLiteral("Offline mode is on."));
+        QObject *action = bar->findChild<QObject *>(QStringLiteral("goOnlineAction"));
+        QVERIFY(action);
+        QCOMPARE(action->property("text").toString(), QStringLiteral("Go online"));
+        // The bar lies in the header, below the tool bar, over the full width of the window.
+        QCOMPARE(bar->mapToScene(QPointF(0, 0)).x(), 0.0);
+        QTRY_COMPARE(bar->width(), double(fixture.window->width()));
+        saveImage(fixture.window, QStringLiteral("offline-bar-manual"));
+
+        QVERIFY(QMetaObject::invokeMethod(action, "trigger"));
+        QTRY_VERIFY(!fixture.session.offlineMode()->isOffline());
+        QTRY_VERIFY(!bar->isVisible());
+    }
+
+    // Case 9: three failed requests show the bar as a warning. The next probe after the server is back hides it.
+    void theBarShowsTheAutomaticOfflineModeUntilTheServerIsBack()
+    {
+        UiFixture fixture(configFile("barauto"));
+        QVERIFY(prepare(fixture));
+        QQuickItem *bar = itemNamed(fixture.window, QStringLiteral("offlineBar"));
+        QVERIFY(bar);
+        QVERIFY(!bar->isVisible());
+
+        fixture.session.offlineMode()->setProbeIntervalMs(250);
+        fixture.server.http().stop();
+        failThreeRequests(fixture);
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.session.offlineMode()->state(), OfflineMode::OfflineAutomatic, 30'000);
+        QTRY_VERIFY(bar->isVisible());
+        QCOMPARE(bar->property("type").toInt(), kWarning);
+        QVERIFY(bar->property("text").toString().startsWith(QStringLiteral("The server cannot be reached. The application is offline.")));
+        saveImage(fixture.window, QStringLiteral("offline-bar-automatic"));
+
+        QVERIFY(fixture.server.http().start());
+        QTRY_VERIFY_WITH_TIMEOUT(!fixture.session.offlineMode()->isOffline(), 30'000);
+        QTRY_VERIFY(!bar->isVisible());
+    }
+
+    // Case 9: a "Go online" that finds no server gives a passive notification (the signal of the mode).
+    void goOnlineWithoutAServerKeepsTheBarAndSendsTheFailure()
+    {
+        UiFixture fixture(configFile("barfail"));
+        QVERIFY(prepare(fixture));
+        QQuickItem *bar = itemNamed(fixture.window, QStringLiteral("offlineBar"));
+        QVERIFY(bar);
+        QVERIFY(fixture.session.offlineMode()->setManualOffline(true));
+        QTRY_VERIFY(bar->isVisible());
+        fixture.server.http().stop();
+        fixture.session.offlineMode()->setProbeIntervalMs(60'000);
+        QSignalSpy failed(fixture.session.offlineMode(), &OfflineMode::goOnlineFailed);
+        QObject *action = bar->findChild<QObject *>(QStringLiteral("goOnlineAction"));
+        QVERIFY(action);
+        QVERIFY(QMetaObject::invokeMethod(action, "trigger"));
+        QTRY_COMPARE_WITH_TIMEOUT(failed.count(), 1, 30'000);
+        // The manual choice ended. The state is automatic until the server answers.
+        QVERIFY(bar->isVisible());
+        QTRY_COMPARE(bar->property("type").toInt(), kWarning);
+        QTRY_VERIFY(action->property("enabled").toBool());
+    }
+
+    // Case 10: the bar shows the number of changes that wait for the server.
+    void theBarShowsTheNumberOfWaitingChanges()
+    {
+        UiFixture fixture(configFile("barwrites"));
+        QVERIFY(prepare(fixture));
+        QQuickItem *bar = itemNamed(fixture.window, QStringLiteral("offlineBar"));
+        QVERIFY(bar);
+        QVERIFY(fixture.session.offlineMode()->setManualOffline(true));
+        QTRY_VERIFY(bar->isVisible());
+        QCOMPARE(bar->property("text").toString(), QStringLiteral("Offline mode is on."));
+
+        Song song;
+        song.id = kFirstSong;
+        song.title = QStringLiteral("First");
+        fixture.annotations->setStarred(QVariant::fromValue(song), true);
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.session.writeQueue()->pendingCount(), 1, 15'000);
+        QTRY_COMPARE(bar->property("text").toString(), QStringLiteral("Offline mode is on. 1 change waits for the server."));
+
+        song.id = kSong;
+        fixture.annotations->setStarred(QVariant::fromValue(song), true);
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.session.writeQueue()->pendingCount(), 2, 15'000);
+        QTRY_COMPARE(bar->property("text").toString(), QStringLiteral("Offline mode is on. 2 changes wait for the server."));
+    }
+
+    // Point 12 of the design: at the minimum width of the window the text of the bar wraps. It does not clip.
+    void theBarWrapsItsTextInANarrowWindow()
+    {
+        UiFixture fixture(configFile("barnarrow"));
+        QVERIFY(prepare(fixture));
+        QQuickItem *bar = itemNamed(fixture.window, QStringLiteral("offlineBar"));
+        QVERIFY(bar);
+        QVERIFY(fixture.session.offlineMode()->setManualOffline(true));
+        QTRY_VERIFY(bar->isVisible());
+        Song song;
+        song.id = kFirstSong;
+        song.title = QStringLiteral("First");
+        fixture.annotations->setStarred(QVariant::fromValue(song), true);
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.session.writeQueue()->pendingCount(), 1, 15'000);
+        QTRY_VERIFY(bar->property("text").toString().contains(QStringLiteral("waits")));
+        QTRY_VERIFY(bar->height() > 0);
+        const qreal wideHeight = bar->height();
+
+        fixture.window->resize(fixture.window->minimumWidth(), fixture.window->height());
+        QTRY_COMPARE(int(fixture.window->width()), fixture.window->minimumWidth());
+        QTRY_VERIFY(bar->height() > wideHeight);
+        // The bar and the action stay inside the window.
+        QTRY_COMPARE(bar->width(), double(fixture.window->width()));
+        QQuickItem *button = nullptr;
+        for (QQuickItem *item : itemsBelow(bar)) {
+            if (item->objectName().isEmpty() && item->isVisible() && item->property("text").toString() == QStringLiteral("Go online")) {
+                button = item;
+            }
+        }
+        QVERIFY(button);
+        const QRectF area = button->mapRectToScene(button->boundingRect());
+        QVERIFY(area.left() >= 0);
+        QVERIFY(area.right() <= fixture.window->width());
+        saveImage(fixture.window, QStringLiteral("offline-bar-narrow"));
+    }
+
+    // Case 11: in offline mode the album grid and the album page show the ready songs only, and "Play" queues the same songs.
+    void offlinePagesShowOnlyWhatIsReady()
+    {
+        UiFixture fixture(configFile("pages"));
+        QVERIFY(prepare(fixture));
+        // Two songs of the album are ready. The album has five songs.
+        QVERIFY(pinAndWait(fixture, OfflineController::Song, QStringLiteral("s0-0-1")));
+        QVERIFY(pinAndWait(fixture, OfflineController::Song, QStringLiteral("s0-0-3")));
+
+        QVERIFY(QMetaObject::invokeMethod(fixture.window, "openPage", Q_ARG(QString, QStringLiteral("AlbumsPage"))));
+        QQuickItem *grid = nullptr;
+        QTRY_VERIFY((grid = itemNamed(fixture.window, QStringLiteral("albumGrid"))) != nullptr);
+        QTRY_COMPARE(grid->property("count").toInt(), 18);
+
+        QVERIFY(fixture.session.offlineMode()->setManualOffline(true));
+        QTRY_COMPARE(grid->property("count").toInt(), 1);
+
+        const QVariantMap properties{{QStringLiteral("albumId"), kAlbum}, {QStringLiteral("title"), kAlbum}};
+        QVERIFY(QMetaObject::invokeMethod(fixture.window, "pushPage", Q_ARG(QString, QStringLiteral("SongsPage")), Q_ARG(QVariant, properties)));
+        QQuickItem *list = nullptr;
+        QTRY_VERIFY((list = itemNamed(fixture.window, QStringLiteral("songList"))) != nullptr);
+        QTRY_COMPARE(list->property("count").toInt(), 2);
+
+        fixture.playback.play(QVariantMap{{QStringLiteral("albumId"), kAlbum}});
+        QTRY_COMPARE(fixture.playback.queue()->count(), 2);
+        QCOMPARE(fixture.playback.queue()->songAt(0).id, QStringLiteral("s0-0-1"));
+        QCOMPARE(fixture.playback.queue()->songAt(1).id, QStringLiteral("s0-0-3"));
+
+        // Online again: the page shows the five songs.
+        fixture.session.offlineMode()->goOnline();
+        QTRY_VERIFY(!fixture.session.offlineMode()->isOffline());
+        QTRY_COMPARE(list->property("count").toInt(), 5);
+    }
+
+    // Case 12: the controls that need the server are off in offline mode. The heart works.
+    void controlsThatNeedTheServerAreOff()
+    {
+        UiFixture fixture(configFile("controls"));
+        QVERIFY(prepare(fixture));
+
+        QVERIFY(QMetaObject::invokeMethod(fixture.window, "openPlaylistsPage", Q_ARG(bool, false)));
+        QQuickItem *playlists = nullptr;
+        QTRY_VERIFY((playlists = itemNamed(fixture.window, QStringLiteral("myPlaylistList"))) != nullptr);
+        QObject *page = fixture.window->property("pageStack").value<QObject *>()->property("currentItem").value<QObject *>();
+        QVERIFY(page);
+        QObject *newPlaylist = page->findChild<QObject *>(QStringLiteral("newPlaylistAction"));
+        QObject *importPlaylist = page->findChild<QObject *>(QStringLiteral("importPlaylistAction"));
+        QObject *refresh = page->findChild<QObject *>(QStringLiteral("refreshAction"));
+        QVERIFY(newPlaylist && importPlaylist && refresh);
+        QObject *playlistMenu = playlists->findChild<QObject *>(QStringLiteral("playlistMenu"));
+        QVERIFY(playlistMenu);
+        QObject *addMenu = playlistMenu->findChild<QObject *>(QStringLiteral("addToPlaylistMenu"));
+        QObject *rename = menuItemNamed(fixture.engine, playlistMenu, QStringLiteral("renamePlaylistItem"));
+        QObject *remove = menuItemNamed(fixture.engine, playlistMenu, QStringLiteral("deletePlaylistItem"));
+        QVERIFY(addMenu && rename && remove);
+        for (QObject *control : {newPlaylist, importPlaylist, refresh, addMenu, rename, remove}) {
+            QVERIFY2(control->property("enabled").toBool(), qPrintable(control->objectName()));
+        }
+
+        QVERIFY(fixture.session.offlineMode()->setManualOffline(true));
+        QTRY_VERIFY(!newPlaylist->property("enabled").toBool());
+        for (QObject *control : {newPlaylist, importPlaylist, refresh, addMenu, rename, remove}) {
+            QVERIFY2(!control->property("enabled").toBool(), qPrintable(control->objectName()));
+        }
+        QCOMPARE(newPlaylist->property("tooltip").toString(), QStringLiteral("Not available in offline mode"));
+
+        // The group page: the buttons are off, and the page tells why.
+        QVERIFY(QMetaObject::invokeMethod(fixture.window, "openPage", Q_ARG(QString, QStringLiteral("GroupPage"))));
+        QQuickItem *host = nullptr;
+        QTRY_VERIFY((host = itemNamed(fixture.window, QStringLiteral("hostGroupButton"))) != nullptr);
+        QQuickItem *join = itemNamed(fixture.window, QStringLiteral("joinGroupButton"));
+        QQuickItem *label = itemNamed(fixture.window, QStringLiteral("groupUnavailableLabel"));
+        QVERIFY(join && label);
+        QVERIFY(!host->isEnabled());
+        QVERIFY(!join->isEnabled());
+        QVERIFY(label->isVisible());
+        QCOMPARE(label->property("text").toString(), QStringLiteral("Not available in offline mode"));
+        // The sidebar entry is off with a tooltip.
+        QObject *groupAction = fixture.window->findChild<QObject *>(QStringLiteral("groupAction"));
+        QVERIFY(groupAction);
+        QVERIFY(!groupAction->property("enabled").toBool());
+        QCOMPARE(groupAction->property("tooltip").toString(), QStringLiteral("Not available in offline mode"));
+
+        // The heart goes into the queue of writes.
+        Song song;
+        song.id = kFirstSong;
+        song.title = QStringLiteral("First");
+        fixture.annotations->setStarred(QVariant::fromValue(song), true);
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.session.writeQueue()->pendingCount(), 1, 15'000);
+
+        // Online again: all is on.
+        fixture.session.offlineMode()->goOnline();
+        QTRY_VERIFY(!fixture.session.offlineMode()->isOffline());
+        QTRY_VERIFY(host->isEnabled());
+        QTRY_VERIFY(groupAction->property("enabled").toBool());
+        QVERIFY(!label->isVisible());
+        // The page of the playlists is new: its actions are on.
+        QVERIFY(QMetaObject::invokeMethod(fixture.window, "openPlaylistsPage", Q_ARG(bool, false)));
+        QTRY_VERIFY(itemNamed(fixture.window, QStringLiteral("myPlaylistList")) != nullptr);
+        page = fixture.window->property("pageStack").value<QObject *>()->property("currentItem").value<QObject *>();
+        QVERIFY(page);
+        QVERIFY(page->findChild<QObject *>(QStringLiteral("newPlaylistAction"))->property("enabled").toBool());
+        // The sync after the return online can run for a moment.
+        QObject *refreshAgain = page->findChild<QObject *>(QStringLiteral("refreshAction"));
+        QVERIFY(refreshAgain);
+        QTRY_VERIFY_WITH_TIMEOUT(refreshAgain->property("enabled").toBool(), 30'000);
+    }
+
+    // Case 12: the playlist keys and the items that change a playlist are off in offline mode.
+    void aPlaylistCannotBeChangedOffline()
+    {
+        UiFixture fixture(configFile("playlistedit"));
+        QVERIFY(prepare(fixture));
+        const QVariantMap properties{{QStringLiteral("playlistId"), kPlaylist}, {QStringLiteral("title"), kPlaylist}};
+        QVERIFY(QMetaObject::invokeMethod(fixture.window, "pushPage", Q_ARG(QString, QStringLiteral("SongsPage")), Q_ARG(QVariant, properties)));
+        QQuickItem *list = nullptr;
+        QTRY_VERIFY((list = itemNamed(fixture.window, QStringLiteral("songList"))) != nullptr);
+        QTRY_VERIFY(list->property("editablePlaylist").toBool());
+        QObject *page = fixture.window->property("pageStack").value<QObject *>()->property("currentItem").value<QObject *>();
+        QObject *rename = page->findChild<QObject *>(QStringLiteral("renamePlaylistAction"));
+        QVERIFY(rename);
+        QTRY_VERIFY(rename->property("enabled").toBool());
+
+        QVERIFY(fixture.session.offlineMode()->setManualOffline(true));
+        QTRY_VERIFY(!list->property("editablePlaylist").toBool());
+        QTRY_VERIFY(!rename->property("enabled").toBool());
+    }
+
+    // Case 13: the placeholder of an empty list tells that nothing is available offline.
+    void theOfflinePlaceholderShowsInAnEmptyList()
+    {
+        UiFixture fixture(configFile("placeholder"));
+        QVERIFY(prepare(fixture));
+        QVERIFY(QMetaObject::invokeMethod(fixture.window, "openPage", Q_ARG(QString, QStringLiteral("AlbumsPage"))));
+        QQuickItem *grid = nullptr;
+        QTRY_VERIFY((grid = itemNamed(fixture.window, QStringLiteral("albumGrid"))) != nullptr);
+        QTRY_COMPARE(grid->property("count").toInt(), 18);
+
+        // Nothing is ready: the list is empty in offline mode.
+        QVERIFY(fixture.session.offlineMode()->setManualOffline(true));
+        QTRY_COMPARE(grid->property("count").toInt(), 0);
+        auto placeholderText = [&fixture]() {
+            for (QQuickItem *item : itemsBelow(fixture.window->contentItem())) {
+                if (item->isVisible() && item->property("text").toString().contains(QStringLiteral("available offline"))) {
+                    return item->property("text").toString();
+                }
+            }
+            return QString();
+        };
+        QTRY_COMPARE(placeholderText(), QStringLiteral("No albums are available offline"));
+
+        for (const auto &[page, text] : {std::pair{"ArtistsPage", "No artists are available offline"},
+                                          std::pair{"SongsPage", "No songs are available offline"},
+                                          std::pair{"GenresPage", "No genres are available offline"}}) {
+            QVERIFY(QMetaObject::invokeMethod(fixture.window, "openPage", Q_ARG(QString, QString::fromLatin1(page))));
+            QTRY_COMPARE(placeholderText(), QString::fromLatin1(text));
+        }
+        QVERIFY(QMetaObject::invokeMethod(fixture.window, "openPlaylistsPage", Q_ARG(bool, false)));
+        QTRY_COMPARE(placeholderText(), QStringLiteral("No playlists are available offline"));
+        saveImage(fixture.window, QStringLiteral("offline-placeholder"));
+
+        // Online the plain texts come back.
+        fixture.session.offlineMode()->goOnline();
+        QTRY_VERIFY(!fixture.session.offlineMode()->isOffline());
+        QTRY_VERIFY(placeholderText().isEmpty());
+    }
+
+    // Case 14: the notice of the player is a passive notification.
+    void theNoticeOfThePlayerIsAPassiveNotification()
+    {
+        UiFixture fixture(configFile("notice"));
+        QVERIFY(prepare(fixture));
+        const QString text = QStringLiteral("Two songs cannot play offline.");
+        QVERIFY(!textShown(fixture, text));
+        Q_EMIT fixture.playback.offlineNotice(text);
+        QTRY_VERIFY(textShown(fixture, text));
+    }
+
+    // Case 17: a device in a group cannot switch to offline mode, and the page of the group stays open.
+    void aDeviceInAGroupCannotGoOffline()
+    {
+        UiFixture fixture(configFile("groupoffline"));
+        QVERIFY(prepare(fixture));
+        GroupPlayback *group = fixture.playback.group();
+        QVERIFY(group->host(QStringLiteral("Evening"), QStringLiteral("Evening"), GroupMode::Equal));
+        QTRY_VERIFY(group->inGroup());
+        QVERIFY(!fixture.session.offlineMode()->setManualOffline(true));
+        QVERIFY(!fixture.session.offlineMode()->isOffline());
+        QObject *groupAction = fixture.window->findChild<QObject *>(QStringLiteral("groupAction"));
+        QVERIFY(groupAction);
+        QVERIFY(groupAction->property("enabled").toBool());
+        QVERIFY(group->isAvailable());
+
+        // A request to host in offline mode (before the group) gives the message of the notifier.
+        group->leave();
+        QTRY_VERIFY(!group->inGroup());
+        QVERIFY(fixture.session.offlineMode()->setManualOffline(true));
+        QTRY_VERIFY(!group->isAvailable());
+        QSignalSpy messages(fixture.groupNotifier.get(), &GroupNotifier::message);
+        QVERIFY(!group->host(QStringLiteral("Evening"), QStringLiteral("Evening"), GroupMode::Equal));
+        QCOMPARE(messages.count(), 1);
+        QCOMPARE(messages.constFirst().constFirst().toString(), QStringLiteral("Listen together is not available in offline mode."));
     }
 };
 

@@ -24,6 +24,7 @@ ListView {
         id: artists
         library: Backend.library
         entity: "artist"
+        playableOnly: Backend.offlineMode.offline
         starredOnly: root.starredOnly
     }
 
@@ -114,7 +115,7 @@ ListView {
         anchors.centerIn: parent
         width: parent.width - Kirigami.Units.gridUnit * 4
         visible: artists.totalCount === 0
-        text: i18nc("@info:placeholder", "No artists")
+        text: Backend.offlineMode.offline ? i18nc("@info:placeholder", "No artists are available offline") : i18nc("@info:placeholder", "No artists")
     }
 
     QQC2.ScrollBar.vertical: QQC2.ScrollBar {}

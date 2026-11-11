@@ -4,10 +4,11 @@ import org.kde.kirigami as Kirigami
 import local.arae.araeplay.app
 
 Kirigami.Action {
+    objectName: "refreshAction"
     icon.name: "view-refresh"
     text: i18nc("@action:button", "Refresh library")
-    tooltip: i18nc("@info:tooltip", "Read the library from the server again")
-    enabled: !Backend.syncing
+    tooltip: Backend.offlineMode.offline ? i18nc("@info:tooltip", "Not available in offline mode") : i18nc("@info:tooltip", "Read the library from the server again")
+    enabled: !Backend.syncing && !Backend.offlineMode.offline
     shortcut: StandardKey.Refresh
     onTriggered: Backend.refresh(true)
 }

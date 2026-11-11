@@ -26,8 +26,12 @@ SettingsPage {
                 objectName: "syncNowButton"
                 icon.name: "view-refresh"
                 text: i18nc("@action:button", "Sync now")
-                enabled: !Backend.syncing
+                enabled: !Backend.syncing && !Backend.offlineMode.offline
                 onClicked: Backend.refresh(true)
+
+                QQC2.ToolTip.text: i18nc("@info:tooltip", "Not available in offline mode")
+                QQC2.ToolTip.visible: hovered && Backend.offlineMode.offline
+                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
             }
             QQC2.Label {
                 visible: Backend.syncing

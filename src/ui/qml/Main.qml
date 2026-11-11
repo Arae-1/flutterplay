@@ -196,6 +196,19 @@ Kirigami.ApplicationWindow {
             root.showMainWindow();
             quitDialog.open();
         }
+
+        function onOfflineNotice(message: string): void {
+            root.showPassiveNotification(message);
+        }
+    }
+
+    // A check of the server from "Go online" did not find the server.
+    Connections {
+        target: Backend.offlineMode
+
+        function onGoOnlineFailed(): void {
+            root.showPassiveNotification(i18nc("@info:status", "The server cannot be reached."));
+        }
     }
 
     // The first pin asks for the folder of the offline files. The messages are the results of pins and of the new download of all files.
@@ -357,6 +370,9 @@ Kirigami.ApplicationWindow {
                 objectName: "groupAction"
                 text: i18nc("@action:button navigation", "Listen together")
                 icon.name: "system-users"
+                // A group is never offline. A device that is in a group keeps the page.
+                enabled: Backend.offlineMode.groupAvailable || Player.group.inGroup
+                tooltip: enabled ? "" : i18nc("@info:tooltip", "Not available in offline mode")
                 checked: root.currentSection === "GroupPage"
                 onTriggered: root.openPage("GroupPage")
             }
@@ -367,53 +383,62 @@ Kirigami.ApplicationWindow {
         id: headerItem
 
         visible: root.ready
-        implicitHeight: headerBar.implicitHeight
+        implicitHeight: headerColumn.implicitHeight
 
-        QQC2.ToolBar {
-            id: headerBar
+        ColumnLayout {
+            id: headerColumn
             // Like the footer, the header is shifted by Kirigami when the sidebar is open.
             x: -headerItem.x
             width: root.width
+            spacing: 0
 
-            contentItem: RowLayout {
-                Item {
-                    Layout.fillWidth: true
+            QQC2.ToolBar {
+                id: headerBar
+                Layout.fillWidth: true
+
+                contentItem: RowLayout {
+                    Item {
+                        Layout.fillWidth: true
+                    }
+                    SearchBox {
+                        id: searchField
+                        objectName: "searchField"
+                        // The field gets narrower when the window is narrow. The buttons keep their size.
+                        Layout.fillWidth: true
+                        Layout.maximumWidth: Kirigami.Units.gridUnit * 18
+                        Layout.minimumWidth: Kirigami.Units.gridUnit * 6
+                        onSearchRequested: text => root.search(text)
+                        onCleared: Search.clear()
+                    }
+                    OfflineButton {
+                    }
+                    QQC2.ToolButton {
+                        objectName: "miniPlayerButton"
+                        action: miniPlayerAction
+                        display: QQC2.AbstractButton.IconOnly
+                        QQC2.ToolTip.text: i18nc("@info:tooltip", "Show or hide the mini player")
+                        QQC2.ToolTip.visible: hovered
+                        QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                    }
+                    QQC2.ToolButton {
+                        objectName: "settingsButton"
+                        action: settingsAction
+                        display: QQC2.AbstractButton.IconOnly
+                        QQC2.ToolTip.text: i18nc("@info:tooltip", "Open the settings (%1)", settingsAction.shortcut)
+                        QQC2.ToolTip.visible: hovered
+                        QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                    }
+                    QQC2.ToolButton {
+                        action: sidePanelAction
+                        display: QQC2.AbstractButton.IconOnly
+                        QQC2.ToolTip.text: i18nc("@info:tooltip", "Show or hide the side panel (%1)", sidePanelAction.shortcut)
+                        QQC2.ToolTip.visible: hovered
+                        QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                    }
                 }
-                SearchBox {
-                    id: searchField
-                    objectName: "searchField"
-                    // The field gets narrower when the window is narrow. The buttons keep their size.
-                    Layout.fillWidth: true
-                    Layout.maximumWidth: Kirigami.Units.gridUnit * 18
-                    Layout.minimumWidth: Kirigami.Units.gridUnit * 6
-                    onSearchRequested: text => root.search(text)
-                    onCleared: Search.clear()
-                }
-                OfflineButton {
-                }
-                QQC2.ToolButton {
-                    objectName: "miniPlayerButton"
-                    action: miniPlayerAction
-                    display: QQC2.AbstractButton.IconOnly
-                    QQC2.ToolTip.text: i18nc("@info:tooltip", "Show or hide the mini player")
-                    QQC2.ToolTip.visible: hovered
-                    QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
-                }
-                QQC2.ToolButton {
-                    objectName: "settingsButton"
-                    action: settingsAction
-                    display: QQC2.AbstractButton.IconOnly
-                    QQC2.ToolTip.text: i18nc("@info:tooltip", "Open the settings (%1)", settingsAction.shortcut)
-                    QQC2.ToolTip.visible: hovered
-                    QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
-                }
-                QQC2.ToolButton {
-                    action: sidePanelAction
-                    display: QQC2.AbstractButton.IconOnly
-                    QQC2.ToolTip.text: i18nc("@info:tooltip", "Show or hide the side panel (%1)", sidePanelAction.shortcut)
-                    QQC2.ToolTip.visible: hovered
-                    QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
-                }
+            }
+            OfflineBar {
+                Layout.fillWidth: true
             }
         }
     }

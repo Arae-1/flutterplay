@@ -24,12 +24,16 @@ Kirigami.Page {
             objectName: "newPlaylistAction"
             icon.name: "list-add"
             text: i18nc("@action:button", "New playlist…")
+            enabled: !Backend.offlineMode.offline
+            tooltip: Backend.offlineMode.offline ? i18nc("@info:tooltip", "Not available in offline mode") : ""
             onTriggered: newPlaylistDialog.openEmpty()
         },
         Kirigami.Action {
             objectName: "importPlaylistAction"
             icon.name: "document-open"
             text: i18nc("@action:button", "Load code or file…")
+            enabled: !Backend.offlineMode.offline
+            tooltip: Backend.offlineMode.offline ? i18nc("@info:tooltip", "Not available in offline mode") : ""
             onTriggered: importDialog.open()
         },
         RefreshAction {}

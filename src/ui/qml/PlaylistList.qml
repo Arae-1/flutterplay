@@ -25,6 +25,7 @@ ListView {
         id: playlists
         library: Backend.library
         entity: "playlist"
+        playableOnly: Backend.offlineMode.offline
         playlistOwner: Backend.userName
         sharedPlaylistsOnly: root.sharedOnly
     }
@@ -115,6 +116,10 @@ ListView {
             visible: !root.sharedOnly
             icon.name: "edit-rename"
             text: i18nc("@action:inmenu", "Rename…")
+            enabled: !Backend.offlineMode.offline
+            QQC2.ToolTip.text: i18nc("@info:tooltip", "Not available in offline mode")
+            QQC2.ToolTip.visible: hovered && Backend.offlineMode.offline
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
             onTriggered: newDialog.openRename(menu.playlistId, menu.playlistName)
         }
         QQC2.MenuItem {
@@ -123,6 +128,10 @@ ListView {
             checkable: true
             checked: menu.isPublic
             text: i18nc("@action:inmenu", "Share with other users")
+            enabled: !Backend.offlineMode.offline
+            QQC2.ToolTip.text: i18nc("@info:tooltip", "Not available in offline mode")
+            QQC2.ToolTip.visible: hovered && Backend.offlineMode.offline
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
             onTriggered: Playlists.setPublic(menu.playlistId, checked)
         }
         QQC2.MenuItem {
@@ -130,6 +139,10 @@ ListView {
             visible: !root.sharedOnly
             icon.name: "edit-delete"
             text: i18nc("@action:inmenu", "Delete…")
+            enabled: !Backend.offlineMode.offline
+            QQC2.ToolTip.text: i18nc("@info:tooltip", "Not available in offline mode")
+            QQC2.ToolTip.visible: hovered && Backend.offlineMode.offline
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
             onTriggered: deleteDialog.open()
         }
     }
@@ -211,7 +224,7 @@ ListView {
         anchors.centerIn: parent
         width: parent.width - Kirigami.Units.gridUnit * 4
         visible: playlists.totalCount === 0
-        text: i18nc("@info:placeholder", "No playlists")
+        text: Backend.offlineMode.offline ? i18nc("@info:placeholder", "No playlists are available offline") : i18nc("@info:placeholder", "No playlists")
     }
 
     QQC2.ScrollBar.vertical: QQC2.ScrollBar {}

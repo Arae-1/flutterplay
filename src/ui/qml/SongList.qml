@@ -20,7 +20,8 @@ ListView {
     /// Show the album name next to the artist. Off in the list of one album.
     property bool showAlbum: true
     property string sort
-    readonly property bool editablePlaylist: playlistId.length > 0 && (Playlists.revision >= 0) && Playlists.isOwned(playlistId)
+    // The changes of a playlist need the server.
+    readonly property bool editablePlaylist: playlistId.length > 0 && !Backend.offlineMode.offline && (Playlists.revision >= 0) && Playlists.isOwned(playlistId)
 
     /// The list as Player.play() and the other functions of Player take it.
     readonly property var playList: ({
@@ -72,6 +73,7 @@ ListView {
         id: songs
         library: Backend.library
         entity: "song"
+        playableOnly: Backend.offlineMode.offline
         sort: root.sort
         albumId: root.albumId
         playlistId: root.playlistId
@@ -206,7 +208,7 @@ ListView {
         anchors.centerIn: parent
         width: parent.width - Kirigami.Units.gridUnit * 4
         visible: songs.totalCount === 0
-        text: i18nc("@info:placeholder", "No songs")
+        text: Backend.offlineMode.offline ? i18nc("@info:placeholder", "No songs are available offline") : i18nc("@info:placeholder", "No songs")
     }
 
     QQC2.ScrollBar.vertical: QQC2.ScrollBar {}

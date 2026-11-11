@@ -175,6 +175,17 @@ private Q_SLOTS:
         }
     }
 
+    void anUnavailableGroupIsAMessageOnly()
+    {
+        for (const bool active : {true, false}) {
+            Fixture f(configFile());
+            f.window.active = active;
+            Q_EMIT f.group->unavailable();
+            QCOMPARE(f.messages, QStringList{QStringLiteral("Listen together is not available in offline mode.")});
+            QCOMPARE(f.sender->calls.size(), 0);
+        }
+    }
+
     void errorsAlwaysGiveAPopup()
     {
         for (const bool active : {true, false}) {
