@@ -108,7 +108,7 @@ private:
     {
         QSignalSpy finished(&f.offline, &OfflineManager::pinFinished);
         f.offline.pin(kind, id);
-        if (!QTest::qWaitFor([&]() { return !finished.isEmpty(); }, kLongWait) || !finished.first().at(2).toBool()) {
+        if (!QTest::qWaitFor([&]() { return !finished.isEmpty(); }, kLongWait) || finished.first().at(2).value<PinError>() != PinError::None) {
             return false;
         }
         return QTest::qWaitFor([&]() { return f.offline.downloader()->isIdle() && f.offline.localFiles()->count() == expectedFiles; }, kLongWait);

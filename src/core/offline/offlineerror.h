@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include <QMetaType>
 #include <QString>
 
 namespace Araeplay
@@ -60,4 +61,29 @@ private:
     Code m_code = Code::None;
     int m_status = 0;
 };
+
+/// Why a pin failed. It is a code and not a text, so the user interface can translate it.
+enum class PinError {
+    None, ///< The pin is stored.
+    NoServer, ///< No client is set.
+    Busy, ///< The same pin is being stored now.
+    Unreachable, ///< A lost connection, a refused login, or the offline mode.
+    NotFound, ///< The server does not have the item (API error 70).
+    ServerError, ///< Another answer of the server.
+    Database, ///< The library cache failed.
+};
+
+/// Why a move of the folder did not start or failed. It is a code and not a text, so the user interface can translate it.
+enum class StorageMoveError {
+    None, ///< No error. Also the value of a move that the user cancelled.
+    NotAbsolute, ///< The path is empty or not absolute.
+    SameFolder,
+    Nested, ///< One folder is inside the other.
+    NotUsable, ///< The folder cannot be used: it cannot be created, or the application cannot write to it.
+    CopyFailed, ///< The copy failed. The old folder is still in use.
+    OldNotRemoved, ///< The move worked. Some files of the old folder could not be removed.
+};
 } // namespace Araeplay
+
+Q_DECLARE_METATYPE(Araeplay::PinError)
+Q_DECLARE_METATYPE(Araeplay::StorageMoveError)

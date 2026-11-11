@@ -8,6 +8,7 @@
 #include "core/library/libraryservice.h"
 #include "core/lyrics/lyricsservice.h"
 #include "core/offline/offlinedownloader.h"
+#include "core/offline/offlineerror.h"
 #include "core/offline/offlinelocalfiles.h"
 #include "core/offline/offlinesettings.h"
 #include "core/offline/offlinestorage.h"
@@ -150,8 +151,8 @@ public:
     void redownloadAll();
 
 Q_SIGNALS:
-    /// A pin and its rows are stored, or the pin failed. The text is English.
-    void pinFinished(Araeplay::PinKind kind, const QString &itemId, bool ok, const QString &error);
+    /// A pin and its rows are stored (error is None), or the pin failed.
+    void pinFinished(Araeplay::PinKind kind, const QString &itemId, Araeplay::PinError error);
     void unpinFinished(Araeplay::PinKind kind, const QString &itemId);
     /// The user pinned something and has not chosen a folder. The pin is stored. The downloads wait for the folder.
     void storageNotChosen();
@@ -162,8 +163,9 @@ Q_SIGNALS:
     /// The manager changed the folder. The receiver shall store the settings at once, in this call.
     void settingsChanged(const Araeplay::OfflineSettings &settings);
     void storageMoveProgress(const Araeplay::OfflineStorage::MoveProgress &progress);
-    /// The move ended. With "ok" the folder is the new one, and "error" is not empty when the files of the old folder could not all be removed.
-    void storageMoveFinished(bool ok, bool cancelled, const QString &error);
+    /// The move ended. With "ok" the folder is the new one, and "error" is OldNotRemoved when the files of the old folder could not all be
+    /// removed. A move that the user cancelled has "cancelled" and the error None.
+    void storageMoveFinished(bool ok, bool cancelled, Araeplay::StorageMoveError error);
     /// The number of files that wait for a new download after redownloadAll(). -1 when the database failed.
     void redownloadQueued(int count);
 
@@ -207,8 +209,9 @@ private:
     void syncPin(const OfflinePin &pin);
     void checkRemoved(const Container &container, const QStringList &removed, int index, QStringList keep, QStringList missing);
     void finishSync(OfflineSyncReport::Outcome outcome, const QString &error);
-    void finishMove(bool ok, bool cancelled, const QString &error);
+    void finishMove(bool ok, bool cancelled, StorageMoveError error);
     static bool isLostConnection(const ApiError &error);
+    static PinError pinErrorOf(const ApiError &error);
     static QString describe(const ApiError &error);
 
     LibraryService *m_library = nullptr;

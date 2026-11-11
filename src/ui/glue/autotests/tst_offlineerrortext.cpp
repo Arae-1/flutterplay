@@ -31,6 +31,35 @@ private Q_SLOTS:
         }
     }
 
+    void everyPinErrorGivesATextExceptNoneAndBusy()
+    {
+        QVERIFY(offlinePinErrorText(PinError::None).isEmpty());
+        QVERIFY(offlinePinErrorText(PinError::Busy).isEmpty());
+        for (const PinError error : {PinError::NoServer, PinError::Unreachable, PinError::NotFound, PinError::ServerError, PinError::Database}) {
+            QVERIFY2(!offlinePinErrorText(error).isEmpty(), qPrintable(QString::number(static_cast<int>(error))));
+        }
+    }
+
+    void everyMoveErrorGivesATextExceptNone()
+    {
+        QVERIFY(offlineMoveErrorText(StorageMoveError::None).isEmpty());
+        for (const StorageMoveError error : {StorageMoveError::NotAbsolute, StorageMoveError::SameFolder, StorageMoveError::Nested, StorageMoveError::NotUsable,
+                                             StorageMoveError::CopyFailed, StorageMoveError::OldNotRemoved}) {
+            QVERIFY2(!offlineMoveErrorText(error).isEmpty(), qPrintable(QString::number(static_cast<int>(error))));
+        }
+    }
+
+    void onlyTheStopReasonsThatNeedTheUserGiveATextIt()
+    {
+        using Reason = OfflineDownloader::StopReason;
+        for (const Reason reason : {Reason::None, Reason::NoServer, Reason::Moving, Reason::NotAllowed, Reason::UserPaused}) {
+            QVERIFY2(offlineStopReasonText(reason).isEmpty(), qPrintable(QString::number(static_cast<int>(reason))));
+        }
+        for (const Reason reason : {Reason::NoStorage, Reason::DiskFull, Reason::WriteError}) {
+            QVERIFY2(!offlineStopReasonText(reason).isEmpty(), qPrintable(QString::number(static_cast<int>(reason))));
+        }
+    }
+
     void theHttpTextHasTheStatus()
     {
         QVERIFY(offlineErrorText(OfflineError(OfflineError::Code::HttpError, 503)).contains(QStringLiteral("503")));

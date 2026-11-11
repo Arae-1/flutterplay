@@ -250,6 +250,17 @@ bool OfflineManager::isLostConnection(const ApiError &error)
     }
 }
 
+PinError OfflineManager::pinErrorOf(const ApiError &error)
+{
+    if (isLostConnection(error)) {
+        return PinError::Unreachable;
+    }
+    if (isNotFound(error)) {
+        return PinError::NotFound;
+    }
+    return error.kind == ApiError::Kind::Storage ? PinError::Database : PinError::ServerError;
+}
+
 QString OfflineManager::describe(const ApiError &error)
 {
     switch (error.kind) {
@@ -563,10 +574,10 @@ void OfflineManager::fetchAlbumRows(QStringList missing, QList<Album> found)
 void OfflineManager::pin(PinKind kind, const QString &itemId)
 {
     const QString key = QString::number(static_cast<int>(kind)) + QLatin1Char('/') + itemId;
-    const auto finish = [this, kind, itemId, key](bool ok, const QString &error) {
+    const auto finish = [this, kind, itemId, key](PinError error) {
         m_pinning.remove(key);
-        Q_EMIT pinFinished(kind, itemId, ok, error);
-        if (ok) {
+        Q_EMIT pinFinished(kind, itemId, error);
+        if (error == PinError::None) {
             Q_EMIT pinsChanged();
             m_downloader.kick();
             if (!m_settings.storageChosen) {
@@ -578,7 +589,7 @@ void OfflineManager::pin(PinKind kind, const QString &itemId)
         QMetaObject::invokeMethod(
             this,
             [finish, busy = m_client != nullptr]() {
-                finish(false, busy ? QStringLiteral("The pin is being stored.") : QStringLiteral("No server is set."));
+                finish(busy ? PinError::Busy : PinError::NoServer);
             },
             Qt::QueuedConnection);
         return;
@@ -586,12 +597,12 @@ void OfflineManager::pin(PinKind kind, const QString &itemId)
     m_pinning.insert(key);
     fetchContainer(kind, itemId, [this, finish](ApiResult<Container> result) {
         if (!result.ok()) {
-            finish(false, describe(result.error()));
+            finish(pinErrorOf(result.error()));
             return;
         }
         const QList<Song> songs = result.value().songs;
         applyContainer(result.value(), true, {}, [this, finish, songs](ApplyResult applied) {
-            finish(applied.ok, applied.error);
+            finish(applied.ok ? PinError::None : PinError::Database);
             if (applied.ok) {
                 requestAlbumRows(songs);
             }
@@ -601,6 +612,9 @@ void OfflineManager::pin(PinKind kind, const QString &itemId)
 
 void OfflineManager::unpin(PinKind kind, const QString &itemId)
 {
+    if (!m_library) {
+        return;
+    }
     m_library->run<bool>(
         [kind, itemId](LibraryStore &library) {
             return OfflineStore(library).unpin(kind, itemId);
@@ -616,6 +630,10 @@ void OfflineManager::unpin(PinKind kind, const QString &itemId)
 
 void OfflineManager::pins(QObject *context, std::function<void(QList<OfflinePin>)> done)
 {
+    if (!m_library) {
+        done({});
+        return;
+    }
     m_library->run<QList<OfflinePin>>(
         [](LibraryStore &library) {
             return OfflineStore(library).pins();
@@ -626,6 +644,10 @@ void OfflineManager::pins(QObject *context, std::function<void(QList<OfflinePin>
 
 void OfflineManager::pinById(PinKind kind, const QString &itemId, QObject *context, std::function<void(std::optional<OfflinePin>)> done)
 {
+    if (!m_library) {
+        done(std::nullopt);
+        return;
+    }
     m_library->run<std::optional<OfflinePin>>(
         [kind, itemId](LibraryStore &library) {
             return OfflineStore(library).pinById(kind, itemId);
@@ -815,6 +837,9 @@ void OfflineManager::finishSync(OfflineSyncReport::Outcome outcome, const QStrin
 
 void OfflineManager::redownloadAll()
 {
+    if (!m_library) {
+        return;
+    }
     const QString key = m_settings.quality.key();
     m_library->run<int>(
         [key](LibraryStore &library) {
@@ -837,7 +862,7 @@ void OfflineManager::cancelStorageMove()
     }
 }
 
-void OfflineManager::finishMove(bool ok, bool cancelled, const QString &error)
+void OfflineManager::finishMove(bool ok, bool cancelled, StorageMoveError error)
 {
     m_moving = false;
     m_moveCancelled.reset();
@@ -853,7 +878,7 @@ void OfflineManager::changeStorageDirectory(const QString &newDirectory)
     }
     const QString target = OfflineSettings::cleanDirectory(newDirectory);
     const QString oldRoot = QDir::cleanPath(storageRoot());
-    const auto refuse = [this](const QString &error) {
+    const auto refuse = [this](StorageMoveError error) {
         QMetaObject::invokeMethod(
             this,
             [this, error]() {
@@ -862,23 +887,23 @@ void OfflineManager::changeStorageDirectory(const QString &newDirectory)
             Qt::QueuedConnection);
     };
     if (target.isEmpty()) {
-        refuse(QStringLiteral("The folder is not a valid absolute path."));
+        refuse(StorageMoveError::NotAbsolute);
         return;
     }
     if (target == oldRoot) {
-        refuse(QStringLiteral("The folder is the folder that is in use."));
+        refuse(StorageMoveError::SameFolder);
         return;
     }
     const auto contains = [](const QString &outer, const QString &inner) {
         return inner.startsWith(outer + QLatin1Char('/'));
     };
     if (contains(oldRoot, target) || contains(target, oldRoot)) {
-        refuse(QStringLiteral("One folder is inside the other folder."));
+        refuse(StorageMoveError::Nested);
         return;
     }
     // The folder is created now, so a path that cannot be used fails before anything stops.
     if (OfflineStorage::checkRoot(target, true) != OfflineStorage::RootProblem::None) {
-        refuse(QStringLiteral("The folder cannot be used. It shall be a folder that the application can write to."));
+        refuse(StorageMoveError::NotUsable);
         return;
     }
 
@@ -914,7 +939,7 @@ void OfflineManager::changeStorageDirectory(const QString &newDirectory)
         const qint64 freeBytes = OfflineStorage::freeBytes(target);
         if (freeBytes >= 0 && freeBytes < used + OfflineDownloader::kFreeSpaceMargin) {
             deliver([](OfflineManager &manager) {
-                manager.finishMove(false, false, QStringLiteral("The new folder has not enough free space."));
+                manager.finishMove(false, false, StorageMoveError::CopyFailed);
             });
             return;
         }
@@ -931,7 +956,7 @@ void OfflineManager::changeStorageDirectory(const QString &newDirectory)
             });
         if (!copied.ok) {
             deliver([copied](OfflineManager &manager) {
-                manager.finishMove(false, copied.cancelled, copied.error);
+                manager.finishMove(false, copied.cancelled, copied.cancelled ? StorageMoveError::None : StorageMoveError::CopyFailed);
             });
             return;
         }
@@ -942,14 +967,14 @@ void OfflineManager::changeStorageDirectory(const QString &newDirectory)
             Q_EMIT manager.settingsChanged(manager.m_settings);
             QPointer<OfflineManager> guarded(&manager);
             QThread *remover = QThread::create([guarded, oldRoot]() {
-                QString error;
-                const bool removed = OfflineStorage::removeRoot(oldRoot, &error);
+                QString detail; // The English detail has no reader here. The code is enough.
+                const bool removed = OfflineStorage::removeRoot(oldRoot, &detail);
                 if (guarded) {
                     QMetaObject::invokeMethod(
                         guarded.data(),
-                        [guarded, removed, error]() {
+                        [guarded, removed]() {
                             if (guarded) {
-                                guarded->finishMove(true, false, removed ? QString() : error);
+                                guarded->finishMove(true, false, removed ? StorageMoveError::None : StorageMoveError::OldNotRemoved);
                             }
                         },
                         Qt::QueuedConnection);

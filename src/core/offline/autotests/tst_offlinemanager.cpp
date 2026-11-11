@@ -65,7 +65,7 @@ private:
             manager.start();
         }
 
-        bool pin(PinKind kind, const QString &id, QString *error = nullptr)
+        bool pin(PinKind kind, const QString &id, PinError *error = nullptr)
         {
             QSignalSpy spy(&manager, &OfflineManager::pinFinished);
             manager.pin(kind, id);
@@ -75,9 +75,9 @@ private:
                 return false;
             }
             if (error) {
-                *error = spy.first().at(3).toString();
+                *error = spy.first().at(2).value<PinError>();
             }
-            return spy.first().at(2).toBool();
+            return spy.first().at(2).value<PinError>() == PinError::None;
         }
 
         bool waitIdle()
@@ -226,17 +226,40 @@ private Q_SLOTS:
     void pinningSomethingThatTheServerDoesNotHaveFails()
     {
         Setup s;
-        QString error;
+        PinError error = PinError::None;
         QVERIFY(!s.pin(PinKind::Album, QStringLiteral("nope"), &error));
-        QVERIFY2(error.contains(QLatin1String("70")), qPrintable(error));
+        QCOMPARE(error, PinError::NotFound);
         QVERIFY(s.members(PinKind::Album, QStringLiteral("nope")).isEmpty());
         s.f.server.http().stop();
         QVERIFY(!s.pin(PinKind::Album, QStringLiteral("al0-0"), &error));
-        QVERIFY(!error.isEmpty());
+        QCOMPARE(error, PinError::Unreachable);
         QVERIFY(s.f.offline<QList<OfflinePin>>([](OfflineStore &store) {
                         return store.pins();
                     })
                     .isEmpty());
+    }
+
+    void withoutAServerPinsGiveCodesAndNothingCrashes()
+    {
+        Setup s;
+        s.manager.setServer(nullptr, nullptr, nullptr, QString());
+        PinError error = PinError::None;
+        QVERIFY(!s.pin(PinKind::Album, QStringLiteral("al0-0"), &error));
+        QCOMPARE(error, PinError::NoServer);
+
+        // These calls need the library. Each one returns at once without it.
+        s.manager.unpin(PinKind::Album, QStringLiteral("al0-0"));
+        s.manager.redownloadAll();
+        bool pinsAnswered = false;
+        s.manager.pins(this, [&](QList<OfflinePin> pins) {
+            pinsAnswered = pins.isEmpty();
+        });
+        QVERIFY(pinsAnswered);
+        bool byIdAnswered = false;
+        s.manager.pinById(PinKind::Album, QStringLiteral("al0-0"), this, [&](std::optional<OfflinePin> pin) {
+            byIdAnswered = !pin.has_value();
+        });
+        QVERIFY(byIdAnswered);
     }
 
     void twoPinsShareASongAndUnpinningOneKeepsIt()
@@ -573,8 +596,8 @@ private Q_SLOTS:
         QVERIFY(waitFor([&]() {
             return !finished.isEmpty();
         }));
-        QVERIFY2(finished.first().at(0).toBool(), qPrintable(finished.first().at(2).toString()));
-        QVERIFY(finished.first().at(2).toString().isEmpty());
+        QVERIFY(finished.first().at(0).toBool());
+        QCOMPARE(finished.first().at(2).value<StorageMoveError>(), StorageMoveError::None);
         QVERIFY(!s.manager.isMovingStorage());
         QCOMPARE(settingsSpy.size(), 1);
         QCOMPARE(settingsSpy.first().first().value<OfflineSettings>().storageDirectory, newRoot);
@@ -606,8 +629,15 @@ private Q_SLOTS:
         QFile file(aFile);
         QVERIFY(file.open(QIODevice::WriteOnly));
         file.close();
-        const QStringList bad = {QString(), QStringLiteral("relative/path"), aFile, s.f.root(), s.f.root() + QStringLiteral("/inside"), s.f.dir.path()};
-        for (const QString &directory : bad) {
+        const QList<std::pair<QString, StorageMoveError>> bad = {
+            {QString(), StorageMoveError::NotAbsolute},
+            {QStringLiteral("relative/path"), StorageMoveError::NotAbsolute},
+            {aFile, StorageMoveError::NotUsable},
+            {s.f.root(), StorageMoveError::SameFolder},
+            {s.f.root() + QStringLiteral("/inside"), StorageMoveError::Nested},
+            {s.f.dir.path(), StorageMoveError::Nested},
+        };
+        for (const auto &[directory, expected] : bad) {
             QSignalSpy finished(&s.manager, &OfflineManager::storageMoveFinished);
             s.manager.changeStorageDirectory(directory);
             QVERIFY2(waitFor([&]() {
@@ -615,7 +645,7 @@ private Q_SLOTS:
             }),
                      qPrintable(directory));
             QVERIFY2(!finished.first().at(0).toBool(), qPrintable(directory));
-            QVERIFY(!finished.first().at(2).toString().isEmpty());
+            QVERIFY2(finished.first().at(2).value<StorageMoveError>() == expected, qPrintable(directory));
             QVERIFY(!s.manager.isMovingStorage());
             QCOMPARE(s.manager.storageRoot(), s.f.root());
         }
@@ -811,7 +841,7 @@ private Q_SLOTS:
         QVERIFY(waitFor([&]() {
             return !finished.isEmpty();
         }));
-        QVERIFY2(finished.first().at(0).toBool(), qPrintable(finished.first().at(2).toString()));
+        QVERIFY(finished.first().at(0).toBool());
         // The move copied no part file, and the old folder is empty.
         QVERIFY(partFiles(newRoot).isEmpty());
         QVERIFY(filesUnder(s.f.root()).isEmpty());
