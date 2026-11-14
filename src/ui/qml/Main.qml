@@ -15,6 +15,18 @@ Kirigami.ApplicationWindow {
     /// from the result of a search. The result page of a search is a section that the sidebar does not list.
     property string currentSection
     property bool sharedPlaylistsSection: false
+    /// The states of the page stack that the user left, the oldest first. A state is {section, shared, pages}, and "pages" is
+    /// a list of {page, properties}, one for each page of the stack. "Back" shows the last state again.
+    property var history: []
+    /// The most states that the history keeps.
+    readonly property int historyLimit: 50
+    /// The description of each page of the stack, from the first page to the last. The list follows the stack: pushPage() adds
+    /// an entry, and a pop shortens the list to the depth of the stack.
+    property var stackEntries: []
+    /// The page that the application shows at start, and that "Home" shows.
+    readonly property string homePage: "AlbumsPage"
+    /// "Back" has a page to show: a page above the first page of the stack, or a state in the history.
+    readonly property bool canGoBack: history.length > 0 || pageStack.depth > 1
 
     title: i18nc("@title:window", "araeplay")
     minimumWidth: Kirigami.Units.gridUnit * 20
@@ -24,27 +36,108 @@ Kirigami.ApplicationWindow {
 
     /// Push a page of this module. The page item is created here without a parent. Kirigami would create it with a
     /// parent that is not an item, and then Qt logs a warning for each page.
+    /// The page that is already the last page of the stack is not pushed again.
     function pushPage(page: string, properties: var): void {
+        const entry = {
+            page: page,
+            properties: properties ?? {}
+        };
+        if (stackEntries.length > 0 && sameEntry(stackEntries[stackEntries.length - 1], entry)) {
+            return;
+        }
         const component = Qt.createComponent("local.arae.araeplay.app", page);
-        pageStack.push(component.createObject(null, properties));
+        pageStack.push(component.createObject(null, entry.properties));
+        stackEntries = stackEntries.concat([entry]);
+    }
+
+    function sameEntry(a: var, b: var): bool {
+        return a.page === b.page && JSON.stringify(a.properties) === JSON.stringify(b.properties);
+    }
+
+    function sameState(a: var, b: var): bool {
+        return a.section === b.section && a.shared === b.shared && a.pages.length === b.pages.length && a.pages.every((entry, index) => sameEntry(entry, b.pages[index]));
+    }
+
+    /// The state of the page stack now.
+    function currentState(): var {
+        return {
+            section: currentSection,
+            shared: sharedPlaylistsSection,
+            pages: stackEntries
+        };
+    }
+
+    /// Show a state. The function builds the pages again and does not change the history.
+    function showState(state: var): void {
+        currentSection = state.section;
+        sharedPlaylistsSection = state.shared;
+        pageStack.clear();
+        stackEntries = [];
+        for (const entry of state.pages) {
+            pushPage(entry.page, entry.properties);
+        }
+    }
+
+    /// Show a state, and keep the state that the user leaves in the history. The same state is not kept twice.
+    function navigate(state: var): void {
+        const before = currentState();
+        if (before.pages.length > 0 && !sameState(before, state)) {
+            history = history.concat([before]).slice(-historyLimit);
+        }
+        showState(state);
+    }
+
+    /// The state of a stack with one page, the first page of a section.
+    function sectionState(page: string, properties: var, shared: bool): var {
+        return {
+            section: page,
+            shared: shared,
+            pages: [{page: page, properties: properties}]
+        };
     }
 
     function openPage(page: string): void {
-        currentSection = page;
-        sharedPlaylistsSection = false;
-        pageStack.clear();
-        pushPage(page, {});
+        navigate(sectionState(page, {}, false));
     }
 
     function openPlaylistsPage(sharedOnly: bool): void {
-        currentSection = "PlaylistsPage";
-        sharedPlaylistsSection = sharedOnly;
-        pageStack.clear();
-        pushPage("PlaylistsPage", {sharedOnly: sharedOnly});
+        navigate(sectionState("PlaylistsPage", {sharedOnly: sharedOnly}, sharedOnly));
     }
 
+    /// Show the page before: the page below the last page of the stack, or else the last state of the history.
+    function goBack(): void {
+        if (pageStack.depth > 1) {
+            pageStack.pop();
+        } else if (history.length > 0) {
+            const state = history[history.length - 1];
+            history = history.slice(0, -1);
+            showState(state);
+        }
+    }
+
+    /// Show the main view and clear the search.
+    function goHome(): void {
+        const home = sectionState(homePage, {}, false);
+        if (!sameState(currentState(), home)) {
+            navigate(home);
+        }
+        searchField.text = "";
+    }
+
+    /// The history keeps no state that shows the result page of a search that is gone. A last state that is the state now is also
+    /// dropped, because "Back" would show nothing new.
+    function forgetSearch(): void {
+        const kept = history.filter(state => state.section !== "SearchPage");
+        while (kept.length > 0 && sameState(kept[kept.length - 1], currentState())) {
+            kept.pop();
+        }
+        history = kept;
+    }
+
+    /// The start of the application, or a new state of the connection. The history of the old state does not apply.
     function showStartPage(): void {
-        openPage(ready ? "AlbumsPage" : "SetupPage");
+        history = [];
+        showState(sectionState(ready ? homePage : "SetupPage", {}, false));
     }
 
     /// Search the server for the text of the search field. The result page shows the answer.
@@ -62,9 +155,29 @@ Kirigami.ApplicationWindow {
     }
 
     Component.onCompleted: {
+        // The page row of Kirigami has its own shortcut for the key "Back" (Alt+Left). The key would then be ambiguous, and no
+        // shortcut would fire. The shortcut of the page row only scrolls to the column before and never pops a page. So the
+        // shortcut of the back action replaces it.
+        for (let index = 0; index < pageStack.data.length; ++index) {
+            const child = pageStack.data[index];
+            if (child.sequences !== undefined && child.nativeText === backAction.shortcut) {
+                child.enabled = false;
+            }
+        }
         showStartPage();
         if (AppSettings.miniPlayerOpen) {
             miniPlayer.open();
+        }
+    }
+
+    // A page that leaves the stack by a pop also leaves the list of the entries.
+    Connections {
+        target: root.pageStack
+
+        function onDepthChanged(): void {
+            if (root.stackEntries.length > root.pageStack.depth) {
+                root.stackEntries = root.stackEntries.slice(0, root.pageStack.depth);
+            }
         }
     }
 
@@ -131,6 +244,31 @@ Kirigami.ApplicationWindow {
 
         objectName: "miniPlayerWindow"
         onMainWindowRequested: root.showMainWindow()
+    }
+
+    Kirigami.Action {
+        id: backAction
+
+        icon.name: "go-previous"
+        text: i18nc("@action:button", "Back")
+        shortcut: "Alt+Left"
+        enabled: root.canGoBack
+        onTriggered: root.goBack()
+    }
+
+    Kirigami.Action {
+        id: homeAction
+
+        icon.name: "go-home"
+        text: i18nc("@action:button", "Home")
+        shortcut: "Alt+Home"
+        onTriggered: root.goHome()
+    }
+
+    // The back button of the mouse.
+    TapHandler {
+        acceptedButtons: Qt.BackButton
+        onTapped: root.goBack()
     }
 
     Kirigami.Action {
@@ -397,6 +535,22 @@ Kirigami.ApplicationWindow {
                 Layout.fillWidth: true
 
                 contentItem: RowLayout {
+                    QQC2.ToolButton {
+                        objectName: "backButton"
+                        action: backAction
+                        display: QQC2.AbstractButton.IconOnly
+                        QQC2.ToolTip.text: i18nc("@info:tooltip", "Go back (%1)", backAction.shortcut)
+                        QQC2.ToolTip.visible: hovered
+                        QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                    }
+                    QQC2.ToolButton {
+                        objectName: "homeButton"
+                        action: homeAction
+                        display: QQC2.AbstractButton.IconOnly
+                        QQC2.ToolTip.text: i18nc("@info:tooltip", "Go to the main view (%1)", homeAction.shortcut)
+                        QQC2.ToolTip.visible: hovered
+                        QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                    }
                     Item {
                         Layout.fillWidth: true
                     }
@@ -408,7 +562,10 @@ Kirigami.ApplicationWindow {
                         Layout.maximumWidth: Kirigami.Units.gridUnit * 18
                         Layout.minimumWidth: Kirigami.Units.gridUnit * 6
                         onSearchRequested: text => root.search(text)
-                        onCleared: Search.clear()
+                        onCleared: {
+                            Search.clear();
+                            root.forgetSearch();
+                        }
                     }
                     OfflineButton {
                     }

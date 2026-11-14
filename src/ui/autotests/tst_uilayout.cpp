@@ -8,6 +8,8 @@
 #include <QDir>
 #include <QFile>
 #include <QIcon>
+#include <QQmlContext>
+#include <QQmlProperty>
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QTemporaryDir>
@@ -166,6 +168,50 @@ private Q_SLOTS:
                     check(window, QStringLiteral("layout-%1-%2-%3").arg(module, page).arg(width));
                 }
             }
+        }
+    }
+
+    /// The buttons "Back" and "Home" stand before the search field. With the button of the downloads shown, no two controls of the
+    /// header overlap at any width, and the search field keeps its minimum width.
+    void theHeaderFitsTheMinimumWidth()
+    {
+        UiFixture fixture(m_config.filePath(QStringLiteral("headerhistory")));
+        QVERIFY(prepareOffline(fixture));
+        QQuickWindow *window = fixture.window;
+        QVERIFY(pinAndWait(fixture, OfflineController::Album, QStringLiteral("al0-0")));
+        const QStringList names{QStringLiteral("backButton"),
+                                QStringLiteral("homeButton"),
+                                QStringLiteral("searchField"),
+                                QStringLiteral("offlineButton"),
+                                QStringLiteral("miniPlayerButton"),
+                                QStringLiteral("settingsButton")};
+        QList<QQuickItem *> items;
+        for (const QString &name : names) {
+            QQuickItem *item = itemNamed(window->contentItem(), name);
+            QVERIFY2(item, qPrintable(name));
+            items.append(item);
+        }
+        QTRY_VERIFY(items.at(3)->isVisible());
+        for (const int width : {window->minimumWidth(), 800, 1400}) {
+            window->resize(width, 700);
+            QTest::qWait(300);
+            QRectF previous;
+            for (int index = 0; index < items.size(); ++index) {
+                QQuickItem *item = items.at(index);
+                QVERIFY2(item->isVisible(), qPrintable(names.at(index)));
+                const QRectF rect = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
+                QVERIFY2(rect.width() > 0 && rect.height() > 0, qPrintable(names.at(index)));
+                if (index > 0) {
+                    QVERIFY2(rect.left() >= previous.right() - 0.5,
+                             qPrintable(QStringLiteral("%1 overlaps the control before it at width %2").arg(names.at(index)).arg(width)));
+                }
+                QVERIFY2(rect.right() <= window->width() + 0.5, qPrintable(names.at(index)));
+                previous = rect;
+            }
+            const qreal minimumSearchWidth = QQmlProperty(items.at(2), QStringLiteral("Layout.minimumWidth"), qmlContext(items.at(2))).read().toReal();
+            QVERIFY(minimumSearchWidth > 0);
+            QVERIFY(items.at(2)->width() >= minimumSearchWidth - 0.5);
+            check(window, QStringLiteral("layout-header-history-%1").arg(width));
         }
     }
 

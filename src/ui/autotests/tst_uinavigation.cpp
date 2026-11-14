@@ -543,6 +543,252 @@ private Q_SLOTS:
         QCOMPARE(focusedName(window), QStringLiteral("searchField"));
     }
 
+    static int stackDepth(QQuickWindow *window)
+    {
+        return window->property("pageStack").value<QObject *>()->property("depth").toInt();
+    }
+
+    static bool openPage(QQuickWindow *window, const QString &page)
+    {
+        return QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, page));
+    }
+
+    static bool pushAlbum(QQuickWindow *window, const QString &albumId)
+    {
+        const QVariant properties = QVariantMap{{QStringLiteral("albumId"), albumId}};
+        return QMetaObject::invokeMethod(window, "pushPage", Q_ARG(QString, QStringLiteral("SongsPage")), Q_ARG(QVariant, properties));
+    }
+
+    void backGoesToThePageBefore()
+    {
+        UiFixture fixture(configFile("historyback"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QQuickWindow *window = fixture.window;
+        QQuickItem *back = itemNamed(window->contentItem(), QStringLiteral("backButton"));
+        QVERIFY(back);
+
+        // The start page has no page before it.
+        QCOMPARE(sectionOf(window), QStringLiteral("AlbumsPage"));
+        QVERIFY(!back->isEnabled());
+
+        // A change of the section gives the button a page to show. The sidebar follows the way back.
+        QVERIFY(openPage(window, QStringLiteral("GenresPage")));
+        QVERIFY(back->isEnabled());
+        QCOMPARE(selectedSidebarActions(fixture.engine, window), QStringList{QStringLiteral("Genres")});
+        click(window, back);
+        QCOMPARE(sectionOf(window), QStringLiteral("AlbumsPage"));
+        QCOMPARE(selectedSidebarActions(fixture.engine, window), QStringList{QStringLiteral("Albums")});
+        QVERIFY(!back->isEnabled());
+
+        // A page above the first page goes first. Then the section before comes back with its whole stack.
+        QVERIFY(openPage(window, QStringLiteral("ArtistsPage")));
+        QVERIFY(pushAlbum(window, QStringLiteral("al0-0")));
+        QCOMPARE(stackDepth(window), 2);
+        QVERIFY(openPage(window, QStringLiteral("GenresPage")));
+        QCOMPARE(stackDepth(window), 1);
+        click(window, back);
+        QCOMPARE(sectionOf(window), QStringLiteral("ArtistsPage"));
+        QCOMPARE(stackDepth(window), 2);
+        click(window, back);
+        QTRY_COMPARE(stackDepth(window), 1);
+        QCOMPARE(sectionOf(window), QStringLiteral("ArtistsPage"));
+        QCOMPARE(selectedSidebarActions(fixture.engine, window), QStringList{QStringLiteral("Artists")});
+        click(window, back);
+        QCOMPARE(sectionOf(window), QStringLiteral("AlbumsPage"));
+        QVERIFY(!back->isEnabled());
+    }
+
+    void aRepeatedVisitMakesNoEntry()
+    {
+        UiFixture fixture(configFile("historyrepeat"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QQuickWindow *window = fixture.window;
+        QQuickItem *back = itemNamed(window->contentItem(), QStringLiteral("backButton"));
+        QVERIFY(back);
+
+        // The same page again, also through the playlists entries, gives one entry.
+        QVERIFY(openPage(window, QStringLiteral("GenresPage")));
+        QVERIFY(openPage(window, QStringLiteral("GenresPage")));
+        QVERIFY(openPage(window, QStringLiteral("GenresPage")));
+        click(window, back);
+        QCOMPARE(sectionOf(window), QStringLiteral("AlbumsPage"));
+        QVERIFY(!back->isEnabled());
+
+        // The same page on top of the stack is not pushed again.
+        QVERIFY(pushAlbum(window, QStringLiteral("al0-0")));
+        QVERIFY(pushAlbum(window, QStringLiteral("al0-0")));
+        QCOMPARE(stackDepth(window), 2);
+        QVERIFY(pushAlbum(window, QStringLiteral("al0-1")));
+        QCOMPARE(stackDepth(window), 3);
+
+        // Home twice at the main view gives no entry, too.
+        QQuickItem *home = itemNamed(window->contentItem(), QStringLiteral("homeButton"));
+        QVERIFY(home);
+        click(window, home);
+        QCOMPARE(stackDepth(window), 1);
+        click(window, home);
+        click(window, back);
+        QCOMPARE(stackDepth(window), 3);
+        click(window, back);
+        click(window, back);
+        QTRY_COMPARE(stackDepth(window), 1);
+        QVERIFY(!back->isEnabled());
+    }
+
+    void homeShowsTheMainViewFromAnyPage()
+    {
+        UiFixture fixture(configFile("historyhome"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QQuickWindow *window = fixture.window;
+        QQuickItem *home = itemNamed(window->contentItem(), QStringLiteral("homeButton"));
+        QQuickItem *back = itemNamed(window->contentItem(), QStringLiteral("backButton"));
+        QVERIFY(home && back);
+        QVERIFY(home->isEnabled());
+
+        // From an album page in another section.
+        QVERIFY(openPage(window, QStringLiteral("GenresPage")));
+        QVERIFY(pushAlbum(window, QStringLiteral("al0-0")));
+        QCOMPARE(stackDepth(window), 2);
+        click(window, home);
+        QCOMPARE(sectionOf(window), QStringLiteral("AlbumsPage"));
+        QCOMPARE(stackDepth(window), 1);
+        QCOMPARE(selectedSidebarActions(fixture.engine, window), QStringList{QStringLiteral("Albums")});
+
+        // The way back from the main view shows the page that the user left.
+        click(window, back);
+        QCOMPARE(sectionOf(window), QStringLiteral("GenresPage"));
+        QCOMPARE(stackDepth(window), 2);
+
+        // From the shared playlists.
+        QVERIFY(QMetaObject::invokeMethod(window, "openPlaylistsPage", Q_ARG(bool, true)));
+        click(window, home);
+        QCOMPARE(sectionOf(window), QStringLiteral("AlbumsPage"));
+        QVERIFY(window->property("sharedPlaylistsSection").toBool() == false);
+        click(window, back);
+        QCOMPARE(sectionOf(window), QStringLiteral("PlaylistsPage"));
+        QVERIFY(window->property("sharedPlaylistsSection").toBool());
+    }
+
+    void homeFromTheSearchClearsTheSearch()
+    {
+        UiFixture fixture(configFile("historysearch"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(fixture.activate());
+        QQuickWindow *window = fixture.window;
+        QQuickItem *field = searchField(window);
+        QQuickItem *home = itemNamed(window->contentItem(), QStringLiteral("homeButton"));
+        QQuickItem *back = itemNamed(window->contentItem(), QStringLiteral("backButton"));
+        QVERIFY(field && home && back);
+
+        QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
+        typeText(window, QStringLiteral("0001"));
+        QTRY_COMPARE_WITH_TIMEOUT(sectionOf(window), QStringLiteral("SearchPage"), 5'000);
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.search.state(), Search::Done, 15'000);
+        QCOMPARE(field->property("text").toString(), QStringLiteral("0001"));
+        QVERIFY(pushAlbum(window, QStringLiteral("al1-0")));
+
+        click(window, home);
+        QCOMPARE(sectionOf(window), QStringLiteral("AlbumsPage"));
+        QCOMPARE(stackDepth(window), 1);
+        QCOMPARE(field->property("text").toString(), QString());
+        QVERIFY(fixture.search.query().isEmpty());
+        QCOMPARE(fixture.search.state(), Search::Idle);
+        // The result page is gone from the history, and the main view has no page before it.
+        QVERIFY(!back->isEnabled());
+
+        // A new search after Home works again.
+        QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
+        typeText(window, QStringLiteral("0002"));
+        QTRY_COMPARE_WITH_TIMEOUT(sectionOf(window), QStringLiteral("SearchPage"), 5'000);
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.search.query(), QStringLiteral("0002"), 5'000);
+        QVERIFY(back->isEnabled());
+        // An empty field removes the result page from the history.
+        QVERIFY(openPage(window, QStringLiteral("GenresPage")));
+        QCOMPARE(field->property("text").toString(), QStringLiteral("0002"));
+        QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
+        QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier);
+        QTest::keyClick(window, Qt::Key_Backspace);
+        QVERIFY(fixture.search.query().isEmpty());
+        click(window, back);
+        QCOMPARE(sectionOf(window), QStringLiteral("AlbumsPage"));
+        QVERIFY(!back->isEnabled());
+    }
+
+    void theKeysAndTheMouseButtonGoBackAndHome()
+    {
+        UiFixture fixture(configFile("historykeys"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(fixture.activate());
+        QQuickWindow *window = fixture.window;
+        QVERIFY(openPage(window, QStringLiteral("GenresPage")));
+        QVERIFY(openPage(window, QStringLiteral("ArtistsPage")));
+        QVERIFY(pushAlbum(window, QStringLiteral("al0-0")));
+        QTest::qWait(500);
+
+        // Alt+Home.
+        QTest::keyClick(window, Qt::Key_Home, Qt::AltModifier);
+        QCOMPARE(sectionOf(window), QStringLiteral("AlbumsPage"));
+        QCOMPARE(stackDepth(window), 1);
+        QTest::keyClick(window, Qt::Key_Left, Qt::AltModifier);
+        QCOMPARE(sectionOf(window), QStringLiteral("ArtistsPage"));
+        QCOMPARE(stackDepth(window), 2);
+
+        // Alt+Left.
+        QTest::keyClick(window, Qt::Key_Left, Qt::AltModifier);
+        QTRY_COMPARE(stackDepth(window), 1);
+        QCOMPARE(sectionOf(window), QStringLiteral("ArtistsPage"));
+        QTest::keyClick(window, Qt::Key_Left, Qt::AltModifier);
+        QCOMPARE(sectionOf(window), QStringLiteral("GenresPage"));
+
+        // The back button of the mouse, over the page.
+        QVERIFY(openPage(window, QStringLiteral("SongsPage")));
+        QTest::qWait(300);
+        QTest::mouseClick(window, Qt::BackButton, Qt::NoModifier, QPoint(window->width() / 2, window->height() / 2));
+        QCOMPARE(sectionOf(window), QStringLiteral("GenresPage"));
+
+        // Alt+Home.
+        QVERIFY(pushAlbum(window, QStringLiteral("al0-0")));
+        QTest::keyClick(window, Qt::Key_Home, Qt::AltModifier);
+        QCOMPARE(sectionOf(window), QStringLiteral("AlbumsPage"));
+        QCOMPARE(stackDepth(window), 1);
+    }
+
+    void scrollPositionStaysAfterBackAndHome()
+    {
+        UiFixture fixture(configFile("historyscroll"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QQuickWindow *window = fixture.window;
+        window->resize(900, 360);
+        QObject *pageStack = window->property("pageStack").value<QObject *>();
+        QQuickItem *back = itemNamed(window->contentItem(), QStringLiteral("backButton"));
+        QQuickItem *home = itemNamed(window->contentItem(), QStringLiteral("homeButton"));
+        QVERIFY(back && home);
+
+        QQuickItem *view = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((view = scrollView(currentPage(pageStack))) != nullptr, 10'000);
+        QTest::qWait(300);
+        view->setProperty("contentY", (view->property("contentHeight").toReal() - view->height()) / 2);
+        const qreal before = view->property("contentY").toReal();
+        QVERIFY(before > 10);
+
+        for (const bool useHome : {false, true}) {
+            QVERIFY(openPage(window, QStringLiteral("GenresPage")));
+            QTest::qWait(300);
+            click(window, useHome ? home : back);
+            QCOMPARE(sectionOf(window), QStringLiteral("AlbumsPage"));
+            QQuickItem *again = nullptr;
+            QTRY_VERIFY_WITH_TIMEOUT((again = scrollView(currentPage(pageStack))) != nullptr, 10'000);
+            QTRY_VERIFY_WITH_TIMEOUT(qAbs(again->property("contentY").toReal() - before) < 60.0, 10'000);
+            view = again;
+        }
+    }
+
     void songRowsPlayOnDoubleClickAndEnterOnly()
     {
         UiFixture fixture(configFile("rows"));
