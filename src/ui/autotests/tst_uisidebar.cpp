@@ -84,6 +84,40 @@ private Q_SLOTS:
         QIcon::setThemeName(qEnvironmentVariable("ARAEPLAY_ICON_THEME", QStringLiteral("breeze")));
     }
 
+    /// The window starts without a profile and has its default size. The sidebar is on the screen after the sign-in.
+    void sidebarAppearsAfterSignIn()
+    {
+        UiFixture fixture(m_config.filePath(QStringLiteral("araeplayrc")));
+        QVERIFY(fixture.load());
+        QQuickWindow *window = fixture.window;
+        QTest::qWait(300);
+        checkEntries(window, QStringLiteral("before-sign-in"), false);
+        QVERIFY(fixture.connectToServer());
+        const QObject *drawer = window->property("globalDrawer").value<QObject *>();
+        QVERIFY(drawer);
+        checkEntries(window, QStringLiteral("after-sign-in"), true);
+        QVERIFY(drawer->property("drawerOpen").toBool());
+        // A new profile: the user forgets the server and signs in again.
+        fixture.session.forgetServer();
+        checkEntries(window, QStringLiteral("forgotten"), false);
+        QVERIFY(fixture.connectToServer());
+        checkEntries(window, QStringLiteral("after-second-sign-in"), true);
+    }
+
+    /// A wrong password first, then the right one.
+    void sidebarAppearsAfterFailedSignIn()
+    {
+        UiFixture fixture(m_config.filePath(QStringLiteral("araeplayrc")));
+        QVERIFY(fixture.load());
+        QQuickWindow *window = fixture.window;
+        fixture.session.connectToServer(QStringLiteral("Home"), fixture.server.url().toString(), fixture.server.user, QStringLiteral("wrong"));
+        fixture.session.confirmPlainHttp();
+        QVERIFY(QTest::qWaitFor([&fixture]() { return !fixture.session.errorMessage().isEmpty(); }, 15'000));
+        checkEntries(window, QStringLiteral("failed"), false);
+        QVERIFY(fixture.connectToServer());
+        checkEntries(window, QStringLiteral("after-retry"), true);
+    }
+
     void entriesAreOnTheScreenOnce()
     {
         UiFixture fixture(m_config.filePath(QStringLiteral("araeplayrc")));

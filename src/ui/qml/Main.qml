@@ -403,8 +403,15 @@ Kirigami.ApplicationWindow {
         collapsible: root.ready
         collapseButtonVisible: root.ready
         handleVisible: false
-        drawerOpen: root.ready
         showHeaderWhenCollapsed: false
+
+        // The drawer sets "drawerOpen" itself, for example when it becomes modal. That would end a plain binding,
+        // and the sidebar would stay closed after the next sign-in.
+        Binding {
+            target: mainDrawer
+            property: "drawerOpen"
+            value: root.ready
+        }
 
         // A narrow window shows only the icons of the sidebar. The page keeps the width that it needs.
         // The button of the sidebar still works. The sidebar goes back to its state when the window is wide again.
