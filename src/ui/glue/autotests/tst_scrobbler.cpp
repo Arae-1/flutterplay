@@ -11,6 +11,7 @@
 
 #include <KLocalizedString>
 
+#include <QElapsedTimer>
 #include <QFile>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -510,6 +511,46 @@ private Q_SLOTS:
         QCOMPARE(submissions(server).first().playedAtMs, started);
         QTRY_COMPARE_WITH_TIMEOUT(f.scrobbler->pendingCount(), 0, waitMs);
         QTRY_COMPARE_WITH_TIMEOUT(cachedPlayCount(f.session, QStringLiteral("s0-0-3")), qint64(1), waitMs);
+    }
+
+    void quitWaitsForTheAnswerOfAPlayInFlight()
+    {
+        FakeNavidrome server(1, 1, 5);
+        QVERIFY(server.start());
+        FakeClock clock;
+        Fixture f(this, server, &clock);
+        f.connectToServer(server);
+        f.playback.playSong(QVariant::fromValue(song(4)));
+        QTRY_VERIFY_WITH_TIMEOUT(f.playback.controller()->positionMs() > 300, waitMs);
+        server.latencyMs = 700;
+        clock.advance(halfMs);
+        QTRY_COMPARE_WITH_TIMEOUT(f.scrobbler->queue()->scrobblesInFlight(), 1, waitMs);
+        QElapsedTimer timer;
+        timer.start();
+        f.scrobbler->shutdown();
+        QCOMPARE(f.scrobbler->queue()->scrobblesInFlight(), 0);
+        QVERIFY(timer.elapsed() < Scrobbler::kShutdownWaitMs);
+        QCOMPARE(submissions(server).size(), 1);
+        QCOMPARE(f.scrobbler->pendingCount(), 0);
+    }
+
+    void quitWaitsOnlyAShortTimeForAnAnswer()
+    {
+        FakeNavidrome server(1, 1, 5);
+        QVERIFY(server.start());
+        FakeClock clock;
+        Fixture f(this, server, &clock);
+        f.connectToServer(server);
+        f.playback.playSong(QVariant::fromValue(song(4)));
+        QTRY_VERIFY_WITH_TIMEOUT(f.playback.controller()->positionMs() > 300, waitMs);
+        server.latencyMs = 6000;
+        clock.advance(halfMs);
+        QTRY_COMPARE_WITH_TIMEOUT(f.scrobbler->queue()->scrobblesInFlight(), 1, waitMs);
+        QElapsedTimer timer;
+        timer.start();
+        f.scrobbler->shutdown();
+        QVERIFY(timer.elapsed() >= Scrobbler::kShutdownWaitMs - 100);
+        QVERIFY(timer.elapsed() < Scrobbler::kShutdownWaitMs + 1500);
     }
 
     void aPlayThatWaitsGoesOutAtTheNextStart()

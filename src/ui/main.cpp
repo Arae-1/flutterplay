@@ -100,6 +100,8 @@ int main(int argc, char *argv[])
 
     Araeplay::Scrobbler scrobbler(&session, &playback);
     ScrobblerForeign::instance = &scrobbler;
+    // After the playback: its shutdown can end a play that counts.
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, &scrobbler, &Araeplay::Scrobbler::shutdown);
 
     Araeplay::LyricsController lyrics(&session, &playback);
     LyricsForeign::instance = &lyrics;

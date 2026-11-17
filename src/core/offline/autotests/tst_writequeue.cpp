@@ -282,6 +282,70 @@ private Q_SLOTS:
         QCOMPARE(s.f.server.annotationCalls, (QStringList{QStringLiteral("setRating %1 3").arg(kSong)}));
     }
 
+    void aScrobbleThatWasInFlightAtAnEarlierRunIsNotSentAgain()
+    {
+        Setup s;
+        s.goOffline();
+        QVERIFY(call(s, [&](WriteQueue::Done done) { s.queue.scrobble(kSong, 1000, &s.f.probe, done); }));
+        QVERIFY(call(s, [&](WriteQueue::Done done) { s.queue.scrobble(kOtherSong, 2000, &s.f.probe, done); }));
+        QVERIFY(s.waitForRows(2));
+        // The earlier run marked the first play as "sending" and stopped before the answer came.
+        const qint64 firstId = s.f.read<QList<WriteRow>>(allRows).first().id;
+        QVERIFY(s.f.read<bool>([firstId](LibraryStore &store) { return WriteQueueStore(store).markSending(firstId, kNow); }));
+
+        // The next run has a new queue on the same cache. It cannot know if the server took the first play. A play that is missing is better
+        // than a play that counts twice, so the new queue drops it and sends the other one.
+        WriteQueue next(&s.f.library, s.f.client.get(), &s.mode);
+        next.setTimings(30, 1);
+        QSignalSpy dropped(&next, &WriteQueue::scrobblesDropped);
+        s.mode.goOnline();
+        QVERIFY(waitFor([&]() { return !s.mode.isOffline(); }));
+        next.flush();
+        QVERIFY(waitFor([&]() { return next.pendingCount() == 0 && s.rows() == 0; }));
+        QCOMPARE(dropped.count(), 1);
+        QCOMPARE(dropped.first().first().toInt(), 1);
+        QCOMPARE(s.f.server.scrobbles.size(), 1);
+        QCOMPARE(s.f.server.scrobbles.first().songId, kOtherSong);
+        QCOMPARE(s.f.server.scrobbles.first().playedAtMs, 2000);
+    }
+
+    void aScrobbleThatGotAnAnswerOfFailureIsSentAgain()
+    {
+        Setup s;
+        s.goOffline();
+        QVERIFY(call(s, [&](WriteQueue::Done done) { s.queue.scrobble(kSong, 1000, &s.f.probe, done); }));
+        QVERIFY(s.waitForRows(1));
+        const qint64 id = s.f.read<QList<WriteRow>>(allRows).first().id;
+        // The answer of a failure says that the server did not take the play. The mark goes away, so the play is safe to send again.
+        QVERIFY(s.f.read<bool>([id](LibraryStore &store) {
+            WriteQueueStore queue(store);
+            return queue.markSending(id, kNow) && queue.recordFailure(id, QStringLiteral("network"), false);
+        }));
+        WriteQueue next(&s.f.library, s.f.client.get(), &s.mode);
+        s.mode.goOnline();
+        QVERIFY(waitFor([&]() { return !s.mode.isOffline(); }));
+        next.flush();
+        QVERIFY(waitFor([&]() { return next.pendingCount() == 0 && s.rows() == 0; }));
+        QCOMPARE(s.f.server.scrobbles.size(), 1);
+        QCOMPARE(s.f.server.scrobbles.first().playedAtMs, 1000);
+    }
+
+    void aScrobbleRowHasTheMarkWhileTheCallIsInFlight()
+    {
+        Setup s;
+        s.goOffline();
+        QVERIFY(call(s, [&](WriteQueue::Done done) { s.queue.scrobble(kSong, 1000, &s.f.probe, done); }));
+        QVERIFY(s.waitForRows(1));
+        s.f.server.latencyMs = 300;
+        s.mode.goOnline();
+        QVERIFY(waitFor([&]() { return !s.mode.isOffline(); }));
+        s.queue.flush();
+        QVERIFY(waitFor([&]() { return s.queue.scrobblesInFlight() == 1; }));
+        QVERIFY(waitFor([&]() { return !s.f.read<QList<WriteRow>>(allRows).isEmpty() && s.f.read<QList<WriteRow>>(allRows).first().sendingSince > 0; }));
+        QVERIFY(waitFor([&]() { return s.queue.scrobblesInFlight() == 0 && s.rows() == 0; }));
+        QCOMPARE(s.f.server.scrobbles.size(), 1);
+    }
+
     void theLastPlayQueueIsTheOnlyOneThatIsKept()
     {
         Setup s;

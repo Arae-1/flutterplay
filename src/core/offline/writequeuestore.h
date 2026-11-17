@@ -30,6 +30,7 @@ struct WriteRow {
     qint64 createdAt = 0;
     int attempts = 0; ///< The answers of the server that refused the write.
     QString lastError; ///< The short code of the last failure. Empty when there is none.
+    qint64 sendingSince = 0; ///< The time at which the queue began to send the row. 0 when the row is not in flight.
 };
 
 /// The numbers of the rows of the queue.
@@ -49,6 +50,7 @@ struct WriteCounts {
 ///  - A star or an unstar replaces the star and unstar rows of the same item. The last choice of the user wins.
 ///  - A rating replaces the rating rows of the same song.
 ///  - A play queue replaces the play queue row. Only the last queue is kept.
+///  - A play that is in flight (see markSending) when the program stops is not sent again: the server has no key against a repeat.
 ///  - After each add, rows older than kMaxAgeMs go, and rows above kMaxRows go too: the oldest scrobbles first.
 class WriteQueueStore
 {
@@ -76,7 +78,12 @@ public:
     /// The first rows with an id above "afterId", in order.
     QList<WriteRow> rowsAfter(qint64 afterId, int limit) const;
     bool remove(qint64 id);
-    /// Count one more refusal of the server and keep the code of the failure.
+    /// Mark a row as "in flight": the queue is about to send it, and no answer is known yet.
+    bool markSending(qint64 id, qint64 nowMs);
+    /// Remove the plays that have the mark "sending". They were in flight when an earlier run stopped, and the server may have them.
+    /// Return the number of rows that went, or -1 on failure.
+    int removeUnansweredScrobbles();
+    /// Count one more refusal of the server and keep the code of the failure. The row is not in flight any more.
     bool recordFailure(qint64 id, const QString &code, bool refused);
     /// Remove the rows that the limits drop. Return the number of rows that went, or -1 on failure.
     int prune(qint64 nowMs, qint64 maxAgeMs = kMaxAgeMs, int maxRows = kMaxRows);

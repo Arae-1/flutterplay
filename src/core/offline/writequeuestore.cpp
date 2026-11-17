@@ -99,7 +99,7 @@ QList<WriteRow> WriteQueueStore::rowsAfter(qint64 afterId, int limit) const
     QList<WriteRow> rows;
     QSqlQuery query(m_library.connection());
     query.setForwardOnly(true);
-    query.prepare(QStringLiteral("SELECT id, kind, payload, created_at, attempts, last_error FROM write_queue WHERE id > ? ORDER BY id LIMIT ?"));
+    query.prepare(QStringLiteral("SELECT id, kind, payload, created_at, attempts, last_error, sending_since FROM write_queue WHERE id > ? ORDER BY id LIMIT ?"));
     query.addBindValue(afterId);
     query.addBindValue(limit);
     if (!query.exec()) {
@@ -113,6 +113,7 @@ QList<WriteRow> WriteQueueStore::rowsAfter(qint64 afterId, int limit) const
         row.createdAt = query.value(3).toLongLong();
         row.attempts = query.value(4).toInt();
         row.lastError = query.value(5).toString();
+        row.sendingSince = query.value(6).toLongLong();
         rows.append(row);
     }
     return rows;
@@ -123,9 +124,20 @@ bool WriteQueueStore::remove(qint64 id)
     return exec(QStringLiteral("DELETE FROM write_queue WHERE id = ?"), {id});
 }
 
+bool WriteQueueStore::markSending(qint64 id, qint64 nowMs)
+{
+    return exec(QStringLiteral("UPDATE write_queue SET sending_since = ? WHERE id = ?"), {nowMs, id});
+}
+
+int WriteQueueStore::removeUnansweredScrobbles()
+{
+    const int before = counts().total;
+    return exec(QStringLiteral("DELETE FROM write_queue WHERE kind = 0 AND sending_since IS NOT NULL")) ? before - counts().total : -1;
+}
+
 bool WriteQueueStore::recordFailure(qint64 id, const QString &code, bool refused)
 {
-    return exec(QStringLiteral("UPDATE write_queue SET attempts = attempts + ?, last_error = ? WHERE id = ?"), {refused ? 1 : 0, code, id});
+    return exec(QStringLiteral("UPDATE write_queue SET attempts = attempts + ?, last_error = ?, sending_since = NULL WHERE id = ?"), {refused ? 1 : 0, code, id});
 }
 
 int WriteQueueStore::prune(qint64 nowMs, qint64 maxAgeMs, int maxRows)

@@ -28,6 +28,14 @@ namespace Araeplay
 /// server took it, when the server says that the song or item is not there (code 70), after kMaxAttempts refusals, and when a limit of
 /// the store drops it (age, number of rows).
 ///
+/// Plays in flight: the scrobble call has no key against a repeat (OpenSubsonic has none, and Navidrome counts each call, also with the
+/// same "time"), and there is no call that lists the plays of the user. So the queue marks a row with the time (sending_since) before it
+/// sends the play, and clears the mark when the call fails. When the program stops between the call and the removal of the row, the mark
+/// stays. The next queue cannot know if the server took the play, and it drops the row at its start: a play that is missing is better
+/// than a play that counts twice (the play count drives the weighted shuffle and the statistics of the user). A play whose call ended with
+/// a failure (the connection, or the answer of the server) is sent again, as before. A direct call (online, no row) that is in flight at
+/// the stop is lost in the same way. The end of the program waits a short time for the answers (see Scrobbler::shutdown).
+///
 /// A "now playing" ping is not a write of this kind. It is never queued.
 ///
 /// Marks (stars and ratings): for one item and one kind of mark, only the last choice of the user counts. Online, one call for the item is
@@ -76,6 +84,13 @@ public:
     {
         return m_flushing;
     }
+    /// The number of plays for which a call is in flight and the answer is not stored yet.
+    int scrobblesInFlight() const
+    {
+        return m_scrobblesInFlight;
+    }
+    /// For the end of the program: stop the retries and do not begin to send a new row. A call in flight goes on.
+    void closeForQuit();
 
     /// The write calls. The callback runs in the thread of the context. A result with a value means that the server has the write, or
     /// that the queue has it. An error means that the write is lost: the server refused it, or the store failed.
@@ -106,6 +121,10 @@ Q_SIGNALS:
     void pendingChanged();
     /// The server took a play, from the queue or at once.
     void scrobbleSubmitted(const QString &songId, qint64 playedAtMs);
+    /// The number of plays in flight went to 0 (the answer and the change of the row are stored).
+    void scrobblesSettled();
+    /// A new queue dropped plays that an earlier run had in flight when it stopped. See the section "Plays in flight".
+    void scrobblesDropped(int count);
     /// A flush ended: the queue is empty, or it stopped at a failure.
     void flushFinished();
     /// A row of the queue was dropped because the server refused it. The error has no address.
@@ -155,6 +174,10 @@ private:
     void send(const WriteRow &row, const Done &answer);
     void flushFrom(qint64 afterId);
     void finishFlush();
+    void scrobbleCallBegan();
+    void scrobbleCallEnded();
+    /// Drop the plays that an earlier run had in flight. Runs once, in the constructor.
+    void dropUnanswered();
     void scheduleRetry();
     void handleRowResult(const WriteRow &row, const ApiResult<Nothing> &result);
     static QString codeOf(const ApiError &error);
@@ -170,6 +193,8 @@ private:
     QHash<QString, Slot> m_slots;
     quint64 m_markSeq = 0;
     bool m_flushing = false;
+    bool m_closing = false;
+    int m_scrobblesInFlight = 0;
     int m_retryDelayMs = kRetryDelayMs;
     int m_gapMs = kGapMs;
     QTimer m_retryTimer;

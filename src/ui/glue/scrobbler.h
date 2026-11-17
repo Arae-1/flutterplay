@@ -77,6 +77,12 @@ public:
         return m_errorMessage;
     }
 
+    /// The longest time that shutdown() waits for the answer of the server.
+    static constexpr int kShutdownWaitMs = 2000;
+    /// For the end of the program: stop the sends of the queue and wait for the calls in flight, at most kShutdownWaitMs. A play whose
+    /// answer has not come by then is not sent again at the next start (see WriteQueue, "Plays in flight").
+    void shutdown();
+
     /// The queue of writes of the active server. Null when no server is set up. For tests.
     WriteQueue *queue() const
     {

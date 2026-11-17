@@ -26,7 +26,44 @@ WriteQueue::WriteQueue(LibraryService *library, SubsonicClient *client, OfflineM
 {
     m_retryTimer.setSingleShot(true);
     connect(&m_retryTimer, &QTimer::timeout, this, &WriteQueue::flush);
+    dropUnanswered();
     refreshCounts();
+}
+
+void WriteQueue::dropUnanswered()
+{
+    // The job runs before any flush: the database thread does its jobs in order.
+    m_library->run<int>(
+        [](LibraryStore &store) {
+            return WriteQueueStore(store).removeUnansweredScrobbles();
+        },
+        this,
+        [this](int dropped) {
+            if (dropped != 0) {
+                refreshCounts();
+            }
+            if (dropped > 0) {
+                Q_EMIT scrobblesDropped(dropped);
+            }
+        });
+}
+
+void WriteQueue::closeForQuit()
+{
+    m_closing = true;
+    m_retryTimer.stop();
+}
+
+void WriteQueue::scrobbleCallBegan()
+{
+    ++m_scrobblesInFlight;
+}
+
+void WriteQueue::scrobbleCallEnded()
+{
+    if (--m_scrobblesInFlight == 0) {
+        Q_EMIT scrobblesSettled();
+    }
 }
 
 void WriteQueue::setTimings(int retryDelayMs, int gapMs)
@@ -106,7 +143,7 @@ void WriteQueue::addRow(const std::function<bool(WriteQueueStore &)> &add, QObje
 void WriteQueue::scheduleRetry()
 {
     // While the application is offline, the end of the offline state starts the flush.
-    if (!m_mode->isOffline()) {
+    if (!m_mode->isOffline() && !m_closing) {
         m_retryTimer.start(m_retryDelayMs);
     }
 }
@@ -125,14 +162,17 @@ void WriteQueue::scrobble(const QString &songId, qint64 playedAtMs, QObject *con
         store(std::move(done));
         return;
     }
+    scrobbleCallBegan();
     m_client->scrobble(songId, playedAtMs, true, this, [this, songId, playedAtMs, context = QPointer<QObject>(context), store, done = std::move(done)](ApiResult<Nothing> result) {
         if (result.ok()) {
+            scrobbleCallEnded();
             Q_EMIT scrobbleSubmitted(songId, playedAtMs);
             callBack(context, done, std::move(result));
             return;
         }
         // An answer of the API is final. Every other failure keeps the play for a new try.
         if (result.error().kind == ApiError::Kind::Server) {
+            scrobbleCallEnded();
             callBack(context, done, std::move(result));
             return;
         }
@@ -140,6 +180,7 @@ void WriteQueue::scrobble(const QString &songId, qint64 playedAtMs, QObject *con
             if (stored.ok()) {
                 scheduleRetry();
             }
+            scrobbleCallEnded();
             callBack(context, done, std::move(stored));
         });
     });
@@ -401,7 +442,7 @@ void WriteQueue::finishFlush()
 
 void WriteQueue::flushFrom(qint64 afterId)
 {
-    if (m_mode->isOffline()) {
+    if (m_mode->isOffline() || m_closing) {
         finishFlush();
         return;
     }
@@ -418,9 +459,33 @@ void WriteQueue::flushFrom(qint64 afterId)
                 return;
             }
             const WriteRow row = rows.first();
-            send(row, [this, row](ApiResult<Nothing> result) {
-                handleRowResult(row, result);
-            });
+            const auto sendRow = [this, row]() {
+                send(row, [this, row](ApiResult<Nothing> result) {
+                    handleRowResult(row, result);
+                });
+            };
+            if (row.kind != WriteKind::Scrobble) {
+                // The server takes the same star, rating, or play queue twice without harm.
+                sendRow();
+                return;
+            }
+            // The mark is on disk before the call goes out. See the section "Plays in flight".
+            scrobbleCallBegan();
+            m_library->run<bool>(
+                [id = row.id](LibraryStore &store) {
+                    return WriteQueueStore(store).markSending(id, now());
+                },
+                this,
+                [this, row, sendRow](bool marked) {
+                    if (!marked) {
+                        // Without the mark the queue cannot promise to send the play once. It keeps the row and stops.
+                        scrobbleCallEnded();
+                        Q_EMIT storageFailed(QStringLiteral("The queue of writes cannot be stored."));
+                        finishFlush();
+                        return;
+                    }
+                    sendRow();
+                });
         });
 }
 
@@ -479,6 +544,9 @@ void WriteQueue::handleRowResult(const WriteRow &row, const ApiResult<Nothing> &
             return queue.recordFailure(row.id, code, refused);
         },
         [this, row, result, fate](bool stored) {
+            if (row.kind == WriteKind::Scrobble) {
+                scrobbleCallEnded();
+            }
             if (result.ok() && row.kind == WriteKind::Scrobble) {
                 Q_EMIT scrobbleSubmitted(row.payload.value(QStringLiteral("song")).toString(), static_cast<qint64>(row.payload.value(QStringLiteral("time")).toDouble()));
             }

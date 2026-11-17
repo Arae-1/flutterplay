@@ -7,6 +7,9 @@
 
 #include <KLocalizedString>
 
+#include <QEventLoop>
+#include <QTimer>
+
 namespace Araeplay
 {
 Scrobbler::Scrobbler(Session *session, Playback *playback, QObject *parent)
@@ -39,6 +42,21 @@ void Scrobbler::updateRunning()
     // The audio runs when the user wants it and the player has loaded the file.
     const PlaybackController *controller = m_playback->controller();
     m_tracker.setRunning(controller->isPlaying() && !controller->isLoading());
+}
+
+void Scrobbler::shutdown()
+{
+    if (!m_writes) {
+        return;
+    }
+    m_writes->closeForQuit();
+    if (m_writes->scrobblesInFlight() == 0) {
+        return;
+    }
+    QEventLoop loop;
+    QTimer::singleShot(kShutdownWaitMs, &loop, &QEventLoop::quit);
+    connect(m_writes, &WriteQueue::scrobblesSettled, &loop, &QEventLoop::quit);
+    loop.exec();
 }
 
 void Scrobbler::setEnabled(bool enabled)
