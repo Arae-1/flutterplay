@@ -91,6 +91,21 @@ add_test(NAME tst_uigroup COMMAND tst_uigroup)
 set_tests_properties(tst_uigroup PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent")
 
+# The dialogs of Kirigami that the pages make: none of them makes a binding loop.
+add_executable(tst_uidialogs tst_uidialogs.cpp)
+araeplay_add_app_qml(tst_uidialogs)
+target_link_libraries(tst_uidialogs PRIVATE
+    Araeplay::testing
+    Araeplay::integration
+    Qt6::Test
+    Qt6::Widgets
+    KF6::I18n
+    KF6::I18nQml
+    KF6::IconThemes)
+add_test(NAME tst_uidialogs COMMAND tst_uidialogs)
+set_tests_properties(tst_uidialogs PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent")
+
 # The layout of every page at different window widths: no item reaches beyond the window.
 add_executable(tst_uilayout tst_uilayout.cpp)
 araeplay_add_app_qml(tst_uilayout)
