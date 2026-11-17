@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The offline mode in the application: the state, the gate, the queue of writes, and the rules of the player. The tests use the fake server
 // and temporary folders only. A stopped server models a lost connection.
+#include "core/library/playqueuecopystore.h"
 #include "core/offline/offlinemanager.h"
 #include "core/player/clicktrack.h"
 #include "testing/fakediscovery.h"
@@ -151,6 +152,15 @@ private:
         session.library()->run<int>([query](LibraryStore &store) { return store.count(query); }, &session, [&count](int value) { count = value; });
         QTest::qWaitFor([&]() { return count.has_value(); }, kLongWait);
         return count.value_or(-1);
+    }
+
+    /// The local copy of the play queue in the library cache of the session.
+    static PlayQueueCopy localCopy(Session &session)
+    {
+        std::optional<PlayQueueCopy> copy;
+        session.library()->run<PlayQueueCopy>([](LibraryStore &store) { return PlayQueueCopyStore(store).load(); }, &session, [&copy](PlayQueueCopy value) { copy = value; });
+        QTest::qWaitFor([&]() { return copy.has_value(); }, kLongWait);
+        return copy.value_or(PlayQueueCopy());
     }
 
     /// Make three API requests that fail. The third one switches the mode to OfflineAutomatic.
@@ -536,6 +546,58 @@ private Q_SLOTS:
         QVERIFY(server.hits(QStringLiteral("/rest/stream")) > 0);
     }
 
+    void aStartWithoutTheServerRestoresTheLocalCopyOfTheQueue()
+    {
+        FakeNavidrome server(1, 2, 3);
+        prepare(server);
+        QVERIFY(server.start());
+        {
+            auto app = connectedApp(server);
+            QVERIFY(pin(*app, PinKind::Album, QStringLiteral("al0-0"), 3));
+            app->playback.queue()->replace({songOf(QStringLiteral("s0-0-0")), songOf(QStringLiteral("s0-1-0")), songOf(QStringLiteral("s0-0-1"))}, 1);
+            QTRY_COMPARE_WITH_TIMEOUT(server.playQueueSaves, 1, kLongWait);
+            QTRY_COMPARE_WITH_TIMEOUT(localCopy(app->session).songIds.size(), 3, kLongWait);
+            QCOMPARE(localCopy(app->session).currentIndex, 1);
+        }
+        // The next start has no server: the queue comes from the local copy, and the server gets no write.
+        server.http().stop();
+        server.playQueueSaves = 0;
+        App app(this);
+        app.playback.setRestoreQueue(true);
+        app.session.start();
+        QTRY_COMPARE_WITH_TIMEOUT(app.session.offlineMode()->state(), OfflineMode::OfflineAutomatic, kLongWait);
+        QTRY_COMPARE_WITH_TIMEOUT(app.playback.queue()->count(), 3, kLongWait);
+        QCOMPARE(app.playback.queue()->currentIndex(), 1);
+        QCOMPARE(app.playback.queue()->currentSong().id, QStringLiteral("s0-1-0"));
+        QVERIFY(!app.playback.controller()->isPlaying());
+        QTest::qWait(300);
+        QCOMPARE(server.playQueueSaves, 0);
+    }
+
+    void theQueueOfAReachableServerWinsOverTheLocalCopy()
+    {
+        FakeNavidrome server(1, 2, 3);
+        QVERIFY(server.start());
+        {
+            auto app = connectedApp(server);
+            app->playback.queue()->replace({songOf(QStringLiteral("s0-0-0")), songOf(QStringLiteral("s0-0-1"))}, 0);
+            QTRY_COMPARE_WITH_TIMEOUT(localCopy(app->session).songIds.size(), 2, kLongWait);
+        }
+        // Another device wrote a different queue in the meantime.
+        server.playQueue.ids = {QStringLiteral("s0-1-0"), QStringLiteral("s0-1-1"), QStringLiteral("s0-1-2")};
+        server.playQueue.current = 2;
+        server.playQueueSaves = 0;
+        App app(this);
+        app.playback.setRestoreQueue(true);
+        app.session.start();
+        QTRY_COMPARE_WITH_TIMEOUT(app.playback.queue()->count(), 3, kLongWait);
+        QCOMPARE(app.playback.queue()->currentSong().id, QStringLiteral("s0-1-2"));
+        // The local copy follows the queue of the server.
+        QTRY_COMPARE_WITH_TIMEOUT(localCopy(app.session).songIds.size(), 3, kLongWait);
+        QCOMPARE(localCopy(app.session).currentIndex, 2);
+        QCOMPARE(server.playQueueSaves, 0);
+    }
+
     void theSavedQueueIsReadAgainWhenTheServerIsBackAndKeepsAllSongs()
     {
         FakeNavidrome server(1, 2, 3);
@@ -553,6 +615,8 @@ private Q_SLOTS:
         app.playback.setRestoreQueue(true);
         app.session.start();
         QTRY_COMPARE_WITH_TIMEOUT(app.session.offlineMode()->state(), OfflineMode::OfflineAutomatic, kLongWait);
+        // No local copy exists: the first app did not restore or write a queue. The queue stays empty until the server is back.
+        QTest::qWait(300);
         QCOMPARE(app.playback.queue()->count(), 0);
         QVERIFY(server.http().start());
         QTRY_COMPARE_WITH_TIMEOUT(app.session.offlineMode()->state(), OfflineMode::Online, kLongWait);
