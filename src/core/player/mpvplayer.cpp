@@ -62,6 +62,8 @@ bool MpvPlayer::initialize(const Options &options, QString *error)
     setOption("config", "no");
     setOption("terminal", "no");
     setOption("ytdl", "no");
+    // The built-in script "auto_profiles" registers hooks. The player has no profiles, and mpv warns about the open hooks when it closes.
+    setOption("load-auto-profiles", "no");
     setOption("idle", "yes");
     setOption("vid", "no");
     setOption("audio-display", "no");
