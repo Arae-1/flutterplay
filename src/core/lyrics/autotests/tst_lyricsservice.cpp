@@ -39,7 +39,7 @@ private:
         {
         }
 
-        bool start(int timeoutMs = 8000)
+        bool start(int timeoutMs = 8000, bool waitForExtensions = true)
         {
             if (!navidrome.start() || !lrclibServer.start()) {
                 return false;
@@ -55,11 +55,13 @@ private:
             lrclib = std::make_unique<LrclibClient>(options);
             service = std::make_unique<LyricsService>(lrclib.get());
             client = std::make_unique<SubsonicClient>(ServerProfile{navidrome.url(), navidrome.user}, navidrome.password, &transport);
-            client->detectCapabilities(service.get(), [this]() {
-                detected = true;
-            });
+            if (waitForExtensions) {
+                client->detectCapabilities(service.get(), [this]() {
+                    detected = true;
+                });
+            }
             service->setClient(client.get());
-            return QTest::qWaitFor([this]() { return detected; }, 5'000);
+            return !waitForExtensions || QTest::qWaitFor([this]() { return detected; }, 5'000);
         }
 
         /// Ask for the lyrics of a song and wait for the answer. A lookup that gets no answer in time gives the status Failed.
@@ -415,6 +417,79 @@ private Q_SLOTS:
         setup.navidrome.offline = true;
         QCOMPARE(setup.fetchResult().status, LyricsResult::Status::Failed);
         QCOMPARE(setup.service->cache().size(), 0);
+    }
+
+
+    void firstLookupWaitsForTheExtensions()
+    {
+        Setup setup;
+        setup.navidrome.lyrics.insert(kSong, synced());
+        setup.navidrome.extensionsDelayMs = 300;
+        // The extensions are not read when the first lookup starts.
+        QVERIFY(setup.start(8000, false));
+        QVERIFY(!setup.detected);
+        const auto lyrics = setup.fetch();
+        QVERIFY(lyrics.has_value());
+        QVERIFY(lyrics->synced);
+        QCOMPARE(setup.navidrome.hits(QStringLiteral("/rest/getLyrics")), 0);
+        QCOMPARE(setup.navidrome.hits(QStringLiteral("/rest/getLyricsBySongId")), 1);
+    }
+
+    void settingTurnedOnDuringALookupDropsTheStaleNone()
+    {
+        Setup setup;
+        setup.navidrome.lyricsDelayMs = 300;
+        setup.lrclibAnswer = jsonBody(R"({"plainLyrics":"Found"})");
+        QVERIFY(setup.start());
+        LyricsResult result = LyricsResult::failed();
+        bool done = false;
+        setup.service->fetch({kSong, kArtist, kTitle, QString(), 200'400}, setup.service.get(), [&](LyricsResult answer) {
+            result = std::move(answer);
+            done = true;
+        });
+        QTest::qWait(100);
+        setup.service->setLookupOnLrclib(true);
+        QTRY_VERIFY_WITH_TIMEOUT(done, 10'000);
+        // The server answer was made with the setting off. The caller gets the answer for the setting that is on now.
+        QCOMPARE(result.status, LyricsResult::Status::Found);
+        QCOMPARE(setup.lrclibServer.requests().size(), 1);
+        std::optional<Lyrics> cached;
+        QVERIFY(setup.service->cache().lookup(kSong, &cached));
+        QVERIFY(cached.has_value());
+    }
+
+    void settingTurnedOffDuringALookupDropsTheLrclibResult()
+    {
+        Setup setup;
+        setup.lrclibAnswer = jsonBody(R"({"plainLyrics":"Found"})");
+        setup.lrclibAnswer.delayMs = 300;
+        QVERIFY(setup.start());
+        setup.service->setLookupOnLrclib(true);
+        LyricsResult result = LyricsResult::failed();
+        bool done = false;
+        setup.service->fetch({kSong, kArtist, kTitle, QString(), 200'400}, setup.service.get(), [&](LyricsResult answer) {
+            result = std::move(answer);
+            done = true;
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(setup.lrclibServer.requests().size() == 1, 5'000);
+        setup.service->setLookupOnLrclib(false);
+        QTRY_VERIFY_WITH_TIMEOUT(done, 10'000);
+        QCOMPARE(result.status, LyricsResult::Status::NotFound);
+        std::optional<Lyrics> cached;
+        QVERIFY(setup.service->cache().lookup(kSong, &cached));
+        QVERIFY(!cached.has_value());
+    }
+
+    void aFailedLookupIsNeverANegativeEntry()
+    {
+        Setup setup;
+        setup.navidrome.failingEndpoint = QStringLiteral("getLyricsBySongId");
+        QVERIFY(setup.start());
+        QCOMPARE(setup.fetchResult().status, LyricsResult::Status::Failed);
+        std::optional<Lyrics> cached;
+        QVERIFY(!setup.service->cache().lookup(kSong, &cached));
+        setup.navidrome.failingEndpoint.clear();
+        QCOMPARE(setup.fetchResult().status, LyricsResult::Status::NotFound);
     }
 
     void theLocalSourceAnswersBeforeTheServer()

@@ -7,6 +7,8 @@
 
 #include <QObject>
 
+#include <QList>
+
 #include <functional>
 #include <optional>
 
@@ -64,6 +66,9 @@ struct LyricsResult {
 ///
 /// The cache keeps the results by song id, also "no lyrics". A failure (network error, time-out) is not cached, so the
 /// next request tries again. The cache is empty after the client or the setting changes.
+/// Each lookup has the generation that was current when it started. The generation changes when the client or the setting changes.
+/// A lookup that finishes in an older generation is not stored and not shown: the service starts it again in the current generation.
+/// Before the first server lookup, the service reads the extensions of the server when the client has not done it yet.
 /// The local source (the offline cache) answers before the server. It answers also when no server is set.
 class LyricsService : public QObject
 {
@@ -107,10 +112,14 @@ public:
     void fetch(const LyricsRequest &request, QObject *context, Callback done);
 
 private:
-    void askServer(const LyricsRequest &request, QObject *context, Callback done);
-    void askLrclib(const LyricsRequest &request, QObject *context, Callback done);
+    void askServer(const LyricsRequest &request, quint64 generation, QObject *context, Callback done);
+    void askLrclib(const LyricsRequest &request, quint64 generation, QObject *context, Callback done);
+    /// Call "proceed" when the extensions of the server are known (or the read has ended).
+    void whenExtensionsKnown(std::function<void()> proceed);
+    /// True when the lookup is from an older generation. The service then starts it again, and the caller does not get the old result.
+    bool restartIfStale(const LyricsRequest &request, quint64 generation, QObject *context, const Callback &done);
     /// Store a final result (not a failure) in the cache and give it to the caller.
-    void finish(const LyricsRequest &request, LyricsResult result, QObject *context, const Callback &done);
+    void finish(const LyricsRequest &request, quint64 generation, LyricsResult result, QObject *context, const Callback &done);
 
     LrclibClient *m_lrclib;
     SubsonicClient *m_client = nullptr;
@@ -118,5 +127,8 @@ private:
     LocalSource m_localSource;
     bool m_offline = false;
     LyricsCache m_cache;
+    quint64 m_generation = 0;
+    SubsonicClient *m_readingExtensions = nullptr; ///< The client whose extensions are in a read.
+    QList<std::function<void()>> m_waitingForExtensions;
 };
 } // namespace Araeplay

@@ -276,9 +276,11 @@ void SubsonicClient::detectCapabilities(QObject *context, std::function<void()> 
     getOpenSubsonicExtensions(context, [this, done = std::move(done)](ApiResult<ServerCapabilities> result) {
         if (result.ok()) {
             m_capabilities = result.value();
+            m_capabilitiesDetected = true;
         } else if (!result.error().isConnectionFailure() && result.error().kind != ApiError::Kind::Offline) {
             // The server answered and does not know the call: it has no extensions. A server that cannot be reached says nothing.
             m_capabilities = ServerCapabilities();
+            m_capabilitiesDetected = true;
         }
         done();
     });

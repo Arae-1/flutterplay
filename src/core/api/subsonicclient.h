@@ -58,6 +58,12 @@ public:
         return m_capabilities;
     }
 
+    /// True when the server answered the read of the extensions (also with an error that means "no extensions").
+    bool capabilitiesDetected() const
+    {
+        return m_capabilitiesDetected;
+    }
+
     /// Read the extensions of the server and use them for the play queue calls. The callback runs when the
     /// read is done. A server that fails the read is treated like a server without extensions.
     void detectCapabilities(QObject *context, std::function<void()> done);
@@ -147,6 +153,7 @@ private:
     QString m_password;
     HttpTransport *m_transport;
     ServerCapabilities m_capabilities;
+    bool m_capabilitiesDetected = false;
 };
 
 template<typename T>

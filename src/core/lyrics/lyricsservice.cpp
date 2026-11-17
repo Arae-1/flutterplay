@@ -5,6 +5,8 @@
 
 #include <QPointer>
 
+#include <utility>
+
 namespace Araeplay
 {
 namespace
@@ -60,6 +62,7 @@ void LyricsService::setClient(SubsonicClient *client)
 {
     if (client != m_client) {
         m_client = client;
+        ++m_generation;
         m_cache.clear();
     }
 }
@@ -68,6 +71,7 @@ void LyricsService::setLookupOnLrclib(bool enabled)
 {
     if (enabled != m_lookupOnLrclib) {
         m_lookupOnLrclib = enabled;
+        ++m_generation;
         // The "none" entries are not true any more when lrclib.net can answer.
         m_cache.clear();
     }
@@ -90,71 +94,122 @@ void LyricsService::fetch(const LyricsRequest &request, QObject *context, Callba
             Qt::QueuedConnection);
         return;
     }
+    const quint64 generation = m_generation;
     if (!m_localSource) {
-        askServer(request, context, std::move(done));
+        askServer(request, generation, context, std::move(done));
         return;
     }
-    m_localSource(request.songId, this, [this, request, context = QPointer<QObject>(context), done = std::move(done)](std::optional<LyricsResult> local) {
+    m_localSource(request.songId, this, [this, request, generation, context = QPointer<QObject>(context), done = std::move(done)](std::optional<LyricsResult> local) {
         if (!context) {
             return;
         }
         if (local) {
-            finish(request, std::move(*local), context, done);
+            finish(request, generation, std::move(*local), context, done);
         } else {
-            askServer(request, context, done);
+            askServer(request, generation, context, done);
         }
     });
 }
 
-void LyricsService::askServer(const LyricsRequest &request, QObject *context, Callback done)
+void LyricsService::whenExtensionsKnown(std::function<void()> proceed)
+{
+    if (m_client->capabilitiesDetected()) {
+        proceed();
+        return;
+    }
+    m_waitingForExtensions.append(std::move(proceed));
+    if (m_readingExtensions == m_client) {
+        return;
+    }
+    m_readingExtensions = m_client;
+    // A read that fails leaves the flag unset. The lookups then go on with the plain capabilities and probably fail with the same network error.
+    m_client->detectCapabilities(this, [this, client = QPointer<SubsonicClient>(m_client)]() {
+        if (m_readingExtensions == client) {
+            m_readingExtensions = nullptr;
+        }
+        const auto waiting = std::exchange(m_waitingForExtensions, {});
+        for (const auto &proceed : waiting) {
+            proceed();
+        }
+    });
+}
+
+bool LyricsService::restartIfStale(const LyricsRequest &request, quint64 generation, QObject *context, const Callback &done)
+{
+    if (generation == m_generation) {
+        return false;
+    }
+    if (context) {
+        fetch(request, context, done);
+    }
+    return true;
+}
+
+void LyricsService::askServer(const LyricsRequest &request, quint64 generation, QObject *context, Callback done)
 {
     if (!m_client || m_offline) {
-        finish(request, LyricsResult::failed(), context, done);
+        finish(request, generation, LyricsResult::failed(), context, done);
         return;
     }
     // The service is the context of the server call, so the cache keeps the result also when the caller is gone.
-    auto handle = [this, request, context = QPointer<QObject>(context), done = std::move(done)](bool failed, std::optional<Lyrics> lyrics) {
+    auto handle = [this, request, generation, context = QPointer<QObject>(context), done = std::move(done)](bool failed, std::optional<Lyrics> lyrics) {
+        if (restartIfStale(request, generation, context, done)) {
+            return;
+        }
         if (failed) {
-            finish(request, LyricsResult::failed(), context, done);
+            finish(request, generation, LyricsResult::failed(), context, done);
         } else if (lyrics) {
-            finish(request, LyricsResult::found(std::move(*lyrics)), context, done);
+            finish(request, generation, LyricsResult::found(std::move(*lyrics)), context, done);
         } else if (m_lookupOnLrclib) {
-            askLrclib(request, context, done);
+            askLrclib(request, generation, context, done);
         } else {
-            finish(request, LyricsResult::notFound(), context, done);
+            finish(request, generation, LyricsResult::notFound(), context, done);
         }
     };
-    if (m_client->capabilities().songLyrics) {
-        m_client->getLyricsBySongId(request.songId, this, [handle](ApiResult<QList<StructuredLyrics>> result) {
-            handle(!result.ok(), result.ok() ? chooseStructured(result.value()) : std::nullopt);
-        });
-    } else {
-        m_client->getLyrics(request.artist, request.title, this, [handle](ApiResult<QString> result) {
-            handle(!result.ok(), result.ok() ? fromText(result.value()) : std::nullopt);
-        });
-    }
+    // The client pointer is checked again after the wait: the client or the generation can change while the extensions are read.
+    whenExtensionsKnown([this, request, generation, handle]() {
+        if (generation != m_generation || !m_client) {
+            handle(true, std::nullopt);
+            return;
+        }
+        if (m_client->capabilities().songLyrics) {
+            m_client->getLyricsBySongId(request.songId, this, [handle](ApiResult<QList<StructuredLyrics>> result) {
+                handle(!result.ok(), result.ok() ? chooseStructured(result.value()) : std::nullopt);
+            });
+        } else {
+            m_client->getLyrics(request.artist, request.title, this, [handle](ApiResult<QString> result) {
+                handle(!result.ok(), result.ok() ? fromText(result.value()) : std::nullopt);
+            });
+        }
+    });
 }
 
-void LyricsService::askLrclib(const LyricsRequest &request, QObject *context, Callback done)
+void LyricsService::askLrclib(const LyricsRequest &request, quint64 generation, QObject *context, Callback done)
 {
     const LrclibClient::Query query{request.artist, request.title, request.album, request.durationMs};
-    m_lrclib->get(query, this, [this, request, context = QPointer<QObject>(context), done = std::move(done)](LrclibClient::Result result) {
+    m_lrclib->get(query, this, [this, request, generation, context = QPointer<QObject>(context), done = std::move(done)](LrclibClient::Result result) {
+        if (restartIfStale(request, generation, context, done)) {
+            return;
+        }
         switch (result.status) {
         case LrclibClient::Status::Found:
-            finish(request, LyricsResult::found(std::move(result.lyrics)), context, done);
+            finish(request, generation, LyricsResult::found(std::move(result.lyrics)), context, done);
             break;
         case LrclibClient::Status::NotFound:
-            finish(request, LyricsResult::notFound(), context, done);
+            finish(request, generation, LyricsResult::notFound(), context, done);
             break;
         case LrclibClient::Status::Failed:
-            finish(request, LyricsResult::failed(), context, done);
+            finish(request, generation, LyricsResult::failed(), context, done);
             break;
         }
     });
 }
 
-void LyricsService::finish(const LyricsRequest &request, LyricsResult result, QObject *context, const Callback &done)
+void LyricsService::finish(const LyricsRequest &request, quint64 generation, LyricsResult result, QObject *context, const Callback &done)
 {
+    if (restartIfStale(request, generation, context, done)) {
+        return;
+    }
     if (result.status != LyricsResult::Status::Failed) {
         m_cache.insert(request.songId, result.value());
     }

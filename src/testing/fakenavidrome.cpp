@@ -791,7 +791,9 @@ MockResponse FakeNavidrome::handleSubsonic(const MockRequest &request)
         for (const QString &name : std::as_const(names)) {
             extensions.append(QJsonObject{{"name", name}, {"versions", QJsonArray{1}}});
         }
-        return jsonResponse(subsonicOk({{"openSubsonicExtensions", extensions}}));
+        MockResponse response = jsonResponse(subsonicOk({{"openSubsonicExtensions", extensions}}));
+        response.delayMs = extensionsDelayMs;
+        return response;
     }
     if (endpoint == QLatin1String("getLyricsBySongId") || endpoint == QLatin1String("getLyrics")) {
         MockResponse response = handleLyrics(endpoint, parameters);
