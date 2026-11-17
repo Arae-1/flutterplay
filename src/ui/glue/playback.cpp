@@ -84,7 +84,9 @@ bool Playback::initialize(const MpvPlayer::Options &options, QString *error)
     }
     m_controller = std::make_unique<PlaybackController>(&m_player, &m_queue);
     m_schedule = std::make_unique<QueueSchedule>(&m_queue, m_controller.get());
-    m_links = std::make_unique<SongLinks>(m_session, m_controller.get());
+    m_details = std::make_unique<SongDetails>(m_session);
+    m_filler = std::make_unique<QueueSongFiller>(&m_queue, m_details.get());
+    m_links = std::make_unique<SongLinks>(m_details.get(), m_controller.get());
     // The options go to the controller now, and again at each change.
     m_controller->setReplayGain(m_replayGain.settings());
     connect(&m_replayGain, &ReplayGain::settingsChanged, this, [this]() {
@@ -329,6 +331,9 @@ void Playback::bindServer()
     }
     m_sync.reset();
     m_client = client;
+    if (m_details) {
+        m_details->reset();
+    }
     if (m_links) {
         m_links->reset();
     }

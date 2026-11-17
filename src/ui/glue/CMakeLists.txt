@@ -27,12 +27,14 @@ araeplay_add_module(uiglue
         playlists.cpp
         queueschedule.cpp
         queuesharing.cpp
+        queuesongfiller.cpp
         replaygain.cpp
         scrobbler.cpp
         search.cpp
         session.cpp
         streamformat.cpp
         shortcutregistry.cpp
+        songdetails.cpp
         songlinks.cpp
         trayicon.cpp
         trayitem.cpp

@@ -9,7 +9,9 @@
 #include "ui/glue/equalizer.h"
 #include "ui/glue/queueschedule.h"
 #include "ui/glue/queuesharing.h"
+#include "ui/glue/queuesongfiller.h"
 #include "ui/glue/replaygain.h"
+#include "ui/glue/songdetails.h"
 #include "ui/glue/songlinks.h"
 
 #include <QObject>
@@ -259,6 +261,8 @@ private:
     std::unique_ptr<PlaybackController> m_controller;
     std::unique_ptr<QueueSchedule> m_schedule;
     std::unique_ptr<QueueSharing> m_sharing;
+    std::unique_ptr<SongDetails> m_details;
+    std::unique_ptr<QueueSongFiller> m_filler;
     std::unique_ptr<SongLinks> m_links;
     std::unique_ptr<PlayQueueSync> m_sync;
     DiscoveryPublisher *m_publisher = nullptr;

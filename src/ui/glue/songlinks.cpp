@@ -1,24 +1,34 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/glue/songlinks.h"
 
-#include "core/api/subsonicclient.h"
 #include "core/player/playbackcontroller.h"
-#include "ui/glue/session.h"
+#include "ui/glue/songdetails.h"
 
 namespace Araeplay
 {
-SongLinks::SongLinks(Session *session, PlaybackController *controller, QObject *parent)
+SongLinks::SongLinks(SongDetails *details, PlaybackController *controller, QObject *parent)
     : QObject(parent)
-    , m_session(session)
+    , m_details(details)
     , m_controller(controller)
 {
     connect(m_controller, &PlaybackController::currentSongInfoChanged, this, &SongLinks::update);
+    connect(m_details, &SongDetails::found, this, [this](const Song &song) {
+        if (m_asked.remove(song.id)) {
+            m_answers.insert(song.id, Ids{song.artistId, song.albumId});
+            update();
+        }
+    });
+    connect(m_details, &SongDetails::missing, this, [this](const QString &songId) {
+        if (m_asked.remove(songId)) {
+            m_answers.insert(songId, Ids{});
+            update();
+        }
+    });
     update();
 }
 
 void SongLinks::reset()
 {
-    ++m_serial;
     m_answers.clear();
     m_asked.clear();
     update();
@@ -40,8 +50,9 @@ void SongLinks::update()
                 if (ids.albumId.isEmpty()) {
                     ids.albumId = answer->albumId;
                 }
-            } else if (!song.id.isEmpty()) {
-                lookUp(song.id);
+            } else if (!song.id.isEmpty() && !m_asked.contains(song.id)) {
+                m_asked.insert(song.id);
+                m_details->request({song.id});
             }
         }
     }
@@ -50,23 +61,5 @@ void SongLinks::update()
         m_albumId = ids.albumId;
         Q_EMIT changed();
     }
-}
-
-void SongLinks::lookUp(const QString &songId)
-{
-    SubsonicClient *client = m_session->subsonic();
-    if (!client || m_asked.contains(songId)) {
-        return;
-    }
-    m_asked.insert(songId);
-    const quint64 serial = m_serial;
-    client->getSong(songId, this, [this, serial, songId](ApiResult<Song> result) {
-        if (serial != m_serial) {
-            return;
-        }
-        m_asked.remove(songId);
-        m_answers.insert(songId, result.ok() ? Ids{result.value().artistId, result.value().albumId} : Ids{});
-        update();
-    });
 }
 } // namespace Araeplay

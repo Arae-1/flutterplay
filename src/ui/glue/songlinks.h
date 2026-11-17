@@ -11,14 +11,14 @@
 namespace Araeplay
 {
 class PlaybackController;
-class Session;
+class SongDetails;
 
 /// The artist id and the album id of the current song, for the links in the user interface.
 ///
 /// A song of a group has the names, but no ids: the group sends the song id, the title, the artist, and the album only. When the current
-/// song has no artist id or no album id, the object asks the server (getSong) for the song and uses the ids of the answer.
-/// The object asks once for each song id. It keeps the answer, also when the server has no such song or does not answer. Then the
-/// ids stay empty, and the interface shows plain text. A change of the server clears the answers. The object does not write to the server.
+/// song has no artist id or no album id, the object asks SongDetails for the song (library cache first, then the server) and uses the
+/// ids of the answer. The object asks once for each song id. It keeps the answer, also when nobody has such a song. Then the
+/// ids stay empty, and the interface shows plain text. reset() clears the answers. The object does not write to the server.
 class SongLinks : public QObject
 {
     Q_OBJECT
@@ -27,8 +27,8 @@ class SongLinks : public QObject
     Q_PROPERTY(QString albumId READ albumId NOTIFY changed)
 
 public:
-    /// The session and the controller must outlive the object.
-    SongLinks(Session *session, PlaybackController *controller, QObject *parent = nullptr);
+    /// The details and the controller must outlive the object.
+    SongLinks(SongDetails *details, PlaybackController *controller, QObject *parent = nullptr);
 
     QString artistId() const
     {
@@ -52,15 +52,13 @@ private:
     };
 
     void update();
-    void lookUp(const QString &songId);
 
-    Session *m_session;
+    SongDetails *m_details;
     PlaybackController *m_controller;
-    /// The answers by song id. An id of a song that the server could not give has empty values.
+    /// The answers by song id. An id of a song that nobody could give has empty values.
     QHash<QString, Ids> m_answers;
     /// The song ids with a request that has not ended.
     QSet<QString> m_asked;
-    quint64 m_serial = 0;
     QString m_artistId;
     QString m_albumId;
 };

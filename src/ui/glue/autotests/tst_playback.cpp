@@ -4,7 +4,9 @@
 #include "testing/fakediscovery.h"
 #include "testing/fakenavidrome.h"
 #include "testing/memorycredentialstore.h"
+#include "ui/glue/annotations.h"
 #include "ui/glue/playback.h"
+#include "ui/glue/search.h"
 #include "ui/glue/session.h"
 
 #include <KLocalizedString>
@@ -16,6 +18,7 @@
 #include <QTest>
 
 #include <clocale>
+#include <cmath>
 #include <functional>
 
 using namespace Araeplay;
@@ -771,21 +774,29 @@ private Q_SLOTS:
         QCOMPARE(f->playback.queue()->count(), 0);
     }
 
-    /// A song without the artist id and the album id (a song of a group) gets them from the server. The server is asked once for each song id.
-    void theLinksOfASongWithoutIdsComeFromOneLookupForEachSongId()
+    /// A song of a group: the song id and the texts, and nothing else.
+    static Song bareSong(const QString &id)
+    {
+        Song song;
+        song.id = id;
+        song.title = QStringLiteral("Title");
+        song.artistName = QStringLiteral("Artist");
+        song.albumName = QStringLiteral("Album");
+        song.durationMs = 123'000;
+        song.coverArtId = id;
+        return song;
+    }
+
+    /// A song without the artist id and the album id (a song of a group) gets them from the library cache. When the cache has no such song,
+    /// the server is asked once for each song id.
+    void theLinksOfASongWithoutIdsComeFromTheCacheAndOneLookupForEachSongIdOfTheServer()
     {
         FakeNavidrome server(1, 1, 5);
+        server.removedSongs = {QStringLiteral("s0-0-4")};
         QVERIFY(server.start());
         auto f = makeFixture(server);
         waitForLibrary(f->session);
-        const auto bare = [](const QString &id) {
-            Song song;
-            song.id = id;
-            song.title = QStringLiteral("Title");
-            song.artistName = QStringLiteral("Artist");
-            song.albumName = QStringLiteral("Album");
-            return song;
-        };
+        server.removedSongs.clear(); // The song s0-0-4 is on the server, but not in the library cache.
         SongLinks *links = f->playback.currentLinks();
         QVERIFY(links);
         QSignalSpy changed(links, &SongLinks::changed);
@@ -794,36 +805,127 @@ private Q_SLOTS:
         };
         server.clearHits();
 
-        // The ids are empty until the answer of the server comes.
-        f->playback.queue()->replace({bare(QStringLiteral("s0-0-1")), bare(QStringLiteral("s0-0-1")), bare(QStringLiteral("s0-0-2")), bare(QStringLiteral("s9-9-9"))});
+        // The ids are empty until the answer comes. A song of the cache needs no request of the server.
+        f->playback.queue()->replace({bareSong(QStringLiteral("s0-0-1")), bareSong(QStringLiteral("s0-0-1")), bareSong(QStringLiteral("s0-0-4")), bareSong(QStringLiteral("s9-9-9"))});
         QVERIFY(links->artistId().isEmpty());
         QVERIFY(links->albumId().isEmpty());
         QTRY_COMPARE(links->artistId(), QStringLiteral("ar0"));
         QCOMPARE(links->albumId(), QStringLiteral("al0-0"));
         QCOMPARE(changed.count(), 1);
-        QCOMPARE(lookups(), 1);
+        // The queue holds two songs that the cache lacks. Each gets one request.
+        QTRY_COMPARE(lookups(), 2);
 
-        // The same song id again: no request. Another song id: one request.
+        // The same song id again, and a song that came from the server: no request.
         QVERIFY(f->playback.queue()->setCurrentIndex(1));
         QCOMPARE(links->artistId(), QStringLiteral("ar0"));
         QVERIFY(f->playback.queue()->setCurrentIndex(2));
-        QTRY_COMPARE(lookups(), 2);
         QTRY_COMPARE(links->albumId(), QStringLiteral("al0-0"));
         QVERIFY(f->playback.queue()->setCurrentIndex(0));
         QCOMPARE(links->artistId(), QStringLiteral("ar0"));
         QCOMPARE(lookups(), 2);
 
-        // A song that the server does not have keeps empty ids, and the server is asked once.
+        // A song that nobody has keeps empty ids, and the server is asked once.
         QVERIFY(f->playback.queue()->setCurrentIndex(3));
-        QTRY_COMPARE(lookups(), 3);
         QTest::qWait(200);
         QVERIFY(links->artistId().isEmpty());
         QVERIFY(links->albumId().isEmpty());
         QVERIFY(f->playback.queue()->setCurrentIndex(0));
         QVERIFY(f->playback.queue()->setCurrentIndex(3));
         QTest::qWait(200);
-        QCOMPARE(lookups(), 3);
+        QCOMPARE(lookups(), 2);
         QVERIFY(links->artistId().isEmpty());
+    }
+
+    /// The songs of a group get their data from the library cache of the device: the star, the ReplayGain values, the album, the artist,
+    /// and the bit rate. The texts and the length stay as the group gave them.
+    void aSongOfAGroupGetsItsDataFromTheLibraryCache()
+    {
+        FakeNavidrome server(1, 1, 5);
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(f->session);
+        server.clearHits();
+
+        f->playback.queue()->replace({bareSong(QStringLiteral("s0-0-0")), bareSong(QStringLiteral("s0-0-1"))});
+        QTRY_VERIFY(!f->playback.queue()->songAt(1).albumId.isEmpty());
+        QTRY_VERIFY(!f->playback.queue()->songAt(0).albumId.isEmpty());
+        const Song starred = f->playback.queue()->songAt(0);
+        const Song plain = f->playback.queue()->songAt(1);
+        QVERIFY(starred.isStarred()); // The fake server starts with this song as a favorite.
+        QVERIFY(!plain.isStarred());
+        QCOMPARE(starred.albumId, QStringLiteral("al0-0"));
+        QCOMPARE(starred.artistId, QStringLiteral("ar0"));
+        QVERIFY(starred.bitRate > 0);
+        const auto gain = FakeNavidrome::replayGainOf(0, 0);
+        QVERIFY(gain);
+        QCOMPARE(starred.replayGainTrackGain, gain->trackGain);
+        QCOMPARE(starred.replayGainAlbumGain, gain->albumGain);
+        QCOMPARE(starred.replayGainTrackPeak, gain->trackPeak);
+        QCOMPARE(starred.replayGainAlbumPeak, gain->albumPeak);
+        // The texts, the length, and the cover of the row are the ones of the group.
+        QCOMPARE(starred.title, QStringLiteral("Title"));
+        QCOMPARE(starred.artistName, QStringLiteral("Artist"));
+        QCOMPARE(starred.albumName, QStringLiteral("Album"));
+        QCOMPARE(starred.durationMs, 123'000);
+        QCOMPARE(starred.coverArtId, QStringLiteral("s0-0-0"));
+        // The cache has both songs, so the server was not asked.
+        QCOMPARE(server.hits(QStringLiteral("/rest/getSong")), 0);
+    }
+
+    /// A song that the cache lacks comes from one call of getSong. A song that nobody has stays as the group gave it.
+    void aSongOfAGroupThatTheCacheLacksComesFromTheServerAndAMissingSongStaysPlain()
+    {
+        FakeNavidrome server(1, 1, 5);
+        server.removedSongs = {QStringLiteral("s0-0-4")};
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(f->session);
+        server.removedSongs.clear(); // The song s0-0-4 is on the server, but not in the library cache.
+        server.clearHits();
+
+        f->playback.queue()->replace({bareSong(QStringLiteral("s0-0-4")), bareSong(QStringLiteral("s9-9-9"))});
+        QTRY_COMPARE(f->playback.queue()->songAt(0).albumId, QStringLiteral("al0-0"));
+        QTRY_COMPARE(server.hits(QStringLiteral("/rest/getSong")), 2);
+        QTest::qWait(200);
+        const Song missing = f->playback.queue()->songAt(1);
+        QVERIFY(missing.albumId.isEmpty());
+        QVERIFY(missing.artistId.isEmpty());
+        QVERIFY(!missing.isStarred());
+        QVERIFY(std::isnan(missing.replayGainTrackGain));
+        QCOMPARE(missing.title, QStringLiteral("Title"));
+        QCOMPARE(missing.durationMs, 123'000);
+        // A song that nobody has is not asked for again.
+        f->playback.queue()->replace({bareSong(QStringLiteral("s9-9-9")), bareSong(QStringLiteral("s9-9-9"))});
+        QTest::qWait(300);
+        QCOMPARE(server.hits(QStringLiteral("/rest/getSong")), 2);
+    }
+
+    /// The data of a song of a group follows the star that the user sets: the queue shows it at once, and a failed call puts it back.
+    void theStarOfASongOfAGroupTogglesAndRollsBack()
+    {
+        FakeNavidrome server(1, 1, 5);
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(f->session);
+        Search search(&f->session);
+        Annotations annotations(&f->session, &f->playback, &search);
+
+        f->playback.queue()->replace({bareSong(QStringLiteral("s0-0-1"))});
+        QTRY_VERIFY(!f->playback.queue()->songAt(0).albumId.isEmpty());
+        QVERIFY(!f->playback.queue()->songAt(0).isStarred());
+
+        annotations.setStarred(QVariant::fromValue(f->playback.queue()->songAt(0)), true);
+        QVERIFY(f->playback.queue()->songAt(0).isStarred());
+        QTRY_VERIFY(server.starredIds.contains(QStringLiteral("s0-0-1")));
+
+        // A failed call: the heart goes back, and the other data of the song stays.
+        server.failingEndpoint = QStringLiteral("unstar");
+        annotations.setStarred(QVariant::fromValue(f->playback.queue()->songAt(0)), false);
+        QVERIFY(!f->playback.queue()->songAt(0).isStarred());
+        QTRY_VERIFY(!annotations.errorMessage().isEmpty());
+        QVERIFY(f->playback.queue()->songAt(0).isStarred());
+        QCOMPARE(f->playback.queue()->songAt(0).albumId, QStringLiteral("al0-0"));
+        QCOMPARE(f->playback.queue()->songAt(0).durationMs, 123'000);
     }
 
     /// A song that has its ids needs no request.
