@@ -336,6 +336,176 @@ private Q_SLOTS:
         QCOMPARE(server.playQueue.ids, kIds);
     }
 
+    void theLocalCopyIsWrittenWithEachServerWriteAndNotBeforeTheRestore()
+    {
+        FakeNavidrome server(1, 1, 3);
+        server.playQueue = {kIds, 0, 0, {}, {}};
+        QVERIFY(server.start());
+        auto client = makeClient(server);
+        PlayQueueModel queue;
+        PlayQueueSync sync(client.get(), &queue, fastTiming());
+        QList<QStringList> copies;
+        sync.setLocalSaveFunction([&copies](const QStringList &ids, int, qint64) {
+            copies.append(ids);
+        });
+        connect(&sync, &PlayQueueSync::restored, &queue, [&queue](const ServerPlayQueue &stored) {
+            queue.replace(stored.songs, stored.currentIndex);
+        });
+        QSignalSpy restored(&sync, &PlayQueueSync::restored);
+        sync.restore();
+        QVERIFY(restored.wait(10000));
+        // The restored queue is not a change of the user: nothing is written.
+        QTest::qWait(300);
+        QVERIFY(copies.isEmpty());
+        QCOMPARE(server.playQueueSaves, 0);
+
+        queue.append(songs({QStringLiteral("s0-0-2")}));
+        QTRY_COMPARE_WITH_TIMEOUT(server.playQueueSaves, 1, 10000);
+        QCOMPARE(copies.size(), 1);
+        QCOMPARE(copies.first(), server.playQueue.ids);
+    }
+
+    void aSuspendedSyncWritesNoLocalCopy()
+    {
+        FakeNavidrome server(1, 1, 3);
+        QVERIFY(server.start());
+        auto client = makeClient(server);
+        PlayQueueModel queue;
+        PlayQueueSync sync(client.get(), &queue, fastTiming());
+        int copies = 0;
+        sync.setLocalSaveFunction([&copies](const QStringList &, int, qint64) {
+            ++copies;
+        });
+        sync.skipRestore();
+        sync.setSuspended(true);
+        queue.append(songs({QStringLiteral("s0-0-1")}));
+        sync.setPlaying(true);
+        sync.setPlaying(false);
+        QTest::qWait(400);
+        QCOMPARE(copies, 0);
+        QCOMPARE(server.playQueueSaves, 0);
+    }
+
+    void theLocalCopyFillsTheQueueWhenTheServerCannotBeRead()
+    {
+        FakeNavidrome server(1, 1, 3);
+        server.playQueue = {kIds, 0, 0, {}, QStringLiteral("other app")};
+        server.failingEndpoint = QStringLiteral("getPlayQueueByIndex");
+        QVERIFY(server.start());
+        auto client = makeClient(server);
+        PlayQueueModel queue;
+        PlayQueueSync sync(client.get(), &queue, fastTiming());
+        QList<QStringList> copies;
+        sync.setLocalSaveFunction([&copies](const QStringList &ids, int, qint64) {
+            copies.append(ids);
+        });
+        connect(&sync, &PlayQueueSync::restored, &queue, [&queue](const ServerPlayQueue &stored) {
+            queue.replace(stored.songs, stored.currentIndex);
+        });
+        QSignalSpy failed(&sync, &PlayQueueSync::restoreFailed);
+        QSignalSpy restored(&sync, &PlayQueueSync::restored);
+        sync.restore();
+        QVERIFY(failed.wait(10000));
+
+        const QStringList copyIds{QStringLiteral("c1"), QStringLiteral("c2")};
+        sync.useLocalCopy(ServerPlayQueue{songs(copyIds), 1, 500, {}, {}});
+        QCOMPARE(restored.count(), 1);
+        QCOMPARE(queue.currentIndex(), 1);
+        QVERIFY(!sync.isEnabled());
+        // The restored queue is not a change of the user. The server stays as it is.
+        QTest::qWait(300);
+        QVERIFY(copies.isEmpty());
+        QCOMPARE(server.playQueueSaves, 0);
+
+        // A change of the user goes to the local copy only.
+        queue.append(songs({QStringLiteral("c3")}));
+        QTRY_COMPARE_WITH_TIMEOUT(copies.size(), 1, 10000);
+        QCOMPARE(copies.first(), (QStringList{QStringLiteral("c1"), QStringLiteral("c2"), QStringLiteral("c3")}));
+        QCOMPARE(server.playQueueSaves, 0);
+    }
+
+    void theServerQueueReplacesAnUntouchedLocalCopyWhenTheServerIsBack()
+    {
+        FakeNavidrome server(1, 1, 3);
+        server.playQueue = {kIds, 2, 0, {}, QStringLiteral("other app")};
+        server.failingEndpoint = QStringLiteral("getPlayQueueByIndex");
+        QVERIFY(server.start());
+        auto client = makeClient(server);
+        PlayQueueModel queue;
+        PlayQueueSync sync(client.get(), &queue, fastTiming());
+        connect(&sync, &PlayQueueSync::restored, &queue, [&queue](const ServerPlayQueue &stored) {
+            queue.replace(stored.songs, stored.currentIndex);
+        });
+        QSignalSpy failed(&sync, &PlayQueueSync::restoreFailed);
+        sync.restore();
+        QVERIFY(failed.wait(10000));
+        sync.useLocalCopy(ServerPlayQueue{songs({QStringLiteral("c1")}), 0, 0, {}, {}});
+        QCOMPARE(queue.count(), 1);
+
+        server.failingEndpoint.clear();
+        QSignalSpy restored(&sync, &PlayQueueSync::restored);
+        sync.restore();
+        QVERIFY(restored.wait(10000));
+        QVERIFY(sync.isEnabled());
+        QCOMPARE(queue.count(), 3);
+        QCOMPARE(queue.currentIndex(), 2);
+    }
+
+    void aChangeOfTheUserBeatsTheLocalCopyAndTheServerQueue()
+    {
+        FakeNavidrome server(1, 1, 3);
+        server.playQueue = {kIds, 0, 0, {}, QStringLiteral("other app")};
+        server.failingEndpoint = QStringLiteral("getPlayQueueByIndex");
+        QVERIFY(server.start());
+        auto client = makeClient(server);
+        PlayQueueModel queue;
+        PlayQueueSync sync(client.get(), &queue, fastTiming());
+        QList<QStringList> copies;
+        sync.setLocalSaveFunction([&copies](const QStringList &ids, int, qint64) {
+            copies.append(ids);
+        });
+        QSignalSpy failed(&sync, &PlayQueueSync::restoreFailed);
+        QSignalSpy restored(&sync, &PlayQueueSync::restored);
+        sync.restore();
+        QVERIFY(failed.wait(10000));
+        // The user changes the queue while the copy is read.
+        queue.append(songs({QStringLiteral("u1")}));
+        QCOMPARE(copies.size(), 0);
+        sync.useLocalCopy(ServerPlayQueue{songs({QStringLiteral("c1")}), 0, 0, {}, {}});
+        QCOMPARE(restored.count(), 0);
+        QTRY_COMPARE_WITH_TIMEOUT(copies.size(), 1, 10000);
+        QCOMPARE(copies.first(), (QStringList{QStringLiteral("u1")}));
+
+        // When the server is back, the change of the user is written to it.
+        server.failingEndpoint.clear();
+        sync.restore();
+        QTRY_COMPARE_WITH_TIMEOUT(server.playQueueSaves, 1, 10000);
+        QCOMPARE(server.playQueue.ids, (QStringList{QStringLiteral("u1")}));
+        QCOMPARE(restored.count(), 0);
+    }
+
+    void anEmptyLocalCopyStartsTheLocalWrites()
+    {
+        FakeNavidrome server(1, 1, 3);
+        server.failingEndpoint = QStringLiteral("getPlayQueueByIndex");
+        QVERIFY(server.start());
+        auto client = makeClient(server);
+        PlayQueueModel queue;
+        PlayQueueSync sync(client.get(), &queue, fastTiming());
+        QList<QStringList> copies;
+        sync.setLocalSaveFunction([&copies](const QStringList &ids, int, qint64) {
+            copies.append(ids);
+        });
+        QSignalSpy failed(&sync, &PlayQueueSync::restoreFailed);
+        QSignalSpy restored(&sync, &PlayQueueSync::restored);
+        sync.restore();
+        QVERIFY(failed.wait(10000));
+        sync.useLocalCopy(ServerPlayQueue());
+        QCOMPARE(restored.count(), 0);
+        queue.append(songs({QStringLiteral("u1")}));
+        QTRY_COMPARE_WITH_TIMEOUT(copies.size(), 1, 10000);
+    }
+
     void aLocalChangeBeforeTheAnswerWins()
     {
         FakeNavidrome server(1, 1, 3);

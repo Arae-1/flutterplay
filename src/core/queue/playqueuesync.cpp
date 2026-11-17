@@ -42,9 +42,30 @@ void PlayQueueSync::handleQueueChange()
     }
     if (!m_enabled) {
         m_localChange = true;
-        return;
+        if (!m_localEnabled) {
+            return;
+        }
     }
     m_saveTimer.start();
+}
+
+void PlayQueueSync::useLocalCopy(const ServerPlayQueue &copy)
+{
+    if (m_enabled || m_localEnabled) {
+        return;
+    }
+    m_localEnabled = true;
+    if (m_localChange) {
+        // The user changed the queue while the copy was read. The changes of the user win.
+        m_saveTimer.start();
+        return;
+    }
+    if (copy.songs.isEmpty()) {
+        return;
+    }
+    m_applying = true;
+    Q_EMIT restored(copy);
+    m_applying = false;
 }
 
 void PlayQueueSync::restore()
@@ -99,17 +120,23 @@ void PlayQueueSync::flush()
 void PlayQueueSync::saveNow()
 {
     m_saveTimer.stop();
-    if (!m_enabled || m_suspended) {
-        return;
-    }
-    if (m_saving) {
-        m_savePending = true;
+    if ((!m_enabled && !m_localEnabled) || m_suspended) {
         return;
     }
     QStringList ids;
     ids.reserve(m_queue->count());
     for (const Song &song : m_queue->songs()) {
         ids.append(song.id);
+    }
+    if (m_saveLocal) {
+        m_saveLocal(ids, m_queue->currentIndex(), m_positionMs);
+    }
+    if (!m_enabled) {
+        return;
+    }
+    if (m_saving) {
+        m_savePending = true;
+        return;
     }
     m_saving = true;
     const auto finish = [this](ApiResult<Nothing> result) {
