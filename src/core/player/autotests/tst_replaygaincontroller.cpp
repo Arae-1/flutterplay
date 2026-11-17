@@ -212,6 +212,26 @@ private Q_SLOTS:
         QCOMPARE(f->player.appliedGain().value_or(99.0), -1.0);
     }
 
+    void newDataOfTheSongThatPlaysReachesTheGainWithoutALoad()
+    {
+        // A song of a group has no gain values at first. The values come later with updateSong().
+        auto f = makeFixture(Mode::Track, {song(QStringLiteral("a"), QStringLiteral("x"), std::nan(""), std::nan("")), song(QStringLiteral("b"), QStringLiteral("x"), std::nan(""), std::nan(""))});
+        QVERIFY(start(*f));
+        QCOMPARE(f->player.appliedGain().value_or(99.0), 0.0);
+        f->queue.updateSong(QStringLiteral("a"), [](Song &changed) {
+            changed.replayGainTrackGain = -5.0;
+        });
+        QTRY_COMPARE_WITH_TIMEOUT(f->player.appliedGain().value_or(99.0), -5.0, waitMs);
+        // The same song goes on. It does not load again.
+        QCOMPARE(f->loaded->size(), 1);
+        // The data of the next song reaches the next file before it starts.
+        f->queue.updateSong(QStringLiteral("b"), [](Song &changed) {
+            changed.replayGainTrackGain = -7.0;
+        });
+        QVERIFY(waitForFile(*f, 2));
+        QCOMPARE(f->player.appliedGain().value_or(99.0), -7.0);
+    }
+
     void aJumpOfTheUserLoadsTheSongWithItsGain()
     {
         auto f = makeFixture(Mode::Track, {song(QStringLiteral("a"), QStringLiteral("x"), -2.0, 0.0), song(QStringLiteral("b"), QStringLiteral("x"), -8.0, 0.0)});

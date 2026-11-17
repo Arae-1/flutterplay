@@ -364,6 +364,9 @@ private:
     /// Give the controller the song that follows the song that the player plays now.
     void updateUpcoming(const GroupState &state);
     Song songFor(quint64 itemId, const GroupState &state) const;
+    /// The song of an item for the player: the entry of the queue of the player when it has one (it can hold data that the
+    /// application filled in, for example the ReplayGain values), else the song of the resolver.
+    Song upcomingSong(quint64 itemId, const GroupState &state) const;
     void refreshModels();
     void scheduleReconcile();
 

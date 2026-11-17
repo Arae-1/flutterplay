@@ -188,6 +188,13 @@ GroupPlayback::GroupPlayback(PlaybackController &controller, const Config &confi
     m_advanceTimer.setSingleShot(true);
     m_advanceTimer.setInterval(config.advanceTimeoutMs);
     connect(&m_advanceTimer, &QTimer::timeout, this, &GroupPlayback::advanceTimedOut);
+    // The application can change the data of a queue entry later (it fills the ReplayGain values). The controller gets the new song.
+    connect(&m_queueOfPlayer, &QAbstractItemModel::dataChanged, this, [this] {
+        const int row = m_inGroup && m_upcomingGiven != 0 ? rowOf(m_upcomingGiven) : -1;
+        if (row >= 0) {
+            m_controller.setUpcoming(m_queueOfPlayer.songAt(row));
+        }
+    });
     connect(&m_controller, &PlaybackController::songFinished, this, &GroupPlayback::onSongFinished);
     connect(&m_controller, &PlaybackController::songFailed, this, &GroupPlayback::onSongFailed);
     connect(&m_controller, &PlaybackController::fileLoaded, this, [this] { m_hostFailures = 0; });
@@ -1067,7 +1074,13 @@ void GroupPlayback::updateUpcoming(const GroupState &state)
         return;
     }
     m_upcomingGiven = wanted;
-    m_controller.setUpcoming(wanted != 0 ? std::optional<Song>(songFor(wanted, state)) : std::nullopt);
+    m_controller.setUpcoming(wanted != 0 ? std::optional<Song>(upcomingSong(wanted, state)) : std::nullopt);
+}
+
+Song GroupPlayback::upcomingSong(quint64 itemId, const GroupState &state) const
+{
+    const int row = rowOf(itemId);
+    return row >= 0 ? m_queueOfPlayer.songAt(row) : songFor(itemId, state);
 }
 
 bool GroupPlayback::waitsForOwnEnd(const GroupState &state) const

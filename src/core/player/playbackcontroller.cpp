@@ -41,6 +41,9 @@ PlaybackController::PlaybackController(MpvPlayer *player, PlayQueueModel *queue,
 
     connect(m_queue, &PlayQueueModel::currentSongChanged, this, &PlaybackController::handleQueueSongChanged);
     connect(m_queue, &PlayQueueModel::currentSongDataChanged, this, &PlaybackController::currentSongInfoChanged);
+    // New data of a song (for example the ReplayGain values of a song of a group) can change the gain of the song that plays and of the
+    // next song. A gain changes the volume only, never the timing. updatePrefetch() does nothing when the values are the same.
+    connect(m_queue, &QAbstractItemModel::dataChanged, this, &PlaybackController::updatePrefetch);
     connect(m_queue, &PlayQueueModel::repeatChanged, this, [this]() {
         m_repeatsDone = 0;
     });
