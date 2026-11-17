@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core/api/subsonicparser.h"
 
+#include "core/api/redaction.h"
+
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonValue>
@@ -96,7 +98,7 @@ ApiResult<QJsonObject> parseEnvelope(const QByteArray &body)
     const int code = error.value(QStringLiteral("code")).toInt();
     const QString message = error.value(QStringLiteral("message")).toString();
     const bool isAuthError = code == kErrorWrongCredentials || code == kErrorTokenAuthNotSupported;
-    return ApiError{isAuthError ? ApiError::Kind::Auth : ApiError::Kind::Server, message, code};
+    return ApiError{isAuthError ? ApiError::Kind::Auth : ApiError::Kind::Server, redactText(message), code};
 }
 
 ServerInfo parseServerInfo(const QJsonObject &response)

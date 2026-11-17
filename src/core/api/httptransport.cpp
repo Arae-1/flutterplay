@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core/api/httptransport.h"
 
+#include "core/api/redaction.h"
+
 #include <QMetaObject>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
@@ -47,6 +49,12 @@ protected:
         return -1;
     }
 };
+
+/// The error text of Qt without the secrets. The text of Qt for a failed request can hold the full address, with the login token.
+QString errorTextOf(const QNetworkReply *reply)
+{
+    return redactText(reply->errorString());
+}
 
 /// True when the text of a failed handshake shows that the peer did not answer with TLS. OpenSSL gives these texts when the
 /// first bytes of the answer are not a TLS record, for example the text of an HTTP error.
@@ -157,17 +165,17 @@ ApiResult<QByteArray> HttpTransport::takeBody(QNetworkReply *reply)
             return ApiError{ApiError::Kind::Certificate, certificate, 0};
         }
         const bool plainPeer = showsPlainPeer(reply->errorString()) && reply->url().scheme() == QLatin1String("https");
-        return ApiError{plainPeer ? ApiError::Kind::NotTls : ApiError::Kind::TlsFailed, reply->errorString(), 0};
+        return ApiError{plainPeer ? ApiError::Kind::NotTls : ApiError::Kind::TlsFailed, errorTextOf(reply), 0};
     }
     if (reply->url().scheme() == QLatin1String("http") && isPlainRequestOnTlsPort(status, reply->readAll())) {
-        return ApiError{ApiError::Kind::NeedsTls, reply->errorString(), status};
+        return ApiError{ApiError::Kind::NeedsTls, errorTextOf(reply), status};
     }
     if (status == 401 || status == 403 || networkError == QNetworkReply::AuthenticationRequiredError) {
-        return ApiError{ApiError::Kind::Auth, reply->errorString(), status};
+        return ApiError{ApiError::Kind::Auth, errorTextOf(reply), status};
     }
     if (status != 0) {
-        return ApiError{ApiError::Kind::Http, reply->errorString(), status};
+        return ApiError{ApiError::Kind::Http, errorTextOf(reply), status};
     }
-    return ApiError{ApiError::Kind::Network, reply->errorString(), static_cast<int>(networkError)};
+    return ApiError{ApiError::Kind::Network, errorTextOf(reply), static_cast<int>(networkError)};
 }
 } // namespace Araeplay

@@ -6,6 +6,8 @@
 #include "testing/mockhttpserver.h"
 
 #include <QNetworkAccessManager>
+#include <QRegularExpression>
+#include <QStringList>
 #include <QTest>
 
 using namespace Araeplay;
@@ -40,6 +42,17 @@ bool authenticated(const MockRequest &request)
     const QString salt = request.query.queryItemValue(QStringLiteral("s"));
     return request.query.queryItemValue(QStringLiteral("u")) == kUser && !salt.isEmpty()
         && request.query.queryItemValue(QStringLiteral("t")) == SubsonicAuth::makeToken(kPassword, salt);
+}
+
+QStringList g_logLines;
+QtMessageHandler g_previousHandler = nullptr;
+
+void collectLog(QtMsgType type, const QMessageLogContext &context, const QString &message)
+{
+    g_logLines.append(message);
+    if (g_previousHandler) {
+        g_previousHandler(type, context, message);
+    }
 }
 } // namespace
 
@@ -163,6 +176,61 @@ private Q_SLOTS:
         QVERIFY(!capture.result().ok());
         QCOMPARE(int(capture.result().error().kind), kind);
         QCOMPARE(capture.result().error().code, status);
+    }
+
+    void errorsAndLogsHoldNoSecrets_data()
+    {
+        QTest::addColumn<int>("status");
+        QTest::newRow("unauthorized") << 401;
+        QTest::newRow("not found") << 404;
+        QTest::newRow("server error") << 500;
+        QTest::newRow("refused connection") << 0;
+    }
+
+    void errorsAndLogsHoldNoSecrets()
+    {
+        QFETCH(int, status);
+        g_logLines.clear();
+        g_previousHandler = qInstallMessageHandler(collectLog);
+        QUrl url;
+        QStringList secrets;
+        {
+            MockHttpServer server;
+            QVERIFY(server.start());
+            server.setHandler([status](const MockRequest &) {
+                MockResponse response;
+                response.status = status == 0 ? 200 : status;
+                return response;
+            });
+            url = server.url();
+            SubsonicClient client(profileFor(url), kPassword, &m_transport);
+            if (status == 0) {
+                server.stop();
+            }
+            Capture<ServerInfo> capture;
+            client.ping(this, capture.callback());
+            QTRY_VERIFY(capture.done());
+            QVERIFY(!capture.result().ok());
+            const ApiError error = capture.result().error();
+            QVERIFY(!error.detail.isEmpty());
+            if (status != 0) {
+                const MockRequest request = server.requests().constFirst();
+                secrets = {request.query.queryItemValue(QStringLiteral("t")), request.query.queryItemValue(QStringLiteral("s"))};
+            } else {
+                const QUrlQuery query(client.requestUrl(QStringLiteral("ping")));
+                secrets = {query.queryItemValue(QStringLiteral("t")), query.queryItemValue(QStringLiteral("s"))};
+            }
+            qInstallMessageHandler(g_previousHandler);
+            for (const QString &secret : secrets) {
+                QVERIFY(!secret.isEmpty());
+                QVERIFY2(!error.detail.contains(secret), qPrintable(error.detail));
+            }
+            QVERIFY2(!error.detail.contains(kPassword), qPrintable(error.detail));
+        }
+        for (const QString &line : std::as_const(g_logLines)) {
+            QVERIFY2(!line.contains(kPassword), qPrintable(line));
+            QVERIFY2(!line.contains(QRegularExpression(QStringLiteral("[?&]t=[0-9a-f]{32}"))), qPrintable(line));
+        }
     }
 
     void answerThatIsNotJsonIsAParseError()
