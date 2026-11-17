@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/glue/playback.h"
 
+#include "core/library/libraryservice.h"
+#include "core/library/playqueuecopystore.h"
 #include "core/offline/offlinemanager.h"
 #include "core/queue/shuffle.h"
 #include "core/queue/starttrace.h"
@@ -10,6 +12,7 @@
 #include <KLocalizedString>
 
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QEventLoop>
 #include <QFileInfo>
 #include <QQuickItem>
@@ -360,9 +363,23 @@ void Playback::bindServer()
             done(ApiError{ApiError::Kind::Storage, QStringLiteral("There is no server."), 0});
         }
     });
+    // The local copy of the queue goes to the library cache of the profile. The database work runs on the thread of the library.
+    m_sync->setLocalSaveFunction([this](const QStringList &songIds, int currentIndex, qint64 positionMs) {
+        if (LibraryService *library = m_session->library()) {
+            const PlayQueueCopy copy{songIds, currentIndex, positionMs, QDateTime::currentMSecsSinceEpoch()};
+            library->run<bool>(
+                [copy](LibraryStore &store) {
+                    return PlayQueueCopyStore(store).save(copy);
+                },
+                this,
+                [](bool) {});
+        }
+    });
     connect(m_sync.get(), &PlayQueueSync::restored, this, [this](const ServerPlayQueue &stored) {
         m_controller->restore(stored.songs, stored.currentIndex, stored.positionMs);
     });
+    // The server wins when it answers. When it cannot be read, the queue comes from the local copy.
+    connect(m_sync.get(), &PlayQueueSync::restoreFailed, this, &Playback::restoreFromLocalCopy);
     connect(m_controller.get(), &PlaybackController::playingChanged, m_sync.get(), [this]() {
         m_sync->setPlaying(m_controller->isPlaying());
     });
@@ -374,6 +391,24 @@ void Playback::bindServer()
     } else {
         m_sync->skipRestore();
     }
+}
+
+void Playback::restoreFromLocalCopy()
+{
+    LibraryService *library = m_session->library();
+    if (!m_sync || !library) {
+        return;
+    }
+    PlayQueueSync *sync = m_sync.get();
+    library->run<ServerPlayQueue>(
+        [](LibraryStore &store) {
+            const PlayQueueCopy copy = PlayQueueCopyStore(store).load();
+            return PlayQueueCopyStore::toQueue(copy, store.songsByIds(copy.songIds));
+        },
+        sync,
+        [sync](ServerPlayQueue copy) {
+            sync->useLocalCopy(copy);
+        });
 }
 
 void Playback::setQueueSyncSuspended(bool suspended)

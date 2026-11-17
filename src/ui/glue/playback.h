@@ -237,6 +237,8 @@ private:
     void findMoreSongs(const Song &lastSong);
     /// Follow a change of the server of the session.
     void bindServer();
+    /// Read the local copy of the queue and give it to the sync. The sync uses it when the server queue could not be read.
+    void restoreFromLocalCopy();
     /// Make the group and its discovery.
     void createGroup();
     /// Read random songs of the library cache for the probe of the host. The library runs in another thread, so the sample

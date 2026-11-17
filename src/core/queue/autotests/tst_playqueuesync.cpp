@@ -336,7 +336,7 @@ private Q_SLOTS:
         QCOMPARE(server.playQueue.ids, kIds);
     }
 
-    void theLocalCopyIsWrittenWithEachServerWriteAndNotBeforeTheRestore()
+    void theLocalCopyFollowsTheRestoredQueueAndEachServerWrite()
     {
         FakeNavidrome server(1, 1, 3);
         server.playQueue = {kIds, 0, 0, {}, {}};
@@ -354,15 +354,15 @@ private Q_SLOTS:
         QSignalSpy restored(&sync, &PlayQueueSync::restored);
         sync.restore();
         QVERIFY(restored.wait(10000));
-        // The restored queue is not a change of the user: nothing is written.
+        // The restored queue goes to the local copy. It is not a change of the user, so the server gets no write.
         QTest::qWait(300);
-        QVERIFY(copies.isEmpty());
+        QCOMPARE(copies, (QList<QStringList>{kIds}));
         QCOMPARE(server.playQueueSaves, 0);
 
         queue.append(songs({QStringLiteral("s0-0-2")}));
         QTRY_COMPARE_WITH_TIMEOUT(server.playQueueSaves, 1, 10000);
-        QCOMPARE(copies.size(), 1);
-        QCOMPARE(copies.first(), server.playQueue.ids);
+        QCOMPARE(copies.size(), 2);
+        QCOMPARE(copies.last(), server.playQueue.ids);
     }
 
     void aSuspendedSyncWritesNoLocalCopy()
