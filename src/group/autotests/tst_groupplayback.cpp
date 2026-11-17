@@ -22,6 +22,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <algorithm>
 #include <clocale>
 #include <functional>
 #include <memory>
@@ -118,6 +119,18 @@ private:
     // The clocks of the members have another start time, so that the clock sync has work to do.
     SkewedClock m_clockOne{m_clock, 12'345'000'000, 0.0};
     SkewedClock m_clockTwo{m_clock, -7'654'000'000, 0.0};
+
+    /// Wait until every device plays past `positionMs`, then forget what the devices recorded. The seek makes states of its own.
+    /// The records start after the seek. The wait follows the audio position and not the wall clock, so a slow machine cannot
+    /// move the clear after the end of the song.
+    static void forgetRecordsAfterSeek(const QList<Device *> &all, qint64 positionMs)
+    {
+        QTRY_VERIFY_WITH_TIMEOUT(std::all_of(all.cbegin(), all.cend(), [positionMs](const Device *d) { return d->controller->positionMs() >= positionMs; }), waitMs);
+        for (Device *d : all) {
+            d->states.clear();
+            d->began.clear();
+        }
+    }
 
     std::unique_ptr<Device> device(const Clock *clock = nullptr, const QStringList &failing = {})
     {
@@ -239,13 +252,11 @@ private Q_SLOTS:
         }
 
         // The song ends on all devices: the next song starts without a stop in between.
-        host->group->seek((songSeconds - 3) * 1000);
-        QTest::qWait(1500);
         for (Device *d : all) {
             QTRY_VERIFY_WITH_TIMEOUT(d->player.hasNext(), waitMs);
-            d->states.clear();
-            d->began.clear();
         }
+        host->group->seek((songSeconds - 3) * 1000);
+        forgetRecordsAfterSeek(all, (songSeconds - 3) * 1000 + 300);
         for (Device *d : all) {
             QTRY_VERIFY_WITH_TIMEOUT(d->playing(QStringLiteral("c")), waitMs);
             QVERIFY2(d->began == QStringList{QStringLiteral("c")},
@@ -290,11 +301,7 @@ private Q_SLOTS:
         QCOMPARE(one->group->repeat(), RepeatMode::One);
         QTest::qWait(1000);
         host->group->seek((songSeconds - 2) * 1000);
-        QTest::qWait(1500);
-        for (Device *d : all) {
-            d->states.clear();
-            d->began.clear();
-        }
+        forgetRecordsAfterSeek(all, (songSeconds - 2) * 1000 + 300);
         // The same item plays again on both devices, and each device counts a new play.
         for (Device *d : all) {
             QTRY_COMPARE_WITH_TIMEOUT(d->began, QStringList{QStringLiteral("a")}, waitMs);
@@ -317,10 +324,7 @@ private Q_SLOTS:
         QVERIFY(!expected.isEmpty());
         QVERIFY(expected != QStringLiteral("a") || host->group->state().queue.size() == 1);
         host->group->seek((songSeconds - 2) * 1000);
-        QTest::qWait(1500);
-        for (Device *d : all) {
-            d->states.clear();
-        }
+        forgetRecordsAfterSeek(all, (songSeconds - 2) * 1000 + 300);
         for (Device *d : all) {
             QTRY_VERIFY_WITH_TIMEOUT(d->playing(expected), waitMs);
             QVERIFY(!d->sawGap());
