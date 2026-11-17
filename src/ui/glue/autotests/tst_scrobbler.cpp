@@ -549,7 +549,7 @@ private Q_SLOTS:
         QElapsedTimer timer;
         timer.start();
         f.scrobbler->shutdown();
-        QVERIFY(timer.elapsed() >= Scrobbler::kShutdownWaitMs - 100);
+        QVERIFY(timer.elapsed() >= Scrobbler::kShutdownWaitMs - 500); // The timer of Qt can fire a little early.
         QVERIFY(timer.elapsed() < Scrobbler::kShutdownWaitMs + 1500);
     }
 

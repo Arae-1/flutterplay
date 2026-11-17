@@ -54,7 +54,7 @@ void Scrobbler::shutdown()
         return;
     }
     QEventLoop loop;
-    QTimer::singleShot(kShutdownWaitMs, &loop, &QEventLoop::quit);
+    QTimer::singleShot(kShutdownWaitMs, Qt::PreciseTimer, &loop, &QEventLoop::quit);
     connect(m_writes, &WriteQueue::scrobblesSettled, &loop, &QEventLoop::quit);
     loop.exec();
 }
