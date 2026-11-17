@@ -68,7 +68,7 @@ private:
         WriteQueue queue;
     };
 
-    static bool call(Setup &s, const std::function<void(WriteQueue::Done)> &start, ApiResult<Nothing> *out = nullptr)
+    static bool call(const std::function<void(WriteQueue::Done)> &start, ApiResult<Nothing> *out = nullptr)
     {
         std::optional<ApiResult<Nothing>> result;
         start([&result](ApiResult<Nothing> value) {
@@ -88,7 +88,7 @@ private Q_SLOTS:
     {
         Setup s;
         ApiResult<Nothing> result{ApiError{}};
-        QVERIFY(call(s, [&](WriteQueue::Done done) { s.queue.scrobble(kSong, 1'234'567, &s.f.probe, done); }, &result));
+        QVERIFY(call([&](WriteQueue::Done done) { s.queue.scrobble(kSong, 1'234'567, &s.f.probe, done); }, &result));
         QVERIFY(result.ok());
         QCOMPARE(s.f.server.scrobbles.size(), 1);
         QCOMPARE(s.f.server.scrobbles.first().playedAtMs, 1'234'567);
@@ -100,9 +100,9 @@ private Q_SLOTS:
     {
         Setup s;
         s.goOffline();
-        QVERIFY(call(s, [&](WriteQueue::Done done) { s.queue.scrobble(kSong, 1000, &s.f.probe, done); }));
-        QVERIFY(call(s, [&](WriteQueue::Done done) { s.queue.scrobble(kOtherSong, 2000, &s.f.probe, done); }));
-        QVERIFY(call(s, [&](WriteQueue::Done done) { s.queue.scrobble(kSong, 3000, &s.f.probe, done); }));
+        QVERIFY(call([&](WriteQueue::Done done) { s.queue.scrobble(kSong, 1000, &s.f.probe, done); }));
+        QVERIFY(call([&](WriteQueue::Done done) { s.queue.scrobble(kOtherSong, 2000, &s.f.probe, done); }));
+        QVERIFY(call([&](WriteQueue::Done done) { s.queue.scrobble(kSong, 3000, &s.f.probe, done); }));
         QVERIFY(s.waitForRows(3));
         QVERIFY(s.f.server.scrobbles.isEmpty());
         QCOMPARE(s.queue.pendingScrobbleCount(), 3);
@@ -123,7 +123,7 @@ private Q_SLOTS:
         Setup s;
         s.f.server.http().stop();
         ApiResult<Nothing> result{ApiError{}};
-        QVERIFY(call(s, [&](WriteQueue::Done done) { s.queue.scrobble(kSong, 4242, &s.f.probe, done); }, &result));
+        QVERIFY(call([&](WriteQueue::Done done) { s.queue.scrobble(kSong, 4242, &s.f.probe, done); }, &result));
         QVERIFY(result.ok());
         QVERIFY(s.waitForRows(1));
         QVERIFY(s.f.server.http().start());
@@ -138,7 +138,7 @@ private Q_SLOTS:
         Setup s;
         s.goOffline();
         for (int i = 0; i < 3; ++i) {
-            QVERIFY(call(s, [&](WriteQueue::Done done) { s.queue.scrobble(kSong, 100 + i, &s.f.probe, done); }));
+            QVERIFY(call([&](WriteQueue::Done done) { s.queue.scrobble(kSong, 100 + i, &s.f.probe, done); }));
         }
         QVERIFY(s.waitForRows(3));
         s.f.server.http().stop();
@@ -162,8 +162,8 @@ private Q_SLOTS:
     {
         Setup s;
         s.goOffline();
-        QVERIFY(call(s, [&](WriteQueue::Done done) { s.queue.scrobble(QStringLiteral("gone"), 1, &s.f.probe, done); }));
-        QVERIFY(call(s, [&](WriteQueue::Done done) { s.queue.scrobble(kSong, 2, &s.f.probe, done); }));
+        QVERIFY(call([&](WriteQueue::Done done) { s.queue.scrobble(QStringLiteral("gone"), 1, &s.f.probe, done); }));
+        QVERIFY(call([&](WriteQueue::Done done) { s.queue.scrobble(kSong, 2, &s.f.probe, done); }));
         QSignalSpy dropped(&s.queue, &WriteQueue::rowDropped);
         s.goOnlineAndFlush();
         QVERIFY(s.waitForRows(0));
@@ -177,7 +177,7 @@ private Q_SLOTS:
     {
         Setup s;
         s.goOffline();
-        QVERIFY(call(s, [&](WriteQueue::Done done) { s.queue.scrobble(kSong, 7, &s.f.probe, done); }));
+        QVERIFY(call([&](WriteQueue::Done done) { s.queue.scrobble(kSong, 7, &s.f.probe, done); }));
         s.f.server.failingEndpoint = QStringLiteral("scrobble");
         s.goOnlineAndFlush();
         for (int attempt = 1; attempt < WriteQueue::kMaxAttempts; ++attempt) {
@@ -286,8 +286,8 @@ private Q_SLOTS:
     {
         Setup s;
         s.goOffline();
-        QVERIFY(call(s, [&](WriteQueue::Done done) { s.queue.scrobble(kSong, 1000, &s.f.probe, done); }));
-        QVERIFY(call(s, [&](WriteQueue::Done done) { s.queue.scrobble(kOtherSong, 2000, &s.f.probe, done); }));
+        QVERIFY(call([&](WriteQueue::Done done) { s.queue.scrobble(kSong, 1000, &s.f.probe, done); }));
+        QVERIFY(call([&](WriteQueue::Done done) { s.queue.scrobble(kOtherSong, 2000, &s.f.probe, done); }));
         QVERIFY(s.waitForRows(2));
         // The earlier run marked the first play as "sending" and stopped before the answer came.
         const qint64 firstId = s.f.read<QList<WriteRow>>(allRows).first().id;
@@ -313,7 +313,7 @@ private Q_SLOTS:
     {
         Setup s;
         s.goOffline();
-        QVERIFY(call(s, [&](WriteQueue::Done done) { s.queue.scrobble(kSong, 1000, &s.f.probe, done); }));
+        QVERIFY(call([&](WriteQueue::Done done) { s.queue.scrobble(kSong, 1000, &s.f.probe, done); }));
         QVERIFY(s.waitForRows(1));
         const qint64 id = s.f.read<QList<WriteRow>>(allRows).first().id;
         // The answer of a failure says that the server did not take the play. The mark goes away, so the play is safe to send again.
@@ -334,7 +334,7 @@ private Q_SLOTS:
     {
         Setup s;
         s.goOffline();
-        QVERIFY(call(s, [&](WriteQueue::Done done) { s.queue.scrobble(kSong, 1000, &s.f.probe, done); }));
+        QVERIFY(call([&](WriteQueue::Done done) { s.queue.scrobble(kSong, 1000, &s.f.probe, done); }));
         QVERIFY(s.waitForRows(1));
         s.f.server.latencyMs = 300;
         s.mode.goOnline();
@@ -350,8 +350,8 @@ private Q_SLOTS:
     {
         Setup s;
         s.goOffline();
-        QVERIFY(call(s, [&](WriteQueue::Done done) { s.queue.savePlayQueue({kSong}, 0, 10, &s.f.probe, done); }));
-        QVERIFY(call(s, [&](WriteQueue::Done done) { s.queue.savePlayQueue({kSong, kOtherSong}, 1, 2500, &s.f.probe, done); }));
+        QVERIFY(call([&](WriteQueue::Done done) { s.queue.savePlayQueue({kSong}, 0, 10, &s.f.probe, done); }));
+        QVERIFY(call([&](WriteQueue::Done done) { s.queue.savePlayQueue({kSong, kOtherSong}, 1, 2500, &s.f.probe, done); }));
         QVERIFY(s.waitForRows(1));
         s.goOnlineAndFlush();
         QVERIFY(s.waitForRows(0));

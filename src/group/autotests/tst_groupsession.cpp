@@ -1310,7 +1310,10 @@ private Q_SLOTS:
     {
         GroupHostTransport hostTransport{GroupHostTransport::Config{}};
         QVERIFY(hostTransport.listen(QHostAddress::LocalHost, 0));
-        SessionHostLink hostLink(hostTransport, {GroupMode::HostControl, QStringLiteral("Host"), nullptr, {}});
+        GroupSessionHost::Config hostConfig;
+        hostConfig.mode = GroupMode::HostControl;
+        hostConfig.hostName = QStringLiteral("Host");
+        SessionHostLink hostLink(hostTransport, hostConfig);
         GroupSessionHost &host = hostLink.session();
 
         GroupGuestTransport samTransport{GroupGuestTransport::Config{}};

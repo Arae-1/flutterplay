@@ -289,8 +289,7 @@ private Q_SLOTS:
                     found = std::move(answer);
                     done = true;
                 });
-                QTest::qWaitFor([&done]() { return done; }, kLongWait);
-                return found.isFound();
+                return QTest::qWaitFor([&done]() { return done; }, kLongWait) && found.isFound();
             }(),
             kLongWait);
         QCOMPARE(found.lyrics.lines.first().text, QStringLiteral("stored line"));

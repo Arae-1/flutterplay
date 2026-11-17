@@ -150,8 +150,11 @@ private:
         LibraryQuery query;
         query.entity = LibraryEntity::Song;
         session.library()->run<int>([query](LibraryStore &store) { return store.count(query); }, &session, [&count](int value) { count = value; });
-        QTest::qWaitFor([&]() { return count.has_value(); }, kLongWait);
-        return count.value_or(-1);
+        // A timeout leaves the value empty. The caller then sees -1.
+        if (!QTest::qWaitFor([&]() { return count.has_value(); }, kLongWait)) {
+            return -1;
+        }
+        return *count;
     }
 
     /// The local copy of the play queue in the library cache of the session.
@@ -159,8 +162,11 @@ private:
     {
         std::optional<PlayQueueCopy> copy;
         session.library()->run<PlayQueueCopy>([](LibraryStore &store) { return PlayQueueCopyStore(store).load(); }, &session, [&copy](PlayQueueCopy value) { copy = value; });
-        QTest::qWaitFor([&]() { return copy.has_value(); }, kLongWait);
-        return copy.value_or(PlayQueueCopy());
+        // A timeout gives an empty copy. The caller then sees an empty queue.
+        if (!QTest::qWaitFor([&]() { return copy.has_value(); }, kLongWait)) {
+            return PlayQueueCopy();
+        }
+        return *copy;
     }
 
     /// Make three API requests that fail. The third one switches the mode to OfflineAutomatic.
