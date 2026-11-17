@@ -21,6 +21,7 @@ Kirigami.Page {
     Kirigami.PromptDialog {
         id: plainHttpDialog
 
+        objectName: "plainHttpDialog"
         title: i18nc("@title:dialog", "Connect without encryption?")
         subtitle: i18nc("@info", "Other devices on the network can read the music and the login token.")
         standardButtons: Kirigami.Dialog.Cancel

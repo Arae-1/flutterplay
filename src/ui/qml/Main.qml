@@ -164,7 +164,9 @@ Kirigami.ApplicationWindow {
                 child.enabled = false;
             }
         }
-        showStartPage();
+        // The overlay of the window has no size yet. A Kirigami dialog that a page makes now has a binding loop in its
+        // property "y" (Dialog.qml). So the first page waits until the window has its layout.
+        Qt.callLater(showStartPage);
         if (AppSettings.miniPlayerOpen) {
             miniPlayer.open();
         }
