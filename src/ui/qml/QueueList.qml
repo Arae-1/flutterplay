@@ -115,6 +115,34 @@ ListView {
         // The queue of the player has the names of the song record, and the queue of the group has its own names.
         readonly property string artistText: (root.grouped ? model.artist : model.artistName) ?? ""
         readonly property string addedBy: root.grouped ? model.addedBy : ""
+        // The song of the same row in the queue of the player. In a group it holds the data from the library: the artist id and the star.
+        // The signals of the queue of the player make the properties read it again.
+        property bool songKnown: false
+        property bool groupStarred: false
+        function readSong(): void {
+            const song = root.grouped ? Player.queue.item(index) : null;
+            songKnown = song ? song.artistId.length > 0 || song.albumId.length > 0 : false;
+            groupStarred = song ? song.starred : false;
+        }
+        onIndexChanged: readSong()
+        Component.onCompleted: readSong()
+        Connections {
+            target: Player.queue
+            enabled: root.grouped
+
+            function onDataChanged(): void {
+                delegate.readSong();
+            }
+            function onContentChanged(): void {
+                delegate.readSong();
+            }
+        }
+        Connections {
+            target: root
+            function onGroupedChanged(): void {
+                delegate.readSong();
+            }
+        }
         // The rows of the list and the rows of the queue of the player are the same rows, in a group too.
         // The group queue has the texts and the length only. The songs of the player have the cover.
         readonly property string coverArtKey: {
@@ -234,12 +262,13 @@ ListView {
                 opacity: 0.7
                 elide: Text.ElideRight
             }
-            // The group queue has no favorite state. The records of the group are the song id, the texts, and the length.
-            // The library cache could give the state by the song id, but the star would then need its own lookup for each row.
+            // The group queue model has the texts and the length only. The rows of the queue of the player are the same rows, and each
+            // device fills their data (the star) from its own library. The heart is not there while a row has no such data.
             FavoriteButton {
-                visible: !root.grouped
+                objectName: "queueFavoriteButton"
+                visible: !root.grouped || delegate.songKnown
                 item: Player.queue.item(delegate.index)
-                starred: !root.grouped && delegate.model.starred
+                starred: root.grouped ? delegate.groupStarred : delegate.model.starred
                 revealed: delegate.hovered || delegate.highlighted
             }
             QQC2.Label {

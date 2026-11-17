@@ -815,6 +815,65 @@ private Q_SLOTS:
         group->leave();
     }
 
+    void theHeartsOfTheSongsOfTheGroupComeFromTheLibraryOfTheDevice()
+    {
+        UiFixture fixture(configFile("hearts"));
+        QVERIFY(fixture.load());
+        fixture.window->resize(1400, 700);
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(fixture.activate());
+        Peer peer(m_peerDirectory, fixture.server);
+        QVERIFY(peer.start());
+        QQuickWindow *window = fixture.window;
+        GroupPlayback *group = fixture.playback.group();
+        Song missing = makeSong(4);
+        missing.id = QStringLiteral("s9-9-9"); // The server does not know this song.
+        // The song s0-0-0 is a favorite on the fake server, and the song s0-0-1 is not.
+        QVERIFY(peer.group()->host(QStringLiteral("Sam’s group"), QStringLiteral("Sam"), GroupMode::Equal));
+        peer.group()->add(makeSong(3));
+        peer.group()->add(makeSong(1));
+        peer.group()->add(missing);
+        QVERIFY(joinPeer(fixture, peer, QStringLiteral("Robin")));
+        QTRY_COMPARE(group->queue()->rowCount(), 3);
+        showModule(fixture, QStringLiteral("queue"));
+
+        // A row shows its heart after the lookup. A song that nobody has shows none.
+        const auto hearts = [&]() {
+            QList<QQuickItem *> items = itemsNamed(window, QStringLiteral("queueFavoriteButton"));
+            std::ranges::sort(items, [](QQuickItem *first, QQuickItem *second) {
+                return first->mapToScene(QPointF()).y() < second->mapToScene(QPointF()).y();
+            });
+            return items;
+        };
+        QTRY_COMPARE(hearts().size(), 3);
+        QTRY_VERIFY(hearts().at(0)->isVisible());
+        QTRY_VERIFY(hearts().at(1)->isVisible());
+        QTRY_VERIFY(hearts().at(0)->property("starred").toBool());
+        QVERIFY(!hearts().at(1)->property("starred").toBool());
+        QTest::qWait(300);
+        QVERIFY(!hearts().at(2)->isVisible());
+
+        // The heart of the bar writes to the own account only. The row follows.
+        peer.group()->playItem(qobject_cast<GroupQueueModel *>(peer.group()->queue())->itemIdAt(1));
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.playback.controller()->queue()->currentSong().id, QStringLiteral("s0-0-1"), 15'000);
+        QQuickItem *barHeart = nullptr;
+        QTRY_VERIFY((barHeart = itemNamed(window, QStringLiteral("barFavoriteButton"))) != nullptr);
+        QTRY_VERIFY(barHeart->isVisible());
+        QVERIFY(!barHeart->property("starred").toBool());
+        click(window, barHeart);
+        QTRY_VERIFY(barHeart->property("starred").toBool());
+        QTRY_VERIFY(hearts().at(1)->property("starred").toBool());
+        QTRY_VERIFY(fixture.server.starredIds.contains(QStringLiteral("s0-0-1")));
+
+        // The bar has no heart for the song that nobody has.
+        peer.group()->playItem(qobject_cast<GroupQueueModel *>(peer.group()->queue())->itemIdAt(2));
+        QTRY_COMPARE_WITH_TIMEOUT(fixture.playback.controller()->queue()->currentSong().id, missing.id, 15'000);
+        QTest::qWait(300);
+        QQuickItem *heartOfMissing = itemNamed(window, QStringLiteral("barFavoriteButton"));
+        QVERIFY(!heartOfMissing || !heartOfMissing->isVisible());
+        group->leave();
+    }
+
     void theLyricsFollowTheSongOfTheGroupAndAMemberCannotSeekWhenTheHostControls()
     {
         UiFixture fixture(configFile("lyrics"));
