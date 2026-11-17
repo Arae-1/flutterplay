@@ -155,6 +155,8 @@ void QueueSharing::reset()
     m_known.clear();
     m_pending.clear();
     m_nextPending = 0;
+    m_lookupLimit = 0;
+    m_failuresInRow = 0;
     m_running = 0;
     m_resolved = 0;
     m_songs.clear();
@@ -217,7 +219,9 @@ void QueueSharing::askServer()
         fail(i18nc("@info", "The songs cannot be looked up. Sign in to a server first."));
         return;
     }
-    for (int i = 0; i < kMaxParallelRequests && m_nextPending < m_pending.size(); ++i) {
+    // The ids beyond the limit get no request. They count as not available, like the ids that the server does not know.
+    m_lookupLimit = qMin(m_pending.size(), qsizetype(kMaxLookups));
+    for (int i = 0; i < kMaxParallelRequests && m_nextPending < m_lookupLimit; ++i) {
         requestNext();
     }
 }
@@ -225,7 +229,7 @@ void QueueSharing::askServer()
 void QueueSharing::requestNext()
 {
     SubsonicClient *client = m_session->subsonic();
-    if (!client || m_nextPending >= m_pending.size()) {
+    if (!client || m_nextPending >= m_lookupLimit) {
         return;
     }
     const QString id = m_pending.at(m_nextPending++);
@@ -238,15 +242,23 @@ void QueueSharing::requestNext()
         --m_running;
         if (result.ok()) {
             m_known.insert(id, result.value());
+            m_failuresInRow = 0;
+        } else if (result.error().kind == ApiError::Kind::Offline) {
+            // The offline mode cannot answer. The ids that are not done yet count as not available.
+            m_lookupLimit = m_nextPending;
         } else if (result.error().kind != ApiError::Kind::Server) {
             // The server did not answer. This says nothing about the song, so the whole lookup stops.
             ++m_serial;
             fail(i18nc("@info", "The server did not answer. Try again later."));
             return;
         }
+        if (result.error().kind == ApiError::Kind::Server && ++m_failuresInRow >= kMaxFailuresInRow) {
+            // The server knows none of the last ids. The rest of the code probably comes from another server.
+            m_lookupLimit = m_nextPending;
+        }
         ++m_resolved;
         Q_EMIT changed();
-        if (m_nextPending < m_pending.size()) {
+        if (m_nextPending < m_lookupLimit) {
             requestNext();
         } else if (m_running == 0) {
             finish();

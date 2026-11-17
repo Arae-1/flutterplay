@@ -19,7 +19,9 @@ class Session;
 ///
 /// Import: load() or loadFile() reads the code. The state is then Resolving while the object looks up the song ids on the server of
 /// the session. It reads the library cache first. It asks the server (getSong) for each id that the cache does not hold, with at most
-/// kMaxParallelRequests requests at the same time. The ids that the server does not know are counted as not available.
+/// kMaxParallelRequests requests at the same time, and for at most kMaxLookups ids. The lookup stops after kMaxFailuresInRow answers in
+/// a row that say "not found", and when the application is in offline mode. The ids that the server does not know, and the ids that
+/// got no request, are counted as not available.
 /// When all ids are done, the state is Ready, and apply() puts the songs in the queue. A new load(), cancel(), or reset() ends a running
 /// lookup. The ids of a code are checked by QueueCode before any request, and the requests go through the API client.
 ///
@@ -63,6 +65,10 @@ public:
     Q_ENUM(Mode)
 
     static constexpr int kMaxParallelRequests = 6;
+    /// The most getSong requests of one import. The ids beyond this number count as not available.
+    static constexpr int kMaxLookups = 500;
+    /// The number of answers in a row with a server error (song not found) after which the lookup stops. The ids that are not done count as not available.
+    static constexpr int kMaxFailuresInRow = 20;
 
     QueueSharing(Session *session, Playback *playback, QObject *parent = nullptr);
     ~QueueSharing() override;
@@ -143,6 +149,9 @@ private:
     QHash<QString, Song> m_known;
     QStringList m_pending;
     qsizetype m_nextPending = 0;
+    /// The number of ids in m_pending that get a request. A stop of the lookup lowers it to m_nextPending.
+    qsizetype m_lookupLimit = 0;
+    int m_failuresInRow = 0;
     int m_running = 0;
     int m_resolved = 0;
     QList<Song> m_songs;
