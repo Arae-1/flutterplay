@@ -93,6 +93,15 @@ void PlayQueueSync::restore()
             m_applying = true;
             Q_EMIT restored(result.value());
             m_applying = false;
+            // The local copy follows the stored queue, so that a start without the server restores the same queue.
+            if (m_saveLocal && !m_suspended) {
+                QStringList ids;
+                ids.reserve(result.value().songs.size());
+                for (const Song &song : result.value().songs) {
+                    ids.append(song.id);
+                }
+                m_saveLocal(ids, result.value().currentIndex, result.value().positionMs);
+            }
         });
     });
 }

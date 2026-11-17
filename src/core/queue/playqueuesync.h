@@ -26,7 +26,8 @@ namespace Araeplay
 ///
 /// The sync also gives each queue that it writes to a function for a local copy (setLocalSaveFunction). The server wins: the local copy
 /// only fills the queue when the stored queue cannot be read (useLocalCopy()). The writes to the local copy start when the stored queue was
-/// read or skipped, or when useLocalCopy() was called, so that an empty queue never replaces the local copy at the start.
+/// read or skipped, or when useLocalCopy() was called. So an empty queue never replaces the local copy at the start.
+/// A stored queue that the sync restores goes to the local copy too.
 ///
 /// The position of the current song comes from setPositionMs(). The sync does not know the player.
 class PlayQueueSync : public QObject
