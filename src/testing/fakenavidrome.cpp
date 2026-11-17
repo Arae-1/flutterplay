@@ -751,6 +751,13 @@ MockResponse FakeNavidrome::handleSubsonic(const MockRequest &request)
     if (!authenticated) {
         return jsonResponse(subsonicFailed(40, QStringLiteral("Wrong username or password")));
     }
+    if (endpoint == QLatin1String("star") || endpoint == QLatin1String("unstar") || endpoint == QLatin1String("setRating")) {
+        QString call = endpoint + QLatin1Char(' ') + parameters.queryItemValue(QStringLiteral("id"));
+        if (endpoint == QLatin1String("setRating")) {
+            call += QLatin1Char(' ') + parameters.queryItemValue(QStringLiteral("rating"));
+        }
+        annotationCalls.append(call);
+    }
     if (endpoint == failingEndpoint) {
         return jsonResponse(subsonicFailed(0, QStringLiteral("A generic error")));
     }

@@ -355,6 +355,101 @@ private Q_SLOTS:
         QTRY_VERIFY_WITH_TIMEOUT(server.starredIds.contains(QStringLiteral("s0-0-1")), waitMs);
     }
 
+    void rapidRatingsGoOutInOrderAndCollapseToTheLastOne()
+    {
+        FakeNavidrome server(1, 1, 5);
+        QVERIFY(server.start());
+        Fixture f(this, server);
+        server.latencyMs = 150;
+        for (int rating = 1; rating <= 4; ++rating) {
+            f.annotations.setRating(QVariant::fromValue(song(1)), rating);
+        }
+        QTRY_COMPARE_WITH_TIMEOUT(server.ratings.value(QStringLiteral("s0-0-1")), 4, waitMs);
+        QTest::qWait(500);
+        // The first call is in flight alone. The newer values wait and the last one goes out after it.
+        QCOMPARE(server.annotationCalls, (QStringList{QStringLiteral("setRating s0-0-1 1"), QStringLiteral("setRating s0-0-1 4")}));
+        QTRY_COMPARE_WITH_TIMEOUT(cached(f.session, QStringLiteral("s0-0-1")).rating, 4, waitMs);
+        QVERIFY(f.annotations.errorMessage().isEmpty());
+    }
+
+    void rapidStarsGoOutInOrderAndCollapseToTheLastOne()
+    {
+        FakeNavidrome server(1, 1, 5);
+        QVERIFY(server.start());
+        Fixture f(this, server);
+        server.latencyMs = 150;
+        f.annotations.setStarred(QVariant::fromValue(song(1)), true);
+        f.annotations.setStarred(QVariant::fromValue(song(1)), false);
+        f.annotations.setStarred(QVariant::fromValue(song(1)), true);
+        f.annotations.setStarred(QVariant::fromValue(song(1)), false);
+        QTRY_COMPARE_WITH_TIMEOUT(server.annotationCalls.size(), 2, waitMs);
+        QTest::qWait(500);
+        QCOMPARE(server.annotationCalls, (QStringList{QStringLiteral("star s0-0-1"), QStringLiteral("unstar s0-0-1")}));
+        QVERIFY(!server.starredIds.contains(QStringLiteral("s0-0-1")));
+        QTRY_VERIFY_WITH_TIMEOUT(!cached(f.session, QStringLiteral("s0-0-1")).isStarred(), waitMs);
+    }
+
+    void aFailedFirstCallDoesNotUndoANewerRating()
+    {
+        FakeNavidrome server(1, 1, 5);
+        QVERIFY(server.start());
+        Fixture f(this, server);
+        f.playback.controller()->playSongs({song(1)});
+        QTRY_VERIFY_WITH_TIMEOUT(f.playback.controller()->isPlaying(), waitMs);
+        server.latencyMs = 150;
+        server.failingEndpoint = QStringLiteral("setRating");
+        f.annotations.setRating(QVariant::fromValue(song(1)), 2);
+        QTRY_COMPARE_WITH_TIMEOUT(server.annotationCalls.size(), 1, waitMs);
+        server.failingEndpoint.clear(); // The first call is in flight and will fail. The next call works.
+        f.annotations.setRating(QVariant::fromValue(song(1)), 5);
+        QTRY_COMPARE_WITH_TIMEOUT(server.ratings.value(QStringLiteral("s0-0-1")), 5, waitMs);
+        QTest::qWait(500);
+        QCOMPARE(f.playback.queue()->songAt(0).rating, 5);
+        QCOMPARE(cached(f.session, QStringLiteral("s0-0-1")).rating, 5);
+        QVERIFY(f.annotations.errorMessage().isEmpty());
+    }
+
+    void aRollbackGoesToTheLastValueThatTheServerHas()
+    {
+        FakeNavidrome server(1, 1, 5);
+        QVERIFY(server.start());
+        Fixture f(this, server);
+        f.playback.controller()->playSongs({song(1)});
+        QTRY_VERIFY_WITH_TIMEOUT(f.playback.controller()->isPlaying(), waitMs);
+        f.annotations.setRating(QVariant::fromValue(song(1)), 3);
+        QTRY_COMPARE_WITH_TIMEOUT(server.ratings.value(QStringLiteral("s0-0-1")), 3, waitMs);
+
+        server.latencyMs = 150;
+        server.failingEndpoint = QStringLiteral("setRating");
+        f.annotations.setRating(QVariant::fromValue(song(1)), 1);
+        f.annotations.setRating(QVariant::fromValue(song(1)), 5);
+        QTRY_VERIFY_WITH_TIMEOUT(!f.annotations.errorMessage().isEmpty(), waitMs);
+        QTest::qWait(500);
+        // Both calls failed. The server still has 3, so the song goes back to 3, not to 1.
+        QCOMPARE(f.playback.queue()->songAt(0).rating, 3);
+        QTRY_COMPARE_WITH_TIMEOUT(cached(f.session, QStringLiteral("s0-0-1")).rating, 3, waitMs);
+        QCOMPARE(server.ratings.value(QStringLiteral("s0-0-1")), 3);
+    }
+
+    void aFailedFirstStarDoesNotUndoANewerUnstar()
+    {
+        FakeNavidrome server(1, 1, 5); // The song s0-0-0 is starred on the server from the start.
+        QVERIFY(server.start());
+        Fixture f(this, server);
+        const QString id = QStringLiteral("s0-0-0");
+        server.latencyMs = 150;
+        server.failingEndpoint = QStringLiteral("unstar");
+        f.annotations.setStarred(QVariant::fromValue(song(0)), false);
+        QTRY_COMPARE_WITH_TIMEOUT(server.annotationCalls.size(), 1, waitMs);
+        server.failingEndpoint.clear();
+        f.annotations.setStarred(QVariant::fromValue(song(0)), true);
+        f.annotations.setStarred(QVariant::fromValue(song(0)), false);
+        QTRY_VERIFY_WITH_TIMEOUT(!server.starredIds.contains(id), waitMs);
+        QTest::qWait(500);
+        QTRY_VERIFY_WITH_TIMEOUT(!cached(f.session, id).isStarred(), waitMs);
+        QVERIFY(f.annotations.errorMessage().isEmpty());
+    }
+
     void anItemWithoutAnIdOrOfAnotherTypeDoesNothing()
     {
         FakeNavidrome server(1, 1, 5);

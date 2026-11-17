@@ -7,11 +7,14 @@
 #include "core/offline/offlinemode.h"
 #include "core/offline/writequeuestore.h"
 
+#include <QHash>
 #include <QObject>
 #include <QPointer>
 #include <QTimer>
+#include <QVariant>
 
 #include <functional>
+#include <memory>
 
 namespace Araeplay
 {
@@ -26,6 +29,12 @@ namespace Araeplay
 /// the store drops it (age, number of rows).
 ///
 /// A "now playing" ping is not a write of this kind. It is never queued.
+///
+/// Marks (stars and ratings): for one item and one kind of mark, only the last choice of the user counts. Online, one call for the item is
+/// in flight at a time. A newer choice while a call is in flight is held, and a still newer choice replaces it. When the call
+/// has an answer, the held choice goes out. The server gets the first value and the final value, in order. A refused call goes back
+/// to the last value that the server confirmed, but never when the user has made a newer choice since. The queue of rows has
+/// the same rule (the row of an item is replaced), so the two paths agree.
 ///
 /// The change of a star or a rating in the library cache and its row in the queue are one step (one savepoint of the database), so the
 /// cache and the queue never disagree after a crash.
@@ -72,9 +81,12 @@ public:
     /// that the queue has it. An error means that the write is lost: the server refused it, or the store failed.
     /// "playedAtMs" is the time at which the play started.
     void scrobble(const QString &songId, qint64 playedAtMs, QObject *context, Done done);
-    /// Change the star in the library cache and send it. The callback gets the star that the cache had before.
+    /// Change the star in the library cache and send it. The callback gets the star that the server has (the last one that it
+    /// confirmed, or the one that the cache had before the first unconfirmed change). The callback runs once for each call.
+    /// For one item, only the last change counts: see the section "Marks" above. A change that a newer change replaced gets a
+    /// success result, and a failure of a call that a newer change replaced is not reported: the newer change decides.
     void setStarred(ItemKind kind, const QString &itemId, bool starred, const QString &starredAt, QObject *context, std::function<void(QString, ApiResult<Nothing>)> done);
-    /// Change the rating in the library cache and send it. The callback gets the rating that the cache had before.
+    /// Change the rating in the library cache and send it. The callback gets the rating that the server has. The rules are the same as for setStarred().
     void setRating(const QString &songId, int rating, QObject *context, std::function<void(int, ApiResult<Nothing>)> done);
     /// Store the play queue on the server, or keep the last one until the server is there.
     void savePlayQueue(const QStringList &songIds, int currentIndex, qint64 positionMs, QObject *context, Done done);
@@ -102,11 +114,38 @@ Q_SIGNALS:
     void storageFailed(const QString &message);
 
 private:
-    struct StarChange {
-        QString previous;
-        bool stored = false;
+    /// One change of a star or a rating by the user.
+    struct Mark {
+        quint64 seq = 0; ///< The order of the changes. A later change has a higher number.
+        QString key; ///< The item and the kind of mark.
+        QVariant value; ///< What the change sets: the text of the star, or the rating.
+        std::function<QVariant(LibraryStore &)> read; ///< The value that the cache has.
+        std::function<bool(LibraryStore &)> write; ///< Set the value in the cache.
+        std::function<bool(WriteQueueStore &)> addRow; ///< Put the change in the queue.
+        std::function<void(Done)> send; ///< Send the change to the server.
+        std::function<void(const QVariant &, ApiResult<Nothing>)> finish; ///< The callback of the caller, with the value of the server.
+        bool started = false; ///< The call went out, or the row is stored.
+        bool finished = false;
+    };
+    using MarkPtr = std::shared_ptr<Mark>;
+    /// The state of an item while a call for it is in flight. An item that is idle has no slot.
+    struct Slot {
+        quint64 latest = 0; ///< The number of the last change, also of a change that went to the queue.
+        QVariant confirmed; ///< The value that the server has.
+        MarkPtr held; ///< The change that waits for the answer of the call.
+        bool rowStored = false; ///< A row for this item is in the queue of rows: a newer choice goes to the queue too.
+    };
+    struct MarkChange {
+        QVariant previous;
         bool ok = false;
     };
+    void changeMark(const MarkPtr &mark);
+    void markWritten(const MarkPtr &mark, bool queued, bool takesTheSlot, const MarkChange &change);
+    void sendMark(const MarkPtr &mark);
+    void markAnswered(const MarkPtr &mark, const ApiResult<Nothing> &result);
+    /// The call of an item has ended: send the held change, or free the slot.
+    void releaseSlot(const QString &key);
+    void finishMark(const MarkPtr &mark, const QVariant &confirmed, ApiResult<Nothing> result);
     static qint64 now();
     /// Run a change of the queue on the database thread. The call gives the counts afterwards.
     void runStore(std::function<bool(LibraryStore &, WriteQueueStore &)> job, std::function<void(bool)> done);
@@ -128,6 +167,8 @@ private:
     SubsonicClient *m_client;
     OfflineMode *m_mode;
     WriteCounts m_counts;
+    QHash<QString, Slot> m_slots;
+    quint64 m_markSeq = 0;
     bool m_flushing = false;
     int m_retryDelayMs = kRetryDelayMs;
     int m_gapMs = kGapMs;

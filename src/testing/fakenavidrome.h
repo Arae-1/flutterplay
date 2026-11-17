@@ -140,6 +140,9 @@ public:
         bool submission = true;
     };
     QList<ScrobbleCall> scrobbles;
+    /// The calls of the endpoints "star", "unstar", and "setRating" that arrived, in order, also the ones that failed.
+    /// An entry is the endpoint, the id, and for "setRating" the rating, with a space between them.
+    QStringList annotationCalls;
     /// The ids of the starred songs, albums, and artists. getStarred2 lists them, and the endpoints "star" and "unstar" change them.
     QSet<QString> starredIds{QStringLiteral("s0-0-0"), QStringLiteral("al0-0")};
     /// The ratings of songs by id. The endpoint "setRating" changes them. A song without an entry has no rating.

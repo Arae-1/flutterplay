@@ -148,98 +148,192 @@ void WriteQueue::scrobble(const QString &songId, qint64 playedAtMs, QObject *con
 void WriteQueue::setStarred(ItemKind kind, const QString &itemId, bool starred, const QString &starredAt, QObject *context,
                             std::function<void(QString, ApiResult<Nothing>)> done)
 {
-    const bool queued = queueNow();
-    // The cache and the row are one step. The job reads the earlier star in the same step, so that a refused call can put it back.
-    m_library->run<StarChange>(
-        [=](LibraryStore &store) {
-            StarChange change;
-            change.previous = store.starredAt(kind, itemId);
-            WriteQueueStore queue(store);
-            change.ok = WriteQueueStore::atomically(store, [&]() {
-                return store.setStarredAt(kind, itemId, starredAt) && (!queued || queue.addStar(kind, itemId, starred, now()));
-            });
-            change.stored = queued && change.ok;
-            return change;
-        },
-        this,
-        [this, kind, itemId, starred, context = QPointer<QObject>(context), done = std::move(done)](StarChange change) {
-            m_library->notifyChanged();
-            if (!change.ok) {
-                callBack(context, done, change.previous, ApiResult<Nothing>(ApiError{ApiError::Kind::Storage, QStringLiteral("The library cache cannot be written."), 0}));
-                return;
-            }
-            if (change.stored) {
-                refreshCounts();
-                callBack(context, done, change.previous, ApiResult<Nothing>(Nothing()));
-                return;
-            }
-            m_client->setStarred(kind, itemId, starred, this, [this, kind, itemId, starred, context, previous = change.previous, done](ApiResult<Nothing> result) {
-                if (result.ok() || !result.error().isConnectionFailure()) {
-                    callBack(context, done, previous, std::move(result));
-                    return;
-                }
-                addRow(
-                    [kind, itemId, starred](WriteQueueStore &queue) {
-                        return queue.addStar(kind, itemId, starred, now());
-                    },
-                    this,
-                    [this, context, previous, done](ApiResult<Nothing> stored) {
-                        if (stored.ok()) {
-                            scheduleRetry();
-                        }
-                        callBack(context, done, previous, std::move(stored));
-                    });
-            });
-        });
+    auto mark = std::make_shared<Mark>();
+    mark->key = QStringLiteral("star:%1:%2").arg(static_cast<int>(kind)).arg(itemId);
+    mark->value = starredAt;
+    mark->read = [kind, itemId](LibraryStore &store) {
+        return QVariant(store.starredAt(kind, itemId));
+    };
+    mark->write = [kind, itemId, starredAt](LibraryStore &store) {
+        return store.setStarredAt(kind, itemId, starredAt);
+    };
+    mark->addRow = [kind, itemId, starred](WriteQueueStore &queue) {
+        return queue.addStar(kind, itemId, starred, now());
+    };
+    mark->send = [this, kind, itemId, starred](Done answer) {
+        m_client->setStarred(kind, itemId, starred, this, std::move(answer));
+    };
+    mark->finish = [context = QPointer<QObject>(context), done = std::move(done)](const QVariant &confirmed, ApiResult<Nothing> result) {
+        callBack(context, done, confirmed.toString(), std::move(result));
+    };
+    changeMark(mark);
 }
 
 void WriteQueue::setRating(const QString &songId, int rating, QObject *context, std::function<void(int, ApiResult<Nothing>)> done)
 {
-    struct RatingChange {
-        int previous = 0;
-        bool ok = false;
+    auto mark = std::make_shared<Mark>();
+    mark->key = QStringLiteral("rating:%1").arg(songId);
+    mark->value = rating;
+    mark->read = [songId](LibraryStore &store) {
+        return QVariant(store.songRating(songId));
     };
+    mark->write = [songId, rating](LibraryStore &store) {
+        return store.setSongRating(songId, rating);
+    };
+    mark->addRow = [songId, rating](WriteQueueStore &queue) {
+        return queue.addRating(songId, rating, now());
+    };
+    mark->send = [this, songId, rating](Done answer) {
+        m_client->setRating(songId, rating, this, std::move(answer));
+    };
+    mark->finish = [context = QPointer<QObject>(context), done = std::move(done)](const QVariant &confirmed, ApiResult<Nothing> result) {
+        callBack(context, done, confirmed.toInt(), std::move(result));
+    };
+    changeMark(mark);
+}
+
+// Marks. All the state of the slots is used on the thread of this object only. The database thread runs the "read", "write", and "addRow" functions.
+
+void WriteQueue::changeMark(const MarkPtr &mark)
+{
+    mark->seq = ++m_markSeq;
     const bool queued = queueNow();
-    m_library->run<RatingChange>(
-        [=](LibraryStore &store) {
-            RatingChange change;
-            change.previous = store.songRating(songId);
+    MarkPtr replaced;
+    bool takesTheSlot = false;
+    auto slot = m_slots.find(mark->key);
+    if (slot != m_slots.end()) {
+        // A call for this item is in flight. This change is the newest, and a change that waited is out of date.
+        slot->latest = mark->seq;
+        replaced = std::move(slot->held);
+        slot->held.reset();
+        if (!queued) {
+            slot->held = mark;
+        }
+    } else if (!queued) {
+        Slot &fresh = m_slots[mark->key];
+        fresh.latest = mark->seq;
+        takesTheSlot = true;
+    }
+    if (replaced) {
+        finishMark(replaced, m_slots.value(mark->key).confirmed, ApiResult<Nothing>(Nothing()));
+    }
+    // The cache has the value of the user at once, also when the call waits. The row of the queue goes with it when the application is offline.
+    m_library->run<MarkChange>(
+        [mark, queued](LibraryStore &store) {
+            MarkChange change;
+            change.previous = mark->read(store);
             WriteQueueStore queue(store);
             change.ok = WriteQueueStore::atomically(store, [&]() {
-                return store.setSongRating(songId, rating) && (!queued || queue.addRating(songId, rating, now()));
+                return mark->write(store) && (!queued || mark->addRow(queue));
             });
             return change;
         },
         this,
-        [this, songId, rating, queued, context = QPointer<QObject>(context), done = std::move(done)](RatingChange change) {
-            m_library->notifyChanged();
-            if (!change.ok) {
-                callBack(context, done, change.previous, ApiResult<Nothing>(ApiError{ApiError::Kind::Storage, QStringLiteral("The library cache cannot be written."), 0}));
-                return;
-            }
-            if (queued) {
-                refreshCounts();
-                callBack(context, done, change.previous, ApiResult<Nothing>(Nothing()));
-                return;
-            }
-            m_client->setRating(songId, rating, this, [this, songId, rating, context, previous = change.previous, done](ApiResult<Nothing> result) {
-                if (result.ok() || !result.error().isConnectionFailure()) {
-                    callBack(context, done, previous, std::move(result));
-                    return;
-                }
-                addRow(
-                    [songId, rating](WriteQueueStore &queue) {
-                        return queue.addRating(songId, rating, now());
-                    },
-                    this,
-                    [this, context, previous, done](ApiResult<Nothing> stored) {
-                        if (stored.ok()) {
-                            scheduleRetry();
-                        }
-                        callBack(context, done, previous, std::move(stored));
-                    });
-            });
+        [this, mark, queued, takesTheSlot](MarkChange change) {
+            markWritten(mark, queued, takesTheSlot, change);
         });
+}
+
+void WriteQueue::markWritten(const MarkPtr &mark, bool queued, bool takesTheSlot, const MarkChange &change)
+{
+    m_library->notifyChanged();
+    if (!change.ok) {
+        // The change never took effect. A change that went out already is not undone here.
+        if (mark->started) {
+            return;
+        }
+        auto slot = m_slots.find(mark->key);
+        if (slot != m_slots.end() && slot->held == mark) {
+            slot->held.reset();
+        }
+        finishMark(mark, slot != m_slots.end() ? slot->confirmed : change.previous, ApiResult<Nothing>(ApiError{ApiError::Kind::Storage, QStringLiteral("The library cache cannot be written."), 0}));
+        if (takesTheSlot) {
+            releaseSlot(mark->key);
+        }
+        return;
+    }
+    if (queued) {
+        mark->started = true;
+        refreshCounts();
+        finishMark(mark, change.previous, ApiResult<Nothing>(Nothing()));
+        return;
+    }
+    if (takesTheSlot) {
+        // The cache had the value of the server before this change: no change of this item was in flight.
+        m_slots[mark->key].confirmed = change.previous;
+        sendMark(mark);
+    }
+}
+
+void WriteQueue::sendMark(const MarkPtr &mark)
+{
+    mark->started = true;
+    mark->send([this, mark](ApiResult<Nothing> result) {
+        markAnswered(mark, result);
+    });
+}
+
+void WriteQueue::markAnswered(const MarkPtr &mark, const ApiResult<Nothing> &result)
+{
+    const QString key = mark->key;
+    Slot &slot = m_slots[key];
+    // A newer change exists: it waits, or it is in the queue of rows. It decides what the item shows and what the server gets.
+    const bool newer = slot.latest != mark->seq;
+    if (result.ok()) {
+        slot.confirmed = mark->value;
+    }
+    const QVariant confirmed = slot.confirmed;
+    const bool keepForLater = !result.ok() && (result.error().isConnectionFailure() || result.error().kind == ApiError::Kind::Offline);
+    if (!keepForLater || newer) {
+        finishMark(mark, confirmed, newer && !result.ok() ? ApiResult<Nothing>(Nothing()) : result);
+        releaseSlot(key);
+        return;
+    }
+    addRow(mark->addRow, this, [this, mark, key, confirmed](ApiResult<Nothing> stored) {
+        if (stored.ok()) {
+            // The row is the older choice if a newer one came while the row was stored. The newer one then goes to the queue too.
+            m_slots[key].rowStored = true;
+            scheduleRetry();
+        }
+        finishMark(mark, confirmed, std::move(stored));
+        releaseSlot(key);
+    });
+}
+
+void WriteQueue::releaseSlot(const QString &key)
+{
+    auto slot = m_slots.find(key);
+    if (slot == m_slots.end()) {
+        return;
+    }
+    const MarkPtr next = std::move(slot->held);
+    slot->held.reset();
+    if (!next) {
+        m_slots.erase(slot);
+        return;
+    }
+    if (queueNow() || slot->rowStored) {
+        // A row for this item waits, or the application is offline: the newer choice replaces the row, and the flush sends it.
+        next->started = true;
+        const QVariant confirmed = slot->confirmed;
+        addRow(next->addRow, this, [this, next, key, confirmed](ApiResult<Nothing> stored) {
+            if (stored.ok()) {
+                scheduleRetry();
+            }
+            finishMark(next, confirmed, std::move(stored));
+            releaseSlot(key);
+        });
+        return;
+    }
+    sendMark(next);
+}
+
+void WriteQueue::finishMark(const MarkPtr &mark, const QVariant &confirmed, ApiResult<Nothing> result)
+{
+    if (!mark->finished) {
+        mark->finished = true;
+        mark->finish(confirmed, std::move(result));
+    }
 }
 
 void WriteQueue::savePlayQueue(const QStringList &songIds, int currentIndex, qint64 positionMs, QObject *context, Done done)

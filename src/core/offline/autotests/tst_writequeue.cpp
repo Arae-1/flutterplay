@@ -240,6 +240,48 @@ private Q_SLOTS:
         QCOMPARE(s.rows(), 0);
     }
 
+    void rapidRatingsOfOneSongSendTheFirstAndTheLastValueOnly()
+    {
+        Setup s;
+        s.f.server.latencyMs = 100;
+        QList<int> answers;
+        for (int rating = 1; rating <= 4; ++rating) {
+            s.queue.setRating(kSong, rating, &s.f.probe, [&answers](int, ApiResult<Nothing> result) {
+                answers.append(result.ok() ? 1 : 0);
+            });
+        }
+        QVERIFY(waitFor([&]() { return answers.size() == 4; }));
+        QCOMPARE(answers, (QList<int>{1, 1, 1, 1}));
+        QCOMPARE(s.f.server.annotationCalls, (QStringList{QStringLiteral("setRating %1 1").arg(kSong), QStringLiteral("setRating %1 4").arg(kSong)}));
+        QCOMPARE(s.f.server.ratings.value(kSong), 4);
+        QCOMPARE(s.rows(), 0);
+    }
+
+    void aConnectionFailureKeepsOnlyTheNewestChangeInTheQueue()
+    {
+        Setup s;
+        s.f.server.http().stop();
+        QList<int> answers;
+        for (int rating = 1; rating <= 3; ++rating) {
+            s.queue.setRating(kSong, rating, &s.f.probe, [&answers](int, ApiResult<Nothing> result) {
+                answers.append(result.ok() ? 1 : 0);
+            });
+        }
+        QVERIFY(waitFor([&]() { return answers.size() == 3; }));
+        QVERIFY(s.waitForRows(1));
+        const QList<WriteRow> rows = s.f.read<QList<WriteRow>>(allRows);
+        QCOMPARE(rows.first().payload.value(QStringLiteral("rating")).toInt(), 3);
+        // Failed calls can switch the application to offline mode by itself. The test leaves that mode and sends the queue.
+        QVERIFY(s.f.server.http().start());
+        QVERIFY(waitFor([&]() {
+            s.mode.goOnline();
+            s.queue.flush();
+            return s.queue.pendingCount() == 0 && s.rows() == 0;
+        }));
+        QCOMPARE(s.f.server.ratings.value(kSong), 3);
+        QCOMPARE(s.f.server.annotationCalls, (QStringList{QStringLiteral("setRating %1 3").arg(kSong)}));
+    }
+
     void theLastPlayQueueIsTheOnlyOneThatIsKept()
     {
         Setup s;
