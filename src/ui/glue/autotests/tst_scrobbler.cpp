@@ -235,7 +235,7 @@ private Q_SLOTS:
         QTest::qWait(1300); // Longer than the check of the tracker.
         QVERIFY(submissions(server).isEmpty());
         clock.advance(1);
-        QTRY_COMPARE_WITH_TIMEOUT(submissions(server).size(), 1, 3000);
+        QTRY_COMPARE_WITH_TIMEOUT(submissions(server).size(), 1, waitMs);
         // The submission has the id and the time of the start of the play.
         QCOMPARE(submissions(server).first().songId, QStringLiteral("s0-0-2"));
         QCOMPARE(submissions(server).first().playedAtMs, baseEpoch);
@@ -302,7 +302,7 @@ private Q_SLOTS:
         QVERIFY(submissions(server).isEmpty());
         // The 60 seconds before the reload still count: 60 and 45 seconds make the 100 seconds.
         clock.advance(45'000);
-        QTRY_COMPARE_WITH_TIMEOUT(submissions(server).size(), 1, 3000);
+        QTRY_COMPARE_WITH_TIMEOUT(submissions(server).size(), 1, waitMs);
         QCOMPARE(nowPlaying(server).size(), 1);
     }
 
@@ -327,7 +327,7 @@ private Q_SLOTS:
         QTest::qWait(1300);
         QVERIFY(submissions(server).isEmpty());
         clock.advance(10'000);
-        QTRY_COMPARE_WITH_TIMEOUT(submissions(server).size(), 1, 3000);
+        QTRY_COMPARE_WITH_TIMEOUT(submissions(server).size(), 1, waitMs);
         // Pause and play are one play: there is one "now playing" call.
         QCOMPARE(nowPlaying(server).size(), 1);
     }
@@ -388,7 +388,7 @@ private Q_SLOTS:
         QTRY_COMPARE_WITH_TIMEOUT(nowPlaying(server).size(), 1, waitMs);
         const qint64 firstStart = clock.epoch;
         clock.advance(halfMs);
-        QTRY_COMPARE_WITH_TIMEOUT(submissions(server).size(), 1, 3000);
+        QTRY_COMPARE_WITH_TIMEOUT(submissions(server).size(), 1, waitMs);
         QCOMPARE(submissions(server).first().songId, QStringLiteral("s0-0-0"));
         QCOMPARE(submissions(server).first().playedAtMs, firstStart);
 
@@ -398,7 +398,7 @@ private Q_SLOTS:
         QCOMPARE(nowPlaying(server).at(1).playedAtMs, clock.epoch);
         QCOMPARE(submissions(server).size(), 1);
         clock.advance(halfMs);
-        QTRY_COMPARE_WITH_TIMEOUT(submissions(server).size(), 2, 3000);
+        QTRY_COMPARE_WITH_TIMEOUT(submissions(server).size(), 2, waitMs);
         QCOMPARE(submissions(server).at(1).songId, QStringLiteral("s0-0-1"));
     }
 
@@ -415,7 +415,7 @@ private Q_SLOTS:
         QTRY_COMPARE_WITH_TIMEOUT(nowPlaying(server).size(), 1, waitMs);
         const qint64 firstStart = clock.epoch;
         clock.advance(halfMs);
-        QTRY_COMPARE_WITH_TIMEOUT(submissions(server).size(), 1, 3000);
+        QTRY_COMPARE_WITH_TIMEOUT(submissions(server).size(), 1, waitMs);
 
         QTRY_COMPARE_WITH_TIMEOUT(nowPlaying(server).size(), 2, waitMs);
         QCOMPARE(nowPlaying(server).at(1).songId, QStringLiteral("s0-0-0"));
@@ -423,7 +423,7 @@ private Q_SLOTS:
         QCOMPARE(secondStart, clock.epoch);
         QVERIFY(secondStart > firstStart);
         clock.advance(halfMs);
-        QTRY_COMPARE_WITH_TIMEOUT(submissions(server).size(), 2, 3000);
+        QTRY_COMPARE_WITH_TIMEOUT(submissions(server).size(), 2, waitMs);
         QCOMPARE(submissions(server).at(0).playedAtMs, firstStart);
         QCOMPARE(submissions(server).at(1).playedAtMs, secondStart);
         // Two plays of the same song are two counts.
@@ -464,7 +464,7 @@ private Q_SLOTS:
         f.playback.playSong(QVariant::fromValue(song(2)));
         QTRY_COMPARE_WITH_TIMEOUT(nowPlaying(server).size(), 1, waitMs);
         clock.advance(halfMs);
-        QTRY_COMPARE_WITH_TIMEOUT(submissions(server).size(), 1, 3000);
+        QTRY_COMPARE_WITH_TIMEOUT(submissions(server).size(), 1, waitMs);
         QCOMPARE(submissions(server).first().songId, QStringLiteral("s0-0-2"));
     }
 
@@ -500,7 +500,7 @@ private Q_SLOTS:
         server.offline = true;
         const qint64 started = clock.epoch;
         clock.advance(halfMs);
-        QTRY_COMPARE_WITH_TIMEOUT(f.scrobbler->pendingCount(), 1, 3000);
+        QTRY_COMPARE_WITH_TIMEOUT(f.scrobbler->pendingCount(), 1, waitMs);
         QTRY_VERIFY_WITH_TIMEOUT(server.hits(QStringLiteral("/rest/scrobble")) >= 3, waitMs);
         QVERIFY(submissions(server).isEmpty());
 
@@ -569,7 +569,7 @@ private Q_SLOTS:
             server.offline = true;
             started = clock.epoch;
             clock.advance(halfMs);
-            QTRY_COMPARE_WITH_TIMEOUT(f.scrobbler->pendingCount(), 1, 3000);
+            QTRY_COMPARE_WITH_TIMEOUT(f.scrobbler->pendingCount(), 1, waitMs);
             // The first send must end with the answer "offline" before the program stops. A request that is still on
             // its way would reach the server after it is online again and the play would count twice.
             QTRY_COMPARE_WITH_TIMEOUT(server.hits(QStringLiteral("/rest/scrobble")), 2, waitMs);
