@@ -9,6 +9,9 @@ araeplay_add_test(tst_replaygainobject SOURCE tst_replaygainobject.cpp LIBS Arae
 araeplay_add_test(tst_scrobbler SOURCE tst_scrobbler.cpp LIBS Araeplay::uiglue Araeplay::testing)
 araeplay_add_test(tst_annotations SOURCE tst_annotations.cpp LIBS Araeplay::uiglue Araeplay::testing)
 araeplay_add_test(tst_playlists SOURCE tst_playlists.cpp LIBS Araeplay::uiglue Araeplay::testing Qt6::Gui)
+# The test reads the clipboard. The offscreen platform keeps it inside the process. A real Wayland clipboard needs a focused window.
+set_tests_properties(tst_playlists PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 araeplay_add_test(tst_mpris SOURCE tst_mpris.cpp LIBS Araeplay::uiglue Araeplay::testing Qt6::DBus)
 araeplay_add_test(tst_trayicon SOURCE tst_trayicon.cpp LIBS Araeplay::uiglue Araeplay::testing Qt6::DBus Qt6::Widgets)
 set_tests_properties(tst_trayicon PROPERTIES
