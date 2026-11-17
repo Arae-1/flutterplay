@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core/library/librarystore.h"
+#include "core/library/playqueuecopystore.h"
 
 #include <QSqlDatabase>
 #include <QSqlQuery>
@@ -180,6 +181,7 @@ private Q_SLOTS:
             QVERIFY(QSqlQuery(db).exec(QStringLiteral("ALTER TABLE song DROP COLUMN updated_at")));
             QVERIFY(QSqlQuery(db).exec(QStringLiteral("ALTER TABLE offline_file DROP COLUMN part_validator")));
             QVERIFY(QSqlQuery(db).exec(QStringLiteral("DROP TABLE write_queue")));
+            QVERIFY(QSqlQuery(db).exec(QStringLiteral("DROP TABLE play_queue_copy")));
             QVERIFY(QSqlQuery(db).exec(QStringLiteral("PRAGMA user_version = 3")));
         }
         LibraryStore store;
@@ -189,6 +191,9 @@ private Q_SLOTS:
         const QList<Song> songs = store.songsByIds({QStringLiteral("s1")});
         QCOMPARE(songs.size(), 1);
         QVERIFY(songs.first().updatedAt.isEmpty());
+        // The table of the local play queue exists after the migration.
+        QVERIFY(PlayQueueCopyStore(store).save(PlayQueueCopy{{QStringLiteral("s1")}, 0, 5, 1}));
+        QCOMPARE(PlayQueueCopyStore(store).load().songIds, QStringList{QStringLiteral("s1")});
         // The scan time is reset once: the next migration run does not touch a new value.
         QVERIFY(store.setSyncState(QStringLiteral("last_scan"), QStringLiteral("U")));
         store.close();
