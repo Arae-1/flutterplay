@@ -522,22 +522,70 @@ private Q_SLOTS:
         QVERIFY(emptyLibraryCache(fixture.session));
         QueueSharing *sharing = fixture.playback.sharing();
         QStringList ids{QStringLiteral("s0-0-1"), QStringLiteral("s1-0-2")};
-        for (int i = 0; i < 40; ++i) {
+        for (int i = 0; i < 15; ++i) {
             ids.append(QStringLiteral("x%1").arg(i));
         }
         fixture.server.clearHits();
         QVERIFY(sharing->load(codeOf(ids)));
         QCOMPARE(sharing->state(), QueueSharing::State::Resolving);
         QTRY_COMPARE(sharing->state(), QueueSharing::State::Ready);
-        QCOMPARE(fixture.server.hits(QStringLiteral("/rest/getSong")), 42);
-        QCOMPARE(sharing->resolved(), 42);
+        QCOMPARE(fixture.server.hits(QStringLiteral("/rest/getSong")), 17);
+        QCOMPARE(sharing->resolved(), 17);
         QCOMPARE(sharing->found(), 2);
-        QCOMPARE(sharing->missing(), 40);
+        QCOMPARE(sharing->missing(), 15);
         // The songs keep the order of the code, and they are complete songs.
         QVERIFY(sharing->apply(QueueSharing::Mode::AddToEnd).contains(QStringLiteral("Added 2 songs.")));
         QCOMPARE(fixture.playback.queue()->songAt(0).id, QStringLiteral("s0-0-1"));
         QCOMPARE(fixture.playback.queue()->songAt(1).id, QStringLiteral("s1-0-2"));
         QVERIFY(!fixture.playback.queue()->songAt(1).title.isEmpty());
+    }
+
+    void anImportAsksTheServerForAtMostTheLimitOfIds()
+    {
+        UiFixture fixture(configFile("importlimit"), 10, 10, 6);
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(emptyLibraryCache(fixture.session));
+        QStringList ids;
+        for (int artist = 0; artist < 10; ++artist) {
+            for (int album = 0; album < 10; ++album) {
+                for (int song = 0; song < 6; ++song) {
+                    ids.append(QStringLiteral("s%1-%2-%3").arg(artist).arg(album).arg(song));
+                }
+            }
+        }
+        QCOMPARE(ids.size(), 600);
+        QVERIFY(QueueSharing::kMaxLookups < ids.size());
+        fixture.server.clearHits();
+        QueueSharing *sharing = fixture.playback.sharing();
+        QVERIFY(sharing->load(codeOf(ids)));
+        QTRY_COMPARE_WITH_TIMEOUT(sharing->state(), QueueSharing::State::Ready, 30'000);
+        QCOMPARE(fixture.server.hits(QStringLiteral("/rest/getSong")), QueueSharing::kMaxLookups);
+        QCOMPARE(sharing->found(), QueueSharing::kMaxLookups);
+        // The ids beyond the limit count as not available.
+        QCOMPARE(sharing->missing(), 100);
+    }
+
+    void anImportOfUnknownIdsStopsAfterAFewFailures()
+    {
+        UiFixture fixture(configFile("importmany"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(emptyLibraryCache(fixture.session));
+        QStringList ids;
+        for (int i = 0; i < 5000; ++i) {
+            ids.append(QStringLiteral("x%1").arg(i));
+        }
+        fixture.server.clearHits();
+        QueueSharing *sharing = fixture.playback.sharing();
+        QVERIFY(sharing->load(codeOf(ids)));
+        QTRY_COMPARE(sharing->state(), QueueSharing::State::Ready);
+        const int requests = fixture.server.hits(QStringLiteral("/rest/getSong"));
+        QVERIFY2(requests >= QueueSharing::kMaxFailuresInRow, qPrintable(QString::number(requests)));
+        QVERIFY2(requests < QueueSharing::kMaxFailuresInRow + QueueSharing::kMaxParallelRequests, qPrintable(QString::number(requests)));
+        QVERIFY(requests <= QueueSharing::kMaxLookups);
+        QCOMPARE(sharing->found(), 0);
+        QCOMPARE(sharing->missing(), 5000);
     }
 
     void anAnswerThatSaysNothingStopsTheImport()
