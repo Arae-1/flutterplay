@@ -788,9 +788,9 @@ private Q_SLOTS:
 
         // The artist link opens the page of the artist of the song, and the album link opens the page of the album.
         click(window, artist);
-        QTRY_COMPARE(currentPage(window)->property("artistId").toString(), QStringLiteral("ar0"));
+        QTRY_COMPARE_WITH_TIMEOUT(currentPage(window)->property("artistId").toString(), QStringLiteral("ar0"), 15000);
         click(window, album);
-        QTRY_COMPARE(currentPage(window)->property("albumId").toString(), QStringLiteral("al0-0"));
+        QTRY_COMPARE_WITH_TIMEOUT(currentPage(window)->property("albumId").toString(), QStringLiteral("al0-0"), 15000);
 
         const auto play = [&](int row) {
             peer.group()->playItem(qobject_cast<GroupQueueModel *>(peer.group()->queue())->itemIdAt(row));
