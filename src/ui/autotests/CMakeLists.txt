@@ -31,6 +31,21 @@ add_test(NAME tst_uinavigation COMMAND tst_uinavigation)
 set_tests_properties(tst_uinavigation PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent")
 
+# The sort control of the lists.
+add_executable(tst_uisort tst_uisort.cpp)
+araeplay_add_app_qml(tst_uisort)
+target_link_libraries(tst_uisort PRIVATE
+    Araeplay::testing
+    Araeplay::integration
+    Qt6::Test
+    Qt6::Widgets
+    KF6::I18n
+    KF6::I18nQml
+    KF6::IconThemes)
+add_test(NAME tst_uisort COMMAND tst_uisort)
+set_tests_properties(tst_uisort PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent")
+
 # The links on the names of artists, albums, and songs.
 add_executable(tst_uilinks tst_uilinks.cpp)
 araeplay_add_app_qml(tst_uilinks)
