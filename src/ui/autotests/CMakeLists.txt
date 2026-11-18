@@ -61,6 +61,21 @@ add_test(NAME tst_uispeed COMMAND tst_uispeed)
 set_tests_properties(tst_uispeed PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent")
 
+# The colours from the cover art of the song that plays.
+add_executable(tst_uidynamictheme tst_uidynamictheme.cpp)
+araeplay_add_app_qml(tst_uidynamictheme)
+target_link_libraries(tst_uidynamictheme PRIVATE
+    Araeplay::testing
+    Araeplay::integration
+    Qt6::Test
+    Qt6::Widgets
+    KF6::I18n
+    KF6::I18nQml
+    KF6::IconThemes)
+add_test(NAME tst_uidynamictheme COMMAND tst_uidynamictheme)
+set_tests_properties(tst_uidynamictheme PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent")
+
 # The links on the names of artists, albums, and songs.
 add_executable(tst_uilinks tst_uilinks.cpp)
 araeplay_add_app_qml(tst_uilinks)

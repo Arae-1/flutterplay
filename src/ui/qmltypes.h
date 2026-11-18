@@ -8,6 +8,7 @@
 #include "core/library/libraryservice.h"
 #include "ui/glue/annotations.h"
 #include "ui/glue/appsettings.h"
+#include "ui/glue/dynamictheme.h"
 #include "group/groupbrowser.h"
 #include "group/groupplayback.h"
 #include "ui/glue/globalshortcuts.h"
@@ -275,6 +276,23 @@ public:
     inline static Araeplay::Search *instance = nullptr;
 
     static Araeplay::Search *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+struct DynamicThemeForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::DynamicTheme)
+    QML_NAMED_ELEMENT(DynamicTheme)
+    QML_SINGLETON
+
+public:
+    /// The application makes the object and sets it here before it loads the QML.
+    inline static Araeplay::DynamicTheme *instance = nullptr;
+
+    static Araeplay::DynamicTheme *create(QQmlEngine *, QJSEngine *)
     {
         QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
         return instance;

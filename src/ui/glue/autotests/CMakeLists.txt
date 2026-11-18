@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 araeplay_add_test(tst_session SOURCE tst_session.cpp LIBS Araeplay::uiglue Araeplay::testing)
 araeplay_add_test(tst_appsettings SOURCE tst_appsettings.cpp LIBS Araeplay::uiglue Araeplay::testing)
+araeplay_add_test(tst_dynamictheme SOURCE tst_dynamictheme.cpp LIBS Araeplay::uiglue Araeplay::testing Qt6::Gui Qt6::Widgets)
 araeplay_add_test(tst_playback SOURCE tst_playback.cpp LIBS Araeplay::uiglue Araeplay::testing)
 araeplay_add_test(tst_groupglue SOURCE tst_groupglue.cpp LIBS Araeplay::uiglue Araeplay::testing)
 araeplay_add_test(tst_search SOURCE tst_search.cpp LIBS Araeplay::uiglue Araeplay::testing)
@@ -8,7 +9,7 @@ araeplay_add_test(tst_equalizerobject SOURCE tst_equalizerobject.cpp LIBS Araepl
 araeplay_add_test(tst_replaygainobject SOURCE tst_replaygainobject.cpp LIBS Araeplay::uiglue)
 araeplay_add_test(tst_scrobbler SOURCE tst_scrobbler.cpp LIBS Araeplay::uiglue Araeplay::testing)
 araeplay_add_test(tst_annotations SOURCE tst_annotations.cpp LIBS Araeplay::uiglue Araeplay::testing)
-araeplay_add_test(tst_playlists SOURCE tst_playlists.cpp LIBS Araeplay::uiglue Araeplay::testing Qt6::Gui)
+araeplay_add_test(tst_playlists SOURCE tst_playlists.cpp LIBS Araeplay::uiglue Araeplay::testing Qt6::Gui Qt6::Widgets)
 # The test reads the clipboard. The offscreen platform keeps it inside the process. A real Wayland clipboard needs a focused window.
 set_tests_properties(tst_playlists PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
@@ -28,3 +29,4 @@ araeplay_add_test(tst_playbackoffline SOURCE tst_playbackoffline.cpp LIBS Araepl
 araeplay_add_test(tst_offlineglue SOURCE tst_offlineglue.cpp LIBS Araeplay::uiglue Araeplay::testing Qt6::Gui Qt6::Quick)
 araeplay_add_test(tst_offlinemodeapp SOURCE tst_offlinemodeapp.cpp LIBS Araeplay::uiglue Araeplay::testing)
 araeplay_add_test(tst_offlinecontroller SOURCE tst_offlinecontroller.cpp LIBS Araeplay::uiglue Araeplay::testing)
+set_tests_properties(tst_dynamictheme PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

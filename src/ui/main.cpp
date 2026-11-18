@@ -4,6 +4,7 @@
 #include "ui/glue/appsettings.h"
 #include "ui/glue/closetotray.h"
 #include "ui/glue/coverartimageprovider.h"
+#include "ui/glue/dynamictheme.h"
 #include "ui/glue/globalshortcuts.h"
 #include "ui/glue/kdeshortcutregistry.h"
 #include "ui/glue/groupnotifier.h"
@@ -116,6 +117,8 @@ int main(int argc, char *argv[])
     settings.bindGroup(playback.group());
     settings.bindScrobbler(&scrobbler);
     settings.bindLyrics(&lyrics);
+    Araeplay::DynamicTheme dynamicTheme(&session, playback.controller(), &settings);
+    DynamicThemeForeign::instance = &dynamicTheme;
     Araeplay::OfflineBinding offlineBinding(&session, &offline, lyrics.service(), &settings);
     Araeplay::OfflineController offlineController(&session, &offline, &settings);
     OfflineForeign::instance = &offlineController;

@@ -105,6 +105,10 @@ public:
     bool transcodeSeekable = false;
     QSet<QString> errorBodySongs; ///< "stream" answers with the HTTP status 200 and an error document.
     QSet<QString> failingSongs; ///< "stream" answers with the HTTP status 500.
+    /// The cover that "getCoverArt" sends for an id, as the bytes of an image file. An id that is not here gets a PNG of one pixel.
+    QHash<QString, QByteArray> coverImages;
+    /// The songs of an album name the cover of the album as their cover. Else each song has a cover of its own (the id starts with "mf-").
+    bool songsShareAlbumCover = false;
     int failNextStreams = 0; ///< The next requests of "stream" get the status 500. The count goes down with each request.
     /// A transfer that stops early: the server sends "bytes" bytes of the answer and closes the connection. With "once" the entry
     /// goes away after the first request, so a second request gets the whole file.

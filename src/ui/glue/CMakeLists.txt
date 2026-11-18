@@ -6,6 +6,7 @@ araeplay_add_module(uiglue
         appsettings.cpp
         closetotray.cpp
         coverartimageprovider.cpp
+        dynamictheme.cpp
         equalizer.cpp
         globalshortcuts.cpp
         imagedecodejob.cpp
@@ -51,6 +52,7 @@ araeplay_add_module(uiglue
         Araeplay::group
         Araeplay::scrobble
         Araeplay::lyrics
+        Araeplay::theme
         Qt6::Core
         Qt6::DBus
         Qt6::Network

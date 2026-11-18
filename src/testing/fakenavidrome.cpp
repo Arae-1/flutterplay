@@ -285,7 +285,7 @@ QJsonObject FakeNavidrome::songJson(int artist, int album, int song) const
                        {"bitRate", 900},
                        {"size", songSizes.value(songId(artist, album, song), 30'000'000)},
                        {"path", QStringLiteral("a/b/c.flac")},
-                       {"coverArt", QString(QStringLiteral("mf-") + songId(artist, album, song))}});
+                       {"coverArt", songsShareAlbumCover ? QStringLiteral("al-al%1-%2").arg(artist).arg(album) : QString(QStringLiteral("mf-") + songId(artist, album, song))}});
 }
 
 QJsonObject FakeNavidrome::withUserState(QJsonObject song) const
@@ -1012,6 +1012,10 @@ MockResponse FakeNavidrome::handleSubsonic(const MockRequest &request)
         }
         MockResponse response;
         response.contentType = "image/png";
+        if (coverImages.contains(id)) {
+            response.body = coverImages.value(id);
+            return response;
+        }
         // A PNG of one pixel.
         response.body = QByteArray::fromBase64("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==");
         return response;
