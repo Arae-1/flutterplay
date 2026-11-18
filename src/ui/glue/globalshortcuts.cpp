@@ -35,6 +35,12 @@ GlobalShortcuts::GlobalShortcuts(std::unique_ptr<ShortcutRegistry> registry, Pla
     addAction(QStringLiteral("volumeDown"), i18nc("@action", "Volume Down"), [this]() {
         m_controller->stepVolume(-1);
     });
+    addAction(QStringLiteral("speedUp"), i18nc("@action", "Speed Up"), [this]() {
+        m_controller->stepSpeed(1);
+    });
+    addAction(QStringLiteral("speedDown"), i18nc("@action", "Speed Down"), [this]() {
+        m_controller->stepSpeed(-1);
+    });
     addAction(QStringLiteral("showWindow"), i18nc("@action", "Show araeplay"), [this]() {
         showAndActivate(m_window);
     });

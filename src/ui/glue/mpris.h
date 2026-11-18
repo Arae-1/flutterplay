@@ -41,6 +41,10 @@ public:
     /// The metadata of the current song. It has mpris:trackid (a QDBusObjectPath) for each state of the player.
     QVariantMap metadata() const;
     double volume() const; ///< From 0 to 1.
+    /// The playback speed. It is 1 while the speed is locked by a group. The limits are 1 and 1 then.
+    double rate() const;
+    double minimumRate() const;
+    double maximumRate() const;
     qint64 position() const; ///< In microseconds. The logical position of the controller.
     bool canGoNext() const;
     bool canGoPrevious() const;
@@ -53,6 +57,8 @@ public:
     void setShuffle(bool shuffle);
     /// A value below 0 gives 0. A value above 1 gives 1.
     void setVolume(double volume);
+    /// A value outside of the limits goes to the nearest limit. The call does nothing while a group locks the speed.
+    void setRate(double rate);
 
     void next();
     void previous();

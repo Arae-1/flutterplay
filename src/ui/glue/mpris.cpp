@@ -39,6 +39,8 @@ Mpris::Mpris(Playback *playback, Session *session, QObject *parent)
     connect(m_controller, &PlaybackController::playingChanged, this, &Mpris::scheduleNotice);
     connect(m_controller, &PlaybackController::hasNextChanged, this, &Mpris::scheduleNotice);
     connect(m_controller, &PlaybackController::volumeChanged, this, &Mpris::scheduleNotice);
+    connect(m_controller, &PlaybackController::speedChanged, this, &Mpris::scheduleNotice);
+    connect(m_controller, &PlaybackController::speedLockedChanged, this, &Mpris::scheduleNotice);
     connect(m_controller, &PlaybackController::durationChanged, this, &Mpris::scheduleNotice);
     connect(m_controller, &PlaybackController::currentSongInfoChanged, this, [this]() {
         fetchCover();
@@ -201,6 +203,26 @@ void Mpris::setShuffle(bool shuffle)
     m_controller->setShuffle(shuffle);
 }
 
+double Mpris::rate() const
+{
+    return m_controller->speedLocked() ? 1.0 : m_controller->speed();
+}
+
+double Mpris::minimumRate() const
+{
+    return m_controller->speedLocked() ? 1.0 : PlaybackController::kMinSpeed;
+}
+
+double Mpris::maximumRate() const
+{
+    return m_controller->speedLocked() ? 1.0 : PlaybackController::kMaxSpeed;
+}
+
+void Mpris::setRate(double rate)
+{
+    m_controller->setSpeed(rate);
+}
+
 void Mpris::setVolume(double volume)
 {
     m_controller->setVolume(qRound(std::clamp(volume, 0.0, 1.0) * 100));
@@ -269,6 +291,9 @@ QVariantMap Mpris::snapshot() const
         {QStringLiteral("Shuffle"), shuffle()},
         {QStringLiteral("Metadata"), metadata()},
         {QStringLiteral("Volume"), volume()},
+        {QStringLiteral("Rate"), rate()},
+        {QStringLiteral("MinimumRate"), minimumRate()},
+        {QStringLiteral("MaximumRate"), maximumRate()},
         {QStringLiteral("CanGoNext"), canGoNext()},
         {QStringLiteral("CanGoPrevious"), canGoPrevious()},
         {QStringLiteral("CanPlay"), canPlay()},

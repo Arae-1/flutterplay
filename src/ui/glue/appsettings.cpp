@@ -19,6 +19,8 @@ const QString kCloseToTrayKey = QStringLiteral("CloseToTray");
 const QString kArtistImagesKey = QStringLiteral("ArtistImages");
 const QString kPlaybackGroup = QStringLiteral("Playback");
 const QString kVolumeKey = QStringLiteral("Volume");
+const QString kSpeedKey = QStringLiteral("Speed");
+const QString kPitchCorrectionKey = QStringLiteral("PitchCorrection");
 const QString kShuffleKey = QStringLiteral("Shuffle");
 const QString kRepeatKey = QStringLiteral("Repeat");
 const QString kShuffleStyleKey = QStringLiteral("ShuffleStyle");
@@ -412,6 +414,8 @@ void AppSettings::bindPlayback(PlaybackController *controller)
     const KConfigGroup stored(m_config, kPlaybackGroup);
 
     controller->setVolume(stored.readEntry(kVolumeKey, controller->volume()));
+    controller->setSpeed(stored.readEntry(kSpeedKey, controller->speed()));
+    controller->setPitchCorrection(stored.readEntry(kPitchCorrectionKey, controller->pitchCorrection()));
     queue->setShuffle(stored.readEntry(kShuffleKey, false));
     queue->setRepeat(stored.readEntry(kRepeatKey, static_cast<int>(PlayQueueModel::RepeatOff)) == PlayQueueModel::RepeatAll ? PlayQueueModel::RepeatAll : PlayQueueModel::RepeatOff);
     const int style = stored.readEntry(kShuffleStyleKey, static_cast<int>(PlaybackModes::ShuffleRandom));
@@ -429,6 +433,12 @@ void AppSettings::bindPlayback(PlaybackController *controller)
     };
     connect(controller, &PlaybackController::volumeChanged, this, [=]() {
         write(kVolumeKey, controller->volume());
+    });
+    connect(controller, &PlaybackController::speedChanged, this, [=]() {
+        write(kSpeedKey, controller->speed());
+    });
+    connect(controller, &PlaybackController::pitchCorrectionChanged, this, [=]() {
+        write(kPitchCorrectionKey, controller->pitchCorrection());
     });
     connect(queue, &PlayQueueModel::shuffleChanged, this, [=]() {
         write(kShuffleKey, queue->shuffle());

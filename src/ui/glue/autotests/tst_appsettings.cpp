@@ -136,6 +136,8 @@ private Q_SLOTS:
         PlaybackParts parts;
         settings.bindPlayback(parts.controller.get());
         QCOMPARE(parts.controller->volume(), 100);
+        QCOMPARE(parts.controller->speed(), 1.0);
+        QCOMPARE(parts.controller->pitchCorrection(), true);
         QVERIFY(!parts.queue.shuffle());
         QCOMPARE(parts.queue.repeat(), PlayQueueModel::RepeatOff);
         QCOMPARE(parts.queue.modes()->shuffleStyle(), PlaybackModes::ShuffleRandom);
@@ -173,6 +175,38 @@ private Q_SLOTS:
         QCOMPARE(parts.queue.modes()->repeatCount(), 3);
         // The mode that stops once is not stored.
         QVERIFY(!parts.queue.modes()->stopAfterCurrent());
+    }
+
+    void remembersTheSpeedAndThePitchCorrection()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(QStringLiteral("rc"));
+        {
+            AppSettings settings(KSharedConfig::openConfig(file, KConfig::SimpleConfig));
+            PlaybackParts parts;
+            settings.bindPlayback(parts.controller.get());
+            parts.controller->setSpeed(1.35);
+            parts.controller->setPitchCorrection(false);
+        }
+        KSharedConfig::Ptr second = KSharedConfig::openConfig(file, KConfig::SimpleConfig);
+        second->reparseConfiguration();
+        {
+            AppSettings settings(second);
+            PlaybackParts parts;
+            settings.bindPlayback(parts.controller.get());
+            QCOMPARE(parts.controller->speed(), 1.35);
+            QCOMPARE(parts.controller->pitchCorrection(), false);
+            QCOMPARE(parts.controller->engineSpeed(), 1.35);
+        }
+        // A value out of range goes to the nearest limit.
+        KConfigGroup group(second, QStringLiteral("Playback"));
+        group.writeEntry("Speed", 50.0);
+        second->sync();
+        AppSettings settings(second);
+        PlaybackParts parts;
+        settings.bindPlayback(parts.controller.get());
+        QCOMPARE(parts.controller->speed(), 4.0);
     }
 
     void doesNotStoreRepeatOneAndIgnoresBadValues()

@@ -167,7 +167,7 @@ public:
     }
     void setMiniPlayerPosition(const QPoint &position);
 
-    /// Set the volume, the shuffle switch, the repeat mode, and the play modes of a controller to the stored
+    /// Set the volume, the speed, the pitch correction, the shuffle switch, the repeat mode, and the play modes of a controller to the stored
     /// values, and store each later change. The controller must outlive the object.
     /// The repeat mode "one song" is not stored, because it clears itself. "Stop after the current song"
     /// is not stored either.

@@ -225,8 +225,8 @@ private Q_SLOTS:
         QCOMPARE(client.get(kRoot, QStringLiteral("CanQuit")).toBool(), true);
         QCOMPARE(client.get(kRoot, QStringLiteral("CanRaise")).toBool(), true);
         QCOMPARE(client.get(kPlayer, QStringLiteral("Rate")).toDouble(), 1.0);
-        QCOMPARE(client.get(kPlayer, QStringLiteral("MinimumRate")).toDouble(), 1.0);
-        QCOMPARE(client.get(kPlayer, QStringLiteral("MaximumRate")).toDouble(), 1.0);
+        QCOMPARE(client.get(kPlayer, QStringLiteral("MinimumRate")).toDouble(), 0.25);
+        QCOMPARE(client.get(kPlayer, QStringLiteral("MaximumRate")).toDouble(), 4.0);
         QCOMPARE(client.get(kPlayer, QStringLiteral("CanControl")).toBool(), true);
     }
 
@@ -408,6 +408,39 @@ private Q_SLOTS:
         QTRY_COMPARE(client.notices.size(), 1);
         QCOMPARE(client.notices.first().changed.value(QStringLiteral("Volume")).toDouble(), 0.6);
         QCOMPARE(client.get(kPlayer, QStringLiteral("Volume")).toDouble(), 0.6);
+    }
+
+    void theRateWorksBothWaysWithinTheLimits()
+    {
+        auto f = makeFixture();
+        Client client(f->bus);
+        QVERIFY(client.set(QStringLiteral("Rate"), 1.5).type() == QDBusMessage::ReplyMessage);
+        QCOMPARE(f->playback.controller()->speed(), 1.5);
+        QVERIFY(client.set(QStringLiteral("Rate"), 9.0).type() == QDBusMessage::ReplyMessage);
+        QCOMPARE(f->playback.controller()->speed(), 4.0);
+        QVERIFY(client.set(QStringLiteral("Rate"), 0.0).type() == QDBusMessage::ReplyMessage);
+        QCOMPARE(f->playback.controller()->speed(), 0.25);
+
+        client.notices.clear();
+        f->playback.controller()->setSpeed(2.0);
+        QTRY_COMPARE(client.notices.size(), 1);
+        QCOMPARE(client.notices.first().changed.value(QStringLiteral("Rate")).toDouble(), 2.0);
+        QCOMPARE(client.get(kPlayer, QStringLiteral("Rate")).toDouble(), 2.0);
+    }
+
+    void aGroupLocksTheRateToTheNormalSpeed()
+    {
+        auto f = makeFixture();
+        Client client(f->bus);
+        f->playback.controller()->setSpeed(2.0);
+        f->playback.controller()->setExternalSequencing(true);
+        QTRY_COMPARE(client.get(kPlayer, QStringLiteral("Rate")).toDouble(), 1.0);
+        QCOMPARE(client.get(kPlayer, QStringLiteral("MinimumRate")).toDouble(), 1.0);
+        QCOMPARE(client.get(kPlayer, QStringLiteral("MaximumRate")).toDouble(), 1.0);
+        QVERIFY(client.set(QStringLiteral("Rate"), 3.0).type() == QDBusMessage::ReplyMessage);
+        QCOMPARE(f->playback.controller()->speed(), 2.0);
+        f->playback.controller()->setExternalSequencing(false);
+        QTRY_COMPARE(client.get(kPlayer, QStringLiteral("Rate")).toDouble(), 2.0);
     }
 
     void loopStatusAndShuffleWorkBothWays()

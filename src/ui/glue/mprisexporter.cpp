@@ -115,8 +115,8 @@ class MprisPlayerAdaptor : public QDBusAbstractAdaptor
     Q_PROPERTY(QVariantMap Metadata READ metadata)
     Q_PROPERTY(double Volume READ volume WRITE setVolume)
     Q_PROPERTY(qlonglong Position READ position)
-    Q_PROPERTY(double MinimumRate READ rate)
-    Q_PROPERTY(double MaximumRate READ rate)
+    Q_PROPERTY(double MinimumRate READ minimumRate)
+    Q_PROPERTY(double MaximumRate READ maximumRate)
     Q_PROPERTY(bool CanGoNext READ canGoNext)
     Q_PROPERTY(bool CanGoPrevious READ canGoPrevious)
     Q_PROPERTY(bool CanPlay READ canPlay)
@@ -145,13 +145,21 @@ public:
     {
         m_mpris->setLoopStatus(status);
     }
-    /// The player plays at the normal speed only. The minimum and the maximum are 1.0, too.
     double rate() const
     {
-        return 1.0;
+        return m_mpris->rate();
     }
-    void setRate(double)
+    void setRate(double rate)
     {
+        m_mpris->setRate(rate);
+    }
+    double minimumRate() const
+    {
+        return m_mpris->minimumRate();
+    }
+    double maximumRate() const
+    {
+        return m_mpris->maximumRate();
     }
     bool shuffle() const
     {
