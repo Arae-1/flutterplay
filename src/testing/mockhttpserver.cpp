@@ -87,6 +87,12 @@ void MockHttpServer::stop()
     if (m_server) {
         m_server->close();
     }
+    // A server that is gone also ends the connections that are open. The HTTP client keeps spare connections that the server accepted
+    // and that carry no request. Without this, a request after stop() could use such a connection and get an answer.
+    const auto sockets = findChildren<QTcpSocket *>(Qt::FindDirectChildrenOnly);
+    for (QTcpSocket *socket : sockets) {
+        socket->abort();
+    }
 }
 
 QUrl MockHttpServer::url() const

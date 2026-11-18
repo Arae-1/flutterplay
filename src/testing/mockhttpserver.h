@@ -56,7 +56,7 @@ public:
     /// Start to listen on a free port. Return false on failure.
     bool start();
 
-    /// Stop to listen. A later request to the address fails with "connection refused". The address stays the same for a new start.
+    /// Stop to listen. A later request to the address fails with "connection refused". The connections that are open end. The address stays the same for a new start.
     void stop();
 
     /// The base address of the server, for example "http://127.0.0.1:41234".
