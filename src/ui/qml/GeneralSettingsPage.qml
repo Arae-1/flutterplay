@@ -34,6 +34,14 @@ SettingsPage {
             QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
         }
 
+        QQC2.Switch {
+            objectName: "dynamicThemeBox"
+            Kirigami.FormData.label: i18nc("@label:switch", "Theme:")
+            text: i18nc("@option:check", "Colours from cover art")
+            checked: AppSettings.dynamicTheme
+            onToggled: AppSettings.dynamicTheme = checked
+        }
+
         // The tool tip sits on a wrapper, because a switch that is off does not get the hover.
         Item {
             objectName: "closeToTrayRow"

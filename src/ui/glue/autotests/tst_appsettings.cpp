@@ -128,6 +128,25 @@ private Q_SLOTS:
         }
     }
 
+    void dynamicThemeIsOffByDefaultAndIsStored()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(QStringLiteral("rc"));
+        {
+            AppSettings settings(KSharedConfig::openConfig(file, KConfig::SimpleConfig));
+            QVERIFY(!settings.dynamicTheme());
+            QSignalSpy changed(&settings, &AppSettings::dynamicThemeChanged);
+            settings.setDynamicTheme(true);
+            settings.setDynamicTheme(true);
+            QCOMPARE(changed.count(), 1);
+        }
+        {
+            AppSettings settings(KSharedConfig::openConfig(file, KConfig::SimpleConfig));
+            QVERIFY(settings.dynamicTheme());
+        }
+    }
+
     void playbackKeepsItsDefaultsWithoutAFile()
     {
         QTemporaryDir dir;
@@ -523,6 +542,7 @@ private Q_SLOTS:
             playback.setRestoreQueue(false);
             settings.setCloseToTray(true);
             settings.setArtistImages(true);
+            settings.setDynamicTheme(true);
             playback.setQueueWriteInterval(60);
             scrobbler.setEnabled(false);
             scrobbler.setPrivateMode(true);
@@ -537,6 +557,7 @@ private Q_SLOTS:
             QVERIFY(playback.restoreQueue());
             QVERIFY(!settings.closeToTray());
             QVERIFY(!settings.artistImages());
+            QVERIFY(!settings.dynamicTheme());
             QCOMPARE(playback.queueWriteInterval(), 60);
             QVERIFY(!scrobbler.isEnabled());
             QVERIFY(!settings.notifyOnSongChange());

@@ -496,6 +496,27 @@ private Q_SLOTS:
         QVERIFY(page);
         QVERIFY(!page->property("resettable").toBool());
     }
+
+    void theGeneralCategorySwitchesTheDynamicTheme()
+    {
+        UiFixture fixture(configFile("dynamictheme"));
+        QVERIFY(fixture.load());
+        QVERIFY(openSettings(fixture.window, QStringLiteral("general")));
+        QQuickWindow *settings = settingsWindow(fixture.window);
+        QQuickItem *box = nullptr;
+        QTRY_VERIFY((box = itemNamed(settings, QStringLiteral("dynamicThemeBox"))) != nullptr);
+        QVERIFY(!box->property("checked").toBool());
+        QVERIFY(!fixture.settings.dynamicTheme());
+
+        click(settings, box);
+        QVERIFY(fixture.settings.dynamicTheme());
+        QVERIFY(box->property("checked").toBool());
+
+        // The reset sets the option back to off.
+        confirmReset(settings);
+        QVERIFY(!fixture.settings.dynamicTheme());
+        QTRY_VERIFY(!box->property("checked").toBool());
+    }
 };
 
 int main(int argc, char *argv[])
