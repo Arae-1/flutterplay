@@ -376,6 +376,26 @@ private Q_SLOTS:
         QTRY_VERIFY(!box->property("checked").toBool());
     }
 
+    void theGeneralCategorySwitchesArtistImages()
+    {
+        UiFixture fixture(configFile("artistimages"));
+        QVERIFY(fixture.load());
+        QVERIFY(openSettings(fixture.window, QStringLiteral("general")));
+        QQuickWindow *settings = settingsWindow(fixture.window);
+        QQuickItem *box = nullptr;
+        QTRY_VERIFY((box = itemNamed(settings, QStringLiteral("artistImagesBox"))) != nullptr);
+        QVERIFY(!box->property("checked").toBool());
+        QVERIFY(!fixture.settings.artistImages());
+
+        click(settings, box);
+        QVERIFY(fixture.settings.artistImages());
+        QVERIFY(box->property("checked").toBool());
+
+        confirmReset(settings);
+        QVERIFY(!fixture.settings.artistImages());
+        QTRY_VERIFY(!box->property("checked").toBool());
+    }
+
     void closeToTrayIsOffWhenNoTrayIsAvailable()
     {
         UiFixture fixture(configFile("notray"));

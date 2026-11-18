@@ -43,6 +43,34 @@ private Q_SLOTS:
         QCOMPARE(server.hits(QStringLiteral("/rest/getCoverArt")), 1);
     }
 
+    /// In the offline mode the transport is blocked. An image in the cache directory is still given, and no other image is requested.
+    void aBlockedTransportGivesTheCachedImageAndNoRequest()
+    {
+        FakeNavidrome server(1, 1, 1);
+        QVERIFY(server.start());
+        QTemporaryDir directory;
+        SubsonicClient client(ServerProfile{server.url(), server.user}, server.password, &m_transport);
+        CoverArtCache cache(&client, &m_transport, directory.path(), nullptr);
+
+        Capture<QByteArray> loaded;
+        cache.request(QStringLiteral("ar-ar0"), 128, this, loaded.callback());
+        QTRY_VERIFY(loaded.done());
+        QVERIFY(loaded.result().ok());
+        QCOMPARE(server.hits(QStringLiteral("/rest/getCoverArt")), 1);
+
+        m_transport.setBlocked(true);
+        Capture<QByteArray> cached;
+        cache.request(QStringLiteral("ar-ar0"), 128, this, cached.callback());
+        QTRY_VERIFY(cached.done());
+        QCOMPARE(cached.result().value(), loaded.result().value());
+        Capture<QByteArray> missing;
+        cache.request(QStringLiteral("ar-ar1"), 128, this, missing.callback());
+        QTRY_VERIFY(missing.done());
+        QVERIFY(!missing.result().ok());
+        m_transport.setBlocked(false);
+        QCOMPARE(server.hits(QStringLiteral("/rest/getCoverArt")), 1);
+    }
+
     void anOfflineFileComesBeforeTheCacheAndTheServer()
     {
         FakeNavidrome server(1, 1, 1);

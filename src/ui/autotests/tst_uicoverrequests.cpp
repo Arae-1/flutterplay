@@ -59,6 +59,48 @@ QQuickItem *itemNamed(QQuickItem *root, const QString &name)
     }
     return nullptr;
 }
+
+/// All items below "root" with an object name.
+QList<QQuickItem *> itemsNamed(QQuickItem *root, const QString &name)
+{
+    QList<QQuickItem *> found;
+    const auto children = root->childItems();
+    for (QQuickItem *child : children) {
+        if (child->objectName() == name) {
+            found.append(child);
+        }
+        found.append(itemsNamed(child, name));
+    }
+    return found;
+}
+
+/// The artist image of the artist with this name, in a list or in a header. Null when there is none.
+QQuickItem *artistImageOf(QQuickItem *root, const QString &artistName)
+{
+    for (QQuickItem *image : itemsNamed(root, QStringLiteral("artistImage"))) {
+        if (image->property("artistName").toString() == artistName) {
+            return image;
+        }
+    }
+    return nullptr;
+}
+
+/// The text of the placeholder of an image. Empty when the placeholder has no text or is hidden.
+QString placeholderText(QQuickItem *image)
+{
+    const auto labels = itemsNamed(image, QStringLiteral("fallbackText"));
+    return !labels.isEmpty() && labels.constFirst()->isVisible() ? labels.constFirst()->property("text").toString() : QString();
+}
+
+/// The requests of the provider for images of artists.
+int artistRequests(const QList<QPair<QString, QSize>> &requests)
+{
+    int count = 0;
+    for (const auto &request : requests) {
+        count += request.first.startsWith(QLatin1String("ar-")) ? 1 : 0;
+    }
+    return count;
+}
 } // namespace
 
 class TestUiCoverRequests : public QObject
@@ -108,6 +150,84 @@ private Q_SLOTS:
         fixture.settings.setSidePanelVisible(false);
         QTest::qWait(500);
         QCOMPARE(provider->requests().size(), first.size());
+    }
+
+    /// The setting is off by default. Then the list of artists shows the initials and sends no request for an image.
+    void artistImagesAreNotRequestedWhileTheSettingIsOff()
+    {
+        UiFixture fixture(m_config.filePath(QStringLiteral("araeplayrc-artists-off")));
+        auto *provider = new CountingProvider(&fixture.session);
+        QVERIFY(fixture.load(provider));
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(!fixture.settings.artistImages());
+        fixture.window->resize(1000, 700);
+        QVERIFY(QMetaObject::invokeMethod(fixture.window, "openPage", Q_ARG(QString, QStringLiteral("ArtistsPage"))));
+
+        QQuickItem *image = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((image = artistImageOf(fixture.window->contentItem(), QStringLiteral("Artist 0001"))) != nullptr, 15'000);
+        QTRY_COMPARE(placeholderText(image), QStringLiteral("A0"));
+        QTest::qWait(800);
+        QCOMPARE(artistRequests(provider->requests()), 0);
+        QVERIFY(!image->property("imageReady").toBool());
+        QCOMPARE(fixture.server.hits(QStringLiteral("/rest/getCoverArt")), 0);
+    }
+
+    /// With the setting on, the list loads the image of an artist from the server. An artist without an image keeps the initials.
+    void artistImagesAreShownWhileTheSettingIsOn()
+    {
+        UiFixture fixture(m_config.filePath(QStringLiteral("araeplayrc-artists-on")));
+        fixture.server.artistsWithoutImage.insert(2);
+        auto *provider = new CountingProvider(&fixture.session);
+        QVERIFY(fixture.load(provider));
+        QVERIFY(fixture.connectToServer());
+        fixture.settings.setArtistImages(true);
+        fixture.window->resize(1000, 700);
+        QVERIFY(QMetaObject::invokeMethod(fixture.window, "openPage", Q_ARG(QString, QStringLiteral("ArtistsPage"))));
+
+        QQuickItem *withImage = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((withImage = artistImageOf(fixture.window->contentItem(), QStringLiteral("Artist 0001"))) != nullptr, 15'000);
+        QTRY_VERIFY_WITH_TIMEOUT(withImage->property("imageReady").toBool(), 15'000);
+        QVERIFY(placeholderText(withImage).isEmpty());
+        QQuickItem *withoutImage = nullptr;
+        QTRY_VERIFY((withoutImage = artistImageOf(fixture.window->contentItem(), QStringLiteral("Artist 0002"))) != nullptr);
+        QCOMPARE(placeholderText(withoutImage), QStringLiteral("A0"));
+        QVERIFY(!withoutImage->property("imageReady").toBool());
+
+        // The artist with no image causes no request: five of six artists have an image.
+        QTRY_COMPARE_WITH_TIMEOUT(artistRequests(provider->requests()), 5, 15'000);
+        QTest::qWait(500);
+        QCOMPARE(artistRequests(provider->requests()), 5);
+        QVERIFY(provider->requests().contains(qMakePair(QStringLiteral("ar-ar1"), QSize(64, 64))) || provider->requests().contains(qMakePair(QStringLiteral("ar-ar1"), QSize(128, 128))));
+
+        // The setting turns the images off again: the next page of artist items has the initials, and the server gets no new request.
+        const int before = fixture.server.hits(QStringLiteral("/rest/getCoverArt"));
+        fixture.settings.setArtistImages(false);
+        QTRY_VERIFY(!withImage->property("imageReady").toBool());
+        QCOMPARE(placeholderText(withImage), QStringLiteral("A0"));
+        QCOMPARE(fixture.server.hits(QStringLiteral("/rest/getCoverArt")), before);
+    }
+
+    /// The page of an artist shows the image in its head when the setting is on, and the initials when it is off.
+    void theArtistPageShowsTheImageInItsHead()
+    {
+        UiFixture fixture(m_config.filePath(QStringLiteral("araeplayrc-artist-page")));
+        auto *provider = new CountingProvider(&fixture.session);
+        QVERIFY(fixture.load(provider));
+        QVERIFY(fixture.connectToServer());
+        fixture.window->resize(1000, 700);
+        const QVariant properties = QVariantMap{{QStringLiteral("artistId"), QStringLiteral("ar3")}, {QStringLiteral("title"), QStringLiteral("Artist 0003")}};
+        QVERIFY(QMetaObject::invokeMethod(fixture.window, "pushPage", Q_ARG(QString, QStringLiteral("AlbumsPage")), Q_ARG(QVariant, properties)));
+        QQuickItem *head = nullptr;
+        QTRY_VERIFY_WITH_TIMEOUT((head = artistImageOf(fixture.window->contentItem(), QStringLiteral("Artist 0003"))) != nullptr, 15'000);
+        QTRY_COMPARE(placeholderText(head), QStringLiteral("A0"));
+        QTest::qWait(500);
+        QCOMPARE(artistRequests(provider->requests()), 0);
+
+        fixture.settings.setArtistImages(true);
+        QTRY_VERIFY_WITH_TIMEOUT(head->property("imageReady").toBool(), 15'000);
+        QVERIFY(placeholderText(head).isEmpty());
+        QCOMPARE(head->property("coverArtId").toString(), QStringLiteral("ar-ar3"));
+        QCOMPARE(artistRequests(provider->requests()), 1);
     }
 
     /// The popup of the downloads asks for covers only while it is open. A closed popup makes no request.
