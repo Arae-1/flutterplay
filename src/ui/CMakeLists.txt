@@ -91,6 +91,9 @@ function(araeplay_add_app_qml target)
         ${dir}/qml/SetupPage.qml
         ${dir}/qml/SongList.qml
         ${dir}/qml/SongsPage.qml
+        ${dir}/qml/SortBar.qml
+        ${dir}/qml/SortControl.qml
+        ${dir}/qml/SortState.qml
         ${dir}/qml/SyncStatusBar.qml)
 
     target_link_libraries(${target} PRIVATE

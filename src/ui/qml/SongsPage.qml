@@ -23,6 +23,9 @@ Kirigami.Page {
 
     title: i18nc("@title", "Songs")
     padding: 0
+    header: SortBar {
+        sortState: songSort
+    }
     // Play, play next, and add are for a list with a limit. The list of all songs is too long for the queue.
     actions: [
         PlayAction {
@@ -130,10 +133,17 @@ Kirigami.Page {
         }
     }
 
+    SortState {
+        id: songSort
+
+        context: root.isPlaylist ? "playlistSongs" : (root.albumId.length > 0 ? "albumSongs" : "songs")
+    }
+
     SongList {
         id: songs
 
         anchors.fill: parent
+        sort: songSort.sort
         albumId: root.albumId
         playlistId: root.playlistId
         genre: root.genre

@@ -47,28 +47,44 @@ Kirigami.Page {
         id: importDialog
     }
 
-    header: QQC2.TabBar {
-        id: tabs
+    header: ColumnLayout {
+        spacing: 0
 
-        currentIndex: root.sharedOnly ? 1 : 0
-        onCurrentIndexChanged: {
-            const shared = currentIndex === 1;
-            if (root.sharedOnly !== shared) {
-                root.sharedOnly = shared;
+        QQC2.TabBar {
+            id: tabs
+
+            Layout.fillWidth: true
+            currentIndex: root.sharedOnly ? 1 : 0
+            onCurrentIndexChanged: {
+                const shared = currentIndex === 1;
+                if (root.sharedOnly !== shared) {
+                    root.sharedOnly = shared;
+                }
+                if (applicationWindow()) {
+                    applicationWindow().sharedPlaylistsSection = shared;
+                }
             }
-            if (applicationWindow()) {
-                applicationWindow().sharedPlaylistsSection = shared;
+
+            QQC2.TabButton {
+                objectName: "myPlaylistsTab"
+                text: i18nc("@title:tab", "My playlists")
+            }
+            QQC2.TabButton {
+                objectName: "sharedPlaylistsTab"
+                text: i18nc("@title:tab", "Shared playlists")
             }
         }
 
-        QQC2.TabButton {
-            objectName: "myPlaylistsTab"
-            text: i18nc("@title:tab", "My playlists")
+        SortBar {
+            Layout.fillWidth: true
+            sortState: playlistSort
         }
-        QQC2.TabButton {
-            objectName: "sharedPlaylistsTab"
-            text: i18nc("@title:tab", "Shared playlists")
-        }
+    }
+
+    SortState {
+        id: playlistSort
+
+        context: "playlists"
     }
 
     StackLayout {
@@ -77,6 +93,7 @@ Kirigami.Page {
 
         PlaylistList {
             objectName: "myPlaylistList"
+            sort: playlistSort.sort
             sharedOnly: false
             onPlaylistActivated: (playlistId, playlistName) => applicationWindow().pushPage("SongsPage", {
                 playlistId: playlistId,
@@ -85,6 +102,7 @@ Kirigami.Page {
         }
         PlaylistList {
             objectName: "sharedPlaylistList"
+            sort: playlistSort.sort
             sharedOnly: true
             onPlaylistActivated: (playlistId, playlistName) => applicationWindow().pushPage("SongsPage", {
                 playlistId: playlistId,

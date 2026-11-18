@@ -14,7 +14,8 @@ GridView {
     property string artistId
     property string genre
     property bool starredOnly: false
-    property string sort: "name"
+    /// The sort order. An empty field gives the default order.
+    property sortSpec sort
 
     /// The width without the scroll bar. The scroll bar covers the right edge of the view.
     readonly property real contentAreaWidth: width - (QQC2.ScrollBar.vertical.visible ? QQC2.ScrollBar.vertical.width : 0)

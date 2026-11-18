@@ -10,6 +10,8 @@ ListView {
     id: root
 
     property bool sharedOnly: false
+    /// The sort order. An empty field gives the default order.
+    property sortSpec sort
 
     /// The width without the scroll bar. The scroll bar covers the right edge of the view.
     readonly property real contentAreaWidth: width - (QQC2.ScrollBar.vertical.visible ? QQC2.ScrollBar.vertical.width : 0)
@@ -28,6 +30,7 @@ ListView {
         playableOnly: Backend.offlineMode.offline
         playlistOwner: Backend.userName
         sharedPlaylistsOnly: root.sharedOnly
+        sort: root.sort
     }
 
     ScrollMemory {

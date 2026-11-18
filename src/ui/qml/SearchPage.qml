@@ -20,6 +20,19 @@ Kirigami.ScrollablePage {
         busy: Search.state === Search.Searching
     }
 
+    SortState {
+        id: songSort
+
+        context: "searchSongs"
+    }
+
+    // The results are for this page only. The page gives the order of the songs to the search.
+    Binding {
+        target: Search
+        property: "songSort"
+        value: songSort.sort
+    }
+
     SongMenu {
         id: menu
 
@@ -137,10 +150,19 @@ Kirigami.ScrollablePage {
             }
         }
 
-        Kirigami.ListSectionHeader {
+        RowLayout {
             Layout.fillWidth: true
             visible: Search.songs.length > 0
-            label: i18nc("@title:group", "Songs")
+            spacing: 0
+
+            Kirigami.ListSectionHeader {
+                Layout.fillWidth: true
+                label: i18nc("@title:group", "Songs")
+            }
+            SortControl {
+                Layout.rightMargin: Kirigami.Units.largeSpacing
+                sortState: songSort
+            }
         }
         Repeater {
             model: Search.songs

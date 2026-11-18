@@ -12,6 +12,8 @@ ListView {
     readonly property real contentAreaWidth: width - (QQC2.ScrollBar.vertical.visible ? QQC2.ScrollBar.vertical.width : 0)
 
     property bool starredOnly: false
+    /// The sort order. An empty field gives the default order.
+    property sortSpec sort
 
     signal artistActivated(string artistId, string artistName)
 
@@ -26,6 +28,7 @@ ListView {
         entity: "artist"
         playableOnly: Backend.offlineMode.offline
         starredOnly: root.starredOnly
+        sort: root.sort
     }
 
     ScrollMemory {

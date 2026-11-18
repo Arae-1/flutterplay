@@ -37,6 +37,14 @@ QtObject {
         apply();
     }
 
+    /// Show the top of the view and forget the position that the helper waits for. The helper does this by itself when the model
+    /// gets a new sort order (the signal sortChanged() comes after the reset of the model, which asked for the old position).
+    function toTop(): void {
+        pending = false;
+        wanted = 0;
+        view.contentY = view.originY;
+    }
+
     function apply(): void {
         if (!pending) {
             return;
@@ -92,6 +100,9 @@ QtObject {
 
         function onModelAboutToBeReset(): void {
             root.restoreFrom(root.position);
+        }
+        function onSortChanged(): void {
+            root.toTop();
         }
     }
 }

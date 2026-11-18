@@ -18,6 +18,9 @@ Kirigami.Page {
 
     title: i18nc("@title", "Albums")
     padding: 0
+    header: SortBar {
+        sortState: albumSort
+    }
     // The actions play the songs of an artist or a genre, in the order of their albums.
     actions: [
         PlayAction {
@@ -43,6 +46,12 @@ Kirigami.Page {
         RefreshAction {}
     ]
 
+    SortState {
+        id: albumSort
+
+        context: root.artistId.length > 0 ? "artistAlbums" : "albums"
+    }
+
     AlbumGrid {
         id: grid
 
@@ -52,7 +61,7 @@ Kirigami.Page {
         artistId: root.artistId
         genre: root.genre
         starredOnly: root.starredOnly
-        sort: root.artistId.length > 0 ? "year" : "name"
+        sort: albumSort.sort
         onAlbumActivated: (albumId, albumName) => Navigation.open("", albumId, "", albumName)
     }
 

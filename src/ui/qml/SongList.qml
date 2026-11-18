@@ -19,9 +19,12 @@ ListView {
     property bool starredOnly: false
     /// Show the album name next to the artist. Off in the list of one album.
     property bool showAlbum: true
-    property string sort
+    /// The sort order. An empty field gives the default order of the list.
+    property sortSpec sort
     // The changes of a playlist need the server.
+    // The rows of a playlist show the positions of the playlist only in its own order. In another order a row is not a position.
     readonly property bool editablePlaylist: playlistId.length > 0 && !Backend.offlineMode.offline && (Playlists.revision >= 0) && Playlists.isOwned(playlistId)
+        && sort.field === "order" && !sort.descending
 
     /// The list as Player.play() and the other functions of Player take it.
     readonly property var playList: ({
@@ -82,6 +85,14 @@ ListView {
     }
 
     onCountChanged: showWanted()
+    // The view lays out its rows after the model gave them. A scroll to the end needs the new height of the content.
+    onContentHeightChanged: showWanted()
+    onSortChanged: {
+        // A song that the list marks or looks for stays in view in the new order.
+        if (markedSongId.length > 0) {
+            wantedSongId = markedSongId;
+        }
+    }
 
     clip: true
     keyNavigationEnabled: true
