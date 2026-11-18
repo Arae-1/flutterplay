@@ -293,6 +293,11 @@ private Q_SLOTS:
         window->resize(900, 360);
         QObject *pageStack = window->property("pageStack").value<QObject *>();
         QVERIFY(pageStack);
+        // The helper keeps the position from the origin of the content. A list moves its origin when it has laid out rows that it made from estimates,
+        // so a new list can have another origin for the same rows. The test compares the position from the origin.
+        const auto positionOf = [](QQuickItem *view) {
+            return view->property("contentY").toReal() - view->property("originY").toReal();
+        };
 
         for (const QString &page : {QStringLiteral("AlbumsPage"), QStringLiteral("SongsPage")}) {
             QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, page)));
@@ -312,7 +317,7 @@ private Q_SLOTS:
             // The position is far below the first rows, but not at the end, where the view moves its content a little.
             view->setProperty("contentY", (view->property("contentHeight").toReal() - view->height()) * 0.8);
             QTest::qWait(300);
-            const qreal before = view->property("contentY").toReal();
+            const qreal before = positionOf(view);
 
             // The way through the sidebar builds the page again. The old page is gone.
             QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("GenresPage"))));
@@ -321,8 +326,8 @@ private Q_SLOTS:
             QQuickItem *again = nullptr;
             QTRY_VERIFY_WITH_TIMEOUT((again = scrollView(currentPage(pageStack))) != nullptr, 10'000);
             // The new view may differ by a few pixels: the scroll bar of the old view changes the width of the cells while the page leaves.
-            QTRY_VERIFY2_WITH_TIMEOUT(qAbs(again->property("contentY").toReal() - before) < 60.0,
-                                      qPrintable(QStringLiteral("%1: before %2 after %3 count %4").arg(page).arg(before).arg(again->property("contentY").toReal()).arg(again->property("count").toInt())),
+            QTRY_VERIFY2_WITH_TIMEOUT(qAbs(positionOf(again) - before) < 60.0,
+                                      qPrintable(QStringLiteral("%1: before %2 after %3 count %4").arg(page).arg(before).arg(positionOf(again)).arg(again->property("count").toInt())),
                                       10'000);
             QCOMPARE(window->property("currentSection").toString(), page);
 
@@ -330,7 +335,7 @@ private Q_SLOTS:
             QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("GenresPage"))));
             QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, page)));
             QTRY_VERIFY_WITH_TIMEOUT((again = scrollView(currentPage(pageStack))) != nullptr, 10'000);
-            QTRY_VERIFY_WITH_TIMEOUT(qAbs(again->property("contentY").toReal() - before) < 60.0, 10'000);
+            QTRY_VERIFY_WITH_TIMEOUT(qAbs(positionOf(again) - before) < 60.0, 10'000);
             QVERIFY(QMetaObject::invokeMethod(again, "returnToBounds"));
             again->setProperty("contentY", 0);
             QTest::qWait(500);

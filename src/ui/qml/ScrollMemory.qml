@@ -22,6 +22,8 @@ QtObject {
     property real wanted: 0
     /// The helper waits for content that is tall enough.
     property bool pending: false
+    /// The view has shown rows once. A page sets its sort order while it starts. The model then starts again before it gave any row. This must not end the wait for the position.
+    property bool populated: false
 
     readonly property var model: view["model"] ?? null
     /// The view has all the rows that exist. A view without a model has all its content.
@@ -92,6 +94,11 @@ QtObject {
         function onMovementStarted(): void {
             root.pending = false;
         }
+        function onCountChanged(): void {
+            if (root.view.count > 0) {
+                root.populated = true;
+            }
+        }
     }
 
     property Connections modelConnections: Connections {
@@ -99,10 +106,14 @@ QtObject {
         ignoreUnknownSignals: true
 
         function onModelAboutToBeReset(): void {
-            root.restoreFrom(root.position);
+            if (root.populated) {
+                root.restoreFrom(root.position);
+            }
         }
         function onSortChanged(): void {
-            root.toTop();
+            if (root.populated) {
+                root.toTop();
+            }
         }
     }
 }
