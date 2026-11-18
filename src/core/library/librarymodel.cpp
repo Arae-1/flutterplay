@@ -105,7 +105,7 @@ bool LibraryModel::changeQuery(T LibraryQuery::*member, const T &value)
     return true;
 }
 
-void LibraryModel::setSort(const QString &sort)
+void LibraryModel::setSort(const SortSpec &sort)
 {
     if (changeQuery(&LibraryQuery::sort, sort)) {
         Q_EMIT sortChanged();

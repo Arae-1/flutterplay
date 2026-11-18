@@ -24,7 +24,8 @@ class LibraryModel : public QAbstractListModel
     Q_PROPERTY(Araeplay::LibraryService *library READ library WRITE setLibrary NOTIFY libraryServiceChanged)
     /// "album", "artist", "song", "genre", or "playlist".
     Q_PROPERTY(QString entity READ entity WRITE setEntity NOTIFY entityChanged)
-    Q_PROPERTY(QString sort READ sort WRITE setSort NOTIFY sortChanged)
+    /// The sort order (see sortspec.h). An empty field gives the default order of the entity.
+    Q_PROPERTY(Araeplay::SortSpec sort READ sort WRITE setSort NOTIFY sortChanged)
     Q_PROPERTY(QString albumId READ albumId WRITE setAlbumId NOTIFY albumIdChanged)
     Q_PROPERTY(QString artistId READ artistId WRITE setArtistId NOTIFY artistIdChanged)
     Q_PROPERTY(QString genre READ genre WRITE setGenre NOTIFY genreChanged)
@@ -54,11 +55,11 @@ public:
     QString entity() const;
     void setEntity(const QString &entity);
 
-    QString sort() const
+    SortSpec sort() const
     {
         return m_query.sort;
     }
-    void setSort(const QString &sort);
+    void setSort(const SortSpec &sort);
 
     QString albumId() const
     {

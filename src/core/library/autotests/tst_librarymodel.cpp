@@ -84,7 +84,7 @@ private Q_SLOTS:
         QCOMPARE(online.genre, QStringLiteral("Rock"));
         QCOMPARE(online.playlistId, QStringLiteral("p1"));
         QVERIFY(online.starredOnly);
-        QCOMPARE(online.sort, QStringLiteral("title"));
+        QCOMPARE(online.sort, (SortSpec{QStringLiteral("title"), false}));
         QVERIFY(!online.playableOnly);
         LibraryQuery offline = online;
         offline.playableOnly = true;

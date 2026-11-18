@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "core/library/sortspec.h"
+
 #include <QMap>
 #include <QString>
 #include <QVariant>
@@ -21,11 +23,10 @@ enum class LibraryEntity {
 struct LibraryQuery {
     LibraryEntity entity = LibraryEntity::Album;
 
-    /// Sort order. An unknown name selects the default order of the entity.
-    /// Album: "name", "artist", "year", "newest". Song: "title", "album", "random". Others: "name".
-    /// The order "random" is new for each fetch. A list of songs that it makes cannot be read in pages.
-    /// The songs of a playlist always keep the order of the playlist.
-    QString sort;
+    /// Sort order. An empty or unknown field selects the default order of the entity: the name, and for songs the order of the
+    /// album (an album is set), the order of the playlist (a playlist is set), or the title. The fields are in sortspec.h.
+    /// The field "random" (songs only) is new for each fetch. A list of songs that it makes cannot be read in pages.
+    SortSpec sort;
 
     QString albumId; ///< Songs of this album.
     QString artistId; ///< Albums or songs of this artist. For the entity Artist: only the artist with this id.
@@ -49,6 +50,6 @@ struct LibraryQuery {
 };
 
 /// The query for the songs of a list that a page shows. "list" has the keys of the page: albumId, artistId, genre, playlistId,
-/// starredOnly, and sort. Give "playableOnly" true in the offline mode, so the page and the songs that go to the queue are the same.
+/// starredOnly, and sort. The value of "sort" is a SortSpec or the text of a field. Give "playableOnly" true in the offline mode, so the page and the songs that go to the queue are the same.
 LibraryQuery songQueryFromList(const QVariantMap &list, bool playableOnly);
 } // namespace Araeplay

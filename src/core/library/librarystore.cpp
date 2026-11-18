@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core/library/librarystore.h"
 
+#include "core/library/sortspec.h"
 #include "core/library/sqlmigrations.h"
 
 #include <QSqlError>
@@ -30,9 +31,129 @@ QString text(const QString &value)
     return value.isNull() ? QString(QLatin1String("")) : value;
 }
 
+/// The text of the column sort_key of a name. The sort name of the server wins when it is set (Navidrome puts the articles at the end there).
 QString sortKey(const QString &sortName, const QString &name)
 {
-    return text((sortName.isEmpty() ? name : sortName).toCaseFolded());
+    return text(sortText(sortName.isEmpty() ? name : sortName));
+}
+
+/// The text of the order columns artist_key, album_key, and the other columns that only hold a name.
+QString nameKey(const QString &name)
+{
+    return text(sortText(name));
+}
+
+/// The direction word of SQL for a sort order.
+QString direction(const SortSpec &sort)
+{
+    return QLatin1String(sort.descending ? " DESC" : " ASC");
+}
+
+/// The sum of the plays of the songs for a column of the song table: "album_id" or "artist_id".
+QString playsOf(const QString &songColumn, const QString &owner)
+{
+    return QStringLiteral("(SELECT COALESCE(SUM(play_count), 0) FROM song WHERE song.%1 = %2.id)").arg(songColumn, owner);
+}
+
+QString albumOrder(const SortSpec &sort)
+{
+    const QString d = direction(sort);
+    const QString &f = sort.field;
+    if (f == SortField::Artist) {
+        return QStringLiteral("artist_key%1, (year = 0), year, sort_key, id").arg(d);
+    }
+    if (f == SortField::Year) {
+        return QStringLiteral("(year = 0), year%1, sort_key, id").arg(d);
+    }
+    if (f == SortField::Added) {
+        return QStringLiteral("(created_at = ''), created_at%1, sort_key, id").arg(d);
+    }
+    if (f == SortField::Plays) {
+        return QStringLiteral("%1%2, sort_key, id").arg(playsOf(QStringLiteral("album_id"), QStringLiteral("album")), d);
+    }
+    if (f == SortField::Rating) {
+        return QStringLiteral("rating%1, sort_key, id").arg(d);
+    }
+    return QStringLiteral("sort_key%1, id").arg(d);
+}
+
+QString artistOrder(const SortSpec &sort)
+{
+    const QString d = direction(sort);
+    const QString &f = sort.field;
+    if (f == SortField::Albums) {
+        return QStringLiteral("album_count%1, sort_key, id").arg(d);
+    }
+    if (f == SortField::Plays) {
+        return QStringLiteral("%1%2, sort_key, id").arg(playsOf(QStringLiteral("artist_id"), QStringLiteral("artist")), d);
+    }
+    if (f == SortField::Rating) {
+        return QStringLiteral("rating%1, sort_key, id").arg(d);
+    }
+    return QStringLiteral("sort_key%1, id").arg(d);
+}
+
+QString playlistOrder(const SortSpec &sort)
+{
+    const QString d = direction(sort);
+    const QString &f = sort.field;
+    if (f == SortField::Songs) {
+        return QStringLiteral("song_count%1, sort_key, id").arg(d);
+    }
+    if (f == SortField::Duration) {
+        return QStringLiteral("duration_ms%1, sort_key, id").arg(d);
+    }
+    if (f == SortField::Changed) {
+        return QStringLiteral("(updated_at = ''), updated_at%1, sort_key, id").arg(d);
+    }
+    return QStringLiteral("sort_key%1, id").arg(d);
+}
+
+/// The order of the songs. "inAlbum" and "inPlaylist" tell what the field "order" means. A list of all songs has no order of its own: it uses the title.
+QString songOrder(const LibraryQuery &query)
+{
+    const SortSpec &sort = query.sort;
+    const QString d = direction(sort);
+    const QString &f = sort.field;
+    // The date of a song is the date of its album.
+    const QString added = QStringLiteral("COALESCE((SELECT created_at FROM album WHERE album.id = song.album_id), '')");
+    const bool inPlaylist = !query.playlistId.isEmpty();
+    const bool inAlbum = !query.albumId.isEmpty();
+    if (f == SortField::Random) {
+        return QStringLiteral("RANDOM()");
+    }
+    if (f == SortField::Artist) {
+        return QStringLiteral("artist_key%1, album_key, album_id, disc_no, track_no, sort_key, id").arg(d);
+    }
+    if (f == SortField::Album) {
+        return QStringLiteral("album_key%1, album_id, disc_no, track_no, id").arg(d);
+    }
+    if (f == SortField::Year) {
+        return QStringLiteral("(year = 0), year%1, sort_key, id").arg(d);
+    }
+    if (f == SortField::Duration) {
+        return QStringLiteral("duration_ms%1, sort_key, id").arg(d);
+    }
+    if (f == SortField::Added) {
+        return QStringLiteral("(%1 = ''), %1%2, album_id, disc_no, track_no, id").arg(added, d);
+    }
+    if (f == SortField::Plays) {
+        return QStringLiteral("play_count%1, sort_key, id").arg(d);
+    }
+    if (f == SortField::Rating) {
+        return QStringLiteral("rating%1, sort_key, id").arg(d);
+    }
+    if (f == SortField::Title) {
+        return QStringLiteral("sort_key%1, id").arg(d);
+    }
+    // The order of the list itself: an empty or unknown field, and "order".
+    if (inPlaylist) {
+        return QStringLiteral("playlist_song.position%1").arg(d);
+    }
+    if (inAlbum) {
+        return QStringLiteral("disc_no%1, track_no%1, id").arg(d);
+    }
+    return QStringLiteral("sort_key%1, id").arg(d);
 }
 
 QVariant nullableDouble(double value)
@@ -204,15 +325,7 @@ SelectParts selectParts(const LibraryQuery &query)
             parts.columns.replace(QStringLiteral(" duration_ms,"),
                                   QStringLiteral(" (SELECT COALESCE(SUM(duration_ms), 0) FROM song WHERE song.album_id = album.id AND song.id IN %1) AS duration_ms,").arg(ready));
         }
-        if (query.sort == QLatin1String("artist")) {
-            parts.orderBy = QStringLiteral("artist_name COLLATE NOCASE, year, sort_key, id");
-        } else if (query.sort == QLatin1String("year")) {
-            parts.orderBy = QStringLiteral("year DESC, sort_key, id");
-        } else if (query.sort == QLatin1String("newest")) {
-            parts.orderBy = QStringLiteral("created_at DESC, sort_key, id");
-        } else {
-            parts.orderBy = QStringLiteral("sort_key, id");
-        }
+        parts.orderBy = albumOrder(query.sort);
         break;
     case LibraryEntity::Artist:
         parts.columns = QLatin1String(kArtistColumns);
@@ -228,7 +341,7 @@ SelectParts selectParts(const LibraryQuery &query)
             parts.where.append(QStringLiteral("(EXISTS (SELECT 1 FROM song WHERE song.artist_id = artist.id AND song.id IN %1) OR EXISTS (%2))").arg(ready, albums));
             parts.columns.replace(QStringLiteral(" album_count,"), QStringLiteral(" (SELECT COUNT(*) FROM (%1)) AS album_count,").arg(albums));
         }
-        parts.orderBy = QStringLiteral("sort_key, id");
+        parts.orderBy = artistOrder(query.sort);
         break;
     case LibraryEntity::Song:
         parts.columns = QLatin1String(kSongColumns);
@@ -246,14 +359,8 @@ SelectParts selectParts(const LibraryQuery &query)
         if (!query.playlistId.isEmpty()) {
             parts.from = QStringLiteral("playlist_song JOIN song ON song.id = playlist_song.song_id");
             addFilter(parts, QStringLiteral("playlist_song.playlist_id"), query.playlistId);
-            parts.orderBy = QStringLiteral("playlist_song.position");
-        } else if (query.sort == QLatin1String("random")) {
-            parts.orderBy = QStringLiteral("RANDOM()");
-        } else if (query.sort == QLatin1String("album") || (query.sort != QLatin1String("title") && !query.albumId.isEmpty())) {
-            parts.orderBy = QStringLiteral("album_name COLLATE NOCASE, album_id, disc_no, track_no, id");
-        } else {
-            parts.orderBy = QStringLiteral("sort_key, id");
         }
+        parts.orderBy = songOrder(query);
         break;
     case LibraryEntity::Genre:
         parts.columns = QLatin1String(kGenreColumns);
@@ -287,7 +394,7 @@ SelectParts selectParts(const LibraryQuery &query)
                                   QStringLiteral(" (SELECT COALESCE(SUM(song.duration_ms), 0) FROM playlist_song JOIN song ON song.id = playlist_song.song_id "
                                                  "WHERE playlist_song.playlist_id = playlist.id AND song.id IN %1) AS duration_ms,").arg(ready));
         }
-        parts.orderBy = QStringLiteral("sort_key, id");
+        parts.orderBy = playlistOrder(query.sort);
         break;
     }
     return parts;
@@ -360,7 +467,71 @@ bool LibraryStore::open(const QString &path)
         close();
         return fail(migrationError);
     }
+    if (!rebuildSortKeys()) {
+        close();
+        return false;
+    }
     return true;
+}
+
+bool LibraryStore::rebuildSortKeys()
+{
+    // The number grows when the rules of sortText() or the columns change.
+    static const QString kVersion = QStringLiteral("2");
+    static const QString kState = QStringLiteral("sort_key_version");
+    if (syncState(kState) == kVersion) {
+        return true;
+    }
+    // Read the names first. Then write the keys in one transaction.
+    struct Update {
+        QString sql;
+        QVariantList binds;
+    };
+    QList<Update> updates;
+    const auto collect = [&](const QString &select, const std::function<Update(const QSqlQuery &)> &make) {
+        QSqlQuery q(database());
+        q.setForwardOnly(true);
+        if (!q.exec(select)) {
+            return fail(q.lastError().text());
+        }
+        while (q.next()) {
+            updates.append(make(q));
+        }
+        return true;
+    };
+    const bool collected =
+        collect(QStringLiteral("SELECT id, name, sort_name, artist_name FROM album"),
+                [](const QSqlQuery &q) {
+                    return Update{QStringLiteral("UPDATE album SET sort_key = ?, artist_key = ? WHERE id = ?"),
+                                  {sortKey(q.value(2).toString(), q.value(1).toString()), nameKey(q.value(3).toString()), q.value(0)}};
+                })
+        && collect(QStringLiteral("SELECT id, name, sort_name FROM artist"),
+                   [](const QSqlQuery &q) {
+                       return Update{QStringLiteral("UPDATE artist SET sort_key = ? WHERE id = ?"), {sortKey(q.value(2).toString(), q.value(1).toString()), q.value(0)}};
+                   })
+        && collect(QStringLiteral("SELECT id, title, album_name, artist_name FROM song"),
+                   [](const QSqlQuery &q) {
+                       return Update{QStringLiteral("UPDATE song SET sort_key = ?, album_key = ?, artist_key = ? WHERE id = ?"),
+                                     {nameKey(q.value(1).toString()), nameKey(q.value(2).toString()), nameKey(q.value(3).toString()), q.value(0)}};
+                   })
+        && collect(QStringLiteral("SELECT name FROM genre"),
+                   [](const QSqlQuery &q) {
+                       return Update{QStringLiteral("UPDATE genre SET sort_key = ? WHERE name = ?"), {nameKey(q.value(0).toString()), q.value(0)}};
+                   })
+        && collect(QStringLiteral("SELECT id, name FROM playlist"), [](const QSqlQuery &q) {
+               return Update{QStringLiteral("UPDATE playlist SET sort_key = ? WHERE id = ?"), {nameKey(q.value(1).toString()), q.value(0)}};
+           });
+    if (!collected) {
+        return false;
+    }
+    return transaction([&]() {
+        for (const Update &update : updates) {
+            if (!exec(update.sql, update.binds)) {
+                return false;
+            }
+        }
+        return setSyncState(kState, kVersion);
+    });
 }
 
 void LibraryStore::close()
@@ -489,10 +660,10 @@ bool LibraryStore::upsertAlbums(const QList<Album> &albums, int generation)
     return transaction([&]() {
         QSqlQuery query(database());
         query.prepare(QStringLiteral(
-            "INSERT INTO album(id, name, sort_name, sort_key, artist_id, artist_name, year, genre, song_count, duration_ms, cover_art_id, "
-            "created_at, starred_at, rating, seen) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "INSERT INTO album(id, name, sort_name, sort_key, artist_id, artist_name, artist_key, year, genre, song_count, duration_ms, cover_art_id, "
+            "created_at, starred_at, rating, seen) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(id) DO UPDATE SET name = excluded.name, sort_name = excluded.sort_name, sort_key = excluded.sort_key, "
-            "artist_id = excluded.artist_id, artist_name = excluded.artist_name, year = excluded.year, genre = excluded.genre, "
+            "artist_id = excluded.artist_id, artist_name = excluded.artist_name, artist_key = excluded.artist_key, year = excluded.year, genre = excluded.genre, "
             "song_count = excluded.song_count, duration_ms = excluded.duration_ms, cover_art_id = excluded.cover_art_id, "
             "created_at = excluded.created_at, starred_at = excluded.starred_at, rating = excluded.rating, seen = excluded.seen"));
         for (const Album &album : albums) {
@@ -503,6 +674,7 @@ bool LibraryStore::upsertAlbums(const QList<Album> &albums, int generation)
             query.bindValue(column++, sortKey(album.sortName, album.name));
             query.bindValue(column++, text(album.artistId));
             query.bindValue(column++, text(album.artistName));
+            query.bindValue(column++, nameKey(album.artistName));
             query.bindValue(column++, album.year);
             query.bindValue(column++, text(album.genre));
             query.bindValue(column++, album.songCount);
@@ -525,11 +697,11 @@ bool LibraryStore::upsertSongs(const QList<Song> &songs, int generation)
     return transaction([&]() {
         QSqlQuery query(database());
         query.prepare(QStringLiteral(
-            "INSERT INTO song(id, album_id, album_name, artist_id, artist_name, title, sort_key, track_no, disc_no, duration_ms, year, genre, "
+            "INSERT INTO song(id, album_id, album_name, album_key, artist_id, artist_name, artist_key, title, sort_key, track_no, disc_no, duration_ms, year, genre, "
             "suffix, bitrate, size, path, cover_art_id, starred_at, rating, play_count, rg_track_gain, rg_album_gain, rg_track_peak, "
-            "rg_album_peak, updated_at, seen) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
-            "ON CONFLICT(id) DO UPDATE SET album_id = excluded.album_id, album_name = excluded.album_name, artist_id = excluded.artist_id, "
-            "artist_name = excluded.artist_name, title = excluded.title, sort_key = excluded.sort_key, track_no = excluded.track_no, "
+            "rg_album_peak, updated_at, seen) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(id) DO UPDATE SET album_id = excluded.album_id, album_name = excluded.album_name, album_key = excluded.album_key, "
+            "artist_id = excluded.artist_id, artist_name = excluded.artist_name, artist_key = excluded.artist_key, title = excluded.title, sort_key = excluded.sort_key, track_no = excluded.track_no, "
             "disc_no = excluded.disc_no, duration_ms = excluded.duration_ms, year = excluded.year, genre = excluded.genre, "
             "suffix = excluded.suffix, bitrate = excluded.bitrate, size = excluded.size, path = excluded.path, "
             "cover_art_id = excluded.cover_art_id, starred_at = excluded.starred_at, rating = excluded.rating, "
@@ -542,10 +714,12 @@ bool LibraryStore::upsertSongs(const QList<Song> &songs, int generation)
             query.bindValue(column++, text(song.id));
             query.bindValue(column++, text(song.albumId));
             query.bindValue(column++, text(song.albumName));
+            query.bindValue(column++, nameKey(song.albumName));
             query.bindValue(column++, text(song.artistId));
             query.bindValue(column++, text(song.artistName));
+            query.bindValue(column++, nameKey(song.artistName));
             query.bindValue(column++, text(song.title));
-            query.bindValue(column++, text(song.title.toCaseFolded()));
+            query.bindValue(column++, nameKey(song.title));
             query.bindValue(column++, song.trackNumber);
             query.bindValue(column++, song.discNumber);
             query.bindValue(column++, song.durationMs);
@@ -584,7 +758,7 @@ bool LibraryStore::replaceGenres(const QList<Genre> &genres)
         for (const Genre &genre : genres) {
             int column = 0;
             query.bindValue(column++, text(genre.name));
-            query.bindValue(column++, text(genre.name.toCaseFolded()));
+            query.bindValue(column++, nameKey(genre.name));
             query.bindValue(column++, genre.songCount);
             query.bindValue(column++, genre.albumCount);
             if (!query.exec()) {
@@ -617,7 +791,7 @@ bool LibraryStore::replacePlaylists(const QList<Playlist> &playlists)
             int column = 0;
             query.bindValue(column++, text(playlist.id));
             query.bindValue(column++, text(playlist.name));
-            query.bindValue(column++, text(playlist.name.toCaseFolded()));
+            query.bindValue(column++, nameKey(playlist.name));
             query.bindValue(column++, text(playlist.owner));
             query.bindValue(column++, playlist.isPublic ? 1 : 0);
             query.bindValue(column++, playlist.songCount);
@@ -640,7 +814,7 @@ bool LibraryStore::upsertPlaylist(const Playlist &playlist)
                     "song_count = excluded.song_count, duration_ms = excluded.duration_ms, updated_at = excluded.updated_at, cover_art_id = excluded.cover_art_id"),
                 {text(playlist.id),
                  text(playlist.name),
-                 text(playlist.name.toCaseFolded()),
+                 nameKey(playlist.name),
                  text(playlist.owner),
                  playlist.isPublic ? 1 : 0,
                  playlist.songCount,

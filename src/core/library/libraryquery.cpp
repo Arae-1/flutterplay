@@ -15,7 +15,8 @@ LibraryQuery songQueryFromList(const QVariantMap &list, bool playableOnly)
     query.genre = list.value(QStringLiteral("genre")).toString();
     query.playlistId = list.value(QStringLiteral("playlistId")).toString();
     query.starredOnly = list.value(QStringLiteral("starredOnly")).toBool();
-    query.sort = list.value(QStringLiteral("sort")).toString();
+    const QVariant sort = list.value(QStringLiteral("sort"));
+    query.sort = sort.canConvert<SortSpec>() ? sort.value<SortSpec>() : SortSpec{sort.toString(), false};
     return query;
 }
 } // namespace Araeplay

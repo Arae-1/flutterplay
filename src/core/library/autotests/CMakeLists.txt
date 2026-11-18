@@ -2,6 +2,7 @@
 araeplay_add_test(tst_artistinitials SOURCE tst_artistinitials.cpp LIBS Araeplay::library)
 araeplay_add_test(tst_song SOURCE tst_song.cpp LIBS Araeplay::library)
 araeplay_add_test(tst_librarystore SOURCE tst_librarystore.cpp LIBS Araeplay::library)
+araeplay_add_test(tst_librarysort SOURCE tst_librarysort.cpp LIBS Araeplay::library)
 araeplay_add_test(tst_librarysync SOURCE tst_librarysync.cpp LIBS Araeplay::library Araeplay::testing)
 araeplay_add_test(tst_profilestore SOURCE tst_profilestore.cpp LIBS Araeplay::library)
 araeplay_add_test(tst_librarymodel SOURCE tst_librarymodel.cpp LIBS Araeplay::library)

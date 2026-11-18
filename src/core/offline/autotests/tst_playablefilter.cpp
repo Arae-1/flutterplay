@@ -146,6 +146,33 @@ private Q_SLOTS:
         QCOMPARE(l.store.count(query), 1);
     }
 
+    void everySortFieldWorksWithTheOfflineFilter()
+    {
+        // The counts of the offline filter are columns with the names of the normal counts, so the sort uses the counts of the ready songs.
+        Library l;
+        const struct {
+            LibraryEntity entity;
+            QStringList fields;
+            QStringList expected;
+        } cases[] = {
+            {LibraryEntity::Album, {QStringLiteral("name"), QStringLiteral("artist"), QStringLiteral("year"), QStringLiteral("added"), QStringLiteral("plays"), QStringLiteral("rating")}, {QStringLiteral("a1")}},
+            {LibraryEntity::Artist, {QStringLiteral("name"), QStringLiteral("albums"), QStringLiteral("plays"), QStringLiteral("rating")}, {QStringLiteral("r1")}},
+            {LibraryEntity::Song,
+             {QStringLiteral("title"), QStringLiteral("artist"), QStringLiteral("album"), QStringLiteral("year"), QStringLiteral("duration"), QStringLiteral("added"), QStringLiteral("plays"),
+              QStringLiteral("rating"), QStringLiteral("order")},
+             {QStringLiteral("a")}},
+            {LibraryEntity::Playlist, {QStringLiteral("name"), QStringLiteral("songs"), QStringLiteral("duration"), QStringLiteral("changed")}, {QStringLiteral("p1")}},
+        };
+        for (const auto &row : cases) {
+            for (const QString &field : row.fields) {
+                for (const bool descending : {false, true}) {
+                    const QVariantList rows = l.fetch(row.entity, [&](LibraryQuery &q) { q.sort = SortSpec{field, descending}; });
+                    QVERIFY2(ids(rows) == row.expected, qPrintable(field));
+                }
+            }
+        }
+    }
+
     void anAlbumNeedsOneReadySongAndShowsTheNumbersOfTheReadySongs()
     {
         Library l;

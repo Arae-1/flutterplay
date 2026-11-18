@@ -208,7 +208,7 @@ void Playback::refreshProbeSamples()
     }
     LibraryQuery query;
     query.entity = LibraryEntity::Song;
-    query.sort = QStringLiteral("random");
+    query.sort = SortSpec{SortField::Random, false};
     library->run<QList<SongInfo>>(
         [query](LibraryStore &store) {
             QList<SongInfo> samples;
@@ -472,7 +472,7 @@ void Playback::useList(const QVariantMap &list, int row, Mode mode)
     LibraryQuery query = songQueryFromList(list, m_session->offlineMode()->isOffline());
     if (mode == Mode::ShufflePlay) {
         // A list that is too long for the queue gives a random sample, and not its first songs.
-        query.sort = QStringLiteral("random");
+        query.sort = SortSpec{SortField::Random, false};
     }
     library->run<Fetched>(
         [query, row](LibraryStore &store) {

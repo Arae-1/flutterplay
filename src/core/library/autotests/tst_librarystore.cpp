@@ -62,11 +62,11 @@ QStringList ids(const QVariantList &rows)
     return result;
 }
 
-LibraryQuery query(LibraryEntity entity, const QString &sort = {})
+LibraryQuery query(LibraryEntity entity, const QString &sort = {}, bool descending = false)
 {
     LibraryQuery q;
     q.entity = entity;
-    q.sort = sort;
+    q.sort = SortSpec{sort, descending};
     return q;
 }
 } // namespace
@@ -180,6 +180,9 @@ private Q_SLOTS:
             QSqlDatabase db = store.connection();
             QVERIFY(QSqlQuery(db).exec(QStringLiteral("ALTER TABLE song DROP COLUMN updated_at")));
             QVERIFY(QSqlQuery(db).exec(QStringLiteral("ALTER TABLE offline_file DROP COLUMN part_validator")));
+            QVERIFY(QSqlQuery(db).exec(QStringLiteral("ALTER TABLE song DROP COLUMN artist_key")));
+            QVERIFY(QSqlQuery(db).exec(QStringLiteral("ALTER TABLE song DROP COLUMN album_key")));
+            QVERIFY(QSqlQuery(db).exec(QStringLiteral("ALTER TABLE album DROP COLUMN artist_key")));
             QVERIFY(QSqlQuery(db).exec(QStringLiteral("DROP TABLE write_queue")));
             QVERIFY(QSqlQuery(db).exec(QStringLiteral("DROP TABLE play_queue_copy")));
             QVERIFY(QSqlQuery(db).exec(QStringLiteral("PRAGMA user_version = 3")));
@@ -267,8 +270,8 @@ private Q_SLOTS:
         QVERIFY(store.upsertAlbums({b, a, c}, 1));
 
         QCOMPARE(ids<Album>(store.fetch(query(LibraryEntity::Album), 0, 10)), list({"c", "a", "b"}));
-        QCOMPARE(ids<Album>(store.fetch(query(LibraryEntity::Album, QStringLiteral("year")), 0, 10)), list({"c", "b", "a"}));
-        QCOMPARE(ids<Album>(store.fetch(query(LibraryEntity::Album, QStringLiteral("newest")), 0, 10)), list({"a", "c", "b"}));
+        QCOMPARE(ids<Album>(store.fetch(query(LibraryEntity::Album, QStringLiteral("year"), true), 0, 10)), list({"c", "b", "a"}));
+        QCOMPARE(ids<Album>(store.fetch(query(LibraryEntity::Album, QStringLiteral("added"), true), 0, 10)), list({"a", "c", "b"}));
         QCOMPARE(ids<Album>(store.fetch(query(LibraryEntity::Album, QStringLiteral("artist")), 0, 10)), list({"c", "a", "b"}));
         QCOMPARE(ids<Album>(store.fetch(query(LibraryEntity::Album, QStringLiteral("unknown")), 0, 10)), list({"c", "a", "b"}));
     }
@@ -351,7 +354,7 @@ private Q_SLOTS:
         q.albumId = QStringLiteral("al");
         QCOMPARE(ids<Song>(store.fetch(q, 0, 10)), list({"s1", "s2", "s3"}));
         QCOMPARE(store.count(q), 3);
-        q.sort = QStringLiteral("title");
+        q.sort = SortSpec{QStringLiteral("title"), false};
         QCOMPARE(ids<Song>(store.fetch(q, 0, 10)), list({"s3", "s2", "s1"}));
     }
 

@@ -102,6 +102,8 @@ public:
 
 private:
     bool exec(const QString &sql, const QVariantList &binds = {});
+    /// Make the sort keys of all rows again when the rules of the keys changed (the number in the sync state "sort_key_version").
+    bool rebuildSortKeys();
     /// Run the body in a transaction. Roll back when the body returns false.
     bool transaction(const std::function<bool()> &body);
     bool fail(const QString &message);
