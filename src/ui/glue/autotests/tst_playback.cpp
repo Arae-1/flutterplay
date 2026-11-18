@@ -836,6 +836,38 @@ private Q_SLOTS:
         QVERIFY(links->artistId().isEmpty());
     }
 
+    /// The interface can ask for the ids of any song id (a suggestion of a group). The answer comes once for each id, the revision follows
+    /// each answer, and a song that nobody has keeps empty ids.
+    void theLinksOfAnySongIdComeFromTheCacheAndOneLookupForEachId()
+    {
+        FakeNavidrome server(1, 1, 5);
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(f->session);
+        SongLinks *links = f->playback.currentLinks();
+        QVERIFY(links);
+        QSignalSpy revisions(links, &SongLinks::revisionChanged);
+        const int before = links->revision();
+        server.clearHits();
+
+        QVERIFY(links->artistIdOf(QStringLiteral("s0-0-2")).isEmpty());
+        links->request(QStringLiteral("s0-0-2"));
+        links->request(QStringLiteral("s0-0-2"));
+        links->request(QStringLiteral("s9-9-9"));
+        links->request(QString());
+        QTRY_COMPARE(revisions.count(), 2);
+        QCOMPARE(links->revision(), before + 2);
+        QCOMPARE(links->artistIdOf(QStringLiteral("s0-0-2")), QStringLiteral("ar0"));
+        QCOMPARE(links->albumIdOf(QStringLiteral("s0-0-2")), QStringLiteral("al0-0"));
+        QVERIFY(links->artistIdOf(QStringLiteral("s9-9-9")).isEmpty());
+        QVERIFY(links->albumIdOf(QStringLiteral("s9-9-9")).isEmpty());
+        // The song from the library cache needs no request. The unknown song gets one request, and a second ask gets none.
+        links->request(QStringLiteral("s9-9-9"));
+        QTest::qWait(200);
+        QCOMPARE(server.hits(QStringLiteral("/rest/getSong")), 1);
+        QCOMPARE(revisions.count(), 2);
+    }
+
     /// The songs of a group get their data from the library cache of the device: the star, the ReplayGain values, the album, the artist,
     /// and the bit rate. The texts and the length stay as the group gave them.
     void aSongOfAGroupGetsItsDataFromTheLibraryCache()

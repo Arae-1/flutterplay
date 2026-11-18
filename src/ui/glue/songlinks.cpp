@@ -15,22 +15,46 @@ SongLinks::SongLinks(SongDetails *details, PlaybackController *controller, QObje
     connect(m_details, &SongDetails::found, this, [this](const Song &song) {
         if (m_asked.remove(song.id)) {
             m_answers.insert(song.id, Ids{song.artistId, song.albumId});
+            ++m_revision;
+            Q_EMIT revisionChanged();
             update();
         }
     });
     connect(m_details, &SongDetails::missing, this, [this](const QString &songId) {
         if (m_asked.remove(songId)) {
             m_answers.insert(songId, Ids{});
+            ++m_revision;
+            Q_EMIT revisionChanged();
             update();
         }
     });
     update();
 }
 
+void SongLinks::request(const QString &songId)
+{
+    if (!songId.isEmpty() && !m_answers.contains(songId) && !m_asked.contains(songId)) {
+        m_asked.insert(songId);
+        m_details->request({songId});
+    }
+}
+
+QString SongLinks::artistIdOf(const QString &songId) const
+{
+    return m_answers.value(songId).artistId;
+}
+
+QString SongLinks::albumIdOf(const QString &songId) const
+{
+    return m_answers.value(songId).albumId;
+}
+
 void SongLinks::reset()
 {
     m_answers.clear();
     m_asked.clear();
+    ++m_revision;
+    Q_EMIT revisionChanged();
     update();
 }
 
@@ -50,9 +74,8 @@ void SongLinks::update()
                 if (ids.albumId.isEmpty()) {
                     ids.albumId = answer->albumId;
                 }
-            } else if (!song.id.isEmpty() && !m_asked.contains(song.id)) {
-                m_asked.insert(song.id);
-                m_details->request({song.id});
+            } else {
+                request(song.id);
             }
         }
     }
