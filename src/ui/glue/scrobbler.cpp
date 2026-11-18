@@ -28,6 +28,8 @@ Scrobbler::Scrobbler(Session *session, Playback *playback, PlayTracker::Clock cl
     connect(controller, &PlaybackController::playEnded, &m_tracker, &PlayTracker::end);
     connect(controller, &PlaybackController::playingChanged, this, &Scrobbler::updateRunning);
     connect(controller, &PlaybackController::loadingChanged, this, &Scrobbler::updateRunning);
+    connect(controller, &PlaybackController::engineSpeedChanged, &m_tracker, &PlayTracker::setSpeed);
+    m_tracker.setSpeed(controller->engineSpeed());
     connect(&m_tracker, &PlayTracker::playStarted, this, &Scrobbler::sendNowPlaying);
     connect(&m_tracker, &PlayTracker::playCounted, this, &Scrobbler::recordPlay);
     connect(m_session, &Session::libraryChanged, this, &Scrobbler::bindServer);

@@ -44,7 +44,8 @@ qint64 PlayTracker::playedMs() const
     if (!m_play) {
         return 0;
     }
-    return m_play->ranMs + (m_running && m_play->started ? m_clock.monotonicMs() - m_play->runSinceMs : 0);
+    const double current = m_running && m_play->started ? double(m_clock.monotonicMs() - m_play->runSinceMs) * m_speed : 0.0;
+    return qRound64(m_play->ranMs + current);
 }
 
 void PlayTracker::startRun()
@@ -64,7 +65,7 @@ void PlayTracker::closeRun()
 {
     m_timer.stop();
     if (m_play && m_play->started && m_running) {
-        m_play->ranMs += m_clock.monotonicMs() - m_play->runSinceMs;
+        m_play->ranMs += double(m_clock.monotonicMs() - m_play->runSinceMs) * m_speed;
         m_play->runSinceMs = m_clock.monotonicMs();
     }
 }
@@ -96,6 +97,19 @@ void PlayTracker::setRunning(bool running)
     } else if (m_play) {
         check();
     }
+}
+
+void PlayTracker::setSpeed(double speed)
+{
+    if (speed == m_speed || speed <= 0.0) {
+        return;
+    }
+    if (m_play && m_play->started && m_running) {
+        m_play->ranMs += double(m_clock.monotonicMs() - m_play->runSinceMs) * m_speed;
+        m_play->runSinceMs = m_clock.monotonicMs();
+    }
+    m_speed = speed;
+    check();
 }
 
 void PlayTracker::check()

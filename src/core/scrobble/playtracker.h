@@ -11,11 +11,13 @@
 
 namespace Araeplay
 {
-/// Counts how long a song really plays, and tells when the play counts as a scrobble (see isScrobbleDue()).
+/// Counts how much of a song really plays, and tells when the play counts as a scrobble (see isScrobbleDue()).
 ///
 /// The tracker knows nothing about the player. The owner tells it three things: a play begins (begin()), the audio
 /// runs or does not run (setRunning()), and the play ends (end()). Only the time in which the audio runs counts.
-/// So a pause adds no time, and a seek adds or removes none.
+/// So a pause adds no time, and a seek adds or removes none. The time is the time in the song: a wall time of one second adds
+/// one second at the speed 1, two seconds at the speed 2, and half a second at the speed 0.5 (setSpeed()). So a song counts
+/// at the same part of the song at each speed.
 ///
 /// A play begins when the audio of its song runs for the first time. Then the tracker sends playStarted(), and the
 /// time of that moment is the time of the play. A play whose audio never runs (a song that fails to load) sends
@@ -44,6 +46,9 @@ public:
     /// The audio of the open play runs, or it does not run (pause, load, stop). Also true or false when no play is open:
     /// the tracker keeps the value for the next play.
     void setRunning(bool running);
+    /// The playback speed. The factor changes the time that a run adds. A change while the audio runs counts the earlier part
+    /// with the old speed.
+    void setSpeed(double speed);
     /// The open play ends: it stopped, or the song ended and nothing follows. Nothing happens when no play is open.
     void end();
     /// Check the time that the open play has run. The tracker calls this itself. It is public for tests with a fake clock.
@@ -53,7 +58,7 @@ public:
     {
         return m_play.has_value();
     }
-    /// The time in milliseconds that the audio of the open play has run. 0 when no play is open.
+    /// The time in the song in milliseconds that the audio of the open play has played. 0 when no play is open.
     qint64 playedMs() const;
 
 Q_SIGNALS:
@@ -68,7 +73,7 @@ private:
         bool started = false; ///< The audio has run, and playStarted() is out.
         bool counted = false;
         qint64 startedAtMs = 0;
-        qint64 ranMs = 0; ///< The time of the finished runs.
+        double ranMs = 0; ///< The time in the song of the finished runs.
         qint64 runSinceMs = 0; ///< The reading of the clock at the start of the current run. Only valid while the audio runs.
     };
 
@@ -79,6 +84,7 @@ private:
     Clock m_clock;
     std::optional<Play> m_play;
     bool m_running = false;
+    double m_speed = 1.0;
     QTimer m_timer;
 };
 } // namespace Araeplay

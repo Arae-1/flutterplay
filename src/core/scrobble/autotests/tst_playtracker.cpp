@@ -88,6 +88,82 @@ private Q_SLOTS:
         QCOMPARE(counted.size(), 0);
     }
 
+    void aPlayAtDoubleSpeedCountsAtHalfOfTheSongInHalfTheWallTime()
+    {
+        PlayTracker tracker(clock());
+        QSignalSpy counted(&tracker, &PlayTracker::playCounted);
+        tracker.setSpeed(2.0);
+        tracker.setRunning(true);
+        tracker.begin(makeSong(QStringLiteral("a"), 100'000));
+        advance(24'999);
+        tracker.check();
+        QCOMPARE(counted.size(), 0);
+        QCOMPARE(tracker.playedMs(), 49'998);
+        advance(1);
+        tracker.check();
+        QCOMPARE(counted.size(), 1);
+    }
+
+    void aPlayAtHalfSpeedNeedsDoubleTheWallTime()
+    {
+        PlayTracker tracker(clock());
+        QSignalSpy counted(&tracker, &PlayTracker::playCounted);
+        tracker.setSpeed(0.5);
+        tracker.setRunning(true);
+        tracker.begin(makeSong(QStringLiteral("a"), 100'000));
+        advance(99'998);
+        tracker.check();
+        QCOMPARE(counted.size(), 0);
+        advance(1);
+        tracker.check();
+        QCOMPARE(counted.size(), 1);
+    }
+
+    void aSpeedChangeCountsTheEarlierPartWithTheOldSpeed()
+    {
+        PlayTracker tracker(clock());
+        tracker.setRunning(true);
+        tracker.begin(makeSong(QStringLiteral("a"), 100'000));
+        advance(10'000); // 10 s of the song at the speed 1
+        tracker.setSpeed(3.0);
+        advance(10'000); // 30 s of the song at the speed 3
+        QCOMPARE(tracker.playedMs(), 40'000);
+        tracker.setSpeed(0.5);
+        advance(10'000); // 5 s of the song at the speed 0.5
+        QCOMPARE(tracker.playedMs(), 45'000);
+    }
+
+    void aPauseAtAnySpeedAddsNothing()
+    {
+        PlayTracker tracker(clock());
+        tracker.setSpeed(4.0);
+        tracker.setRunning(true);
+        tracker.begin(makeSong(QStringLiteral("a"), 100'000));
+        advance(1'000);
+        tracker.setRunning(false);
+        advance(60'000);
+        QCOMPARE(tracker.playedMs(), 4'000);
+    }
+
+    void aSongWithTheSpeedOfThePlayCountsOnceAtAnySpeed()
+    {
+        for (const double speed : {0.25, 1.0, 1.7, 4.0}) {
+            PlayTracker tracker(clock());
+            QSignalSpy counted(&tracker, &PlayTracker::playCounted);
+            tracker.setSpeed(speed);
+            tracker.setRunning(true);
+            tracker.begin(makeSong(QStringLiteral("a"), 100'000));
+            const qint64 wallForHalf = qint64(50'000 / speed) + 1;
+            advance(wallForHalf - 10);
+            tracker.check();
+            QCOMPARE(counted.size(), 0);
+            advance(10);
+            tracker.check();
+            QCOMPARE(counted.size(), 1);
+            tracker.end();
+        }
+    }
+
     void aPlayCountsAtHalfOfTheSong()
     {
         PlayTracker tracker(clock());
