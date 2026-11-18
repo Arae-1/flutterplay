@@ -19,8 +19,18 @@ Item {
         return i18nc("@item speed factor, %1 is a number like 1.25", "%1x", Number(speed.toFixed(2)));
     }
 
-    implicitWidth: button.implicitWidth
+    // The width is the width of the button with the widest text, so the bar and the popup do not move when the speed changes.
+    implicitWidth: sizer.implicitWidth
     implicitHeight: button.implicitHeight
+
+    QQC2.ToolButton {
+        id: sizer
+
+        visible: false
+        icon.name: button.icon.name
+        display: QQC2.AbstractButton.TextBesideIcon
+        text: root.speedText(8.88)
+    }
 
     QQC2.ToolButton {
         id: button

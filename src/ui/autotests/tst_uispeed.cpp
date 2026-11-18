@@ -204,6 +204,34 @@ private Q_SLOTS:
         QTRY_COMPARE(o.controller()->pitchCorrection(), true);
     }
 
+    void theButtonAndThePopupDoNotMoveWhenTheSpeedChanges()
+    {
+        Open o(m_config.filePath(QStringLiteral("jitter")));
+        QVERIFY(o.start());
+        QVERIFY(o.openPopup());
+        QQuickItem *slider = itemNamed(o.window(), QStringLiteral("speedSlider"));
+        QQuickItem *volume = itemNamed(o.window(), QStringLiteral("volumeSlider"));
+        QVERIFY(slider && volume);
+        const auto sceneX = [](QQuickItem *item) { return item->mapToScene(QPointF(0, 0)).x(); };
+        // The start is 1x: the button has only an icon.
+        const double buttonX = sceneX(o.button);
+        const double buttonWidth = o.button->width();
+        const double sliderX = sceneX(slider);
+        const double sliderWidth = slider->width();
+        const double volumeX = sceneX(volume);
+        for (const double speed : {0.5, 1.25, 4.0, 0.25, 1.0, 2.0}) {
+            o.controller()->setSpeed(speed);
+            QTRY_COMPARE(slider->property("value").toDouble(), speed);
+            QTest::qWait(50);
+            const QByteArray label = QByteArray::number(speed);
+            QVERIFY2(sceneX(o.button) == buttonX, label.constData());
+            QVERIFY2(o.button->width() == buttonWidth, label.constData());
+            QVERIFY2(sceneX(slider) == sliderX, label.constData());
+            QVERIFY2(slider->width() == sliderWidth, label.constData());
+            QVERIFY2(sceneX(volume) == volumeX, label.constData());
+        }
+    }
+
     void aGroupLocksTheButtonWithOneSentence()
     {
         Open o(m_config.filePath(QStringLiteral("group")));
