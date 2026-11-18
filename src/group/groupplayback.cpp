@@ -485,7 +485,8 @@ bool GroupPlayback::canReconnectAfter(GroupGuestTransport::Error reason)
     using Error = GroupGuestTransport::Error;
     // After every other reason the host or the key has said no: the host ended the group or removed the member, changed the key, or
     // closed the join window. A new try would not change this.
-    return reason == Error::ConnectionLost || reason == Error::HandshakeTimeout || reason == Error::HostBusy || reason == Error::HostFull;
+    return reason == Error::ConnectionLost || reason == Error::HostUnreachable || reason == Error::HandshakeTimeout || reason == Error::HostBusy
+        || reason == Error::HostFull;
 }
 
 void GroupPlayback::beginReconnect()

@@ -5,6 +5,7 @@
 #include "group/groupguesttransport.h"
 #include "group/grouphosttransport.h"
 #include "group/groupwire.h"
+#include "grouplogcapture.h"
 #include "group/joinkey.h"
 
 #include <QSignalSpy>
@@ -364,7 +365,7 @@ private Q_SLOTS:
         qDeleteAll(sockets);
     }
 
-    void unreachableHostGivesConnectionLost()
+    void aRefusedConnectionGivesHostUnreachable()
     {
         quint16 port = 0;
         {
@@ -376,7 +377,39 @@ private Q_SLOTS:
         QSignalSpy disconnected(&guest, &GroupGuestTransport::disconnected);
         guest.connectToHost(localhost, port, JoinKey::generate());
         QTRY_COMPARE_WITH_TIMEOUT(disconnected.count(), 1, waitMs);
-        QCOMPARE(disconnected.first().at(0).value<Error>(), Error::ConnectionLost);
+        QCOMPARE(disconnected.first().at(0).value<Error>(), Error::HostUnreachable);
+    }
+
+    void aRefusedConnectionIsLoggedAtTheStageConnect()
+    {
+        quint16 port = 0;
+        {
+            QWebSocketServer probe(QStringLiteral("probe"), QWebSocketServer::NonSecureMode);
+            QVERIFY(probe.listen(QHostAddress::LocalHost, 0));
+            port = probe.serverPort();
+        }
+        GroupLogCapture log;
+        GroupGuestTransport guest(guestConfig());
+        QSignalSpy disconnected(&guest, &GroupGuestTransport::disconnected);
+        guest.connectToHost(localhost, port, JoinKey::generate());
+        QTRY_COMPARE_WITH_TIMEOUT(disconnected.count(), 1, waitMs);
+        QVERIFY2(log.text().contains(QStringLiteral("ended at the stage connect - HostUnreachable - socket error ConnectionRefusedError")), qPrintable(log.text()));
+        QVERIFY2(log.text().contains(QStringLiteral("%1:%2").arg(localhost).arg(port)), qPrintable(log.text()));
+    }
+
+    void aWrongKeyIsLoggedOnBothSidesWithoutTheKeys()
+    {
+        GroupHostTransport host(hostConfig());
+        QVERIFY(host.listen(QHostAddress::LocalHost, 0));
+        const QString wrong = otherKey(host.joinKey());
+        GroupLogCapture log;
+        QCOMPARE(failedJoin(host, wrong), Error::WrongKey);
+        QTRY_COMPARE_WITH_TIMEOUT(host.failedAttempts(), 1, waitMs);
+        const QString text = log.text();
+        QVERIFY2(text.contains(QStringLiteral("Guest: ")) && text.contains(QStringLiteral("ended at the stage key confirmation - WrongKey")), qPrintable(text));
+        QVERIFY2(text.contains(QStringLiteral("Host: the guest 127.0.0.1:")) && text.contains(QStringLiteral("left at the stage key confirmation - close code 4000")),
+                 qPrintable(text));
+        QVERIFY2(!text.contains(host.joinKey()) && !text.contains(wrong), qPrintable(text));
     }
 
     void oversizedMessageClosesTheConnection()

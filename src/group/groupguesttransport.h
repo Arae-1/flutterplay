@@ -22,6 +22,8 @@ class CpaceSession;
 /// The guest connects to a host with the join key and runs the CPace handshake as the initiator.
 /// After that it exchanges encrypted messages with the host. A message has a type byte and a payload.
 /// A host that is silent for `liveness.deadTimeoutMs` counts as lost (Error::ConnectionLost).
+/// A connection that cannot be made gives Error::HostUnreachable. Each end with a failure writes a line with the stage and the reason
+/// to the log category araeplay.group (a warning).
 /// The class does not connect again after a loss. The owner decides what to do after disconnected().
 class GroupGuestTransport : public QObject
 {
@@ -53,6 +55,8 @@ public:
         JoinClosed,
         /// The host or the guest sent a message that does not fit to the handshake.
         HandshakeFailed,
+        /// The guest cannot make a connection to the address: nobody listens there, the address is wrong, or a firewall blocks it.
+        HostUnreachable,
     };
     Q_ENUM(Error)
 
@@ -101,7 +105,10 @@ private:
     void handlePake(const QByteArray &body);
     void handleConfirm(const QByteArray &body);
     void handleConnectedFrame(const QByteArray &frame);
-    void finish(Error reason, quint16 closeCode);
+    /// End the connection. The detail goes to the log (category araeplay.group) with the stage of the handshake.
+    void finish(Error reason, quint16 closeCode, const QString &detail = {});
+    QString stage() const;
+    QString socketErrorText() const;
 
     Config m_config;
     QWebSocket m_socket;
@@ -111,6 +118,9 @@ private:
     Error m_error = Error::None;
     Step m_step = Step::WaitHello;
     QString m_joinKey;
+    QString m_hostName; ///< the address that the user gave, for the log only
+    quint16 m_hostPort = 0;
+    bool m_received = false; ///< a message arrived after the handshake
     std::unique_ptr<CpaceSession> m_session;
     std::unique_ptr<AeadChannel> m_channel;
 };

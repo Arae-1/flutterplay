@@ -437,7 +437,7 @@ private Q_SLOTS:
         using Error = GroupGuestTransport::Error;
         QStringList seen;
         for (Error error : {Error::WrongKey, Error::HostFull, Error::Kicked, Error::SessionEnded, Error::ConnectionLost, Error::HandshakeTimeout,
-                            Error::VersionMismatch, Error::HostBusy, Error::JoinClosed, Error::HandshakeFailed}) {
+                            Error::VersionMismatch, Error::HostBusy, Error::JoinClosed, Error::HandshakeFailed, Error::HostUnreachable}) {
             const QString text = GroupText::error(int(error));
             QVERIFY2(!text.isEmpty(), qPrintable(QString::number(int(error))));
             QVERIFY2(!seen.contains(text), qPrintable(text));

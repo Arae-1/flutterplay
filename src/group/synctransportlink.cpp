@@ -5,6 +5,7 @@
 #include "group/groupwire.h"
 #include "group/syncguest.h"
 #include "group/synchost.h"
+#include "group/grouplog.h"
 #include "group/synclog.h"
 
 #include <QDataStream>
@@ -106,6 +107,8 @@ void SyncHostLink::onMessage(GroupHostTransport::MemberId member, quint8 type, c
     }
     if (const auto ping = SyncWire::decodePing(payload)) {
         m_transport.send(member, quint8(MessageType::Pong), SyncWire::encode(m_host.handlePing(*ping)));
+    } else {
+        qCWarning(groupLog) << "A sync message of the kind ping cannot be read:" << payload.size() << "bytes";
     }
 }
 
@@ -132,6 +135,8 @@ void SyncGuestLink::onMessage(quint8 type, const QByteArray &payload)
     if (type == quint8(MessageType::Pong)) {
         if (const auto pong = SyncWire::decodePong(payload)) {
             m_guest.handlePong(*pong);
+        } else {
+            qCWarning(groupLog) << "A sync message of the kind pong cannot be read:" << payload.size() << "bytes";
         }
     } else if (type == quint8(MessageType::State)) {
         if (const auto state = SyncWire::decodeState(payload)) {
@@ -140,6 +145,8 @@ void SyncGuestLink::onMessage(quint8 type, const QByteArray &payload)
             } else {
                 m_guest.handleState(*state);
             }
+        } else {
+            qCWarning(groupLog) << "A sync message of the kind state cannot be read:" << payload.size() << "bytes";
         }
     }
 }

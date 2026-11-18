@@ -37,6 +37,8 @@ QString GroupText::error(int reason)
         return i18nc("@info group error", "The host is busy with another member. Try again in a moment.");
     case GroupGuestTransport::Error::JoinClosed:
         return i18nc("@info group error", "The host does not accept new members.");
+    case GroupGuestTransport::Error::HostUnreachable:
+        return i18nc("@info group error", "The host could not be reached. Check the address, the port, and the firewall of the host.");
     case GroupGuestTransport::Error::HandshakeFailed:
         return i18nc("@info group error", "The connection to the host failed.");
     }

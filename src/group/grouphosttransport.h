@@ -118,6 +118,7 @@ private:
         ~Member();
     };
 
+    static QString stageName(Step step);
     void onNewConnection();
     void onBinaryMessage(QWebSocket *socket, const QByteArray &frame);
     void onSocketDisconnected(QWebSocket *socket);

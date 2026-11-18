@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "group/grouplog.h"
 #include "group/sessionmessages.h"
 
 #include <QDataStream>
@@ -115,7 +116,7 @@ public:
         // A QDataStream bool is one byte. Only 0 and 1 are valid.
         const quint8 value = u8();
         if (value > 1) {
-            m_failed = true;
+            fail("a flag is neither 0 nor 1");
         }
         return value == 1;
     }
@@ -124,7 +125,7 @@ public:
         QString value;
         m_stream >> value;
         if (value.size() > maxUnits) {
-            m_failed = true;
+            fail("a text is longer than the limit");
             return {};
         }
         return value;
@@ -138,7 +139,7 @@ public:
         value.album = text(SessionLimits::maxTextChars);
         value.durationMs = i64();
         if (value.durationMs < 0 || value.durationMs > SessionLimits::maxSongDurationMs) {
-            m_failed = true;
+            fail("the length of a song is outside the limits");
             value.durationMs = 0;
         }
         return value;
@@ -180,7 +181,7 @@ public:
     {
         const quint32 value = u32();
         if (value > quint32(limit)) {
-            m_failed = true;
+            fail("a list is longer than the limit");
             return 0;
         }
         return int(value);
@@ -190,7 +191,7 @@ public:
     {
         const quint8 value = u8();
         if (value < first || value > last) {
-            m_failed = true;
+            fail("a value is outside the range of its kind");
             return Enum(first);
         }
         return Enum(value);
@@ -198,19 +199,45 @@ public:
     /// True when no field was wrong, the data was complete, and no byte is left.
     bool finished()
     {
-        return !m_failed && m_stream.status() == QDataStream::Ok && m_stream.atEnd();
+        return failure().isEmpty();
+    }
+    /// The first problem as a text for the log, with the byte position. Empty when the data is correct.
+    QString failure()
+    {
+        if (m_failed) {
+            return QStringLiteral("%1 (at byte %2 of %3)").arg(QLatin1String(m_reason)).arg(m_position).arg(m_data.size());
+        }
+        if (m_stream.status() != QDataStream::Ok) {
+            return QStringLiteral("the data ends too early (%1 bytes)").arg(m_data.size());
+        }
+        if (!m_stream.atEnd()) {
+            return QStringLiteral("%1 bytes are left after the last field").arg(m_data.size() - m_stream.device()->pos());
+        }
+        return {};
     }
 
 private:
+    void fail(const char *reason)
+    {
+        if (!m_failed) {
+            m_failed = true;
+            m_reason = reason;
+            m_position = m_stream.device()->pos();
+        }
+    }
+
     QByteArray m_data;
     QDataStream m_stream;
     bool m_failed = false;
+    const char *m_reason = "";
+    qint64 m_position = 0;
 };
 
 template<typename Message>
-std::optional<Message> result(Reader &reader, Message &&message)
+std::optional<Message> result(Reader &reader, const char *name, Message &&message)
 {
-    if (!reader.finished()) {
+    if (const QString problem = reader.failure(); !problem.isEmpty()) {
+        qCWarning(groupLog).noquote() << "A message of the kind" << name << "cannot be read:" << problem;
         return std::nullopt;
     }
     return std::forward<Message>(message);
@@ -375,7 +402,7 @@ std::optional<Hello> decodeHello(QByteArrayView payload)
     Reader reader(payload);
     Hello message;
     message.name = reader.text(maxNameUnits);
-    return result(reader, std::move(message));
+    return result(reader, "Hello", std::move(message));
 }
 
 std::optional<CommandMessage> decodeCommand(QByteArrayView payload)
@@ -396,7 +423,7 @@ std::optional<CommandMessage> decodeCommand(QByteArrayView payload)
     c.stateSeen = reader.boolean();
     c.seenItemId = reader.u64();
     c.seenPlaying = reader.boolean();
-    return result(reader, std::move(message));
+    return result(reader, "Command", std::move(message));
 }
 
 std::optional<Snapshot> decodeSnapshot(QByteArrayView payload)
@@ -406,7 +433,7 @@ std::optional<Snapshot> decodeSnapshot(QByteArrayView payload)
     message.state = readState(reader);
     message.selfId = reader.u32();
     message.selfName = reader.text(maxNameUnits);
-    return result(reader, std::move(message));
+    return result(reader, "Snapshot", std::move(message));
 }
 
 std::optional<QueueInsert> decodeQueueInsert(QByteArrayView payload)
@@ -416,7 +443,7 @@ std::optional<QueueInsert> decodeQueueInsert(QByteArrayView payload)
     message.version = reader.u64();
     message.afterItemId = reader.u64();
     message.item = reader.item();
-    return result(reader, std::move(message));
+    return result(reader, "QueueInsert", std::move(message));
 }
 
 std::optional<QueueRemove> decodeQueueRemove(QByteArrayView payload)
@@ -425,7 +452,7 @@ std::optional<QueueRemove> decodeQueueRemove(QByteArrayView payload)
     QueueRemove message;
     message.version = reader.u64();
     message.itemId = reader.u64();
-    return result(reader, std::move(message));
+    return result(reader, "QueueRemove", std::move(message));
 }
 
 std::optional<QueueMove> decodeQueueMove(QByteArrayView payload)
@@ -435,7 +462,7 @@ std::optional<QueueMove> decodeQueueMove(QByteArrayView payload)
     message.version = reader.u64();
     message.itemId = reader.u64();
     message.afterItemId = reader.u64();
-    return result(reader, std::move(message));
+    return result(reader, "QueueMove", std::move(message));
 }
 
 std::optional<QueueClear> decodeQueueClear(QByteArrayView payload)
@@ -443,7 +470,7 @@ std::optional<QueueClear> decodeQueueClear(QByteArrayView payload)
     Reader reader(payload);
     QueueClear message;
     message.version = reader.u64();
-    return result(reader, std::move(message));
+    return result(reader, "QueueClear", std::move(message));
 }
 
 std::optional<Playback> decodePlayback(QByteArrayView payload)
@@ -458,7 +485,7 @@ std::optional<Playback> decodePlayback(QByteArrayView payload)
     message.repeat = reader.enumeration<RepeatMode>(0, 2);
     message.upcomingItemId = reader.u64();
     message.advanced = reader.boolean();
-    return result(reader, std::move(message));
+    return result(reader, "Playback", std::move(message));
 }
 
 std::optional<ModeChanged> decodeModeChanged(QByteArrayView payload)
@@ -467,7 +494,7 @@ std::optional<ModeChanged> decodeModeChanged(QByteArrayView payload)
     ModeChanged message;
     message.version = reader.u64();
     message.mode = reader.enumeration<GroupMode>(1, 2);
-    return result(reader, std::move(message));
+    return result(reader, "ModeChanged", std::move(message));
 }
 
 std::optional<Members> decodeMembers(QByteArrayView payload)
@@ -478,7 +505,7 @@ std::optional<Members> decodeMembers(QByteArrayView payload)
     for (int i = reader.count(SessionLimits::maxMembers); i > 0; --i) {
         message.members.append(reader.member());
     }
-    return result(reader, std::move(message));
+    return result(reader, "Members", std::move(message));
 }
 
 std::optional<SuggestionAdded> decodeSuggestionAdded(QByteArrayView payload)
@@ -487,7 +514,7 @@ std::optional<SuggestionAdded> decodeSuggestionAdded(QByteArrayView payload)
     SuggestionAdded message;
     message.version = reader.u64();
     message.suggestion = reader.suggestion();
-    return result(reader, std::move(message));
+    return result(reader, "SuggestionAdded", std::move(message));
 }
 
 std::optional<SuggestionRemoved> decodeSuggestionRemoved(QByteArrayView payload)
@@ -497,7 +524,7 @@ std::optional<SuggestionRemoved> decodeSuggestionRemoved(QByteArrayView payload)
     message.version = reader.u64();
     message.suggestionId = reader.u64();
     message.end = reader.enumeration<SuggestionEnd>(1, 3);
-    return result(reader, std::move(message));
+    return result(reader, "SuggestionRemoved", std::move(message));
 }
 
 std::optional<Notice> decodeNotice(QByteArrayView payload)
@@ -506,7 +533,7 @@ std::optional<Notice> decodeNotice(QByteArrayView payload)
     Notice message;
     message.memberName = reader.text(maxNameUnits);
     message.action = reader.enumeration<NoticeAction>(1, 6);
-    return result(reader, std::move(message));
+    return result(reader, "Notice", std::move(message));
 }
 
 std::optional<Probe> decodeProbe(QByteArrayView payload)
@@ -516,7 +543,7 @@ std::optional<Probe> decodeProbe(QByteArrayView payload)
     for (int i = reader.count(SessionLimits::maxProbeSamples); i > 0; --i) {
         message.samples.append(reader.probeSample());
     }
-    return result(reader, std::move(message));
+    return result(reader, "Probe", std::move(message));
 }
 
 std::optional<Result> decodeResult(QByteArrayView payload)
@@ -526,6 +553,6 @@ std::optional<Result> decodeResult(QByteArrayView payload)
     message.requestId = reader.u32();
     message.result = reader.enumeration<CommandResult>(0, 12);
     message.winnerName = reader.text(maxNameUnits);
-    return result(reader, std::move(message));
+    return result(reader, "Result", std::move(message));
 }
 } // namespace Araeplay::SessionWire

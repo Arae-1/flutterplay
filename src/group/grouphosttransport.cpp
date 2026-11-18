@@ -4,6 +4,7 @@
 #include "group/aeadchannel.h"
 #include "group/cpace.h"
 #include "group/cpacesession.h"
+#include "group/grouplog.h"
 #include "group/groupwire.h"
 #include "group/joinkey.h"
 
@@ -26,6 +27,19 @@ QWebSocketProtocol::CloseCode protocolCode(CloseCode code)
 void closeSocket(QWebSocket *socket, CloseCode code, const QString &reason)
 {
     socket->close(protocolCode(code), reason);
+}
+
+/// The address of the peer for the log. The address of a peer is not a secret of the group.
+QString peerText(const QWebSocket *socket)
+{
+    return QStringLiteral("%1:%2").arg(socket->peerAddress().toString()).arg(socket->peerPort());
+}
+
+QString closeText(const QWebSocket *socket)
+{
+    return QStringLiteral("close code %1, reason \"%2\"; socket error: %3")
+        .arg(int(socket->closeCode()))
+        .arg(socket->closeReason(), socket->errorString());
 }
 } // namespace
 
@@ -176,6 +190,7 @@ bool GroupHostTransport::send(MemberId id, quint8 type, QByteArrayView payload)
     const std::optional<QByteArray> frame = it->second.channel->seal(plaintext);
     if (!frame) {
         // The counter limit is reached. The connection must end (DESIGN.md section 6.6).
+        qCWarning(groupLog).noquote() << "Host: the message counter of the member" << id << "reached its limit - the connection ends";
         closeSocket(it->second.socket, CloseCode::SessionEnded, QStringLiteral("counter limit"));
         removeMember(id);
         return false;
@@ -217,10 +232,13 @@ void GroupHostTransport::onNewConnection()
         connect(socket, &QWebSocket::disconnected, this, [this, socket] { onSocketDisconnected(socket); });
 
         if (!m_joinWindowOpen) {
+            qCWarning(groupLog).noquote() << "Host: refused a connection from" << peerText(socket) << "- the join window is closed";
             closeSocket(socket, CloseCode::JoinClosed, QStringLiteral("join window closed"));
         } else if (memberCount() >= m_config.maxMembers) {
+            qCWarning(groupLog).noquote() << "Host: refused a connection from" << peerText(socket) << "- the group is full";
             closeSocket(socket, CloseCode::Full, QStringLiteral("group full"));
         } else if (m_handshake) {
+            qCWarning(groupLog).noquote() << "Host: refused a connection from" << peerText(socket) << "- the handshake of another guest runs";
             closeSocket(socket, CloseCode::Busy, QStringLiteral("host busy"));
         } else {
             m_handshake = std::make_unique<Handshake>();
@@ -243,10 +261,15 @@ void GroupHostTransport::onSocketDisconnected(QWebSocket *socket)
 {
     if (m_handshake && m_handshake->socket == socket) {
         // The guest left before the end of the handshake.
+        qCWarning(groupLog).noquote() << "Host: the guest" << peerText(socket) << "left at the stage" << stageName(m_handshake->step) << "-"
+                                      << closeText(socket);
         m_handshake.reset();
         m_handshakeTimer.stop();
         registerFailedAttempt();
     } else if (const MemberId id = memberOf(socket); id != 0) {
+        if (socket->closeCode() != QWebSocketProtocol::CloseCodeNormal) {
+            qCWarning(groupLog).noquote() << "Host: the connection of the member" << id << "from" << peerText(socket) << "ended -" << closeText(socket);
+        }
         removeMember(id);
     }
     socket->deleteLater();
@@ -351,6 +374,7 @@ void GroupHostTransport::handleConfirm(const QByteArray &body)
     socket->setMaxAllowedIncomingFrameSize(GroupWire::maxFrameSize);
     socket->setMaxAllowedIncomingMessageSize(GroupWire::maxFrameSize);
     if (const MemberId old = memberWithGuestId(guestId); old != 0) {
+        qCWarning(groupLog).noquote() << "Host: the member" << old << "joined again from" << peerText(socket) << "- the old connection is closed";
         closeSocket(m_members.at(old).socket, CloseCode::Replaced, QStringLiteral("replaced"));
         removeMember(old);
     }
@@ -371,6 +395,7 @@ void GroupHostTransport::handleMemberFrame(MemberId id, const QByteArray &frame)
     const std::optional<QByteArray> plaintext = member.channel->open(frame);
     if (!plaintext || plaintext->isEmpty()) {
         // A frame that does not decrypt is a changed, lost, or repeated frame. The connection ends.
+        qCWarning(groupLog).noquote() << "Host: a frame of" << frame.size() << "bytes from the member" << id << "cannot be opened - the connection ends";
         member.socket->close(QWebSocketProtocol::CloseCodeProtocolError, QStringLiteral("bad frame"));
         removeMember(id);
         return;
@@ -378,8 +403,25 @@ void GroupHostTransport::handleMemberFrame(MemberId id, const QByteArray &frame)
     Q_EMIT messageReceived(id, quint8(plaintext->at(0)), plaintext->mid(1));
 }
 
+QString GroupHostTransport::stageName(Step step)
+{
+    switch (step) {
+    case Step::WaitJoin:
+        return QStringLiteral("join");
+    case Step::WaitPake:
+        return QStringLiteral("key exchange");
+    case Step::WaitConfirm:
+        return QStringLiteral("key confirmation");
+    }
+    return {};
+}
+
 void GroupHostTransport::failHandshake(quint16 closeCode, const QString &reason)
 {
+    if (m_handshake) {
+        qCWarning(groupLog).noquote() << "Host: the handshake with" << peerText(m_handshake->socket) << "failed at the stage"
+                                      << stageName(m_handshake->step) << "-" << reason << "- close code" << closeCode;
+    }
     abortHandshake(closeCode, reason);
     registerFailedAttempt();
 }
@@ -419,6 +461,8 @@ void GroupHostTransport::dropSilentMember(MemberId id)
         return;
     }
     QWebSocket *socket = it->second.socket;
+    qCWarning(groupLog).noquote() << "Host: the member" << id << "from" << peerText(socket) << "sent no frame for" << m_config.liveness.deadTimeoutMs
+                                  << "ms - the connection ends";
     removeMember(id);
     socket->abort();
 }

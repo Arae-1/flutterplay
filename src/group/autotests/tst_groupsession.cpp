@@ -5,6 +5,7 @@
 #include "group/groupsessionmember.h"
 #include "group/grouphosttransport.h"
 #include "group/groupwire.h"
+#include "grouplogcapture.h"
 #include "group/sessionmessages.h"
 #include "group/sessiontransportlink.h"
 
@@ -303,6 +304,30 @@ private Q_SLOTS:
         QCOMPARE(notice->action, NoticeAction::Seek);
         QVERIFY(decodePlayback(encode(Playback{3, 1, true, 5, false, RepeatMode::One})));
         QVERIFY(decodeResult(encode(Result{1, CommandResult::ItemGone, {}})));
+    }
+
+    void aMessageThatCannotBeReadIsLoggedWithItsKindAndTheProblem()
+    {
+        using namespace SessionWire;
+        GroupLogCapture log;
+
+        Snapshot longTitle;
+        longTitle.state.queue.append({1, song(QStringLiteral("a")), QString()});
+        longTitle.state.queue[0].song.title = QString(SessionLimits::maxTextChars + 1, QLatin1Char('x'));
+        QVERIFY(!decodeSnapshot(encode(longTitle)));
+        QVERIFY2(log.text().contains(QStringLiteral("A message of the kind Snapshot cannot be read: a text is longer than the limit (at byte ")), qPrintable(log.text()));
+
+        Snapshot badLength;
+        badLength.state.queue.append({1, song(QStringLiteral("a")), QString()});
+        badLength.state.queue[0].song.durationMs = SessionLimits::maxSongDurationMs + 1;
+        QVERIFY(!decodeSnapshot(encode(badLength)));
+        QVERIFY2(log.text().contains(QStringLiteral("the length of a song is outside the limits")), qPrintable(log.text()));
+
+        const QByteArray result = encode(Result{1, CommandResult::Stale, QStringLiteral("Sam")});
+        QVERIFY(!decodeResult(result.left(result.size() - 1)));
+        QVERIFY2(log.text().contains(QStringLiteral("A message of the kind Result cannot be read: the data ends too early")), qPrintable(log.text()));
+        QVERIFY(!decodeResult(QByteArray(result).append('x')));
+        QVERIFY2(log.text().contains(QStringLiteral("1 bytes are left after the last field")), qPrintable(log.text()));
     }
 
     void theLengthOfASongSurvivesTheEncodingAndHasLimits()
