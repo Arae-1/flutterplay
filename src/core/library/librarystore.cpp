@@ -217,6 +217,7 @@ SelectParts selectParts(const LibraryQuery &query)
     case LibraryEntity::Artist:
         parts.columns = QLatin1String(kArtistColumns);
         parts.from = QStringLiteral("artist");
+        addFilter(parts, QStringLiteral("id"), query.artistId);
         if (query.starredOnly) {
             parts.where.append(QStringLiteral("starred_at <> ''"));
         }

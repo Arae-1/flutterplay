@@ -28,7 +28,7 @@ struct LibraryQuery {
     QString sort;
 
     QString albumId; ///< Songs of this album.
-    QString artistId; ///< Albums or songs of this artist.
+    QString artistId; ///< Albums or songs of this artist. For the entity Artist: only the artist with this id.
     QString genre; ///< Albums or songs of this genre.
     QString playlistId; ///< Songs of this playlist.
     QString playlistOwner; ///< Playlists of this owner, or of another owner when sharedPlaylistsOnly is true.

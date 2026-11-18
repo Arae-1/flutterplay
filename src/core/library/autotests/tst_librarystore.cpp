@@ -464,6 +464,20 @@ private Q_SLOTS:
         QCOMPARE(ids<Song>(store.fetch(query(LibraryEntity::Song), 0, 10)), list({"s1"}));
     }
 
+    void artistQueryWithAnIdGivesOnlyThatArtist()
+    {
+        LibraryStore store;
+        QVERIFY(store.open(QStringLiteral(":memory:")));
+        QVERIFY(store.upsertArtists({makeArtist(QStringLiteral("ar1"), QStringLiteral("One")), makeArtist(QStringLiteral("ar2"), QStringLiteral("Two"))}, 1));
+
+        LibraryQuery q = query(LibraryEntity::Artist);
+        q.artistId = QStringLiteral("ar2");
+        QCOMPARE(ids<Artist>(store.fetch(q, 0, 10)), list({"ar2"}));
+        QCOMPARE(store.count(q), 1);
+        q.artistId = QStringLiteral("unknown");
+        QVERIFY(store.fetch(q, 0, 10).isEmpty());
+    }
+
     void replaceStarredSetsAndClears()
     {
         LibraryStore store;
