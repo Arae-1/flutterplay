@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "core/library/sortspec.h"
 #include "core/offline/offlinesettings.h"
 #include "core/player/playbackcontroller.h"
 #include "ui/glue/equalizer.h"
@@ -15,6 +16,8 @@
 #include <QPoint>
 #include <QString>
 #include <QTimer>
+
+#include <array>
 
 namespace Araeplay
 {
@@ -44,6 +47,12 @@ class AppSettings : public QObject
     /// Errors always send a notification, also when this option is off (see Notifier).
     Q_PROPERTY(bool notifyOnSongChange READ notifyOnSongChange WRITE setNotifyOnSongChange NOTIFY notifyOnSongChangeChanged)
     Q_PROPERTY(bool notifyGroupEvents READ notifyGroupEvents WRITE setNotifyGroupEvents NOTIFY notifyGroupEventsChanged)
+    /// The sort order that the user chose for each kind of list. An empty field means that the user chose nothing: each list then uses its default order.
+    /// A list shows the saved order only when the field fits the list (see effectiveSort()).
+    Q_PROPERTY(Araeplay::SortSpec albumsSort READ albumsSort WRITE setAlbumsSort NOTIFY albumsSortChanged)
+    Q_PROPERTY(Araeplay::SortSpec artistsSort READ artistsSort WRITE setArtistsSort NOTIFY artistsSortChanged)
+    Q_PROPERTY(Araeplay::SortSpec songsSort READ songsSort WRITE setSongsSort NOTIFY songsSortChanged)
+    Q_PROPERTY(Araeplay::SortSpec playlistsSort READ playlistsSort WRITE setPlaylistsSort NOTIFY playlistsSortChanged)
 
     /// The mini player is on the screen. The application shows it again at the next start when this is true.
     Q_PROPERTY(bool miniPlayerOpen READ miniPlayerOpen WRITE setMiniPlayerOpen NOTIFY miniPlayerOpenChanged)
@@ -101,6 +110,38 @@ public:
         return m_notifyGroupEvents;
     }
     void setNotifyGroupEvents(bool enabled);
+    SortSpec albumsSort() const
+    {
+        return m_sorts[static_cast<int>(SortList::Albums)];
+    }
+    void setAlbumsSort(const SortSpec &sort)
+    {
+        setSort(SortList::Albums, sort);
+    }
+    SortSpec artistsSort() const
+    {
+        return m_sorts[static_cast<int>(SortList::Artists)];
+    }
+    void setArtistsSort(const SortSpec &sort)
+    {
+        setSort(SortList::Artists, sort);
+    }
+    SortSpec songsSort() const
+    {
+        return m_sorts[static_cast<int>(SortList::Songs)];
+    }
+    void setSongsSort(const SortSpec &sort)
+    {
+        setSort(SortList::Songs, sort);
+    }
+    SortSpec playlistsSort() const
+    {
+        return m_sorts[static_cast<int>(SortList::Playlists)];
+    }
+    void setPlaylistsSort(const SortSpec &sort)
+    {
+        setSort(SortList::Playlists, sort);
+    }
     bool miniPlayerOpen() const
     {
         return m_miniPlayerOpen;
@@ -185,6 +226,10 @@ Q_SIGNALS:
     void notifyOnSongChangeChanged();
     void queueClockTimesChanged();
     void notifyGroupEventsChanged();
+    void albumsSortChanged();
+    void artistsSortChanged();
+    void songsSortChanged();
+    void playlistsSortChanged();
     void miniPlayerOpenChanged();
     void miniPlayerKeepOnTopChanged();
     void miniPlayerWidthChanged();
@@ -192,6 +237,8 @@ Q_SIGNALS:
     void offlineSettingsChanged();
 
 private:
+    /// Keep a sort order, write it at once, and send the signal of its list.
+    void setSort(SortList list, const SortSpec &sort);
     /// Write the values and the user presets of the equalizer to the file.
     void writeEqualizer();
     void writeReplayGain();
@@ -208,6 +255,7 @@ private:
     bool m_artistImages;
     bool m_notifyOnSongChange;
     bool m_notifyGroupEvents;
+    std::array<SortSpec, 4> m_sorts; ///< Indexed by SortList.
     bool m_miniPlayerOpen;
     bool m_miniPlayerKeepOnTop;
     int m_miniPlayerWidth;

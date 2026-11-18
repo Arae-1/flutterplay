@@ -4,6 +4,7 @@
 #include "ui/glue/appsettings.h"
 #include "ui/glue/playback.h"
 #include "ui/glue/session.h"
+#include "ui/glue/sortoptions.h"
 
 #include <KLocalizedString>
 
@@ -625,6 +626,58 @@ private Q_SLOTS:
         QVERIFY(settings.sidePanelVisible());
         QCOMPARE(settings.sidePanelModule(), QStringLiteral("nowplaying"));
         QCOMPARE(settings.sidePanelWidth(), 420);
+    }
+
+    void theSortOrderOfEachKindOfListIsStoredAndIsEmptyByDefault()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(QStringLiteral("rc"));
+        {
+            AppSettings settings(KSharedConfig::openConfig(file, KConfig::SimpleConfig));
+            QVERIFY(settings.albumsSort().isEmpty());
+            QVERIFY(settings.artistsSort().isEmpty());
+            QVERIFY(settings.songsSort().isEmpty());
+            QVERIFY(settings.playlistsSort().isEmpty());
+            QSignalSpy albums(&settings, &AppSettings::albumsSortChanged);
+            QSignalSpy songs(&settings, &AppSettings::songsSortChanged);
+            settings.setAlbumsSort(SortSpec{SortField::Year, true});
+            settings.setAlbumsSort(SortSpec{SortField::Year, true});
+            settings.setArtistsSort(SortSpec{SortField::Plays, false});
+            settings.setSongsSort(SortSpec{SortField::Duration, true});
+            settings.setPlaylistsSort(SortSpec{SortField::Changed, true});
+            QCOMPARE(albums.size(), 1);
+            QCOMPARE(songs.size(), 1);
+            // A change of one kind does not touch the others.
+            QCOMPARE(settings.songsSort(), (SortSpec{SortField::Duration, true}));
+            QCOMPARE(settings.albumsSort(), (SortSpec{SortField::Year, true}));
+        }
+        // Another object reads the file. The first object is gone, so only the file can hold the values.
+        KSharedConfig::Ptr second = KSharedConfig::openConfig(file, KConfig::SimpleConfig);
+        second->reparseConfiguration();
+        AppSettings settings(second);
+        QCOMPARE(settings.albumsSort(), (SortSpec{SortField::Year, true}));
+        QCOMPARE(settings.artistsSort(), (SortSpec{SortField::Plays, false}));
+        QCOMPARE(settings.songsSort(), (SortSpec{SortField::Duration, true}));
+        QCOMPARE(settings.playlistsSort(), (SortSpec{SortField::Changed, true}));
+    }
+
+    void everyFieldOfEveryContextHasAText()
+    {
+        for (const SortContext context : {SortContext::Albums, SortContext::ArtistAlbums, SortContext::Artists, SortContext::Songs, SortContext::AlbumSongs,
+                                          SortContext::PlaylistSongs, SortContext::SearchSongs, SortContext::Playlists}) {
+            const QString name = sortContextName(context);
+            QCOMPARE(SortOptions::fields(name), sortFields(context));
+            for (const QString &field : SortOptions::fields(name)) {
+                // A field without a text would show its own name.
+                QVERIFY2(SortOptions::label(name, field) != field, qPrintable(name + QLatin1Char('/') + field));
+            }
+        }
+        QCOMPARE(SortOptions::label(QStringLiteral("albumSongs"), SortField::Order), QStringLiteral("Album order"));
+        QCOMPARE(SortOptions::label(QStringLiteral("playlistSongs"), SortField::Order), QStringLiteral("Playlist order"));
+        QVERIFY(SortOptions::fields(QStringLiteral("nothing")).isEmpty());
+        QCOMPARE(SortOptions::effective(QStringLiteral("albums"), SortSpec{SortField::Rating, true}), (SortSpec{SortField::Rating, true}));
+        QCOMPARE(SortOptions::effective(QStringLiteral("artistAlbums"), SortSpec{}), (SortSpec{SortField::Year, true}));
     }
 };
 

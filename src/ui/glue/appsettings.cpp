@@ -12,6 +12,7 @@ namespace
 const QString kVisibleKey = QStringLiteral("Visible");
 const QString kModuleKey = QStringLiteral("Module");
 const QString kSidePanelWidthKey = QStringLiteral("Width");
+const QString kSortGroup = QStringLiteral("Sort");
 const QString kQueueClockTimesKey = QStringLiteral("QueueClockTimes");
 const QString kGeneralGroup = QStringLiteral("General");
 const QString kCloseToTrayKey = QStringLiteral("CloseToTray");
@@ -130,6 +131,11 @@ AppSettings::AppSettings(KSharedConfig::Ptr config, QObject *parent)
     , m_miniPlayerWidth(std::max(0, KConfigGroup(m_config, kMiniPlayerGroup).readEntry(kMiniPlayerWidthKey, 0)))
     , m_miniPlayerHasPosition(KConfigGroup(m_config, kMiniPlayerGroup).hasKey(kMiniPlayerXKey) && KConfigGroup(m_config, kMiniPlayerGroup).hasKey(kMiniPlayerYKey))
 {
+    const KConfigGroup sortGroup(m_config, kSortGroup);
+    for (const SortList list : {SortList::Albums, SortList::Artists, SortList::Songs, SortList::Playlists}) {
+        const QString name = sortListName(list);
+        m_sorts[static_cast<int>(list)] = {sortGroup.readEntry(name + QStringLiteral("Field"), QString()), sortGroup.readEntry(name + QStringLiteral("Descending"), false)};
+    }
     if (m_miniPlayerHasPosition) {
         const KConfigGroup stored(m_config, kMiniPlayerGroup);
         m_miniPlayerPosition = QPoint(stored.readEntry(kMiniPlayerXKey, 0), stored.readEntry(kMiniPlayerYKey, 0));
@@ -469,6 +475,34 @@ void AppSettings::setSidePanelWidth(int width)
         m_sidePanel.writeEntry(kSidePanelWidthKey, width);
         m_config->sync();
         Q_EMIT sidePanelWidthChanged();
+    }
+}
+
+void AppSettings::setSort(SortList list, const SortSpec &sort)
+{
+    SortSpec &current = m_sorts[static_cast<int>(list)];
+    if (current == sort) {
+        return;
+    }
+    current = sort;
+    KConfigGroup group(m_config, kSortGroup);
+    const QString name = sortListName(list);
+    group.writeEntry(name + QStringLiteral("Field"), sort.field);
+    group.writeEntry(name + QStringLiteral("Descending"), sort.descending);
+    m_config->sync();
+    switch (list) {
+    case SortList::Albums:
+        Q_EMIT albumsSortChanged();
+        break;
+    case SortList::Artists:
+        Q_EMIT artistsSortChanged();
+        break;
+    case SortList::Songs:
+        Q_EMIT songsSortChanged();
+        break;
+    case SortList::Playlists:
+        Q_EMIT playlistsSortChanged();
+        break;
     }
 }
 

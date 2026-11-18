@@ -21,6 +21,7 @@
 #include "ui/glue/scrobbler.h"
 #include "ui/glue/search.h"
 #include "ui/glue/session.h"
+#include "ui/glue/sortoptions.h"
 #include "ui/glue/streamformat.h"
 #include "ui/glue/trayicon.h"
 
@@ -302,6 +303,22 @@ struct StreamFormatForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::StreamFormat)
     QML_NAMED_ELEMENT(StreamFormat)
+    QML_SINGLETON
+};
+
+/// The sort order of a list. A page sets it from a JavaScript object: `sort: ({field: "name", descending: false})`.
+struct SortSpecForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::SortSpec)
+    QML_VALUE_TYPE(sortSpec)
+    QML_STRUCTURED_VALUE
+};
+
+/// The fields, texts, and rules of the sort orders. The engine makes the object.
+struct SortOptionsForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::SortOptions)
+    QML_NAMED_ELEMENT(SortOptions)
     QML_SINGLETON
 };
 

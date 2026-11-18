@@ -36,6 +36,7 @@ araeplay_add_module(uiglue
         shortcutregistry.cpp
         songdetails.cpp
         songlinks.cpp
+        sortoptions.cpp
         trayicon.cpp
         trayitem.cpp
         windowactions.cpp

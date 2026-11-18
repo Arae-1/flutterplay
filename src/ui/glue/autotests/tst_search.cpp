@@ -132,6 +132,39 @@ private Q_SLOTS:
         search.search(QStringLiteral("Artist"));
         QCOMPARE(search.state(), Search::Idle);
     }
+
+    void theOrderOfTheSongsFollowsTheSortOrderWithoutANewSearch()
+    {
+        FakeNavidrome server(3, 2, 3);
+        QVERIFY(server.start());
+        Session session(m_data.path(), m_cache.path(), &m_credentials);
+        connectAndSync(session, server);
+        Search search(&session);
+        search.search(QStringLiteral("0001"));
+        QTRY_COMPARE(search.state(), Search::Done);
+        const auto ids = [&search]() {
+            QStringList result;
+            for (const QVariant &song : search.songs()) {
+                result.append(song.value<Song>().id);
+            }
+            return result;
+        };
+        const QStringList serverOrder = ids();
+        QCOMPARE(serverOrder.size(), 6);
+        QCOMPARE(search.songSort(), SortSpec());
+        QSignalSpy changes(&search, &Search::resultsChanged);
+
+        search.setSongSort(SortSpec{SortField::Title, true});
+        QStringList descending = serverOrder;
+        std::sort(descending.begin(), descending.end(), std::greater<QString>());
+        QCOMPARE(ids(), descending);
+        QCOMPARE(changes.size(), 1);
+        // The sort sends no new request.
+        QCOMPARE(server.hits(QStringLiteral("/rest/search3")), 1);
+
+        search.setSongSort(SortSpec{SortField::Relevance, false});
+        QCOMPARE(ids(), serverOrder);
+    }
 };
 
 QTEST_MAIN(TestSearch)

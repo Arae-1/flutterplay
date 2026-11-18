@@ -92,8 +92,9 @@ void Search::searchOffline(const QString &query, int run)
         return;
     }
     // The server is not asked. The search reads the library cache, and only what is ready offline.
+    const SortSpec songSort = m_songSort;
     library->run<SearchResults>(
-        [query](LibraryStore &store) {
+        [query, songSort](LibraryStore &store) {
             SearchResults results;
             LibraryQuery filter;
             filter.playableOnly = true;
@@ -107,6 +108,7 @@ void Search::searchOffline(const QString &query, int run)
                 results.albums.append(row.value<Album>());
             }
             filter.entity = LibraryEntity::Song;
+            filter.sort = songSort;
             for (const QVariant &row : store.fetch(filter, 0, kResultsPerKind)) {
                 results.songs.append(row.value<Song>());
             }
@@ -121,6 +123,24 @@ void Search::searchOffline(const QString &query, int run)
             Q_EMIT resultsChanged();
             setState(Done);
         });
+}
+
+void Search::setSongSort(const SortSpec &sort)
+{
+    if (m_songSort == sort) {
+        return;
+    }
+    m_songSort = sort;
+    Q_EMIT songSortChanged();
+    if (m_state != Done) {
+        return;
+    }
+    if (m_session->offlineMode()->isOffline()) {
+        // The library cache picks the first results in the new order, so it must read again.
+        searchOffline(m_query, ++m_run);
+    } else {
+        Q_EMIT resultsChanged();
+    }
 }
 
 void Search::search(const QString &text)

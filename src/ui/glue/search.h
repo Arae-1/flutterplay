@@ -2,6 +2,7 @@
 #pragma once
 
 #include "core/api/records.h"
+#include "core/library/sortspec.h"
 
 #include <QObject>
 #include <QVariantList>
@@ -28,6 +29,9 @@ class Search : public QObject
     Q_PROPERTY(QVariantList artists READ artists NOTIFY resultsChanged)
     Q_PROPERTY(QVariantList albums READ albums NOTIFY resultsChanged)
     Q_PROPERTY(QVariantList songs READ songs NOTIFY resultsChanged)
+    /// The sort order of the songs in the results (the field "relevance" keeps the order of the server). The order does not change
+    /// which results come, only their order. A change does not start a new search. Offline, the library cache sorts and picks the results.
+    Q_PROPERTY(Araeplay::SortSpec songSort READ songSort WRITE setSongSort NOTIFY songSortChanged)
 
 public:
     enum State {
@@ -66,8 +70,15 @@ public:
     }
     QVariantList songs() const
     {
-        return toVariants(m_results.songs);
+        QList<Song> sorted = m_results.songs;
+        sortSongs(sorted, m_songSort);
+        return toVariants(sorted);
     }
+    SortSpec songSort() const
+    {
+        return m_songSort;
+    }
+    void setSongSort(const SortSpec &sort);
 
     /// Search for the text. A text of only white space does the same as clear().
     Q_INVOKABLE void search(const QString &text);
@@ -82,6 +93,7 @@ Q_SIGNALS:
     void queryChanged();
     void stateChanged();
     void resultsChanged();
+    void songSortChanged();
 
 private:
     template<typename T>
@@ -104,6 +116,7 @@ private:
     State m_state = Idle;
     QString m_errorMessage;
     SearchResults m_results;
+    SortSpec m_songSort;
     int m_run = 0; ///< Changes with each search. The answer of an old search does nothing.
 };
 } // namespace Araeplay
