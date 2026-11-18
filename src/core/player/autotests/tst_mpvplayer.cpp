@@ -117,6 +117,42 @@ private Q_SLOTS:
         QTRY_COMPARE_WITH_TIMEOUT(player->state(), PlaybackState::Playing, waitMs);
     }
 
+    void speedStaysForTheNextFile()
+    {
+        auto player = makePlayer();
+        QVERIFY(player);
+        QSignalSpy loaded(player.get(), &MpvPlayer::fileLoaded);
+        player->load(m_track);
+        QVERIFY(loaded.wait(waitMs));
+        player->setSpeed(1.5);
+        QTRY_COMPARE_WITH_TIMEOUT(player->speed().value_or(0), 1.5, waitMs);
+        loaded.clear();
+        player->load(m_track);
+        QVERIFY(loaded.wait(waitMs));
+        QCOMPARE(player->speed().value_or(0), 1.5);
+    }
+
+    void speedAcceptsTheLimitsOfTheApp()
+    {
+        auto player = makePlayer();
+        QVERIFY(player);
+        for (const double speed : {0.25, 0.05 + 0.2, 4.0, 1.0}) {
+            player->setSpeed(speed);
+            QTRY_COMPARE_WITH_TIMEOUT(player->speed().value_or(0), speed, waitMs);
+        }
+    }
+
+    void pitchCorrectionIsOnAndCanChange()
+    {
+        auto player = makePlayer();
+        QVERIFY(player);
+        QCOMPARE(player->pitchCorrection().value_or(false), true);
+        player->setPitchCorrection(false);
+        QTRY_COMPARE_WITH_TIMEOUT(player->pitchCorrection().value_or(true), false, waitMs);
+        player->setPitchCorrection(true);
+        QTRY_COMPARE_WITH_TIMEOUT(player->pitchCorrection().value_or(false), true, waitMs);
+    }
+
     void speedChangesRate()
     {
         auto player = makePlayer();

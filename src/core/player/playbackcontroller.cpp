@@ -5,6 +5,7 @@
 #include <QtGlobal>
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace Araeplay
@@ -135,6 +136,9 @@ void PlaybackController::setExternalSequencing(bool enabled)
         return;
     }
     m_externalSequencing = enabled;
+    m_syncSpeed = 1.0;
+    applyEngineSpeed();
+    Q_EMIT speedLockedChanged();
     m_upcoming.reset();
     m_followedSongId.clear();
     // The next file of the player came from the other source. Remove it, then set the right one.
@@ -156,7 +160,56 @@ void PlaybackController::setUpcoming(const std::optional<Song> &song)
 
 void PlaybackController::setSpeed(double speed)
 {
-    m_player->setSpeed(speed);
+    if (m_externalSequencing) {
+        return;
+    }
+    // Two decimals remove the noise of a slider. A value outside the limits goes to the nearest limit.
+    speed = std::round(std::clamp(speed, kMinSpeed, kMaxSpeed) * 100.0) / 100.0;
+    if (speed == m_speed) {
+        return;
+    }
+    m_speed = speed;
+    applyEngineSpeed();
+    Q_EMIT speedChanged();
+}
+
+void PlaybackController::stepSpeed(int steps)
+{
+    setSpeed(m_speed + steps * kSpeedStep);
+}
+
+void PlaybackController::setPitchCorrection(bool enabled)
+{
+    if (m_externalSequencing || enabled == m_pitchCorrection) {
+        return;
+    }
+    m_pitchCorrection = enabled;
+    applyEngineSpeed();
+    Q_EMIT pitchCorrectionChanged();
+}
+
+void PlaybackController::setSyncSpeed(double speed)
+{
+    if (!m_externalSequencing) {
+        return;
+    }
+    m_syncSpeed = speed;
+    applyEngineSpeed();
+}
+
+void PlaybackController::applyEngineSpeed()
+{
+    const double speed = m_externalSequencing ? m_syncSpeed : m_speed;
+    const bool pitchCorrection = m_externalSequencing || m_pitchCorrection;
+    if (pitchCorrection != m_enginePitchCorrection) {
+        m_enginePitchCorrection = pitchCorrection;
+        m_player->setPitchCorrection(pitchCorrection);
+    }
+    if (speed != m_engineSpeed) {
+        m_engineSpeed = speed;
+        m_player->setSpeed(speed);
+        Q_EMIT engineSpeedChanged(speed);
+    }
 }
 
 std::optional<double> PlaybackController::audioPts() const

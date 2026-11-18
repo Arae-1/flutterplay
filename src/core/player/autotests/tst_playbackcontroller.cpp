@@ -1062,6 +1062,82 @@ private Q_SLOTS:
         QCOMPARE(changed.count(), 3);
     }
 
+    void speedStaysInRangeAndGoesToThePlayer()
+    {
+        auto f = makeFixture();
+        QSignalSpy changed(f->controller.get(), &PlaybackController::speedChanged);
+        QCOMPARE(f->controller->speed(), 1.0);
+        f->controller->setSpeed(1.25);
+        QCOMPARE(f->controller->speed(), 1.25);
+        QTRY_COMPARE_WITH_TIMEOUT(f->player.speed().value_or(0), 1.25, waitMs);
+        f->controller->setSpeed(40.0);
+        QCOMPARE(f->controller->speed(), 4.0);
+        f->controller->setSpeed(0.01);
+        QCOMPARE(f->controller->speed(), 0.25);
+        f->controller->setSpeed(1.0 + 1e-9);
+        QCOMPARE(f->controller->speed(), 1.0);
+        QCOMPARE(changed.count(), 4);
+        f->controller->setSpeed(1.0);
+        QCOMPARE(changed.count(), 4);
+        f->controller->stepSpeed(3);
+        QCOMPARE(f->controller->speed(), 1.15);
+        f->controller->stepSpeed(-4);
+        QCOMPARE(f->controller->speed(), 0.95);
+    }
+
+    void pitchCorrectionIsOnByDefaultAndGoesToThePlayer()
+    {
+        auto f = makeFixture();
+        QCOMPARE(f->controller->pitchCorrection(), true);
+        QSignalSpy changed(f->controller.get(), &PlaybackController::pitchCorrectionChanged);
+        f->controller->setPitchCorrection(false);
+        QTRY_COMPARE_WITH_TIMEOUT(f->player.pitchCorrection().value_or(true), false, waitMs);
+        f->controller->setPitchCorrection(false);
+        QCOMPARE(changed.count(), 1);
+        f->controller->setPitchCorrection(true);
+        QTRY_COMPARE_WITH_TIMEOUT(f->player.pitchCorrection().value_or(false), true, waitMs);
+    }
+
+    void theSpeedStaysAfterAnotherSongStarts()
+    {
+        auto f = makeFixture();
+        f->queue.append(songs({addTrack(QStringLiteral("sa"), 5), addTrack(QStringLiteral("sb"), 5)}, 5000));
+        f->controller->setSpeed(1.5);
+        f->controller->playIndex(0);
+        QTRY_VERIFY_WITH_TIMEOUT(f->controller->isPlaying() && !f->controller->isLoading(), waitMs);
+        f->controller->playIndex(1);
+        QTRY_VERIFY_WITH_TIMEOUT(f->controller->isPlaying() && !f->controller->isLoading(), waitMs);
+        QCOMPARE(f->player.speed().value_or(0), 1.5);
+        QCOMPARE(f->controller->speed(), 1.5);
+    }
+
+    void theGroupOwnsTheSpeedAndTheUserSpeedReturns()
+    {
+        auto f = makeFixture();
+        f->controller->setSpeed(2.0);
+        f->controller->setPitchCorrection(false);
+        QSignalSpy engine(f->controller.get(), &PlaybackController::engineSpeedChanged);
+        QSignalSpy locked(f->controller.get(), &PlaybackController::speedLockedChanged);
+        f->controller->setExternalSequencing(true);
+        QCOMPARE(f->controller->speedLocked(), true);
+        QCOMPARE(f->controller->engineSpeed(), 1.0);
+        QTRY_COMPARE_WITH_TIMEOUT(f->player.pitchCorrection().value_or(false), true, waitMs);
+        // The user cannot change the speed. The sync can.
+        f->controller->setSpeed(3.0);
+        f->controller->setPitchCorrection(true);
+        QCOMPARE(f->controller->speed(), 2.0);
+        QCOMPARE(f->controller->pitchCorrection(), false);
+        f->controller->setSyncSpeed(0.99);
+        QTRY_COMPARE_WITH_TIMEOUT(f->player.speed().value_or(0), 0.99, waitMs);
+        QCOMPARE(f->controller->speed(), 2.0);
+        f->controller->setExternalSequencing(false);
+        QCOMPARE(f->controller->engineSpeed(), 2.0);
+        QTRY_COMPARE_WITH_TIMEOUT(f->player.speed().value_or(0), 2.0, waitMs);
+        QTRY_COMPARE_WITH_TIMEOUT(f->player.pitchCorrection().value_or(true), false, waitMs);
+        QCOMPARE(locked.count(), 2);
+        QVERIFY(engine.count() >= 3);
+    }
+
     // Songs that cannot play (the offline mode): the controller skips them with one signal for each run.
     void aSongThatCannotPlayIsSkippedWhenTheSongBeforeItEnds()
     {

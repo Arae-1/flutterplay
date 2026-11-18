@@ -79,8 +79,12 @@ public:
     void setPaused(bool paused);
     /// Seek to an exact position in the current file.
     void seek(double seconds);
-    /// Set the playback speed. The pitch stays the same.
+    /// Set the playback speed. mpv accepts 0.01 to 100. The speed is a property of the player, not of one file, so it stays
+    /// for the next files. The pitch stays the same while pitch correction is on (see setPitchCorrection()).
     void setSpeed(double speed);
+    /// Switch the pitch correction on or off. On: mpv inserts the filter "scaletempo2" when the speed is not 1, so the pitch
+    /// stays the same. Off: the pitch changes with the speed. The filter mutes the audio for a speed below 0.25 and above 8.
+    void setPitchCorrection(bool enabled);
     /// Set the volume. 0 is silent and 100 is the volume of the file.
     void setVolume(double percent);
     /// Mute the output. The volume stays as it is.
@@ -117,6 +121,8 @@ public:
     std::optional<double> timePos() const;
     /// Read the playback speed from mpv now.
     std::optional<double> speed() const;
+    /// Read the pitch correction from mpv now. No value when mpv does not answer.
+    std::optional<bool> pitchCorrection() const;
     /// True when a seek to @p seconds works now. A file that mpv can seek in always works. A stream without a length and without
     /// range requests (the output of a transcoder) cannot seek: mpv drops a seek to a position that it has not read yet, and it sends
     /// no event for the dropped seek. Such a stream can seek inside the part that mpv has read. The function waits for mpv.

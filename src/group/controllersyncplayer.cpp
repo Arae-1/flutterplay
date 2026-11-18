@@ -41,7 +41,7 @@ void ControllerSyncPlayer::setPaused(bool paused)
 
 void ControllerSyncPlayer::setSpeed(double speed)
 {
-    m_controller.setSpeed(speed);
+    m_controller.setSyncSpeed(speed);
 }
 
 std::optional<double> ControllerSyncPlayer::audioPts() const

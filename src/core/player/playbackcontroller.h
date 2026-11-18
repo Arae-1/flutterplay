@@ -106,6 +106,15 @@ class PlaybackController : public QObject
     Q_PROPERTY(QVariant streamInfo READ streamInfoVariant NOTIFY streamInfoChanged)
     /// The volume from 0 to 100.
     Q_PROPERTY(int volume READ volume WRITE setVolume NOTIFY volumeChanged)
+    /// The playback speed that the user chose, from kMinSpeed to kMaxSpeed. 1 is the normal speed. It applies to all songs.
+    Q_PROPERTY(double speed READ speed WRITE setSpeed NOTIFY speedChanged)
+    /// True: the pitch stays the same when the speed changes. False: the pitch changes with the speed.
+    Q_PROPERTY(bool pitchCorrection READ pitchCorrection WRITE setPitchCorrection NOTIFY pitchCorrectionChanged)
+    /// True while the speed of the player belongs to the group. The speed and the pitch correction of the user wait until the group ends.
+    Q_PROPERTY(bool speedLocked READ speedLocked NOTIFY speedLockedChanged)
+    Q_PROPERTY(double minSpeed READ minSpeed CONSTANT)
+    Q_PROPERTY(double maxSpeed READ maxSpeed CONSTANT)
+    Q_PROPERTY(double speedStep READ speedStep CONSTANT)
 
 public:
     /// Gives the address of a song for the player. An empty address means that no song can play, for example
@@ -249,8 +258,48 @@ public:
     /// Load the current song of the queue and hold it paused at the start. The wish to play is off. localPlay() starts it.
     void localLoadPaused();
 
-    /// Set the playback speed of the player. The pitch stays the same.
+    /// The limits and the step of the speed of the user. Reverse playback does not exist. 0.25 is the lowest speed of the pitch correction of mpv.
+    static constexpr double kMinSpeed = 0.25;
+    static constexpr double kMaxSpeed = 4.0;
+    static constexpr double kSpeedStep = 0.05;
+    static constexpr double minSpeed()
+    {
+        return kMinSpeed;
+    }
+    static constexpr double maxSpeed()
+    {
+        return kMaxSpeed;
+    }
+    static constexpr double speedStep()
+    {
+        return kSpeedStep;
+    }
+    double speed() const
+    {
+        return m_speed;
+    }
+    /// Set the speed of the user. The value stays from kMinSpeed to kMaxSpeed and has two decimals. The call has no effect while
+    /// speedLocked() is true.
     void setSpeed(double speed);
+    /// Change the speed by "steps" times kSpeedStep. A negative value slows down.
+    void stepSpeed(int steps);
+    bool pitchCorrection() const
+    {
+        return m_pitchCorrection;
+    }
+    void setPitchCorrection(bool enabled);
+    bool speedLocked() const
+    {
+        return m_externalSequencing;
+    }
+    /// The speed that mpv has now: the speed of the user, or the speed of the group in the external sequencing.
+    double engineSpeed() const
+    {
+        return m_engineSpeed;
+    }
+    /// External sequencing: set the speed of the player for the sync of the group. It is a factor near 1. The speed of the user returns when
+    /// the external sequencing ends. The pitch correction is always on in the external sequencing, so a small factor does not change the pitch.
+    void setSyncSpeed(double speed);
     /// Read the audio position in the song in seconds (MpvPlayer::audioPts() plus the start of the stream). No value when no audio plays.
     std::optional<double> audioPts() const;
     /// True when the player can seek to this position in the song at once (MpvPlayer::canSeekTo(), with the offset of the stream). A
@@ -277,6 +326,11 @@ Q_SIGNALS:
     void durationChanged();
     void streamInfoChanged();
     void volumeChanged();
+    void speedChanged();
+    void pitchCorrectionChanged();
+    void speedLockedChanged();
+    /// The speed that mpv has changed. A song position moves by this factor of the wall time.
+    void engineSpeedChanged(double speed);
     /// The player has loaded the file of the song that it plays. Seeking is possible. This is the signal of the player.
     void fileLoaded();
     /// A seek, or a start after a load, is finished and the audio plays again from the new position. This is the signal of the player.
@@ -404,6 +458,13 @@ private:
     int m_repeatsDone = 0; ///< The repeats of the current song so far, for the repeat mode "one song".
     bool m_waitingForSongs = false; ///< The signal moreSongsNeeded() is out and has no answer.
     int m_volume = 100;
+    /// Send the speed and the pitch correction that count now to the player: the values of the user, or the values of the group.
+    void applyEngineSpeed();
+    double m_speed = 1.0; ///< The speed of the user.
+    bool m_pitchCorrection = true; ///< The choice of the user.
+    double m_syncSpeed = 1.0; ///< The speed of the group in the external sequencing.
+    double m_engineSpeed = 1.0; ///< The speed that the player has.
+    bool m_enginePitchCorrection = true; ///< The pitch correction that the player has.
     bool m_hasNext = false;
     bool m_wasLoading = false;
     ReplayGainSettings m_replayGain;

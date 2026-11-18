@@ -184,6 +184,12 @@ void MpvPlayer::setSpeed(double speed)
     mpv_set_property_async(m_handle, CommandReply, "speed", MPV_FORMAT_DOUBLE, &speed);
 }
 
+void MpvPlayer::setPitchCorrection(bool enabled)
+{
+    int flag = enabled ? 1 : 0;
+    mpv_set_property_async(m_handle, CommandReply, "audio-pitch-correction", MPV_FORMAT_FLAG, &flag);
+}
+
 void MpvPlayer::setVolume(double percent)
 {
     mpv_set_property_async(m_handle, CommandReply, "volume", MPV_FORMAT_DOUBLE, &percent);
@@ -267,6 +273,15 @@ std::optional<double> MpvPlayer::timePos() const
 std::optional<double> MpvPlayer::speed() const
 {
     return readDouble("speed");
+}
+
+std::optional<bool> MpvPlayer::pitchCorrection() const
+{
+    int flag = 0;
+    if (mpv_get_property(m_handle, "audio-pitch-correction", MPV_FORMAT_FLAG, &flag) < 0) {
+        return std::nullopt;
+    }
+    return flag != 0;
 }
 
 bool MpvPlayer::canSeekTo(double seconds) const
