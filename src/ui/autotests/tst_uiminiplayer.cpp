@@ -539,6 +539,33 @@ private Q_SLOTS:
         QVERIFY(text(artist).isEmpty());
     }
 
+    /// The names of the mini player are links. A click opens the page in the main window.
+    void theNamesOfTheMiniPlayerOpenPagesOfTheMainWindow()
+    {
+        UiFixture fixture(configFile("links"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QQuickWindow *mini = miniPlayer(fixture.window);
+        QVERIFY(toggle(fixture.window));
+        QTRY_VERIFY(mini->isVisible());
+        playAlbum(fixture);
+        QQuickItem *artist = nullptr;
+        QTRY_VERIFY((artist = itemNamed(mini, QStringLiteral("miniArtist"))) != nullptr);
+        QTRY_VERIFY(artist->property("linked").toBool());
+        QQuickItem *title = itemNamed(mini, QStringLiteral("miniTitle"));
+        QVERIFY(title && title->property("linked").toBool());
+        QObject *stack = fixture.window->property("pageStack").value<QObject *>();
+        QCOMPARE(stack->property("depth").toInt(), 1);
+
+        click(mini, artist->childItems().constFirst());
+        QTRY_COMPARE(stack->property("depth").toInt(), 2);
+        QCOMPARE(stack->property("currentItem").value<QObject *>()->property("artistId").toString(), QStringLiteral("ar0"));
+
+        click(mini, title->childItems().constFirst());
+        QTRY_COMPARE(stack->property("depth").toInt(), 3);
+        QCOMPARE(stack->property("currentItem").value<QObject *>()->property("albumId").toString(), QStringLiteral("al0-0"));
+    }
+
     void aDoubleClickOnTheCoverOrTheTextShowsTheMainWindow()
     {
         UiFixture fixture(configFile("doubleclick"));

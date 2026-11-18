@@ -159,6 +159,12 @@ private:
         QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, point);
     }
 
+    /// Click the text of a name of the bar. The link is only the text, and the first child of the line is the text.
+    static void clickText(QQuickWindow *window, QQuickItem *line)
+    {
+        click(window, line->childItems().constFirst());
+    }
+
     static bool openPage(QQuickWindow *window, const QString &page)
     {
         return QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, page));
@@ -774,7 +780,7 @@ private Q_SLOTS:
         QList<bool> clickableAtChange;
         QObject guard;
         connect(fixture.playback.controller(), &PlaybackController::currentSongInfoChanged, &guard, [&]() {
-            clickableAtChange.append(artist->property("clickable").toBool() || album->property("clickable").toBool());
+            clickableAtChange.append(artist->property("linked").toBool() || album->property("linked").toBool());
         });
         // The first song of the group is the current song after the join.
         QVERIFY(joinPeer(fixture, peer, QStringLiteral("Robin")));
@@ -783,13 +789,13 @@ private Q_SLOTS:
         QCOMPARE(barText(window, "barArtist"), makeSong(1).artistName);
         QVERIFY(!clickableAtChange.isEmpty());
         QVERIFY2(!clickableAtChange.first(), "the names must be plain text until the lookup has ended");
-        QTRY_VERIFY(artist->property("clickable").toBool());
-        QTRY_VERIFY(album->property("clickable").toBool());
+        QTRY_VERIFY(artist->property("linked").toBool());
+        QTRY_VERIFY(album->property("linked").toBool());
 
         // The artist link opens the page of the artist of the song, and the album link opens the page of the album.
-        click(window, artist);
+        clickText(window, artist);
         QTRY_COMPARE_WITH_TIMEOUT(currentPage(window)->property("artistId").toString(), QStringLiteral("ar0"), 15000);
-        click(window, album);
+        clickText(window, album);
         QTRY_COMPARE_WITH_TIMEOUT(currentPage(window)->property("albumId").toString(), QStringLiteral("al0-0"), 15000);
 
         const auto play = [&](int row) {
@@ -802,15 +808,15 @@ private Q_SLOTS:
         // Another song of the group gets its links after its own lookup.
         play(1);
         QVERIFY(waitFor(makeSong(2).title));
-        QTRY_VERIFY(artist->property("clickable").toBool());
-        QTRY_VERIFY(album->property("clickable").toBool());
+        QTRY_VERIFY(artist->property("linked").toBool());
+        QTRY_VERIFY(album->property("linked").toBool());
 
         // A song that the server does not have stays plain text.
         play(2);
         QVERIFY(waitFor(missing.title));
         QTest::qWait(500);
-        QVERIFY(!artist->property("clickable").toBool());
-        QVERIFY(!album->property("clickable").toBool());
+        QVERIFY(!artist->property("linked").toBool());
+        QVERIFY(!album->property("linked").toBool());
         QCOMPARE(barText(window, "barArtist"), missing.artistName);
         group->leave();
     }
@@ -871,6 +877,69 @@ private Q_SLOTS:
         QTest::qWait(300);
         QQuickItem *heartOfMissing = itemNamed(window, QStringLiteral("barFavoriteButton"));
         QVERIFY(!heartOfMissing || !heartOfMissing->isVisible());
+        group->leave();
+    }
+
+    /// The names in the queue and in the suggestions of a group link only for a song that the own library has.
+    /// A song that the library does not have is plain text, and a click on it does nothing.
+    void theNamesOfTheGroupQueueAndSuggestionsLinkOnlySongsOfTheLibrary()
+    {
+        UiFixture fixture(configFile("grouplinks"));
+        QVERIFY(fixture.load());
+        fixture.window->resize(1400, 800);
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(fixture.activate());
+        Peer peer(m_peerDirectory, fixture.server);
+        QVERIFY(peer.start());
+        QQuickWindow *window = fixture.window;
+        GroupPlayback *group = fixture.playback.group();
+        Song missing = makeSong(4);
+        missing.id = QStringLiteral("s9-9-9"); // The server does not know this song.
+        QVERIFY(peer.group()->host(QStringLiteral("Sam’s group"), QStringLiteral("Sam"), GroupMode::HostControl));
+        peer.group()->add(makeSong(1));
+        peer.group()->add(missing);
+        QVERIFY(joinPeer(fixture, peer, QStringLiteral("Robin")));
+        QTRY_COMPARE(group->queue()->rowCount(), 2);
+        showModule(fixture, QStringLiteral("queue"));
+
+        // The links of a row, ordered by the place of the row.
+        const auto links = [&](const char *name) {
+            QList<QQuickItem *> items = itemsNamed(window, QString::fromLatin1(name));
+            // The compact and the wide layout of a row have the same name. Only one of them shows.
+            items.removeIf([](const QQuickItem *item) { return !item->isVisible(); });
+            std::ranges::sort(items, [](QQuickItem *first, QQuickItem *second) {
+                return first->mapToScene(QPointF()).y() < second->mapToScene(QPointF()).y();
+            });
+            return items;
+        };
+        QTRY_COMPARE(links("queueTitleLink").size(), 2);
+        QTRY_VERIFY(links("queueTitleLink").at(0)->property("linked").toBool());
+        QTRY_VERIFY(links("queueArtistLink").at(0)->property("linked").toBool());
+        QTest::qWait(300);
+        QVERIFY(!links("queueTitleLink").at(1)->property("linked").toBool());
+        QVERIFY(!links("queueArtistLink").at(1)->property("linked").toBool());
+        QVERIFY(!links("queueTitleLink").at(1)->property("activeFocusOnTab").toBool());
+
+        // A click on the name of the song that nobody has opens no page.
+        const int depth = window->property("pageStack").value<QObject *>()->property("depth").toInt();
+        QQuickItem *plain = links("queueTitleLink").at(1);
+        click(window, plain->childItems().constFirst());
+        QTest::qWait(300);
+        QCOMPARE(window->property("pageStack").value<QObject *>()->property("depth").toInt(), depth);
+
+        // A suggestion of a member (mode 2) has the same rule. The member of the window suggests two songs.
+        QVERIFY(openPage(window, QStringLiteral("GroupPage")));
+        group->suggest(makeSong(2));
+        group->suggest(missing);
+        QTRY_COMPARE(itemsNamed(window, QStringLiteral("suggestionRow")).size(), 2);
+        QTRY_VERIFY(itemsNamed(window, QStringLiteral("suggestionTitleLink")).at(0)->property("linked").toBool()
+                    || itemsNamed(window, QStringLiteral("suggestionTitleLink")).at(1)->property("linked").toBool());
+        QTest::qWait(300);
+        int linked = 0;
+        for (QQuickItem *link : itemsNamed(window, QStringLiteral("suggestionTitleLink"))) {
+            linked += link->property("linked").toBool();
+        }
+        QCOMPARE(linked, 1);
         group->leave();
     }
 

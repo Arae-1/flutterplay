@@ -122,21 +122,6 @@ private:
         return nullptr;
     }
 
-    /// The visible link (a Kirigami.LinkButton, or a clickable ScrollingText) with a text.
-    static QQuickItem *linkWithText(QQuickWindow *window, const QString &text)
-    {
-        const auto items = itemsBelow(window->contentItem());
-        for (QQuickItem *item : items) {
-            const QLatin1String className(item->metaObject()->className());
-            const bool isLink = className.startsWith(QLatin1String("LinkButton"))
-                || (className.startsWith(QLatin1String("ScrollingText")) && item->property("clickable").toBool());
-            if (item->isVisible() && isLink && item->property("text").toString() == text) {
-                return item;
-            }
-        }
-        return nullptr;
-    }
-
     /// Press the keys for the characters of a text, one after the other.
     static void typeText(QQuickWindow *window, const QString &text)
     {
@@ -938,13 +923,18 @@ private Q_SLOTS:
         QTRY_COMPARE_WITH_TIMEOUT(fixture.playback.queue()->count(), 5, 10'000);
         QTest::qWait(700);
 
+        // The bar has the links: the text of a ScrollingText is its first child (a NameLink).
+        const auto barLink = [window](const QString &name) -> QQuickItem * {
+            QQuickItem *line = itemNamed(window->contentItem(), name);
+            return line && line->property("linked").toBool() ? line->childItems().constFirst() : nullptr;
+        };
         QQuickItem *album = nullptr;
-        QTRY_VERIFY((album = linkWithText(window, QStringLiteral("Album 0000-0"))) != nullptr);
+        QTRY_VERIFY((album = barLink(QStringLiteral("barAlbum"))) != nullptr);
         const int depth = window->property("pageStack").value<QObject *>()->property("depth").toInt();
         click(window, album);
         QTRY_COMPARE(window->property("pageStack").value<QObject *>()->property("depth").toInt(), depth + 1);
         QQuickItem *artist = nullptr;
-        QTRY_VERIFY((artist = linkWithText(window, QStringLiteral("Artist 0000"))) != nullptr);
+        QTRY_VERIFY((artist = barLink(QStringLiteral("barArtist"))) != nullptr);
         click(window, artist);
         QTRY_COMPARE(window->property("pageStack").value<QObject *>()->property("depth").toInt(), depth + 2);
     }
