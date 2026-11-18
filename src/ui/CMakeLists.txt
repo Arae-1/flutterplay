@@ -94,6 +94,7 @@ function(araeplay_add_app_qml target)
         ${dir}/qml/SortBar.qml
         ${dir}/qml/SortControl.qml
         ${dir}/qml/SortState.qml
+        ${dir}/qml/SpeedButton.qml
         ${dir}/qml/SyncStatusBar.qml)
 
     target_link_libraries(${target} PRIVATE

@@ -46,6 +46,21 @@ add_test(NAME tst_uisort COMMAND tst_uisort)
 set_tests_properties(tst_uisort PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent")
 
+# The speed button and its popup.
+add_executable(tst_uispeed tst_uispeed.cpp)
+araeplay_add_app_qml(tst_uispeed)
+target_link_libraries(tst_uispeed PRIVATE
+    Araeplay::testing
+    Araeplay::integration
+    Qt6::Test
+    Qt6::Widgets
+    KF6::I18n
+    KF6::I18nQml
+    KF6::IconThemes)
+add_test(NAME tst_uispeed COMMAND tst_uispeed)
+set_tests_properties(tst_uispeed PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent")
+
 # The links on the names of artists, albums, and songs.
 add_executable(tst_uilinks tst_uilinks.cpp)
 araeplay_add_app_qml(tst_uilinks)

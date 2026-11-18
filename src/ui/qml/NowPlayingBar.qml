@@ -188,6 +188,11 @@ ColumnLayout {
                     onClicked: root.groupRequested()
                 }
 
+                SpeedButton {
+                    objectName: "barSpeed"
+                    Layout.alignment: Qt.AlignVCenter
+                }
+
                 // The icon is a button that mutes. A second press brings the volume back.
                 QQC2.ToolButton {
                     id: muteButton
