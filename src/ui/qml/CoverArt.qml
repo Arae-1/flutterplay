@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
+import QtQuick.Controls as QQC2
 import QtQuick.Window
 import org.kde.kirigami as Kirigami
 
-/// A square cover image. An icon shows while the image is not there.
+/// A square cover image. A text or an icon shows while the image is not there.
 Item {
     id: root
 
@@ -11,6 +12,8 @@ Item {
     /// True when the image is loaded.
     readonly property bool imageReady: image.status === Image.Ready
     property string fallbackIcon: "media-optical-audio"
+    /// A text for the place of the image, instead of the icon. An empty text shows the icon.
+    property string fallbackText
 
     /// The side of the image in device pixels, rounded up to a power of two between 64 and 1024. The provider
     /// asks the server for these sizes. It is 0 while the item has no size.
@@ -65,7 +68,16 @@ Item {
         width: Math.min(parent.width, parent.height) / 2
         height: width
         source: root.fallbackIcon
-        visible: image.status !== Image.Ready
+        visible: image.status !== Image.Ready && root.fallbackText.length === 0
+    }
+
+    QQC2.Label {
+        objectName: "fallbackText"
+        anchors.centerIn: parent
+        text: root.fallbackText
+        font.pixelSize: Math.min(root.width, root.height) * 0.4
+        opacity: 0.7
+        visible: image.status !== Image.Ready && root.fallbackText.length > 0
     }
 
     Image {

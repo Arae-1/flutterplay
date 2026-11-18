@@ -38,6 +38,8 @@ class AppSettings : public QObject
     /// Closing the main window hides it to the system tray and the playback goes on. Off by default: closing the window quits.
     /// The option has an effect only when a system tray is there (see CloseToTray).
     Q_PROPERTY(bool closeToTray READ closeToTray WRITE setCloseToTray NOTIFY closeToTrayChanged)
+    /// Show the artist images of the server. When this is off, no request for an artist image is made. Off by default.
+    Q_PROPERTY(bool artistImages READ artistImages WRITE setArtistImages NOTIFY artistImagesChanged)
     /// A notification of the desktop shows each new song while the main window is not active. On by default.
     /// Errors always send a notification, also when this option is off (see Notifier).
     Q_PROPERTY(bool notifyOnSongChange READ notifyOnSongChange WRITE setNotifyOnSongChange NOTIFY notifyOnSongChangeChanged)
@@ -84,6 +86,11 @@ public:
         return m_closeToTray;
     }
     void setCloseToTray(bool enabled);
+    bool artistImages() const
+    {
+        return m_artistImages;
+    }
+    void setArtistImages(bool enabled);
     bool notifyOnSongChange() const
     {
         return m_notifyOnSongChange;
@@ -174,6 +181,7 @@ Q_SIGNALS:
     void sidePanelModuleChanged();
     void sidePanelWidthChanged();
     void closeToTrayChanged();
+    void artistImagesChanged();
     void notifyOnSongChangeChanged();
     void queueClockTimesChanged();
     void notifyGroupEventsChanged();
@@ -197,6 +205,7 @@ private:
     int m_sidePanelWidth;
     bool m_queueClockTimes;
     bool m_closeToTray;
+    bool m_artistImages;
     bool m_notifyOnSongChange;
     bool m_notifyGroupEvents;
     bool m_miniPlayerOpen;

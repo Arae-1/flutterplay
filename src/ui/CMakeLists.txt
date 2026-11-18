@@ -54,6 +54,8 @@ function(araeplay_add_app_qml target)
         ${dir}/qml/SettingsPage.qml
         ${dir}/qml/SettingsWindow.qml
         ${dir}/qml/AlbumsPage.qml
+        ${dir}/qml/ArtistHeader.qml
+        ${dir}/qml/ArtistImage.qml
         ${dir}/qml/ArtistList.qml
         ${dir}/qml/ArtistsPage.qml
         ${dir}/qml/CoverArt.qml

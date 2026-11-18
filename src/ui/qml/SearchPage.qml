@@ -72,10 +72,10 @@ Kirigami.ScrollablePage {
                 contentItem: RowLayout {
                     spacing: Kirigami.Units.largeSpacing
 
-                    CoverArt {
+                    ArtistImage {
                         implicitWidth: Kirigami.Units.gridUnit * 2.5
-                        coverArtId: artistDelegate.modelData.coverArtId
-                        fallbackIcon: "view-media-artist"
+                        artistName: artistDelegate.modelData.name
+                        artistCoverArtId: artistDelegate.modelData.coverArtId
                     }
                     QQC2.Label {
                         Layout.fillWidth: true

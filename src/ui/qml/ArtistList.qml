@@ -94,10 +94,10 @@ ListView {
         contentItem: RowLayout {
             spacing: Kirigami.Units.largeSpacing
 
-            CoverArt {
+            ArtistImage {
                 implicitWidth: Kirigami.Units.gridUnit * 2.5
-                coverArtId: delegate.coverArtId
-                fallbackIcon: "view-media-artist"
+                artistName: delegate.name
+                artistCoverArtId: delegate.coverArtId
             }
             QQC2.Label {
                 Layout.fillWidth: true

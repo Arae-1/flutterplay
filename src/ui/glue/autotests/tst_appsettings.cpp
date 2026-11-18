@@ -108,6 +108,25 @@ private Q_SLOTS:
         }
     }
 
+    void artistImagesAreOffByDefaultAndAreStored()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(QStringLiteral("rc"));
+        {
+            AppSettings settings(KSharedConfig::openConfig(file, KConfig::SimpleConfig));
+            QVERIFY(!settings.artistImages());
+            QSignalSpy changed(&settings, &AppSettings::artistImagesChanged);
+            settings.setArtistImages(true);
+            settings.setArtistImages(true);
+            QCOMPARE(changed.count(), 1);
+        }
+        {
+            AppSettings settings(KSharedConfig::openConfig(file, KConfig::SimpleConfig));
+            QVERIFY(settings.artistImages());
+        }
+    }
+
     void playbackKeepsItsDefaultsWithoutAFile()
     {
         QTemporaryDir dir;
@@ -468,6 +487,7 @@ private Q_SLOTS:
 
             playback.setRestoreQueue(false);
             settings.setCloseToTray(true);
+            settings.setArtistImages(true);
             playback.setQueueWriteInterval(60);
             scrobbler.setEnabled(false);
             scrobbler.setPrivateMode(true);
@@ -481,6 +501,7 @@ private Q_SLOTS:
             settings.resetGeneral();
             QVERIFY(playback.restoreQueue());
             QVERIFY(!settings.closeToTray());
+            QVERIFY(!settings.artistImages());
             QCOMPARE(playback.queueWriteInterval(), 60);
             QVERIFY(!scrobbler.isEnabled());
             QVERIFY(!settings.notifyOnSongChange());

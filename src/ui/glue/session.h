@@ -189,6 +189,9 @@ public:
     /// Format a duration as "m:ss" or "h:mm:ss".
     Q_INVOKABLE static QString formatDuration(qint64 durationMs);
 
+    /// The initials of an artist name for the placeholder of an artist image (see artistInitials()).
+    Q_INVOKABLE static QString artistInitials(const QString &name);
+
 Q_SIGNALS:
     void stateChanged();
     void profileChanged();

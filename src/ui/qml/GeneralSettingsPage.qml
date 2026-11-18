@@ -22,6 +22,18 @@ SettingsPage {
             QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
         }
 
+        QQC2.Switch {
+            objectName: "artistImagesBox"
+            Kirigami.FormData.label: i18nc("@label:switch", "Images:")
+            text: i18nc("@option:check", "Show artist images")
+            checked: AppSettings.artistImages
+            onToggled: AppSettings.artistImages = checked
+
+            QQC2.ToolTip.text: i18nc("@info:tooltip", "Navidrome may fetch the images from outside services.")
+            QQC2.ToolTip.visible: hovered
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+        }
+
         // The tool tip sits on a wrapper, because a switch that is off does not get the hover.
         Item {
             objectName: "closeToTrayRow"

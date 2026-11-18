@@ -202,13 +202,17 @@ bool FakeNavidrome::start()
 QJsonObject FakeNavidrome::artistJson(int artist) const
 {
     const QString name = QStringLiteral("Artist %1").arg(artist, 4, 10, QLatin1Char('0'));
-    return QJsonObject{{"id", QStringLiteral("ar%1").arg(artist)},
+    QJsonObject object{{"id", QStringLiteral("ar%1").arg(artist)},
                        {"name", name},
                        {"sortName", name.toLower()},
                        {"albumCount", m_albumsPerArtist},
-                       {"coverArt", QStringLiteral("ar-ar%1").arg(artist)},
-                       {"artistImageUrl", QStringLiteral("%1/rest/getCoverArt?id=ar-ar%2").arg(m_http.url().toString()).arg(artist)},
                        {"lastModified", QString(QStringLiteral("2026-10-01T00:00:00Z"))}};
+    // An artist with no image has no cover art id and no image address.
+    if (!artistsWithoutImage.contains(artist)) {
+        object.insert(QStringLiteral("coverArt"), QStringLiteral("ar-ar%1").arg(artist));
+        object.insert(QStringLiteral("artistImageUrl"), QStringLiteral("%1/rest/getCoverArt?id=ar-ar%2").arg(m_http.url().toString()).arg(artist));
+    }
+    return object;
 }
 
 QString FakeNavidrome::genreOf(int album) const

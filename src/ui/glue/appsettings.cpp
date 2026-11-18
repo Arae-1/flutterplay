@@ -15,6 +15,7 @@ const QString kSidePanelWidthKey = QStringLiteral("Width");
 const QString kQueueClockTimesKey = QStringLiteral("QueueClockTimes");
 const QString kGeneralGroup = QStringLiteral("General");
 const QString kCloseToTrayKey = QStringLiteral("CloseToTray");
+const QString kArtistImagesKey = QStringLiteral("ArtistImages");
 const QString kPlaybackGroup = QStringLiteral("Playback");
 const QString kVolumeKey = QStringLiteral("Volume");
 const QString kShuffleKey = QStringLiteral("Shuffle");
@@ -121,6 +122,7 @@ AppSettings::AppSettings(KSharedConfig::Ptr config, QObject *parent)
     , m_sidePanelWidth(qMax(0, m_sidePanel.readEntry(kSidePanelWidthKey, 0)))
     , m_queueClockTimes(m_sidePanel.readEntry(kQueueClockTimesKey, false))
     , m_closeToTray(KConfigGroup(m_config, kGeneralGroup).readEntry(kCloseToTrayKey, false))
+    , m_artistImages(KConfigGroup(m_config, kGeneralGroup).readEntry(kArtistImagesKey, false))
     , m_notifyOnSongChange(KConfigGroup(m_config, kPlaybackGroup).readEntry(kNotifyOnSongChangeKey, true))
     , m_notifyGroupEvents(KConfigGroup(m_config, kPlaybackGroup).readEntry(kNotifyGroupEventsKey, true))
     , m_miniPlayerOpen(KConfigGroup(m_config, kMiniPlayerGroup).readEntry(kMiniPlayerOpenKey, false))
@@ -283,6 +285,7 @@ void AppSettings::resetGeneral()
 {
     m_playback->setRestoreQueue(true);
     setCloseToTray(false);
+    setArtistImages(false);
 }
 
 void AppSettings::resetPlayback()
@@ -486,6 +489,16 @@ void AppSettings::setCloseToTray(bool enabled)
         KConfigGroup(m_config, kGeneralGroup).writeEntry(kCloseToTrayKey, enabled);
         m_config->sync();
         Q_EMIT closeToTrayChanged();
+    }
+}
+
+void AppSettings::setArtistImages(bool enabled)
+{
+    if (m_artistImages != enabled) {
+        m_artistImages = enabled;
+        KConfigGroup(m_config, kGeneralGroup).writeEntry(kArtistImagesKey, enabled);
+        m_config->sync();
+        Q_EMIT artistImagesChanged();
     }
 }
 

@@ -41,6 +41,8 @@ public:
     bool nativeDropsLastSong = false; ///< The native song list has one item less than its X-Total-Count says.
     QString failingEndpoint; ///< An OpenSubsonic endpoint (for example "getAlbum") that answers with an API error.
     int maxAlbumPageSize = 500;
+    /// The artists (by number) that have no image. The server then leaves out their cover art id, as Navidrome does for an artist with no image.
+    QSet<int> artistsWithoutImage;
     bool messyGenres = false; ///< Genre texts differ in case from the genre list, and some albums have no genre.
     int extraGenres = 0; ///< The number of genres that the genre list holds in addition to "Rock" and "Pop".
     bool emptyStarred = false; ///< The list of starred items is empty.

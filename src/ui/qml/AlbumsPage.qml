@@ -44,7 +44,11 @@ Kirigami.Page {
     ]
 
     AlbumGrid {
+        id: grid
+
         anchors.fill: parent
+        // The page of an artist starts with the image of the artist.
+        header: root.artistId.length > 0 ? artistHeader : null
         artistId: root.artistId
         genre: root.genre
         starredOnly: root.starredOnly
@@ -53,5 +57,24 @@ Kirigami.Page {
             albumId: albumId,
             title: albumName
         })
+    }
+
+    Component {
+        id: artistHeader
+
+        Item {
+            width: grid.contentAreaWidth
+            height: head.implicitHeight + Kirigami.Units.largeSpacing * 2
+
+            ArtistHeader {
+                id: head
+
+                x: Kirigami.Units.largeSpacing
+                y: Kirigami.Units.largeSpacing
+                width: parent.width - Kirigami.Units.largeSpacing * 2
+                artistId: root.artistId
+                artistName: root.title
+            }
+        }
     }
 }

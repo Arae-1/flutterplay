@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/glue/session.h"
 
+#include "core/library/artistinitials.h"
 #include "core/library/song.h"
 
 #include <KLocalizedString>
@@ -89,6 +90,11 @@ SubsonicClient *Session::subsonic() const
 QString Session::formatDuration(qint64 durationMs)
 {
     return Araeplay::formatDuration(durationMs);
+}
+
+QString Session::artistInitials(const QString &name)
+{
+    return Araeplay::artistInitials(name);
 }
 
 void Session::setState(State state)
