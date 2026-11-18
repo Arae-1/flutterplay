@@ -30,3 +30,4 @@ araeplay_add_test(tst_offlineglue SOURCE tst_offlineglue.cpp LIBS Araeplay::uigl
 araeplay_add_test(tst_offlinemodeapp SOURCE tst_offlinemodeapp.cpp LIBS Araeplay::uiglue Araeplay::testing)
 araeplay_add_test(tst_offlinecontroller SOURCE tst_offlinecontroller.cpp LIBS Araeplay::uiglue Araeplay::testing)
 set_tests_properties(tst_dynamictheme PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+araeplay_add_test(tst_discordcontroller SOURCE tst_discordcontroller.cpp LIBS Araeplay::uiglue)

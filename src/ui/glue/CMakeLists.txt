@@ -6,6 +6,7 @@ araeplay_add_module(uiglue
         appsettings.cpp
         closetotray.cpp
         coverartimageprovider.cpp
+        discordcontroller.cpp
         dynamictheme.cpp
         equalizer.cpp
         globalshortcuts.cpp
@@ -53,6 +54,7 @@ araeplay_add_module(uiglue
         Araeplay::scrobble
         Araeplay::lyrics
         Araeplay::theme
+        Araeplay::discord
         Qt6::Core
         Qt6::DBus
         Qt6::Network

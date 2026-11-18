@@ -8,6 +8,7 @@
 #include "core/library/libraryservice.h"
 #include "ui/glue/annotations.h"
 #include "ui/glue/appsettings.h"
+#include "ui/glue/discordcontroller.h"
 #include "ui/glue/dynamictheme.h"
 #include "group/groupbrowser.h"
 #include "group/groupplayback.h"
@@ -276,6 +277,23 @@ public:
     inline static Araeplay::Search *instance = nullptr;
 
     static Araeplay::Search *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+struct DiscordForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::DiscordController)
+    QML_NAMED_ELEMENT(Discord)
+    QML_SINGLETON
+
+public:
+    /// The application makes the object and sets it here before it loads the QML.
+    inline static Araeplay::DiscordController *instance = nullptr;
+
+    static Araeplay::DiscordController *create(QQmlEngine *, QJSEngine *)
     {
         QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
         return instance;

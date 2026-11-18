@@ -67,6 +67,8 @@ function(araeplay_add_app_qml target)
         ${dir}/qml/GenresPage.qml
         ${dir}/qml/GroupModule.qml
         ${dir}/qml/GroupOverview.qml
+        ${dir}/qml/DiscordSettingsPage.qml
+        ${dir}/qml/DiscordTemplateField.qml
         ${dir}/qml/GroupPage.qml
         ${dir}/qml/HostGroupDialog.qml
         ${dir}/qml/JoinGroupDialog.qml

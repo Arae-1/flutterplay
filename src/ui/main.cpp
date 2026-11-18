@@ -4,6 +4,7 @@
 #include "ui/glue/appsettings.h"
 #include "ui/glue/closetotray.h"
 #include "ui/glue/coverartimageprovider.h"
+#include "ui/glue/discordcontroller.h"
 #include "ui/glue/dynamictheme.h"
 #include "ui/glue/globalshortcuts.h"
 #include "ui/glue/kdeshortcutregistry.h"
@@ -119,6 +120,10 @@ int main(int argc, char *argv[])
     settings.bindLyrics(&lyrics);
     Araeplay::DynamicTheme dynamicTheme(&session, playback.controller(), &settings);
     DynamicThemeForeign::instance = &dynamicTheme;
+    // Off by default: the object makes no connection to Discord until the user turns it on.
+    Araeplay::DiscordController discord(playback.controller(), KSharedConfig::openConfig());
+    DiscordForeign::instance = &discord;
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, &discord, &Araeplay::DiscordController::shutdown);
     Araeplay::OfflineBinding offlineBinding(&session, &offline, lyrics.service(), &settings);
     Araeplay::OfflineController offlineController(&session, &offline, &settings);
     OfflineForeign::instance = &offlineController;

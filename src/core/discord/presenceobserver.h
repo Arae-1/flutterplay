@@ -43,6 +43,10 @@ public:
     {
         return &m_client;
     }
+    const DiscordClient *client() const
+    {
+        return &m_client;
+    }
 
     /// Remove the activity and close the connection, at once. Call this before the application quits.
     void shutdown();

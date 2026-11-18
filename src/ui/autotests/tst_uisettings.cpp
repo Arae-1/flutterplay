@@ -168,7 +168,7 @@ private Q_SLOTS:
         QVERIFY(settings);
         const QStringList categories{
             QStringLiteral("general"), QStringLiteral("playback"), QStringLiteral("audio"), QStringLiteral("library"), QStringLiteral("offline"),
-            QStringLiteral("server")};
+            QStringLiteral("discord"), QStringLiteral("server")};
         for (const QString &category : categories) {
             QVERIFY(openSettings(fixture.window, category));
             QTRY_COMPARE(settings->property("currentCategory").toString(), category);
@@ -516,6 +516,78 @@ private Q_SLOTS:
         confirmReset(settings);
         QVERIFY(!fixture.settings.dynamicTheme());
         QTRY_VERIFY(!box->property("checked").toBool());
+    }
+
+    void theDiscordCategoryNeedsAnIdForTheSwitch()
+    {
+        UiFixture fixture(configFile("discord"));
+        QVERIFY(fixture.load());
+        // The category needs no server.
+        QVERIFY(openSettings(fixture.window, QStringLiteral("discord")));
+        QQuickWindow *settings = settingsWindow(fixture.window);
+        QTRY_COMPARE(settings->property("currentCategory").toString(), QStringLiteral("discord"));
+        QQuickItem *box = nullptr;
+        QQuickItem *idField = nullptr;
+        QTRY_VERIFY((box = itemNamed(settings, QStringLiteral("discordEnabledBox"))) != nullptr);
+        QTRY_VERIFY((idField = itemNamed(settings, QStringLiteral("discordIdField"))) != nullptr);
+
+        // Off by default, with no ID, and the switch is disabled.
+        QVERIFY(!fixture.discord->enabled());
+        QVERIFY(!box->isEnabled());
+        QVERIFY(!box->property("checked").toBool());
+        QVERIFY(idField->property("text").toString().isEmpty());
+        QCOMPARE(fixture.discord->connectionState(), static_cast<int>(DiscordClient::State::Stopped));
+
+        // A wrong ID leaves the switch disabled. A valid ID enables it.
+        idField->setProperty("text", QStringLiteral("12ab"));
+        QVERIFY(QMetaObject::invokeMethod(idField, "editingFinished"));
+        QVERIFY(!box->isEnabled());
+        idField->setProperty("text", QStringLiteral("700000000000000001"));
+        QVERIFY(QMetaObject::invokeMethod(idField, "editingFinished"));
+        QTRY_VERIFY(box->isEnabled());
+        QVERIFY(!fixture.discord->enabled());
+
+        click(settings, box);
+        QVERIFY(fixture.discord->enabled());
+        QTRY_VERIFY(box->property("checked").toBool());
+        QQuickItem *status = nullptr;
+        QTRY_VERIFY((status = itemNamed(settings, QStringLiteral("discordStatusLabel"))) != nullptr);
+        QTRY_COMPARE(status->property("text").toString(), QStringLiteral("Discord not found"));
+
+        // A change of the ID to a wrong one switches the feature off again.
+        idField->setProperty("text", QString());
+        QVERIFY(QMetaObject::invokeMethod(idField, "editingFinished"));
+        QVERIFY(!fixture.discord->enabled());
+        QTRY_VERIFY(!box->isEnabled());
+    }
+
+    void theDiscordCategoryShowsPreviewsAndResetsTheTexts()
+    {
+        UiFixture fixture(configFile("discordtexts"));
+        QVERIFY(fixture.load());
+        QVERIFY(openSettings(fixture.window, QStringLiteral("discord")));
+        QQuickWindow *settings = settingsWindow(fixture.window);
+        QQuickItem *field = nullptr;
+        QQuickItem *preview = nullptr;
+        QTRY_VERIFY((field = itemNamed(settings, QStringLiteral("playingDetailsField"))) != nullptr);
+        QTRY_VERIFY((preview = itemNamed(settings, QStringLiteral("playingDetailsPreview"))) != nullptr);
+        QCOMPARE(preview->property("text").toString(), QStringLiteral("Midnight City"));
+
+        fixture.discord->setPlayingDetails(QStringLiteral("{title} / {nope}"));
+        QTRY_COMPARE(preview->property("text").toString(), QStringLiteral("Midnight City / {nope}"));
+        QTRY_COMPARE(field->property("text").toString(), QStringLiteral("{title} / {nope}"));
+        fixture.discord->setPlayingState(QStringLiteral("   "));
+        QQuickItem *statePreview = nullptr;
+        QTRY_VERIFY((statePreview = itemNamed(settings, QStringLiteral("playingStatePreview"))) != nullptr);
+        QTRY_COMPARE(statePreview->property("text").toString(), QStringLiteral("Not sent"));
+
+        // The ID stays when the page goes back to its defaults.
+        fixture.discord->setApplicationId(QStringLiteral("700000000000000001"));
+        confirmReset(settings);
+        QCOMPARE(fixture.discord->playingDetails(), QStringLiteral("{title}"));
+        QCOMPARE(fixture.discord->playingState(), QStringLiteral("{artist}"));
+        QCOMPARE(fixture.discord->applicationId(), QStringLiteral("700000000000000001"));
+        QTRY_COMPARE(field->property("text").toString(), QStringLiteral("{title}"));
     }
 };
 

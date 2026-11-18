@@ -10,6 +10,7 @@
 #include "testing/memorycredentialstore.h"
 #include "ui/glue/annotations.h"
 #include "ui/glue/appsettings.h"
+#include "ui/glue/discordcontroller.h"
 #include "ui/glue/coverartimageprovider.h"
 #include "ui/glue/dynamictheme.h"
 #include "ui/glue/globalshortcuts.h"
@@ -60,6 +61,7 @@ public:
         , search(&session)
         , offline(session.transport())
         , settings(KSharedConfig::openConfig(configFile, KConfig::SimpleConfig))
+        , configPath(configFile)
     {
     }
 
@@ -86,6 +88,7 @@ public:
         LyricsForeign::instance = nullptr;
         OfflineForeign::instance = nullptr;
         DynamicThemeForeign::instance = nullptr;
+        DiscordForeign::instance = nullptr;
     }
 
     /// Start the server and the player, and load the window. The window shows the setup page.
@@ -152,6 +155,10 @@ public:
         OfflineForeign::instance = offlineController.get();
         dynamicTheme = std::make_unique<DynamicTheme>(&session, playback.controller(), &settings);
         DynamicThemeForeign::instance = dynamicTheme.get();
+        discord = std::make_unique<DiscordController>(playback.controller(), KSharedConfig::openConfig(configPath, KConfig::SimpleConfig));
+        // No test talks to a real Discord: the client looks only in an empty folder of the test.
+        discord->observer()->client()->setSocketDirectories({data.path()});
+        DiscordForeign::instance = discord.get();
 
         engine.addImageProvider(QStringLiteral("cover"), coverProvider ? coverProvider : new CoverArtImageProvider(&session));
         KLocalization::setupLocalizedContext(&engine);
@@ -200,9 +207,11 @@ public:
     LrclibClient::Options lrclibOptions = defaultTestLrclibOptions();
     std::unique_ptr<LyricsController> lyrics; ///< Made in load().
     AppSettings settings;
+    QString configPath; ///< The file of the settings.
     std::unique_ptr<OfflineBinding> offlineBinding; ///< Made in load(), after the lyrics object.
     std::unique_ptr<OfflineController> offlineController; ///< Made in load().
     std::unique_ptr<DynamicTheme> dynamicTheme; ///< Made in load().
+    std::unique_ptr<DiscordController> discord; ///< Made in load().
     std::unique_ptr<TrayIcon> tray; ///< Made in load(). The item is a fake one.
     Testing::FakeTrayItem *trayItem = nullptr;
     Testing::FakeWindowState windowState{true}; ///< The window counts as active, so the group events are messages in the window.

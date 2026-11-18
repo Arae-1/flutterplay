@@ -8,7 +8,7 @@ import local.arae.araeplay.app
 Kirigami.ApplicationWindow {
     id: root
 
-    /// The id of the category that the window shows: general, playback, audio, library, offline, or server.
+    /// The id of the category that the window shows: general, playback, audio, library, offline, discord, or server.
     property string currentCategory
 
     readonly property bool hasServer: Backend.state === Backend.Ready
@@ -20,6 +20,7 @@ Kirigami.ApplicationWindow {
             audio: "AudioSettingsPage",
             library: "LibrarySettingsPage",
             offline: "OfflineSettingsPage",
+            discord: "DiscordSettingsPage",
             server: "ServerSettingsPage"
         })
 
@@ -115,6 +116,13 @@ Kirigami.ApplicationWindow {
                 visible: root.hasServer
                 checked: root.currentCategory === "offline"
                 onTriggered: root.openCategory("offline")
+            },
+            Kirigami.Action {
+                objectName: "discordCategory"
+                text: i18nc("@action:button settings category", "Discord")
+                icon.name: "network-connect"
+                checked: root.currentCategory === "discord"
+                onTriggered: root.openCategory("discord")
             },
             Kirigami.Action {
                 objectName: "serverCategory"
