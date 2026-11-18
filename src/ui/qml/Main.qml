@@ -38,6 +38,11 @@ Kirigami.ApplicationWindow {
     /// parent that is not an item, and then Qt logs a warning for each page.
     /// The page that is already the last page of the stack is not pushed again.
     function pushPage(page: string, properties: var): void {
+        pushPageWith(page, properties, {});
+    }
+
+    /// Push a page with extra properties for the new item only. The history does not keep them, so a way back does not repeat them.
+    function pushPageWith(page: string, properties: var, creation: var): void {
         const entry = {
             page: page,
             properties: properties ?? {}
@@ -46,8 +51,31 @@ Kirigami.ApplicationWindow {
             return;
         }
         const component = Qt.createComponent("local.arae.araeplay.app", page);
-        pageStack.push(component.createObject(null, entry.properties));
+        pageStack.push(component.createObject(null, Object.assign({}, entry.properties, creation)));
         stackEntries = stackEntries.concat([entry]);
+    }
+
+    /// Open the page of an artist on the page stack.
+    function openArtist(artistId: string, title: string): void {
+        pushPage("AlbumsPage", {
+            artistId: artistId,
+            title: title
+        });
+    }
+
+    /// Open the page of an album on the page stack. With a song id the page scrolls to the song and marks it for a short time.
+    /// When the page of the album is already the last page, it only marks the song.
+    function openAlbum(albumId: string, title: string, songId: string): void {
+        const properties = {
+            albumId: albumId,
+            title: title
+        };
+        const last = stackEntries.length > 0 ? stackEntries[stackEntries.length - 1] : null;
+        if (last && songId && sameEntry(last, {page: "SongsPage", properties: properties})) {
+            pageStack.currentItem.revealSong(songId);
+            return;
+        }
+        pushPageWith("SongsPage", properties, songId ? {revealSongId: songId} : {});
     }
 
     function sameEntry(a: var, b: var): bool {
@@ -155,6 +183,7 @@ Kirigami.ApplicationWindow {
     }
 
     Component.onCompleted: {
+        Navigation.window = root;
         // The page row of Kirigami has its own shortcut for the key "Back" (Alt+Left). The key would then be ambiguous, and no
         // shortcut would fire. The shortcut of the page row only scrolls to the column before and never pops a page. So the
         // shortcut of the back action replaces it.
@@ -629,14 +658,6 @@ Kirigami.ApplicationWindow {
             NowPlayingBar {
                 Layout.fillWidth: true
                 visible: root.ready
-                onArtistRequested: (artistId, artistName) => root.pushPage("AlbumsPage", {
-                    artistId: artistId,
-                    title: artistName
-                })
-                onAlbumRequested: (albumId, albumName) => root.pushPage("SongsPage", {
-                    albumId: albumId,
-                    title: albumName
-                })
                 onGroupRequested: root.openPage("GroupPage")
             }
         }

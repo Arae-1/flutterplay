@@ -269,24 +269,44 @@ Kirigami.ScrollablePage {
 
                     required property int suggestionId
                     required property string memberName
+                    required property string songId
                     required property string title
                     required property string artist
+                    required property string album
                     required property bool isOwn
+
+                    // The ids come from the own library, or from the server. A song that the own library does not have stays plain text.
+                    readonly property string artistId: Player.currentLinks.revision >= 0 ? Player.currentLinks.artistIdOf(songId) : ""
+                    readonly property string albumId: Player.currentLinks.revision >= 0 ? Player.currentLinks.albumIdOf(songId) : ""
 
                     objectName: "suggestionRow"
                     Layout.fillWidth: true
                     spacing: 0
+                    Component.onCompleted: Player.currentLinks.request(songId)
 
-                    QQC2.Label {
+                    NameLink {
+                        objectName: "suggestionTitleLink"
                         Layout.fillWidth: true
                         text: suggestionRow.title
-                        elide: Text.ElideRight
+                        albumId: suggestionRow.albumId
+                        songId: suggestionRow.songId
+                        pageTitle: suggestionRow.album
                     }
-                    QQC2.Label {
+                    RowLayout {
                         Layout.fillWidth: true
+                        spacing: 0
                         opacity: 0.7
-                        elide: Text.ElideRight
-                        text: i18nc("@info song artist and the member who suggested it", "%1 · suggested by %2", suggestionRow.artist, suggestionRow.memberName)
+
+                        NameLink {
+                            objectName: "suggestionArtistLink"
+                            text: suggestionRow.artist
+                            artistId: suggestionRow.artistId
+                        }
+                        QQC2.Label {
+                            Layout.fillWidth: true
+                            elide: Text.ElideRight
+                            text: i18nc("@info the member who suggested the song", " · suggested by %1", suggestionRow.memberName)
+                        }
                     }
                     Flow {
                         Layout.fillWidth: true

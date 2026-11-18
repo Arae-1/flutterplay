@@ -29,17 +29,11 @@ Kirigami.Page {
 
         AlbumGrid {
             starredOnly: true
-            onAlbumActivated: (albumId, albumName) => applicationWindow().pushPage("SongsPage", {
-                albumId: albumId,
-                title: albumName
-            })
+            onAlbumActivated: (albumId, albumName) => Navigation.open("", albumId, "", albumName)
         }
         ArtistList {
             starredOnly: true
-            onArtistActivated: (artistId, artistName) => applicationWindow().pushPage("AlbumsPage", {
-                artistId: artistId,
-                title: artistName
-            })
+            onArtistActivated: (artistId, artistName) => Navigation.open(artistId, "", "", artistName)
         }
         SongList {
             starredOnly: true

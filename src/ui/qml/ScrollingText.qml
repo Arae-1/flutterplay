@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
-import QtQuick.Controls as QQC2
-import org.kde.kirigami as Kirigami
 
 /// A line of text in a box of fixed width. A text that is wider than the box scrolls to the end and back,
-/// with a pause at each end. A text that fits stays still. With `clickable` the text is a link.
+/// with a pause at each end. A text that fits stays still. With an id (see NameLink) the text is a link.
 Item {
     id: root
 
     property alias text: label.text
     property alias font: label.font
-    property bool clickable: false
+    property alias artistId: label.artistId
+    property alias albumId: label.albumId
+    property alias songId: label.songId
+    property alias pageTitle: label.pageTitle
+    readonly property alias linked: label.linked
     /// The time in milliseconds that the text stays at each end.
     property int pause: 2000
 
@@ -26,30 +28,14 @@ Item {
     /// moves the label at once, and the label never leaves the range between the start and the end of the text.
     property real progress: 0
 
-    signal clicked
-
     clip: true
     implicitHeight: label.implicitHeight
     implicitWidth: label.implicitWidth
 
-    HoverHandler {
-        id: hover
-
-        enabled: root.clickable
-        cursorShape: Qt.PointingHandCursor
-    }
-    TapHandler {
-        enabled: root.clickable
-        onTapped: root.clicked()
-    }
-
-    QQC2.Label {
+    NameLink {
         id: label
 
         x: -root.overflow * root.progress
-        color: root.clickable ? Kirigami.Theme.linkColor : Kirigami.Theme.textColor
-        font.underline: root.clickable && hover.hovered
-        wrapMode: Text.NoWrap
         width: implicitWidth
     }
 

@@ -10,9 +10,6 @@ Kirigami.Page {
 
     ArtistList {
         anchors.fill: parent
-        onArtistActivated: (artistId, artistName) => applicationWindow().pushPage("AlbumsPage", {
-            artistId: artistId,
-            title: artistName
-        })
+        onArtistActivated: (artistId, artistName) => Navigation.open(artistId, "", "", artistName)
     }
 }

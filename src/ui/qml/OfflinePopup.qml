@@ -28,7 +28,7 @@ QQC2.Popup {
 
     function openItem(kind: int, itemId: string, name: string): void {
         if (kind === Offline.Album) {
-            applicationWindow().pushPage("SongsPage", {albumId: itemId, title: name});
+            Navigation.open("", itemId, "", name);
         } else if (kind === Offline.Playlist) {
             applicationWindow().pushPage("SongsPage", {playlistId: itemId, title: name});
         } else {

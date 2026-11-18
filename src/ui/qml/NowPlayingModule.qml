@@ -38,28 +38,38 @@ PanelModule {
                     Layout.preferredHeight: width - 2 * Kirigami.Units.largeSpacing
                     coverArtId: view.hasSong ? view.song.coverArtKey : ""
                 }
-                Kirigami.Heading {
+                // The names are links. A song of a group has no ids until the library or the server has given them.
+                NameLink {
+                    objectName: "moduleTitle"
                     Layout.fillWidth: true
                     Layout.leftMargin: Kirigami.Units.largeSpacing
                     Layout.rightMargin: Kirigami.Units.largeSpacing
-                    level: 2
+                    font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.2
+                    font.weight: Font.DemiBold
                     wrapMode: Text.Wrap
                     text: view.hasSong ? view.song.title : ""
+                    albumId: view.hasSong ? Player.currentLinks.albumId : ""
+                    songId: view.hasSong ? view.song.id : ""
+                    pageTitle: view.hasSong ? view.song.albumName : ""
                 }
-                QQC2.Label {
+                NameLink {
+                    objectName: "moduleArtist"
                     Layout.fillWidth: true
                     Layout.leftMargin: Kirigami.Units.largeSpacing
                     Layout.rightMargin: Kirigami.Units.largeSpacing
                     wrapMode: Text.Wrap
                     text: view.hasSong ? view.song.artistName : ""
+                    artistId: Player.currentLinks.artistId
                 }
-                QQC2.Label {
+                NameLink {
+                    objectName: "moduleAlbum"
                     Layout.fillWidth: true
                     Layout.leftMargin: Kirigami.Units.largeSpacing
                     Layout.rightMargin: Kirigami.Units.largeSpacing
                     wrapMode: Text.Wrap
                     opacity: 0.7
                     text: view.hasSong ? view.song.albumName : ""
+                    albumId: Player.currentLinks.albumId
                 }
                 // A flow, because the panel can be narrower than the heart and the stars side by side.
                 Flow {

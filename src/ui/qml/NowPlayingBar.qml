@@ -28,8 +28,6 @@ ColumnLayout {
 
     onSongChanged: Player.traceBarUpdated(root)
 
-    signal artistRequested(string artistId, string artistName)
-    signal albumRequested(string albumId, string albumName)
     /// The user clicked the name of the group.
     signal groupRequested
 
@@ -108,6 +106,9 @@ ColumnLayout {
                         objectName: "barTitle"
                         Layout.fillWidth: true
                         text: root.controller.hasSong ? root.song.title : i18nc("@info:status", "Not playing")
+                        albumId: root.controller.hasSong ? root.links.albumId : ""
+                        songId: root.controller.hasSong ? root.song.id : ""
+                        pageTitle: root.controller.hasSong ? root.song.albumName : ""
                         font.bold: root.controller.hasSong
                         opacity: root.controller.hasSong ? 1 : 0.7
                     }
@@ -116,17 +117,15 @@ ColumnLayout {
                         objectName: "barAlbum"
                         Layout.fillWidth: true
                         visible: !root.narrow && text.length > 0
-                        clickable: root.links.albumId.length > 0
+                        albumId: root.links.albumId
                         text: root.controller.hasSong ? root.song.albumName : ""
-                        onClicked: root.albumRequested(root.links.albumId, root.song.albumName)
                     }
                     ScrollingText {
                         objectName: "barArtist"
                         Layout.fillWidth: true
                         visible: text.length > 0
-                        clickable: root.links.artistId.length > 0
+                        artistId: root.links.artistId
                         text: root.controller.hasSong ? root.song.artistName : ""
-                        onClicked: root.artistRequested(root.links.artistId, root.song.artistName)
                     }
                 }
 

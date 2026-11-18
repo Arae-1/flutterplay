@@ -90,6 +90,7 @@ GridView {
         required property int index
         required property string id
         required property string name
+        required property string artistId
         required property string artistName
         required property string coverArtId
         required property int year
@@ -136,10 +137,12 @@ GridView {
                 elide: Text.ElideRight
                 font.weight: Font.DemiBold
             }
-            QQC2.Label {
+            // The tile opens the page of the album. The artist is a link, except on the page of that artist.
+            NameLink {
+                objectName: "albumArtistLink"
                 Layout.fillWidth: true
                 text: delegate.artistName
-                elide: Text.ElideRight
+                artistId: delegate.artistId !== root.artistId ? delegate.artistId : ""
                 opacity: 0.7
             }
         }

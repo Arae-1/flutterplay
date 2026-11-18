@@ -32,10 +32,56 @@ ListView {
             sort: sort
         })
 
+    /// The song that shows the mark. It is empty when no song is marked.
+    property string markedSongId
+    /// The song that the list still looks for. The list scrolls to it when the row is there.
+    property string wantedSongId
+
     /// Play the song in a row. The queue gets the songs of the list.
     function playRow(row: int): void {
         Player.play(playList, row);
     }
+
+    /// The row of a song among the rows that the list has, or -1.
+    function rowOfSong(songId: string): int {
+        for (let row = 0; row < count; ++row) {
+            if (songs.item(row).id === songId) {
+                return row;
+            }
+        }
+        return -1;
+    }
+
+    /// Scroll to a song and mark it for a short time. The list may not have the row yet. It waits for the rows
+    /// that the model loads, and it gives up when all rows are there and the song is not one of them.
+    function reveal(songId: string): void {
+        wantedSongId = songId;
+        markedSongId = "";
+        showWanted();
+    }
+
+    function showWanted(): void {
+        if (wantedSongId.length === 0) {
+            return;
+        }
+        const row = rowOfSong(wantedSongId);
+        if (row >= 0) {
+            // The scroll of an earlier visit must not move the list again.
+            scrollMemory.pending = false;
+            positionViewAtIndex(row, ListView.Center);
+            currentIndex = row;
+            markedSongId = wantedSongId;
+            wantedSongId = "";
+            markTimer.restart();
+        } else if (songs.totalCount >= 0 && count >= songs.totalCount && !songs.loading) {
+            wantedSongId = "";
+        } else if (count > 0) {
+            // The model loads the next rows when the view comes to the end of the rows that it has.
+            positionViewAtEnd();
+        }
+    }
+
+    onCountChanged: showWanted()
 
     clip: true
     keyNavigationEnabled: true
@@ -81,7 +127,16 @@ ListView {
         starredOnly: root.starredOnly
     }
 
+    Timer {
+        id: markTimer
+
+        interval: 2500
+        onTriggered: root.markedSongId = ""
+    }
+
     ScrollMemory {
+        id: scrollMemory
+
         view: root
         key: `songs|${root.albumId}|${root.playlistId}|${root.genre}|${root.starredOnly}`
     }
@@ -125,7 +180,9 @@ ListView {
         required property int index
         required property string id
         required property string title
+        required property string artistId
         required property string artistName
+        required property string albumId
         required property string albumName
         required property int trackNumber
         required property real durationMs
@@ -141,6 +198,19 @@ ListView {
         onMenuRequested: {
             root.currentIndex = index;
             menu.openFor(songs.item(index), index);
+        }
+
+        // The mark of a song that a link opened. It lies between the background of the row and its content. It fades out when the timer clears the id.
+        Rectangle {
+            anchors.fill: parent
+            z: -0.5
+            color: Kirigami.Theme.highlightColor
+            opacity: root.markedSongId === delegate.id ? 0.35 : 0
+            Behavior on opacity {
+                NumberAnimation {
+                    duration: Kirigami.Units.longDuration
+                }
+            }
         }
 
         contentItem: RowLayout {
@@ -166,17 +236,25 @@ ListView {
                     visible: !delegate.isCurrentSong
                 }
             }
-            QQC2.Label {
+            // In the list of one album the title would open the page that is already there.
+            NameLink {
+                objectName: "songTitleLink"
                 Layout.fillWidth: true
                 Layout.preferredWidth: 3
                 text: delegate.title
-                elide: Text.ElideRight
+                albumId: root.albumId.length === 0 ? delegate.albumId : ""
+                songId: delegate.id
+                pageTitle: delegate.albumName
             }
-            QQC2.Label {
+            ArtistAlbumLine {
+                objectName: "songSourceLine"
                 Layout.fillWidth: true
                 Layout.preferredWidth: 2
-                text: root.showAlbum ? i18nc("@item artist and album", "%1 — %2", delegate.artistName, delegate.albumName) : delegate.artistName
-                elide: Text.ElideRight
+                artistId: delegate.artistId
+                artistName: delegate.artistName
+                albumId: delegate.albumId
+                albumName: delegate.albumName
+                showAlbum: root.showAlbum
                 opacity: 0.7
             }
             // One column for all rows, so the rows stay in line. The column is there only when the cache has pins.

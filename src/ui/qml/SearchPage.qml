@@ -64,10 +64,7 @@ Kirigami.ScrollablePage {
                 required property var modelData
 
                 Layout.fillWidth: true
-                onClicked: applicationWindow().pushPage("AlbumsPage", {
-                    artistId: modelData.id,
-                    title: modelData.name
-                })
+                onClicked: Navigation.open(modelData.id, "", "", modelData.name)
 
                 contentItem: RowLayout {
                     spacing: Kirigami.Units.largeSpacing
@@ -104,10 +101,7 @@ Kirigami.ScrollablePage {
                 required property var modelData
 
                 Layout.fillWidth: true
-                onClicked: applicationWindow().pushPage("SongsPage", {
-                    albumId: modelData.id,
-                    title: modelData.name
-                })
+                onClicked: Navigation.open("", modelData.id, "", modelData.name)
 
                 contentItem: RowLayout {
                     spacing: Kirigami.Units.largeSpacing
@@ -127,11 +121,12 @@ Kirigami.ScrollablePage {
                         text: albumDelegate.modelData.name
                         elide: Text.ElideRight
                     }
-                    QQC2.Label {
+                    NameLink {
+                        objectName: "searchAlbumArtistLink"
                         Layout.fillWidth: true
                         Layout.preferredWidth: 2
                         text: albumDelegate.modelData.artistName
-                        elide: Text.ElideRight
+                        artistId: albumDelegate.modelData.artistId
                         opacity: 0.7
                     }
                     QQC2.Label {
@@ -167,17 +162,24 @@ Kirigami.ScrollablePage {
                         implicitWidth: Kirigami.Units.gridUnit * 2.5
                         coverArtId: songDelegate.modelData.coverArtKey
                     }
-                    QQC2.Label {
+                    NameLink {
+                        objectName: "searchSongTitleLink"
                         Layout.fillWidth: true
                         Layout.preferredWidth: 3
                         text: songDelegate.modelData.title
-                        elide: Text.ElideRight
+                        albumId: songDelegate.modelData.albumId
+                        songId: songDelegate.modelData.id
+                        pageTitle: songDelegate.modelData.albumName
                     }
-                    QQC2.Label {
+                    ArtistAlbumLine {
+                        objectName: "searchSongSourceLine"
                         Layout.fillWidth: true
                         Layout.preferredWidth: 2
-                        text: i18nc("@item artist and album", "%1 — %2", songDelegate.modelData.artistName, songDelegate.modelData.albumName)
-                        elide: Text.ElideRight
+                        artistId: songDelegate.modelData.artistId
+                        artistName: songDelegate.modelData.artistName
+                        albumId: songDelegate.modelData.albumId
+                        albumName: songDelegate.modelData.albumName
+                        showAlbum: true
                         opacity: 0.7
                     }
                     // The same column as in the lists of songs.

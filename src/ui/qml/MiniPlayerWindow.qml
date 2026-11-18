@@ -132,12 +132,16 @@ QQC2.ApplicationWindow {
                             objectName: "miniTitle"
                             Layout.fillWidth: true
                             text: root.controller.hasSong ? root.controller.currentSong.title : ""
+                            albumId: root.controller.hasSong ? Player.currentLinks.albumId : ""
+                            songId: root.controller.hasSong ? root.controller.currentSong.id : ""
+                            pageTitle: root.controller.hasSong ? root.controller.currentSong.albumName : ""
                             font.bold: true
                         }
                         ScrollingText {
                             objectName: "miniArtist"
                             Layout.fillWidth: true
                             text: root.controller.hasSong ? root.controller.currentSong.artistName : ""
+                            artistId: Player.currentLinks.artistId
                             opacity: 0.7
                         }
 

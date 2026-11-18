@@ -10,6 +10,8 @@ Kirigami.Page {
     property string albumId
     property string playlistId
     property string genre
+    /// A song that the page marks when it opens (a link to a song). See revealSong().
+    property string revealSongId
     readonly property bool isPlaylist: playlistId.length > 0
     readonly property bool isOwnedPlaylist: isPlaylist && (Playlists.revision >= 0) && Playlists.isOwned(playlistId)
     readonly property bool limited: albumId.length > 0 || playlistId.length > 0 || genre.length > 0
@@ -77,6 +79,17 @@ Kirigami.Page {
         RefreshAction {}
     ]
 
+    /// Scroll to a song of the list and mark it for a short time.
+    function revealSong(songId: string): void {
+        songs.reveal(songId);
+    }
+
+    Component.onCompleted: {
+        if (revealSongId.length > 0) {
+            revealSong(revealSongId);
+        }
+    }
+
     NewPlaylistDialog {
         id: newPlaylistDialog
     }
@@ -118,6 +131,8 @@ Kirigami.Page {
     }
 
     SongList {
+        id: songs
+
         anchors.fill: parent
         albumId: root.albumId
         playlistId: root.playlistId

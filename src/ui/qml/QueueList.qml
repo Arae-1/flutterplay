@@ -119,10 +119,20 @@ ListView {
         // The signals of the queue of the player make the properties read it again.
         property bool songKnown: false
         property bool groupStarred: false
+        // The ids for the links. A group song that the own library does not have has no ids, so its names are plain text.
+        property string linkArtistId
+        property string linkAlbumId
+        property string linkSongId
+        property string linkAlbumName
         function readSong(): void {
-            const song = root.grouped ? Player.queue.item(index) : null;
-            songKnown = song ? song.artistId.length > 0 || song.albumId.length > 0 : false;
-            groupStarred = song ? song.starred : false;
+            const song = Player.queue.item(index);
+            const group = root.grouped ? song : null;
+            songKnown = group ? group.artistId.length > 0 || group.albumId.length > 0 : false;
+            groupStarred = group ? group.starred : false;
+            linkArtistId = song ? song.artistId : "";
+            linkAlbumId = song ? song.albumId : "";
+            linkSongId = song ? song.id : "";
+            linkAlbumName = song ? song.albumName : "";
         }
         onIndexChanged: readSong()
         Component.onCompleted: readSong()
@@ -232,27 +242,53 @@ ListView {
                 Layout.preferredWidth: 3
                 spacing: 0
 
-                QQC2.Label {
+                NameLink {
+                    objectName: "queueTitleLink"
                     Layout.fillWidth: true
                     text: delegate.title
+                    albumId: delegate.linkAlbumId
+                    songId: delegate.linkSongId
+                    pageTitle: delegate.linkAlbumName
                     font.bold: delegate.isCurrent
-                    elide: Text.ElideRight
                 }
-                QQC2.Label {
+                RowLayout {
                     Layout.fillWidth: true
                     visible: root.compact
-                    text: delegate.addedBy.length > 0 ? i18nc("@info:artist and the member who added the song", "%1 · %2", delegate.artistText, delegate.addedBy) : delegate.artistText
+                    spacing: 0
                     opacity: 0.7
-                    elide: Text.ElideRight
+
+                    NameLink {
+                        objectName: "queueArtistLink"
+                        text: delegate.artistText
+                        artistId: delegate.linkArtistId
+                    }
+                    QQC2.Label {
+                        visible: delegate.addedBy.length > 0
+                        text: i18nc("@info:artist and the member who added the song", " · %1", delegate.addedBy)
+                        elide: Text.ElideRight
+                        Layout.fillWidth: true
+                    }
+                    Item {
+                        visible: delegate.addedBy.length === 0
+                        Layout.fillWidth: true
+                    }
                 }
             }
-            QQC2.Label {
+            RowLayout {
                 Layout.fillWidth: true
                 Layout.preferredWidth: 2
                 visible: !root.compact
-                text: delegate.artistText
+                spacing: 0
                 opacity: 0.7
-                elide: Text.ElideRight
+
+                NameLink {
+                    objectName: "queueArtistLink"
+                    text: delegate.artistText
+                    artistId: delegate.linkArtistId
+                }
+                Item {
+                    Layout.fillWidth: true
+                }
             }
             QQC2.Label {
                 Layout.fillWidth: true
