@@ -3,8 +3,11 @@
 
 #include "core/theme/hct.h"
 
+#include <QList>
+
 #include <algorithm>
 #include <array>
+#include <iterator>
 #include <cmath>
 #include <vector>
 
@@ -35,36 +38,52 @@ constexpr int kBinCount = 1 << (3 * kBinBits);
 /// The chroma of the accent colour is the chroma of the source colour inside these limits.
 constexpr double kAccentMinChroma = 40.0;
 constexpr double kAccentMaxChroma = 70.0;
-/// The chroma of the surfaces of the window (the weak tint) and of the text.
-constexpr double kWindowChroma = 8.0;
-constexpr double kAlternateChroma = 10.0;
+/// The chroma of the surfaces (the weak tint) and of the text.
+constexpr double kSurfaceChroma = 8.0;
+constexpr double kViewChroma = 6.0;
 constexpr double kTextChroma = 6.0;
-constexpr double kDisabledChroma = 8.0;
 constexpr double kTertiaryChroma = 36.0;
 constexpr double kTertiaryHueShift = 60.0;
-/// The hue and the chroma of the error colour of the Material palettes.
+/// The hue and the chroma of the colours for an error, a warning, and a success.
 constexpr double kNegativeHue = 25.0;
-constexpr double kNegativeChroma = 84.0;
+constexpr double kNeutralHue = 60.0;
+constexpr double kPositiveHue = 145.0;
+constexpr double kStatusChroma = 70.0;
 /// Main text gets a larger contrast than the limit.
 constexpr double kPreferredTextContrast = 7.0;
+/// The step of the search for the fade of disabled text.
+constexpr double kFadeStep = 0.05;
 
-/// The tones of the colours of a scheme.
-struct Tones {
-    double window;
-    double alternateWindow;
+/// The tones of the text colours of a colour set.
+struct TextTones {
     double text;
-    double disabledText;
-    double highlight;
-    double highlightedText;
-    double link;
+    double secondary;
+    double accent; ///< The tone of links, status colours, and the accent.
 };
 
-constexpr Tones kLightTones{98.0, 93.0, 10.0, 45.0, 40.0, 100.0, 40.0};
-constexpr Tones kDarkTones{6.0, 12.0, 90.0, 65.0, 80.0, 20.0, 80.0};
+/// The tones of the surfaces of the colour sets: the background and the alternate background.
+struct SurfaceTones {
+    double background;
+    double alternate;
+};
+
+struct SchemeTones {
+    SurfaceTones window;
+    SurfaceTones view;
+    SurfaceTones button;
+    SurfaceTones header;
+    SurfaceTones tooltip;
+    TextTones text; ///< For window, view, button, and header.
+    TextTones tooltipText;
+    double onAccent; ///< The tone of text on the accent colour.
+};
+
+constexpr SchemeTones kLightTones{{96.0, 91.0}, {99.0, 95.0}, {90.0, 85.0}, {93.0, 89.0}, {20.0, 25.0}, {10.0, 35.0, 40.0}, {95.0, 75.0, 80.0}, 100.0};
+constexpr SchemeTones kDarkTones{{8.0, 13.0}, {5.0, 10.0}, {18.0, 23.0}, {12.0, 16.0}, {90.0, 85.0}, {90.0, 70.0, 80.0}, {10.0, 35.0, 40.0}, 20.0};
 
 /// The colour with the given hue and chroma whose contrast to every background meets "ratio". The tone starts at "startTone" and
 /// moves away from the backgrounds, one step at a time, until the limit is met. Nothing when no tone meets it.
-std::optional<QRgb> withContrast(double hue, double chroma, double startTone, std::initializer_list<QRgb> backgrounds, double ratio)
+std::optional<QRgb> withContrast(double hue, double chroma, double startTone, const QList<QRgb> &backgrounds, double ratio)
 {
     const auto meets = [&](QRgb colour) {
         return std::all_of(backgrounds.begin(), backgrounds.end(), [&](QRgb background) {
@@ -86,34 +105,106 @@ std::optional<QRgb> withContrast(double hue, double chroma, double startTone, st
     return std::nullopt;
 }
 
-std::optional<DynamicColors::Scheme> buildScheme(const Tones &tones, double hue, double accentChroma)
+/// A colour set with the given surfaces. The text colours get their contrast against both surfaces.
+std::optional<DynamicColors::ColorSet> buildSet(double hue, double accentChroma, QRgb background, QRgb alternate, const TextTones &tones)
+{
+    using Contrast = DynamicColors::Contrast;
+    const QList<QRgb> surfaces{background, alternate};
+    DynamicColors::ColorSet set;
+    set.background = background;
+    set.alternateBackground = alternate;
+    const auto text = withContrast(hue, kTextChroma, tones.text, surfaces, kPreferredTextContrast);
+    const auto secondary = withContrast(hue, kTextChroma, tones.secondary, surfaces, Contrast::kText);
+    const auto link = withContrast(hue, accentChroma, tones.accent, surfaces, Contrast::kText);
+    const auto visited = withContrast(hue + kTertiaryHueShift, kTertiaryChroma, tones.accent, surfaces, Contrast::kText);
+    const auto negative = withContrast(kNegativeHue, kStatusChroma, tones.accent, surfaces, Contrast::kText);
+    const auto neutral = withContrast(kNeutralHue, kStatusChroma, tones.accent, surfaces, Contrast::kText);
+    const auto positive = withContrast(kPositiveHue, kStatusChroma, tones.accent, surfaces, Contrast::kText);
+    const auto accent = withContrast(hue, accentChroma, tones.accent, surfaces, Contrast::kLargeOrControl);
+    if (!text || !secondary || !link || !visited || !negative || !neutral || !positive || !accent) {
+        return std::nullopt;
+    }
+    set.text = *text;
+    set.secondaryText = *secondary;
+    set.link = *link;
+    set.visitedLink = *visited;
+    set.negativeText = *negative;
+    set.neutralText = *neutral;
+    set.positiveText = *positive;
+    set.accent = *accent;
+    return set;
+}
+
+QRgb surface(double hue, double chroma, double tone)
+{
+    return rgbFromHct(hue, chroma, tone);
+}
+
+/// The largest fade, at most kMaxDisabledFade, that keeps the contrast of disabled text in every colour set. Nothing when no fade does.
+std::optional<double> disabledFadeFor(const DynamicColors::Scheme &scheme)
+{
+    const DynamicColors::ColorSet *sets[] = {&scheme.window, &scheme.view, &scheme.button, &scheme.header, &scheme.selection, &scheme.tooltip};
+    for (double fade = DynamicColors::kMaxDisabledFade; fade > 0.0; fade -= kFadeStep) {
+        const bool good = std::all_of(std::begin(sets), std::end(sets), [fade](const DynamicColors::ColorSet *set) {
+            return contrastRatio(DynamicColors::fadedText(set->text, set->background, fade), set->background) >= DynamicColors::Contrast::kLargeOrControl
+                && contrastRatio(DynamicColors::fadedText(set->text, set->alternateBackground, fade), set->alternateBackground) >= DynamicColors::Contrast::kLargeOrControl;
+        });
+        if (good) {
+            return fade;
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<DynamicColors::Scheme> buildScheme(const SchemeTones &tones, double hue, double accentChroma)
 {
     using Contrast = DynamicColors::Contrast;
     DynamicColors::Scheme scheme;
-    scheme.window = rgbFromHct(hue, kWindowChroma, tones.window);
-    scheme.alternateWindow = rgbFromHct(hue, kAlternateChroma, tones.alternateWindow);
-    const std::initializer_list<QRgb> surfaces{scheme.window, scheme.alternateWindow};
+    const QRgb windowBackground = surface(hue, kSurfaceChroma, tones.window.background);
+    const QRgb windowAlternate = surface(hue, kSurfaceChroma, tones.window.alternate);
+    const QRgb viewBackground = surface(hue, kViewChroma, tones.view.background);
+    const QRgb viewAlternate = surface(hue, kViewChroma, tones.view.alternate);
+    const QRgb buttonBackground = surface(hue, kSurfaceChroma, tones.button.background);
+    const QRgb buttonAlternate = surface(hue, kSurfaceChroma, tones.button.alternate);
+    const QRgb headerBackground = surface(hue, kSurfaceChroma, tones.header.background);
+    const QRgb headerAlternate = surface(hue, kSurfaceChroma, tones.header.alternate);
+    const QRgb tooltipBackground = surface(hue, kSurfaceChroma, tones.tooltip.background);
+    const QRgb tooltipAlternate = surface(hue, kSurfaceChroma, tones.tooltip.alternate);
 
-    const auto text = withContrast(hue, kTextChroma, tones.text, surfaces, kPreferredTextContrast);
-    const auto disabled = withContrast(hue, kDisabledChroma, tones.disabledText, {scheme.window}, Contrast::kLargeOrControl);
-    const auto highlight = withContrast(hue, accentChroma, tones.highlight, surfaces, Contrast::kLargeOrControl);
-    const auto link = withContrast(hue, accentChroma, tones.link, surfaces, Contrast::kText);
-    const auto visited = withContrast(hue + kTertiaryHueShift, kTertiaryChroma, tones.link, surfaces, Contrast::kText);
-    const auto negative = withContrast(kNegativeHue, kNegativeChroma, tones.link, surfaces, Contrast::kText);
-    if (!text || !disabled || !highlight || !link || !visited || !negative) {
+    const auto window = buildSet(hue, accentChroma, windowBackground, windowAlternate, tones.text);
+    const auto view = buildSet(hue, accentChroma, viewBackground, viewAlternate, tones.text);
+    const auto button = buildSet(hue, accentChroma, buttonBackground, buttonAlternate, tones.text);
+    const auto header = buildSet(hue, accentChroma, headerBackground, headerAlternate, tones.text);
+    const auto tooltip = buildSet(hue, accentChroma, tooltipBackground, tooltipAlternate, tones.tooltipText);
+    // The accent fill must stand out from every surface of the window.
+    const auto accent = withContrast(hue,
+                                     accentChroma,
+                                     tones.text.accent,
+                                     {windowBackground, windowAlternate, viewBackground, viewAlternate, buttonBackground, buttonAlternate, headerBackground, headerAlternate},
+                                     Contrast::kLargeOrControl);
+    if (!window || !view || !button || !header || !tooltip || !accent) {
         return std::nullopt;
     }
-    const auto highlightedText = withContrast(hue, kTextChroma, tones.highlightedText, {*highlight}, Contrast::kText);
-    if (!highlightedText) {
+    const auto onAccent = withContrast(hue, kTextChroma, tones.onAccent, {*accent}, Contrast::kText);
+    if (!onAccent) {
         return std::nullopt;
     }
-    scheme.text = *text;
-    scheme.disabledText = *disabled;
-    scheme.highlight = *highlight;
-    scheme.highlightedText = *highlightedText;
-    scheme.link = *link;
-    scheme.visitedLink = *visited;
-    scheme.negativeText = *negative;
+    scheme.window = *window;
+    scheme.view = *view;
+    scheme.button = *button;
+    scheme.header = *header;
+    scheme.tooltip = *tooltip;
+    // On the accent fill, every text colour is the colour for text on the accent.
+    DynamicColors::ColorSet &selection = scheme.selection;
+    selection.background = *accent;
+    selection.alternateBackground = *accent;
+    selection.text = selection.secondaryText = selection.link = selection.visitedLink = *onAccent;
+    selection.negativeText = selection.neutralText = selection.positiveText = selection.accent = *onAccent;
+    const auto fade = disabledFadeFor(scheme);
+    if (!fade) {
+        return std::nullopt;
+    }
+    scheme.disabledFade = *fade;
     return DynamicColors::meetsContrast(scheme) ? std::optional(scheme) : std::nullopt;
 }
 
@@ -228,16 +319,41 @@ std::optional<DynamicColors::Palette> DynamicColors::fromImage(const QImage &ima
 
 bool DynamicColors::meetsContrast(const Scheme &scheme)
 {
-    const auto text = [](QRgb foreground, QRgb background) {
-        return contrastRatio(foreground, background) >= Contrast::kText;
+    const auto setIsGood = [](const ColorSet &set) {
+        const auto text = [&set](QRgb foreground) {
+            return contrastRatio(foreground, set.background) >= Contrast::kText && contrastRatio(foreground, set.alternateBackground) >= Contrast::kText;
+        };
+        const auto control = [&set](QRgb foreground) {
+            return contrastRatio(foreground, set.background) >= Contrast::kLargeOrControl
+                && contrastRatio(foreground, set.alternateBackground) >= Contrast::kLargeOrControl;
+        };
+        return text(set.text) && text(set.secondaryText) && text(set.link) && text(set.visitedLink) && text(set.negativeText) && text(set.neutralText)
+            && text(set.positiveText) && control(set.accent);
     };
-    const auto control = [](QRgb foreground, QRgb background) {
-        return contrastRatio(foreground, background) >= Contrast::kLargeOrControl;
+    const auto fadeIsGood = [&scheme](const ColorSet &set) {
+        return contrastRatio(fadedText(set.text, set.background, scheme.disabledFade), set.background) >= Contrast::kLargeOrControl
+            && contrastRatio(fadedText(set.text, set.alternateBackground, scheme.disabledFade), set.alternateBackground) >= Contrast::kLargeOrControl;
     };
-    return text(scheme.text, scheme.window) && text(scheme.text, scheme.alternateWindow) && control(scheme.disabledText, scheme.window)
-        && control(scheme.highlight, scheme.window) && control(scheme.highlight, scheme.alternateWindow)
-        && text(scheme.highlightedText, scheme.highlight) && text(scheme.link, scheme.window) && text(scheme.link, scheme.alternateWindow)
-        && text(scheme.visitedLink, scheme.window) && text(scheme.visitedLink, scheme.alternateWindow)
-        && text(scheme.negativeText, scheme.window) && text(scheme.negativeText, scheme.alternateWindow);
+    const ColorSet *sets[] = {&scheme.window, &scheme.view, &scheme.button, &scheme.header, &scheme.selection, &scheme.tooltip};
+    if (scheme.disabledFade < 0.0 || scheme.disabledFade > kMaxDisabledFade) {
+        return false;
+    }
+    const bool allGood = std::all_of(std::begin(sets), std::end(sets), [&](const ColorSet *set) {
+        return setIsGood(*set) && fadeIsGood(*set);
+    });
+    // The accent fill must also stand out from the surfaces of the window.
+    const QRgb fill = scheme.selection.background;
+    const bool fillStandsOut = std::all_of(std::begin(sets), std::begin(sets) + 4, [fill](const ColorSet *set) {
+        return contrastRatio(fill, set->background) >= Contrast::kLargeOrControl && contrastRatio(fill, set->alternateBackground) >= Contrast::kLargeOrControl;
+    });
+    return allGood && fillStandsOut;
+}
+
+QRgb DynamicColors::fadedText(QRgb text, QRgb background, double fade)
+{
+    const auto mix = [fade](int from, int to) {
+        return static_cast<int>(std::lround(from + (to - from) * fade));
+    };
+    return qRgb(mix(qRed(text), qRed(background)), mix(qGreen(text), qGreen(background)), mix(qBlue(text), qBlue(background)));
 }
 } // namespace Araeplay

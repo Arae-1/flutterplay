@@ -7,6 +7,7 @@
 #include <QTest>
 
 #include <cmath>
+#include <string>
 
 using namespace Araeplay;
 using Contrast = DynamicColors::Contrast;
@@ -26,33 +27,60 @@ double angleBetween(double first, double second)
 }
 
 /// The pairs of text and background of a scheme, with their limits. The test does not use the check of the class.
-bool checkPairs(const DynamicColors::Scheme &s, QString *failure)
+bool checkSet(const char *setName, const DynamicColors::ColorSet &s, double fade, QString *failure)
 {
     struct Pair {
         const char *name;
         QRgb foreground;
-        QRgb background;
         double limit;
     };
     const Pair pairs[] = {
-        {"text on window", s.text, s.window, Contrast::kText},
-        {"text on alternate", s.text, s.alternateWindow, Contrast::kText},
-        {"disabled on window", s.disabledText, s.window, Contrast::kLargeOrControl},
-        {"highlight on window", s.highlight, s.window, Contrast::kLargeOrControl},
-        {"highlight on alternate", s.highlight, s.alternateWindow, Contrast::kLargeOrControl},
-        {"highlighted text on highlight", s.highlightedText, s.highlight, Contrast::kText},
-        {"link on window", s.link, s.window, Contrast::kText},
-        {"link on alternate", s.link, s.alternateWindow, Contrast::kText},
-        {"visited on window", s.visitedLink, s.window, Contrast::kText},
-        {"visited on alternate", s.visitedLink, s.alternateWindow, Contrast::kText},
-        {"negative on window", s.negativeText, s.window, Contrast::kText},
-        {"negative on alternate", s.negativeText, s.alternateWindow, Contrast::kText},
+        {"text", s.text, Contrast::kText},
+        {"secondary text", s.secondaryText, Contrast::kText},
+        {"link", s.link, Contrast::kText},
+        {"visited link", s.visitedLink, Contrast::kText},
+        {"negative", s.negativeText, Contrast::kText},
+        {"neutral", s.neutralText, Contrast::kText},
+        {"positive", s.positiveText, Contrast::kText},
+        {"accent", s.accent, Contrast::kLargeOrControl},
+        {"disabled text", DynamicColors::fadedText(s.text, s.background, fade), Contrast::kLargeOrControl},
     };
     for (const Pair &pair : pairs) {
-        const double ratio = ColorScience::contrastRatio(pair.foreground, pair.background);
-        if (ratio < pair.limit) {
-            *failure = QStringLiteral("%1: %2 is below %3").arg(QLatin1String(pair.name)).arg(ratio).arg(pair.limit);
+        for (QRgb background : {s.background, s.alternateBackground}) {
+            // The disabled text is the faded text on the background that it fades toward.
+            const QRgb foreground = std::string(pair.name) == "disabled text" ? DynamicColors::fadedText(s.text, background, fade) : pair.foreground;
+            const double ratio = ColorScience::contrastRatio(foreground, background);
+            if (ratio < pair.limit) {
+                *failure = QStringLiteral("%1, %2 on %3: %4 is below %5").arg(QLatin1String(setName), QLatin1String(pair.name)).arg(background, 0, 16).arg(ratio).arg(pair.limit);
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool checkScheme(const DynamicColors::Scheme &s, QString *failure)
+{
+    if (s.disabledFade <= 0.0 || s.disabledFade > DynamicColors::kMaxDisabledFade) {
+        *failure = QStringLiteral("the fade %1 is out of range").arg(s.disabledFade);
+        return false;
+    }
+    const struct {
+        const char *name;
+        const DynamicColors::ColorSet *set;
+    } sets[] = {{"window", &s.window}, {"view", &s.view}, {"button", &s.button}, {"header", &s.header}, {"selection", &s.selection}, {"tooltip", &s.tooltip}};
+    for (const auto &entry : sets) {
+        if (!checkSet(entry.name, *entry.set, s.disabledFade, failure)) {
             return false;
+        }
+    }
+    // The accent fill (a slider, a selected row, the focus) stands out from the surfaces of the window.
+    for (const auto *set : {&s.window, &s.view, &s.button, &s.header}) {
+        for (QRgb background : {set->background, set->alternateBackground}) {
+            if (ColorScience::contrastRatio(s.selection.background, background) < Contrast::kLargeOrControl) {
+                *failure = QStringLiteral("the accent fill is too close to %1").arg(background, 0, 16);
+                return false;
+            }
         }
     }
     return true;
@@ -60,7 +88,7 @@ bool checkPairs(const DynamicColors::Scheme &s, QString *failure)
 
 bool paletteIsGood(const DynamicColors::Palette &palette, QString *failure)
 {
-    return checkPairs(palette.light, failure) && checkPairs(palette.dark, failure) && DynamicColors::meetsContrast(palette.light)
+    return checkScheme(palette.light, failure) && checkScheme(palette.dark, failure) && DynamicColors::meetsContrast(palette.light)
         && DynamicColors::meetsContrast(palette.dark);
 }
 } // namespace
@@ -149,8 +177,8 @@ private Q_SLOTS:
             QVERIFY(palette.has_value());
             const Hct source = ColorScience::hctFromRgb(colour);
             for (const DynamicColors::Scheme *scheme : {&palette->light, &palette->dark}) {
-                const Hct accent = ColorScience::hctFromRgb(scheme->highlight);
-                const Hct window = ColorScience::hctFromRgb(scheme->window);
+                const Hct accent = ColorScience::hctFromRgb(scheme->selection.background);
+                const Hct window = ColorScience::hctFromRgb(scheme->window.background);
                 QVERIFY2(angleBetween(accent.hue, source.hue) < 12.0, qPrintable(QString::number(accent.hue)));
                 QVERIFY2(angleBetween(window.hue, source.hue) < 25.0, qPrintable(QString::number(window.hue)));
                 // The accent is strong, and the window has a weak tint.
@@ -159,8 +187,11 @@ private Q_SLOTS:
                 QVERIFY(window.chroma < accent.chroma / 2.0);
             }
             // The light scheme is light, and the dark scheme is dark.
-            QVERIFY(ColorScience::toneOf(palette->light.window) > 90.0);
-            QVERIFY(ColorScience::toneOf(palette->dark.window) < 15.0);
+            QVERIFY(ColorScience::toneOf(palette->light.window.background) > 90.0);
+            QVERIFY(ColorScience::toneOf(palette->dark.window.background) < 15.0);
+            // The tooltip has the opposite lightness of the window.
+            QVERIFY(ColorScience::toneOf(palette->light.tooltip.background) < 40.0);
+            QVERIFY(ColorScience::toneOf(palette->dark.tooltip.background) > 60.0);
         }
     }
 
@@ -256,10 +287,14 @@ private Q_SLOTS:
         QVERIFY(palette.has_value());
         QVERIFY(DynamicColors::meetsContrast(palette->dark));
         DynamicColors::Scheme broken = palette->dark;
-        broken.text = broken.window;
+        broken.view.text = broken.view.background;
         QVERIFY(!DynamicColors::meetsContrast(broken));
         broken = palette->light;
-        broken.link = broken.window;
+        broken.header.link = broken.header.background;
+        QVERIFY(!DynamicColors::meetsContrast(broken));
+        broken = palette->light;
+        broken.disabledFade = 0.0;
+        broken.window.text = broken.window.background;
         QVERIFY(!DynamicColors::meetsContrast(broken));
     }
 };
