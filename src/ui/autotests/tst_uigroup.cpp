@@ -116,15 +116,21 @@ private:
         return items;
     }
 
-    static QQuickItem *itemNamed(QQuickWindow *window, const QString &name)
+    /// The first item with a name below an item.
+    static QQuickItem *itemNamed(QQuickItem *root, const QString &name)
     {
-        const auto items = itemsBelow(window->contentItem());
+        const auto items = itemsBelow(root);
         for (QQuickItem *item : items) {
             if (item->objectName() == name) {
                 return item;
             }
         }
         return nullptr;
+    }
+
+    static QQuickItem *itemNamed(QQuickWindow *window, const QString &name)
+    {
+        return itemNamed(window->contentItem(), name);
     }
 
     /// All items with a name, for the parts of a list.
@@ -914,10 +920,18 @@ private Q_SLOTS:
         };
         QTRY_COMPARE(links("queueTitleLink").size(), 2);
         QTRY_VERIFY(links("queueTitleLink").at(0)->property("linked").toBool());
-        QTRY_VERIFY(links("queueArtistLink").at(0)->property("linked").toBool());
+        // The artist line of a row holds the name of the artist as its first name.
+        const auto artistLinks = [&]() {
+            QList<QQuickItem *> names;
+            for (QQuickItem *line : links("queueArtistLink")) {
+                names.append(itemNamed(line, QStringLiteral("nameLineFirst")));
+            }
+            return names;
+        };
+        QTRY_VERIFY(artistLinks().at(0)->property("linked").toBool());
         QTest::qWait(300);
         QVERIFY(!links("queueTitleLink").at(1)->property("linked").toBool());
-        QVERIFY(!links("queueArtistLink").at(1)->property("linked").toBool());
+        QVERIFY(!artistLinks().at(1)->property("linked").toBool());
         QVERIFY(!links("queueTitleLink").at(1)->property("activeFocusOnTab").toBool());
 
         // A click on the name of the song that nobody has opens no page.

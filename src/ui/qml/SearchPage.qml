@@ -171,15 +171,14 @@ Kirigami.ScrollablePage {
                         songId: songDelegate.modelData.id
                         pageTitle: songDelegate.modelData.albumName
                     }
-                    ArtistAlbumLine {
+                    NameLine {
                         objectName: "searchSongSourceLine"
                         Layout.fillWidth: true
                         Layout.preferredWidth: 2
                         artistId: songDelegate.modelData.artistId
                         artistName: songDelegate.modelData.artistName
+                        secondText: songDelegate.modelData.albumName
                         albumId: songDelegate.modelData.albumId
-                        albumName: songDelegate.modelData.albumName
-                        showAlbum: true
                         opacity: 0.7
                     }
                     // The same column as in the lists of songs.

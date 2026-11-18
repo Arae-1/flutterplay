@@ -246,15 +246,14 @@ ListView {
                 songId: delegate.id
                 pageTitle: delegate.albumName
             }
-            ArtistAlbumLine {
+            NameLine {
                 objectName: "songSourceLine"
                 Layout.fillWidth: true
                 Layout.preferredWidth: 2
                 artistId: delegate.artistId
                 artistName: delegate.artistName
+                secondText: root.showAlbum ? delegate.albumName : ""
                 albumId: delegate.albumId
-                albumName: delegate.albumName
-                showAlbum: root.showAlbum
                 opacity: 0.7
             }
             // One column for all rows, so the rows stay in line. The column is there only when the cache has pins.

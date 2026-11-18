@@ -39,16 +39,21 @@ private:
         return items;
     }
 
-    /// The first visible item with an object name.
-    static QQuickItem *itemNamed(QQuickWindow *window, const QString &name)
+    /// The first visible item with an object name below an item.
+    static QQuickItem *itemNamed(QQuickItem *root, const QString &name)
     {
-        const auto items = itemsBelow(window->contentItem());
+        const auto items = itemsBelow(root);
         for (QQuickItem *item : items) {
             if (item->isVisible() && item->objectName() == name) {
                 return item;
             }
         }
         return nullptr;
+    }
+
+    static QQuickItem *itemNamed(QQuickWindow *window, const QString &name)
+    {
+        return itemNamed(window->contentItem(), name);
     }
 
     /// The first visible item of the type NameLink with a text. Pass `linkedOnly` to skip the names that are plain text.
@@ -413,8 +418,11 @@ private Q_SLOTS:
         QObject *panel = window->property("contextDrawer").value<QObject *>();
         QTRY_COMPARE(panel->property("position").toDouble(), 1.0);
 
+        // The artist line of a row holds the name of the artist as its first name.
+        QQuickItem *line = nullptr;
+        QTRY_VERIFY((line = itemNamed(window, QStringLiteral("queueArtistLink"))) != nullptr);
         QQuickItem *artist = nullptr;
-        QTRY_VERIFY((artist = itemNamed(window, QStringLiteral("queueArtistLink"))) != nullptr);
+        QTRY_VERIFY((artist = itemNamed(line, QStringLiteral("nameLineFirst"))) != nullptr);
         QTRY_VERIFY(artist->property("linked").toBool());
         QQuickItem *title = nullptr;
         QTRY_VERIFY((title = itemNamed(window, QStringLiteral("queueTitleLink"))) != nullptr);

@@ -292,21 +292,14 @@ Kirigami.ScrollablePage {
                         songId: suggestionRow.songId
                         pageTitle: suggestionRow.album
                     }
-                    RowLayout {
+                    NameLine {
+                        objectName: "suggestionArtistLink"
                         Layout.fillWidth: true
-                        spacing: 0
+                        artistName: suggestionRow.artist
+                        artistId: suggestionRow.artistId
+                        secondText: i18nc("@info the member who suggested the song", "suggested by %1", suggestionRow.memberName)
+                        separator: i18nc("@info:separator between the artist and the member who suggested the song", " · ")
                         opacity: 0.7
-
-                        NameLink {
-                            objectName: "suggestionArtistLink"
-                            text: suggestionRow.artist
-                            artistId: suggestionRow.artistId
-                        }
-                        QQC2.Label {
-                            Layout.fillWidth: true
-                            elide: Text.ElideRight
-                            text: i18nc("@info the member who suggested the song", " · suggested by %1", suggestionRow.memberName)
-                        }
                     }
                     Flow {
                         Layout.fillWidth: true

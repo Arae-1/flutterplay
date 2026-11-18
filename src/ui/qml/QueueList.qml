@@ -251,44 +251,26 @@ ListView {
                     pageTitle: delegate.linkAlbumName
                     font.bold: delegate.isCurrent
                 }
-                RowLayout {
+                // The member who added the song follows the artist in a narrow list.
+                NameLine {
+                    objectName: "queueArtistLink"
                     Layout.fillWidth: true
                     visible: root.compact
-                    spacing: 0
+                    artistName: delegate.artistText
+                    artistId: delegate.linkArtistId
+                    secondText: delegate.addedBy
+                    separator: i18nc("@info:separator between the artist and the member who added the song", " · ")
                     opacity: 0.7
-
-                    NameLink {
-                        objectName: "queueArtistLink"
-                        text: delegate.artistText
-                        artistId: delegate.linkArtistId
-                    }
-                    QQC2.Label {
-                        visible: delegate.addedBy.length > 0
-                        text: i18nc("@info:artist and the member who added the song", " · %1", delegate.addedBy)
-                        elide: Text.ElideRight
-                        Layout.fillWidth: true
-                    }
-                    Item {
-                        visible: delegate.addedBy.length === 0
-                        Layout.fillWidth: true
-                    }
                 }
             }
-            RowLayout {
+            NameLine {
+                objectName: "queueArtistLink"
                 Layout.fillWidth: true
                 Layout.preferredWidth: 2
                 visible: !root.compact
-                spacing: 0
+                artistName: delegate.artistText
+                artistId: delegate.linkArtistId
                 opacity: 0.7
-
-                NameLink {
-                    objectName: "queueArtistLink"
-                    text: delegate.artistText
-                    artistId: delegate.linkArtistId
-                }
-                Item {
-                    Layout.fillWidth: true
-                }
             }
             QQC2.Label {
                 Layout.fillWidth: true

@@ -33,7 +33,7 @@ function(araeplay_add_app_qml target)
         ${dir}/qml/ScrollPositions.qml
         ${dir}/qml/Navigation.qml
         ${dir}/qml/NameLink.qml
-        ${dir}/qml/ArtistAlbumLine.qml
+        ${dir}/qml/NameLine.qml
         ${dir}/qml/FavoriteMenuItem.qml
         ${dir}/qml/PlaybackSettingsPage.qml
         ${dir}/qml/StarRating.qml
