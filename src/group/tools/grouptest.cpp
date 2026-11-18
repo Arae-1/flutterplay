@@ -109,6 +109,7 @@ public:
         QString key;
         int durationSeconds = 30;
         int waitMembers = 1;
+        int queuedBefore = 0; ///< host: songs that are in the queue, and playing, before the first member joins.
         int sampleMs = 250;
         int timeoutSeconds = 60; ///< host: wait for the members. Member: wait for the join.
         int maxSeconds = 300; ///< a member stops after this time even when the host does not end the group
@@ -260,6 +261,10 @@ private:
         QTextStream(stdout) << "JOIN key=" << m_group->joinKey() << " address=" << address << ':' << m_group->port() << Qt::endl;
         event(QStringLiteral("listening port %1").arg(m_group->port()));
 
+        if (m_settings.queuedBefore > 0) {
+            addSongs(m_settings.queuedBefore);
+            m_group->play();
+        }
         auto *wait = new QTimer(this);
         connect(wait, &QTimer::timeout, this, [this, wait] {
             if (int(m_group->state().members.size()) > m_settings.waitMembers) {
@@ -280,14 +285,10 @@ private:
     void startScript()
     {
         event(QStringLiteral("script-start"));
-        Song song;
-        song.id = songId;
-        song.title = QStringLiteral("Test tone");
-        song.artistName = QStringLiteral("grouptest");
-        song.albumName = QStringLiteral("grouptest");
-        song.durationMs = 3'600'000;
-        m_group->add(song);
-        m_group->play();
+        if (m_settings.queuedBefore == 0) {
+            addSongs(1);
+            m_group->play();
+        }
 
         for (const Step &step : std::as_const(m_settings.seeks)) {
             schedule(step.seconds, [this, step] {
@@ -308,6 +309,20 @@ private:
             });
         }
         schedule(m_settings.durationSeconds, [this] { finish(0); });
+    }
+
+    /// Add songs with the same stream, long and non-ASCII texts, and a length in the group item.
+    void addSongs(int count)
+    {
+        for (int index = 0; index < count; ++index) {
+            Song song;
+            song.id = index == 0 ? songId : QStringLiteral("s0-0-%1").arg(index);
+            song.title = QStringLiteral("Test tone %1 \u00e5\u00df\u4e2d\u6587 \U0001F3B5").arg(index);
+            song.artistName = QStringLiteral("grouptest");
+            song.albumName = index % 2 == 0 ? QStringLiteral("grouptest") : QString();
+            song.durationMs = 3'600'000 + index * 1'000;
+            m_group->add(song);
+        }
     }
 
     template<typename Function>
@@ -393,6 +408,7 @@ int main(int argc, char *argv[])
     addValue(QStringLiteral("key"), QStringLiteral("Member: join key of the host."));
     addValue(QStringLiteral("duration"), QStringLiteral("Host: seconds of playback before the group ends."), QStringLiteral("30"));
     addValue(QStringLiteral("wait-members"), QStringLiteral("Host: members to wait for before the playback starts."), QStringLiteral("1"));
+    addValue(QStringLiteral("queue"), QStringLiteral("Host: songs in the queue, and playing, before the first member joins."), QStringLiteral("0"));
     addValue(QStringLiteral("seek-at"), QStringLiteral("Host: SECONDS:POSITION. Seek at that time to that position (both in seconds). Can repeat."));
     addValue(QStringLiteral("pause-at"), QStringLiteral("Host: pause at this second. Can repeat."));
     addValue(QStringLiteral("resume-at"), QStringLiteral("Host: resume at this second. Can repeat."));
@@ -419,6 +435,7 @@ int main(int argc, char *argv[])
     settings.logPath = parser.value(QStringLiteral("log"));
     settings.durationSeconds = parser.value(QStringLiteral("duration")).toInt();
     settings.waitMembers = parser.value(QStringLiteral("wait-members")).toInt();
+    settings.queuedBefore = parser.value(QStringLiteral("queue")).toInt();
     settings.sampleMs = parser.value(QStringLiteral("interval")).toInt();
     settings.timeoutSeconds = parser.value(QStringLiteral("timeout")).toInt();
     settings.maxSeconds = parser.value(QStringLiteral("max-seconds")).toInt();
