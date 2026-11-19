@@ -95,6 +95,8 @@ public:
     static constexpr int kDefaultQueueWriteInterval = 15;
     /// The number of songs that auto continue asks the server for.
     static constexpr int kAutoContinueSongs = 50;
+    /// The number of similar songs that "play similar" asks the server for.
+    static constexpr int kSimilarSongs = 50;
 
     /// The session must outlive the object.
     explicit Playback(Session *session, QObject *parent = nullptr);
@@ -187,6 +189,13 @@ public:
     /// Replace the queue with a list of songs (Song values) and play from the song in "row". A list with more songs than kMaxListSongs gives
     /// the songs from "row" on. A value that is not a Song is skipped. The history uses this: its rows are not a list of the library.
     Q_INVOKABLE void playSongList(const QVariantList &songs, int row = 0);
+    /// Play songs that are like a song, an album, or an artist ("play similar", a radio). The object asks the server for similar songs
+    /// (getSimilarSongs2, at most kSimilarSongs) for "id". When the answer has songs, it replaces the queue with them and plays from the first one.
+    /// With a "seed" (a Song value, normally the song of "id") the queue starts with the seed, and the answer follows without the seed.
+    /// The queue stays as it is, and message() says why, when the server has no similar song, when the request fails, and in offline mode (no request is made then).
+    /// Navidrome may ask outside services for similar songs. The user asks for it with a click, so no setting is needed.
+    /// A newer call replaces an older call that waits for its answer. In a group the replace is a command of the group, like play().
+    Q_INVOKABLE void playSimilar(const QString &id, const QVariant &seed = {});
     /// Replace the queue with one song and play it. The song is a Song value, for example from a search.
     Q_INVOKABLE void playSong(const QVariant &song);
     /// The same actions for one song. The song is a Song value, for example from LibraryModel::item().
@@ -221,6 +230,8 @@ public:
 Q_SIGNALS:
     /// A short translated message for the user: songs were skipped because they are not ready offline, or no song can play.
     void offlineNotice(const QString &message);
+    /// A short translated message about the result of an action of the user, for example "No similar songs found." The interface shows it as a small notice.
+    void message(const QString &text);
     void errorChanged();
     void quitConfirmationRequested();
     void maxStreamBitRateChanged();
@@ -288,5 +299,6 @@ private:
     bool m_restoreQueue = true;
     int m_queueWriteInterval = kDefaultQueueWriteInterval;
     bool m_queueSyncSuspended = false;
+    int m_similarRun = 0; ///< Changes with each call of playSimilar(). The answer of an older call is dropped.
 };
 } // namespace Araeplay

@@ -24,6 +24,9 @@ araeplay_add_ui_test(tst_uirender)
 # Acts as a user does: key presses and clicks in the window, and the navigation between pages.
 araeplay_add_ui_test(tst_uinavigation)
 
+# The action "Play similar" in the menus of a song and of an artist, on the page of an artist, and in the menu of the bar.
+araeplay_add_ui_test(tst_uisimilar)
+
 # The page "History": the groups of a day, the sort control, play, clear, and the offline mode.
 araeplay_add_ui_test(tst_uihistory)
 

@@ -1019,6 +1019,9 @@ MockResponse FakeNavidrome::handleSubsonic(const MockRequest &request)
         // Navidrome answers an empty element when it has no similar songs. "Random" here is the last songs first.
         const bool similar = endpoint == QLatin1String("getSimilarSongs2");
         const int wanted = parameters.queryItemValue(similar ? QStringLiteral("count") : QStringLiteral("size")).toInt();
+        if (similar) {
+            similarSongsCalls.append(QStringLiteral("%1 %2").arg(parameters.queryItemValue(QStringLiteral("id"))).arg(wanted));
+        }
         QJsonArray songs;
         for (int i = totalSongs() - 1; i >= 0 && songs.size() < wanted && (!similar || similarSongsAvailable); --i) {
             const int perArtist = m_albumsPerArtist * m_songsPerAlbum;

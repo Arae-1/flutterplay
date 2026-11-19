@@ -97,6 +97,7 @@ ecm_target_qml_sources(araeplay_appqml SOURCES
     ${dir}/qml/OfflineStateIcon.qml
     ${dir}/qml/PlayAction.qml
     ${dir}/qml/PlayMenu.qml
+    ${dir}/qml/PlaySimilarMenuItem.qml
     ${dir}/qml/PlaylistList.qml
     ${dir}/qml/RefreshAction.qml
     ${dir}/qml/PlaylistsPage.qml

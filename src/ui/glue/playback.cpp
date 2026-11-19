@@ -22,6 +22,7 @@
 #include <QTimer>
 
 #include <algorithm>
+#include <optional>
 
 namespace Araeplay
 {
@@ -553,6 +554,48 @@ void Playback::playNext(const QVariantMap &list)
 void Playback::addToQueue(const QVariantMap &list)
 {
     useList(list, 0, Mode::Append);
+}
+
+void Playback::playSimilar(const QString &id, const QVariant &seed)
+{
+    SubsonicClient *client = m_client;
+    if (id.isEmpty() || !client) {
+        return;
+    }
+    if (m_session->offlineMode()->isOffline()) {
+        Q_EMIT message(i18nc("@info:status", "Not available in offline mode"));
+        return;
+    }
+    const std::optional<Song> first = seed.canConvert<Song>() ? std::optional<Song>(seed.value<Song>()) : std::nullopt;
+    const int run = ++m_similarRun;
+    client->getSimilarSongs(id, kSimilarSongs, this, [this, client, run, first](ApiResult<QList<Song>> result) {
+        // The answer of an older call, and the answer for another server, are not for this click.
+        if (run != m_similarRun || client != m_client) {
+            return;
+        }
+        if (!result.ok()) {
+            Q_EMIT message(i18nc("@info:status", "Similar songs could not be loaded: %1", m_session->describe(result.error())));
+            return;
+        }
+        // The seed comes first. A song of the answer is in the queue once.
+        QList<Song> songs;
+        QSet<QString> ids;
+        if (first) {
+            songs.append(*first);
+            ids.insert(first->id);
+        }
+        for (const Song &song : result.value()) {
+            if (!ids.contains(song.id)) {
+                songs.append(song);
+                ids.insert(song.id);
+            }
+        }
+        if (songs.size() <= (first ? 1 : 0)) {
+            Q_EMIT message(i18nc("@info:status", "No similar songs found."));
+            return;
+        }
+        m_controller->playSongs(songs, 0);
+    });
 }
 
 void Playback::playSongList(const QVariantList &songs, int row)

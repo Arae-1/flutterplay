@@ -44,6 +44,15 @@ Kirigami.Page {
             mode: PlayAction.Mode.AddToQueue
             list: root.songList
         },
+        Kirigami.Action {
+            objectName: "playSimilarAction"
+            visible: root.artistId.length > 0
+            icon.name: "radio"
+            text: i18nc("@action:button", "Play similar")
+            enabled: !Backend.offlineMode.offline
+            tooltip: enabled ? "" : i18nc("@info:tooltip", "Not available in offline mode")
+            onTriggered: Player.playSimilar(root.artistId)
+        },
         RefreshAction {}
     ]
 

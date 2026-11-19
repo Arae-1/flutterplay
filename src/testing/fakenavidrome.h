@@ -85,6 +85,8 @@ public:
     QString artistBiography;
     /// The similar artists of an artist by number, as artist numbers. An artist with no entry has the next two artists of the library.
     QHash<int, QList<int>> similarArtists;
+    /// The calls of getSimilarSongs2 that arrived, in order. An entry is "id count". The calls of the sync-free tests only: the server records every call.
+    QStringList similarSongsCalls;
     /// The calls of getArtistInfo2 that arrived, in order. An entry is "id count".
     QStringList artistInfoCalls;
     /// The calls of getAlbumList2 that arrived, in order. An entry is "type size offset". The sync adds entries too.

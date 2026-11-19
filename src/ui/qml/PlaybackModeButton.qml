@@ -75,5 +75,11 @@ QQC2.ToolButton {
                 }
             }
         }
+        QQC2.MenuSeparator {}
+        // The song that plays now is the seed of the queue.
+        PlaySimilarMenuItem {
+            itemId: Player.controller.hasSong ? Player.controller.currentSong.id : ""
+            song: Player.controller.hasSong ? Player.controller.currentSong : undefined
+        }
     }
 }

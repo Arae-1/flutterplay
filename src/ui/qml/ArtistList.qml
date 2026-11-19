@@ -43,6 +43,8 @@ ListView {
     PlayMenu {
         id: menu
 
+        objectName: "artistMenu"
+
         property string artistId
         /// The artist as a value, for the favorite item.
         property var artist
@@ -52,6 +54,10 @@ ListView {
         onShufflePlayRequested: Player.shufflePlay({artistId: artistId})
         onPlayNextRequested: Player.playNext({artistId: artistId, sort: "album"})
         onAddToQueueRequested: Player.addToQueue({artistId: artistId, sort: "album"})
+
+        PlaySimilarMenuItem {
+            itemId: menu.artistId
+        }
 
         QQC2.MenuSeparator {}
         AddToPlaylistMenu {

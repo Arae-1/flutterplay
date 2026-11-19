@@ -369,6 +369,10 @@ Kirigami.ApplicationWindow {
         function onOfflineNotice(message: string): void {
             root.showPassiveNotification(message);
         }
+
+        function onMessage(text: string): void {
+            root.showPassiveNotification(text);
+        }
     }
 
     // A check of the server from "Go online" did not find the server.

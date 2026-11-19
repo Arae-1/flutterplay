@@ -456,6 +456,132 @@ private Q_SLOTS:
         QCOMPARE(f->playback.queue()->count(), 1);
     }
 
+    static Song seedSong(const QString &id)
+    {
+        Song song;
+        song.id = id;
+        song.title = QStringLiteral("Seed ") + id;
+        song.artistId = QStringLiteral("ar0");
+        return song;
+    }
+
+    void playSimilarReplacesTheQueueWithTheSongFirstAndTheSimilarSongsAfter()
+    {
+        FakeNavidrome server(1, 1, 4);
+        server.similarSongsAvailable = true;
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(f->session);
+        // A queue that the action replaces.
+        f->playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 2);
+        QTRY_COMPARE_WITH_TIMEOUT(f->playback.queue()->count(), 4, 10'000);
+        QSignalSpy messages(&f->playback, &Playback::message);
+
+        f->playback.playSimilar(QStringLiteral("s0-0-1"), QVariant::fromValue(seedSong(QStringLiteral("s0-0-1"))));
+        // The answer is the songs from the last one on. It holds the seed too, which the queue holds once and at the first place.
+        QTRY_COMPARE_WITH_TIMEOUT(queueIds(*f->playback.queue()),
+                                  (QStringList{QStringLiteral("s0-0-1"), QStringLiteral("s0-0-3"), QStringLiteral("s0-0-2"), QStringLiteral("s0-0-0")}),
+                                  10'000);
+        QCOMPARE(f->playback.queue()->currentSong().id, QStringLiteral("s0-0-1"));
+        QTRY_VERIFY_WITH_TIMEOUT(f->playback.controller()->positionMs() > 300, 15'000);
+        // The call has the id of the song and the count of the application.
+        QCOMPARE(server.similarSongsCalls, (QStringList{QStringLiteral("s0-0-1 %1").arg(Playback::kSimilarSongs)}));
+        QVERIFY(messages.isEmpty());
+    }
+
+    void playSimilarOfAnArtistPlaysTheAnswerWithNoSeed()
+    {
+        FakeNavidrome server(1, 1, 4);
+        server.similarSongsAvailable = true;
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(f->session);
+
+        f->playback.playSimilar(QStringLiteral("ar0"));
+        QTRY_COMPARE_WITH_TIMEOUT(queueIds(*f->playback.queue()),
+                                  (QStringList{QStringLiteral("s0-0-3"), QStringLiteral("s0-0-2"), QStringLiteral("s0-0-1"), QStringLiteral("s0-0-0")}),
+                                  10'000);
+        QCOMPARE(f->playback.queue()->currentSong().id, QStringLiteral("s0-0-3"));
+        QCOMPARE(server.similarSongsCalls, (QStringList{QStringLiteral("ar0 %1").arg(Playback::kSimilarSongs)}));
+    }
+
+    void playSimilarWithNoSimilarSongsKeepsTheQueueAndSaysIt()
+    {
+        FakeNavidrome server(1, 1, 4);
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(f->session);
+        f->playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 1);
+        QTRY_COMPARE_WITH_TIMEOUT(f->playback.queue()->count(), 4, 10'000);
+        const QStringList before = queueIds(*f->playback.queue());
+        QSignalSpy messages(&f->playback, &Playback::message);
+
+        // The server has no similar songs (Navidrome without an outside source): the answer is an empty element.
+        f->playback.playSimilar(QStringLiteral("s0-0-1"), QVariant::fromValue(seedSong(QStringLiteral("s0-0-1"))));
+        QTRY_COMPARE_WITH_TIMEOUT(messages.size(), 1, 10'000);
+        QCOMPARE(messages.first().first().toString(), QStringLiteral("No similar songs found."));
+        QCOMPARE(queueIds(*f->playback.queue()), before);
+        QCOMPARE(f->playback.queue()->currentSong().id, QStringLiteral("s0-0-1"));
+
+        // The same for an artist.
+        f->playback.playSimilar(QStringLiteral("ar0"));
+        QTRY_COMPARE_WITH_TIMEOUT(messages.size(), 2, 10'000);
+        QCOMPARE(queueIds(*f->playback.queue()), before);
+    }
+
+    void playSimilarInOfflineModeAsksNothingAndSaysIt()
+    {
+        FakeNavidrome server(1, 1, 4);
+        server.similarSongsAvailable = true;
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(f->session);
+        QVERIFY(f->session.offlineMode()->setManualOffline(true));
+        QSignalSpy messages(&f->playback, &Playback::message);
+
+        f->playback.playSimilar(QStringLiteral("s0-0-1"), QVariant::fromValue(seedSong(QStringLiteral("s0-0-1"))));
+        QCOMPARE(messages.size(), 1);
+        QCOMPARE(messages.first().first().toString(), QStringLiteral("Not available in offline mode"));
+        QTest::qWait(300);
+        QVERIFY(server.similarSongsCalls.isEmpty());
+        QCOMPARE(f->playback.queue()->count(), 0);
+    }
+
+    void playSimilarWithAnErrorOfTheServerKeepsTheQueueAndSaysIt()
+    {
+        FakeNavidrome server(1, 1, 4);
+        server.similarSongsAvailable = true;
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(f->session);
+        QSignalSpy messages(&f->playback, &Playback::message);
+
+        server.failingEndpoint = QStringLiteral("getSimilarSongs2");
+        f->playback.playSimilar(QStringLiteral("s0-0-1"), QVariant::fromValue(seedSong(QStringLiteral("s0-0-1"))));
+        QTRY_COMPARE_WITH_TIMEOUT(messages.size(), 1, 10'000);
+        QVERIFY(messages.first().first().toString().startsWith(QLatin1String("Similar songs could not be loaded")));
+        QCOMPARE(f->playback.queue()->count(), 0);
+    }
+
+    void aNewPlaySimilarReplacesTheOneThatStillWaits()
+    {
+        FakeNavidrome server(1, 1, 4);
+        server.similarSongsAvailable = true;
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(f->session);
+        server.latencyMs = 300;
+
+        f->playback.playSimilar(QStringLiteral("s0-0-0"), QVariant::fromValue(seedSong(QStringLiteral("s0-0-0"))));
+        f->playback.playSimilar(QStringLiteral("s0-0-2"), QVariant::fromValue(seedSong(QStringLiteral("s0-0-2"))));
+        QTRY_COMPARE_WITH_TIMEOUT(f->playback.queue()->count(), 4, 10'000);
+        QTest::qWait(600);
+        // Both calls went to the server, and only the answer of the second one is in the queue.
+        QCOMPARE(server.similarSongsCalls.size(), 2);
+        QCOMPARE(f->playback.queue()->currentSong().id, QStringLiteral("s0-0-2"));
+        QCOMPARE(queueIds(*f->playback.queue()).first(), QStringLiteral("s0-0-2"));
+    }
+
     void playNextAndAddUseTheLists()
     {
         FakeNavidrome server(2, 2, 3);

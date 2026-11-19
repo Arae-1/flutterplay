@@ -33,6 +33,11 @@ PlayMenu {
         id: newPlaylistDialog
     }
 
+    PlaySimilarMenuItem {
+        itemId: root.song ? root.song.id : ""
+        song: root.song
+    }
+
     QQC2.MenuSeparator {}
     AddToPlaylistMenu {
         song: root.song
