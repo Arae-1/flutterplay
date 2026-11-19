@@ -184,6 +184,9 @@ public:
     /// Put the songs of a list at the end of the queue.
     Q_INVOKABLE void addToQueue(const QVariantMap &list);
 
+    /// Replace the queue with a list of songs (Song values) and play from the song in "row". A list with more songs than kMaxListSongs gives
+    /// the songs from "row" on. A value that is not a Song is skipped. The history uses this: its rows are not a list of the library.
+    Q_INVOKABLE void playSongList(const QVariantList &songs, int row = 0);
     /// Replace the queue with one song and play it. The song is a Song value, for example from a search.
     Q_INVOKABLE void playSong(const QVariant &song);
     /// The same actions for one song. The song is a Song value, for example from LibraryModel::item().

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The tests play real audio files on the null output with the fake server. The clock of the play time is a fake clock
 // that the test moves, so that a song of 200 seconds counts in a moment. No test talks to a real server.
+#include "core/library/playhistorystore.h"
 #include "core/player/clicktrack.h"
 #include "testing/fakenavidrome.h"
 #include "testing/memorycredentialstore.h"
@@ -153,6 +154,24 @@ private:
         return count;
     }
 
+    /// The plays of the history of the library cache, the oldest first.
+    static QList<PlayHistoryEntry> history(Session &session)
+    {
+        QList<PlayHistoryEntry> entries;
+        bool done = false;
+        session.library()->run<QList<PlayHistoryEntry>>(
+            [](LibraryStore &store) {
+                return PlayHistoryStore(store).entries(SortSpec{SortField::Time, false});
+            },
+            &session,
+            [&](QList<PlayHistoryEntry> result) {
+                entries = result;
+                done = true;
+            });
+        static_cast<void>(QTest::qWaitFor([&done]() { return done; }, waitMs));
+        return entries;
+    }
+
 private Q_SLOTS:
     void initTestCase()
     {
@@ -242,6 +261,138 @@ private Q_SLOTS:
         QTRY_COMPARE_WITH_TIMEOUT(f.scrobbler->pendingCount(), 0, waitMs);
         // The cache has the play, so the weighted shuffle sees it.
         QTRY_COMPARE_WITH_TIMEOUT(cachedPlayCount(f.session, QStringLiteral("s0-0-2")), before + 1, waitMs);
+    }
+
+    void aCountedPlayIsInTheHistoryWithTheFieldsOfTheSongAndTheTimeOfTheStart()
+    {
+        FakeNavidrome server(1, 1, 5);
+        QVERIFY(server.start());
+        FakeClock clock;
+        Fixture f(this, server, &clock);
+        f.connectToServer(server);
+        QVERIFY(history(f.session).isEmpty());
+
+        f.playback.playSong(QVariant::fromValue(song(2)));
+        QTRY_COMPARE_WITH_TIMEOUT(nowPlaying(server).size(), 1, waitMs);
+        // The play has not counted yet: nothing is in the history.
+        clock.advance(halfMs - 1);
+        QTest::qWait(1300);
+        QVERIFY(history(f.session).isEmpty());
+        clock.advance(1);
+        QTRY_COMPARE_WITH_TIMEOUT(submissions(server).size(), 1, waitMs);
+        QTRY_COMPARE_WITH_TIMEOUT(history(f.session).size(), 1, waitMs);
+        const PlayHistoryEntry entry = history(f.session).first();
+        // The call to the server and the history have the same song and the same time.
+        QCOMPARE(entry.song.id, QStringLiteral("s0-0-2"));
+        QCOMPARE(entry.playedAtMs, submissions(server).first().playedAtMs);
+        QCOMPARE(entry.playedAtMs, baseEpoch);
+        QCOMPARE(entry.song.title, song(2).title);
+        QCOMPARE(entry.song.artistName, song(2).artistName);
+        QCOMPARE(entry.song.albumName, song(2).albumName);
+        QCOMPARE(entry.song.durationMs, song(2).durationMs);
+        // The play counts one time.
+        QTest::qWait(1500);
+        QCOMPARE(history(f.session).size(), 1);
+    }
+
+    void aPlayThatDoesNotCountLeavesNoEntry()
+    {
+        FakeNavidrome server(1, 1, 5);
+        QVERIFY(server.start());
+        FakeClock clock;
+        Fixture f(this, server, &clock);
+        f.connectToServer(server);
+
+        // A stop before the half of the song, and then the next song that counts.
+        f.playback.playSong(QVariant::fromValue(song(0)));
+        QTRY_COMPARE_WITH_TIMEOUT(nowPlaying(server).size(), 1, waitMs);
+        clock.advance(halfMs / 2);
+        QTest::qWait(1300);
+        f.playback.playSong(QVariant::fromValue(song(1)));
+        QTRY_COMPARE_WITH_TIMEOUT(nowPlaying(server).size(), 2, waitMs);
+        clock.advance(halfMs);
+        QTRY_COMPARE_WITH_TIMEOUT(submissions(server).size(), 1, waitMs);
+        QTRY_COMPARE_WITH_TIMEOUT(history(f.session).size(), 1, waitMs);
+        QCOMPARE(history(f.session).first().song.id, QStringLiteral("s0-0-1"));
+    }
+
+    void aRepeatMakesAnEntryForEachPlay()
+    {
+        FakeNavidrome server(1, 1, 5);
+        QVERIFY(server.start());
+        FakeClock clock;
+        Fixture f(this, server, &clock);
+        f.connectToServer(server);
+
+        f.playback.playSong(QVariant::fromValue(song(0)));
+        f.playback.queue()->setRepeat(PlayQueueModel::RepeatOne);
+        QTRY_COMPARE_WITH_TIMEOUT(nowPlaying(server).size(), 1, waitMs);
+        clock.advance(halfMs);
+        QTRY_COMPARE_WITH_TIMEOUT(submissions(server).size(), 1, waitMs);
+        QTRY_COMPARE_WITH_TIMEOUT(nowPlaying(server).size(), 2, waitMs);
+        clock.advance(halfMs);
+        QTRY_COMPARE_WITH_TIMEOUT(submissions(server).size(), 2, waitMs);
+        QTRY_COMPARE_WITH_TIMEOUT(history(f.session).size(), 2, waitMs);
+        const QList<PlayHistoryEntry> entries = history(f.session);
+        QCOMPARE(entries.at(0).song.id, QStringLiteral("s0-0-0"));
+        QCOMPARE(entries.at(1).song.id, QStringLiteral("s0-0-0"));
+        QCOMPARE(entries.at(0).playedAtMs, submissions(server).at(0).playedAtMs);
+        QCOMPARE(entries.at(1).playedAtMs, submissions(server).at(1).playedAtMs);
+        QVERIFY(entries.at(1).playedAtMs > entries.at(0).playedAtMs);
+    }
+
+    void thePrivateModeAndTheSwitchKeepThePlaysOutOfTheHistory()
+    {
+        FakeNavidrome server(1, 1, 5);
+        QVERIFY(server.start());
+        FakeClock clock;
+        Fixture f(this, server, &clock);
+        f.connectToServer(server);
+
+        // Private mode: the play counts by the time, but nothing is stored, neither for the server nor in the history.
+        f.scrobbler->setPrivateMode(true);
+        f.playback.playSong(QVariant::fromValue(song(0)));
+        QTRY_VERIFY_WITH_TIMEOUT(f.playback.controller()->positionMs() > 300, waitMs);
+        clock.advance(halfMs);
+        QTest::qWait(1300);
+        QVERIFY(history(f.session).isEmpty());
+
+        // The switch "Scrobble plays" is off: the same rule, so the history stays empty too.
+        f.scrobbler->setPrivateMode(false);
+        f.scrobbler->setEnabled(false);
+        f.playback.playSong(QVariant::fromValue(song(1)));
+        QTRY_VERIFY_WITH_TIMEOUT(f.playback.controller()->positionMs() > 300, waitMs);
+        clock.advance(halfMs);
+        QTest::qWait(1300);
+        QVERIFY(history(f.session).isEmpty());
+
+        // Both are off again: the next play that counts is in the history.
+        f.scrobbler->setEnabled(true);
+        f.playback.playSong(QVariant::fromValue(song(2)));
+        QTRY_COMPARE_WITH_TIMEOUT(nowPlaying(server).size(), 1, waitMs);
+        clock.advance(halfMs);
+        QTRY_COMPARE_WITH_TIMEOUT(history(f.session).size(), 1, waitMs);
+        QCOMPARE(history(f.session).first().song.id, QStringLiteral("s0-0-2"));
+    }
+
+    void aServerThatDoesNotAnswerKeepsThePlayInTheHistoryToo()
+    {
+        FakeNavidrome server(1, 1, 5);
+        QVERIFY(server.start());
+        FakeClock clock;
+        Fixture f(this, server, &clock);
+        f.connectToServer(server);
+        f.scrobbler->queue()->setTimings(50, 1);
+
+        f.playback.playSong(QVariant::fromValue(song(3)));
+        QTRY_VERIFY_WITH_TIMEOUT(f.playback.controller()->positionMs() > 300, waitMs);
+        // The server goes away while the song plays. The play for the server waits in the queue, and the history has it at once.
+        server.offline = true;
+        clock.advance(halfMs);
+        QTRY_COMPARE_WITH_TIMEOUT(f.scrobbler->pendingCount(), 1, waitMs);
+        QTRY_COMPARE_WITH_TIMEOUT(history(f.session).size(), 1, waitMs);
+        QCOMPARE(history(f.session).first().song.id, QStringLiteral("s0-0-3"));
+        QVERIFY(submissions(server).isEmpty());
     }
 
     void aSeekDoesNotCountAsPlayTime()

@@ -155,6 +155,7 @@ private Q_SLOTS:
                                 QStringLiteral("GenresPage"),
                                 QStringLiteral("PlaylistsPage"),
                                 QStringLiteral("FavoritesPage"),
+                                QStringLiteral("HistoryPage"),
                                 QStringLiteral("GroupPage")};
         const QList<int> widths{window->minimumWidth(), 800, 1400};
         // An empty name stands for a closed side panel.

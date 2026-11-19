@@ -66,6 +66,7 @@ private:
                                                       {QStringLiteral("Songs"), QStringLiteral("view-media-track")},
                                                       {QStringLiteral("Genres"), QStringLiteral("tag-symbolic")},
                                                       {QStringLiteral("Favorites"), QStringLiteral("emblem-favorite-symbolic")},
+                                                      {QStringLiteral("History"), QStringLiteral("view-history")},
                                                       {QStringLiteral("Listen together"), QStringLiteral("system-users")}};
         for (const auto &[text, icon] : entries) {
             QList<QQuickItem *> texts;

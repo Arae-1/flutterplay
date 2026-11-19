@@ -362,7 +362,7 @@ private Q_SLOTS:
     void everyContextOffersItsDefaultAndTheSavedFieldWinsOnlyWhenItFits()
     {
         for (const SortContext context : {SortContext::Albums, SortContext::ArtistAlbums, SortContext::Artists, SortContext::Songs, SortContext::AlbumSongs,
-                                          SortContext::PlaylistSongs, SortContext::SearchSongs, SortContext::Playlists}) {
+                                          SortContext::PlaylistSongs, SortContext::SearchSongs, SortContext::Playlists, SortContext::History}) {
             QStringList fields = sortFields(context);
             QVERIFY(!fields.isEmpty());
             QVERIFY(fields.contains(defaultSort(context).field));
@@ -380,6 +380,8 @@ private Q_SLOTS:
         QCOMPARE(effectiveSort(SortContext::ArtistAlbums, SortSpec{SortField::Artist, false}), defaultSort(SortContext::ArtistAlbums));
         QCOMPARE(sortListOf(SortContext::SearchSongs), SortList::Songs);
         QCOMPARE(sortListFromName(sortListName(SortList::Playlists)), std::optional<SortList>(SortList::Playlists));
+        QCOMPARE(sortListOf(SortContext::History), SortList::History);
+        QCOMPARE(sortListFromName(sortListName(SortList::History)), std::optional<SortList>(SortList::History));
         QVERIFY(!sortContextFromName(QStringLiteral("nothing")));
     }
 

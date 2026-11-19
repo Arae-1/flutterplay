@@ -38,6 +38,7 @@ const ContextInfo kContexts[] = {
     {SortContext::PlaylistSongs, "playlistSongs", SortList::Songs},
     {SortContext::SearchSongs, "searchSongs", SortList::Songs},
     {SortContext::Playlists, "playlists", SortList::Playlists},
+    {SortContext::History, "history", SortList::History},
 };
 
 const ContextInfo &infoOf(SortContext context)
@@ -60,6 +61,7 @@ const ListInfo kLists[] = {
     {SortList::Artists, "artists"},
     {SortList::Songs, "songs"},
     {SortList::Playlists, "playlists"},
+    {SortList::History, "history"},
 };
 
 /// The result of a comparison with the sign of the order: -1, 0, or 1.
@@ -231,6 +233,8 @@ QStringList sortFields(SortContext context)
         return {F::Relevance, F::Title, F::Artist, F::Album, F::Year, F::Duration, F::Plays, F::Rating};
     case SortContext::Playlists:
         return {F::Name, F::Songs, F::Duration, F::Changed};
+    case SortContext::History:
+        return {F::Time, F::Title, F::Artist, F::Album, F::Year, F::Duration};
     }
     return {};
 }
@@ -254,6 +258,8 @@ SortSpec defaultSort(SortContext context)
         return {F::Relevance, false};
     case SortContext::Playlists:
         return {F::Name, false};
+    case SortContext::History:
+        return {F::Time, true};
     }
     return {};
 }

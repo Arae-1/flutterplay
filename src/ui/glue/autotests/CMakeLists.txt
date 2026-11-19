@@ -6,6 +6,7 @@ araeplay_add_test(tst_playback SOURCE tst_playback.cpp LIBS Araeplay::uiglue Ara
 araeplay_add_test(tst_groupglue SOURCE tst_groupglue.cpp LIBS Araeplay::uiglue Araeplay::testing)
 araeplay_add_test(tst_artistinfosource SOURCE tst_artistinfosource.cpp LIBS Araeplay::uiglue Araeplay::testing)
 araeplay_add_test(tst_homealbumlist SOURCE tst_homealbumlist.cpp LIBS Araeplay::uiglue Araeplay::testing)
+araeplay_add_test(tst_playhistorymodel SOURCE tst_playhistorymodel.cpp LIBS Araeplay::uiglue Araeplay::testing)
 araeplay_add_test(tst_search SOURCE tst_search.cpp LIBS Araeplay::uiglue Araeplay::testing)
 araeplay_add_test(tst_equalizerobject SOURCE tst_equalizerobject.cpp LIBS Araeplay::uiglue)
 araeplay_add_test(tst_replaygainobject SOURCE tst_replaygainobject.cpp LIBS Araeplay::uiglue)

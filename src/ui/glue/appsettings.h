@@ -58,6 +58,7 @@ class AppSettings : public QObject
     Q_PROPERTY(Araeplay::SortSpec artistsSort READ artistsSort WRITE setArtistsSort NOTIFY artistsSortChanged)
     Q_PROPERTY(Araeplay::SortSpec songsSort READ songsSort WRITE setSongsSort NOTIFY songsSortChanged)
     Q_PROPERTY(Araeplay::SortSpec playlistsSort READ playlistsSort WRITE setPlaylistsSort NOTIFY playlistsSortChanged)
+    Q_PROPERTY(Araeplay::SortSpec historySort READ historySort WRITE setHistorySort NOTIFY historySortChanged)
 
     /// The mini player is on the screen. The application shows it again at the next start when this is true.
     Q_PROPERTY(bool miniPlayerOpen READ miniPlayerOpen WRITE setMiniPlayerOpen NOTIFY miniPlayerOpenChanged)
@@ -157,6 +158,14 @@ public:
     {
         setSort(SortList::Playlists, sort);
     }
+    SortSpec historySort() const
+    {
+        return m_sorts[static_cast<int>(SortList::History)];
+    }
+    void setHistorySort(const SortSpec &sort)
+    {
+        setSort(SortList::History, sort);
+    }
     bool miniPlayerOpen() const
     {
         return m_miniPlayerOpen;
@@ -247,6 +256,7 @@ Q_SIGNALS:
     void artistsSortChanged();
     void songsSortChanged();
     void playlistsSortChanged();
+    void historySortChanged();
     void miniPlayerOpenChanged();
     void miniPlayerKeepOnTopChanged();
     void miniPlayerWidthChanged();
@@ -274,7 +284,7 @@ private:
     bool m_dynamicTheme;
     bool m_notifyOnSongChange;
     bool m_notifyGroupEvents;
-    std::array<SortSpec, 4> m_sorts; ///< Indexed by SortList.
+    std::array<SortSpec, 5> m_sorts; ///< Indexed by SortList.
     bool m_miniPlayerOpen;
     bool m_miniPlayerKeepOnTop;
     int m_miniPlayerWidth;

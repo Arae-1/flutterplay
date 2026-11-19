@@ -723,6 +723,7 @@ private Q_SLOTS:
             QVERIFY(settings.artistsSort().isEmpty());
             QVERIFY(settings.songsSort().isEmpty());
             QVERIFY(settings.playlistsSort().isEmpty());
+            QVERIFY(settings.historySort().isEmpty());
             QSignalSpy albums(&settings, &AppSettings::albumsSortChanged);
             QSignalSpy songs(&settings, &AppSettings::songsSortChanged);
             settings.setAlbumsSort(SortSpec{SortField::Year, true});
@@ -730,6 +731,10 @@ private Q_SLOTS:
             settings.setArtistsSort(SortSpec{SortField::Plays, false});
             settings.setSongsSort(SortSpec{SortField::Duration, true});
             settings.setPlaylistsSort(SortSpec{SortField::Changed, true});
+            QSignalSpy history(&settings, &AppSettings::historySortChanged);
+            settings.setHistorySort(SortSpec{SortField::Time, false});
+            settings.setHistorySort(SortSpec{SortField::Time, false});
+            QCOMPARE(history.size(), 1);
             QCOMPARE(albums.size(), 1);
             QCOMPARE(songs.size(), 1);
             // A change of one kind does not touch the others.
@@ -744,12 +749,13 @@ private Q_SLOTS:
         QCOMPARE(settings.artistsSort(), (SortSpec{SortField::Plays, false}));
         QCOMPARE(settings.songsSort(), (SortSpec{SortField::Duration, true}));
         QCOMPARE(settings.playlistsSort(), (SortSpec{SortField::Changed, true}));
+        QCOMPARE(settings.historySort(), (SortSpec{SortField::Time, false}));
     }
 
     void everyFieldOfEveryContextHasAText()
     {
         for (const SortContext context : {SortContext::Albums, SortContext::ArtistAlbums, SortContext::Artists, SortContext::Songs, SortContext::AlbumSongs,
-                                          SortContext::PlaylistSongs, SortContext::SearchSongs, SortContext::Playlists}) {
+                                          SortContext::PlaylistSongs, SortContext::SearchSongs, SortContext::Playlists, SortContext::History}) {
             const QString name = sortContextName(context);
             QCOMPARE(SortOptions::fields(name), sortFields(context));
             for (const QString &field : SortOptions::fields(name)) {
@@ -762,6 +768,10 @@ private Q_SLOTS:
         QVERIFY(SortOptions::fields(QStringLiteral("nothing")).isEmpty());
         QCOMPARE(SortOptions::effective(QStringLiteral("albums"), SortSpec{SortField::Rating, true}), (SortSpec{SortField::Rating, true}));
         QCOMPARE(SortOptions::effective(QStringLiteral("artistAlbums"), SortSpec{}), (SortSpec{SortField::Year, true}));
+        // The history shows the newest play first until the user chooses another order.
+        QCOMPARE(SortOptions::effective(QStringLiteral("history"), SortSpec{}), (SortSpec{SortField::Time, true}));
+        QCOMPARE(SortOptions::listName(QStringLiteral("history")), QStringLiteral("history"));
+        QCOMPARE(SortOptions::label(QStringLiteral("history"), SortField::Time), QStringLiteral("Time"));
     }
 };
 

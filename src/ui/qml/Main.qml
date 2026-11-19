@@ -550,6 +550,13 @@ Kirigami.ApplicationWindow {
                 onTriggered: root.openPage("FavoritesPage")
             },
             Kirigami.Action {
+                objectName: "historyAction"
+                text: i18nc("@action:button navigation", "History")
+                icon.name: "view-history"
+                checked: root.currentSection === "HistoryPage"
+                onTriggered: root.openPage("HistoryPage")
+            },
+            Kirigami.Action {
                 objectName: "groupAction"
                 text: i18nc("@action:button navigation", "Listen together")
                 icon.name: "system-users"

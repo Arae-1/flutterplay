@@ -188,6 +188,7 @@ private Q_SLOTS:
             QVERIFY(QSqlQuery(db).exec(QStringLiteral("DROP TABLE home_list")));
             QVERIFY(QSqlQuery(db).exec(QStringLiteral("DROP TABLE home_list_state")));
             QVERIFY(QSqlQuery(db).exec(QStringLiteral("DROP TABLE artist_info")));
+            QVERIFY(QSqlQuery(db).exec(QStringLiteral("DROP TABLE play_history")));
             QVERIFY(QSqlQuery(db).exec(QStringLiteral("PRAGMA user_version = 3")));
         }
         LibraryStore store;

@@ -555,6 +555,30 @@ void Playback::addToQueue(const QVariantMap &list)
     useList(list, 0, Mode::Append);
 }
 
+void Playback::playSongList(const QVariantList &songs, int row)
+{
+    QList<Song> list;
+    int startRow = 0;
+    for (int i = 0; i < songs.size(); ++i) {
+        if (!songs.at(i).canConvert<Song>()) {
+            // A value that is not a song is not in the queue. The row counts the songs that are.
+            continue;
+        }
+        if (i == row) {
+            startRow = int(list.size());
+        }
+        list.append(songs.at(i).value<Song>());
+    }
+    // A list that is too long for the queue gives the songs from the row on.
+    if (list.size() > kMaxListSongs) {
+        list = list.mid(startRow, kMaxListSongs);
+        startRow = 0;
+    }
+    if (!list.isEmpty()) {
+        m_controller->playSongs(list, startRow);
+    }
+}
+
 void Playback::playSong(const QVariant &song)
 {
     if (song.canConvert<Song>()) {

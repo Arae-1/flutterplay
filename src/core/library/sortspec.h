@@ -41,6 +41,7 @@ enum class SortList {
     Artists,
     Songs,
     Playlists,
+    History,
 };
 
 /// The places where a list shows. A context knows the fields that make sense in it, and its default order.
@@ -53,12 +54,14 @@ enum class SortContext {
     PlaylistSongs,
     SearchSongs,
     Playlists,
+    History, ///< The plays of the user, newest first. The list is not in the library tables (see PlayHistoryStore).
 };
 
 /// The names of the fields. The names are the values of SortSpec::field.
 namespace SortField
 {
 inline const QString Name = QStringLiteral("name"); ///< Albums, artists, playlists.
+inline const QString Time = QStringLiteral("time"); ///< The history: the time of the play.
 inline const QString Title = QStringLiteral("title"); ///< Songs.
 inline const QString Artist = QStringLiteral("artist"); ///< Albums, songs.
 inline const QString Album = QStringLiteral("album"); ///< Songs: the album name, then the disc and track number.
@@ -81,10 +84,10 @@ QString sortText(const QString &text);
 
 /// The kind of list that a context belongs to.
 SortList sortListOf(SortContext context);
-/// The name of a kind of list ("albums", "artists", "songs", "playlists"), and the kind for a name.
+/// The name of a kind of list ("albums", "artists", "songs", "playlists", "history"), and the kind for a name.
 QString sortListName(SortList list);
 std::optional<SortList> sortListFromName(const QString &name);
-/// The name of a context ("albums", "artistAlbums", "artists", "songs", "albumSongs", "playlistSongs", "searchSongs", "playlists"), and the context for a name.
+/// The name of a context ("albums", "artistAlbums", "artists", "songs", "albumSongs", "playlistSongs", "searchSongs", "playlists", "history"), and the context for a name.
 QString sortContextName(SortContext context);
 std::optional<SortContext> sortContextFromName(const QString &name);
 

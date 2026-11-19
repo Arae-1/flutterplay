@@ -2,6 +2,7 @@
 #include "ui/glue/scrobbler.h"
 
 #include "core/library/libraryservice.h"
+#include "core/library/playhistorystore.h"
 #include "ui/glue/playback.h"
 #include "ui/glue/session.h"
 
@@ -163,9 +164,30 @@ void Scrobbler::sendNowPlaying(const Song &song, qint64 startedAtMs)
 
 void Scrobbler::recordPlay(const Song &song, qint64 startedAtMs)
 {
-    if (isRecording() && m_writes) {
+    if (!isRecording()) {
+        return;
+    }
+    recordHistory(song, startedAtMs);
+    if (m_writes) {
         m_writes->scrobble(song.id, startedAtMs, this, [](ApiResult<Nothing>) {});
     }
+}
+
+void Scrobbler::recordHistory(const Song &song, qint64 startedAtMs)
+{
+    LibraryService *library = m_session->library();
+    if (!library) {
+        return;
+    }
+    library->run<bool>(
+        [song, startedAtMs](LibraryStore &store) {
+            return PlayHistoryStore(store).add(song, startedAtMs);
+        },
+        this,
+        [library](bool) {
+            // The page of the history reads the cache again.
+            library->notifyChanged();
+        });
 }
 
 void Scrobbler::countPlayInCache(const QString &songId)

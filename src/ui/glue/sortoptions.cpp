@@ -25,6 +25,9 @@ QString SortOptions::label(const QString &context, const QString &field)
     if (field == F::Name) {
         return i18nc("@item:inlistbox sort order", "Name");
     }
+    if (field == F::Time) {
+        return i18nc("@item:inlistbox sort order", "Time");
+    }
     if (field == F::Title) {
         return i18nc("@item:inlistbox sort order", "Title");
     }

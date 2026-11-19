@@ -21,6 +21,7 @@
 #include "ui/glue/offlinecontroller.h"
 #include "ui/glue/offlinepinsmodel.h"
 #include "ui/glue/playback.h"
+#include "ui/glue/playhistorymodel.h"
 #include "ui/glue/playlists.h"
 #include "ui/glue/scrobbler.h"
 #include "ui/glue/search.h"
@@ -70,6 +71,13 @@ struct ArtistInfoSourceForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::ArtistInfoSource)
     QML_NAMED_ELEMENT(ArtistInfoSource)
+};
+
+/// The list of the plays for the page "History". The page makes the object and gives it the session.
+struct PlayHistoryModelForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::PlayHistoryModel)
+    QML_NAMED_ELEMENT(PlayHistoryModel)
 };
 
 struct LibraryServiceForeign {

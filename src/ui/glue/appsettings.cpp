@@ -138,7 +138,7 @@ AppSettings::AppSettings(KSharedConfig::Ptr config, QObject *parent)
     , m_miniPlayerHasPosition(KConfigGroup(m_config, kMiniPlayerGroup).hasKey(kMiniPlayerXKey) && KConfigGroup(m_config, kMiniPlayerGroup).hasKey(kMiniPlayerYKey))
 {
     const KConfigGroup sortGroup(m_config, kSortGroup);
-    for (const SortList list : {SortList::Albums, SortList::Artists, SortList::Songs, SortList::Playlists}) {
+    for (const SortList list : {SortList::Albums, SortList::Artists, SortList::Songs, SortList::Playlists, SortList::History}) {
         const QString name = sortListName(list);
         m_sorts[static_cast<int>(list)] = {sortGroup.readEntry(name + QStringLiteral("Field"), QString()), sortGroup.readEntry(name + QStringLiteral("Descending"), false)};
     }
@@ -518,6 +518,9 @@ void AppSettings::setSort(SortList list, const SortSpec &sort)
         break;
     case SortList::Playlists:
         Q_EMIT playlistsSortChanged();
+        break;
+    case SortList::History:
+        Q_EMIT historySortChanged();
         break;
     }
 }

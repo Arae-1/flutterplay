@@ -31,6 +31,11 @@ class Session;
 /// After the server took a play, the play count of the song in the library cache goes up by one, and the lists that show it
 /// read the cache again. So the weighted shuffle sees the play.
 ///
+/// The play history: a play that counts also goes into the local history of the profile (PlayHistoryStore, the page "History") at the same
+/// place and under the same conditions as the call to the server. So the rule is one rule: the time rule of PlayTracker, "Scrobble plays" on,
+/// and the private mode off. The history does not wait for the server and has no queue. It also holds the plays of a group (the object
+/// follows the player, and a group has its own device as player). The song is the song that the player has: a song of a group has the names of the group.
+///
 /// The object follows the server of the session like Playback does. The plays wait in the queue of writes of the server profile (library
 /// cache). Plays that an older version kept in app.sqlite move into that queue. The playback object must be initialized, and the session
 /// and the playback object must outlive this object.
@@ -102,6 +107,8 @@ private:
     void importOldPlays();
     void sendNowPlaying(const Song &song, qint64 startedAtMs);
     void recordPlay(const Song &song, qint64 startedAtMs);
+    /// Write a play to the history of the library cache.
+    void recordHistory(const Song &song, qint64 startedAtMs);
     /// Count one more play of a song in the library cache.
     void countPlayInCache(const QString &songId);
     void updateRunning();

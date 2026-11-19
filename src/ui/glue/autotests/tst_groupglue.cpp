@@ -7,6 +7,7 @@
 #include "testing/memorycredentialstore.h"
 #include "testing/silentmp3.h"
 #include "ui/glue/playback.h"
+#include "core/library/playhistorystore.h"
 #include "ui/glue/scrobbler.h"
 #include "ui/glue/session.h"
 
@@ -200,6 +201,28 @@ private:
                 ids.append(call.songId);
             }
         }
+        return ids;
+    }
+
+    /// The ids of the songs in the history of a device, the oldest play first.
+    static QStringList historyIds(Device &device)
+    {
+        QStringList ids;
+        bool done = false;
+        device.session.library()->run<QStringList>(
+            [](LibraryStore &store) {
+                QStringList result;
+                for (const PlayHistoryEntry &entry : PlayHistoryStore(store).entries(SortSpec{SortField::Time, false})) {
+                    result.append(entry.song.id);
+                }
+                return result;
+            },
+            &device.session,
+            [&](QStringList result) {
+                ids = result;
+                done = true;
+            });
+        static_cast<void>(QTest::qWaitFor([&done]() { return done; }, 5000));
         return ids;
     }
 
@@ -440,6 +463,9 @@ private Q_SLOTS:
         QCOMPARE(submittedIds(memberServer), both);
         // The time is the time of the start of the play, in milliseconds.
         QCOMPARE(hostServer.scrobbles.at(1).playedAtMs, FakeClock::baseEpoch);
+        // A play in a group counts like a play at home: each device has both plays in its own history, once.
+        QTRY_COMPARE_WITH_TIMEOUT(historyIds(host), both, 5000);
+        QTRY_COMPARE_WITH_TIMEOUT(historyIds(member), both, 5000);
     }
 
     void aMemberThatJoinsLateOnATranscodedStreamStartsTheStreamAtTheTarget()
