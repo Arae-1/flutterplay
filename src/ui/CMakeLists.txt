@@ -105,6 +105,8 @@ ecm_target_qml_sources(araeplay_appqml SOURCES
     ${dir}/qml/SetupPage.qml
     ${dir}/qml/SongList.qml
     ${dir}/qml/SongsPage.qml
+    ${dir}/qml/SleepTimerDialog.qml
+    ${dir}/qml/SleepTimerMenu.qml
     ${dir}/qml/SortBar.qml
     ${dir}/qml/SortControl.qml
     ${dir}/qml/SortState.qml

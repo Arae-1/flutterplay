@@ -26,6 +26,7 @@
 #include "ui/glue/scrobbler.h"
 #include "ui/glue/search.h"
 #include "ui/glue/session.h"
+#include "ui/glue/sleeptimer.h"
 #include "ui/glue/sortoptions.h"
 #include "ui/glue/streamformat.h"
 #include "ui/glue/trayicon.h"
@@ -235,6 +236,23 @@ public:
     inline static Araeplay::Scrobbler *instance = nullptr;
 
     static Araeplay::Scrobbler *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+/// The sleep timer. The application makes the object and sets it here before it loads the QML.
+struct SleepTimerForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::SleepTimer)
+    QML_NAMED_ELEMENT(SleepTimer)
+    QML_SINGLETON
+
+public:
+    inline static Araeplay::SleepTimer *instance = nullptr;
+
+    static Araeplay::SleepTimer *create(QQmlEngine *, QJSEngine *)
     {
         QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
         return instance;

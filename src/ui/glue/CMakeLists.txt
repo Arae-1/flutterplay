@@ -39,6 +39,7 @@ araeplay_add_module(uiglue
         session.cpp
         streamformat.cpp
         shortcutregistry.cpp
+        sleeptimer.cpp
         songdetails.cpp
         songlinks.cpp
         sortoptions.cpp

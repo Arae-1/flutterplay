@@ -23,6 +23,7 @@
 #include "ui/glue/scrobbler.h"
 #include "ui/glue/search.h"
 #include "ui/glue/session.h"
+#include "ui/glue/sleeptimer.h"
 #include "ui/glue/trayicon.h"
 #include "ui/glue/visualisercontroller.h"
 #include "ui/glue/autotests/fakenotificationsender.h"
@@ -91,6 +92,7 @@ public:
         DynamicThemeForeign::instance = nullptr;
         DiscordForeign::instance = nullptr;
         VisualiserForeign::instance = nullptr;
+        SleepTimerForeign::instance = nullptr;
     }
 
     /// Start the server and the player, and load the window. The window shows the setup page.
@@ -164,6 +166,8 @@ public:
         DiscordForeign::instance = discord.get();
         visualiser = std::make_unique<VisualiserController>(playback.player(), playback.controller(), KSharedConfig::openConfig(configPath, KConfig::SimpleConfig));
         VisualiserForeign::instance = visualiser.get();
+        sleepTimer = std::make_unique<SleepTimer>(&playback);
+        SleepTimerForeign::instance = sleepTimer.get();
 
         engine.addImageProvider(QStringLiteral("cover"), coverProvider ? coverProvider : new CoverArtImageProvider(&session));
         KLocalization::setupLocalizedContext(&engine);
@@ -218,6 +222,7 @@ public:
     std::unique_ptr<DynamicTheme> dynamicTheme; ///< Made in load().
     std::unique_ptr<DiscordController> discord; ///< Made in load().
     std::unique_ptr<VisualiserController> visualiser; ///< Made in load().
+    std::unique_ptr<SleepTimer> sleepTimer; ///< Made in load().
     std::unique_ptr<TrayIcon> tray; ///< Made in load(). The item is a fake one.
     Testing::FakeTrayItem *trayItem = nullptr;
     Testing::FakeWindowState windowState{true}; ///< The window counts as active, so the group events are messages in the window.

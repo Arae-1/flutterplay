@@ -23,6 +23,7 @@
 #include "ui/glue/scrobbler.h"
 #include "ui/glue/search.h"
 #include "ui/glue/session.h"
+#include "ui/glue/sleeptimer.h"
 #include "ui/glue/trayicon.h"
 #include "ui/glue/windowstate.h"
 #include "ui/qmltypes.h"
@@ -153,6 +154,11 @@ int main(int argc, char *argv[])
     // The events of a group: a message in the window while a window is active, else a notification.
     Araeplay::GroupNotifier groupNotifier(playback.group(), &settings, &windowActivity, std::make_unique<Araeplay::KdeNotificationSender>());
     GroupNotifierForeign::instance = &groupNotifier;
+
+    // Not stored: the timer ends with the application. The shortcut "Sleep Timer" cancels a timer or starts one.
+    Araeplay::SleepTimer sleepTimer(&playback);
+    SleepTimerForeign::instance = &sleepTimer;
+    QObject::connect(&shortcuts, &Araeplay::GlobalShortcuts::sleepTimerRequested, &sleepTimer, &Araeplay::SleepTimer::toggle);
 
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("cover"), new Araeplay::CoverArtImageProvider(&session));

@@ -99,9 +99,9 @@ private Q_SLOTS:
             texts.append(action->text());
             QVERIFY(action->shortcuts().isEmpty());
         }
-        QCOMPARE(names, (QStringList{u"playPause"_s, u"next"_s, u"previous"_s, u"stop"_s, u"volumeUp"_s, u"volumeDown"_s, u"speedUp"_s, u"speedDown"_s, u"showWindow"_s, u"showMiniPlayer"_s}));
+        QCOMPARE(names, (QStringList{u"playPause"_s, u"next"_s, u"previous"_s, u"stop"_s, u"volumeUp"_s, u"volumeDown"_s, u"speedUp"_s, u"speedDown"_s, u"showWindow"_s, u"showMiniPlayer"_s, u"sleepTimer"_s}));
         QCOMPARE(texts,
-                 (QStringList{u"Play/Pause"_s, u"Next Song"_s, u"Previous Song"_s, u"Stop"_s, u"Volume Up"_s, u"Volume Down"_s, u"Speed Up"_s, u"Speed Down"_s, u"Show araeplay"_s, u"Show Mini Player"_s}));
+                 (QStringList{u"Play/Pause"_s, u"Next Song"_s, u"Previous Song"_s, u"Stop"_s, u"Volume Up"_s, u"Volume Down"_s, u"Speed Up"_s, u"Speed Down"_s, u"Show araeplay"_s, u"Show Mini Player"_s, u"Sleep Timer"_s}));
         QCOMPARE(f.registry->registered, f.shortcuts->actions());
     }
 
@@ -190,6 +190,14 @@ private Q_SLOTS:
         QVERIFY(!f.window.isVisible());
     }
 
+    void sleepTimerSendsTheSignal()
+    {
+        Fixture f(m_audio.path());
+        QSignalSpy requested(f.shortcuts.get(), &GlobalShortcuts::sleepTimerRequested);
+        f.shortcuts->action(QStringLiteral("sleepTimer"))->trigger();
+        QCOMPARE(requested.count(), 1);
+    }
+
     void showWindowShowsTheWindow()
     {
         Fixture f(m_audio.path());
@@ -211,7 +219,7 @@ private Q_SLOTS:
     {
         Fixture f(m_audio.path(), false);
         QVERIFY(f.registry->registered.isEmpty());
-        QCOMPARE(f.shortcuts->actions().size(), 10); // The actions still work as normal actions.
+        QCOMPARE(f.shortcuts->actions().size(), 11); // The actions still work as normal actions.
         f.controller->setVolume(50);
         f.shortcuts->action(QStringLiteral("volumeUp"))->trigger();
         QCOMPARE(f.controller->volume(), 55);

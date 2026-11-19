@@ -15,10 +15,47 @@ QQC2.ToolButton {
     icon.name: "media-playlist-normal"
     display: QQC2.AbstractButton.IconOnly
     text: i18nc("@action:button", "Playback mode")
-    QQC2.ToolTip.text: text
+    QQC2.ToolTip.text: SleepTimer.active ? text + "\n" + SleepTimer.statusText : text
     QQC2.ToolTip.visible: hovered && !menu.visible
     QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
     onClicked: menu.popup(root, 0, -menu.implicitHeight)
+
+    // The badge of an active sleep timer: the time that is left, or only the icon while the timer waits for the end of a song.
+    Rectangle {
+        objectName: "sleepTimerBadge"
+        visible: SleepTimer.active
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.margins: Kirigami.Units.smallSpacing / 2
+        width: badgeRow.implicitWidth + Kirigami.Units.smallSpacing
+        height: badgeRow.implicitHeight
+        radius: Kirigami.Units.cornerRadius
+        color: Qt.alpha(Kirigami.Theme.backgroundColor, 0.85)
+
+        Row {
+            id: badgeRow
+
+            anchors.centerIn: parent
+            spacing: 0
+
+            Kirigami.Icon {
+                source: "chronometer"
+                width: Kirigami.Units.iconSizes.small / 1.5
+                height: width
+                anchors.verticalCenter: parent.verticalCenter
+            }
+            QQC2.Label {
+                objectName: "sleepTimerBadgeText"
+                visible: text.length > 0
+                text: SleepTimer.badgeText
+                font: Kirigami.Theme.smallFont
+            }
+        }
+    }
+
+    SleepTimerDialog {
+        id: sleepDialog
+    }
 
     QQC2.Menu {
         id: menu
@@ -74,6 +111,10 @@ QQC2.ToolButton {
                     onActivated: root.modes.repeatCount = modelData
                 }
             }
+        }
+        QQC2.MenuSeparator {}
+        SleepTimerMenu {
+            onCustomRequested: sleepDialog.openDialog()
         }
         QQC2.MenuSeparator {}
         // The song that plays now is the seed of the queue.

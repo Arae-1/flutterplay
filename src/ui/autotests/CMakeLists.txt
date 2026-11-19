@@ -92,3 +92,6 @@ araeplay_add_ui_test(tst_uioffline)
 
 # The strip of the visualiser in the bar and its settings page.
 araeplay_add_ui_test(tst_uivisualiser)
+
+# The submenu, custom dialog, badge, tooltip, and group states of the sleep timer.
+araeplay_add_ui_test(tst_uisleeptimer)

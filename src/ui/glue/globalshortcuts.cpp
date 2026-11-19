@@ -47,6 +47,9 @@ GlobalShortcuts::GlobalShortcuts(std::unique_ptr<ShortcutRegistry> registry, Pla
     addAction(QStringLiteral("showMiniPlayer"), i18nc("@action", "Show Mini Player"), [this]() {
         Q_EMIT miniPlayerRequested();
     });
+    addAction(QStringLiteral("sleepTimer"), i18nc("@action", "Sleep Timer"), [this]() {
+        Q_EMIT sleepTimerRequested();
+    });
 
     if (m_registry->isAvailable()) {
         for (QAction *action : std::as_const(m_actions)) {
