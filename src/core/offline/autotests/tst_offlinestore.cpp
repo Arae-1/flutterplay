@@ -2,6 +2,7 @@
 #include "core/library/librarystore.h"
 #include "core/offline/offlinestore.h"
 
+#include <QDir>
 #include <QFile>
 #include <QRegularExpression>
 #include <QSqlDatabase>
@@ -786,7 +787,9 @@ private Q_SLOTS:
             OfflineStore store(library);
             QVERIFY(store.pinSong(QStringLiteral("old-song"), QStringLiteral("Old title"), QStringLiteral("cv")));
             QVERIFY(store.recordFinished(finished(QStringLiteral("old-song"))));
-            QCOMPARE(column(library, QStringLiteral("PRAGMA user_version")), ids({"9"}));
+            const int migrationCount = QDir(QStringLiteral(":/araeplay/library/migrations")).entryList({QStringLiteral("*.sql")}, QDir::Files, QDir::Name).size();
+            QVERIFY(migrationCount >= 12);
+            QCOMPARE(column(library, QStringLiteral("PRAGMA user_version")), QStringList{QString::number(migrationCount)});
         }
         {
             // The data stays after a new start, and a second migration does nothing.

@@ -188,7 +188,7 @@ private Q_SLOTS:
         // The entry is in the sidebar after "Favorites". Its action opens the page.
         fixture.engine.globalObject().setProperty(QStringLiteral("testWindow"), fixture.engine.newQObject(fixture.window));
         const QJSValue names = fixture.engine.evaluate(QStringLiteral("testWindow.globalDrawer.actions.filter(function(a) { return !a.separator; }).map(function(a) { return a.text; }).join('|')"));
-        QVERIFY(names.toString().contains(QStringLiteral("Favorites|History|Listen together")));
+        QVERIFY(names.toString().contains(QStringLiteral("Favorites|History|Statistics|Listen together")));
         fixture.engine.evaluate(QStringLiteral("testWindow.globalDrawer.actions.filter(function(a) { return a.text === 'History'; })[0].trigger()"));
         QCOMPARE(sectionOf(fixture.window), QStringLiteral("HistoryPage"));
         QQuickItem *list = nullptr;

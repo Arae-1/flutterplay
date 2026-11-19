@@ -49,11 +49,14 @@ private:
             if (!playback.initialize(options, &error)) {
                 qFatal("%s", qPrintable(error));
             }
+            QSignalSpy synced(&session, &Session::syncFinished);
             session.start();
             session.connectToServer(QString(), server.url().toString(), server.user, server.password);
             session.confirmPlainHttp();
             QTRY_COMPARE_WITH_TIMEOUT(session.state(), Session::Ready, waitMs);
+            QTRY_COMPARE_WITH_TIMEOUT(synced.size(), 1, 30'000);
             QTRY_VERIFY_WITH_TIMEOUT(!session.isSyncing(), 30'000);
+            QTRY_VERIFY_WITH_TIMEOUT(bookmarks.isLoaded() && !bookmarks.isLoading(), waitMs);
         }
 
         FakePublisher publisher;
@@ -199,6 +202,7 @@ private Q_SLOTS:
         QVERIFY(server.start());
         Fixture f(this, server);
         QTRY_COMPARE_WITH_TIMEOUT(f.bookmarks.count(), 1, waitMs);
+        QTRY_VERIFY_WITH_TIMEOUT(!f.bookmarks.isLoading(), waitMs);
 
         QVERIFY(f.session.offlineMode()->setManualOffline(true));
         server.clearHits();
