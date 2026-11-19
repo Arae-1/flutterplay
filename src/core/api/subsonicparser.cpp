@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core/api/subsonicparser.h"
 
+#include "core/api/htmltext.h"
 #include "core/api/redaction.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonValue>
+#include <QRegularExpression>
+#include <QUrl>
 
 #include <algorithm>
 
@@ -306,6 +309,35 @@ ApiResult<QList<Song>> parseSimilarSongs(const QJsonObject &response)
         return similar.error();
     }
     return parseArray<Song>(similar.value(), QStringLiteral("song"), parseSong);
+}
+
+ApiResult<ArtistInfo> parseArtistInfo(const QJsonObject &response)
+{
+    const auto object = requireObject(response, QStringLiteral("artistInfo2"));
+    if (!object.ok()) {
+        return object.error();
+    }
+    ArtistInfo info;
+    info.biography = plainTextFromHtml(text(object.value(), QStringLiteral("biography")));
+
+    // The server sends these two values, and the user can open them. Only an address of a web page and a real id pass.
+    const QUrl lastFm(text(object.value(), QStringLiteral("lastFmUrl")).trimmed());
+    if (lastFm.isValid() && !lastFm.host().isEmpty() && (lastFm.scheme() == QLatin1String("https") || lastFm.scheme() == QLatin1String("http"))) {
+        info.lastFmUrl = lastFm.toString(QUrl::FullyEncoded);
+    }
+    static const QRegularExpression uuid(QStringLiteral("^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"));
+    const QString musicBrainzId = text(object.value(), QStringLiteral("musicBrainzId")).trimmed();
+    if (uuid.match(musicBrainzId).hasMatch()) {
+        info.musicBrainzId = musicBrainzId.toLower();
+    }
+
+    const QList<Artist> similar = parseArray<Artist>(object.value(), QStringLiteral("similarArtist"), parseArtist);
+    for (const Artist &artist : similar) {
+        if (!artist.id.isEmpty() && artist.id != QLatin1String("-1")) {
+            info.similarArtists.append(artist);
+        }
+    }
+    return info;
 }
 
 ApiResult<Song> parseSongResponse(const QJsonObject &response)

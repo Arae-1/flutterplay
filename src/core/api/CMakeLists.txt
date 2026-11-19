@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 araeplay_add_module(api
     SOURCES
+        htmltext.cpp
         httptransport.cpp
         nativeclient.cpp
         nativeparser.cpp
+        artistinfo.h
         records.h
         redaction.cpp
         serverprofile.cpp

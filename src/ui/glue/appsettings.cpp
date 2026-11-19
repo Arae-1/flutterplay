@@ -17,6 +17,7 @@ const QString kQueueClockTimesKey = QStringLiteral("QueueClockTimes");
 const QString kGeneralGroup = QStringLiteral("General");
 const QString kCloseToTrayKey = QStringLiteral("CloseToTray");
 const QString kArtistImagesKey = QStringLiteral("ArtistImages");
+const QString kArtistInfoKey = QStringLiteral("ArtistInfo");
 const QString kDynamicThemeKey = QStringLiteral("DynamicTheme");
 const QString kPlaybackGroup = QStringLiteral("Playback");
 const QString kVolumeKey = QStringLiteral("Volume");
@@ -127,6 +128,7 @@ AppSettings::AppSettings(KSharedConfig::Ptr config, QObject *parent)
     , m_queueClockTimes(m_sidePanel.readEntry(kQueueClockTimesKey, false))
     , m_closeToTray(KConfigGroup(m_config, kGeneralGroup).readEntry(kCloseToTrayKey, false))
     , m_artistImages(KConfigGroup(m_config, kGeneralGroup).readEntry(kArtistImagesKey, false))
+    , m_artistInfo(KConfigGroup(m_config, kGeneralGroup).readEntry(kArtistInfoKey, false))
     , m_dynamicTheme(KConfigGroup(m_config, kGeneralGroup).readEntry(kDynamicThemeKey, false))
     , m_notifyOnSongChange(KConfigGroup(m_config, kPlaybackGroup).readEntry(kNotifyOnSongChangeKey, true))
     , m_notifyGroupEvents(KConfigGroup(m_config, kPlaybackGroup).readEntry(kNotifyGroupEventsKey, true))
@@ -296,6 +298,7 @@ void AppSettings::resetGeneral()
     m_playback->setRestoreQueue(true);
     setCloseToTray(false);
     setArtistImages(false);
+    setArtistInfo(false);
     setDynamicTheme(false);
 }
 
@@ -546,6 +549,16 @@ void AppSettings::setArtistImages(bool enabled)
         KConfigGroup(m_config, kGeneralGroup).writeEntry(kArtistImagesKey, enabled);
         m_config->sync();
         Q_EMIT artistImagesChanged();
+    }
+}
+
+void AppSettings::setArtistInfo(bool enabled)
+{
+    if (m_artistInfo != enabled) {
+        m_artistInfo = enabled;
+        KConfigGroup(m_config, kGeneralGroup).writeEntry(kArtistInfoKey, enabled);
+        m_config->sync();
+        Q_EMIT artistInfoChanged();
     }
 }
 

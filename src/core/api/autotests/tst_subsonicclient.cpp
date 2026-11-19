@@ -532,6 +532,30 @@ private Q_SLOTS:
         QVERIFY(requests.at(1).contains(QStringLiteral("size=500")));
     }
 
+    void getArtistInfoSendsTheIdAndTheCount()
+    {
+        MockHttpServer server;
+        QVERIFY(server.start());
+        QStringList requests;
+        server.setHandler([&requests](const MockRequest &request) {
+            requests.append(request.path.section(QLatin1Char('/'), -1) + QLatin1Char('?') + request.query.toString(QUrl::FullyDecoded));
+            return json(okBody(R"("artistInfo2":{"biography":"Text <b>bold</b>","similarArtist":[{"id":"ar2","name":"Two"}]})"));
+        });
+        SubsonicClient client(profileFor(server.url()), kPassword, &m_transport);
+        Capture<ArtistInfo> info;
+        client.getArtistInfo(QStringLiteral("ar7"), 12, this, info.callback());
+        QTRY_VERIFY(info.done());
+        QVERIFY(info.result().ok());
+        QCOMPARE(info.result().value().biography, QStringLiteral("Text bold"));
+        QCOMPARE(info.result().value().similarArtists.size(), 1);
+        QCOMPARE(requests.size(), 1);
+        QVERIFY(requests.at(0).startsWith(QStringLiteral("getArtistInfo2?")));
+        QVERIFY(requests.at(0).contains(QStringLiteral("id=ar7")));
+        QVERIFY(requests.at(0).contains(QStringLiteral("count=12")));
+        // No parameter asks for artists that the library does not have.
+        QVERIFY(!requests.at(0).contains(QStringLiteral("includeNotPresent")));
+    }
+
     void getSongSendsTheId()
     {
         MockHttpServer server;

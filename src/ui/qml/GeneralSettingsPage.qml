@@ -35,6 +35,18 @@ SettingsPage {
         }
 
         QQC2.Switch {
+            objectName: "artistInfoBox"
+            Kirigami.FormData.label: i18nc("@label:switch", "Info:")
+            text: i18nc("@option:check", "Show artist info")
+            checked: AppSettings.artistInfo
+            onToggled: AppSettings.artistInfo = checked
+
+            QQC2.ToolTip.text: i18nc("@info:tooltip", "Navidrome may fetch the information from outside services.")
+            QQC2.ToolTip.visible: hovered
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+        }
+
+        QQC2.Switch {
             objectName: "dynamicThemeBox"
             Kirigami.FormData.label: i18nc("@label:switch", "Theme:")
             text: i18nc("@option:check", "Colours from cover art")

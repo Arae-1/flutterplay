@@ -229,12 +229,20 @@ void SubsonicClient::search(const QString &query, int count, QObject *context, C
     call<SearchResults>(QStringLiteral("search3"), parameters, context, SubsonicParser::parseSearchResults, std::move(done));
 }
 
-void SubsonicClient::getSimilarSongs(const QString &artistId, int count, QObject *context, Callback<QList<Song>> done)
+void SubsonicClient::getSimilarSongs(const QString &id, int count, QObject *context, Callback<QList<Song>> done)
+{
+    QUrlQuery parameters;
+    parameters.addQueryItem(QStringLiteral("id"), id);
+    parameters.addQueryItem(QStringLiteral("count"), QString::number(count));
+    call<QList<Song>>(QStringLiteral("getSimilarSongs2"), parameters, context, SubsonicParser::parseSimilarSongs, std::move(done));
+}
+
+void SubsonicClient::getArtistInfo(const QString &artistId, int count, QObject *context, Callback<ArtistInfo> done)
 {
     QUrlQuery parameters;
     parameters.addQueryItem(QStringLiteral("id"), artistId);
     parameters.addQueryItem(QStringLiteral("count"), QString::number(count));
-    call<QList<Song>>(QStringLiteral("getSimilarSongs2"), parameters, context, SubsonicParser::parseSimilarSongs, std::move(done));
+    call<ArtistInfo>(QStringLiteral("getArtistInfo2"), parameters, context, SubsonicParser::parseArtistInfo, std::move(done));
 }
 
 void SubsonicClient::getSong(const QString &songId, QObject *context, Callback<Song> done)

@@ -2,7 +2,9 @@
 #include "core/api/nativeparser.h"
 #include "core/api/subsonicparser.h"
 
+#include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QTest>
 
 using namespace Araeplay;
@@ -12,6 +14,24 @@ namespace
 QJsonObject object(const char *json)
 {
     return QJsonDocument::fromJson(json).object();
+}
+
+/// An object of text values. The names and the values are plain text with no non-ASCII characters.
+QJsonObject jsonObject(std::initializer_list<std::pair<const char *, const char *>> fields)
+{
+    QJsonObject result;
+    for (const auto &field : fields) {
+        result.insert(QLatin1String(field.first), QLatin1String(field.second));
+    }
+    return result;
+}
+
+/// The answer of getArtistInfo2 with the given content.
+QJsonObject withInfo(const QJsonObject &content)
+{
+    QJsonObject response;
+    response.insert(QStringLiteral("artistInfo2"), content);
+    return response;
 }
 
 QByteArray envelope(const char *inner)
@@ -267,6 +287,64 @@ private Q_SLOTS:
         QVERIFY(result.value().albums.isEmpty());
         QVERIFY(result.value().songs.isEmpty());
         QVERIFY(!SubsonicParser::parseSearchResults(object(R"({})")).ok());
+    }
+
+    // The tests of the artist info build the JSON with Qt classes. The text has addresses with two slashes, and the scanner of the
+    // build system for the meta objects reads two slashes in a raw string as a comment.
+    void parsesArtistInfo()
+    {
+        const QString biography = QStringLiteral("A band &amp; more. <a href=\"https://www.last.fm/music/Band\" rel=\"nofollow\">Read more on Last.fm</a>");
+        QJsonArray similar;
+        similar.append(jsonObject({{"id", "ar2"}, {"name", "Two"}, {"coverArt", "ar-ar2"}}));
+        similar.append(jsonObject({{"id", "-1"}, {"name", "Not in the library"}}));
+        similar.append(jsonObject({{"name", "No id"}}));
+        similar.append(jsonObject({{"id", "ar5"}, {"name", "Five"}}));
+        QJsonObject content = jsonObject({{"musicBrainzId", "5B11F4CE-A62D-471E-81FC-A69A8278C7DA"},
+                                          {"lastFmUrl", "https://www.last.fm/music/Band"},
+                                          {"smallImageUrl", "https://image.example.invalid/s.jpg"}});
+        content.insert(QStringLiteral("biography"), biography);
+        content.insert(QStringLiteral("similarArtist"), similar);
+        const auto info = SubsonicParser::parseArtistInfo(withInfo(content));
+        QVERIFY(info.ok());
+        QCOMPARE(info.value().biography, QStringLiteral("A band & more. Read more on Last.fm"));
+        QCOMPARE(info.value().lastFmUrl, QStringLiteral("https://www.last.fm/music/Band"));
+        QCOMPARE(info.value().musicBrainzId, QStringLiteral("5b11f4ce-a62d-471e-81fc-a69a8278c7da"));
+        QCOMPARE(info.value().musicBrainzUrl(), QStringLiteral("https://musicbrainz.org/artist/5b11f4ce-a62d-471e-81fc-a69a8278c7da"));
+        // The artist with the id "-1" and the artist with no id are left out. The rest keep their order.
+        QCOMPARE(info.value().similarArtists.size(), 2);
+        QCOMPARE(info.value().similarArtists.at(0).id, QStringLiteral("ar2"));
+        QCOMPARE(info.value().similarArtists.at(0).coverArtId, QStringLiteral("ar-ar2"));
+        QCOMPARE(info.value().similarArtists.at(1).id, QStringLiteral("ar5"));
+        QVERIFY(!info.value().isEmpty());
+    }
+
+    void artistInfoLeavesOutLinksThatAreNotSafe()
+    {
+        const auto lastFmOf = [](const char *address) {
+            return SubsonicParser::parseArtistInfo(withInfo(jsonObject({{"lastFmUrl", address}}))).value().lastFmUrl;
+        };
+        QVERIFY(lastFmOf("javascript:void").isEmpty());
+        QVERIFY(lastFmOf("file:///etc/passwd").isEmpty());
+        QVERIFY(lastFmOf("https://").isEmpty());
+        QVERIFY(lastFmOf("not an address").isEmpty());
+        QCOMPARE(lastFmOf("http://www.last.fm/music/X"), QStringLiteral("http://www.last.fm/music/X"));
+
+        const auto idOf = [](const char *id) {
+            return SubsonicParser::parseArtistInfo(withInfo(jsonObject({{"musicBrainzId", id}}))).value();
+        };
+        QVERIFY(idOf("../../etc/passwd").musicBrainzId.isEmpty());
+        QVERIFY(idOf("../../etc/passwd").musicBrainzUrl().isEmpty());
+        QVERIFY(idOf("5b11f4ce-a62d-471e-81fc-a69a8278c7da/extra").musicBrainzId.isEmpty());
+        QVERIFY(!idOf("5b11f4ce-a62d-471e-81fc-a69a8278c7da").musicBrainzId.isEmpty());
+    }
+
+    void artistInfoOfAServerWithoutExternalSourcesIsEmpty()
+    {
+        const auto info = SubsonicParser::parseArtistInfo(withInfo(QJsonObject()));
+        QVERIFY(info.ok());
+        QVERIFY(info.value().isEmpty());
+        // An answer without the element is an error.
+        QVERIFY(!SubsonicParser::parseArtistInfo(QJsonObject()).ok());
     }
 
     void parsesSimilarAndRandomSongs()

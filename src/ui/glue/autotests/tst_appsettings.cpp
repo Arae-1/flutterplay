@@ -128,6 +128,33 @@ private Q_SLOTS:
         }
     }
 
+    void artistInfoIsOffByDefaultAndIsStoredAndIsIndependentOfTheImages()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(QStringLiteral("rc"));
+        {
+            AppSettings settings(KSharedConfig::openConfig(file, KConfig::SimpleConfig));
+            QVERIFY(!settings.artistInfo());
+            QSignalSpy changed(&settings, &AppSettings::artistInfoChanged);
+            settings.setArtistInfo(true);
+            settings.setArtistInfo(true);
+            QCOMPARE(changed.count(), 1);
+            // The two options are separate: the images stay off.
+            QVERIFY(!settings.artistImages());
+        }
+        {
+            AppSettings settings(KSharedConfig::openConfig(file, KConfig::SimpleConfig));
+            QVERIFY(settings.artistInfo());
+            QVERIFY(!settings.artistImages());
+            settings.setArtistImages(true);
+            settings.setArtistInfo(false);
+        }
+        AppSettings settings(KSharedConfig::openConfig(file, KConfig::SimpleConfig));
+        QVERIFY(!settings.artistInfo());
+        QVERIFY(settings.artistImages());
+    }
+
     void dynamicThemeIsOffByDefaultAndIsStored()
     {
         QTemporaryDir dir;
@@ -542,6 +569,7 @@ private Q_SLOTS:
             playback.setRestoreQueue(false);
             settings.setCloseToTray(true);
             settings.setArtistImages(true);
+            settings.setArtistInfo(true);
             settings.setDynamicTheme(true);
             playback.setQueueWriteInterval(60);
             scrobbler.setEnabled(false);
@@ -557,6 +585,7 @@ private Q_SLOTS:
             QVERIFY(playback.restoreQueue());
             QVERIFY(!settings.closeToTray());
             QVERIFY(!settings.artistImages());
+            QVERIFY(!settings.artistInfo());
             QVERIFY(!settings.dynamicTheme());
             QCOMPARE(playback.queueWriteInterval(), 60);
             QVERIFY(!scrobbler.isEnabled());

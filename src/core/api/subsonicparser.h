@@ -2,6 +2,7 @@
 #pragma once
 
 #include "core/api/apierror.h"
+#include "core/api/artistinfo.h"
 #include "core/api/records.h"
 
 #include <QByteArray>
@@ -32,6 +33,9 @@ ApiResult<StarredItems> parseStarred(const QJsonObject &response);
 ApiResult<SearchResults> parseSearchResults(const QJsonObject &response);
 /// The reply of getSimilarSongs2. The list is empty when the server has no similar songs.
 ApiResult<QList<Song>> parseSimilarSongs(const QJsonObject &response);
+/// The reply of getArtistInfo2. The biography is plain text. An address that is not http or https, and a MusicBrainz id that is not a UUID, are left out.
+/// A similar artist with no id, or with the id "-1" (Navidrome gives that to an artist that its library does not have), is left out.
+ApiResult<ArtistInfo> parseArtistInfo(const QJsonObject &response);
 /// The reply of getSong.
 ApiResult<Song> parseSongResponse(const QJsonObject &response);
 /// The reply of getRandomSongs.

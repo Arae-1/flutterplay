@@ -843,6 +843,37 @@ MockResponse FakeNavidrome::handleSubsonic(const MockRequest &request)
         }
         return jsonResponse(subsonicOk({{"albumList2", withList({}, QStringLiteral("album"), albums)}}));
     }
+    if (endpoint == QLatin1String("getArtistInfo2")) {
+        const QString id = request.query.queryItemValue(QStringLiteral("id"));
+        const int count = request.query.queryItemValue(QStringLiteral("count")).toInt();
+        artistInfoCalls.append(QStringLiteral("%1 %2").arg(id).arg(count));
+        if (!knows(id) || !id.startsWith(QLatin1String("ar"))) {
+            return jsonResponse(subsonicFailed(70, QStringLiteral("Artist not found")));
+        }
+        QJsonObject info;
+        if (artistInfoAvailable) {
+            const int artist = id.mid(2).toInt();
+            const QString name = QStringLiteral("Artist %1").arg(artist, 4, 10, QLatin1Char('0'));
+            QString biography = artistBiography;
+            if (biography.isEmpty()) {
+                biography = QStringLiteral("<b>%1</b> is a band that the fake server made up. ").arg(name).repeated(12)
+                    + QStringLiteral("<a href=\"https://www.last.fm/music/%1\" rel=\"nofollow\">Read more on Last.fm</a>").arg(name);
+            }
+            info.insert(QStringLiteral("biography"), biography);
+            info.insert(QStringLiteral("musicBrainzId"), QStringLiteral("00000000-0000-4000-8000-%1").arg(artist, 12, 10, QLatin1Char('0')));
+            info.insert(QStringLiteral("lastFmUrl"), QStringLiteral("https://www.last.fm/music/%1").arg(name));
+            QList<int> similar = similarArtists.value(artist);
+            if (!similarArtists.contains(artist)) {
+                similar = {(artist + 1) % m_artists, (artist + 2) % m_artists};
+            }
+            QJsonArray artists;
+            for (int i = 0; i < similar.size() && i < count; ++i) {
+                artists.append(artistJson(similar.at(i)));
+            }
+            info = withList(info, QStringLiteral("similarArtist"), artists);
+        }
+        return jsonResponse(subsonicOk({{"artistInfo2", info}}));
+    }
     if (endpoint == QLatin1String("getAlbum")) {
         const QStringList parts = request.query.queryItemValue(QStringLiteral("id")).mid(2).split(QLatin1Char('-'));
         if (parts.size() != 2) {

@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core/library/homeliststore.h"
 
+#include "core/library/sqlmigrations.h"
+
+#include <QDir>
+#include <QFile>
+#include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QTemporaryDir>
 #include <QTest>
@@ -31,6 +36,30 @@ QStringList idsOf(const QList<Album> &albums)
         ids.append(album.id);
     }
     return ids;
+}
+/// Make a library cache file of an older schema version: the first "version" migrations of the application, and nothing more.
+/// The next LibraryStore::open() then applies the later migrations.
+bool makeDatabaseOfVersion(const QString &path, int version)
+{
+    QTemporaryDir migrations;
+    const QString source = QStringLiteral(":/araeplay/library/migrations");
+    const QStringList files = QDir(source).entryList({QStringLiteral("*.sql")}, QDir::Files, QDir::Name);
+    for (int i = 0; i < version && i < files.size(); ++i) {
+        if (!QFile::copy(source + QLatin1Char('/') + files.at(i), migrations.filePath(files.at(i)))) {
+            return false;
+        }
+    }
+    const QString connection = QStringLiteral("old-version-") + QString::number(version);
+    bool ok = false;
+    {
+        QSqlDatabase database = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection);
+        database.setDatabaseName(path);
+        QString error;
+        ok = database.open() && applyMigrations(database, migrations.path(), &error);
+        database.close();
+    }
+    QSqlDatabase::removeDatabase(connection);
+    return ok;
 }
 } // namespace
 
@@ -122,16 +151,9 @@ private Q_SLOTS:
     {
         QTemporaryDir directory;
         const QString path = directory.filePath(QStringLiteral("library.sqlite"));
-        {
-            LibraryStore library;
-            QVERIFY(library.open(path));
-            QSqlQuery query(library.connection());
-            QVERIFY(query.exec(QStringLiteral("DROP TABLE home_list")));
-            QVERIFY(query.exec(QStringLiteral("DROP TABLE home_list_state")));
-            QVERIFY(query.exec(QStringLiteral("PRAGMA user_version = 9")));
-        }
+        QVERIFY(makeDatabaseOfVersion(path, 9));
         LibraryStore library;
-        QVERIFY(library.open(path));
+        QVERIFY2(library.open(path), qPrintable(library.lastError()));
         QVERIFY(HomeListStore(library).save(QStringLiteral("recent"), {albumWithId(QStringLiteral("a"))}, 1));
         QCOMPARE(HomeListStore(library).load(QStringLiteral("recent")).albums.size(), 1);
     }

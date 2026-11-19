@@ -79,6 +79,14 @@ public:
     /// Navidrome gives an empty list to a user who has played nothing, so the lists are empty at first.
     QStringList recentAlbumIds;
     QStringList frequentAlbumIds;
+    /// The server has an external source for artist info (like Navidrome with Last.fm). When false, getArtistInfo2 answers an empty element.
+    bool artistInfoAvailable = true;
+    /// The biography that getArtistInfo2 gives, as HTML. An empty text gives a long text of the artist with a link, like the text of Last.fm.
+    QString artistBiography;
+    /// The similar artists of an artist by number, as artist numbers. An artist with no entry has the next two artists of the library.
+    QHash<int, QList<int>> similarArtists;
+    /// The calls of getArtistInfo2 that arrived, in order. An entry is "id count".
+    QStringList artistInfoCalls;
     /// The calls of getAlbumList2 that arrived, in order. An entry is "type size offset". The sync adds entries too.
     QStringList albumListCalls;
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
+import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import local.arae.araeplay.app
 
@@ -70,16 +71,25 @@ Kirigami.Page {
 
         Item {
             width: grid.contentAreaWidth
-            height: head.implicitHeight + Kirigami.Units.largeSpacing * 2
+            height: column.implicitHeight + Kirigami.Units.largeSpacing * 2
 
-            ArtistHeader {
-                id: head
+            ColumnLayout {
+                id: column
 
                 x: Kirigami.Units.largeSpacing
                 y: Kirigami.Units.largeSpacing
                 width: parent.width - Kirigami.Units.largeSpacing * 2
-                artistId: root.artistId
-                artistName: root.title
+                spacing: Kirigami.Units.largeSpacing
+
+                ArtistHeader {
+                    Layout.fillWidth: true
+                    artistId: root.artistId
+                    artistName: root.title
+                }
+                ArtistInfoSection {
+                    Layout.fillWidth: true
+                    artistId: root.artistId
+                }
             }
         }
     }

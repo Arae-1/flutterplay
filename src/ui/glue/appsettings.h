@@ -43,6 +43,9 @@ class AppSettings : public QObject
     Q_PROPERTY(bool closeToTray READ closeToTray WRITE setCloseToTray NOTIFY closeToTrayChanged)
     /// Show the artist images of the server. When this is off, no request for an artist image is made. Off by default.
     Q_PROPERTY(bool artistImages READ artistImages WRITE setArtistImages NOTIFY artistImagesChanged)
+    /// Show the biography and the similar artists on the page of an artist. The server may fetch them from outside services, so this is
+    /// off by default. When it is off, no request for artist info is made (see ArtistInfoSource). It is independent of artistImages.
+    Q_PROPERTY(bool artistInfo READ artistInfo WRITE setArtistInfo NOTIFY artistInfoChanged)
     /// The colours of the windows come from the cover of the song that plays (see DynamicTheme). Off by default: the application uses the colours of the system.
     Q_PROPERTY(bool dynamicTheme READ dynamicTheme WRITE setDynamicTheme NOTIFY dynamicThemeChanged)
     /// A notification of the desktop shows each new song while the main window is not active. On by default.
@@ -102,6 +105,11 @@ public:
         return m_artistImages;
     }
     void setArtistImages(bool enabled);
+    bool artistInfo() const
+    {
+        return m_artistInfo;
+    }
+    void setArtistInfo(bool enabled);
     bool dynamicTheme() const
     {
         return m_dynamicTheme;
@@ -230,6 +238,7 @@ Q_SIGNALS:
     void sidePanelWidthChanged();
     void closeToTrayChanged();
     void artistImagesChanged();
+    void artistInfoChanged();
     void dynamicThemeChanged();
     void notifyOnSongChangeChanged();
     void queueClockTimesChanged();
@@ -261,6 +270,7 @@ private:
     bool m_queueClockTimes;
     bool m_closeToTray;
     bool m_artistImages;
+    bool m_artistInfo;
     bool m_dynamicTheme;
     bool m_notifyOnSongChange;
     bool m_notifyGroupEvents;

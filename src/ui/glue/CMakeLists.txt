@@ -3,6 +3,7 @@
 araeplay_add_module(uiglue
     SOURCES
         annotations.cpp
+        artistinfosource.cpp
         appsettings.cpp
         closetotray.cpp
         coverartimageprovider.cpp

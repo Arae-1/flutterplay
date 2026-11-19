@@ -397,6 +397,30 @@ private Q_SLOTS:
         QTRY_VERIFY(!box->property("checked").toBool());
     }
 
+    void theGeneralCategorySwitchesArtistInfoAndNotTheImages()
+    {
+        UiFixture fixture(configFile("artistinfo"));
+        QVERIFY(fixture.load());
+        QVERIFY(openSettings(fixture.window, QStringLiteral("general")));
+        QQuickWindow *settings = settingsWindow(fixture.window);
+        QQuickItem *box = nullptr;
+        QTRY_VERIFY((box = itemNamed(settings, QStringLiteral("artistInfoBox"))) != nullptr);
+        // The option is off at first, and it has its own switch next to the one of the images.
+        QVERIFY(!box->property("checked").toBool());
+        QVERIFY(!fixture.settings.artistInfo());
+        QCOMPARE(box->property("text").toString(), QStringLiteral("Show artist info"));
+        QVERIFY(itemNamed(settings, QStringLiteral("artistImagesBox")) != box);
+
+        click(settings, box);
+        QVERIFY(fixture.settings.artistInfo());
+        QVERIFY(!fixture.settings.artistImages());
+        QVERIFY(box->property("checked").toBool());
+
+        confirmReset(settings);
+        QVERIFY(!fixture.settings.artistInfo());
+        QTRY_VERIFY(!box->property("checked").toBool());
+    }
+
     void closeToTrayIsOffWhenNoTrayIsAvailable()
     {
         UiFixture fixture(configFile("notray"));

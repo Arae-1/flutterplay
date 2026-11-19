@@ -24,6 +24,9 @@ araeplay_add_ui_test(tst_uirender)
 # Acts as a user does: key presses and clicks in the window, and the navigation between pages.
 araeplay_add_ui_test(tst_uinavigation)
 
+# The artist info on the page of an artist: the biography, the links, the similar artists, and the option that turns them on.
+araeplay_add_ui_test(tst_uiartistinfo)
+
 # The Home page: the rows of albums, the cache, and the offline mode.
 araeplay_add_ui_test(tst_uihome)
 

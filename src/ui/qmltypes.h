@@ -7,6 +7,7 @@
 #include "core/library/librarymodel.h"
 #include "core/library/libraryservice.h"
 #include "ui/glue/annotations.h"
+#include "ui/glue/artistinfosource.h"
 #include "ui/glue/appsettings.h"
 #include "ui/glue/discordcontroller.h"
 #include "ui/glue/dynamictheme.h"
@@ -62,6 +63,13 @@ struct HomeAlbumListForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::HomeAlbumList)
     QML_NAMED_ELEMENT(HomeAlbumList)
+};
+
+/// The information about one artist for its page. The page makes the object and gives it the session.
+struct ArtistInfoSourceForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::ArtistInfoSource)
+    QML_NAMED_ELEMENT(ArtistInfoSource)
 };
 
 struct LibraryServiceForeign {

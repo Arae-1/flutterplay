@@ -2,6 +2,7 @@
 #pragma once
 
 #include "core/api/apierror.h"
+#include "core/api/artistinfo.h"
 #include "core/api/httptransport.h"
 #include "core/api/records.h"
 #include "core/api/serverprofile.h"
@@ -97,9 +98,12 @@ public:
     /// Search the artists, albums, and songs on the server. "count" is the largest number of results of each kind.
     /// The call only reads. An empty query returns everything on Navidrome, so callers send a query with text.
     void search(const QString &query, int count, QObject *context, Callback<SearchResults> done);
-    /// Songs that are like the songs of an artist (getSimilarSongs2). The call takes an artist id.
+    /// Songs that are like a song, an album, or an artist (getSimilarSongs2). The call takes the id of one of them.
     /// Navidrome needs an external source for this (Last.fm). Without it, the list is empty.
-    void getSimilarSongs(const QString &artistId, int count, QObject *context, Callback<QList<Song>> done);
+    void getSimilarSongs(const QString &id, int count, QObject *context, Callback<QList<Song>> done);
+    /// The biography and the similar artists of an artist (getArtistInfo2). "count" is the most similar artists. Navidrome may ask outside
+    /// services for this, so call it only when the user allowed it.
+    void getArtistInfo(const QString &artistId, int count, QObject *context, Callback<ArtistInfo> done);
     /// One song (getSong). A song that the server does not have gives the error kind Server with the code 70.
     void getSong(const QString &songId, QObject *context, Callback<Song> done);
     /// Random songs from the whole library (getRandomSongs). "size" is at most kMaxRandomSongs.

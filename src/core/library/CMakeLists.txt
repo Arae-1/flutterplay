@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 araeplay_add_module(library
     SOURCES
+        artistinfostore.cpp
         artistinitials.cpp
         coverartcache.cpp
         homeliststore.cpp
@@ -30,6 +31,7 @@ qt_add_resources(araeplay_library araeplay_library_migrations
         migrations/0008_write_queue_sending.sql
         migrations/0009_sort_keys.sql
         migrations/0010_home_lists.sql
+        migrations/0011_artist_info.sql
         profile_migrations/0001_initial.sql
         profile_migrations/0002_plain_http_confirmation.sql
         profile_migrations/0003_profile_name.sql
