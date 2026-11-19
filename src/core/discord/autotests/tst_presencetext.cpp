@@ -10,9 +10,9 @@ namespace
 TrackInfo sample()
 {
     TrackInfo track;
-    track.title = QStringLiteral("Midnight City");
-    track.artist = QStringLiteral("M83");
-    track.album = QStringLiteral("Hurry Up");
+    track.title = QStringLiteral("Song One");
+    track.artist = QStringLiteral("Artist One");
+    track.album = QStringLiteral("Album One");
     track.genre = QStringLiteral("Electronic");
     track.year = 2011;
     track.trackNumber = 3;
@@ -38,9 +38,9 @@ private Q_SLOTS:
     void everyPlaceholderTakesItsValue()
     {
         const TrackInfo track = sample();
-        QCOMPARE(expandTemplate(QStringLiteral("{title}"), track, 1.0), QStringLiteral("Midnight City"));
-        QCOMPARE(expandTemplate(QStringLiteral("{artist}"), track, 1.0), QStringLiteral("M83"));
-        QCOMPARE(expandTemplate(QStringLiteral("{album}"), track, 1.0), QStringLiteral("Hurry Up"));
+        QCOMPARE(expandTemplate(QStringLiteral("{title}"), track, 1.0), QStringLiteral("Song One"));
+        QCOMPARE(expandTemplate(QStringLiteral("{artist}"), track, 1.0), QStringLiteral("Artist One"));
+        QCOMPARE(expandTemplate(QStringLiteral("{album}"), track, 1.0), QStringLiteral("Album One"));
         QCOMPARE(expandTemplate(QStringLiteral("{year}"), track, 1.0), QStringLiteral("2011"));
         QCOMPARE(expandTemplate(QStringLiteral("{track}"), track, 1.0), QStringLiteral("3"));
         QCOMPARE(expandTemplate(QStringLiteral("{duration}"), track, 1.0), QStringLiteral("4:03"));
@@ -59,17 +59,17 @@ private Q_SLOTS:
 
     void severalPlaceholdersAndPlainText()
     {
-        QCOMPARE(expandTemplate(QStringLiteral("{artist} - {album} ({year}) #{track}"), sample(), 1.0), QStringLiteral("M83 - Hurry Up (2011) #3"));
+        QCOMPARE(expandTemplate(QStringLiteral("{artist} - {album} ({year}) #{track}"), sample(), 1.0), QStringLiteral("Artist One - Album One (2011) #3"));
     }
 
     void unknownPlaceholdersStayAsText()
     {
-        QCOMPARE(expandTemplate(QStringLiteral("{nope} {title}"), sample(), 1.0), QStringLiteral("{nope} Midnight City"));
+        QCOMPARE(expandTemplate(QStringLiteral("{nope} {title}"), sample(), 1.0), QStringLiteral("{nope} Song One"));
         QCOMPARE(expandTemplate(QStringLiteral("{Title}"), sample(), 1.0), QStringLiteral("{Title}")); // The names are case sensitive.
         QCOMPARE(expandTemplate(QStringLiteral("{}"), sample(), 1.0), QStringLiteral("{}"));
         QCOMPARE(expandTemplate(QStringLiteral("{title"), sample(), 1.0), QStringLiteral("{title"));
         QCOMPARE(expandTemplate(QStringLiteral("title}"), sample(), 1.0), QStringLiteral("title}"));
-        QCOMPARE(expandTemplate(QStringLiteral("{{title}}"), sample(), 1.0), QStringLiteral("{Midnight City}"));
+        QCOMPARE(expandTemplate(QStringLiteral("{{title}}"), sample(), 1.0), QStringLiteral("{Song One}"));
     }
 
     void valuesThatAreNotKnownGiveNothing()
@@ -111,7 +111,7 @@ private Q_SLOTS:
 
     void textIsTrimmed()
     {
-        QCOMPARE(renderField(QStringLiteral("  {title}  "), sample(), 1.0), QStringLiteral("Midnight City"));
+        QCOMPARE(renderField(QStringLiteral("  {title}  "), sample(), 1.0), QStringLiteral("Song One"));
     }
 
     void controlCharactersBecomeSpaces()

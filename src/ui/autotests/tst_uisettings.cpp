@@ -574,10 +574,11 @@ private Q_SLOTS:
         QTRY_VERIFY((field = itemNamed(settings, QStringLiteral("playingDetailsField"))) != nullptr);
         QTRY_VERIFY((preview = itemNamed(settings, QStringLiteral("playingPreviewCardDetails"))) != nullptr);
         QTRY_VERIFY((statePreview = itemNamed(settings, QStringLiteral("playingPreviewCardState"))) != nullptr);
-        QCOMPARE(preview->property("text").toString(), QStringLiteral("Midnight City"));
+        // No server and no song: the card shows the template.
+        QCOMPARE(preview->property("text").toString(), QStringLiteral("{title}"));
 
         fixture.discord->setPlayingDetails(QStringLiteral("{title} / {nope}"));
-        QTRY_COMPARE(preview->property("text").toString(), QStringLiteral("Midnight City / {nope}"));
+        QTRY_COMPARE(preview->property("text").toString(), QStringLiteral("{title} / {nope}"));
         QTRY_COMPARE(field->property("text").toString(), QStringLiteral("{title} / {nope}"));
         fixture.discord->setPlayingState(QStringLiteral("   "));
         QTRY_VERIFY(!statePreview->isVisible());
@@ -589,6 +590,50 @@ private Q_SLOTS:
         QCOMPARE(fixture.discord->playingState(), QStringLiteral("{artist}"));
         QCOMPARE(fixture.discord->applicationId(), QStringLiteral("700000000000000001"));
         QTRY_COMPARE(field->property("text").toString(), QStringLiteral("{title}"));
+    }
+
+    void thePreviewCardsShowTheSongsOfTheUser()
+    {
+        UiFixture fixture(configFile("discordsongs"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(openSettings(fixture.window, QStringLiteral("discord")));
+        QQuickWindow *settings = settingsWindow(fixture.window);
+        QQuickItem *playing = nullptr;
+        QQuickItem *paused = nullptr;
+        QTRY_VERIFY((playing = itemNamed(settings, QStringLiteral("playingPreviewCardDetails"))) != nullptr);
+        QTRY_VERIFY((paused = itemNamed(settings, QStringLiteral("pausedPreviewCardState"))) != nullptr);
+        fixture.discord->setPlayingDetails(QStringLiteral("{title}"));
+        fixture.discord->setPausedState(QStringLiteral("Paused · {artist}"));
+
+        // Nothing plays: the first song of the library.
+        QTRY_COMPARE(playing->property("text").toString(), QStringLiteral("Song 0000-0-00"));
+        QCOMPARE(paused->property("text").toString(), QStringLiteral("Paused · Artist 0000"));
+
+        // A song plays: both cards use it.
+        fixture.playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 2);
+        QTRY_COMPARE(playing->property("text").toString(), QStringLiteral("Song 0000-0-02"));
+        QCOMPARE(paused->property("text").toString(), QStringLiteral("Paused · Artist 0000"));
+
+        // The song changes: the cards change.
+        fixture.playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 3);
+        QTRY_COMPARE(playing->property("text").toString(), QStringLiteral("Song 0000-0-03"));
+
+        // The song is paused: the cards keep it.
+        fixture.playback.controller()->pause();
+        QCOMPARE(playing->property("text").toString(), QStringLiteral("Song 0000-0-03"));
+    }
+
+    void thePreviewCardsShowThePlaceholdersForAnEmptyLibrary()
+    {
+        UiFixture fixture(configFile("discordempty"), 0, 0, 0);
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(openSettings(fixture.window, QStringLiteral("discord")));
+        QQuickWindow *settings = settingsWindow(fixture.window);
+        QQuickItem *playing = nullptr;
+        QTRY_VERIFY((playing = itemNamed(settings, QStringLiteral("playingPreviewCardDetails"))) != nullptr);
+        QCOMPARE(playing->property("text").toString(), QStringLiteral("{title}"));
     }
 
     void theDiscordLabelsAlignWithTheirBoxesAndEachSectionHasOneCard()

@@ -21,6 +21,20 @@ using State = DiscordClient::State;
 namespace
 {
 const QString kId = QStringLiteral("700000000000000001");
+
+Song makeSong(int number)
+{
+    Song song;
+    song.id = QStringLiteral("s%1").arg(number);
+    song.title = QStringLiteral("Song %1").arg(number);
+    song.artistName = QStringLiteral("Artist %1").arg(number);
+    song.albumName = QStringLiteral("Album %1").arg(number);
+    song.genre = QStringLiteral("Genre %1").arg(number);
+    song.year = 2000 + number;
+    song.trackNumber = number;
+    song.durationMs = 61'000;
+    return song;
+}
 } // namespace
 
 class TestDiscordController : public QObject
@@ -204,13 +218,39 @@ private Q_SLOTS:
         QCOMPARE(f->discord->statusDisplay(), 2);
     }
 
-    void previewUsesASampleSong()
+    void previewKeepsThePlaceholdersWithoutAnySong()
     {
         auto f = makeFixture(newConfigPath());
-        QCOMPARE(f->discord->preview(QStringLiteral("{title} - {artist}")), QStringLiteral("Midnight City - M83"));
+        QCOMPARE(f->discord->preview(QStringLiteral("{title} - {artist}")), QStringLiteral("{title} - {artist}"));
         QCOMPARE(f->discord->preview(QStringLiteral("{unknown}")), QStringLiteral("{unknown}"));
         QVERIFY(f->discord->preview(QStringLiteral("  ")).isEmpty());
         QCOMPARE(f->discord->preview(QString(300, QLatin1Char('x'))).size(), 128);
+    }
+
+    void previewUsesTheLastSongOfTheQueue()
+    {
+        auto f = makeFixture(newConfigPath());
+        QSignalSpy previewChanged(f->discord.get(), &DiscordController::previewChanged);
+        f->controller->restore({makeSong(1), makeSong(2)}, 0, 0);
+        QTRY_VERIFY(f->controller->hasSong());
+        QVERIFY(previewChanged.count() > 0);
+        const QString text = QStringLiteral("{title} / {artist} / {album} / {year} / {track} / {genre}");
+        QCOMPARE(f->discord->preview(text), QStringLiteral("Song 1 / Artist 1 / Album 1 / 2001 / 1 / Genre 1"));
+
+        // The preview follows the song.
+        previewChanged.clear();
+        f->controller->restore({makeSong(1), makeSong(2)}, 1, 0);
+        QTRY_COMPARE(f->discord->preview(QStringLiteral("{title}")), QStringLiteral("Song 2"));
+        QVERIFY(previewChanged.count() > 0);
+    }
+
+    void previewUsesTheDurationOfTheSong()
+    {
+        auto f = makeFixture(newConfigPath());
+        f->controller->restore({makeSong(1)}, 0, 0);
+        QTRY_VERIFY(f->controller->hasSong());
+        QCOMPARE(f->discord->preview(QStringLiteral("{duration}")), QStringLiteral("1:01"));
+        QCOMPARE(f->discord->preview(QStringLiteral("{speed}")), QStringLiteral("1x"));
     }
 
     void resetKeepsTheIdAndTheSwitch()

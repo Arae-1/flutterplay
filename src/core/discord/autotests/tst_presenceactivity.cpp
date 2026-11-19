@@ -22,9 +22,9 @@ PresenceState state(PresenceState::Kind kind, qint64 positionMs = 0, double spee
 {
     PresenceState result;
     result.kind = kind;
-    result.track.title = QStringLiteral("Midnight City");
-    result.track.artist = QStringLiteral("M83");
-    result.track.album = QStringLiteral("Hurry Up");
+    result.track.title = QStringLiteral("Song One");
+    result.track.artist = QStringLiteral("Artist One");
+    result.track.album = QStringLiteral("Album One");
     result.track.durationMs = 240'000;
     result.positionMs = positionMs;
     result.speed = speed;
@@ -66,10 +66,10 @@ private Q_SLOTS:
     {
         const auto activity = buildActivity(settings(), state(PresenceState::Kind::Playing), kNow);
         QVERIFY(activity);
-        QCOMPARE(activity->details, QStringLiteral("Midnight City"));
-        QCOMPARE(activity->state, QStringLiteral("M83"));
+        QCOMPARE(activity->details, QStringLiteral("Song One"));
+        QCOMPARE(activity->state, QStringLiteral("Artist One"));
         QCOMPARE(activity->largeImage, QStringLiteral("araeplay"));
-        QCOMPARE(activity->largeText, QStringLiteral("Hurry Up"));
+        QCOMPARE(activity->largeText, QStringLiteral("Album One"));
         QVERIFY(activity->smallImage.isEmpty());
     }
 
@@ -79,7 +79,7 @@ private Q_SLOTS:
         paused.smallImageKey = QStringLiteral("pause");
         const auto activity = buildActivity(paused, state(PresenceState::Kind::Paused, 30'000), kNow);
         QVERIFY(activity);
-        QCOMPARE(activity->state, QStringLiteral("Paused · M83"));
+        QCOMPARE(activity->state, QStringLiteral("Paused · Artist One"));
         QCOMPARE(activity->smallImage, QStringLiteral("pause"));
         QCOMPARE(activity->smallText, QStringLiteral("Paused"));
         QVERIFY(!activity->start);

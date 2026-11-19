@@ -8,9 +8,12 @@
 #include <QObject>
 #include <QString>
 
+#include <optional>
+
 namespace Araeplay
 {
 class PlaybackController;
+class Session;
 
 /// The settings page "Discord" and the Rich Presence of Discord (see PresenceObserver).
 ///
@@ -40,6 +43,8 @@ class DiscordController : public QObject
     Q_PROPERTY(int statusDisplay READ statusDisplay WRITE setStatusDisplay NOTIFY changed)
     /// The state of the connection, a DiscordClient::State: 0 off, 1 not found, 2 connecting, 3 connected, 4 rejected.
     Q_PROPERTY(int connectionState READ connectionState NOTIFY connectionStateChanged)
+    /// A number that changes when the song of the previews changes. A binding that reads it shows the new previews.
+    Q_PROPERTY(int previewRevision READ previewRevision NOTIFY previewChanged)
 
 public:
     /// The controller and the configuration must outlive the object.
@@ -135,7 +140,16 @@ public:
         return static_cast<int>(m_observer.client()->state());
     }
 
-    /// What a template gives for a sample song. An empty text means that the field is not sent.
+    /// Take the first song of the library from the session, for the previews when no song is loaded.
+    /// The session must outlive the object.
+    void bindSession(Session *session);
+    int previewRevision() const
+    {
+        return m_previewRevision;
+    }
+    /// What a template gives for the song of the previews, with the code of the real activity. The song is, in this order: the song that the
+    /// player holds (it plays now, or it played last, or the application restored it), the first song of the library, none. Without a song,
+    /// the placeholders stay in the text. An empty text means that the field is not sent.
     Q_INVOKABLE QString preview(const QString &text) const;
     /// Set the texts, the image keys, and the timer options to their defaults. The switch and the application ID stay.
     Q_INVOKABLE void resetToDefaults();
@@ -146,12 +160,19 @@ public:
 Q_SIGNALS:
     void changed();
     void connectionStateChanged();
+    void previewChanged();
 
 private:
     /// Use new settings: keep them in the configuration, give them to the observer, and tell the page.
     void apply(const PresenceSettings &settings);
     void store() const;
+    /// Read the first song of the library again.
+    void readLibrarySong();
+    void changePreview();
 
+    Session *m_session = nullptr;
+    std::optional<TrackInfo> m_librarySong;
+    int m_previewRevision = 0;
     KSharedConfig::Ptr m_config;
     PresenceObserver m_observer;
 };

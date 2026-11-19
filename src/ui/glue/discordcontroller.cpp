@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/glue/discordcontroller.h"
 
+#include "core/library/libraryservice.h"
+#include "core/player/playbackcontroller.h"
+#include "ui/glue/session.h"
+
 #include <KConfigGroup>
 
 #include <algorithm>
@@ -48,19 +52,6 @@ PresenceSettings readSettings(const KConfigGroup &group)
     return s;
 }
 
-/// A song for the preview of a template.
-TrackInfo sampleTrack()
-{
-    TrackInfo track;
-    track.title = QStringLiteral("Midnight City");
-    track.artist = QStringLiteral("M83");
-    track.album = QStringLiteral("Hurry Up, We're Dreaming");
-    track.genre = QStringLiteral("Electronic");
-    track.year = 2011;
-    track.trackNumber = 3;
-    track.durationMs = 243'000;
-    return track;
-}
 } // namespace
 
 DiscordController::DiscordController(PlaybackController *playback, KSharedConfig::Ptr config, QObject *parent)
@@ -69,6 +60,11 @@ DiscordController::DiscordController(PlaybackController *playback, KSharedConfig
     , m_observer(playback)
 {
     connect(m_observer.client(), &DiscordClient::stateChanged, this, &DiscordController::connectionStateChanged);
+    // The song of the previews follows the song of the player.
+    connect(playback, &PlaybackController::currentSongChanged, this, &DiscordController::changePreview);
+    connect(playback, &PlaybackController::currentSongInfoChanged, this, &DiscordController::changePreview);
+    connect(playback, &PlaybackController::durationChanged, this, &DiscordController::changePreview);
+    connect(playback, &PlaybackController::engineSpeedChanged, this, &DiscordController::changePreview);
     m_observer.setSettings(readSettings(KConfigGroup(m_config, kGroup)));
 }
 
@@ -202,9 +198,61 @@ void DiscordController::setStatusDisplay(int statusText)
     apply(s);
 }
 
+void DiscordController::changePreview()
+{
+    ++m_previewRevision;
+    Q_EMIT previewChanged();
+}
+
+void DiscordController::bindSession(Session *session)
+{
+    m_session = session;
+    connect(session, &Session::libraryChanged, this, [this]() {
+        readLibrarySong();
+        if (LibraryService *library = m_session->library()) {
+            connect(library, &LibraryService::libraryChanged, this, &DiscordController::readLibrarySong, Qt::UniqueConnection);
+        }
+    });
+    readLibrarySong();
+    if (LibraryService *library = session->library()) {
+        connect(library, &LibraryService::libraryChanged, this, &DiscordController::readLibrarySong, Qt::UniqueConnection);
+    }
+}
+
+void DiscordController::readLibrarySong()
+{
+    LibraryService *library = m_session ? m_session->library() : nullptr;
+    if (!library) {
+        m_librarySong.reset();
+        changePreview();
+        return;
+    }
+    LibraryQuery query;
+    query.entity = LibraryEntity::Song;
+    library->run<std::optional<TrackInfo>>(
+        [query](LibraryStore &store) -> std::optional<TrackInfo> {
+            const QVariantList rows = store.fetch(query, 0, 1);
+            if (rows.isEmpty()) {
+                return std::nullopt;
+            }
+            return PresenceObserver::trackFromSong(rows.constFirst().value<Song>());
+        },
+        this,
+        [this](std::optional<TrackInfo> track) {
+            m_librarySong = std::move(track);
+            changePreview();
+        });
+}
+
 QString DiscordController::preview(const QString &text) const
 {
-    return renderField(text, sampleTrack(), 1.0);
+    if (const std::optional<TrackInfo> track = m_observer.loadedTrack()) {
+        return renderField(text, *track, m_observer.currentSpeed());
+    }
+    if (m_librarySong) {
+        return renderField(text, *m_librarySong, 1.0);
+    }
+    return fitFieldText(text);
 }
 
 void DiscordController::resetToDefaults()

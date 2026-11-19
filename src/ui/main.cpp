@@ -123,6 +123,7 @@ int main(int argc, char *argv[])
     DynamicThemeForeign::instance = &dynamicTheme;
     // Off by default: the object makes no connection to Discord until the user turns it on.
     Araeplay::DiscordController discord(playback.controller(), KSharedConfig::openConfig());
+    discord.bindSession(&session);
     DiscordForeign::instance = &discord;
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &discord, &Araeplay::DiscordController::shutdown);
     // Off by default: the player has no measurement filter and no timer runs until the user turns the visualiser on and the bar shows it.

@@ -160,6 +160,7 @@ public:
         discord = std::make_unique<DiscordController>(playback.controller(), KSharedConfig::openConfig(configPath, KConfig::SimpleConfig));
         // No test talks to a real Discord: the client looks only in an empty folder of the test.
         discord->observer()->client()->setSocketDirectories({data.path()});
+        discord->bindSession(&session);
         DiscordForeign::instance = discord.get();
         visualiser = std::make_unique<VisualiserController>(playback.player(), playback.controller(), KSharedConfig::openConfig(configPath, KConfig::SimpleConfig));
         VisualiserForeign::instance = visualiser.get();

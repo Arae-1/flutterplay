@@ -5,7 +5,7 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import local.arae.araeplay.app
 
-/// A small card that shows how the activity looks for a sample song.
+/// A small card that shows how the activity looks for the song of the user.
 Rectangle {
     id: root
 
@@ -15,10 +15,10 @@ Rectangle {
     property string largeText
     property string smallText
 
-    readonly property string detailsText: Discord.preview(detailsLine)
-    readonly property string stateText: Discord.preview(stateLine)
-    readonly property string largeImageText: Discord.preview(largeText)
-    readonly property string smallImageText: Discord.preview(smallText)
+    readonly property string detailsText: (Discord.previewRevision, Discord.preview(detailsLine))
+    readonly property string stateText: (Discord.previewRevision, Discord.preview(stateLine))
+    readonly property string largeImageText: (Discord.previewRevision, Discord.preview(largeText))
+    readonly property string smallImageText: (Discord.previewRevision, Discord.preview(smallText))
 
     implicitWidth: Kirigami.Units.gridUnit * 18
     implicitHeight: row.implicitHeight + Kirigami.Units.largeSpacing * 2

@@ -78,23 +78,47 @@ void PresenceObserver::shutdown()
     m_client.stop();
 }
 
+TrackInfo PresenceObserver::trackFromSong(const Song &song)
+{
+    TrackInfo track;
+    track.title = song.title;
+    track.artist = song.artistName;
+    track.album = song.albumName;
+    track.genre = song.genre;
+    track.year = song.year;
+    track.trackNumber = song.trackNumber;
+    track.durationMs = song.durationMs;
+    return track;
+}
+
+std::optional<TrackInfo> PresenceObserver::loadedTrack() const
+{
+    if (!m_controller->hasSong()) {
+        return std::nullopt;
+    }
+    TrackInfo track = trackFromSong(m_controller->queue()->currentSong());
+    if (m_controller->durationMs() > 0) {
+        track.durationMs = m_controller->durationMs();
+    }
+    return track;
+}
+
+double PresenceObserver::currentSpeed() const
+{
+    return quantized(m_controller->engineSpeed());
+}
+
 PresenceState PresenceObserver::currentState() const
 {
     PresenceState state;
-    if (!m_played || !m_controller->hasSong()) {
+    const std::optional<TrackInfo> track = loadedTrack();
+    if (!m_played || !track) {
         return state;
     }
-    const Song song = m_controller->queue()->currentSong();
     state.kind = m_controller->isPlaying() ? PresenceState::Kind::Playing : PresenceState::Kind::Paused;
-    state.track.title = song.title;
-    state.track.artist = song.artistName;
-    state.track.album = song.albumName;
-    state.track.genre = song.genre;
-    state.track.year = song.year;
-    state.track.trackNumber = song.trackNumber;
-    state.track.durationMs = m_controller->durationMs() > 0 ? m_controller->durationMs() : song.durationMs;
+    state.track = *track;
     state.positionMs = m_controller->positionMs();
-    state.speed = quantized(m_controller->engineSpeed());
+    state.speed = currentSpeed();
     return state;
 }
 

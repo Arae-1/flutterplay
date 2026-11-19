@@ -12,6 +12,7 @@
 namespace Araeplay
 {
 class PlaybackController;
+struct Song;
 
 /// Keeps the activity of Discord equal to the playback of a controller.
 ///
@@ -53,6 +54,14 @@ public:
 
     /// The state of the playback as the activity sees it now.
     PresenceState currentState() const;
+
+    /// The song that the controller holds now (it plays, it is paused, or the application restored it), with the real duration.
+    /// Empty when the controller holds no song. The settings page uses this for its previews.
+    std::optional<TrackInfo> loadedTrack() const;
+    /// The speed of the playback with two decimals.
+    double currentSpeed() const;
+    /// The values of the placeholders for a song.
+    static TrackInfo trackFromSong(const Song &song);
 
     /// The time between the last event and the update. The default is 500 ms.
     void setDebounceMs(int ms);
