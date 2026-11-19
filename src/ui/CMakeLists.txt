@@ -1,117 +1,123 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 add_subdirectory(glue)
 
-# Add the QML module of the application to an executable. The executable and the test of the UI share the module.
-function(araeplay_add_app_qml target)
-    ecm_add_qml_module(${target}
-        URI local.arae.araeplay.app
-        OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/qml/${target}/local/arae/araeplay/app
-        GENERATE_PLUGIN_SOURCE)
+# The QML module of the application. One static library holds the module. The executable and all tests of the UI link this library,
+# so the QML files are compiled one time.
+add_library(araeplay_appqml STATIC)
+ecm_add_qml_module(araeplay_appqml
+    URI local.arae.araeplay.app
+    OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/qml/local/arae/araeplay/app
+    GENERATE_PLUGIN_SOURCE)
+add_library(Araeplay::appqml ALIAS araeplay_appqml)
 
-    set(dir ${CMAKE_CURRENT_FUNCTION_LIST_DIR})
-    target_sources(${target} PRIVATE ${dir}/qmltypes.h)
-    target_include_directories(${target} PRIVATE ${dir})
+set(dir ${CMAKE_CURRENT_SOURCE_DIR})
+target_sources(araeplay_appqml PRIVATE ${dir}/qmltypes.h)
+target_include_directories(araeplay_appqml PRIVATE ${dir})
 
-    set_source_files_properties(${dir}/qml/Hearts.qml ${dir}/qml/ScrollPositions.qml ${dir}/qml/Navigation.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(${dir}/qml/Hearts.qml ${dir}/qml/ScrollPositions.qml ${dir}/qml/Navigation.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
-    ecm_target_qml_sources(${target} SOURCES
-        ${dir}/qml/Main.qml
-        ${dir}/qml/MiniPlayerWindow.qml
-        ${dir}/qml/Hearts.qml
-        ${dir}/qml/ModeMenuItem.qml
-        ${dir}/qml/ModeToggle.qml
-        ${dir}/qml/PlaybackModeButton.qml
-        ${dir}/qml/NowPlayingBar.qml
-        ${dir}/qml/TransportButtons.qml
-        ${dir}/qml/CurrentFavoriteButton.qml
-        ${dir}/qml/EqualizerModule.qml
-        ${dir}/qml/FavoriteButton.qml
-        ${dir}/qml/HeartIcon.qml
-        ${dir}/qml/ScrollingText.qml
-        ${dir}/qml/ScrollMemory.qml
-        ${dir}/qml/WheelScroll.qml
-        ${dir}/qml/ScrollPositions.qml
-        ${dir}/qml/Navigation.qml
-        ${dir}/qml/NameLink.qml
-        ${dir}/qml/NameLine.qml
-        ${dir}/qml/FavoriteMenuItem.qml
-        ${dir}/qml/PlaybackSettingsPage.qml
-        ${dir}/qml/StarRating.qml
-        ${dir}/qml/NowPlayingModule.qml
-        ${dir}/qml/PanelModule.qml
-        ${dir}/qml/QueueList.qml
-        ${dir}/qml/QueueModule.qml
-        ${dir}/qml/QueueImportDialog.qml
-        ${dir}/qml/SearchBox.qml
-        ${dir}/qml/SeekBar.qml
-        ${dir}/qml/SidePanel.qml
-        ${dir}/qml/SongDelegate.qml
-        ${dir}/qml/SongMenu.qml
-        ${dir}/qml/AddToPlaylistMenu.qml
-        ${dir}/qml/NewPlaylistDialog.qml
-        ${dir}/qml/AlbumGrid.qml
-        ${dir}/qml/AudioSettingsPage.qml
-        ${dir}/qml/GeneralSettingsPage.qml
-        ${dir}/qml/LibrarySettingsPage.qml
-        ${dir}/qml/ServerSettingsPage.qml
-        ${dir}/qml/SettingsPage.qml
-        ${dir}/qml/SettingsWindow.qml
-        ${dir}/qml/AlbumsPage.qml
-        ${dir}/qml/ArtistHeader.qml
-        ${dir}/qml/ArtistImage.qml
-        ${dir}/qml/ArtistList.qml
-        ${dir}/qml/ArtistsPage.qml
-        ${dir}/qml/CoverArt.qml
-        ${dir}/qml/FavoritesPage.qml
-        ${dir}/qml/GenreList.qml
-        ${dir}/qml/GenresPage.qml
-        ${dir}/qml/GroupModule.qml
-        ${dir}/qml/GroupOverview.qml
-        ${dir}/qml/DiscordSettingsPage.qml
-        ${dir}/qml/DiscordTemplateField.qml
-        ${dir}/qml/DiscordPreviewCard.qml
-        ${dir}/qml/GroupPage.qml
-        ${dir}/qml/HostGroupDialog.qml
-        ${dir}/qml/JoinGroupDialog.qml
-        ${dir}/qml/LatencyOffsetControl.qml
-        ${dir}/qml/LeaveGroupButton.qml
-        ${dir}/qml/LyricsModule.qml
-        ${dir}/qml/OfflineAction.qml
-        ${dir}/qml/OfflineBadge.qml
-        ${dir}/qml/OfflineBar.qml
-        ${dir}/qml/OfflineButton.qml
-        ${dir}/qml/OfflineFolderDialog.qml
-        ${dir}/qml/OfflineSettingsPage.qml
-        ${dir}/qml/OfflineMenuItem.qml
-        ${dir}/qml/OfflinePopup.qml
-        ${dir}/qml/OfflineStateIcon.qml
-        ${dir}/qml/PlayAction.qml
-        ${dir}/qml/PlayMenu.qml
-        ${dir}/qml/PlaylistList.qml
-        ${dir}/qml/RefreshAction.qml
-        ${dir}/qml/PlaylistsPage.qml
-        ${dir}/qml/SearchPage.qml
-        ${dir}/qml/SetupPage.qml
-        ${dir}/qml/SongList.qml
-        ${dir}/qml/SongsPage.qml
-        ${dir}/qml/SortBar.qml
-        ${dir}/qml/SortControl.qml
-        ${dir}/qml/SortState.qml
-        ${dir}/qml/SpeedButton.qml
-        ${dir}/qml/SyncStatusBar.qml
-        ${dir}/qml/ColourButton.qml
-        ${dir}/qml/VisualiserSettingsPage.qml
-        ${dir}/qml/VisualiserStrip.qml)
+ecm_target_qml_sources(araeplay_appqml SOURCES
+    ${dir}/qml/Main.qml
+    ${dir}/qml/MiniPlayerWindow.qml
+    ${dir}/qml/Hearts.qml
+    ${dir}/qml/ModeMenuItem.qml
+    ${dir}/qml/ModeToggle.qml
+    ${dir}/qml/PlaybackModeButton.qml
+    ${dir}/qml/NowPlayingBar.qml
+    ${dir}/qml/TransportButtons.qml
+    ${dir}/qml/CurrentFavoriteButton.qml
+    ${dir}/qml/EqualizerModule.qml
+    ${dir}/qml/FavoriteButton.qml
+    ${dir}/qml/HeartIcon.qml
+    ${dir}/qml/ScrollingText.qml
+    ${dir}/qml/ScrollMemory.qml
+    ${dir}/qml/WheelScroll.qml
+    ${dir}/qml/ScrollPositions.qml
+    ${dir}/qml/Navigation.qml
+    ${dir}/qml/NameLink.qml
+    ${dir}/qml/NameLine.qml
+    ${dir}/qml/FavoriteMenuItem.qml
+    ${dir}/qml/PlaybackSettingsPage.qml
+    ${dir}/qml/StarRating.qml
+    ${dir}/qml/NowPlayingModule.qml
+    ${dir}/qml/PanelModule.qml
+    ${dir}/qml/QueueList.qml
+    ${dir}/qml/QueueModule.qml
+    ${dir}/qml/QueueImportDialog.qml
+    ${dir}/qml/SearchBox.qml
+    ${dir}/qml/SeekBar.qml
+    ${dir}/qml/SidePanel.qml
+    ${dir}/qml/SongDelegate.qml
+    ${dir}/qml/SongMenu.qml
+    ${dir}/qml/AddToPlaylistMenu.qml
+    ${dir}/qml/NewPlaylistDialog.qml
+    ${dir}/qml/AlbumGrid.qml
+    ${dir}/qml/AudioSettingsPage.qml
+    ${dir}/qml/GeneralSettingsPage.qml
+    ${dir}/qml/LibrarySettingsPage.qml
+    ${dir}/qml/ServerSettingsPage.qml
+    ${dir}/qml/SettingsPage.qml
+    ${dir}/qml/SettingsWindow.qml
+    ${dir}/qml/AlbumsPage.qml
+    ${dir}/qml/ArtistHeader.qml
+    ${dir}/qml/ArtistImage.qml
+    ${dir}/qml/ArtistList.qml
+    ${dir}/qml/ArtistsPage.qml
+    ${dir}/qml/CoverArt.qml
+    ${dir}/qml/FavoritesPage.qml
+    ${dir}/qml/GenreList.qml
+    ${dir}/qml/GenresPage.qml
+    ${dir}/qml/GroupModule.qml
+    ${dir}/qml/GroupOverview.qml
+    ${dir}/qml/DiscordSettingsPage.qml
+    ${dir}/qml/DiscordTemplateField.qml
+    ${dir}/qml/DiscordPreviewCard.qml
+    ${dir}/qml/GroupPage.qml
+    ${dir}/qml/HostGroupDialog.qml
+    ${dir}/qml/JoinGroupDialog.qml
+    ${dir}/qml/LatencyOffsetControl.qml
+    ${dir}/qml/LeaveGroupButton.qml
+    ${dir}/qml/LyricsModule.qml
+    ${dir}/qml/OfflineAction.qml
+    ${dir}/qml/OfflineBadge.qml
+    ${dir}/qml/OfflineBar.qml
+    ${dir}/qml/OfflineButton.qml
+    ${dir}/qml/OfflineFolderDialog.qml
+    ${dir}/qml/OfflineSettingsPage.qml
+    ${dir}/qml/OfflineMenuItem.qml
+    ${dir}/qml/OfflinePopup.qml
+    ${dir}/qml/OfflineStateIcon.qml
+    ${dir}/qml/PlayAction.qml
+    ${dir}/qml/PlayMenu.qml
+    ${dir}/qml/PlaylistList.qml
+    ${dir}/qml/RefreshAction.qml
+    ${dir}/qml/PlaylistsPage.qml
+    ${dir}/qml/SearchPage.qml
+    ${dir}/qml/SetupPage.qml
+    ${dir}/qml/SongList.qml
+    ${dir}/qml/SongsPage.qml
+    ${dir}/qml/SortBar.qml
+    ${dir}/qml/SortControl.qml
+    ${dir}/qml/SortState.qml
+    ${dir}/qml/SpeedButton.qml
+    ${dir}/qml/SyncStatusBar.qml
+    ${dir}/qml/ColourButton.qml
+    ${dir}/qml/VisualiserSettingsPage.qml
+    ${dir}/qml/VisualiserStrip.qml)
 
-    target_link_libraries(${target} PRIVATE
-        Araeplay::uiglue
-        Qt6::Quick
-        Qt6::Qml
-        Qt6::QuickControls2)
+target_link_libraries(araeplay_appqml PUBLIC
+    Araeplay::uiglue
+    Qt6::Quick
+    Qt6::Qml
+    Qt6::QuickControls2)
+
+# Link the module with its plugin target. The plugin target makes the static registration of the module part of the program.
+function(araeplay_link_app_qml target)
+    target_link_libraries(${target} PRIVATE Araeplay::appqml araeplay_appqmlplugin)
 endfunction()
 
 add_executable(araeplay)
-araeplay_add_app_qml(araeplay)
+araeplay_link_app_qml(araeplay)
 
 target_sources(araeplay PRIVATE main.cpp)
 
