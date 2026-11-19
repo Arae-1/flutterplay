@@ -24,6 +24,7 @@
 #include "ui/glue/search.h"
 #include "ui/glue/session.h"
 #include "ui/glue/trayicon.h"
+#include "ui/glue/visualisercontroller.h"
 #include "ui/glue/autotests/fakenotificationsender.h"
 #include "ui/glue/autotests/fakeshortcutregistry.h"
 #include "ui/glue/autotests/faketrayitem.h"
@@ -89,6 +90,7 @@ public:
         OfflineForeign::instance = nullptr;
         DynamicThemeForeign::instance = nullptr;
         DiscordForeign::instance = nullptr;
+        VisualiserForeign::instance = nullptr;
     }
 
     /// Start the server and the player, and load the window. The window shows the setup page.
@@ -159,6 +161,8 @@ public:
         // No test talks to a real Discord: the client looks only in an empty folder of the test.
         discord->observer()->client()->setSocketDirectories({data.path()});
         DiscordForeign::instance = discord.get();
+        visualiser = std::make_unique<VisualiserController>(playback.player(), playback.controller(), KSharedConfig::openConfig(configPath, KConfig::SimpleConfig));
+        VisualiserForeign::instance = visualiser.get();
 
         engine.addImageProvider(QStringLiteral("cover"), coverProvider ? coverProvider : new CoverArtImageProvider(&session));
         KLocalization::setupLocalizedContext(&engine);
@@ -212,6 +216,7 @@ public:
     std::unique_ptr<OfflineController> offlineController; ///< Made in load().
     std::unique_ptr<DynamicTheme> dynamicTheme; ///< Made in load().
     std::unique_ptr<DiscordController> discord; ///< Made in load().
+    std::unique_ptr<VisualiserController> visualiser; ///< Made in load().
     std::unique_ptr<TrayIcon> tray; ///< Made in load(). The item is a fake one.
     Testing::FakeTrayItem *trayItem = nullptr;
     Testing::FakeWindowState windowState{true}; ///< The window counts as active, so the group events are messages in the window.

@@ -26,6 +26,8 @@
 #include "ui/glue/sortoptions.h"
 #include "ui/glue/streamformat.h"
 #include "ui/glue/trayicon.h"
+#include "ui/glue/visualisercontroller.h"
+#include "ui/glue/visualiseritem.h"
 
 #include <QJSEngine>
 #include <QQmlEngine>
@@ -298,6 +300,29 @@ public:
         QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
         return instance;
     }
+};
+
+struct VisualiserForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::VisualiserController)
+    QML_NAMED_ELEMENT(Visualiser)
+    QML_SINGLETON
+
+public:
+    /// The application makes the object and sets it here before it loads the QML.
+    inline static Araeplay::VisualiserController *instance = nullptr;
+
+    static Araeplay::VisualiserController *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+struct VisualiserItemForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::VisualiserItem)
+    QML_NAMED_ELEMENT(VisualiserItem)
 };
 
 struct DynamicThemeForeign {

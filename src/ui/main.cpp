@@ -5,6 +5,7 @@
 #include "ui/glue/closetotray.h"
 #include "ui/glue/coverartimageprovider.h"
 #include "ui/glue/discordcontroller.h"
+#include "ui/glue/visualisercontroller.h"
 #include "ui/glue/dynamictheme.h"
 #include "ui/glue/globalshortcuts.h"
 #include "ui/glue/kdeshortcutregistry.h"
@@ -124,6 +125,9 @@ int main(int argc, char *argv[])
     Araeplay::DiscordController discord(playback.controller(), KSharedConfig::openConfig());
     DiscordForeign::instance = &discord;
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &discord, &Araeplay::DiscordController::shutdown);
+    // Off by default: the player has no measurement filter and no timer runs until the user turns the visualiser on and the bar shows it.
+    Araeplay::VisualiserController visualiser(playback.player(), playback.controller(), KSharedConfig::openConfig());
+    VisualiserForeign::instance = &visualiser;
     Araeplay::OfflineBinding offlineBinding(&session, &offline, lyrics.service(), &settings);
     Araeplay::OfflineController offlineController(&session, &offline, &settings);
     OfflineForeign::instance = &offlineController;

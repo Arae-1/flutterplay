@@ -98,7 +98,10 @@ function(araeplay_add_app_qml target)
         ${dir}/qml/SortControl.qml
         ${dir}/qml/SortState.qml
         ${dir}/qml/SpeedButton.qml
-        ${dir}/qml/SyncStatusBar.qml)
+        ${dir}/qml/SyncStatusBar.qml
+        ${dir}/qml/ColourButton.qml
+        ${dir}/qml/VisualiserSettingsPage.qml
+        ${dir}/qml/VisualiserStrip.qml)
 
     target_link_libraries(${target} PRIVATE
         Araeplay::uiglue

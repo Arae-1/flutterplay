@@ -300,3 +300,18 @@ target_link_libraries(tst_uioffline PRIVATE
 add_test(NAME tst_uioffline COMMAND tst_uioffline)
 set_tests_properties(tst_uioffline PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent")
+
+# The strip of the visualiser in the bar and its settings page.
+add_executable(tst_uivisualiser tst_uivisualiser.cpp)
+araeplay_add_app_qml(tst_uivisualiser)
+target_link_libraries(tst_uivisualiser PRIVATE
+    Araeplay::testing
+    Araeplay::integration
+    Qt6::Test
+    Qt6::Widgets
+    KF6::I18n
+    KF6::I18nQml
+    KF6::IconThemes)
+add_test(NAME tst_uivisualiser COMMAND tst_uivisualiser)
+set_tests_properties(tst_uivisualiser PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent")

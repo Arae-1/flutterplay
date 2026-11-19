@@ -131,6 +131,11 @@ public:
     {
         return &m_equalizer;
     }
+    /// The player of the application, for the objects that add a filter to it (the visualiser).
+    MpvPlayer *player()
+    {
+        return &m_player;
+    }
     ReplayGain *replayGain()
     {
         return &m_replayGain;

@@ -40,6 +40,9 @@ araeplay_add_module(uiglue
         songlinks.cpp
         sortoptions.cpp
         trayicon.cpp
+        visualisercontroller.cpp
+        visualisergeometry.cpp
+        visualiseritem.cpp
         trayitem.cpp
         windowactions.cpp
         windowstate.cpp

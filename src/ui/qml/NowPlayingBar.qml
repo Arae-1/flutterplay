@@ -165,12 +165,36 @@ ColumnLayout {
                     Layout.alignment: Qt.AlignVCenter
                 }
 
-                SeekBar {
+                // The seek bar is in the middle of the cell. The strip of the visualiser is in the free space below the slider, so it adds
+                // no width and no height to the bar. The narrow bar has no strip: its seek bar is in a row of its own.
+                Item {
                     visible: !root.narrow
-                    Layout.alignment: Qt.AlignVCenter
                     Layout.fillWidth: true
+                    Layout.fillHeight: true
                     Layout.preferredWidth: Kirigami.Units.gridUnit * 12
                     Layout.minimumWidth: Kirigami.Units.gridUnit * 8
+                    implicitHeight: seekBar.implicitHeight
+
+                    SeekBar {
+                        id: seekBar
+
+                        objectName: "barSeekBar"
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                    VisualiserStrip {
+                        objectName: "visualiserStrip"
+                        allowed: !root.narrow
+                        // The strip starts where the slider starts.
+                        anchors.left: parent.left
+                        anchors.leftMargin: seekBar.timeWidth + Kirigami.Units.smallSpacing
+                        anchors.right: parent.right
+                        anchors.rightMargin: seekBar.timeWidth + Kirigami.Units.smallSpacing
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: Kirigami.Units.smallSpacing
+                        height: Kirigami.Units.gridUnit
+                    }
                 }
 
                 // The name of the group, while the device is in a group. A click opens the page of the group.
