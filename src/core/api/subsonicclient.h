@@ -130,6 +130,13 @@ public:
     /// Set the rating of a song, from 1 to 5. A rating of 0 removes it.
     void setRating(const QString &songId, int rating, QObject *context, Callback<Nothing> done);
 
+    /// Read all bookmarks of the user from the server.
+    void getBookmarks(QObject *context, Callback<QList<Bookmark>> done);
+    /// Create or update a bookmark for a song at a position in milliseconds.
+    void createBookmark(const QString &songId, qint64 positionMs, const QString &comment, QObject *context, Callback<Nothing> done);
+    /// Delete the bookmark of a song on the server.
+    void deleteBookmark(const QString &songId, QObject *context, Callback<Nothing> done);
+
 private:
     using EnvelopeCallback = std::function<void(ApiResult<QJsonObject>)>;
     struct SendOptions {

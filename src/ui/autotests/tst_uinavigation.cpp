@@ -395,7 +395,7 @@ private Q_SLOTS:
         fixture.engine.globalObject().setProperty(QStringLiteral("testWindow"), fixture.engine.newQObject(fixture.window));
         const QJSValue result = fixture.engine.evaluate(QStringLiteral(
             "testWindow.globalDrawer.actions.filter(function(a) { return !a.separator; }).map(function(a) { return a.text; }).join('|')"));
-        QCOMPARE(result.toString(), QStringLiteral("Home|Albums|Artists|Songs|Genres|Playlists|Favorites|History|Listen together"));
+        QCOMPARE(result.toString(), QStringLiteral("Home|Albums|Artists|Songs|Genres|Playlists|Favorites|History|Listen together|Bookmarks"));
     }
 
     /// In offline mode the entry "Listen together" is off, with a tooltip. The other entries stay on. A manual offline

@@ -545,6 +545,44 @@ private Q_SLOTS:
         QCOMPARE(int(SubsonicParser::parsePlayQueue(object(R"({})")).error().kind), int(ApiError::Kind::Parse));
         QCOMPARE(int(SubsonicParser::parsePlayQueueByIndex(object(R"({"playQueue":{}})")).error().kind), int(ApiError::Kind::Parse));
     }
+
+    void bookmarksParseEntryAndSongFallback()
+    {
+        const auto result = SubsonicParser::parseBookmarks(object(
+            R"({"bookmarks":{"bookmark":[
+                {"position":45000,"username":"ann","comment":"Good part","created":"2026-11-19T08:00:00Z","changed":"2026-11-19T09:00:00Z","entry":{"id":"s1","title":"One","duration":180}},
+                {"position":12000,"username":"ann","song":{"id":"s2","title":"Two"}}
+            ]}})"));
+        QVERIFY(result.ok());
+        QCOMPARE(result.value().size(), 2);
+
+        const Bookmark &first = result.value().at(0);
+        QCOMPARE(first.entry.id, QStringLiteral("s1"));
+        QCOMPARE(first.entry.title, QStringLiteral("One"));
+        QCOMPARE(first.entry.durationMs, 180'000);
+        QCOMPARE(first.positionMs, 45'000);
+        QCOMPARE(first.comment, QStringLiteral("Good part"));
+        QCOMPARE(first.username, QStringLiteral("ann"));
+        QCOMPARE(first.createdAt, QStringLiteral("2026-11-19T08:00:00Z"));
+        QCOMPARE(first.changedAt, QStringLiteral("2026-11-19T09:00:00Z"));
+
+        const Bookmark &second = result.value().at(1);
+        QCOMPARE(second.entry.id, QStringLiteral("s2"));
+        QCOMPARE(second.entry.title, QStringLiteral("Two"));
+        QCOMPARE(second.positionMs, 12'000);
+        QVERIFY(second.comment.isEmpty());
+    }
+
+    void emptyBookmarksAndMissingElement()
+    {
+        const auto empty = SubsonicParser::parseBookmarks(object(R"({"bookmarks":{}})"));
+        QVERIFY(empty.ok());
+        QVERIFY(empty.value().isEmpty());
+
+        const auto missing = SubsonicParser::parseBookmarks(object(R"({})"));
+        QVERIFY(!missing.ok());
+        QCOMPARE(int(missing.error().kind), int(ApiError::Kind::Parse));
+    }
 };
 
 QTEST_APPLESS_MAIN(TestSubsonicParser)

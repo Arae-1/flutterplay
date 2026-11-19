@@ -932,6 +932,69 @@ private Q_SLOTS:
         QCOMPARE(byIndex.result().value().songs.size(), 2);
     }
 
+    void bookmarksEndpointsSendArgumentsAndParseReply()
+    {
+        MockHttpServer server;
+        QVERIFY(server.start());
+        server.setHandler([](const MockRequest &request) {
+            if (request.path == QLatin1String("/rest/getOpenSubsonicExtensions")) {
+                return json(okBody(R"("openSubsonicExtensions":[{"name":"formPost","versions":[1]}])"));
+            }
+            if (request.path == QLatin1String("/rest/getBookmarks")) {
+                return json(okBody(R"("bookmarks":{"bookmark":[{"position":15000,"username":"ann","comment":"Solo","entry":{"id":"s1","title":"One"}}]})"));
+            }
+            return json(okBody());
+        });
+
+        SubsonicClient client(profileFor(server.url()), kPassword, &m_transport);
+
+        Capture<QList<Bookmark>> list;
+        client.getBookmarks(this, list.callback());
+        QTRY_VERIFY(list.done());
+        QVERIFY(list.result().ok());
+        QCOMPARE(list.result().value().size(), 1);
+        QCOMPARE(list.result().value().first().entry.id, QStringLiteral("s1"));
+        QCOMPARE(list.result().value().first().positionMs, 15'000);
+        QCOMPARE(list.result().value().first().comment, QStringLiteral("Solo"));
+
+        Capture<Nothing> created;
+        client.createBookmark(QStringLiteral("s1"), 15'000, QStringLiteral("My note"), this, created.callback());
+        QTRY_VERIFY(created.done());
+        QVERIFY(created.result().ok());
+        const MockRequest createReq = server.requests().last();
+        QCOMPARE(createReq.method, QByteArray("GET"));
+        QCOMPARE(createReq.path, QStringLiteral("/rest/createBookmark"));
+        QCOMPARE(createReq.query.queryItemValue(QStringLiteral("id")), QStringLiteral("s1"));
+        QCOMPARE(createReq.query.queryItemValue(QStringLiteral("position")), QStringLiteral("15000"));
+        QCOMPARE(createReq.query.queryItemValue(QStringLiteral("comment"), QUrl::FullyDecoded), QStringLiteral("My note"));
+
+        Capture<Nothing> deleted;
+        client.deleteBookmark(QStringLiteral("s1"), this, deleted.callback());
+        QTRY_VERIFY(deleted.done());
+        QVERIFY(deleted.result().ok());
+        const MockRequest deleteReq = server.requests().last();
+        QCOMPARE(deleteReq.path, QStringLiteral("/rest/deleteBookmark"));
+        QCOMPARE(deleteReq.query.queryItemValue(QStringLiteral("id")), QStringLiteral("s1"));
+
+        bool detected = false;
+        client.detectCapabilities(this, [&detected]() {
+            detected = true;
+        });
+        QTRY_VERIFY(detected);
+
+        Capture<Nothing> postCreated;
+        client.createBookmark(QStringLiteral("s2"), 30'000, QString(), this, postCreated.callback());
+        QTRY_VERIFY(postCreated.done());
+        const MockRequest postReq = server.requests().last();
+        QCOMPARE(postReq.method, QByteArray("POST"));
+        QCOMPARE(postReq.path, QStringLiteral("/rest/createBookmark"));
+        QVERIFY(postReq.query.isEmpty());
+        const QUrlQuery body(QString::fromUtf8(postReq.body));
+        QCOMPARE(body.queryItemValue(QStringLiteral("id")), QStringLiteral("s2"));
+        QCOMPARE(body.queryItemValue(QStringLiteral("position")), QStringLiteral("30000"));
+        QVERIFY(!body.hasQueryItem(QStringLiteral("comment")));
+    }
+
     void callbackDoesNotRunAfterTheContextIsDeleted()
     {
         MockHttpServer server;

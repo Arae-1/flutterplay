@@ -156,7 +156,8 @@ private Q_SLOTS:
                                 QStringLiteral("PlaylistsPage"),
                                 QStringLiteral("FavoritesPage"),
                                 QStringLiteral("HistoryPage"),
-                                QStringLiteral("GroupPage")};
+                                QStringLiteral("GroupPage"),
+                                QStringLiteral("BookmarksPage")};
         const QList<int> widths{window->minimumWidth(), 800, 1400};
         // An empty name stands for a closed side panel.
         const QStringList modules = qEnvironmentVariable("ARAEPLAY_LAYOUT_MODULES", QStringLiteral("none,queue,nowplaying,equalizer,group")).split(QLatin1Char(','));

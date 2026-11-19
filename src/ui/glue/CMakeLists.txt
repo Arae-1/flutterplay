@@ -5,6 +5,7 @@ araeplay_add_module(uiglue
         annotations.cpp
         artistinfosource.cpp
         appsettings.cpp
+        bookmarks.cpp
         closetotray.cpp
         coverartimageprovider.cpp
         discordcontroller.cpp

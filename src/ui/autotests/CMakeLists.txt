@@ -95,3 +95,6 @@ araeplay_add_ui_test(tst_uivisualiser)
 
 # The submenu, custom dialog, badge, tooltip, and group states of the sleep timer.
 araeplay_add_ui_test(tst_uisleeptimer)
+
+# The bookmarks page, dialog, playback mode menu item, and offline states.
+araeplay_add_ui_test(tst_uibookmarks)

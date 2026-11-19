@@ -470,4 +470,27 @@ ApiResult<ServerPlayQueue> parsePlayQueueByIndex(const QJsonObject &response)
     queue.currentIndex = index >= 0 && index < queue.songs.size() ? index : (queue.songs.isEmpty() ? -1 : 0);
     return queue;
 }
+
+Bookmark parseBookmark(const QJsonObject &object)
+{
+    Bookmark bookmark;
+    const QJsonValue entryValue = object.value(QStringLiteral("entry"));
+    const QJsonObject entryObject = entryValue.isObject() ? entryValue.toObject() : object.value(QStringLiteral("song")).toObject();
+    bookmark.entry = parseSong(entryObject);
+    bookmark.positionMs = std::max<qint64>(0, object.value(QStringLiteral("position")).toInteger());
+    bookmark.comment = text(object, QStringLiteral("comment"));
+    bookmark.username = text(object, QStringLiteral("username"));
+    bookmark.createdAt = text(object, QStringLiteral("created"));
+    bookmark.changedAt = text(object, QStringLiteral("changed"));
+    return bookmark;
+}
+
+ApiResult<QList<Bookmark>> parseBookmarks(const QJsonObject &response)
+{
+    const auto object = requireObject(response, QStringLiteral("bookmarks"));
+    if (!object.ok()) {
+        return object.error();
+    }
+    return parseArray<Bookmark>(object.value(), QStringLiteral("bookmark"), parseBookmark);
+}
 } // namespace Araeplay::SubsonicParser

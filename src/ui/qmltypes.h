@@ -9,6 +9,7 @@
 #include "ui/glue/annotations.h"
 #include "ui/glue/artistinfosource.h"
 #include "ui/glue/appsettings.h"
+#include "ui/glue/bookmarks.h"
 #include "ui/glue/discordcontroller.h"
 #include "ui/glue/dynamictheme.h"
 #include "group/groupbrowser.h"
@@ -219,6 +220,23 @@ public:
     inline static Araeplay::Playlists *instance = nullptr;
 
     static Araeplay::Playlists *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+struct BookmarksForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Bookmarks)
+    QML_NAMED_ELEMENT(Bookmarks)
+    QML_SINGLETON
+
+public:
+    /// The application makes the bookmarks object and sets it here before it loads the QML.
+    inline static Araeplay::Bookmarks *instance = nullptr;
+
+    static Araeplay::Bookmarks *create(QQmlEngine *, QJSEngine *)
     {
         QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
         return instance;

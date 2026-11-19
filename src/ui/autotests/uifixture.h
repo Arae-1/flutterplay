@@ -10,6 +10,7 @@
 #include "testing/memorycredentialstore.h"
 #include "ui/glue/annotations.h"
 #include "ui/glue/appsettings.h"
+#include "ui/glue/bookmarks.h"
 #include "ui/glue/discordcontroller.h"
 #include "ui/glue/coverartimageprovider.h"
 #include "ui/glue/dynamictheme.h"
@@ -83,6 +84,7 @@ public:
         ScrobblerForeign::instance = nullptr;
         AnnotationsForeign::instance = nullptr;
         PlaylistsForeign::instance = nullptr;
+        BookmarksForeign::instance = nullptr;
         AppSettingsForeign::instance = nullptr;
         TrayIconForeign::instance = nullptr;
         GlobalShortcutsForeign::instance = nullptr;
@@ -124,12 +126,14 @@ public:
         scrobbler = std::make_unique<Scrobbler>(&session, &playback);
         annotations = std::make_unique<Annotations>(&session, &playback, &search);
         playlists = std::make_unique<Playlists>(&session, &playback);
+        bookmarks = std::make_unique<Bookmarks>(&session, &playback);
         SessionForeign::instance = &session;
         PlaybackForeign::instance = &playback;
         SearchForeign::instance = &search;
         ScrobblerForeign::instance = scrobbler.get();
         AnnotationsForeign::instance = annotations.get();
         PlaylistsForeign::instance = playlists.get();
+        BookmarksForeign::instance = bookmarks.get();
         AppSettingsForeign::instance = &settings;
         auto fakeItem = std::make_unique<Testing::FakeTrayItem>();
         trayItem = fakeItem.get();
@@ -211,6 +215,7 @@ public:
     std::unique_ptr<Scrobbler> scrobbler; ///< Made in load(), when the playback object is ready.
     std::unique_ptr<Annotations> annotations;
     std::unique_ptr<Playlists> playlists;
+    std::unique_ptr<Bookmarks> bookmarks;
     /// The options of the lrclib client. A test sets them before load(). The default address is the real service, which no test may use:
     /// the default here is an address that no server listens on.
     LrclibClient::Options lrclibOptions = defaultTestLrclibOptions();

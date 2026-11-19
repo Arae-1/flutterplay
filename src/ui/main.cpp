@@ -2,6 +2,7 @@
 #include "integration/credentialstore.h"
 #include "ui/glue/annotations.h"
 #include "ui/glue/appsettings.h"
+#include "ui/glue/bookmarks.h"
 #include "ui/glue/closetotray.h"
 #include "ui/glue/coverartimageprovider.h"
 #include "ui/glue/discordcontroller.h"
@@ -101,6 +102,9 @@ int main(int argc, char *argv[])
 
     Araeplay::Playlists playlists(&session, &playback);
     PlaylistsForeign::instance = &playlists;
+
+    Araeplay::Bookmarks bookmarks(&session, &playback);
+    BookmarksForeign::instance = &bookmarks;
 
     Araeplay::Scrobbler scrobbler(&session, &playback);
     ScrobblerForeign::instance = &scrobbler;

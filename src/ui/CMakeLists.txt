@@ -71,6 +71,8 @@ ecm_target_qml_sources(araeplay_appqml SOURCES
     ${dir}/qml/ArtistImage.qml
     ${dir}/qml/ArtistList.qml
     ${dir}/qml/ArtistsPage.qml
+    ${dir}/qml/BookmarkDialog.qml
+    ${dir}/qml/BookmarksPage.qml
     ${dir}/qml/CoverArt.qml
     ${dir}/qml/FavoritesPage.qml
     ${dir}/qml/GenreList.qml

@@ -494,6 +494,69 @@ MockResponse FakeNavidrome::handlePlayQueue(const QString &endpoint, const QUrlQ
     return jsonResponse(subsonicOk({{byIndex ? "playQueueByIndex" : "playQueue", queue}}));
 }
 
+MockResponse FakeNavidrome::handleBookmarks(const QString &endpoint, const QUrlQuery &parameters)
+{
+    if (endpoint == QLatin1String("getBookmarks")) {
+        QJsonArray list;
+        for (const StoredBookmark &bookmark : std::as_const(bookmarks)) {
+            const QJsonObject song = songJsonById(bookmark.songId);
+            if (song.isEmpty()) {
+                continue;
+            }
+            QJsonObject entry{
+                {"position", bookmark.positionMs},
+                {"username", bookmark.username.isEmpty() ? user : bookmark.username},
+                {"created", bookmark.created},
+                {"changed", bookmark.changed},
+                {"entry", song},
+            };
+            if (!bookmark.comment.isEmpty()) {
+                entry.insert(QStringLiteral("comment"), bookmark.comment);
+            }
+            list.append(entry);
+        }
+        return jsonResponse(subsonicOk({{"bookmarks", withList({}, QStringLiteral("bookmark"), list)}}));
+    }
+    if (endpoint == QLatin1String("createBookmark")) {
+        const QString id = parameters.queryItemValue(QStringLiteral("id"));
+        if (id.isEmpty() || !parameters.hasQueryItem(QStringLiteral("position"))) {
+            return jsonResponse(subsonicFailed(10, QStringLiteral("Required parameter is missing")));
+        }
+        bool ok = false;
+        const qint64 position = parameters.queryItemValue(QStringLiteral("position")).toLongLong(&ok);
+        if (!ok || position < 0) {
+            return jsonResponse(subsonicFailed(10, QStringLiteral("Invalid position")));
+        }
+        if (!knows(id) || !id.startsWith(QLatin1Char('s'))) {
+            return jsonResponse(subsonicFailed(70, QStringLiteral("Song not found")));
+        }
+        const QString comment = parameters.queryItemValue(QStringLiteral("comment"), QUrl::FullyDecoded);
+        const QString now = QStringLiteral("2026-11-19T10:00:00Z");
+        for (StoredBookmark &existing : bookmarks) {
+            if (existing.songId == id) {
+                existing.positionMs = position;
+                existing.comment = comment;
+                existing.changed = now;
+                return jsonResponse(subsonicOk({}));
+            }
+        }
+        bookmarks.append({id, position, comment, user, now, now});
+        return jsonResponse(subsonicOk({}));
+    }
+    // deleteBookmark
+    const QString id = parameters.queryItemValue(QStringLiteral("id"));
+    if (id.isEmpty()) {
+        return jsonResponse(subsonicFailed(10, QStringLiteral("Required parameter is missing")));
+    }
+    for (qsizetype i = 0; i < bookmarks.size(); ++i) {
+        if (bookmarks.at(i).songId == id) {
+            bookmarks.removeAt(i);
+            return jsonResponse(subsonicOk({}));
+        }
+    }
+    return jsonResponse(subsonicFailed(70, QStringLiteral("Bookmark not found")));
+}
+
 QByteArray FakeNavidrome::subsonicOk(const QJsonObject &content) const
 {
     QJsonObject response = content;
@@ -1035,6 +1098,9 @@ MockResponse FakeNavidrome::handleSubsonic(const MockRequest &request)
     }
     if (endpoint.endsWith(QLatin1String("PlayQueue")) || endpoint.endsWith(QLatin1String("PlayQueueByIndex"))) {
         return handlePlayQueue(endpoint, parameters);
+    }
+    if (endpoint == QLatin1String("getBookmarks") || endpoint == QLatin1String("createBookmark") || endpoint == QLatin1String("deleteBookmark")) {
+        return handleBookmarks(endpoint, parameters);
     }
     if (endpoint == QLatin1String("stream") && serveSongFiles) {
         return handleSongStream(request);

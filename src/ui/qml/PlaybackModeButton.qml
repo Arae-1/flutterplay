@@ -57,6 +57,10 @@ QQC2.ToolButton {
         id: sleepDialog
     }
 
+    BookmarkDialog {
+        id: bookmarkDialog
+    }
+
     QQC2.Menu {
         id: menu
 
@@ -121,6 +125,16 @@ QQC2.ToolButton {
         PlaySimilarMenuItem {
             itemId: Player.controller.hasSong ? Player.controller.currentSong.id : ""
             song: Player.controller.hasSong ? Player.controller.currentSong : undefined
+        }
+        QQC2.MenuItem {
+            objectName: "bookmarkPositionItem"
+            icon.name: "bookmark-new"
+            text: i18nc("@action:inmenu", "Bookmark position…")
+            enabled: Player.controller.hasSong && !Backend.offlineMode.offline
+            QQC2.ToolTip.text: i18nc("@info:tooltip", "Not available in offline mode")
+            QQC2.ToolTip.visible: hovered && Backend.offlineMode.offline
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+            onTriggered: bookmarkDialog.openDialog()
         }
     }
 }

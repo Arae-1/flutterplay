@@ -265,6 +265,25 @@ struct ServerInfo {
     bool openSubsonic = false;
 };
 
+/// A bookmark of a song on the server, as getBookmarks returns it.
+struct Bookmark {
+    Q_GADGET
+    Q_PROPERTY(Araeplay::Song entry MEMBER entry CONSTANT)
+    Q_PROPERTY(qint64 positionMs MEMBER positionMs)
+    Q_PROPERTY(QString comment MEMBER comment)
+    Q_PROPERTY(QString username MEMBER username)
+    Q_PROPERTY(QString createdAt MEMBER createdAt)
+    Q_PROPERTY(QString changedAt MEMBER changedAt)
+
+public:
+    Song entry;
+    qint64 positionMs = 0;
+    QString comment;
+    QString username;
+    QString createdAt;
+    QString changedAt;
+};
+
 /// One page of a list, with the total number of items on the server (-1 when unknown).
 template<typename T>
 struct Page {
@@ -278,3 +297,4 @@ Q_DECLARE_METATYPE(Araeplay::Album)
 Q_DECLARE_METATYPE(Araeplay::Song)
 Q_DECLARE_METATYPE(Araeplay::Genre)
 Q_DECLARE_METATYPE(Araeplay::Playlist)
+Q_DECLARE_METATYPE(Araeplay::Bookmark)

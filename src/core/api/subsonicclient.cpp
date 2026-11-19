@@ -372,4 +372,27 @@ void SubsonicClient::setRating(const QString &songId, int rating, QObject *conte
     parameters.addQueryItem(QStringLiteral("rating"), QString::number(qBound(0, rating, 5)));
     sendAction(QStringLiteral("setRating"), parameters, context, std::move(done));
 }
+
+void SubsonicClient::getBookmarks(QObject *context, Callback<QList<Bookmark>> done)
+{
+    call<QList<Bookmark>>(QStringLiteral("getBookmarks"), {}, context, SubsonicParser::parseBookmarks, std::move(done));
+}
+
+void SubsonicClient::createBookmark(const QString &songId, qint64 positionMs, const QString &comment, QObject *context, Callback<Nothing> done)
+{
+    QUrlQuery parameters;
+    parameters.addQueryItem(QStringLiteral("id"), songId);
+    parameters.addQueryItem(QStringLiteral("position"), QString::number(std::max<qint64>(0, positionMs)));
+    if (!comment.isEmpty()) {
+        parameters.addQueryItem(QStringLiteral("comment"), comment);
+    }
+    sendAction(QStringLiteral("createBookmark"), parameters, context, std::move(done));
+}
+
+void SubsonicClient::deleteBookmark(const QString &songId, QObject *context, Callback<Nothing> done)
+{
+    QUrlQuery parameters;
+    parameters.addQueryItem(QStringLiteral("id"), songId);
+    sendAction(QStringLiteral("deleteBookmark"), parameters, context, std::move(done));
+}
 } // namespace Araeplay

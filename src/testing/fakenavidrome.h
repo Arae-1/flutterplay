@@ -157,6 +157,17 @@ public:
     StoredPlayQueue playQueue;
     int playQueueSaves = 0; ///< The number of successful save calls.
 
+    /// A bookmark that the fake server stores for the user.
+    struct StoredBookmark {
+        QString songId;
+        qint64 positionMs = 0;
+        QString comment;
+        QString username;
+        QString created;
+        QString changed;
+    };
+    QList<StoredBookmark> bookmarks;
+
     /// The calls of the endpoint "scrobble" that the server accepted, in order.
     struct ScrobbleCall {
         QString songId;
@@ -245,6 +256,8 @@ private:
     /// The endpoints "getLyricsBySongId" and "getLyrics".
     MockResponse handleLyrics(const QString &endpoint, const QUrlQuery &parameters) const;
     MockResponse handlePlayQueue(const QString &endpoint, const QUrlQuery &parameters);
+    /// The endpoints "getBookmarks", "createBookmark", and "deleteBookmark".
+    MockResponse handleBookmarks(const QString &endpoint, const QUrlQuery &parameters);
     /// The endpoints "scrobble", "star", "unstar", and "setRating".
     MockResponse handleAnnotation(const QString &endpoint, const QUrlQuery &parameters);
     /// True when the id belongs to a generated song, album, or artist.

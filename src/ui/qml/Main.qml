@@ -357,6 +357,18 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    Connections {
+        target: Bookmarks
+
+        function onMessage(text: string): void {
+            root.showPassiveNotification(text);
+        }
+
+        function onErrorOccurred(text: string): void {
+            root.showPassiveNotification(text);
+        }
+    }
+
     // Quit while the device hosts a group: the quit ends the group for everyone.
     Connections {
         target: Player
@@ -569,6 +581,13 @@ Kirigami.ApplicationWindow {
                 tooltip: enabled ? "" : i18nc("@info:tooltip", "Not available in offline mode")
                 checked: root.currentSection === "GroupPage"
                 onTriggered: root.openPage("GroupPage")
+            },
+            Kirigami.Action {
+                objectName: "bookmarksAction"
+                text: i18nc("@action:button navigation", "Bookmarks")
+                icon.name: "bookmarks"
+                checked: root.currentSection === "BookmarksPage"
+                onTriggered: root.openPage("BookmarksPage")
             }
         ]
     }

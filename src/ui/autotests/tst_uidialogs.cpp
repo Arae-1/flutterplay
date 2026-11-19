@@ -106,6 +106,25 @@ private Q_SLOTS:
         QTRY_VERIFY(!dialog->property("visible").toBool());
         QVERIFY2(loopMessages().isEmpty(), qPrintable(loopMessages().join(QLatin1Char('\n'))));
     }
+
+    /// The dialog of a bookmark opens and closes.
+    void theBookmarkDialogMakesNoBindingLoop()
+    {
+        const QtMessageHandler previous = installHandler();
+        auto restore = qScopeGuard([previous]() {
+            qInstallMessageHandler(previous);
+        });
+        UiFixture fixture(m_config.filePath(QStringLiteral("bookmarkdialog")));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        auto *dialog = fixture.window->findChild<QObject *>(QStringLiteral("bookmarkDialog"));
+        QVERIFY(dialog);
+        QVERIFY(QMetaObject::invokeMethod(dialog, "openDialog"));
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QVERIFY2(loopMessages().isEmpty(), qPrintable(loopMessages().join(QLatin1Char('\n'))));
+    }
 };
 
 int main(int argc, char *argv[])
