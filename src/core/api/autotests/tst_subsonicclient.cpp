@@ -995,6 +995,92 @@ private Q_SLOTS:
         QVERIFY(!body.hasQueryItem(QStringLiteral("comment")));
     }
 
+    void internetRadioEndpointsSendArgumentsAndParseReply()
+    {
+        MockHttpServer server;
+        QVERIFY(server.start());
+        server.setHandler([](const MockRequest &request) {
+            if (request.path == QLatin1String("/rest/getOpenSubsonicExtensions")) {
+                return json(okBody(R"("openSubsonicExtensions":[{"name":"formPost","versions":[1]}])"));
+            }
+            if (request.path == QLatin1String("/rest/getInternetRadioStations")) {
+                return json(okBody(
+                    "\"internetRadioStations\":{\"internetRadioStation\":[{\"id\":\"r1\",\"name\":\"Jazz FM\",\"streamUrl\":\"https://jazz.example/live\",\"homepageUrl\":\"https://jazz.example\",\"coverArt\":\"rc1\"}]}"));
+            }
+            return json(okBody());
+        });
+
+        SubsonicClient client(profileFor(server.url()), kPassword, &m_transport);
+
+        Capture<QList<InternetRadioStation>> list;
+        client.getInternetRadioStations(this, list.callback());
+        QTRY_VERIFY(list.done());
+        QVERIFY(list.result().ok());
+        QCOMPARE(list.result().value().size(), 1);
+        QCOMPARE(list.result().value().first().id, QStringLiteral("r1"));
+        QCOMPARE(list.result().value().first().name, QStringLiteral("Jazz FM"));
+        QCOMPARE(list.result().value().first().streamUrl, QStringLiteral("https://jazz.example/live"));
+        QCOMPARE(list.result().value().first().homePageUrl, QStringLiteral("https://jazz.example"));
+        QCOMPARE(list.result().value().first().coverArtId, QStringLiteral("rc1"));
+
+        Capture<Nothing> created;
+        client.createInternetRadioStation(QStringLiteral("Indie Radio"),
+                                          QStringLiteral("https://indie.example/stream"),
+                                          QStringLiteral("https://indie.example"),
+                                          this,
+                                          created.callback());
+        QTRY_VERIFY(created.done());
+        QVERIFY(created.result().ok());
+        const MockRequest createReq = server.requests().last();
+        QCOMPARE(createReq.method, QByteArray("GET"));
+        QCOMPARE(createReq.path, QStringLiteral("/rest/createInternetRadioStation"));
+        QCOMPARE(createReq.query.queryItemValue(QStringLiteral("name"), QUrl::FullyDecoded), QStringLiteral("Indie Radio"));
+        QCOMPARE(createReq.query.queryItemValue(QStringLiteral("streamUrl"), QUrl::FullyDecoded), QStringLiteral("https://indie.example/stream"));
+        QCOMPARE(createReq.query.queryItemValue(QStringLiteral("homepageUrl"), QUrl::FullyDecoded), QStringLiteral("https://indie.example"));
+
+        Capture<Nothing> updated;
+        client.updateInternetRadioStation(QStringLiteral("r1"),
+                                          QStringLiteral("Jazz FM 2"),
+                                          QStringLiteral("http://jazz.example/stream2"),
+                                          QString(),
+                                          this,
+                                          updated.callback());
+        QTRY_VERIFY(updated.done());
+        QVERIFY(updated.result().ok());
+        const MockRequest updateReq = server.requests().last();
+        QCOMPARE(updateReq.path, QStringLiteral("/rest/updateInternetRadioStation"));
+        QCOMPARE(updateReq.query.queryItemValue(QStringLiteral("id")), QStringLiteral("r1"));
+        QCOMPARE(updateReq.query.queryItemValue(QStringLiteral("name"), QUrl::FullyDecoded), QStringLiteral("Jazz FM 2"));
+        QCOMPARE(updateReq.query.queryItemValue(QStringLiteral("streamUrl"), QUrl::FullyDecoded), QStringLiteral("http://jazz.example/stream2"));
+        QVERIFY(!updateReq.query.hasQueryItem(QStringLiteral("homepageUrl")));
+
+        Capture<Nothing> deleted;
+        client.deleteInternetRadioStation(QStringLiteral("r1"), this, deleted.callback());
+        QTRY_VERIFY(deleted.done());
+        QVERIFY(deleted.result().ok());
+        const MockRequest deleteReq = server.requests().last();
+        QCOMPARE(deleteReq.path, QStringLiteral("/rest/deleteInternetRadioStation"));
+        QCOMPARE(deleteReq.query.queryItemValue(QStringLiteral("id")), QStringLiteral("r1"));
+
+        bool detected = false;
+        client.detectCapabilities(this, [&detected]() {
+            detected = true;
+        });
+        QTRY_VERIFY(detected);
+
+        Capture<Nothing> postCreated;
+        client.createInternetRadioStation(QStringLiteral("Rock FM"), QStringLiteral("https://rock.example/live"), QString(), this, postCreated.callback());
+        QTRY_VERIFY(postCreated.done());
+        const MockRequest postReq = server.requests().last();
+        QCOMPARE(postReq.method, QByteArray("POST"));
+        QCOMPARE(postReq.path, QStringLiteral("/rest/createInternetRadioStation"));
+        QVERIFY(postReq.query.isEmpty());
+        const QUrlQuery body(QString::fromUtf8(postReq.body));
+        QCOMPARE(body.queryItemValue(QStringLiteral("name"), QUrl::FullyDecoded), QStringLiteral("Rock FM"));
+        QCOMPARE(body.queryItemValue(QStringLiteral("streamUrl"), QUrl::FullyDecoded), QStringLiteral("https://rock.example/live"));
+        QVERIFY(!body.hasQueryItem(QStringLiteral("homepageUrl")));
+    }
+
     void callbackDoesNotRunAfterTheContextIsDeleted()
     {
         MockHttpServer server;

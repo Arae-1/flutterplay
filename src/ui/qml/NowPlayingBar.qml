@@ -80,6 +80,7 @@ ColumnLayout {
                     Layout.preferredWidth: root.coverSize
                     Layout.preferredHeight: root.coverSize
                     coverArtId: root.controller.hasSong ? root.song.coverArtKey : ""
+                    fallbackIcon: root.controller.hasSong && root.song.radio ? "radio" : "media-optical-audio"
                     onImageReadyChanged: {
                         if (imageReady) {
                             Player.traceCoverShown();

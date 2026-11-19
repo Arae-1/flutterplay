@@ -133,7 +133,7 @@ void LyricsController::refresh()
     }
     m_songId = song.id;
     const quint64 token = ++m_token;
-    if (song.id.isEmpty()) {
+    if (song.id.isEmpty() || song.isRadio()) {
         setLoading(false);
         applyLyrics(std::nullopt);
         return;

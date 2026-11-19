@@ -168,6 +168,16 @@ public:
     };
     QList<StoredBookmark> bookmarks;
 
+    /// An internet radio station that the fake server stores.
+    struct StoredInternetRadioStation {
+        QString id;
+        QString name;
+        QString streamUrl;
+        QString homePageUrl;
+        QString coverArtId;
+    };
+    QList<StoredInternetRadioStation> radioStations;
+
     /// The calls of the endpoint "scrobble" that the server accepted, in order.
     struct ScrobbleCall {
         QString songId;
@@ -258,6 +268,8 @@ private:
     MockResponse handlePlayQueue(const QString &endpoint, const QUrlQuery &parameters);
     /// The endpoints "getBookmarks", "createBookmark", and "deleteBookmark".
     MockResponse handleBookmarks(const QString &endpoint, const QUrlQuery &parameters);
+    /// The endpoints "getInternetRadioStations", "createInternetRadioStation", "updateInternetRadioStation", and "deleteInternetRadioStation".
+    MockResponse handleInternetRadio(const QString &endpoint, const QUrlQuery &parameters);
     /// The endpoints "scrobble", "star", "unstar", and "setRating".
     MockResponse handleAnnotation(const QString &endpoint, const QUrlQuery &parameters);
     /// True when the id belongs to a generated song, album, or artist.
@@ -282,6 +294,7 @@ private:
     QList<StoredPlaylist> m_playlists;
     QHash<QString, int> m_albumSongCounts;
     int m_nextPlaylistId = 3;
+    int m_nextRadioId = 1;
     int m_randomAlbumCalls = 0;
 };
 } // namespace Araeplay::Testing

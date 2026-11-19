@@ -395,4 +395,48 @@ void SubsonicClient::deleteBookmark(const QString &songId, QObject *context, Cal
     parameters.addQueryItem(QStringLiteral("id"), songId);
     sendAction(QStringLiteral("deleteBookmark"), parameters, context, std::move(done));
 }
+
+void SubsonicClient::getInternetRadioStations(QObject *context, Callback<QList<InternetRadioStation>> done)
+{
+    call<QList<InternetRadioStation>>(QStringLiteral("getInternetRadioStations"), {}, context, SubsonicParser::parseInternetRadioStations, std::move(done));
+}
+
+void SubsonicClient::createInternetRadioStation(const QString &name,
+                                                const QString &streamUrl,
+                                                const QString &homePageUrl,
+                                                QObject *context,
+                                                Callback<Nothing> done)
+{
+    QUrlQuery parameters;
+    parameters.addQueryItem(QStringLiteral("streamUrl"), streamUrl);
+    parameters.addQueryItem(QStringLiteral("name"), name);
+    if (!homePageUrl.isEmpty()) {
+        parameters.addQueryItem(QStringLiteral("homepageUrl"), homePageUrl);
+    }
+    sendAction(QStringLiteral("createInternetRadioStation"), parameters, context, std::move(done));
+}
+
+void SubsonicClient::updateInternetRadioStation(const QString &id,
+                                                const QString &name,
+                                                const QString &streamUrl,
+                                                const QString &homePageUrl,
+                                                QObject *context,
+                                                Callback<Nothing> done)
+{
+    QUrlQuery parameters;
+    parameters.addQueryItem(QStringLiteral("id"), id);
+    parameters.addQueryItem(QStringLiteral("streamUrl"), streamUrl);
+    parameters.addQueryItem(QStringLiteral("name"), name);
+    if (!homePageUrl.isEmpty()) {
+        parameters.addQueryItem(QStringLiteral("homepageUrl"), homePageUrl);
+    }
+    sendAction(QStringLiteral("updateInternetRadioStation"), parameters, context, std::move(done));
+}
+
+void SubsonicClient::deleteInternetRadioStation(const QString &id, QObject *context, Callback<Nothing> done)
+{
+    QUrlQuery parameters;
+    parameters.addQueryItem(QStringLiteral("id"), id);
+    sendAction(QStringLiteral("deleteInternetRadioStation"), parameters, context, std::move(done));
+}
 } // namespace Araeplay

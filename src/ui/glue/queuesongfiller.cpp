@@ -26,7 +26,7 @@ QueueSongFiller::QueueSongFiller(PlayQueueModel *queue, SongDetails *details, QO
 
 bool QueueSongFiller::isBare(const Song &song)
 {
-    return !song.id.isEmpty() && song.artistId.isEmpty() && song.albumId.isEmpty();
+    return !song.isRadio() && !song.id.isEmpty() && song.artistId.isEmpty() && song.albumId.isEmpty();
 }
 
 Song QueueSongFiller::filled(const Song &bare, const Song &known)

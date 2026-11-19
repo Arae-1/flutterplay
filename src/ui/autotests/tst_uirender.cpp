@@ -114,7 +114,8 @@ private Q_SLOTS:
                                 QStringLiteral("PlaylistsPage"),
                                 QStringLiteral("FavoritesPage"),
                                 QStringLiteral("HistoryPage"),
-                                QStringLiteral("BookmarksPage")};
+                                QStringLiteral("BookmarksPage"),
+                                QStringLiteral("RadioPage")};
         for (const QString &page : pages) {
             QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, page)));
             checkPage(window, page);

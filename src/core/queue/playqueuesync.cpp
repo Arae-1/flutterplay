@@ -134,11 +134,32 @@ void PlayQueueSync::saveNow()
     }
     QStringList ids;
     ids.reserve(m_queue->count());
-    for (const Song &song : m_queue->songs()) {
+    int currentIndex = -1;
+    bool currentIsRadio = false;
+    const int queueCurrent = m_queue->currentIndex();
+    const QList<Song> queueSongs = m_queue->songs();
+    for (int i = 0; i < queueSongs.size(); ++i) {
+        const Song &song = queueSongs.at(i);
+        if (song.isRadio()) {
+            if (i == queueCurrent) {
+                currentIsRadio = true;
+            }
+            continue;
+        }
+        if (i == queueCurrent) {
+            currentIndex = static_cast<int>(ids.size());
+        }
         ids.append(song.id);
     }
+    if (m_queue->count() > 0 && ids.isEmpty()) {
+        return;
+    }
+    if (currentIndex < 0 && !ids.isEmpty()) {
+        currentIndex = 0;
+    }
+    const qint64 positionMs = currentIsRadio ? 0 : m_positionMs;
     if (m_saveLocal) {
-        m_saveLocal(ids, m_queue->currentIndex(), m_positionMs);
+        m_saveLocal(ids, currentIndex, positionMs);
     }
     if (!m_enabled) {
         return;
@@ -160,9 +181,9 @@ void PlayQueueSync::saveNow()
         }
     };
     if (m_save) {
-        m_save(ids, m_queue->currentIndex(), m_positionMs, finish);
+        m_save(ids, currentIndex, positionMs, finish);
     } else {
-        m_client->savePlayQueue(ids, m_queue->currentIndex(), m_positionMs, this, finish);
+        m_client->savePlayQueue(ids, currentIndex, positionMs, this, finish);
     }
 }
 } // namespace Araeplay

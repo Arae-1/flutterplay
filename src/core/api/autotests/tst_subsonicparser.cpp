@@ -583,6 +583,55 @@ private Q_SLOTS:
         QVERIFY(!missing.ok());
         QCOMPARE(int(missing.error().kind), int(ApiError::Kind::Parse));
     }
+
+    void internetRadioStationsParseFieldsAndHomepageFallback()
+    {
+        const auto result = SubsonicParser::parseInternetRadioStations(object(
+            "{\"internetRadioStations\":{\"internetRadioStation\":["
+            "{\"id\":\"r1\",\"name\":\"Station One\",\"streamUrl\":\"https://radio.example/stream\",\"homePageUrl\":\"https://radio.example\",\"coverArt\":\"rc1\"},"
+            "{\"id\":\"r2\",\"name\":\"Station Two\",\"streamUrl\":\"http://radio2.example:8000/live\",\"homepageUrl\":\"http://radio2.example\"}"
+            "]}}"));
+        QVERIFY(result.ok());
+        QCOMPARE(result.value().size(), 2);
+
+        const InternetRadioStation &first = result.value().at(0);
+        QCOMPARE(first.id, QStringLiteral("r1"));
+        QCOMPARE(first.name, QStringLiteral("Station One"));
+        QCOMPARE(first.streamUrl, QStringLiteral("https://radio.example/stream"));
+        QCOMPARE(first.homePageUrl, QStringLiteral("https://radio.example"));
+        QCOMPARE(first.coverArtId, QStringLiteral("rc1"));
+
+        const InternetRadioStation &second = result.value().at(1);
+        QCOMPARE(second.id, QStringLiteral("r2"));
+        QCOMPARE(second.name, QStringLiteral("Station Two"));
+        QCOMPARE(second.streamUrl, QStringLiteral("http://radio2.example:8000/live"));
+        QCOMPARE(second.homePageUrl, QStringLiteral("http://radio2.example"));
+        QVERIFY(second.coverArtId.isEmpty());
+
+        const auto empty = SubsonicParser::parseInternetRadioStations(object(R"({"internetRadioStations":{}})"));
+        QVERIFY(empty.ok());
+        QVERIFY(empty.value().isEmpty());
+
+        const auto missing = SubsonicParser::parseInternetRadioStations(object(R"({})"));
+        QVERIFY(!missing.ok());
+        QCOMPARE(int(missing.error().kind), int(ApiError::Kind::Parse));
+    }
+
+    void radioSongFlagAndCoverArtKey()
+    {
+        Song librarySong;
+        librarySong.id = QStringLiteral("s1");
+        QVERIFY(!librarySong.isRadio());
+        QCOMPARE(librarySong.coverArtKey(), QStringLiteral("s1"));
+
+        Song radioSong;
+        radioSong.id = QStringLiteral("r1");
+        radioSong.streamUrl = QStringLiteral("https://radio.example/stream");
+        QVERIFY(radioSong.isRadio());
+        QVERIFY(radioSong.coverArtKey().isEmpty());
+        radioSong.coverArtId = QStringLiteral("rc1");
+        QCOMPARE(radioSong.coverArtKey(), QStringLiteral("rc1"));
+    }
 };
 
 QTEST_APPLESS_MAIN(TestSubsonicParser)

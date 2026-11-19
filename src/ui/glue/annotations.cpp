@@ -27,7 +27,7 @@ Annotations::Target Annotations::targetOf(const QVariant &item)
     Target target;
     if (item.canConvert<Song>()) {
         const Song song = item.value<Song>();
-        target = {ItemKind::Song, song.id, song.title, !song.id.isEmpty()};
+        target = {ItemKind::Song, song.id, song.title, !song.id.isEmpty() && !song.isRadio()};
     } else if (item.canConvert<Album>()) {
         const Album album = item.value<Album>();
         target = {ItemKind::Album, album.id, album.name, !album.id.isEmpty()};

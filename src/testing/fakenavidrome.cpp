@@ -557,6 +557,74 @@ MockResponse FakeNavidrome::handleBookmarks(const QString &endpoint, const QUrlQ
     return jsonResponse(subsonicFailed(70, QStringLiteral("Bookmark not found")));
 }
 
+MockResponse FakeNavidrome::handleInternetRadio(const QString &endpoint, const QUrlQuery &parameters)
+{
+    if (endpoint == QLatin1String("getInternetRadioStations")) {
+        QJsonArray list;
+        for (const StoredInternetRadioStation &station : std::as_const(radioStations)) {
+            QJsonObject entry{
+                {"id", station.id},
+                {"name", station.name},
+                {"streamUrl", station.streamUrl},
+            };
+            if (!station.homePageUrl.isEmpty()) {
+                entry.insert(QStringLiteral("homePageUrl"), station.homePageUrl);
+            }
+            if (!station.coverArtId.isEmpty()) {
+                entry.insert(QStringLiteral("coverArt"), station.coverArtId);
+            }
+            list.append(entry);
+        }
+        return jsonResponse(subsonicOk({{"internetRadioStations", withList({}, QStringLiteral("internetRadioStation"), list)}}));
+    }
+    if (endpoint == QLatin1String("createInternetRadioStation")) {
+        const QString name = parameters.queryItemValue(QStringLiteral("name"), QUrl::FullyDecoded);
+        const QString streamUrl = parameters.queryItemValue(QStringLiteral("streamUrl"), QUrl::FullyDecoded);
+        const QString homePageUrl = parameters.queryItemValue(QStringLiteral("homepageUrl"), QUrl::FullyDecoded);
+        if (name.isEmpty() || streamUrl.isEmpty()) {
+            return jsonResponse(subsonicFailed(10, QStringLiteral("Required parameter is missing")));
+        }
+        QString id;
+        do {
+            id = QStringLiteral("radio-%1").arg(m_nextRadioId++);
+        } while (std::any_of(radioStations.cbegin(), radioStations.cend(), [&id](const StoredInternetRadioStation &station) {
+            return station.id == id;
+        }));
+        radioStations.append({id, name, streamUrl, homePageUrl, {}});
+        return jsonResponse(subsonicOk({}));
+    }
+    if (endpoint == QLatin1String("updateInternetRadioStation")) {
+        const QString id = parameters.queryItemValue(QStringLiteral("id"), QUrl::FullyDecoded);
+        const QString name = parameters.queryItemValue(QStringLiteral("name"), QUrl::FullyDecoded);
+        const QString streamUrl = parameters.queryItemValue(QStringLiteral("streamUrl"), QUrl::FullyDecoded);
+        const QString homePageUrl = parameters.queryItemValue(QStringLiteral("homepageUrl"), QUrl::FullyDecoded);
+        if (id.isEmpty() || name.isEmpty() || streamUrl.isEmpty()) {
+            return jsonResponse(subsonicFailed(10, QStringLiteral("Required parameter is missing")));
+        }
+        for (StoredInternetRadioStation &station : radioStations) {
+            if (station.id == id) {
+                station.name = name;
+                station.streamUrl = streamUrl;
+                station.homePageUrl = homePageUrl;
+                return jsonResponse(subsonicOk({}));
+            }
+        }
+        return jsonResponse(subsonicFailed(70, QStringLiteral("Internet radio station not found")));
+    }
+    // deleteInternetRadioStation
+    const QString id = parameters.queryItemValue(QStringLiteral("id"), QUrl::FullyDecoded);
+    if (id.isEmpty()) {
+        return jsonResponse(subsonicFailed(10, QStringLiteral("Required parameter is missing")));
+    }
+    for (qsizetype i = 0; i < radioStations.size(); ++i) {
+        if (radioStations.at(i).id == id) {
+            radioStations.removeAt(i);
+            return jsonResponse(subsonicOk({}));
+        }
+    }
+    return jsonResponse(subsonicFailed(70, QStringLiteral("Internet radio station not found")));
+}
+
 QByteArray FakeNavidrome::subsonicOk(const QJsonObject &content) const
 {
     QJsonObject response = content;
@@ -1101,6 +1169,10 @@ MockResponse FakeNavidrome::handleSubsonic(const MockRequest &request)
     }
     if (endpoint == QLatin1String("getBookmarks") || endpoint == QLatin1String("createBookmark") || endpoint == QLatin1String("deleteBookmark")) {
         return handleBookmarks(endpoint, parameters);
+    }
+    if (endpoint == QLatin1String("getInternetRadioStations") || endpoint == QLatin1String("createInternetRadioStation")
+        || endpoint == QLatin1String("updateInternetRadioStation") || endpoint == QLatin1String("deleteInternetRadioStation")) {
+        return handleInternetRadio(endpoint, parameters);
     }
     if (endpoint == QLatin1String("stream") && serveSongFiles) {
         return handleSongStream(request);

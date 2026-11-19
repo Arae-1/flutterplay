@@ -48,7 +48,9 @@ PlayMenu {
         item: root.song
     }
     QQC2.Menu {
+        objectName: "ratingMenu"
         title: i18nc("@title:menu rating of a song", "Rating")
+        enabled: root.song !== undefined && root.song !== null && root.song.radio !== true
 
         Repeater {
             model: [5, 4, 3, 2, 1]
@@ -70,7 +72,7 @@ PlayMenu {
         }
     }
     OfflineMenuItem {
-        visible: root.offlineItemVisible
+        visible: root.offlineItemVisible && !(root.song !== undefined && root.song !== null && root.song.radio === true)
         kind: Offline.Song
         itemId: root.song ? root.song.id : ""
         itemName: root.song ? root.song.title : ""

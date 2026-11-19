@@ -73,6 +73,7 @@ PanelModule {
                 }
                 // A flow, because the panel can be narrower than the heart and the stars side by side.
                 Flow {
+                    visible: view.hasSong && !view.song.radio
                     Layout.fillWidth: true
                     Layout.leftMargin: Kirigami.Units.largeSpacing
                     Layout.rightMargin: Kirigami.Units.largeSpacing
@@ -80,10 +81,12 @@ PanelModule {
 
                     FavoriteButton {
                         objectName: "moduleFavoriteButton"
+                        enabled: view.hasSong && !view.song.radio
                         item: view.song
                         starred: view.hasSong && view.song.starred
                     }
                     StarRating {
+                        enabled: view.hasSong && !view.song.radio
                         song: view.song
                         rating: view.hasSong ? view.song.rating : 0
                     }

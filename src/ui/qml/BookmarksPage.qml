@@ -16,7 +16,7 @@ Kirigami.Page {
             objectName: "bookmarkCurrentAction"
             icon.name: "bookmark-new"
             text: i18nc("@action:button", "Bookmark current song…")
-            enabled: Player.controller.hasSong && !Backend.offlineMode.offline
+            enabled: Player.controller.hasSong && !Player.controller.currentSong.radio && !Backend.offlineMode.offline
             tooltip: Backend.offlineMode.offline ? i18nc("@info:tooltip", "Not available in offline mode") : ""
             onTriggered: bookmarkDialog.openDialog()
         },

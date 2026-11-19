@@ -13,11 +13,12 @@ QQC2.MenuItem {
     property string itemId
     /// The song as a Song value when the item is a song. The queue then starts with this song.
     property var song
+    readonly property bool isRadio: root.song !== undefined && root.song !== null && root.song.radio === true
 
     objectName: "playSimilarItem"
     icon.name: "radio"
     text: i18nc("@action:inmenu", "Play similar")
-    enabled: itemId.length > 0 && !Backend.offlineMode.offline
+    enabled: itemId.length > 0 && !isRadio && !Backend.offlineMode.offline
     onTriggered: Player.playSimilar(itemId, song)
 
     QQC2.ToolTip.text: i18nc("@info:tooltip", "Not available in offline mode")

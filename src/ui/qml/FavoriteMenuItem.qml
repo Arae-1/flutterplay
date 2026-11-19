@@ -11,9 +11,10 @@ QQC2.MenuItem {
     /// A Song, Album, or Artist value. The item is invalid before the menu has opened for an item.
     property var item
 
+    readonly property bool isRadio: root.item !== undefined && root.item !== null && root.item.radio === true
     readonly property bool starred: root.item !== undefined && root.item !== null && root.item.starred === true
 
-    enabled: root.item !== undefined && root.item !== null
+    enabled: root.item !== undefined && root.item !== null && !isRadio
     text: root.starred ? i18nc("@action:inmenu", "Remove from favorites") : i18nc("@action:inmenu", "Add to favorites")
     onTriggered: Annotations.setStarred(root.item, !root.starred)
 

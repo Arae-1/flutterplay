@@ -27,7 +27,7 @@ RowLayout {
         id: slider
 
         Layout.fillWidth: true
-        enabled: root.controller.hasSong && Player.group.canControl
+        enabled: root.controller.hasSong && !root.controller.currentSong.radio && Player.group.canControl
         from: 0
         to: Math.max(1, root.controller.durationMs)
         // The slider follows the player, except while the user drags it. The seek happens when the user lets go.

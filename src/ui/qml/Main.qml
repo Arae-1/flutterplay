@@ -369,6 +369,18 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    Connections {
+        target: Radio
+
+        function onMessage(text: string): void {
+            root.showPassiveNotification(text);
+        }
+
+        function onErrorOccurred(text: string): void {
+            root.showPassiveNotification(text);
+        }
+    }
+
     // Quit while the device hosts a group: the quit ends the group for everyone.
     Connections {
         target: Player
@@ -588,6 +600,13 @@ Kirigami.ApplicationWindow {
                 icon.name: "bookmarks"
                 checked: root.currentSection === "BookmarksPage"
                 onTriggered: root.openPage("BookmarksPage")
+            },
+            Kirigami.Action {
+                objectName: "radioAction"
+                text: i18nc("@action:button navigation", "Radio")
+                icon.name: "radio"
+                checked: root.currentSection === "RadioPage"
+                onTriggered: root.openPage("RadioPage")
             }
         ]
     }

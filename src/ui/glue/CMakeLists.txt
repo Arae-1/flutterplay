@@ -34,6 +34,7 @@ araeplay_add_module(uiglue
         queueschedule.cpp
         queuesharing.cpp
         queuesongfiller.cpp
+        radiostations.cpp
         replaygain.cpp
         scrobbler.cpp
         search.cpp

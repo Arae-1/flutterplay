@@ -73,7 +73,7 @@ void PlayTracker::closeRun()
 void PlayTracker::begin(const Song &song)
 {
     end();
-    if (song.id.isEmpty()) {
+    if (song.id.isEmpty() || song.isRadio()) {
         return;
     }
     m_play.emplace();

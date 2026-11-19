@@ -98,3 +98,6 @@ araeplay_add_ui_test(tst_uisleeptimer)
 
 # The bookmarks page, dialog, playback mode menu item, and offline states.
 araeplay_add_ui_test(tst_uibookmarks)
+
+# The radio page, dialog, playback, and bar guards.
+araeplay_add_ui_test(tst_uiradio)

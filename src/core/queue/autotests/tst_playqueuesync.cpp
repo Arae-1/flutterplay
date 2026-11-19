@@ -599,6 +599,36 @@ private Q_SLOTS:
         QTRY_COMPARE_WITH_TIMEOUT(server.playQueueSaves, 2, 10000);
         QCOMPARE(server.playQueue.ids.size(), 2);
     }
+
+    void radioItemsAreNotSentToSavePlayQueue()
+    {
+        FakeNavidrome server(1, 1, 3);
+        QVERIFY(server.start());
+        auto client = makeClient(server);
+        PlayQueueModel queue;
+        PlayQueueSync sync(client.get(), &queue, fastTiming());
+        sync.skipRestore();
+
+        Song radio;
+        radio.id = QStringLiteral("radio-1");
+        radio.title = QStringLiteral("Jazz FM");
+        radio.streamUrl = QStringLiteral("https://jazz.example/live");
+
+        // A queue with only radio items sends nothing to savePlayQueue.
+        queue.replace({radio}, 0);
+        sync.flush();
+        QTest::qWait(250);
+        QCOMPARE(server.playQueueSaves, 0);
+
+        // A mixed queue drops radio items and maps currentIndex to the kept songs.
+        QList<Song> mixed = songs({QStringLiteral("s0-0-0"), QStringLiteral("s0-0-2")});
+        mixed.insert(1, radio);
+        queue.replace(mixed, 2);
+        sync.flush();
+        QTRY_COMPARE_WITH_TIMEOUT(server.playQueueSaves, 1, 10000);
+        QCOMPARE(server.playQueue.ids, (QStringList{QStringLiteral("s0-0-0"), QStringLiteral("s0-0-2")}));
+        QCOMPARE(server.playQueue.current, 1);
+    }
 };
 
 QTEST_MAIN(TestPlayQueueSync)

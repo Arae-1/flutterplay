@@ -47,7 +47,7 @@ void Playback::setOfflineCache(OfflineManager *offline)
 
 QString Playback::localFile(const Song &song)
 {
-    if (!m_offline) {
+    if (song.isRadio() || !m_offline) {
         return {};
     }
     const QString path = m_offline->localFiles()->songPath(song.id);
@@ -65,6 +65,9 @@ QString Playback::localFile(const Song &song)
 
 bool Playback::isPlayable(const Song &song) const
 {
+    if (song.isRadio()) {
+        return !m_session->offlineMode()->isOffline();
+    }
     // The index of the files is in memory. The function never reads the database or the disk.
     return !m_session->offlineMode()->isOffline() || (m_offline && m_offline->localFiles()->hasSong(song.id));
 }
@@ -136,11 +139,25 @@ bool Playback::initialize(const MpvPlayer::Options &options, QString *error)
         Q_EMIT offlineNotice(i18nc("@info:status", "None of the songs in the queue is available offline."));
     });
     m_controller->setStreamUrlProvider([this](const Song &song) {
+        if (song.isRadio()) {
+            if (m_session->offlineMode()->isOffline()) {
+                return QString();
+            }
+            const QUrl url(song.streamUrl.trimmed());
+            const QString scheme = url.scheme().toLower();
+            if (url.isValid() && !url.host().isEmpty() && (scheme == QLatin1String("http") || scheme == QLatin1String("https"))) {
+                return url.toString(QUrl::FullyEncoded);
+            }
+            return QString();
+        }
         // The address holds the login token. It goes to the player and nowhere else. In offline mode the player opens no address.
         const SubsonicClient *client = m_session->subsonic();
         return client && !m_session->offlineMode()->isOffline() ? client->streamUrl(song.id, m_maxStreamBitRate).toString(QUrl::FullyEncoded) : QString();
     });
     m_controller->setSeekUrlProvider([this](const Song &song, int offsetSeconds) {
+        if (song.isRadio()) {
+            return QString();
+        }
         // A stream that the server sends as it is can seek by bytes. The server transcodes a song when its bit rate is above the limit.
         // A song without a bit rate is treated like a song that the server sends as it is, because an offset on such a stream would
         // start the song at the wrong place. The songs of a group have no bit rate, so in a group the player decides: the controller
@@ -155,6 +172,9 @@ bool Playback::initialize(const MpvPlayer::Options &options, QString *error)
         return client->streamUrl(song.id, m_maxStreamBitRate, offsetSeconds).toString(QUrl::FullyEncoded);
     });
     m_controller->setStreamTraceProvider([this](const Song &song) {
+        if (song.isRadio()) {
+            return QStringLiteral("stream=radio");
+        }
         // Only the kind of the stream and the limit. The text holds no address and no login data.
         const bool transcoded = m_maxStreamBitRate > 0 && song.bitRate > m_maxStreamBitRate;
         return QStringLiteral("stream=%1 max-kbps=%2").arg(transcoded ? QStringLiteral("transcoded") : QStringLiteral("direct")).arg(m_maxStreamBitRate);
@@ -453,7 +473,7 @@ void Playback::findMoreSongs(const Song &lastSong)
 {
     SubsonicClient *client = m_client;
     // Offline mode has no source of more songs: they come from the server.
-    if (!client || m_session->offlineMode()->isOffline()) {
+    if (lastSong.isRadio() || !client || m_session->offlineMode()->isOffline()) {
         m_controller->continueWith({});
         return;
     }

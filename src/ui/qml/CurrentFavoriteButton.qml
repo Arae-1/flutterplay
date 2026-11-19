@@ -8,8 +8,10 @@ import local.arae.araeplay.app
 FavoriteButton {
     readonly property var controller: Player.controller
     readonly property bool songKnown: controller.hasSong && (controller.currentSong.artistId.length > 0 || controller.currentSong.albumId.length > 0)
+    readonly property bool isRadio: controller.hasSong && controller.currentSong.radio === true
 
-    visible: controller.hasSong && (!Player.group.inGroup || songKnown)
+    visible: controller.hasSong && !isRadio && (!Player.group.inGroup || songKnown)
+    enabled: controller.hasSong && !isRadio
     item: controller.currentSong
     starred: controller.hasSong && controller.currentSong.starred
 }

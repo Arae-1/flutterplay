@@ -130,7 +130,7 @@ QQC2.ToolButton {
             objectName: "bookmarkPositionItem"
             icon.name: "bookmark-new"
             text: i18nc("@action:inmenu", "Bookmark position…")
-            enabled: Player.controller.hasSong && !Backend.offlineMode.offline
+            enabled: Player.controller.hasSong && !Player.controller.currentSong.radio && !Backend.offlineMode.offline
             QQC2.ToolTip.text: i18nc("@info:tooltip", "Not available in offline mode")
             QQC2.ToolTip.visible: hovered && Backend.offlineMode.offline
             QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay

@@ -41,3 +41,4 @@ set_tests_properties(tst_visualiseritem PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=
 araeplay_add_test(tst_visualisercost SOURCE tst_visualisercost.cpp LIBS Araeplay::uiglue)
 araeplay_add_test(tst_sleeptimer SOURCE tst_sleeptimer.cpp LIBS Araeplay::uiglue Araeplay::testing)
 araeplay_add_test(tst_bookmarks SOURCE tst_bookmarks.cpp LIBS Araeplay::uiglue Araeplay::testing)
+araeplay_add_test(tst_radiostations SOURCE tst_radiostations.cpp LIBS Araeplay::uiglue Araeplay::testing)

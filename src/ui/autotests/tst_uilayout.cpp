@@ -145,6 +145,13 @@ private Q_SLOTS:
         }
 
         QVERIFY(fixture.connectToServer());
+        fixture.server.radioStations.append({QStringLiteral("r1"),
+                                             QStringLiteral("Long Radio Station Name For Layout Check"),
+                                             QStringLiteral("https://radio.example.com/very/long/stream/path"),
+                                             QStringLiteral("https://radio.example.com/home"),
+                                             {}});
+        fixture.radioStations->refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.radioStations->count() == 1, 15'000);
         fixture.playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 1);
         QTRY_VERIFY_WITH_TIMEOUT(fixture.playback.controller()->positionMs() > 600, 15'000);
 
@@ -157,7 +164,8 @@ private Q_SLOTS:
                                 QStringLiteral("FavoritesPage"),
                                 QStringLiteral("HistoryPage"),
                                 QStringLiteral("GroupPage"),
-                                QStringLiteral("BookmarksPage")};
+                                QStringLiteral("BookmarksPage"),
+                                QStringLiteral("RadioPage")};
         const QList<int> widths{window->minimumWidth(), 800, 1400};
         // An empty name stands for a closed side panel.
         const QStringList modules = qEnvironmentVariable("ARAEPLAY_LAYOUT_MODULES", QStringLiteral("none,queue,nowplaying,equalizer,group")).split(QLatin1Char(','));

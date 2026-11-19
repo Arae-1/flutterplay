@@ -739,6 +739,39 @@ private Q_SLOTS:
         QTest::qWait(300);
         QCOMPARE(submissions(server).size(), 1);
     }
+
+    void aRadioStreamNeverSendsNowPlayingOrScrobbleOrHistory()
+    {
+        FakeNavidrome server(1, 1, 2);
+        QVERIFY(server.start());
+        MockHttpServer radioServer;
+        QVERIFY(radioServer.start());
+        radioServer.setHandler([this](const MockRequest &) {
+            MockResponse response;
+            response.contentType = "audio/wav";
+            response.body = m_wav;
+            return response;
+        });
+
+        FakeClock clock;
+        Fixture f(this, server, &clock);
+        f.connectToServer(server);
+
+        Song radio;
+        radio.id = QStringLiteral("r1");
+        radio.title = QStringLiteral("Radio One");
+        radio.streamUrl = radioServer.url().toString() + QStringLiteral("/live.wav");
+        radio.durationMs = 200'000;
+
+        f.playback.playSong(QVariant::fromValue(radio));
+        QTRY_VERIFY_WITH_TIMEOUT(f.playback.controller()->positionMs() > 200, waitMs);
+        clock.advance(halfMs);
+        QTest::qWait(1300);
+
+        QVERIFY(server.scrobbles.isEmpty());
+        QCOMPARE(f.scrobbler->pendingCount(), 0);
+        QVERIFY(history(f.session).isEmpty());
+    }
 };
 
 QTEST_MAIN(TestScrobbler)

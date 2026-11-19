@@ -493,4 +493,24 @@ ApiResult<QList<Bookmark>> parseBookmarks(const QJsonObject &response)
     }
     return parseArray<Bookmark>(object.value(), QStringLiteral("bookmark"), parseBookmark);
 }
+
+InternetRadioStation parseInternetRadioStation(const QJsonObject &object)
+{
+    InternetRadioStation station;
+    station.id = text(object, QStringLiteral("id"));
+    station.name = text(object, QStringLiteral("name"));
+    station.streamUrl = text(object, QStringLiteral("streamUrl"));
+    station.homePageUrl = firstText(object, {"homePageUrl", "homepageUrl"});
+    station.coverArtId = text(object, QStringLiteral("coverArt"));
+    return station;
+}
+
+ApiResult<QList<InternetRadioStation>> parseInternetRadioStations(const QJsonObject &response)
+{
+    const auto object = requireObject(response, QStringLiteral("internetRadioStations"));
+    if (!object.ok()) {
+        return object.error();
+    }
+    return parseArray<InternetRadioStation>(object.value(), QStringLiteral("internetRadioStation"), parseInternetRadioStation);
+}
 } // namespace Araeplay::SubsonicParser

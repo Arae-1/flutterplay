@@ -52,6 +52,8 @@ ApiResult<ServerPlayQueue> parsePlayQueue(const QJsonObject &response);
 ApiResult<ServerPlayQueue> parsePlayQueueByIndex(const QJsonObject &response);
 /// The reply of getBookmarks. The list is empty when the user has no bookmarks.
 ApiResult<QList<Bookmark>> parseBookmarks(const QJsonObject &response);
+/// The reply of getInternetRadioStations. The list is empty when the server has no stations.
+ApiResult<QList<InternetRadioStation>> parseInternetRadioStations(const QJsonObject &response);
 
 // Single items. The tests use these directly.
 Artist parseArtist(const QJsonObject &object);
@@ -59,5 +61,6 @@ Album parseAlbum(const QJsonObject &object);
 Song parseSong(const QJsonObject &object);
 Playlist parsePlaylist(const QJsonObject &object);
 Bookmark parseBookmark(const QJsonObject &object);
+InternetRadioStation parseInternetRadioStation(const QJsonObject &object);
 } // namespace SubsonicParser
 } // namespace Araeplay

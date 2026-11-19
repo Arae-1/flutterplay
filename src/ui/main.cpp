@@ -21,6 +21,7 @@
 #include "ui/glue/offlinecontroller.h"
 #include "ui/glue/playback.h"
 #include "ui/glue/playlists.h"
+#include "ui/glue/radiostations.h"
 #include "ui/glue/scrobbler.h"
 #include "ui/glue/search.h"
 #include "ui/glue/session.h"
@@ -105,6 +106,9 @@ int main(int argc, char *argv[])
 
     Araeplay::Bookmarks bookmarks(&session, &playback);
     BookmarksForeign::instance = &bookmarks;
+
+    Araeplay::RadioStations radioStations(&session, &playback);
+    RadioForeign::instance = &radioStations;
 
     Araeplay::Scrobbler scrobbler(&session, &playback);
     ScrobblerForeign::instance = &scrobbler;

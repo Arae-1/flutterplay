@@ -24,6 +24,7 @@
 #include "ui/glue/playback.h"
 #include "ui/glue/playhistorymodel.h"
 #include "ui/glue/playlists.h"
+#include "ui/glue/radiostations.h"
 #include "ui/glue/scrobbler.h"
 #include "ui/glue/search.h"
 #include "ui/glue/session.h"
@@ -237,6 +238,23 @@ public:
     inline static Araeplay::Bookmarks *instance = nullptr;
 
     static Araeplay::Bookmarks *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+struct RadioForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::RadioStations)
+    QML_NAMED_ELEMENT(Radio)
+    QML_SINGLETON
+
+public:
+    /// The application makes the radio stations object and sets it here before it loads the QML.
+    inline static Araeplay::RadioStations *instance = nullptr;
+
+    static Araeplay::RadioStations *create(QQmlEngine *, QJSEngine *)
     {
         QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
         return instance;

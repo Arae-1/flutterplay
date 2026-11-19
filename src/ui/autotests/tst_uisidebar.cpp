@@ -68,7 +68,8 @@ private:
                                                       {QStringLiteral("Favorites"), QStringLiteral("emblem-favorite-symbolic")},
                                                       {QStringLiteral("History"), QStringLiteral("view-history")},
                                                       {QStringLiteral("Listen together"), QStringLiteral("system-users")},
-                                                      {QStringLiteral("Bookmarks"), QStringLiteral("bookmarks")}};
+                                                      {QStringLiteral("Bookmarks"), QStringLiteral("bookmarks")},
+                                                      {QStringLiteral("Radio"), QStringLiteral("radio")}};
         for (const auto &[text, icon] : entries) {
             QList<QQuickItem *> texts;
             collect(window->contentItem(), text, QString(), texts);

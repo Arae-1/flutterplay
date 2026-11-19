@@ -108,6 +108,8 @@ struct Song {
     Q_PROPERTY(qint64 playCount MEMBER playCount)
     Q_PROPERTY(QString coverArtKey READ coverArtKey)
     Q_PROPERTY(QString updatedAt MEMBER updatedAt)
+    Q_PROPERTY(QString streamUrl MEMBER streamUrl)
+    Q_PROPERTY(bool radio READ isRadio)
 
 public:
     QString id{};
@@ -142,16 +144,27 @@ public:
     /// So the library cache does not store them, and the player does not use them.
     double replayGainBaseGain = qQNaN();
     double replayGainFallbackGain = qQNaN();
+    /// Direct stream address for an internet radio station. Empty for a library song.
+    QString streamUrl{};
 
     bool isStarred() const
     {
         return !starredAt.isEmpty();
     }
 
+    bool isRadio() const
+    {
+        return !streamUrl.isEmpty();
+    }
+
     /// The id to ask the server for the cover of the song: the cover art id, else the album, else the song itself.
     /// The server accepts the id of a song or of an album for getCoverArt, so a song with no cover art id still has a cover.
+    /// A radio item uses only its own cover art id.
     QString coverArtKey() const
     {
+        if (isRadio()) {
+            return coverArtId;
+        }
         return !coverArtId.isEmpty() ? coverArtId : (!albumId.isEmpty() ? albumId : id);
     }
 };
@@ -284,6 +297,23 @@ public:
     QString changedAt;
 };
 
+/// An internet radio station on the server, as getInternetRadioStations returns it.
+struct InternetRadioStation {
+    Q_GADGET
+    Q_PROPERTY(QString id MEMBER id)
+    Q_PROPERTY(QString name MEMBER name)
+    Q_PROPERTY(QString streamUrl MEMBER streamUrl)
+    Q_PROPERTY(QString homePageUrl MEMBER homePageUrl)
+    Q_PROPERTY(QString coverArtId MEMBER coverArtId)
+
+public:
+    QString id;
+    QString name;
+    QString streamUrl;
+    QString homePageUrl;
+    QString coverArtId;
+};
+
 /// One page of a list, with the total number of items on the server (-1 when unknown).
 template<typename T>
 struct Page {
@@ -298,3 +328,4 @@ Q_DECLARE_METATYPE(Araeplay::Song)
 Q_DECLARE_METATYPE(Araeplay::Genre)
 Q_DECLARE_METATYPE(Araeplay::Playlist)
 Q_DECLARE_METATYPE(Araeplay::Bookmark)
+Q_DECLARE_METATYPE(Araeplay::InternetRadioStation)

@@ -185,7 +185,7 @@ void Bookmarks::bookmarkCurrent(const QString &comment)
         return;
     }
     const Song song = m_playback->queue()->currentSong();
-    if (song.id.isEmpty()) {
+    if (song.id.isEmpty() || song.isRadio()) {
         return;
     }
     createBookmark(song.id, m_playback->controller()->positionMs(), comment);

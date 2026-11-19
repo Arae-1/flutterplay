@@ -103,6 +103,8 @@ ecm_target_qml_sources(araeplay_appqml SOURCES
     ${dir}/qml/PlaylistList.qml
     ${dir}/qml/RefreshAction.qml
     ${dir}/qml/PlaylistsPage.qml
+    ${dir}/qml/RadioPage.qml
+    ${dir}/qml/RadioStationDialog.qml
     ${dir}/qml/SearchPage.qml
     ${dir}/qml/SetupPage.qml
     ${dir}/qml/SongList.qml

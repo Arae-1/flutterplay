@@ -137,6 +137,20 @@ public:
     /// Delete the bookmark of a song on the server.
     void deleteBookmark(const QString &songId, QObject *context, Callback<Nothing> done);
 
+    /// Read all internet radio stations from the server.
+    void getInternetRadioStations(QObject *context, Callback<QList<InternetRadioStation>> done);
+    /// Create an internet radio station on the server.
+    void createInternetRadioStation(const QString &name, const QString &streamUrl, const QString &homePageUrl, QObject *context, Callback<Nothing> done);
+    /// Update an internet radio station on the server.
+    void updateInternetRadioStation(const QString &id,
+                                    const QString &name,
+                                    const QString &streamUrl,
+                                    const QString &homePageUrl,
+                                    QObject *context,
+                                    Callback<Nothing> done);
+    /// Delete an internet radio station on the server.
+    void deleteInternetRadioStation(const QString &id, QObject *context, Callback<Nothing> done);
+
 private:
     using EnvelopeCallback = std::function<void(ApiResult<QJsonObject>)>;
     struct SendOptions {

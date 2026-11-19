@@ -284,7 +284,8 @@ ListView {
             // device fills their data (the star) from its own library. The heart is not there while a row has no such data.
             FavoriteButton {
                 objectName: "queueFavoriteButton"
-                visible: !root.grouped || delegate.songKnown
+                visible: (!root.grouped || delegate.songKnown) && delegate.model.radio !== true
+                enabled: delegate.model.radio !== true
                 item: Player.queue.item(delegate.index)
                 starred: root.grouped ? delegate.groupStarred : delegate.model.starred
                 revealed: delegate.hovered || delegate.highlighted

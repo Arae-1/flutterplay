@@ -7,13 +7,14 @@ import local.arae.araeplay.app
 QQC2.Menu {
     id: root
 
+    property var song
+    property var list
+    readonly property bool isRadio: root.song !== undefined && root.song !== null && root.song.radio === true
+
     objectName: "addToPlaylistMenu"
     title: i18nc("@title:menu", "Add to playlist")
     // A playlist is on the server.
-    enabled: !Backend.offlineMode.offline
-
-    property var song
-    property var list
+    enabled: !Backend.offlineMode.offline && !isRadio
 
     signal newPlaylistRequested()
 

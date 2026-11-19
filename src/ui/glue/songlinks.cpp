@@ -64,7 +64,7 @@ void SongLinks::update()
     if (m_controller->hasSong()) {
         const Song song = m_controller->queue()->currentSong();
         ids = {song.artistId, song.albumId};
-        if (ids.artistId.isEmpty() || ids.albumId.isEmpty()) {
+        if (!song.isRadio() && (ids.artistId.isEmpty() || ids.albumId.isEmpty())) {
             const auto answer = m_answers.constFind(song.id);
             if (answer != m_answers.constEnd()) {
                 // Keep the ids that the song has. The answer fills only the ids that are missing.

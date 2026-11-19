@@ -125,6 +125,28 @@ private Q_SLOTS:
         QTRY_VERIFY(!dialog->property("visible").toBool());
         QVERIFY2(loopMessages().isEmpty(), qPrintable(loopMessages().join(QLatin1Char('\n'))));
     }
+
+    /// The dialog of a radio station opens and closes.
+    void theRadioStationDialogMakesNoBindingLoop()
+    {
+        const QtMessageHandler previous = installHandler();
+        auto restore = qScopeGuard([previous]() {
+            qInstallMessageHandler(previous);
+        });
+        UiFixture fixture(m_config.filePath(QStringLiteral("radiodialog")));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(QMetaObject::invokeMethod(fixture.window, "openPage", Q_ARG(QString, QStringLiteral("RadioPage"))));
+        QPointer<QObject> page;
+        QTRY_VERIFY((page = fixture.window->property("pageStack").value<QObject *>()->property("currentItem").value<QObject *>()) != nullptr);
+        auto *dialog = page->findChild<QObject *>(QStringLiteral("radioStationDialog"));
+        QVERIFY(dialog);
+        QVERIFY(QMetaObject::invokeMethod(dialog, "openAdd"));
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QVERIFY2(loopMessages().isEmpty(), qPrintable(loopMessages().join(QLatin1Char('\n'))));
+    }
 };
 
 int main(int argc, char *argv[])

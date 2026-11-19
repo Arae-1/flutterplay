@@ -155,7 +155,7 @@ void Scrobbler::importOldPlays()
 void Scrobbler::sendNowPlaying(const Song &song, qint64 startedAtMs)
 {
     // The call is never kept for later. Offline, the next song replaces it anyway.
-    if (!isRecording() || !m_client || m_session->offlineMode()->isOffline()) {
+    if (song.isRadio() || !isRecording() || !m_client || m_session->offlineMode()->isOffline()) {
         return;
     }
     // The server shows the song as "now playing". A failed call is not worth a retry: the next song replaces it.
@@ -164,7 +164,7 @@ void Scrobbler::sendNowPlaying(const Song &song, qint64 startedAtMs)
 
 void Scrobbler::recordPlay(const Song &song, qint64 startedAtMs)
 {
-    if (!isRecording()) {
+    if (song.isRadio() || !isRecording()) {
         return;
     }
     recordHistory(song, startedAtMs);
