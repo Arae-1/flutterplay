@@ -13,6 +13,7 @@
 #include <QTest>
 
 #include <clocale>
+#include <cmath>
 
 using namespace Araeplay;
 
@@ -569,17 +570,17 @@ private Q_SLOTS:
         QQuickWindow *settings = settingsWindow(fixture.window);
         QQuickItem *field = nullptr;
         QQuickItem *preview = nullptr;
+        QQuickItem *statePreview = nullptr;
         QTRY_VERIFY((field = itemNamed(settings, QStringLiteral("playingDetailsField"))) != nullptr);
-        QTRY_VERIFY((preview = itemNamed(settings, QStringLiteral("playingDetailsPreview"))) != nullptr);
+        QTRY_VERIFY((preview = itemNamed(settings, QStringLiteral("playingPreviewCardDetails"))) != nullptr);
+        QTRY_VERIFY((statePreview = itemNamed(settings, QStringLiteral("playingPreviewCardState"))) != nullptr);
         QCOMPARE(preview->property("text").toString(), QStringLiteral("Midnight City"));
 
         fixture.discord->setPlayingDetails(QStringLiteral("{title} / {nope}"));
         QTRY_COMPARE(preview->property("text").toString(), QStringLiteral("Midnight City / {nope}"));
         QTRY_COMPARE(field->property("text").toString(), QStringLiteral("{title} / {nope}"));
         fixture.discord->setPlayingState(QStringLiteral("   "));
-        QQuickItem *statePreview = nullptr;
-        QTRY_VERIFY((statePreview = itemNamed(settings, QStringLiteral("playingStatePreview"))) != nullptr);
-        QTRY_COMPARE(statePreview->property("text").toString(), QStringLiteral("Not sent"));
+        QTRY_VERIFY(!statePreview->isVisible());
 
         // The ID stays when the page goes back to its defaults.
         fixture.discord->setApplicationId(QStringLiteral("700000000000000001"));
@@ -588,6 +589,65 @@ private Q_SLOTS:
         QCOMPARE(fixture.discord->playingState(), QStringLiteral("{artist}"));
         QCOMPARE(fixture.discord->applicationId(), QStringLiteral("700000000000000001"));
         QTRY_COMPARE(field->property("text").toString(), QStringLiteral("{title}"));
+    }
+
+    void theDiscordLabelsAlignWithTheirBoxesAndEachSectionHasOneCard()
+    {
+        UiFixture fixture(configFile("discordalign"));
+        QVERIFY(fixture.load());
+        QVERIFY(openSettings(fixture.window, QStringLiteral("discord")));
+        QQuickWindow *settings = settingsWindow(fixture.window);
+        QTRY_VERIFY(itemNamed(settings, QStringLiteral("pausedSmallField")) != nullptr);
+
+        struct Row {
+            const char *box;
+            const char *label;
+        };
+        const Row rows[] = {
+            {"discordIdField", "Application ID:"},
+            {"discordLargeKeyField", "Large image key:"},
+            {"discordSmallKeyField", "Small image key:"},
+            {"playingDetailsField", "First line:"},
+            {"playingStateField", "Second line:"},
+            {"playingLargeField", "Large image text:"},
+            {"pausedDetailsField", "First line:"},
+            {"pausedStateField", "Second line:"},
+            {"pausedLargeField", "Large image text:"},
+            {"pausedSmallField", "Small image text:"},
+            {"discordTimerBox", "Timer:"},
+            {"discordTimerModeBox", "Time shown:"},
+            {"discordStatusDisplayBox", "Status text:"},
+        };
+        const auto items = itemsBelow(settings->contentItem());
+        for (const Row &row : rows) {
+            QQuickItem *box = itemNamed(settings, QString::fromLatin1(row.box));
+            QVERIFY2(box, row.box);
+            // The label of the form that is nearest to the box on the same line.
+            QQuickItem *label = nullptr;
+            qreal best = 1e9;
+            const qreal boxCentre = box->mapToScene(QPointF(0, box->height() / 2)).y();
+            for (QQuickItem *item : items) {
+                if (item->isVisible() && item->property("text").toString() == QString::fromLatin1(row.label)) {
+                    const qreal distance = std::abs(item->mapToScene(QPointF(0, item->height() / 2)).y() - boxCentre);
+                    if (distance < best) {
+                        best = distance;
+                        label = item;
+                    }
+                }
+            }
+            QVERIFY2(label, row.label);
+            QVERIFY2(best <= 1.0, qPrintable(QStringLiteral("%1: %2").arg(QString::fromLatin1(row.label)).arg(best)));
+        }
+
+        int cards = 0;
+        for (QQuickItem *item : items) {
+            if (item->objectName().endsWith(QLatin1String("PreviewCard"))) {
+                ++cards;
+            }
+        }
+        QCOMPARE(cards, 2);
+        QVERIFY(itemNamed(settings, QStringLiteral("playingDetailsPreview")) == nullptr);
+        QVERIFY(itemNamed(settings, QStringLiteral("discordPlaceholderHint")) == nullptr);
     }
 };
 

@@ -25,6 +25,9 @@ SettingsPage {
         }
     }
 
+    /// The placeholders that the templates accept.
+    readonly property string placeholderList: "{title} {artist} {album} {year} {track} {duration} {genre} {speed}"
+
     title: i18nc("@title", "Discord")
 
     onResetConfirmed: Discord.resetToDefaults()
@@ -89,18 +92,24 @@ SettingsPage {
             onEditingFinished: Discord.smallImageKey = text
         }
 
-        Kirigami.Heading {
+        RowLayout {
             Kirigami.FormData.isSection: true
-            level: 3
-            text: i18nc("@title:group", "Playing")
-        }
+            spacing: Kirigami.Units.smallSpacing
 
-        QQC2.Label {
-            objectName: "discordPlaceholderHint"
-            Layout.maximumWidth: Kirigami.Units.gridUnit * 24
-            wrapMode: Text.Wrap
-            opacity: 0.7
-            text: "{title} {artist} {album} {year} {track} {duration} {genre} {speed}"
+            Kirigami.Heading {
+                level: 3
+                text: i18nc("@title:group", "Playing")
+            }
+            QQC2.ToolButton {
+                objectName: "discordPlaceholderHelp"
+                icon.name: "help-contextual"
+                display: QQC2.AbstractButton.IconOnly
+                text: i18nc("@action:button", "Placeholders")
+                focusPolicy: Qt.StrongFocus
+                QQC2.ToolTip.text: page.placeholderList
+                QQC2.ToolTip.visible: hovered || activeFocus
+                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+            }
         }
 
         DiscordTemplateField {
@@ -124,10 +133,32 @@ SettingsPage {
             onEdited: text => Discord.playingLargeText = text
         }
 
-        Kirigami.Heading {
+        DiscordPreviewCard {
+            objectName: "playingPreviewCard"
+            Layout.fillWidth: true
+            detailsLine: Discord.playingDetails
+            stateLine: Discord.playingState
+            largeText: Discord.playingLargeText
+        }
+
+        RowLayout {
             Kirigami.FormData.isSection: true
-            level: 3
-            text: i18nc("@title:group", "Paused")
+            spacing: Kirigami.Units.smallSpacing
+
+            Kirigami.Heading {
+                level: 3
+                text: i18nc("@title:group", "Paused")
+            }
+            QQC2.ToolButton {
+                objectName: "discordPlaceholderHelp"
+                icon.name: "help-contextual"
+                display: QQC2.AbstractButton.IconOnly
+                text: i18nc("@action:button", "Placeholders")
+                focusPolicy: Qt.StrongFocus
+                QQC2.ToolTip.text: page.placeholderList
+                QQC2.ToolTip.visible: hovered || activeFocus
+                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+            }
         }
 
         DiscordTemplateField {
@@ -156,6 +187,15 @@ SettingsPage {
             Kirigami.FormData.label: i18nc("@label:textbox", "Small image text:")
             value: Discord.pausedSmallText
             onEdited: text => Discord.pausedSmallText = text
+        }
+
+        DiscordPreviewCard {
+            objectName: "pausedPreviewCard"
+            Layout.fillWidth: true
+            detailsLine: Discord.pausedDetails
+            stateLine: Discord.pausedState
+            largeText: Discord.pausedLargeText
+            smallText: Discord.pausedSmallText
         }
 
         Kirigami.Heading {
