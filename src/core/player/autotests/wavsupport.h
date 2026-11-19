@@ -5,6 +5,9 @@
 #include <QFile>
 #include <QString>
 
+#include <QList>
+
+#include <algorithm>
 #include <cmath>
 #include <numbers>
 
@@ -47,6 +50,61 @@ inline QString writeSine(const QString &path, double hz, double seconds, double 
         const auto value = static_cast<qint16>(std::lround(amplitude * 32767.0 * std::sin(2.0 * std::numbers::pi * hz * i / sampleRate)));
         data[i * 2] = static_cast<char>(value & 0xff);
         data[i * 2 + 1] = static_cast<char>((value >> 8) & 0xff);
+    }
+    file.write(data);
+    return path;
+}
+
+/// One tone of writeTones().
+struct Tone {
+    double hz = 0.0;
+    double amplitude = 0.0;
+};
+
+/// Write a WAV file with the sum of some sines. The sum is moved into the range of the samples: a sum above full scale clips.
+/// With "square" the tones are square waves. Return "path".
+inline QString writeTones(const QString &path, const QList<Tone> &tones, double seconds, bool square = false, int sampleRate = 44100, int channels = 1)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly)) {
+        qFatal("cannot write %s", qPrintable(path));
+    }
+    const quint32 samples = static_cast<quint32>(seconds * sampleRate);
+    QByteArray header;
+    const auto put32 = [&header](quint32 value) {
+        for (int i = 0; i < 4; ++i) {
+            header.append(static_cast<char>((value >> (8 * i)) & 0xff));
+        }
+    };
+    const auto put16 = [&header](quint16 value) {
+        header.append(static_cast<char>(value & 0xff));
+        header.append(static_cast<char>(value >> 8));
+    };
+    header.append("RIFF");
+    put32(36 + samples * 2 * channels);
+    header.append("WAVEfmt ");
+    put32(16);
+    put16(1);
+    put16(static_cast<quint16>(channels));
+    put32(sampleRate);
+    put32(sampleRate * 2 * channels);
+    put16(static_cast<quint16>(2 * channels));
+    put16(16);
+    header.append("data");
+    put32(samples * 2 * channels);
+    file.write(header);
+    QByteArray data(static_cast<qsizetype>(samples) * 2 * channels, '\0');
+    for (quint32 i = 0; i < samples; ++i) {
+        double sum = 0.0;
+        for (const Tone &tone : tones) {
+            const double phase = std::sin(2.0 * std::numbers::pi * tone.hz * i / sampleRate);
+            sum += tone.amplitude * (square ? (phase >= 0.0 ? 1.0 : -1.0) : phase);
+        }
+        const auto value = static_cast<qint16>(std::lround(std::clamp(sum, -1.0, 1.0) * 32767.0));
+        for (int channel = 0; channel < channels; ++channel) {
+            data[(i * channels + channel) * 2] = static_cast<char>(value & 0xff);
+            data[(i * channels + channel) * 2 + 1] = static_cast<char>((value >> 8) & 0xff);
+        }
     }
     file.write(data);
     return path;

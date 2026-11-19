@@ -86,6 +86,42 @@ private Q_SLOTS:
         QCOMPARE(ColorScience::rgbFromHct(10.0, 50.0, 100.0), qRgb(255, 255, 255));
     }
 
+    void withContrastKeepsAColourThatHasTheContrast()
+    {
+        const QRgb colour = qRgb(61, 174, 233);
+        QCOMPARE(ColorScience::withContrast(colour, qRgb(0, 0, 0), 3.0), colour);
+    }
+
+    void withContrastMovesTheToneAwayFromTheBackground()
+    {
+        const QRgb accent = qRgb(61, 174, 233);
+        // A light background needs a darker colour. A dark background needs a lighter colour.
+        const QRgb onLight = ColorScience::withContrast(accent, qRgb(250, 250, 250), 3.0);
+        QVERIFY(ColorScience::contrastRatio(onLight, qRgb(250, 250, 250)) >= 3.0);
+        QVERIFY(ColorScience::toneOf(onLight) < ColorScience::toneOf(accent));
+        const QRgb dark = qRgb(30, 40, 60);
+        const QRgb nearDark = qRgb(40, 55, 80);
+        const QRgb onDark = ColorScience::withContrast(nearDark, dark, 3.0);
+        QVERIFY(ColorScience::contrastRatio(onDark, dark) >= 3.0);
+        QVERIFY(ColorScience::toneOf(onDark) > ColorScience::toneOf(nearDark));
+    }
+
+    void withContrastKeepsTheHue()
+    {
+        const QRgb accent = qRgb(233, 80, 61);
+        const QRgb moved = ColorScience::withContrast(accent, qRgb(235, 235, 235), 4.5);
+        const double difference = std::abs(std::fmod(ColorScience::hctFromRgb(moved).hue - ColorScience::hctFromRgb(accent).hue + 540.0, 360.0) - 180.0);
+        QVERIFY(difference < 6.0);
+    }
+
+    void withContrastGivesBlackOrWhiteWhenNothingElseHelps()
+    {
+        const QRgb grey = qRgb(128, 128, 128);
+        const QRgb result = ColorScience::withContrast(grey, grey, 30.0); // The ratio 30 is not possible.
+        // The result is the end of the tone scale: black or white, with a small difference from the rounding of the colour space.
+        QVERIFY(ColorScience::toneOf(result) < 1.0 || ColorScience::toneOf(result) > 99.0);
+    }
+
     void contrastRatioOfWcag()
     {
         QVERIFY(std::abs(ColorScience::contrastRatio(qRgb(0, 0, 0), qRgb(255, 255, 255)) - 21.0) < 0.001);

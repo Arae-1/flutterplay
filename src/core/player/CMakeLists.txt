@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 araeplay_add_module(player
     SOURCES
+        audioanalysis.cpp
+        barlevels.cpp
         clicktrack.cpp
         equalizer.cpp
         logredaction.cpp
@@ -9,6 +11,7 @@ araeplay_add_module(player
         mpvplayer.cpp
         playbackstate.cpp
         streaminfo.h
+        waveformhistory.cpp
     PUBLIC_LIBS Araeplay::queue Qt6::Core
     PRIVATE_LIBS PkgConfig::MPV)
 

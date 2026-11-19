@@ -6,6 +6,7 @@
 
 #include <QLoggingCategory>
 #include <QMetaObject>
+#include <QStringList>
 #include <QVarLengthArray>
 
 #include <mpv/client.h>
@@ -98,14 +99,21 @@ bool MpvPlayer::initialize(const Options &options, QString *error)
     mpv_observe_property(m_handle, 0, "time-pos", MPV_FORMAT_DOUBLE);
     observeBitRate();
     mpv_set_wakeup_callback(m_handle, &MpvPlayer::wakeup, this);
-    if (m_equalizer.enabled) {
-        writeEqualizerChain();
+    if (!filterChainSpec().isEmpty()) {
+        writeFilterChain();
     }
     return true;
 }
 
 namespace
 {
+/// The filter "amerge" of FFmpeg warns each time it joins streams that have no channel layout. The measurement filter does so by design:
+/// it joins one mono stream for each band. The warning has no meaning for the user.
+bool isMergeNotice(const QString &text)
+{
+    return text.contains(QLatin1String("Parsed_amerge")) && (text.contains(QLatin1String("No channel layout for input")) || text.contains(QLatin1String("channel layouts overlap")));
+}
+
 /// The mpv option of the gain of one file. The text has two decimals. The format "f" does not depend on the locale.
 QByteArray gainOption(double gainDb)
 {
@@ -211,16 +219,50 @@ void MpvPlayer::setEqualizer(const EqualizerSettings &settings)
         updateEqualizerLive();
     } else {
         // No chain plays. mpv can build the new chain without a break in the audio.
-        writeEqualizerChain();
+        writeFilterChain();
     }
 }
 
-void MpvPlayer::writeEqualizerChain()
+QString MpvPlayer::filterChainSpec() const
+{
+    QStringList entries;
+    // The equalizer comes first, so the measurement shows the sound that the equalizer made.
+    if (const QString equalizer = m_equalizer.filterSpec(); !equalizer.isEmpty()) {
+        entries.append(equalizer);
+    }
+    if (m_analysis) {
+        entries.append(analysisFilterSpec());
+    }
+    return entries.join(QLatin1Char(','));
+}
+
+void MpvPlayer::writeFilterChain(uint64_t replyId)
 {
     m_equalizerChain = m_equalizer.filterSpec();
     m_equalizerValues = m_equalizer.filterValues();
+    m_analysisInChain = m_analysis;
     // The value is the new list of audio filters. An empty value removes all filters.
-    sendCommand({"set", "af", m_equalizerChain.toUtf8()}, EqualizerChainReply);
+    sendCommand({"set", "af", filterChainSpec().toUtf8()}, replyId);
+}
+
+void MpvPlayer::setAnalysisEnabled(bool enabled)
+{
+    if (m_analysis == enabled) {
+        return;
+    }
+    m_analysis = enabled;
+    if (!m_handle) {
+        return; // initialize() writes the chain.
+    }
+    writeFilterChain(AnalysisChainReply);
+}
+
+void MpvPlayer::requestAnalysis()
+{
+    if (!m_handle || !m_analysis || !m_analysisInChain || m_analysisPending) {
+        return;
+    }
+    m_analysisPending = mpv_get_property_async(m_handle, AnalysisReply, analysisProperty().toUtf8().constData(), MPV_FORMAT_NODE) >= 0;
 }
 
 void MpvPlayer::updateEqualizerLive()
@@ -228,7 +270,7 @@ void MpvPlayer::updateEqualizerLive()
     if (m_equalizerChain.isEmpty()) {
         // mpv has no equalizer in its chain. Only a switch on needs one.
         if (m_equalizer.enabled) {
-            writeEqualizerChain();
+            writeFilterChain();
         }
         return;
     }
@@ -251,7 +293,7 @@ void MpvPlayer::updateEqualizerLive()
     m_equalizerValues = values;
     if (m_equalizerCommandsPending == 0 && m_equalizerCommandFailed) {
         m_equalizerCommandFailed = false;
-        writeEqualizerChain();
+        writeFilterChain();
     }
 }
 
@@ -407,7 +449,9 @@ void MpvPlayer::processEvents()
             writeGain(); // The gain may have changed while the file loaded.
             // The chain of this file came from the value of "af" that mpv had when the file started.
             if (m_equalizerChain != m_equalizer.filterSpec()) {
-                writeEqualizerChain();
+                writeFilterChain();
+            } else if (m_analysisInChain != m_analysis) {
+                writeFilterChain(AnalysisChainReply);
             }
             Q_EMIT fileLoaded();
             break;
@@ -450,8 +494,14 @@ void MpvPlayer::processEvents()
         case MPV_EVENT_SET_PROPERTY_REPLY:
             handleReply(*event);
             break;
+        case MPV_EVENT_GET_PROPERTY_REPLY:
+            handleAnalysisReply(*event);
+            break;
         case MPV_EVENT_LOG_MESSAGE: {
             const auto *message = static_cast<const mpv_event_log_message *>(event->data);
+            if (isMergeNotice(QString::fromUtf8(message->text))) {
+                break;
+            }
             // The text can hold a stream address with the login token.
             qCWarning(playerLog).noquote() << message->prefix << redactUrlQueries(QString::fromUtf8(message->text));
             break;
@@ -476,7 +526,7 @@ void MpvPlayer::handleReply(const mpv_event &event)
         if (--m_equalizerCommandsPending == 0) {
             if (m_equalizerCommandFailed) {
                 m_equalizerCommandFailed = false;
-                writeEqualizerChain();
+                writeFilterChain();
             } else {
                 Q_EMIT equalizerUpdated(true);
             }
@@ -503,6 +553,33 @@ void MpvPlayer::handleReply(const mpv_event &event)
     }
     if (event.error < 0) {
         Q_EMIT errorOccurred(QString::fromUtf8(mpv_error_string(event.error)));
+    }
+}
+
+void MpvPlayer::handleAnalysisReply(const mpv_event &event)
+{
+    if (event.reply_userdata != AnalysisReply) {
+        return;
+    }
+    m_analysisPending = false;
+    const auto *property = static_cast<const mpv_event_property *>(event.data);
+    // An error means that the filter has no metadata yet: the file has not started, or the chain is new.
+    if (event.error < 0 || !property || property->format != MPV_FORMAT_NODE) {
+        return;
+    }
+    const auto *node = static_cast<const mpv_node *>(property->data);
+    if (node->format != MPV_FORMAT_NODE_MAP) {
+        return;
+    }
+    AnalysisMetadata metadata;
+    for (int index = 0; index < node->u.list->num; ++index) {
+        const mpv_node &value = node->u.list->values[index];
+        if (value.format == MPV_FORMAT_STRING) {
+            metadata.insert(QString::fromUtf8(node->u.list->keys[index]), QString::fromUtf8(value.u.string));
+        }
+    }
+    if (const auto frame = parseAnalysis(metadata)) {
+        Q_EMIT analysisReady(*frame);
     }
 }
 

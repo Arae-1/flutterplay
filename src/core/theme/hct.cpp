@@ -280,4 +280,23 @@ double contrastRatio(QRgb first, QRgb second)
     const double b = relativeLuminance(second);
     return (std::max(a, b) + 0.05) / (std::min(a, b) + 0.05);
 }
+
+QRgb withContrast(QRgb colour, QRgb background, double minimumRatio)
+{
+    if (contrastRatio(colour, background) >= minimumRatio) {
+        return colour;
+    }
+    const Hct hct = hctFromRgb(colour);
+    // A dark background needs a lighter colour. A light background needs a darker colour.
+    const bool lighter = toneOf(background) < 50.0;
+    constexpr double step = 1.0;
+    QRgb best = colour;
+    for (double tone = hct.tone; tone >= 0.0 && tone <= 100.0; tone += lighter ? step : -step) {
+        best = rgbFromHct(hct.hue, hct.chroma, tone);
+        if (contrastRatio(best, background) >= minimumRatio) {
+            return best;
+        }
+    }
+    return best;
+}
 } // namespace Araeplay::ColorScience

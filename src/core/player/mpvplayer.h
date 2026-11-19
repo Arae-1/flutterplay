@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "core/player/audioanalysis.h"
 #include "core/player/equalizer.h"
 #include "core/player/playbackstate.h"
 #include "core/player/streaminfo.h"
@@ -106,6 +107,16 @@ public:
     void setEqualizer(const EqualizerSettings &settings);
     const EqualizerSettings &equalizer() const { return m_equalizer; }
 
+    /// Add the measurement filter of the visualiser to the audio filter chain, after the equalizer, or take it out.
+    /// The filter costs CPU time, so the chain has it only while the visualiser needs it. A change makes mpv build the filter chain again.
+    /// The filter is a separate entry of the chain: the equalizer keeps its live filters. The sound has the format 48 kHz and stereo
+    /// while the filter is on.
+    void setAnalysisEnabled(bool enabled);
+    bool analysisEnabled() const { return m_analysis; }
+    /// Ask mpv for the newest measurement of the filter. The answer comes with analysisReady(). A request while the last request
+    /// has no answer is ignored. mpv gives no answer when the filter has not measured a block yet.
+    void requestAnalysis();
+
     PlaybackState state() const { return m_state; }
     /// Duration of the current file in seconds, or no value when it is not known.
     std::optional<double> duration() const { return m_duration; }
@@ -147,6 +158,8 @@ Q_SIGNALS:
     /// A change of the equalizer reached mpv. @p live is true when the live filters took it, and false when mpv built the
     /// filter chain again. A failed live change ends with a new chain, so this signal comes once for each change.
     void equalizerUpdated(bool live);
+    /// The answer to requestAnalysis(): the newest levels of the measurement filter.
+    void analysisReady(const Araeplay::AnalysisFrame &frame);
 
 private:
     /// Values of reply_userdata. A reply with an error is reported to the user.
@@ -160,6 +173,10 @@ private:
         /// The replies of the commands that set the equalizer.
         EqualizerLiveReply,
         EqualizerChainReply,
+        /// The reply of a new filter chain for the measurement filter. It tells nothing to the user of the player.
+        AnalysisChainReply,
+        /// The reply of the property "af-metadata/<label>".
+        AnalysisReply,
         GainReply,
         /// The reply_userdata of the observed property "audio-bitrate".
         BitRateObserver,
@@ -167,12 +184,16 @@ private:
 
     void processEvents();
     void handleReply(const mpv_event &event);
-    /// Write the equalizer as the mpv option "af". mpv builds the filter chain again.
-    void writeEqualizerChain();
+    /// The value of the mpv option "af" for the equalizer and the measurement filter. Empty when mpv needs no filter.
+    QString filterChainSpec() const;
+    /// Write the filter chain as the mpv option "af". mpv builds the filter chain again. @p replyId is the reply of the command.
+    void writeFilterChain(uint64_t replyId = EqualizerChainReply);
     /// Send the gain of the current file to mpv when it is not the gain that mpv has.
     void writeGain();
     /// Send the changed values of the equalizer to the filters of the chain that plays.
     void updateEqualizerLive();
+    /// Read the answer of requestAnalysis().
+    void handleAnalysisReply(const mpv_event &event);
     void handlePropertyChange(const mpv_event_property &property);
     void setState();
     /// Observe "audio-bitrate" from the start. The first report has the value that mpv has now.
@@ -206,7 +227,10 @@ private:
     double m_gainDb = 0.0; ///< The gain that the current file must have.
     double m_fileGainDb = 0.0; ///< The gain that mpv has for the current file: the value that it got when the file started, or a later live value.
     EqualizerSettings m_equalizer;
-    QString m_equalizerChain; ///< The value of "af" that mpv has. Empty when mpv has no equalizer.
+    QString m_equalizerChain; ///< The entry of the equalizer in the value of "af" that mpv has. Empty when mpv has no equalizer.
+    bool m_analysis = false; ///< The measurement filter must be in the chain.
+    bool m_analysisInChain = false; ///< The value of "af" that mpv has includes the measurement filter.
+    bool m_analysisPending = false; ///< A request of the measurement has no answer yet.
     std::array<double, EqualizerSettings::kValues> m_equalizerValues{}; ///< The values that the live filters have.
     int m_equalizerCommandsPending = 0; ///< The live commands that have no reply yet.
     bool m_equalizerCommandFailed = false;

@@ -32,5 +32,10 @@ double relativeLuminance(QRgb rgb);
 
 /// The contrast ratio of WCAG 2.x of two colours: 1 up to 21. The order of the colours does not matter.
 double contrastRatio(QRgb first, QRgb second);
+
+/// The colour with the hue and the chroma of @p colour whose contrast ratio to @p background is at least @p minimumRatio.
+/// The function changes only the tone: lighter on a dark background, darker on a light background. A colour that has the contrast
+/// already stays as it is. When even black or white is not enough, the result is the one of the two with the larger contrast.
+QRgb withContrast(QRgb colour, QRgb background, double minimumRatio);
 } // namespace ColorScience
 } // namespace Araeplay
