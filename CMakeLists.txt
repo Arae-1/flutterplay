@@ -21,6 +21,7 @@ include(ECMQmlModule)
 include(FeatureSummary)
 include(CTest)
 include(AraeplayModule)
+include(AraeplayBuildSpeed)
 
 find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS
     Core DBus Gui Network Qml Quick QuickControls2 Sql Widgets WebSockets)
@@ -38,9 +39,16 @@ pkg_check_modules(SODIUM REQUIRED IMPORTED_TARGET libsodium>=1.0.19)
 
 qt_policy(SET QTP0001 NEW)
 
+if(ARAEPLAY_PRECOMPILED_HEADERS)
+    araeplay_setup_pch()
+endif()
+
 add_subdirectory(src)
 add_subdirectory(data)
 
+if(ARAEPLAY_PRECOMPILED_HEADERS)
+    cmake_language(DEFER DIRECTORY ${CMAKE_SOURCE_DIR} CALL araeplay_reuse_pch ${CMAKE_SOURCE_DIR})
+endif()
 cmake_language(DEFER DIRECTORY ${CMAKE_SOURCE_DIR} CALL _araeplay_make_autogen_include_dirs ${CMAKE_SOURCE_DIR})
 
 feature_summary(WHAT ALL INCLUDE_QUIET_PACKAGES FATAL_ON_MISSING_REQUIRED_PACKAGES)
