@@ -163,6 +163,7 @@ private Q_SLOTS:
                                 QStringLiteral("PlaylistsPage"),
                                 QStringLiteral("FavoritesPage"),
                                 QStringLiteral("HistoryPage"),
+                                QStringLiteral("StatsPage"),
                                 QStringLiteral("GroupPage"),
                                 QStringLiteral("BookmarksPage"),
                                 QStringLiteral("RadioPage")};

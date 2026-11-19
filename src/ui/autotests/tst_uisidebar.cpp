@@ -67,6 +67,7 @@ private:
                                                       {QStringLiteral("Genres"), QStringLiteral("tag-symbolic")},
                                                       {QStringLiteral("Favorites"), QStringLiteral("emblem-favorite-symbolic")},
                                                       {QStringLiteral("History"), QStringLiteral("view-history")},
+                                                      {QStringLiteral("Statistics"), QStringLiteral("view-statistics")},
                                                       {QStringLiteral("Listen together"), QStringLiteral("system-users")},
                                                       {QStringLiteral("Bookmarks"), QStringLiteral("bookmarks")},
                                                       {QStringLiteral("Radio"), QStringLiteral("radio")}};

@@ -83,4 +83,14 @@ void LibraryService::notifyChanged()
 {
     Q_EMIT libraryChanged();
 }
+
+void LibraryService::listeningStats(qint64 sinceMs, qint64 nowMs, int limit, QObject *context, std::function<void(ListeningStatsReport)> done)
+{
+    run<ListeningStatsReport>(
+        [sinceMs, nowMs, limit](LibraryStore &store) {
+            return ListeningStatsStore(store).report(sinceMs, nowMs, limit);
+        },
+        context,
+        std::move(done));
+}
 } // namespace Araeplay

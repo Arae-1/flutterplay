@@ -16,6 +16,7 @@
 #include "ui/glue/dynamictheme.h"
 #include "ui/glue/globalshortcuts.h"
 #include "ui/glue/groupnotifier.h"
+#include "ui/glue/listeningstats.h"
 #include "ui/glue/lyricscontroller.h"
 #include "ui/glue/offlinebinding.h"
 #include "ui/glue/offlinecontroller.h"
@@ -87,6 +88,7 @@ public:
         PlaylistsForeign::instance = nullptr;
         BookmarksForeign::instance = nullptr;
         RadioForeign::instance = nullptr;
+        ListeningStatsForeign::instance = nullptr;
         AppSettingsForeign::instance = nullptr;
         TrayIconForeign::instance = nullptr;
         GlobalShortcutsForeign::instance = nullptr;
@@ -130,6 +132,7 @@ public:
         playlists = std::make_unique<Playlists>(&session, &playback);
         bookmarks = std::make_unique<Bookmarks>(&session, &playback);
         radioStations = std::make_unique<RadioStations>(&session, &playback);
+        listeningStats = std::make_unique<ListeningStats>(&session);
         SessionForeign::instance = &session;
         PlaybackForeign::instance = &playback;
         SearchForeign::instance = &search;
@@ -138,6 +141,7 @@ public:
         PlaylistsForeign::instance = playlists.get();
         BookmarksForeign::instance = bookmarks.get();
         RadioForeign::instance = radioStations.get();
+        ListeningStatsForeign::instance = listeningStats.get();
         AppSettingsForeign::instance = &settings;
         auto fakeItem = std::make_unique<Testing::FakeTrayItem>();
         trayItem = fakeItem.get();
@@ -221,6 +225,7 @@ public:
     std::unique_ptr<Playlists> playlists;
     std::unique_ptr<Bookmarks> bookmarks;
     std::unique_ptr<RadioStations> radioStations;
+    std::unique_ptr<ListeningStats> listeningStats;
     /// The options of the lrclib client. A test sets them before load(). The default address is the real service, which no test may use:
     /// the default here is an address that no server listens on.
     LrclibClient::Options lrclibOptions = defaultTestLrclibOptions();

@@ -30,6 +30,9 @@ araeplay_add_ui_test(tst_uisimilar)
 # The page "History": the groups of a day, the sort control, play, clear, and the offline mode.
 araeplay_add_ui_test(tst_uihistory)
 
+# The Statistics page: periods, summary cards, daily bar chart, top lists, and navigation.
+araeplay_add_ui_test(tst_uistats)
+
 # The artist info on the page of an artist: the biography, the links, the similar artists, and the option that turns them on.
 araeplay_add_ui_test(tst_uiartistinfo)
 

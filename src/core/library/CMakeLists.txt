@@ -10,6 +10,7 @@ araeplay_add_module(library
         libraryservice.cpp
         librarystore.cpp
         librarysync.cpp
+        listeningstatsstore.cpp
         playhistorystore.cpp
         playqueuecopystore.cpp
         profilestore.cpp

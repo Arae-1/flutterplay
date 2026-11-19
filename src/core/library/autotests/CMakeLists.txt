@@ -12,3 +12,4 @@ araeplay_add_test(tst_playqueuecopystore SOURCE tst_playqueuecopystore.cpp LIBS 
 araeplay_add_test(tst_homeliststore SOURCE tst_homeliststore.cpp LIBS Araeplay::library)
 araeplay_add_test(tst_artistinfostore SOURCE tst_artistinfostore.cpp LIBS Araeplay::library)
 araeplay_add_test(tst_playhistorystore SOURCE tst_playhistorystore.cpp LIBS Araeplay::library)
+araeplay_add_test(tst_listeningstatsstore SOURCE tst_listeningstatsstore.cpp LIBS Araeplay::library)

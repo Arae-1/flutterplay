@@ -585,6 +585,13 @@ Kirigami.ApplicationWindow {
                 onTriggered: root.openPage("HistoryPage")
             },
             Kirigami.Action {
+                objectName: "statsAction"
+                text: i18nc("@action:button navigation", "Statistics")
+                icon.name: "view-statistics"
+                checked: root.currentSection === "StatsPage"
+                onTriggered: root.openPage("StatsPage")
+            },
+            Kirigami.Action {
                 objectName: "groupAction"
                 text: i18nc("@action:button navigation", "Listen together")
                 icon.name: "system-users"

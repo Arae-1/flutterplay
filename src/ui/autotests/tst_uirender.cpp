@@ -114,6 +114,7 @@ private Q_SLOTS:
                                 QStringLiteral("PlaylistsPage"),
                                 QStringLiteral("FavoritesPage"),
                                 QStringLiteral("HistoryPage"),
+                                QStringLiteral("StatsPage"),
                                 QStringLiteral("BookmarksPage"),
                                 QStringLiteral("RadioPage")};
         for (const QString &page : pages) {

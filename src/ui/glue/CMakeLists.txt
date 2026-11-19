@@ -16,6 +16,7 @@ araeplay_add_module(uiglue
         groupnotifier.cpp
         grouptext.cpp
         homealbumlist.cpp
+        listeningstats.cpp
         lyricscontroller.cpp
         kdenotificationsender.cpp
         kdeshortcutregistry.cpp

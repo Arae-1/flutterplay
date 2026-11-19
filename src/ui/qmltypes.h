@@ -19,6 +19,7 @@
 #include "ui/glue/lyricscontroller.h"
 #include "ui/glue/grouptext.h"
 #include "ui/glue/homealbumlist.h"
+#include "ui/glue/listeningstats.h"
 #include "ui/glue/offlinecontroller.h"
 #include "ui/glue/offlinepinsmodel.h"
 #include "ui/glue/playback.h"
@@ -255,6 +256,23 @@ public:
     inline static Araeplay::RadioStations *instance = nullptr;
 
     static Araeplay::RadioStations *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+struct ListeningStatsForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::ListeningStats)
+    QML_NAMED_ELEMENT(ListeningStats)
+    QML_SINGLETON
+
+public:
+    /// The application makes the listening statistics object and sets it here before it loads the QML.
+    inline static Araeplay::ListeningStats *instance = nullptr;
+
+    static Araeplay::ListeningStats *create(QQmlEngine *, QJSEngine *)
     {
         QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
         return instance;

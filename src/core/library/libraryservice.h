@@ -2,6 +2,7 @@
 #pragma once
 
 #include "core/library/librarystore.h"
+#include "core/library/listeningstatsstore.h"
 
 #include <QObject>
 #include <QPointer>
@@ -46,6 +47,9 @@ public:
 
     /// Tell the models that the cache has changed. The models read their lists again.
     void notifyChanged();
+
+    /// Read listening statistics on the worker thread and deliver the report to the context thread.
+    void listeningStats(qint64 sinceMs, qint64 nowMs, int limit, QObject *context, std::function<void(ListeningStatsReport)> done);
 
 Q_SIGNALS:
     void libraryChanged();

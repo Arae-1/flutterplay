@@ -11,6 +11,7 @@
 #include "ui/glue/globalshortcuts.h"
 #include "ui/glue/kdeshortcutregistry.h"
 #include "ui/glue/groupnotifier.h"
+#include "ui/glue/listeningstats.h"
 #include "ui/glue/lyricscontroller.h"
 #include "ui/glue/kdenotificationsender.h"
 #include "ui/glue/kdetrayitem.h"
@@ -109,6 +110,9 @@ int main(int argc, char *argv[])
 
     Araeplay::RadioStations radioStations(&session, &playback);
     RadioForeign::instance = &radioStations;
+
+    Araeplay::ListeningStats listeningStats(&session);
+    ListeningStatsForeign::instance = &listeningStats;
 
     Araeplay::Scrobbler scrobbler(&session, &playback);
     ScrobblerForeign::instance = &scrobbler;
