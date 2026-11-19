@@ -33,9 +33,6 @@ class AppSettings : public QObject
     Q_PROPERTY(bool sidePanelVisible READ sidePanelVisible WRITE setSidePanelVisible NOTIFY sidePanelVisibleChanged)
     /// The id of the module that the side panel shows. Empty when the user did not select a module.
     Q_PROPERTY(QString sidePanelModule READ sidePanelModule WRITE setSidePanelModule NOTIFY sidePanelModuleChanged)
-    /// The width of the side panel in logical pixels. 0 means that the user did not set a width: the panel has its default width.
-    /// The window clamps the value to the space that it has. The clamp does not change this value.
-    Q_PROPERTY(int sidePanelWidth READ sidePanelWidth WRITE setSidePanelWidth NOTIFY sidePanelWidthChanged)
     /// The queue shows the clock time at which each song starts, and not the length of each song. A state of the queue view.
     Q_PROPERTY(bool queueClockTimes READ queueClockTimes WRITE setQueueClockTimes NOTIFY queueClockTimesChanged)
     /// Closing the main window hides it to the system tray and the playback goes on. Off by default: closing the window quits.
@@ -86,11 +83,6 @@ public:
         return m_sidePanelModule;
     }
     void setSidePanelModule(const QString &id);
-    int sidePanelWidth() const
-    {
-        return m_sidePanelWidth;
-    }
-    void setSidePanelWidth(int width);
     bool queueClockTimes() const
     {
         return m_queueClockTimes;
@@ -235,6 +227,12 @@ public:
     bool manualOffline() const;
     void setManualOffline(bool manual);
 
+    /// The saved width of a resizable column in logical pixels. Each column has its own name. 0 means that the user did not set a width:
+    /// the column has its default width. The window clamps a width to the space that it has. The clamp does not change the saved value.
+    Q_INVOKABLE int columnWidth(const QString &name) const;
+    /// Save the width of a column. A width of 0 or less removes the saved width. An empty name does nothing.
+    Q_INVOKABLE void setColumnWidth(const QString &name, int width);
+
     /// Set the options of a page back to the default values. The object that the page needs must be bound before.
     /// General: restore the queue and close to tray. Playback: scrobbling, the lookup on lrclib.net, the notification for a new song, and the write interval of the queue. Audio: the streaming bit rate, crossfade, and ReplayGain.
     Q_INVOKABLE void resetGeneral();
@@ -244,7 +242,8 @@ public:
 Q_SIGNALS:
     void sidePanelVisibleChanged();
     void sidePanelModuleChanged();
-    void sidePanelWidthChanged();
+    /// The saved width of the column with this name changed.
+    void columnWidthChanged(const QString &name);
     void closeToTrayChanged();
     void artistImagesChanged();
     void artistInfoChanged();
@@ -276,7 +275,6 @@ private:
     KConfigGroup m_sidePanel;
     bool m_sidePanelVisible;
     QString m_sidePanelModule;
-    int m_sidePanelWidth;
     bool m_queueClockTimes;
     bool m_closeToTray;
     bool m_artistImages;

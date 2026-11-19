@@ -47,6 +47,7 @@ ecm_target_qml_sources(araeplay_appqml SOURCES
     ${dir}/qml/SearchBox.qml
     ${dir}/qml/SeekBar.qml
     ${dir}/qml/SidePanel.qml
+    ${dir}/qml/ResizeHandle.qml
     ${dir}/qml/SongDelegate.qml
     ${dir}/qml/SongMenu.qml
     ${dir}/qml/AddToPlaylistMenu.qml

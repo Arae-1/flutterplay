@@ -11,7 +11,7 @@ namespace
 {
 const QString kVisibleKey = QStringLiteral("Visible");
 const QString kModuleKey = QStringLiteral("Module");
-const QString kSidePanelWidthKey = QStringLiteral("Width");
+const QString kColumnWidthsGroup = QStringLiteral("ColumnWidths");
 const QString kSortGroup = QStringLiteral("Sort");
 const QString kQueueClockTimesKey = QStringLiteral("QueueClockTimes");
 const QString kGeneralGroup = QStringLiteral("General");
@@ -126,7 +126,6 @@ AppSettings::AppSettings(KSharedConfig::Ptr config, QObject *parent)
     , m_sidePanel(m_config, QStringLiteral("SidePanel"))
     , m_sidePanelVisible(m_sidePanel.readEntry(kVisibleKey, false))
     , m_sidePanelModule(m_sidePanel.readEntry(kModuleKey, QString()))
-    , m_sidePanelWidth(qMax(0, m_sidePanel.readEntry(kSidePanelWidthKey, 0)))
     , m_queueClockTimes(m_sidePanel.readEntry(kQueueClockTimesKey, false))
     , m_closeToTray(KConfigGroup(m_config, kGeneralGroup).readEntry(kCloseToTrayKey, false))
     , m_artistImages(KConfigGroup(m_config, kGeneralGroup).readEntry(kArtistImagesKey, false))
@@ -494,15 +493,25 @@ void AppSettings::setSidePanelModule(const QString &id)
     }
 }
 
-void AppSettings::setSidePanelWidth(int width)
+int AppSettings::columnWidth(const QString &name) const
+{
+    return qMax(0, KConfigGroup(m_config, kColumnWidthsGroup).readEntry(name, 0));
+}
+
+void AppSettings::setColumnWidth(const QString &name, int width)
 {
     width = qMax(0, width);
-    if (m_sidePanelWidth != width) {
-        m_sidePanelWidth = width;
-        m_sidePanel.writeEntry(kSidePanelWidthKey, width);
-        m_config->sync();
-        Q_EMIT sidePanelWidthChanged();
+    if (name.isEmpty() || columnWidth(name) == width) {
+        return;
     }
+    KConfigGroup group(m_config, kColumnWidthsGroup);
+    if (width > 0) {
+        group.writeEntry(name, width);
+    } else {
+        group.deleteEntry(name);
+    }
+    m_config->sync();
+    Q_EMIT columnWidthChanged(name);
 }
 
 void AppSettings::setSort(SortList list, const SortSpec &sort)

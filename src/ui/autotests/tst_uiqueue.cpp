@@ -867,7 +867,7 @@ private Q_SLOTS:
         save(fixture.window, QStringLiteral("queue-group-clock"));
         fixture.settings.setSidePanelVisible(false);
         QTest::qWait(500);
-        fixture.settings.setSidePanelWidth(240);
+        fixture.settings.setColumnWidth(QStringLiteral("SidePanel"), 240);
         fixture.settings.setSidePanelVisible(true);
         QTest::qWait(500);
         save(fixture.window, QStringLiteral("queue-group-narrow"));

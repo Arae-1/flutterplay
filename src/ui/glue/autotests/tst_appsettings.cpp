@@ -735,10 +735,15 @@ private Q_SLOTS:
             settings.setSidePanelVisible(true);
             settings.setSidePanelVisible(true);
             settings.setSidePanelModule(QStringLiteral("nowplaying"));
-            QCOMPARE(settings.sidePanelWidth(), 0);
-            settings.setSidePanelWidth(420);
-            settings.setSidePanelWidth(-5);
-            settings.setSidePanelWidth(420);
+            QSignalSpy widthSpy(&settings, &AppSettings::columnWidthChanged);
+            QCOMPARE(settings.columnWidth(QStringLiteral("SidePanel")), 0);
+            settings.setColumnWidth(QStringLiteral("SidePanel"), 420);
+            settings.setColumnWidth(QStringLiteral("SidePanel"), 420);
+            settings.setColumnWidth(QStringLiteral("Sidebar"), 300);
+            settings.setColumnWidth(QStringLiteral("Sidebar"), -5);
+            settings.setColumnWidth(QString(), 100);
+            QCOMPARE(settings.columnWidth(QStringLiteral("Sidebar")), 0);
+            QCOMPARE(widthSpy.size(), 3);
             QCOMPARE(visibleSpy.size(), 1);
             QCOMPARE(moduleSpy.size(), 1);
         }
@@ -748,7 +753,8 @@ private Q_SLOTS:
         AppSettings settings(second);
         QVERIFY(settings.sidePanelVisible());
         QCOMPARE(settings.sidePanelModule(), QStringLiteral("nowplaying"));
-        QCOMPARE(settings.sidePanelWidth(), 420);
+        QCOMPARE(settings.columnWidth(QStringLiteral("SidePanel")), 420);
+        QCOMPARE(settings.columnWidth(QStringLiteral("Sidebar")), 0);
     }
 
     void theSortOrderOfEachKindOfListIsStoredAndIsEmptyByDefault()

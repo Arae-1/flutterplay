@@ -142,16 +142,16 @@ private Q_SLOTS:
         QVERIFY(handle(window));
         QQuickItem *area = handle(window)->childItems().last();
         QCOMPARE(QByteArray(area->metaObject()->className()).contains("MouseArea"), true);
-        QCOMPARE(area->cursor().shape(), Qt::SizeHorCursor);
+        QCOMPARE(area->cursor().shape(), Qt::SplitHCursor);
         QCOMPARE(panelWidth(window), standard);
-        QCOMPARE(fixture.settings.sidePanelWidth(), 0);
+        QCOMPARE(fixture.settings.columnWidth(QStringLiteral("SidePanel")), 0);
         QVERIFY(stable(window, QStringLiteral("start")));
         shot(window, QStringLiteral("1400-default"));
 
         // A drag to the left makes the panel wider, and the setting keeps the width.
         drag(window, -100);
         QCOMPARE(panelWidth(window), standard + 100);
-        QCOMPARE(fixture.settings.sidePanelWidth(), standard + 100);
+        QCOMPARE(fixture.settings.columnWidth(QStringLiteral("SidePanel")), standard + 100);
         QVERIFY(stable(window, QStringLiteral("drag")));
 
         // The limits: half of the window at most, the minimum at least.
@@ -171,7 +171,7 @@ private Q_SLOTS:
         window->resize(600, 700);
         QVERIFY(stable(window, QStringLiteral("shrink")));
         QCOMPARE(panelWidth(window), 300);
-        QCOMPARE(fixture.settings.sidePanelWidth(), chosen);
+        QCOMPARE(fixture.settings.columnWidth(QStringLiteral("SidePanel")), chosen);
         window->resize(1400, 700);
         QVERIFY(stable(window, QStringLiteral("grow")));
         QCOMPARE(panelWidth(window), chosen);
@@ -180,13 +180,13 @@ private Q_SLOTS:
         QTest::mouseDClick(window, Qt::LeftButton, Qt::NoModifier, handleCenter(window));
         QTest::qWait(100);
         QCOMPARE(panelWidth(window), standard);
-        QCOMPARE(fixture.settings.sidePanelWidth(), 0);
+        QCOMPARE(fixture.settings.columnWidth(QStringLiteral("SidePanel")), 0);
         QVERIFY(stable(window, QStringLiteral("reset")));
 
         // A click without a move changes nothing.
         QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, handleCenter(window));
         QCOMPARE(panelWidth(window), standard);
-        QCOMPARE(fixture.settings.sidePanelWidth(), 0);
+        QCOMPARE(fixture.settings.columnWidth(QStringLiteral("SidePanel")), 0);
     }
 
     void keysChangeTheWidth()
@@ -208,7 +208,7 @@ private Q_SLOTS:
         QVERIFY(step > 0);
         QTest::keyClick(window, Qt::Key_Left);
         QCOMPARE(panelWidth(window), standard + step);
-        QCOMPARE(fixture.settings.sidePanelWidth(), standard + step);
+        QCOMPARE(fixture.settings.columnWidth(QStringLiteral("SidePanel")), standard + step);
         QTest::keyClick(window, Qt::Key_Right);
         QTest::keyClick(window, Qt::Key_Right);
         QCOMPARE(panelWidth(window), standard - step);
@@ -224,7 +224,7 @@ private Q_SLOTS:
         const QString file = m_config.filePath(QStringLiteral("restore"));
         {
             UiFixture fixture(file);
-            fixture.settings.setSidePanelWidth(500);
+            fixture.settings.setColumnWidth(QStringLiteral("SidePanel"), 500);
             QVERIFY(fixture.load());
             fixture.window->resize(1400, 700);
             QVERIFY(fixture.connectToServer());
@@ -234,17 +234,17 @@ private Q_SLOTS:
         {
             // A saved width that is too large is clamped, and the setting stays as it is.
             UiFixture fixture(file);
-            fixture.settings.setSidePanelWidth(2000);
+            fixture.settings.setColumnWidth(QStringLiteral("SidePanel"), 2000);
             QVERIFY(fixture.load());
             fixture.window->resize(1000, 700);
             QVERIFY(fixture.connectToServer());
             openPanel(fixture);
             QCOMPARE(panelWidth(fixture.window), 500);
-            QCOMPARE(fixture.settings.sidePanelWidth(), 2000);
+            QCOMPARE(fixture.settings.columnWidth(QStringLiteral("SidePanel")), 2000);
             fixture.window->resize(1400, 700);
             QVERIFY(stable(fixture.window, QStringLiteral("restore")));
             QCOMPARE(panelWidth(fixture.window), 700);
-            QCOMPARE(fixture.settings.sidePanelWidth(), 2000);
+            QCOMPARE(fixture.settings.columnWidth(QStringLiteral("SidePanel")), 2000);
         }
     }
 

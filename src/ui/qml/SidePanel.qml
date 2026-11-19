@@ -39,44 +39,14 @@ Kirigami.OverlayDrawer {
     modal: false
     handleVisible: false
 
-    // The width of the panel. Only three values set it: the width that the user chose (or the default width), the
-    // width of the window, and the limits. None of them depends on the width of the panel or of its content,
-    // so the width cannot make a layout loop. The function "clampWidth" is the only place that applies the limits.
+    // The width of the panel. Only the choice of the user (or the default width), the width of the window, and the
+    // limits set it. None of them depends on the width of the panel or of its content, so the width cannot make a layout
+    // loop. The handle applies the limits.
     readonly property int minimumWidth: Math.round(Kirigami.Units.gridUnit * 13.5)
     readonly property int defaultWidth: Kirigami.Units.gridUnit * 20
-    /// The width that the user chose. It is not clamped, so the panel returns to it when the window grows again.
-    /// It starts with the saved width. The setting changes when the user ends a change, not at each step of a drag.
-    property int preferredWidth: defaultWidth
     readonly property real windowWidth: applicationWindow()?.width ?? 0
 
-    /// The width inside the limits: at least the minimum, and at most half of the window so the page keeps the other half.
-    /// The half of the window wins when the window is too narrow for the minimum.
-    function clampWidth(wanted: real, window: real): int {
-        return Math.round(Math.min(Math.max(wanted, minimumWidth), window / 2));
-    }
-
-    /// The user sets a width with the handle or the keys.
-    function chooseWidth(wanted: real): void {
-        preferredWidth = clampWidth(wanted, windowWidth);
-    }
-
-    function saveWidth(): void {
-        AppSettings.sidePanelWidth = preferredWidth;
-    }
-
-    /// The default width is not saved as a number, so a later change of the font size changes the default width too.
-    function resetWidth(): void {
-        preferredWidth = defaultWidth;
-        AppSettings.sidePanelWidth = 0;
-    }
-
-    Component.onCompleted: {
-        if (AppSettings.sidePanelWidth > 0) {
-            preferredWidth = AppSettings.sidePanelWidth;
-        }
-    }
-
-    width: clampWidth(preferredWidth, windowWidth)
+    width: handle.effectiveWidth
     padding: 0
 
     // The drawer sets "drawerOpen" itself when its animation ends. That would end a plain binding.
@@ -137,75 +107,22 @@ Kirigami.OverlayDrawer {
         }
 
         // The handle on the left edge. It lies over the edge of the panel.
-        Item {
+        ResizeHandle {
             id: handle
 
             objectName: "panelResizeHandle"
             anchors.left: parent.left
             anchors.top: parent.top
             anchors.bottom: parent.bottom
-            width: Kirigami.Units.smallSpacing * 2
             z: 1
-            activeFocusOnTab: true
-            Accessible.role: Accessible.Splitter
-            Accessible.name: i18nc("@info:whatsthis accessible name", "Resize the side panel")
-
-            readonly property int keyStep: Kirigami.Units.gridUnit
-
-            // The line shows the handle when the pointer is over it, when the user drags it, and when it has the focus.
-            Rectangle {
-                anchors.left: parent.left
-                anchors.top: parent.top
-                anchors.bottom: parent.bottom
-                width: Math.max(1, Kirigami.Units.devicePixelRatio)
-                color: Kirigami.Theme.highlightColor
-                visible: area.containsMouse || area.pressed || handle.activeFocus
-            }
-
-            Keys.onLeftPressed: {
-                root.chooseWidth(root.width + keyStep);
-                root.saveWidth();
-            }
-            Keys.onRightPressed: {
-                root.chooseWidth(root.width - keyStep);
-                root.saveWidth();
-            }
-
-            MouseArea {
-                id: area
-
-                // The area is wider than the line, so the pointer hits it easily. It reaches a little over the edge.
-                anchors.fill: parent
-                anchors.leftMargin: -Kirigami.Units.smallSpacing
-                anchors.rightMargin: -Kirigami.Units.smallSpacing
-                hoverEnabled: true
-                cursorShape: Qt.SizeHorCursor
-                preventStealing: true
-
-                // The handle moves with the panel, so the position is in the scene, and the start values stay fixed.
-                property real startX: 0
-                property real startWidth: 0
-                property bool moved: false
-
-                onPressed: mouse => {
-                    handle.forceActiveFocus();
-                    startX = mapToItem(null, mouse.x, 0).x;
-                    startWidth = root.width;
-                    moved = false;
-                }
-                onPositionChanged: mouse => {
-                    if (pressed) {
-                        moved = true;
-                        root.chooseWidth(startWidth + startX - mapToItem(null, mouse.x, 0).x);
-                    }
-                }
-                onReleased: {
-                    if (moved) {
-                        root.saveWidth();
-                    }
-                }
-                onDoubleClicked: root.resetWidth()
-            }
+            settingName: "SidePanel"
+            label: i18nc("@info:whatsthis accessible name", "Resize the side panel")
+            edge: Qt.LeftEdge
+            paneWidth: root.width
+            minimumWidth: root.minimumWidth
+            // The page keeps the other half of the window. The half of the window wins when the window is too narrow for the minimum.
+            maximumWidth: root.windowWidth / 2
+            defaultWidth: root.defaultWidth
         }
     }
 }
