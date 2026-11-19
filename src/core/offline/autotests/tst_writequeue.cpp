@@ -141,12 +141,10 @@ private Q_SLOTS:
             QVERIFY(call([&](WriteQueue::Done done) { s.queue.scrobble(kSong, 100 + i, &s.f.probe, done); }));
         }
         QVERIFY(s.waitForRows(3));
-        s.f.server.http().stop();
         s.mode.setProbeIntervalMs(60'000);
         s.queue.setTimings(60'000, 1);
-        // The mode is online again for the test, so the queue sends. The server is down, so the first request fails.
+        // Put the mode back online while the server runs. Then stop the server so the first request fails.
         s.mode.setManualOffline(false);
-        s.f.server.http().start();
         QVERIFY(waitFor([&]() { return !s.mode.isOffline(); }));
         s.f.server.http().stop();
         QSignalSpy finished(&s.queue, &WriteQueue::flushFinished);
