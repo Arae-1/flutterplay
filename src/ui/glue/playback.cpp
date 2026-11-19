@@ -86,7 +86,23 @@ bool Playback::initialize(const MpvPlayer::Options &options, QString *error)
     if (!m_player.initialize(options, error)) {
         return false;
     }
+    if (!m_secondaryPlayer.initialize(options, error)) {
+        return false;
+    }
+    m_secondaryPlayer.setEqualizer(m_equalizer.settings());
+    connect(&m_equalizer, &Equalizer::settingsChanged, this, [this]() {
+        m_secondaryPlayer.setEqualizer(m_equalizer.settings());
+    });
     m_controller = std::make_unique<PlaybackController>(&m_player, &m_queue);
+    m_controller->setSecondaryPlayer(&m_secondaryPlayer);
+    m_controller->setCrossfadeSeconds(m_crossfadeSeconds);
+    connect(m_controller.get(), &PlaybackController::crossfadeSecondsChanged, this, [this]() {
+        const int seconds = m_controller->crossfadeSeconds();
+        if (m_crossfadeSeconds != seconds) {
+            m_crossfadeSeconds = seconds;
+            Q_EMIT crossfadeSecondsChanged();
+        }
+    });
     m_schedule = std::make_unique<QueueSchedule>(&m_queue, m_controller.get());
     m_details = std::make_unique<SongDetails>(m_session);
     m_filler = std::make_unique<QueueSongFiller>(&m_queue, m_details.get());
@@ -289,6 +305,19 @@ void Playback::setQueueWriteInterval(int seconds)
         m_sync->setPositionIntervalMs(seconds * 1000);
     }
     Q_EMIT queueWriteIntervalChanged();
+}
+
+void Playback::setCrossfadeSeconds(int seconds)
+{
+    seconds = std::clamp(seconds, 0, PlaybackController::kMaxCrossfadeSeconds);
+    if (seconds == m_crossfadeSeconds) {
+        return;
+    }
+    m_crossfadeSeconds = seconds;
+    if (m_controller) {
+        m_controller->setCrossfadeSeconds(seconds);
+    }
+    Q_EMIT crossfadeSecondsChanged();
 }
 
 void Playback::setError(const QString &message)

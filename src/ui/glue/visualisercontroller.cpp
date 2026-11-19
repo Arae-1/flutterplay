@@ -58,8 +58,27 @@ VisualiserController::VisualiserController(MpvPlayer *player, PlaybackController
     m_timer.setInterval(kIntervalMs);
     m_timer.setTimerType(Qt::PreciseTimer);
     connect(&m_timer, &QTimer::timeout, this, &VisualiserController::tick);
+    if (m_playback && m_playback->activePlayer()) {
+        m_player = m_playback->activePlayer();
+    }
     connect(m_player, &MpvPlayer::analysisReady, this, &VisualiserController::onAnalysis);
     connect(m_playback, &PlaybackController::playingChanged, this, &VisualiserController::refresh);
+    connect(m_playback, &PlaybackController::activePlayerChanged, this, &VisualiserController::setPlayer);
+    refresh();
+}
+
+void VisualiserController::setPlayer(MpvPlayer *player)
+{
+    if (!player || player == m_player) {
+        return;
+    }
+    if (m_player) {
+        disconnect(m_player, &MpvPlayer::analysisReady, this, &VisualiserController::onAnalysis);
+        m_player->setAnalysisEnabled(false);
+    }
+    m_player = player;
+    m_lastArrived.reset();
+    connect(m_player, &MpvPlayer::analysisReady, this, &VisualiserController::onAnalysis);
     refresh();
 }
 

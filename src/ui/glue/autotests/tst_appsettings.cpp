@@ -432,6 +432,40 @@ private Q_SLOTS:
         Playback playback(&session);
         settings.bindStreaming(&playback);
         QCOMPARE(playback.maxStreamBitRate(), 0);
+        QCOMPARE(playback.crossfadeSeconds(), 0);
+    }
+
+    void remembersCrossfadeSecondsAndClampsBadValues()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(QStringLiteral("rc"));
+        {
+            Session session(dir.path(), dir.path(), &credentials);
+            Playback playback(&session);
+            AppSettings settings(KSharedConfig::openConfig(file, KConfig::SimpleConfig));
+            settings.bindStreaming(&playback);
+            playback.setCrossfadeSeconds(7);
+        }
+        KSharedConfig::Ptr second = KSharedConfig::openConfig(file, KConfig::SimpleConfig);
+        second->reparseConfiguration();
+        {
+            Session session(dir.path(), dir.path(), &credentials);
+            Playback playback(&session);
+            AppSettings settings(second);
+            settings.bindStreaming(&playback);
+            QCOMPARE(playback.crossfadeSeconds(), 7);
+            QCOMPARE(KConfigGroup(second, QStringLiteral("Audio")).readEntry("CrossfadeSeconds", 0), 7);
+        }
+        KConfigGroup(second, QStringLiteral("Audio")).writeEntry("CrossfadeSeconds", 99);
+        second->sync();
+        {
+            Session session(dir.path(), dir.path(), &credentials);
+            Playback playback(&session);
+            AppSettings settings(second);
+            settings.bindStreaming(&playback);
+            QCOMPARE(playback.crossfadeSeconds(), Playback::maxCrossfadeSeconds());
+        }
     }
 
     void remembersTheMaximumStreamBitRate()
@@ -577,6 +611,7 @@ private Q_SLOTS:
             settings.setNotifyOnSongChange(false);
             settings.setNotifyGroupEvents(false);
             playback.setMaxStreamBitRate(128);
+            playback.setCrossfadeSeconds(6);
             playback.replayGain()->setMode(0);
             playback.replayGain()->setPreampDb(3.0);
 
@@ -591,6 +626,7 @@ private Q_SLOTS:
             QVERIFY(!scrobbler.isEnabled());
             QVERIFY(!settings.notifyOnSongChange());
             QCOMPARE(playback.maxStreamBitRate(), 128);
+            QCOMPARE(playback.crossfadeSeconds(), 6);
 
             settings.resetPlayback();
             QVERIFY(settings.notifyOnSongChange());
@@ -600,9 +636,11 @@ private Q_SLOTS:
             QVERIFY(!scrobbler.isPrivateMode());
             QVERIFY(!lyrics.lookupOnLrclib());
             QCOMPARE(playback.maxStreamBitRate(), 128);
+            QCOMPARE(playback.crossfadeSeconds(), 6);
 
             settings.resetAudio();
             QCOMPARE(playback.maxStreamBitRate(), 0);
+            QCOMPARE(playback.crossfadeSeconds(), 0);
             QCOMPARE(playback.replayGain()->settings(), ReplayGainSettings{});
         }
         // The defaults are in the file too.
@@ -616,6 +654,7 @@ private Q_SLOTS:
         QVERIFY(playback.restoreQueue());
         QCOMPARE(playback.queueWriteInterval(), 15);
         QCOMPARE(playback.maxStreamBitRate(), 0);
+        QCOMPARE(playback.crossfadeSeconds(), 0);
     }
 
     void remembersReplayGain()

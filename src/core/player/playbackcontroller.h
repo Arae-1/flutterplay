@@ -7,7 +7,11 @@
 #include "core/queue/playqueuemodel.h"
 #include "core/queue/starttrace.h"
 
+#include <QElapsedTimer>
+#include <QList>
+#include <QMetaObject>
 #include <QObject>
+#include <QTimer>
 #include <QVariant>
 
 #include <functional>
@@ -106,6 +110,10 @@ class PlaybackController : public QObject
     Q_PROPERTY(QVariant streamInfo READ streamInfoVariant NOTIFY streamInfoChanged)
     /// The volume from 0 to 100.
     Q_PROPERTY(int volume READ volume WRITE setVolume NOTIFY volumeChanged)
+    /// The crossfade time in seconds, from 0 to kMaxCrossfadeSeconds. 0 turns crossfade off and uses gapless playback.
+    Q_PROPERTY(int crossfadeSeconds READ crossfadeSeconds WRITE setCrossfadeSeconds NOTIFY crossfadeSecondsChanged)
+    /// The active MpvPlayer that owns the current song. Swaps between primary and secondary during crossfade.
+    Q_PROPERTY(Araeplay::MpvPlayer *activePlayer READ activePlayer NOTIFY activePlayerChanged)
     /// The playback speed that the user chose, from kMinSpeed to kMaxSpeed. 1 is the normal speed. It applies to all songs.
     Q_PROPERTY(double speed READ speed WRITE setSpeed NOTIFY speedChanged)
     /// True: the pitch stays the same when the speed changes. False: the pitch changes with the speed.
@@ -131,8 +139,28 @@ public:
 
     /// A song that plays longer than this restarts when the user goes to the previous song.
     static constexpr qint64 kRestartThresholdMs = 3000;
+    /// Maximum crossfade duration in seconds.
+    static constexpr int kMaxCrossfadeSeconds = 12;
 
     PlaybackController(MpvPlayer *player, PlayQueueModel *queue, QObject *parent = nullptr);
+
+    /// Install an optional standby player for crossfade. Pass nullptr to remove it. The player must be initialized and outlive the controller.
+    void setSecondaryPlayer(MpvPlayer *secondary);
+    MpvPlayer *activePlayer() const
+    {
+        return m_activePlayer;
+    }
+    int crossfadeSeconds() const
+    {
+        return m_crossfadeSeconds;
+    }
+    void setCrossfadeSeconds(int seconds);
+    double volumeScale() const
+    {
+        return m_volumeScale;
+    }
+    /// Scale the output volume of both decks without changing the user volume. The factor stays from 0 to 1.
+    void setVolumeScale(double factor);
 
     void setStreamUrlProvider(StreamUrlProvider provider);
     /// Set the function for the local files, or an empty function for none. It has no effect on a song that plays now.
@@ -158,7 +186,7 @@ public:
     }
     bool isLoading() const
     {
-        return m_active && m_player->state() == PlaybackState::Loading;
+        return m_active && m_activePlayer->state() == PlaybackState::Loading;
     }
     bool hasSong() const
     {
@@ -176,7 +204,7 @@ public:
     QVariant currentSongVariant() const;
     QVariant streamInfoVariant() const
     {
-        return QVariant::fromValue(m_player->streamInfo());
+        return QVariant::fromValue(m_activePlayer->streamInfo());
     }
     qint64 positionMs() const
     {
@@ -192,10 +220,7 @@ public:
     }
     void setVolume(int percent);
     /// Mute the output without a change of the volume. The mute is not stored.
-    void setMuted(bool muted)
-    {
-        m_player->setMuted(muted);
-    }
+    void setMuted(bool muted);
     /// The volume step of one command of the user (tray scroll, global shortcut), in percent.
     static constexpr int kVolumeStep = 5;
     /// Change the volume by "steps" times kVolumeStep percent. A negative value lowers the volume. The volume stays from 0 to 100.
@@ -326,6 +351,8 @@ Q_SIGNALS:
     void durationChanged();
     void streamInfoChanged();
     void volumeChanged();
+    void crossfadeSecondsChanged();
+    void activePlayerChanged(Araeplay::MpvPlayer *player);
     void speedChanged();
     void pitchCorrectionChanged();
     void speedLockedChanged();
@@ -422,7 +449,7 @@ private:
     bool playsAlbumInOrder(int row) const;
     /// Set the next file of the player to the song that continuation() gives. Nothing happens when it is that file already.
     void updatePrefetch();
-    void handleSongEnded(MpvPlayer::EndReason reason, bool continues, const QString &nextId);
+    void handleSongEnded(MpvPlayer *player, MpvPlayer::EndReason reason, bool continues, const QString &nextId);
     void processSongEnd(MpvPlayer::EndReason reason, bool continues, const QString &nextId);
     /// The player plays the song of the next row already. Move the queue to it and load nothing.
     void followPlayer();
@@ -434,8 +461,19 @@ private:
     void setActive(bool active);
     void setWantPlaying(bool wantPlaying);
     void updateHasNext();
+    void updateLoading();
+    QList<QMetaObject::Connection> connectPlayer(MpvPlayer *player);
+    void applyVolumes();
+    bool canCrossfade() const;
+    void maybeStartCrossfade(qint64 positionMs);
+    bool startCrossfade(qint64 fadeMs);
+    void onCrossfadeTick();
+    void endCrossfade();
 
-    MpvPlayer *m_player;
+    MpvPlayer *m_primary;
+    MpvPlayer *m_secondary = nullptr;
+    MpvPlayer *m_activePlayer;
+    QList<QMetaObject::Connection> m_secondaryConnections;
     PlayQueueModel *m_queue;
     TransportDelegate *m_delegate = nullptr;
     bool m_externalSequencing = false;
@@ -458,6 +496,15 @@ private:
     int m_repeatsDone = 0; ///< The repeats of the current song so far, for the repeat mode "one song".
     bool m_waitingForSongs = false; ///< The signal moreSongsNeeded() is out and has no answer.
     int m_volume = 100;
+    double m_volumeScale = 1.0;
+    bool m_muted = false;
+    int m_crossfadeSeconds = 0;
+    bool m_crossfading = false;
+    MpvPlayer *m_outgoingPlayer = nullptr;
+    qint64 m_crossfadeDurationMs = 0;
+    qint64 m_crossfadeElapsedMs = 0;
+    QElapsedTimer m_crossfadeStepClock;
+    QTimer m_crossfadeTimer;
     /// Send the speed and the pitch correction that count now to the player: the values of the user, or the values of the group.
     void applyEngineSpeed();
     double m_speed = 1.0; ///< The speed of the user.

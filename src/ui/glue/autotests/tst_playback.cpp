@@ -1101,6 +1101,29 @@ private Q_SLOTS:
         QTest::qWait(200);
         QCOMPARE(server.hits(QStringLiteral("/rest/getSong")), 0);
     }
+
+    void crossfadePropertyClampsAndSyncsEqualizerToSecondaryPlayer()
+    {
+        FakeNavidrome server(1, 1, 3);
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+
+        QCOMPARE(f->playback.crossfadeSeconds(), 0);
+        QSignalSpy spy(&f->playback, &Playback::crossfadeSecondsChanged);
+        f->playback.setCrossfadeSeconds(5);
+        QCOMPARE(f->playback.crossfadeSeconds(), 5);
+        QCOMPARE(f->playback.controller()->crossfadeSeconds(), 5);
+        QCOMPARE(spy.count(), 1);
+
+        f->playback.setCrossfadeSeconds(99);
+        QCOMPARE(f->playback.crossfadeSeconds(), Playback::maxCrossfadeSeconds());
+        QCOMPARE(f->playback.controller()->crossfadeSeconds(), Playback::maxCrossfadeSeconds());
+        QCOMPARE(spy.count(), 2);
+
+        f->playback.equalizer()->setEnabled(true);
+        f->playback.equalizer()->setGain(0, 4.5);
+        QCOMPARE(f->playback.secondaryPlayer()->equalizer(), f->playback.equalizer()->settings());
+    }
 };
 
 QTEST_MAIN(TestPlayback)

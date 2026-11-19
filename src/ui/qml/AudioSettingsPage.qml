@@ -37,6 +37,38 @@ SettingsPage {
             QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
         }
 
+        QQC2.SpinBox {
+            id: crossfadeBox
+
+            objectName: "crossfadeSpinBox"
+            Kirigami.FormData.label: i18nc("@label:spinbox", "Crossfade:")
+            from: 0
+            to: Player.maxCrossfadeSeconds
+            editable: true
+            textFromValue: (value, locale) => value === 0
+                ? i18nc("@label crossfade off", "Off")
+                : i18ncp("@label crossfade length", "%1 second", "%1 seconds", value)
+            valueFromText: (text, locale) => {
+                const trimmed = text.trim();
+                if (trimmed.toLowerCase() === i18nc("@label crossfade off", "Off").toLowerCase()) {
+                    return 0;
+                }
+                const parsed = parseInt(trimmed);
+                return isNaN(parsed) ? crossfadeBox.value : Math.min(Math.max(parsed, crossfadeBox.from), crossfadeBox.to);
+            }
+            onValueModified: Player.crossfadeSeconds = value
+
+            Binding {
+                target: crossfadeBox
+                property: "value"
+                value: Player.crossfadeSeconds
+            }
+
+            QQC2.ToolTip.text: i18nc("@info:tooltip", "Fades the end of one song into the start of the next song. Does not run in a group.")
+            QQC2.ToolTip.visible: hovered
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+        }
+
         Kirigami.Heading {
             Kirigami.FormData.isSection: true
             level: 3

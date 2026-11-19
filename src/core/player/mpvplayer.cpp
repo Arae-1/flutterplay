@@ -326,6 +326,20 @@ std::optional<bool> MpvPlayer::pitchCorrection() const
     return flag != 0;
 }
 
+std::optional<double> MpvPlayer::volume() const
+{
+    return readDouble("volume");
+}
+
+std::optional<bool> MpvPlayer::muted() const
+{
+    int flag = 0;
+    if (mpv_get_property(m_handle, "mute", MPV_FORMAT_FLAG, &flag) < 0) {
+        return std::nullopt;
+    }
+    return flag != 0;
+}
+
 bool MpvPlayer::canSeekTo(double seconds) const
 {
     int seekable = 0;

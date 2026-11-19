@@ -158,6 +158,8 @@ private:
     };
 
     void store() const;
+    /// Move the measurement filter to the active player.
+    void setPlayer(MpvPlayer *player);
     /// Bring the filter and the timer in line with the settings and the state of the playback.
     void refresh();
     void onAnalysis(const AnalysisFrame &frame);

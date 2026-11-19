@@ -43,6 +43,8 @@ const QString kScrobbleEnabledKey = QStringLiteral("Enabled");
 const QString kPrivateModeKey = QStringLiteral("PrivateMode");
 const QString kStreamingGroup = QStringLiteral("Streaming");
 const QString kMaxBitRateKey = QStringLiteral("MaxBitRate");
+const QString kAudioGroup = QStringLiteral("Audio");
+const QString kCrossfadeSecondsKey = QStringLiteral("CrossfadeSeconds");
 const QString kOfflineGroup = QStringLiteral("Offline");
 const QString kStorageDirectoryKey = QStringLiteral("StorageDirectory");
 const QString kQualityKey = QStringLiteral("Quality");
@@ -315,6 +317,7 @@ void AppSettings::resetPlayback()
 void AppSettings::resetAudio()
 {
     m_playback->setMaxStreamBitRate(0);
+    m_playback->setCrossfadeSeconds(0);
     m_replayGain->setSettings(ReplayGainSettings());
 }
 
@@ -374,9 +377,17 @@ void AppSettings::bindStreaming(Playback *playback)
     const KConfigGroup stored(m_config, kStreamingGroup);
     playback->setMaxStreamBitRate(stored.readEntry(kMaxBitRateKey, 0)); // A value that is not allowed leaves the default.
 
+    const KConfigGroup audioStored(m_config, kAudioGroup);
+    playback->setCrossfadeSeconds(audioStored.readEntry(kCrossfadeSecondsKey, 0));
+
     connect(playback, &Playback::maxStreamBitRateChanged, this, [this, playback]() {
         KConfigGroup group(m_config, kStreamingGroup);
         group.writeEntry(kMaxBitRateKey, playback->maxStreamBitRate());
+        m_config->sync();
+    });
+    connect(playback, &Playback::crossfadeSecondsChanged, this, [this, playback]() {
+        KConfigGroup group(m_config, kAudioGroup);
+        group.writeEntry(kCrossfadeSecondsKey, playback->crossfadeSeconds());
         m_config->sync();
     });
 }

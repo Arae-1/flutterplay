@@ -520,6 +520,27 @@ private Q_SLOTS:
         QVERIFY(!member.timer->timeAvailable());
         QCOMPARE(member.timer->mode(), SleepTimer::Off);
     }
+
+    void volumeScaleFadesAndRestoresActiveDeckWithoutVolumeSink()
+    {
+        Fixture f(this, m_data.path(), m_cache.path());
+        f.timer->setFadeDuration(350ms);
+        f.playback.controller()->setVolume(80);
+        Song s = makeSong(QStringLiteral("s1"));
+        s.durationMs = 20'000;
+        f.playback.controller()->playSongs({s}, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(f.playback.controller()->isPlaying(), 10'000);
+
+        QSignalSpy finished(f.timer.get(), &SleepTimer::finished);
+        f.timer->start(650ms);
+        QTRY_VERIFY_WITH_TIMEOUT(f.timer->isFading(), 5'000);
+        QTRY_VERIFY_WITH_TIMEOUT(f.playback.controller()->volumeScale() < 1.0, 5'000);
+        QTRY_VERIFY_WITH_TIMEOUT(f.playback.player()->volume().value_or(80.0) < 80.0, 5'000);
+
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 5'000);
+        QTRY_COMPARE_WITH_TIMEOUT(f.playback.controller()->volumeScale(), 1.0, 5'000);
+        QTRY_VERIFY_WITH_TIMEOUT(qAbs(f.playback.player()->volume().value_or(0.0) - 80.0) < 0.5, 5'000);
+    }
 };
 
 QTEST_MAIN(TestSleepTimer)

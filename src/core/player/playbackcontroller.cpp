@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <utility>
 
 namespace Araeplay
@@ -14,31 +15,21 @@ namespace
 {
 /// The position changes that are smaller than this do not reach the user interface.
 constexpr qint64 kPositionStepMs = 250;
+/// The interval between two volume steps of a crossfade.
+constexpr int kCrossfadeStepMs = 40;
 } // namespace
 
 PlaybackController::PlaybackController(MpvPlayer *player, PlayQueueModel *queue, QObject *parent)
     : QObject(parent)
-    , m_player(player)
+    , m_primary(player)
+    , m_activePlayer(player)
     , m_queue(queue)
 {
-    connect(m_player, &MpvPlayer::fileLoaded, this, &PlaybackController::handleFileLoaded);
-    connect(m_player, &MpvPlayer::fileEnded, this, &PlaybackController::handleSongEnded);
-    connect(m_player, &MpvPlayer::fileLoaded, this, &PlaybackController::fileLoaded);
-    connect(m_player, &MpvPlayer::playbackRestarted, this, &PlaybackController::playbackRestarted);
-    connect(m_player, &MpvPlayer::errorOccurred, this, [this](const QString &message) {
-        m_lastPlayerError = message;
-        Q_EMIT errorOccurred(message);
-    });
-    connect(m_player, &MpvPlayer::stateChanged, this, [this]() {
-        const bool loading = isLoading();
-        if (loading != m_wasLoading) {
-            m_wasLoading = loading;
-            Q_EMIT loadingChanged();
-        }
-    });
-    connect(m_player, &MpvPlayer::positionChanged, this, &PlaybackController::handlePlayerPosition);
-    connect(m_player, &MpvPlayer::durationChanged, this, &PlaybackController::handlePlayerDuration);
-    connect(m_player, &MpvPlayer::streamInfoChanged, this, &PlaybackController::streamInfoChanged);
+    connectPlayer(m_primary);
+
+    m_crossfadeTimer.setInterval(kCrossfadeStepMs);
+    m_crossfadeTimer.setTimerType(Qt::PreciseTimer);
+    connect(&m_crossfadeTimer, &QTimer::timeout, this, &PlaybackController::onCrossfadeTick);
 
     connect(m_queue, &PlayQueueModel::currentSongChanged, this, &PlaybackController::handleQueueSongChanged);
     connect(m_queue, &PlayQueueModel::currentSongDataChanged, this, &PlaybackController::currentSongInfoChanged);
@@ -60,8 +51,142 @@ PlaybackController::PlaybackController(MpvPlayer *player, PlayQueueModel *queue,
     }
 
     m_durationMs = m_queue->currentSong().durationMs;
-    m_player->setVolume(m_volume);
+    m_primary->setVolume(m_volume);
     updateHasNext();
+}
+
+QList<QMetaObject::Connection> PlaybackController::connectPlayer(MpvPlayer *player)
+{
+    return {
+        connect(player, &MpvPlayer::fileLoaded, this, [this, player]() {
+            if (player == m_activePlayer) {
+                handleFileLoaded();
+                Q_EMIT fileLoaded();
+            }
+        }),
+        connect(player, &MpvPlayer::fileEnded, this, [this, player](MpvPlayer::EndReason reason, bool continues, const QString &nextId) {
+            handleSongEnded(player, reason, continues, nextId);
+        }),
+        connect(player, &MpvPlayer::playbackRestarted, this, [this, player]() {
+            if (player == m_activePlayer) {
+                Q_EMIT playbackRestarted();
+            }
+        }),
+        connect(player, &MpvPlayer::errorOccurred, this, [this, player](const QString &message) {
+            if (player == m_activePlayer) {
+                m_lastPlayerError = message;
+                Q_EMIT errorOccurred(message);
+            }
+        }),
+        connect(player, &MpvPlayer::stateChanged, this, [this, player]() {
+            if (player == m_activePlayer) {
+                updateLoading();
+            }
+        }),
+        connect(player, &MpvPlayer::positionChanged, this, [this, player](double seconds) {
+            if (player == m_activePlayer) {
+                handlePlayerPosition(seconds);
+            }
+        }),
+        connect(player, &MpvPlayer::durationChanged, this, [this, player](std::optional<double> seconds) {
+            if (player == m_activePlayer) {
+                handlePlayerDuration(seconds);
+            }
+        }),
+        connect(player, &MpvPlayer::streamInfoChanged, this, [this, player]() {
+            if (player == m_activePlayer) {
+                Q_EMIT streamInfoChanged();
+            }
+        }),
+    };
+}
+
+void PlaybackController::updateLoading()
+{
+    const bool loading = isLoading();
+    if (loading != m_wasLoading) {
+        m_wasLoading = loading;
+        Q_EMIT loadingChanged();
+    }
+}
+
+void PlaybackController::setSecondaryPlayer(MpvPlayer *secondary)
+{
+    if (secondary == m_secondary || secondary == m_primary) {
+        return;
+    }
+    if (m_crossfading) {
+        endCrossfade();
+    }
+    if (m_secondary && m_activePlayer == m_secondary) {
+        halt();
+        m_activePlayer = m_primary;
+        Q_EMIT activePlayerChanged(m_activePlayer);
+        Q_EMIT streamInfoChanged();
+    }
+    for (const QMetaObject::Connection &connection : std::as_const(m_secondaryConnections)) {
+        disconnect(connection);
+    }
+    m_secondaryConnections.clear();
+    m_secondary = secondary;
+    if (m_secondary) {
+        m_secondaryConnections = connectPlayer(m_secondary);
+        m_secondary->setVolume(0.0);
+        m_secondary->setMuted(m_muted);
+        m_secondary->setSpeed(m_engineSpeed);
+        m_secondary->setPitchCorrection(m_enginePitchCorrection);
+    }
+    updatePrefetch();
+}
+
+void PlaybackController::setCrossfadeSeconds(int seconds)
+{
+    seconds = std::clamp(seconds, 0, kMaxCrossfadeSeconds);
+    if (seconds == m_crossfadeSeconds) {
+        return;
+    }
+    m_crossfadeSeconds = seconds;
+    Q_EMIT crossfadeSecondsChanged();
+    if (m_crossfadeSeconds == 0 && m_crossfading) {
+        endCrossfade();
+    }
+    updatePrefetch();
+    if (m_crossfadeSeconds > 0 && m_active && m_wantPlaying && !m_crossfading && m_pendingSeekMs == 0) {
+        const std::optional<double> pos = m_activePlayer->timePos();
+        const qint64 positionMs = pos ? m_offsetMs + static_cast<qint64>(*pos * 1000.0) : m_positionMs;
+        maybeStartCrossfade(positionMs);
+    }
+}
+
+void PlaybackController::setVolumeScale(double factor)
+{
+    factor = std::clamp(factor, 0.0, 1.0);
+    if (factor == m_volumeScale) {
+        return;
+    }
+    m_volumeScale = factor;
+    applyVolumes();
+}
+
+void PlaybackController::applyVolumes()
+{
+    const double baseVolume = static_cast<double>(m_volume) * m_volumeScale;
+    if (m_crossfading) {
+        const double progress = std::clamp(static_cast<double>(m_crossfadeElapsedMs) / static_cast<double>(m_crossfadeDurationMs), 0.0, 1.0);
+        // Equal-power curve keeps total acoustic power steady across the swap.
+        const double outgoingFactor = std::cos(progress * std::numbers::pi * 0.5);
+        const double incomingFactor = std::sin(progress * std::numbers::pi * 0.5);
+        if (m_outgoingPlayer) {
+            m_outgoingPlayer->setVolume(baseVolume * outgoingFactor);
+        }
+        m_activePlayer->setVolume(baseVolume * incomingFactor);
+        return;
+    }
+    m_activePlayer->setVolume(baseVolume);
+    if (m_secondary) {
+        MpvPlayer *standby = (m_activePlayer == m_primary) ? m_secondary : m_primary;
+        standby->setVolume(0.0);
+    }
 }
 
 void PlaybackController::setStreamUrlProvider(StreamUrlProvider provider)
@@ -135,6 +260,9 @@ void PlaybackController::setExternalSequencing(bool enabled)
     if (enabled == m_externalSequencing) {
         return;
     }
+    if (enabled && m_crossfading) {
+        endCrossfade();
+    }
     m_externalSequencing = enabled;
     m_syncSpeed = 1.0;
     applyEngineSpeed();
@@ -142,8 +270,8 @@ void PlaybackController::setExternalSequencing(bool enabled)
     m_upcoming.reset();
     m_followedSongId.clear();
     // The next file of the player came from the other source. Remove it, then set the right one.
-    if (m_active && m_player->hasNext()) {
-        m_player->setNext(QString());
+    if (m_active && m_activePlayer->hasNext()) {
+        m_activePlayer->setNext(QString());
     }
     forgetPrefetch();
     updatePrefetch();
@@ -203,25 +331,31 @@ void PlaybackController::applyEngineSpeed()
     const bool pitchCorrection = m_externalSequencing || m_pitchCorrection;
     if (pitchCorrection != m_enginePitchCorrection) {
         m_enginePitchCorrection = pitchCorrection;
-        m_player->setPitchCorrection(pitchCorrection);
+        m_primary->setPitchCorrection(pitchCorrection);
+        if (m_secondary) {
+            m_secondary->setPitchCorrection(pitchCorrection);
+        }
     }
     if (speed != m_engineSpeed) {
         m_engineSpeed = speed;
-        m_player->setSpeed(speed);
+        m_primary->setSpeed(speed);
+        if (m_secondary) {
+            m_secondary->setSpeed(speed);
+        }
         Q_EMIT engineSpeedChanged(speed);
     }
 }
 
 std::optional<double> PlaybackController::audioPts() const
 {
-    const std::optional<double> pts = m_player->audioPts();
+    const std::optional<double> pts = m_activePlayer->audioPts();
     // A stream with an offset starts at its own 0. The position in the song is the start of the stream plus the position of the player.
     return pts ? std::optional<double>(*pts + static_cast<double>(m_offsetMs) / 1000.0) : std::nullopt;
 }
 
 bool PlaybackController::canSeekTo(qint64 positionMs) const
 {
-    return m_player->canSeekTo(static_cast<double>(positionMs - m_offsetMs) / 1000.0);
+    return m_activePlayer->canSeekTo(static_cast<double>(positionMs - m_offsetMs) / 1000.0);
 }
 
 QVariant PlaybackController::currentSongVariant() const
@@ -234,8 +368,17 @@ void PlaybackController::setVolume(int percent)
     percent = std::clamp(percent, 0, 100);
     if (percent != m_volume) {
         m_volume = percent;
-        m_player->setVolume(percent);
+        applyVolumes();
         Q_EMIT volumeChanged();
+    }
+}
+
+void PlaybackController::setMuted(bool muted)
+{
+    m_muted = muted;
+    m_primary->setMuted(muted);
+    if (m_secondary) {
+        m_secondary->setMuted(muted);
     }
 }
 
@@ -309,7 +452,8 @@ void PlaybackController::loadStream(const StreamStart &start)
     m_offsetMs = start.offsetMs;
     m_loadedLocal = start.local;
     forgetPrefetch(); // A load replaces the playlist of the player.
-    m_player->load(start.url, !m_wantPlaying, gainFor(m_queue->currentIndex()));
+    m_activePlayer->load(start.url, !m_wantPlaying, gainFor(m_queue->currentIndex()));
+    applyVolumes();
     if (StartTrace::awaitsLoad()) {
         // The text holds no address and no path.
         const QString trace = start.local ? QStringLiteral("stream=cached") : m_streamTrace ? m_streamTrace(m_queue->currentSong()) : QString();
@@ -385,7 +529,7 @@ void PlaybackController::applyPendingSeek()
         loadStream(start);
         return;
     }
-    m_player->seek(static_cast<double>(positionMs - m_offsetMs) / 1000.0);
+    m_activePlayer->seek(static_cast<double>(positionMs - m_offsetMs) / 1000.0);
 }
 
 std::optional<qint64> PlaybackController::reloadStartMs(qint64 positionMs) const
@@ -433,7 +577,15 @@ void PlaybackController::updatePrefetch()
         return;
     }
     // The gain of the playing song depends on the queue and on the options. The player does nothing when the gain is the same.
-    m_player->setGain(gainFor(m_queue->currentIndex()));
+    m_activePlayer->setGain(gainFor(m_queue->currentIndex()));
+
+    if (canCrossfade()) {
+        if (!m_prefetchedSongId.isEmpty() || m_activePlayer->hasNext()) {
+            forgetPrefetch();
+            m_activePlayer->setNext(QString());
+        }
+        return;
+    }
 
     const PrefetchTarget target = prefetchTarget();
     const QString file = target.valid ? localFileFor(target.song) : QString();
@@ -444,7 +596,7 @@ void PlaybackController::updatePrefetch()
         m_prefetchedSongId = songId;
         m_prefetchedGainDb = gainDb;
         m_prefetchedLocal = !file.isEmpty();
-        m_player->setNext(url, songId, gainDb);
+        m_activePlayer->setNext(url, songId, gainDb);
     }
 }
 
@@ -471,13 +623,21 @@ PlaybackController::PrefetchTarget PlaybackController::prefetchTarget() const
 void PlaybackController::halt()
 {
     const bool wasPlaying = isPlaying();
+    m_crossfadeTimer.stop();
+    m_crossfading = false;
+    MpvPlayer *outgoing = std::exchange(m_outgoingPlayer, nullptr);
+    if (outgoing) {
+        outgoing->setVolume(0.0);
+        outgoing->stop();
+    }
     m_active = false;
     m_wantPlaying = false;
     m_waitingForSongs = false;
     m_pendingSeekMs = 0;
     m_followedSongId.clear();
     forgetPrefetch();
-    m_player->stop();
+    m_activePlayer->stop();
+    applyVolumes();
     setPosition(0);
     if (wasPlaying) {
         Q_EMIT playingChanged();
@@ -599,7 +759,14 @@ void PlaybackController::localPlay()
 {
     if (m_active) {
         setWantPlaying(true);
-        m_player->setPaused(false);
+        m_activePlayer->setPaused(false);
+        if (m_crossfading) {
+            if (m_outgoingPlayer) {
+                m_outgoingPlayer->setPaused(false);
+            }
+            m_crossfadeStepClock.restart();
+            m_crossfadeTimer.start();
+        }
         return;
     }
     if (!hasSong()) {
@@ -613,7 +780,14 @@ void PlaybackController::localPause()
 {
     if (m_active) {
         setWantPlaying(false);
-        m_player->setPaused(true);
+        m_activePlayer->setPaused(true);
+        if (m_crossfading) {
+            m_crossfadeElapsedMs += m_crossfadeStepClock.elapsed();
+            m_crossfadeTimer.stop();
+            if (m_outgoingPlayer) {
+                m_outgoingPlayer->setPaused(true);
+            }
+        }
     }
 }
 
@@ -628,6 +802,9 @@ void PlaybackController::step(bool forward, bool automatic)
     const int row = forward ? m_queue->nextIndex(&skipped) : m_queue->previousIndex(&skipped);
     if (row < 0) {
         return;
+    }
+    if (m_crossfading) {
+        endCrossfade();
     }
     if (skipped > 0) {
         Q_EMIT songsSkipped(skipped);
@@ -680,8 +857,11 @@ void PlaybackController::localSeek(qint64 positionMs)
     if (!hasSong()) {
         return;
     }
+    if (m_crossfading) {
+        endCrossfade();
+    }
     positionMs = std::clamp<qint64>(positionMs, 0, m_durationMs > 0 ? m_durationMs : positionMs);
-    const PlaybackState state = m_player->state();
+    const PlaybackState state = m_activePlayer->state();
     // When the song is not ready, or it does not play, the seek happens when the song has loaded.
     m_pendingSeekMs = positionMs;
     if (m_active && (state == PlaybackState::Playing || state == PlaybackState::Paused)) {
@@ -695,6 +875,9 @@ void PlaybackController::localPlayIndex(int row)
 {
     if (row < 0 || row >= m_queue->count()) {
         return;
+    }
+    if (m_crossfading) {
+        endCrossfade();
     }
     m_pendingSeekMs = 0;
     m_repeatsDone = 0;
@@ -714,6 +897,9 @@ void PlaybackController::localPlaySongs(const QList<Song> &songs, int startRow)
 {
     if (songs.isEmpty()) {
         return;
+    }
+    if (m_crossfading) {
+        endCrossfade();
     }
     m_pendingSeekMs = 0;
     if (StartTrace::enabled()) {
@@ -760,6 +946,9 @@ void PlaybackController::handleQueueSongChanged()
     const bool followed = !m_followedSongId.isEmpty() && m_followedSongId == m_queue->currentSong().id;
     m_followedSongId.clear();
     if (m_active && !m_followingPlayer && !followed) {
+        if (m_crossfading) {
+            endCrossfade();
+        }
         QScopedValueRollback unlock(m_prefetchLocked, false);
         loadCurrent();
         return;
@@ -779,11 +968,20 @@ void PlaybackController::handleFileLoaded()
     }
 }
 
-void PlaybackController::handleSongEnded(MpvPlayer::EndReason reason, bool continues, const QString &nextId)
+void PlaybackController::handleSongEnded(MpvPlayer *player, MpvPlayer::EndReason reason, bool continues, const QString &nextId)
 {
-    if (!m_active || reason == MpvPlayer::EndReason::Stopped) {
+    if (player == m_outgoingPlayer && m_crossfading) {
+        if (reason != MpvPlayer::EndReason::Stopped) {
+            m_outgoingPlayer = nullptr;
+        }
+        return;
+    }
+    if (player != m_activePlayer || !m_active || reason == MpvPlayer::EndReason::Stopped) {
         // The player reports this reason when the controller replaces or stops the song itself.
         return;
+    }
+    if (m_crossfading) {
+        endCrossfade();
     }
     {
         // The steps of the end change the queue. The next file of the player is set once, when they are done.
@@ -827,7 +1025,7 @@ void PlaybackController::processSongEnd(MpvPlayer::EndReason reason, bool contin
     forgetPrefetch();
     m_offsetMs = 0; // The next file, or the same song again, is a stream of the whole song.
     if (continues && !playerFollows) {
-        m_player->stop();
+        m_activePlayer->stop();
     }
 
     switch (next.kind) {
@@ -895,7 +1093,7 @@ void PlaybackController::processExternalEnd(MpvPlayer::EndReason reason, bool co
         Q_EMIT playBegan(*upcoming);
     } else {
         if (continues) {
-            m_player->stop();
+            m_activePlayer->stop();
         }
         halt();
     }
@@ -936,6 +1134,7 @@ void PlaybackController::handlePlayerPosition(double seconds)
     if (positionMs < m_positionMs || positionMs - m_positionMs >= kPositionStepMs) {
         setPosition(positionMs);
     }
+    maybeStartCrossfade(positionMs);
 }
 
 void PlaybackController::handlePlayerDuration(std::optional<double> seconds)
@@ -949,6 +1148,145 @@ void PlaybackController::handlePlayerDuration(std::optional<double> seconds)
     if (durationMs != m_durationMs) {
         m_durationMs = durationMs;
         Q_EMIT durationChanged();
+        updatePrefetch();
     }
+}
+
+bool PlaybackController::canCrossfade() const
+{
+    if (m_crossfadeSeconds <= 0 || !m_secondary || m_externalSequencing || !m_active) {
+        return false;
+    }
+    if (!m_streamUrl && !m_localFile) {
+        return false;
+    }
+    if (m_queue->modes()->stopAfterCurrent() || m_queue->repeat() == PlayQueueModel::RepeatOne) {
+        return false;
+    }
+    if (continuation().kind == Continuation::Kind::Stop) {
+        return false;
+    }
+    const qint64 crossfadeMs = static_cast<qint64>(m_crossfadeSeconds) * 1000;
+    return m_durationMs > crossfadeMs * 2;
+}
+
+void PlaybackController::maybeStartCrossfade(qint64 positionMs)
+{
+    if (m_crossfading || !m_wantPlaying || m_pendingSeekMs > 0 || !canCrossfade()) {
+        return;
+    }
+    if (m_activePlayer->state() != PlaybackState::Playing) {
+        return;
+    }
+    const qint64 remainingMs = m_durationMs - positionMs;
+    if (remainingMs <= 0) {
+        return;
+    }
+    const qint64 wallRemainingMs = static_cast<qint64>(static_cast<double>(remainingMs) / m_engineSpeed);
+    const qint64 crossfadeMs = static_cast<qint64>(m_crossfadeSeconds) * 1000;
+    if (wallRemainingMs <= crossfadeMs) {
+        startCrossfade(std::min(crossfadeMs, wallRemainingMs));
+    }
+}
+
+bool PlaybackController::startCrossfade(qint64 fadeMs)
+{
+    const Continuation next = continuation();
+    if (next.kind == Continuation::Kind::Stop) {
+        return false;
+    }
+    const Song nextSong = m_queue->songAt(next.row);
+    const StreamStart nextStart = streamStartAt(nextSong, 0);
+    if (nextStart.url.isEmpty()) {
+        return false;
+    }
+
+    int skipped = 0;
+    m_queue->nextIndex(&skipped);
+    if (skipped > 0) {
+        Q_EMIT songsSkipped(skipped);
+    }
+
+    MpvPlayer *outgoing = m_activePlayer;
+    MpvPlayer *incoming = (m_activePlayer == m_primary) ? m_secondary : m_primary;
+    if (outgoing->hasNext()) {
+        outgoing->setNext(QString());
+    }
+    forgetPrefetch();
+
+    incoming->setVolume(0.0);
+    incoming->setMuted(m_muted);
+    incoming->setSpeed(m_engineSpeed);
+    incoming->setPitchCorrection(m_enginePitchCorrection);
+    traceRequest(StartTrace::Reason::Auto, next.row, false);
+    incoming->load(nextStart.url, false, gainFor(next.row));
+    if (StartTrace::awaitsLoad()) {
+        const QString trace = nextStart.local ? QStringLiteral("stream=cached") : m_streamTrace ? m_streamTrace(nextSong) : QString();
+        StartTrace::step(StartTrace::Step::Loadfile, trace);
+    }
+
+    m_outgoingPlayer = outgoing;
+    m_activePlayer = incoming;
+    m_crossfading = true;
+    m_crossfadeDurationMs = std::max<qint64>(1, fadeMs);
+    m_crossfadeElapsedMs = 0;
+    m_offsetMs = nextStart.offsetMs;
+    m_loadedLocal = nextStart.local;
+    m_crossfadeStepClock.restart();
+    m_crossfadeTimer.start();
+    applyVolumes();
+
+    Q_EMIT playEnded();
+    {
+        QScopedValueRollback lock(m_prefetchLocked, true);
+        if (next.kind == Continuation::Kind::Next) {
+            followPlayer();
+        } else {
+            m_pendingSeekMs = 0;
+            setPosition(0);
+            m_durationMs = nextSong.durationMs;
+            Q_EMIT durationChanged();
+        }
+    }
+
+    Q_EMIT activePlayerChanged(m_activePlayer);
+    updateLoading();
+    Q_EMIT streamInfoChanged();
+    Q_EMIT playBegan(nextSong);
+    updatePrefetch();
+    return true;
+}
+
+void PlaybackController::onCrossfadeTick()
+{
+    if (!m_crossfading) {
+        m_crossfadeTimer.stop();
+        return;
+    }
+    if (!isPlaying()) {
+        return;
+    }
+    m_crossfadeElapsedMs += m_crossfadeStepClock.restart();
+    if (m_crossfadeElapsedMs >= m_crossfadeDurationMs) {
+        endCrossfade();
+        updatePrefetch();
+        return;
+    }
+    applyVolumes();
+}
+
+void PlaybackController::endCrossfade()
+{
+    m_crossfadeTimer.stop();
+    if (!m_crossfading) {
+        return;
+    }
+    m_crossfading = false;
+    MpvPlayer *outgoing = std::exchange(m_outgoingPlayer, nullptr);
+    if (outgoing) {
+        outgoing->setVolume(0.0);
+        outgoing->stop();
+    }
+    applyVolumes();
 }
 } // namespace Araeplay

@@ -31,9 +31,6 @@ SleepTimer::SleepTimer(Playback *playback, QObject *parent)
     , m_modes(playback->queue()->modes())
     , m_group(playback->group())
 {
-    m_setOutputVolume = [player = playback->player()](double percent) {
-        player->setVolume(percent);
-    };
     m_tick.setSingleShot(true);
     connect(&m_tick, &QTimer::timeout, this, &SleepTimer::tick);
     m_restoreTimer.setSingleShot(true);
@@ -278,14 +275,23 @@ void SleepTimer::applyVolume(double factor)
 {
     m_restoreTimer.stop();
     m_volumeLowered = true;
-    m_setOutputVolume(m_controller->volume() * std::clamp(factor, 0.0, 1.0));
+    const double clamped = std::clamp(factor, 0.0, 1.0);
+    if (m_setOutputVolume) {
+        m_setOutputVolume(m_controller->volume() * clamped);
+    } else {
+        m_controller->setVolumeScale(clamped);
+    }
 }
 
 void SleepTimer::restoreVolume()
 {
     m_restoreTimer.stop();
     m_volumeLowered = false;
-    m_setOutputVolume(m_controller->volume());
+    if (m_setOutputVolume) {
+        m_setOutputVolume(m_controller->volume());
+    } else {
+        m_controller->setVolumeScale(1.0);
+    }
 }
 
 bool SleepTimer::endsScope() const

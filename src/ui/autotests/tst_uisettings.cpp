@@ -474,12 +474,25 @@ private Q_SLOTS:
         QVERIFY(fixture.load());
         QVERIFY(openSettings(fixture.window, QStringLiteral("audio")));
         QQuickWindow *settings = settingsWindow(fixture.window);
+        QQuickItem *crossfadeBox = nullptr;
         QTRY_VERIFY(itemNamed(settings, QStringLiteral("replayGainModeBox")));
+        QTRY_VERIFY((crossfadeBox = itemNamed(settings, QStringLiteral("crossfadeSpinBox"))) != nullptr);
+        QCOMPARE(crossfadeBox->property("value").toInt(), 0);
+        QCOMPARE(crossfadeBox->property("displayText").toString(), QStringLiteral("Off"));
+
+        crossfadeBox->setProperty("value", 5);
+        QVERIFY(QMetaObject::invokeMethod(crossfadeBox, "valueModified"));
+        QCOMPARE(fixture.playback.crossfadeSeconds(), 5);
+        QTRY_COMPARE(crossfadeBox->property("displayText").toString(), QStringLiteral("5 seconds"));
+
         fixture.playback.setMaxStreamBitRate(192);
         fixture.playback.replayGain()->setMode(0);
         confirmReset(settings);
         QCOMPARE(fixture.playback.maxStreamBitRate(), 0);
+        QCOMPARE(fixture.playback.crossfadeSeconds(), 0);
         QCOMPARE(fixture.playback.replayGain()->mode(), static_cast<int>(ReplayGainSettings::Mode::Auto));
+        QTRY_COMPARE(crossfadeBox->property("value").toInt(), 0);
+        QTRY_COMPARE(crossfadeBox->property("displayText").toString(), QStringLiteral("Off"));
     }
 
     void theLibraryCategoryShowsTheLastSyncAndSyncsAgain()

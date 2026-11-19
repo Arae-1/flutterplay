@@ -134,6 +134,10 @@ public:
     std::optional<double> speed() const;
     /// Read the pitch correction from mpv now. No value when mpv does not answer.
     std::optional<bool> pitchCorrection() const;
+    /// Read the volume in percent from mpv now. No value when mpv does not answer.
+    std::optional<double> volume() const;
+    /// Read the mute state from mpv now. No value when mpv does not answer.
+    std::optional<bool> muted() const;
     /// True when a seek to @p seconds works now. A file that mpv can seek in always works. A stream without a length and without
     /// range requests (the output of a transcoder) cannot seek: mpv drops a seek to a position that it has not read yet, and it sends
     /// no event for the dropped seek. Such a stream can seek inside the part that mpv has read. The function waits for mpv.

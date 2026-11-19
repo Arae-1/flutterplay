@@ -214,8 +214,8 @@ public:
     /// The object must outlive the object of the settings.
     void bindLyrics(LyricsController *lyrics);
 
-    /// Set the maximum streaming bit rate to the stored value (0, the original file, by default), and store each later change at once.
-    /// A stored value that is not allowed gives the default. The object must outlive the object of the settings.
+    /// Set the maximum streaming bit rate to the stored value (0, the original file, by default) and the crossfade time (0 by default),
+    /// and store each later change at once. A stored bit rate that is not allowed gives the default. The object must outlive the object of the settings.
     void bindStreaming(Playback *playback);
 
     /// Set "restore the queue" (on by default) and the write interval of the queue to the stored values, and store each later change at once.
@@ -236,7 +236,7 @@ public:
     void setManualOffline(bool manual);
 
     /// Set the options of a page back to the default values. The object that the page needs must be bound before.
-    /// General: restore the queue and close to tray. Playback: scrobbling, the lookup on lrclib.net, the notification for a new song, and the write interval of the queue. Audio: the streaming bit rate and ReplayGain.
+    /// General: restore the queue and close to tray. Playback: scrobbling, the lookup on lrclib.net, the notification for a new song, and the write interval of the queue. Audio: the streaming bit rate, crossfade, and ReplayGain.
     Q_INVOKABLE void resetGeneral();
     Q_INVOKABLE void resetPlayback();
     Q_INVOKABLE void resetAudio();

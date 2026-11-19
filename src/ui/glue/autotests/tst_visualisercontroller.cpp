@@ -256,6 +256,26 @@ private Q_SLOTS:
         QCOMPARE(f->visualiser->colourMode(), 0);
         QVERIFY(!f->visualiser->gradient());
     }
+
+    void filterFollowsActivePlayerSwap()
+    {
+        auto f = makeFixture(newConfigPath());
+        MpvPlayer secondary;
+        MpvPlayer::Options options;
+        options.audioOutput = QStringLiteral("null");
+        QVERIFY(secondary.initialize(options));
+        f->controller->setSecondaryPlayer(&secondary);
+
+        f->visualiser->setEnabled(true);
+        f->visualiser->setWatching(true);
+        QVERIFY(f->player.analysisEnabled());
+        QVERIFY(!secondary.analysisEnabled());
+
+        Q_EMIT f->controller->activePlayerChanged(&secondary);
+        QVERIFY(!f->player.analysisEnabled());
+        QVERIFY(secondary.analysisEnabled());
+        QVERIFY(f->visualiser->filterActive());
+    }
 };
 
 QTEST_GUILESS_MAIN(TestVisualiserController)

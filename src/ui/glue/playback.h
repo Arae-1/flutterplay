@@ -83,6 +83,9 @@ class Playback : public QObject
     Q_PROPERTY(int queueWriteInterval READ queueWriteInterval WRITE setQueueWriteInterval NOTIFY queueWriteIntervalChanged)
     /// The allowed values of queueWriteInterval, in seconds.
     Q_PROPERTY(QList<int> queueWriteIntervals READ queueWriteIntervals CONSTANT)
+    /// Crossfade duration between songs in seconds, from 0 to maxCrossfadeSeconds. 0 uses gapless playback.
+    Q_PROPERTY(int crossfadeSeconds READ crossfadeSeconds WRITE setCrossfadeSeconds NOTIFY crossfadeSecondsChanged)
+    Q_PROPERTY(int maxCrossfadeSeconds READ maxCrossfadeSeconds CONSTANT)
     /// The reason that the last song did not play, as a translated text. Empty when there is none.
     Q_PROPERTY(QString errorMessage READ errorMessage NOTIFY errorChanged)
 
@@ -137,6 +140,20 @@ public:
     MpvPlayer *player()
     {
         return &m_player;
+    }
+    /// The standby player used for crossfade transitions.
+    MpvPlayer *secondaryPlayer()
+    {
+        return &m_secondaryPlayer;
+    }
+    int crossfadeSeconds() const
+    {
+        return m_crossfadeSeconds;
+    }
+    void setCrossfadeSeconds(int seconds);
+    static constexpr int maxCrossfadeSeconds()
+    {
+        return PlaybackController::kMaxCrossfadeSeconds;
     }
     ReplayGain *replayGain()
     {
@@ -237,6 +254,7 @@ Q_SIGNALS:
     void maxStreamBitRateChanged();
     void restoreQueueChanged();
     void queueWriteIntervalChanged();
+    void crossfadeSecondsChanged();
 
 private:
     enum class Mode {
@@ -276,6 +294,7 @@ private:
     Session *m_session;
     OfflineManager *m_offline = nullptr;
     MpvPlayer m_player;
+    MpvPlayer m_secondaryPlayer;
     Equalizer m_equalizer{&m_player};
     ReplayGain m_replayGain;
     PlayQueueModel m_queue;
@@ -298,6 +317,7 @@ private:
     int m_maxStreamBitRate = 0;
     bool m_restoreQueue = true;
     int m_queueWriteInterval = kDefaultQueueWriteInterval;
+    int m_crossfadeSeconds = 0;
     bool m_queueSyncSuspended = false;
     int m_similarRun = 0; ///< Changes with each call of playSimilar(). The answer of an older call is dropped.
 };
