@@ -624,22 +624,8 @@ Kirigami.ApplicationWindow {
                 objectName: "playlistsAction"
                 text: i18nc("@action:button navigation", "Playlists")
                 icon.name: "view-media-playlist"
-                expandible: true
                 checked: root.currentSection === "PlaylistsPage"
                 onTriggered: root.openPlaylistsPage(false)
-
-                Kirigami.Action {
-                    objectName: "myPlaylistsAction"
-                    text: i18nc("@action:button navigation", "My playlists")
-                    checked: root.currentSection === "PlaylistsPage" && !root.sharedPlaylistsSection
-                    onTriggered: root.openPlaylistsPage(false)
-                }
-                Kirigami.Action {
-                    objectName: "sharedPlaylistsAction"
-                    text: i18nc("@action:button navigation", "Shared playlists")
-                    checked: root.currentSection === "PlaylistsPage" && root.sharedPlaylistsSection
-                    onTriggered: root.openPlaylistsPage(true)
-                }
             },
             Kirigami.Action {
                 text: i18nc("@action:button navigation", "Favorites")

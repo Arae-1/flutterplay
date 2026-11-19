@@ -65,6 +65,7 @@ private:
         const QList<QPair<QString, QString>> entries{{QStringLiteral("Artists"), QStringLiteral("view-media-artist")},
                                                       {QStringLiteral("Songs"), QStringLiteral("view-media-track")},
                                                       {QStringLiteral("Genres"), QStringLiteral("tag-symbolic")},
+                                                      {QStringLiteral("Playlists"), QStringLiteral("view-media-playlist")},
                                                       {QStringLiteral("Favorites"), QStringLiteral("emblem-favorite-symbolic")},
                                                       {QStringLiteral("History"), QStringLiteral("view-history")},
                                                       {QStringLiteral("Statistics"), QStringLiteral("view-statistics")},
@@ -78,6 +79,11 @@ private:
             QList<QQuickItem *> icons;
             collect(window->contentItem(), QString(), icon, icons);
             QVERIFY2(icons.size() == (open ? 1 : 0), qPrintable(QStringLiteral("%1: icon \"%2\" is on the screen %3 times\n%4").arg(name, icon).arg(icons.size()).arg(describe(icons))));
+        }
+        for (const QString &absent : {QStringLiteral("My playlists"), QStringLiteral("Shared playlists")}) {
+            QList<QQuickItem *> texts;
+            collect(window->contentItem(), absent, QString(), texts);
+            QVERIFY2(texts.isEmpty(), qPrintable(QStringLiteral("%1: text \"%2\" is on the screen %3 times\n%4").arg(name, absent).arg(texts.size()).arg(describe(texts))));
         }
     }
 
