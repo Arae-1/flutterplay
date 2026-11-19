@@ -170,6 +170,10 @@ private:
             if (!fixture.connectToServer() || !fixture.activate()) {
                 return false;
             }
+            // The test reads the sort bar of the albums page. The start page is the Home page, which has none.
+            if (!QMetaObject::invokeMethod(fixture.window, "openPage", Q_ARG(QString, QStringLiteral("AlbumsPage")))) {
+                return false;
+            }
             systemSchemePath = qApp->property("KDE_COLOR_SCHEME_PATH");
             QQmlComponent component(&fixture.engine);
             component.setData(kProbeSource, QUrl());

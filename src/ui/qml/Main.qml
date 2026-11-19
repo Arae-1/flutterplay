@@ -24,7 +24,7 @@ Kirigami.ApplicationWindow {
     /// an entry, and a pop shortens the list to the depth of the stack.
     property var stackEntries: []
     /// The page that the application shows at start, and that "Home" shows.
-    readonly property string homePage: "AlbumsPage"
+    readonly property string homePage: "HomePage"
     /// "Back" has a page to show: a page above the first page of the stack, or a state in the history.
     readonly property bool canGoBack: history.length > 0 || pageStack.depth > 1
 
@@ -491,6 +491,13 @@ Kirigami.ApplicationWindow {
         }
 
         actions: [
+            Kirigami.Action {
+                objectName: "homeSidebarAction"
+                text: i18nc("@action:button navigation", "Home")
+                icon.name: "go-home"
+                checked: root.currentSection === "HomePage"
+                onTriggered: root.openPage("HomePage")
+            },
             Kirigami.Action {
                 text: i18nc("@action:button navigation", "Albums")
                 icon.name: "view-media-album-cover"

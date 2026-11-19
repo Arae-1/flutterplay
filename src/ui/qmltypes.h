@@ -16,6 +16,7 @@
 #include "ui/glue/groupnotifier.h"
 #include "ui/glue/lyricscontroller.h"
 #include "ui/glue/grouptext.h"
+#include "ui/glue/homealbumlist.h"
 #include "ui/glue/offlinecontroller.h"
 #include "ui/glue/offlinepinsmodel.h"
 #include "ui/glue/playback.h"
@@ -54,6 +55,13 @@ struct LibraryModelForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::LibraryModel)
     QML_NAMED_ELEMENT(LibraryModel)
+};
+
+/// One row of albums of the Home page. The page makes one object for each list and gives it the session.
+struct HomeAlbumListForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::HomeAlbumList)
+    QML_NAMED_ELEMENT(HomeAlbumList)
 };
 
 struct LibraryServiceForeign {

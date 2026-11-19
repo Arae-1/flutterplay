@@ -52,6 +52,10 @@ ecm_target_qml_sources(araeplay_appqml SOURCES
     ${dir}/qml/AddToPlaylistMenu.qml
     ${dir}/qml/NewPlaylistDialog.qml
     ${dir}/qml/AlbumGrid.qml
+    ${dir}/qml/AlbumMenu.qml
+    ${dir}/qml/AlbumRow.qml
+    ${dir}/qml/AlbumTile.qml
+    ${dir}/qml/HomePage.qml
     ${dir}/qml/AudioSettingsPage.qml
     ${dir}/qml/GeneralSettingsPage.qml
     ${dir}/qml/LibrarySettingsPage.qml

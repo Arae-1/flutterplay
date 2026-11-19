@@ -13,6 +13,7 @@ araeplay_add_module(uiglue
         imagedecodejob.cpp
         groupnotifier.cpp
         grouptext.cpp
+        homealbumlist.cpp
         lyricscontroller.cpp
         kdenotificationsender.cpp
         kdeshortcutregistry.cpp

@@ -52,40 +52,11 @@ GridView {
         key: `albums|${root.artistId}|${root.genre}|${root.starredOnly}`
     }
 
-    NewPlaylistDialog {
-        id: newPlaylistDialog
-    }
-
-    PlayMenu {
+    AlbumMenu {
         id: menu
-
-        objectName: "albumMenu"
-
-        property string albumId
-        /// The album as a value, for the favorite item.
-        property var album
-
-        onPlayRequested: Player.play({albumId: albumId})
-        onShufflePlayRequested: Player.shufflePlay({albumId: albumId})
-        onPlayNextRequested: Player.playNext({albumId: albumId})
-        onAddToQueueRequested: Player.addToQueue({albumId: albumId})
-
-        QQC2.MenuSeparator {}
-        AddToPlaylistMenu {
-            list: ({albumId: menu.albumId})
-            onNewPlaylistRequested: newPlaylistDialog.openForList({albumId: menu.albumId})
-        }
-        FavoriteMenuItem {
-            item: menu.album
-        }
-        OfflineMenuItem {
-            kind: Offline.Album
-            itemId: menu.albumId
-            itemName: menu.album ? menu.album.name : ""
-        }
     }
 
-    delegate: QQC2.ItemDelegate {
+    delegate: AlbumTile {
         id: delegate
 
         required property int index
@@ -96,6 +67,13 @@ GridView {
         required property string coverArtId
         required property int year
 
+        albumId: id
+        albumName: name
+        albumArtistId: artistId
+        albumArtistName: artistName
+        albumCoverArtId: coverArtId
+        albumYear: year
+        pageArtistId: root.artistId
         width: root.cellWidth
         height: root.cellHeight
         highlighted: GridView.isCurrentItem && root.activeFocus
@@ -103,54 +81,10 @@ GridView {
             root.currentIndex = index;
             root.albumActivated(id, name);
         }
-        Keys.onMenuPressed: {
-            menu.albumId = id;
-            menu.album = albums.item(index);
-            menu.popup();
+        onMenuRequested: {
+            root.currentIndex = index;
+            menu.openFor(albums.item(index));
         }
-
-        TapHandler {
-            acceptedButtons: Qt.RightButton
-            onTapped: {
-                root.currentIndex = delegate.index;
-                menu.albumId = delegate.id;
-                menu.album = albums.item(delegate.index);
-                menu.popup();
-            }
-        }
-
-        contentItem: ColumnLayout {
-            spacing: Kirigami.Units.smallSpacing
-
-            CoverArt {
-                Layout.fillWidth: true
-                Layout.preferredHeight: width
-                coverArtId: delegate.coverArtId
-
-                OfflineBadge {
-                    iconObjectName: "albumOfflineIcon"
-                    itemState: Offline.revision >= 0 ? Offline.albumState(delegate.id) : Offline.NotPinned
-                }
-            }
-            QQC2.Label {
-                Layout.fillWidth: true
-                text: delegate.name
-                elide: Text.ElideRight
-                font.weight: Font.DemiBold
-            }
-            // The tile opens the page of the album. The artist is a link, except on the page of that artist.
-            NameLink {
-                objectName: "albumArtistLink"
-                Layout.fillWidth: true
-                text: delegate.artistName
-                artistId: delegate.artistId !== root.artistId ? delegate.artistId : ""
-                opacity: 0.7
-            }
-        }
-
-        QQC2.ToolTip.text: delegate.year > 0 ? i18nc("@info:tooltip album name, artist, year", "%1 — %2 (%3)", name, artistName, year) : i18nc("@info:tooltip album name, artist", "%1 — %2", name, artistName)
-        QQC2.ToolTip.visible: hovered
-        QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
     }
 
     Kirigami.PlaceholderMessage {

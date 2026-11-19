@@ -815,11 +815,31 @@ MockResponse FakeNavidrome::handleSubsonic(const MockRequest &request)
         return jsonResponse(subsonicOk({{"artists", content}}));
     }
     if (endpoint == QLatin1String("getAlbumList2")) {
+        const QString type = request.query.queryItemValue(QStringLiteral("type"));
         const int size = std::min(request.query.queryItemValue(QStringLiteral("size")).toInt(), maxAlbumPageSize);
         const int offset = request.query.queryItemValue(QStringLiteral("offset")).toInt();
+        albumListCalls.append(QStringLiteral("%1 %2 %3").arg(type).arg(size).arg(offset));
         QJsonArray albums;
-        for (int i = offset; i < std::min(offset + size, totalAlbums()); ++i) {
-            albums.append(albumJson(i / m_albumsPerArtist, i % m_albumsPerArtist));
+        if (type == QLatin1String("recent") || type == QLatin1String("frequent")) {
+            // The ids of the list are album ids of the form "al<artist>-<album>". An id that is not known gives no album.
+            const QStringList &ids = type == QLatin1String("recent") ? recentAlbumIds : frequentAlbumIds;
+            for (int i = offset; i < std::min<int>(offset + size, ids.size()); ++i) {
+                if (knows(ids.at(i))) {
+                    const QStringList parts = ids.at(i).mid(2).split(QLatin1Char('-'));
+                    albums.append(albumJson(parts.at(0).toInt(), parts.at(1).toInt()));
+                }
+            }
+        } else if (type == QLatin1String("newest") || type == QLatin1String("random")) {
+            // The newest album is the last one that the generator made. The random list starts at another place for each call.
+            const int start = type == QLatin1String("newest") ? 0 : (m_randomAlbumCalls++ * 7) % std::max(1, totalAlbums());
+            for (int i = offset; i < std::min(offset + size, totalAlbums()); ++i) {
+                const int index = type == QLatin1String("newest") ? totalAlbums() - 1 - i : (start + i) % totalAlbums();
+                albums.append(albumJson(index / m_albumsPerArtist, index % m_albumsPerArtist));
+            }
+        } else {
+            for (int i = offset; i < std::min(offset + size, totalAlbums()); ++i) {
+                albums.append(albumJson(i / m_albumsPerArtist, i % m_albumsPerArtist));
+            }
         }
         return jsonResponse(subsonicOk({{"albumList2", withList({}, QStringLiteral("album"), albums)}}));
     }

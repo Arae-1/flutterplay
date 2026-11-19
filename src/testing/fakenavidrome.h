@@ -75,6 +75,13 @@ public:
     int latencyMs = 0; ///< Every answer comes after at least this time. It models a slow network.
     int missingSongs = 0; ///< The number of records of missing files. Only a request without "missing=false" lists them.
 
+    /// The albums that getAlbumList2 gives for the types "recent" (last played) and "frequent" (most played), as album ids in order.
+    /// Navidrome gives an empty list to a user who has played nothing, so the lists are empty at first.
+    QStringList recentAlbumIds;
+    QStringList frequentAlbumIds;
+    /// The calls of getAlbumList2 that arrived, in order. An entry is "type size offset". The sync adds entries too.
+    QStringList albumListCalls;
+
     // The library as the server changes it while tests run. They are for the offline cache.
     /// The update time of a file that has no entry in "songUpdatedAt". The native API sends it. The OpenSubsonic answers have no such field.
     static constexpr const char *kDefaultUpdatedAt = "2026-10-01T08:00:00Z";
@@ -252,5 +259,6 @@ private:
     QList<StoredPlaylist> m_playlists;
     QHash<QString, int> m_albumSongCounts;
     int m_nextPlaylistId = 3;
+    int m_randomAlbumCalls = 0;
 };
 } // namespace Araeplay::Testing

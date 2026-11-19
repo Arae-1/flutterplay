@@ -148,7 +148,8 @@ private Q_SLOTS:
         fixture.playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 1);
         QTRY_VERIFY_WITH_TIMEOUT(fixture.playback.controller()->positionMs() > 600, 15'000);
 
-        const QStringList pages{QStringLiteral("AlbumsPage"),
+        const QStringList pages{QStringLiteral("HomePage"),
+                                QStringLiteral("AlbumsPage"),
                                 QStringLiteral("ArtistsPage"),
                                 QStringLiteral("SongsPage"),
                                 QStringLiteral("GenresPage"),

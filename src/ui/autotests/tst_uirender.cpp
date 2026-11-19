@@ -106,7 +106,8 @@ private Q_SLOTS:
 
         QVERIFY(fixture.connectToServer());
 
-        const QStringList pages{QStringLiteral("AlbumsPage"),
+        const QStringList pages{QStringLiteral("HomePage"),
+                                QStringLiteral("AlbumsPage"),
                                 QStringLiteral("ArtistsPage"),
                                 QStringLiteral("SongsPage"),
                                 QStringLiteral("GenresPage"),

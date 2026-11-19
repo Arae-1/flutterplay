@@ -4,6 +4,7 @@ araeplay_add_test(tst_appsettings SOURCE tst_appsettings.cpp LIBS Araeplay::uigl
 araeplay_add_test(tst_dynamictheme SOURCE tst_dynamictheme.cpp LIBS Araeplay::uiglue Araeplay::testing Qt6::Gui Qt6::Widgets)
 araeplay_add_test(tst_playback SOURCE tst_playback.cpp LIBS Araeplay::uiglue Araeplay::testing)
 araeplay_add_test(tst_groupglue SOURCE tst_groupglue.cpp LIBS Araeplay::uiglue Araeplay::testing)
+araeplay_add_test(tst_homealbumlist SOURCE tst_homealbumlist.cpp LIBS Araeplay::uiglue Araeplay::testing)
 araeplay_add_test(tst_search SOURCE tst_search.cpp LIBS Araeplay::uiglue Araeplay::testing)
 araeplay_add_test(tst_equalizerobject SOURCE tst_equalizerobject.cpp LIBS Araeplay::uiglue)
 araeplay_add_test(tst_replaygainobject SOURCE tst_replaygainobject.cpp LIBS Araeplay::uiglue)

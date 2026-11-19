@@ -356,8 +356,8 @@ private Q_SLOTS:
         QVERIFY(pageStack);
 
         // The start page.
-        QCOMPARE(sectionOf(window), QStringLiteral("AlbumsPage"));
-        QCOMPARE(selectedSidebarActions(fixture.engine, window), QStringList{QStringLiteral("Albums")});
+        QCOMPARE(sectionOf(window), QStringLiteral("HomePage"));
+        QCOMPARE(selectedSidebarActions(fixture.engine, window), QStringList{QStringLiteral("Home")});
 
         QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("GenresPage"))));
         QCOMPARE(selectedSidebarActions(fixture.engine, window), QStringList{QStringLiteral("Genres")});
@@ -395,7 +395,7 @@ private Q_SLOTS:
         fixture.engine.globalObject().setProperty(QStringLiteral("testWindow"), fixture.engine.newQObject(fixture.window));
         const QJSValue result = fixture.engine.evaluate(QStringLiteral(
             "testWindow.globalDrawer.actions.filter(function(a) { return !a.separator; }).map(function(a) { return a.text; }).join('|')"));
-        QCOMPARE(result.toString(), QStringLiteral("Albums|Artists|Songs|Genres|Playlists|Favorites|Listen together"));
+        QCOMPARE(result.toString(), QStringLiteral("Home|Albums|Artists|Songs|Genres|Playlists|Favorites|Listen together"));
     }
 
     /// In offline mode the entry "Listen together" is off, with a tooltip. The other entries stay on. A manual offline
@@ -559,7 +559,7 @@ private Q_SLOTS:
         QVERIFY(back);
 
         // The start page has no page before it.
-        QCOMPARE(sectionOf(window), QStringLiteral("AlbumsPage"));
+        QCOMPARE(sectionOf(window), QStringLiteral("HomePage"));
         QVERIFY(!back->isEnabled());
 
         // A change of the section gives the button a page to show. The sidebar follows the way back.
@@ -567,8 +567,8 @@ private Q_SLOTS:
         QVERIFY(back->isEnabled());
         QCOMPARE(selectedSidebarActions(fixture.engine, window), QStringList{QStringLiteral("Genres")});
         click(window, back);
-        QCOMPARE(sectionOf(window), QStringLiteral("AlbumsPage"));
-        QCOMPARE(selectedSidebarActions(fixture.engine, window), QStringList{QStringLiteral("Albums")});
+        QCOMPARE(sectionOf(window), QStringLiteral("HomePage"));
+        QCOMPARE(selectedSidebarActions(fixture.engine, window), QStringList{QStringLiteral("Home")});
         QVERIFY(!back->isEnabled());
 
         // A page above the first page goes first. Then the section before comes back with its whole stack.
@@ -585,7 +585,7 @@ private Q_SLOTS:
         QCOMPARE(sectionOf(window), QStringLiteral("ArtistsPage"));
         QCOMPARE(selectedSidebarActions(fixture.engine, window), QStringList{QStringLiteral("Artists")});
         click(window, back);
-        QCOMPARE(sectionOf(window), QStringLiteral("AlbumsPage"));
+        QCOMPARE(sectionOf(window), QStringLiteral("HomePage"));
         QVERIFY(!back->isEnabled());
     }
 
@@ -603,7 +603,7 @@ private Q_SLOTS:
         QVERIFY(openPage(window, QStringLiteral("GenresPage")));
         QVERIFY(openPage(window, QStringLiteral("GenresPage")));
         click(window, back);
-        QCOMPARE(sectionOf(window), QStringLiteral("AlbumsPage"));
+        QCOMPARE(sectionOf(window), QStringLiteral("HomePage"));
         QVERIFY(!back->isEnabled());
 
         // The same page on top of the stack is not pushed again.
@@ -643,9 +643,9 @@ private Q_SLOTS:
         QVERIFY(pushAlbum(window, QStringLiteral("al0-0")));
         QCOMPARE(stackDepth(window), 2);
         click(window, home);
-        QCOMPARE(sectionOf(window), QStringLiteral("AlbumsPage"));
+        QCOMPARE(sectionOf(window), QStringLiteral("HomePage"));
         QCOMPARE(stackDepth(window), 1);
-        QCOMPARE(selectedSidebarActions(fixture.engine, window), QStringList{QStringLiteral("Albums")});
+        QCOMPARE(selectedSidebarActions(fixture.engine, window), QStringList{QStringLiteral("Home")});
 
         // The way back from the main view shows the page that the user left.
         click(window, back);
@@ -655,7 +655,7 @@ private Q_SLOTS:
         // From the shared playlists.
         QVERIFY(QMetaObject::invokeMethod(window, "openPlaylistsPage", Q_ARG(bool, true)));
         click(window, home);
-        QCOMPARE(sectionOf(window), QStringLiteral("AlbumsPage"));
+        QCOMPARE(sectionOf(window), QStringLiteral("HomePage"));
         QVERIFY(window->property("sharedPlaylistsSection").toBool() == false);
         click(window, back);
         QCOMPARE(sectionOf(window), QStringLiteral("PlaylistsPage"));
@@ -682,7 +682,7 @@ private Q_SLOTS:
         QVERIFY(pushAlbum(window, QStringLiteral("al1-0")));
 
         click(window, home);
-        QCOMPARE(sectionOf(window), QStringLiteral("AlbumsPage"));
+        QCOMPARE(sectionOf(window), QStringLiteral("HomePage"));
         QCOMPARE(stackDepth(window), 1);
         QCOMPARE(field->property("text").toString(), QString());
         QVERIFY(fixture.search.query().isEmpty());
@@ -704,7 +704,7 @@ private Q_SLOTS:
         QTest::keyClick(window, Qt::Key_Backspace);
         QVERIFY(fixture.search.query().isEmpty());
         click(window, back);
-        QCOMPARE(sectionOf(window), QStringLiteral("AlbumsPage"));
+        QCOMPARE(sectionOf(window), QStringLiteral("HomePage"));
         QVERIFY(!back->isEnabled());
     }
 
@@ -722,7 +722,7 @@ private Q_SLOTS:
 
         // Alt+Home.
         QTest::keyClick(window, Qt::Key_Home, Qt::AltModifier);
-        QCOMPARE(sectionOf(window), QStringLiteral("AlbumsPage"));
+        QCOMPARE(sectionOf(window), QStringLiteral("HomePage"));
         QCOMPARE(stackDepth(window), 1);
         QTest::keyClick(window, Qt::Key_Left, Qt::AltModifier);
         QCOMPARE(sectionOf(window), QStringLiteral("ArtistsPage"));
@@ -744,7 +744,7 @@ private Q_SLOTS:
         // Alt+Home.
         QVERIFY(pushAlbum(window, QStringLiteral("al0-0")));
         QTest::keyClick(window, Qt::Key_Home, Qt::AltModifier);
-        QCOMPARE(sectionOf(window), QStringLiteral("AlbumsPage"));
+        QCOMPARE(sectionOf(window), QStringLiteral("HomePage"));
         QCOMPARE(stackDepth(window), 1);
     }
 
@@ -757,8 +757,9 @@ private Q_SLOTS:
         window->resize(900, 360);
         QObject *pageStack = window->property("pageStack").value<QObject *>();
         QQuickItem *back = itemNamed(window->contentItem(), QStringLiteral("backButton"));
-        QQuickItem *home = itemNamed(window->contentItem(), QStringLiteral("homeButton"));
-        QVERIFY(back && home);
+        QVERIFY(back);
+        // The Home page has no scroll memory: it shows its top again. The albums page has one.
+        QVERIFY(openPage(window, QStringLiteral("AlbumsPage")));
 
         QQuickItem *view = nullptr;
         QTRY_VERIFY_WITH_TIMEOUT((view = scrollView(currentPage(pageStack))) != nullptr, 10'000);
@@ -767,10 +768,15 @@ private Q_SLOTS:
         const qreal before = view->property("contentY").toReal();
         QVERIFY(before > 10);
 
-        for (const bool useHome : {false, true}) {
+        // The way back and a new visit of the section show the position again.
+        for (const bool useBack : {true, false}) {
             QVERIFY(openPage(window, QStringLiteral("GenresPage")));
             QTest::qWait(300);
-            click(window, useHome ? home : back);
+            if (useBack) {
+                click(window, back);
+            } else {
+                QVERIFY(openPage(window, QStringLiteral("AlbumsPage")));
+            }
             QCOMPARE(sectionOf(window), QStringLiteral("AlbumsPage"));
             QQuickItem *again = nullptr;
             QTRY_VERIFY_WITH_TIMEOUT((again = scrollView(currentPage(pageStack))) != nullptr, 10'000);
