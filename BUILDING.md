@@ -87,7 +87,7 @@ sudo dnf install ccache mold
 ```
 
 Run the configure command again after you install a program.
-The debug information is the largest part of the link time. `-DCMAKE_CXX_FLAGS_DEBUG=-g1` makes the debug build faster, but the debugger then shows no local variables.
+`-DCMAKE_CXX_FLAGS_DEBUG=-g1` gives smaller debug information. One test source then compiles about 12% faster, but the debugger shows no local variables.
 
 ## Run
 
