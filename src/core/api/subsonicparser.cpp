@@ -390,6 +390,72 @@ ApiResult<ServerCapabilities> parseCapabilities(const QJsonObject &response)
     return capabilities;
 }
 
+namespace
+{
+struct ParsedCue {
+    LyricCue cue;
+    bool hasEnd = false;
+};
+
+LyricLine parseCueLineObject(const QJsonObject &line, bool synced, qint64 offsetMs)
+{
+    QList<ParsedCue> parsedCues;
+    const QJsonArray cueArray = line.value(QStringLiteral("cue")).toArray();
+    parsedCues.reserve(cueArray.size());
+    for (const QJsonValue &cueValue : cueArray) {
+        if (!cueValue.isObject()) {
+            continue;
+        }
+        const QJsonObject cueObject = cueValue.toObject();
+        const qint64 start = synced ? std::max<qint64>(0, cueObject.value(QStringLiteral("start")).toInteger() - offsetMs) : 0;
+        const bool hasEnd = synced && cueObject.contains(QStringLiteral("end")) && !cueObject.value(QStringLiteral("end")).isNull()
+            && cueObject.value(QStringLiteral("end")).toInteger() > 0;
+        const qint64 end = hasEnd ? std::max<qint64>(0, cueObject.value(QStringLiteral("end")).toInteger() - offsetMs) : 0;
+        parsedCues.append({{start, end, cueObject.value(QStringLiteral("value")).toString()}, hasEnd});
+    }
+    if (synced && !parsedCues.isEmpty()) {
+        std::stable_sort(parsedCues.begin(), parsedCues.end(), [](const ParsedCue &a, const ParsedCue &b) {
+            return a.cue.startMs < b.cue.startMs;
+        });
+    }
+
+    const bool hasLineEnd = synced && line.contains(QStringLiteral("end")) && !line.value(QStringLiteral("end")).isNull()
+        && line.value(QStringLiteral("end")).toInteger() > 0;
+    const qint64 lineEndMs = hasLineEnd ? std::max<qint64>(0, line.value(QStringLiteral("end")).toInteger() - offsetMs) : 0;
+
+    QList<LyricCue> cues;
+    cues.reserve(parsedCues.size());
+    for (qsizetype i = 0; i < parsedCues.size(); ++i) {
+        LyricCue cue = std::move(parsedCues[i].cue);
+        if (synced && !parsedCues.at(i).hasEnd) {
+            if (i + 1 < parsedCues.size()) {
+                cue.endMs = parsedCues.at(i + 1).cue.startMs;
+            } else if (hasLineEnd) {
+                cue.endMs = lineEndMs;
+            }
+        }
+        cues.append(std::move(cue));
+    }
+
+    qint64 start = 0;
+    if (synced) {
+        if (line.contains(QStringLiteral("start")) && !line.value(QStringLiteral("start")).isNull()) {
+            start = std::max<qint64>(0, line.value(QStringLiteral("start")).toInteger() - offsetMs);
+        } else if (!cues.isEmpty()) {
+            start = cues.constFirst().startMs;
+        }
+    }
+
+    QString lineText = line.value(QStringLiteral("value")).toString();
+    if (lineText.isEmpty() && !cues.isEmpty()) {
+        for (const LyricCue &cue : std::as_const(cues)) {
+            lineText += cue.text;
+        }
+    }
+    return {start, lineText, std::move(cues)};
+}
+} // namespace
+
 ApiResult<QList<StructuredLyrics>> parseLyricsList(const QJsonObject &response)
 {
     // A song without lyrics has an empty object, or no object at all, in some servers.
@@ -397,23 +463,28 @@ ApiResult<QList<StructuredLyrics>> parseLyricsList(const QJsonObject &response)
     QList<StructuredLyrics> result;
     for (const QJsonValue &value : sets) {
         const QJsonObject object = value.toObject();
-        // Only the main track. The tracks of other kinds (translation, pronunciation) come only with "enhanced".
-        const QString kind = object.value(QStringLiteral("kind")).toString();
-        if (!kind.isEmpty() && kind != QLatin1String("main")) {
-            continue;
-        }
         StructuredLyrics lyrics;
         lyrics.synced = object.value(QStringLiteral("synced")).toBool();
         lyrics.offsetMs = object.value(QStringLiteral("offset")).toInteger();
         lyrics.language = object.value(QStringLiteral("lang")).toString();
-        const QJsonArray lines = object.value(QStringLiteral("line")).toArray();
-        for (const QJsonValue &lineValue : lines) {
-            const QJsonObject line = lineValue.toObject();
-            const qint64 start = lyrics.synced ? std::max<qint64>(0, line.value(QStringLiteral("start")).toInteger() - lyrics.offsetMs) : 0;
-            lyrics.lines.append({start, line.value(QStringLiteral("value")).toString()});
+        lyrics.kind = object.value(QStringLiteral("kind")).toString();
+        const QJsonArray cueLines = object.value(QStringLiteral("cueLine")).toArray();
+        if (!cueLines.isEmpty()) {
+            for (const QJsonValue &lineValue : cueLines) {
+                lyrics.lines.append(parseCueLineObject(lineValue.toObject(), lyrics.synced, lyrics.offsetMs));
+            }
+        } else {
+            const QJsonArray lines = object.value(QStringLiteral("line")).toArray();
+            for (const QJsonValue &lineValue : lines) {
+                const QJsonObject line = lineValue.toObject();
+                const qint64 start = lyrics.synced ? std::max<qint64>(0, line.value(QStringLiteral("start")).toInteger() - lyrics.offsetMs) : 0;
+                lyrics.lines.append({start, line.value(QStringLiteral("value")).toString()});
+            }
         }
         if (lyrics.synced) {
-            std::stable_sort(lyrics.lines.begin(), lyrics.lines.end(), [](const LyricLine &a, const LyricLine &b) { return a.startMs < b.startMs; });
+            std::stable_sort(lyrics.lines.begin(), lyrics.lines.end(), [](const LyricLine &a, const LyricLine &b) {
+                return a.startMs < b.startMs;
+            });
         }
         result.append(std::move(lyrics));
     }

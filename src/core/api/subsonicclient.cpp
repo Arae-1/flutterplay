@@ -263,6 +263,7 @@ void SubsonicClient::getLyricsBySongId(const QString &songId, QObject *context, 
 {
     QUrlQuery parameters;
     parameters.addQueryItem(QStringLiteral("id"), songId);
+    parameters.addQueryItem(QStringLiteral("enhanced"), QStringLiteral("true"));
     call<QList<StructuredLyrics>>(QStringLiteral("getLyricsBySongId"), parameters, context, SubsonicParser::parseLyricsList, std::move(done));
 }
 

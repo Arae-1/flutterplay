@@ -103,6 +103,27 @@ private Q_SLOTS:
         QVERIFY(!cache.lookup(QStringLiteral("a"), &value));
         QCOMPARE(cache.size(), 0);
     }
+
+    void hasWordTimingChecksSyncedAndCues()
+    {
+        Lyrics empty;
+        QVERIFY(!empty.hasWordTiming());
+
+        Lyrics syncedWithoutCues;
+        syncedWithoutCues.synced = true;
+        syncedWithoutCues.lines = {{1'000, QStringLiteral("Line")}};
+        QVERIFY(!syncedWithoutCues.hasWordTiming());
+
+        Lyrics unsyncedWithCues;
+        unsyncedWithCues.synced = false;
+        unsyncedWithCues.lines = {{0, QStringLiteral("Line"), {{0, 500, QStringLiteral("Line")}}}};
+        QVERIFY(!unsyncedWithCues.hasWordTiming());
+
+        Lyrics syncedWithCues;
+        syncedWithCues.synced = true;
+        syncedWithCues.lines = {{1'000, QStringLiteral("Plain")}, {2'000, QStringLiteral("Word"), {{2'000, 2'500, QStringLiteral("Word")}}}};
+        QVERIFY(syncedWithCues.hasWordTiming());
+    }
 };
 
 QTEST_APPLESS_MAIN(TestLyrics)

@@ -22,6 +22,9 @@ struct Lyrics {
     bool synced = false;
     QList<LyricLine> lines;
     Source source = Source::Server;
+
+    /// True when the lyrics are synced and at least one line holds word cues.
+    bool hasWordTiming() const;
 };
 
 /// The index of the line that is current at a position: the last line that starts at or before the position.

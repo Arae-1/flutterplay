@@ -5,6 +5,13 @@
 
 namespace Araeplay
 {
+bool Lyrics::hasWordTiming() const
+{
+    return synced && std::any_of(lines.cbegin(), lines.cend(), [](const LyricLine &line) {
+        return !line.cues.isEmpty();
+    });
+}
+
 int currentLineIndex(const QList<LyricLine> &lines, qint64 positionMs)
 {
     const auto after = std::upper_bound(lines.cbegin(), lines.cend(), positionMs, [](qint64 position, const LyricLine &line) {

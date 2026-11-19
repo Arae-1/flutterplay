@@ -798,6 +798,38 @@ private Q_SLOTS:
             QCOMPARE(library.songsByIds({QStringLiteral("old-song")}).size(), 1);
         }
     }
+
+    void wordLevelLyricsRoundTripAndKeepLegacyTwoElementRows()
+    {
+        Fixture f;
+        QVERIFY(f.store.pinSong(QStringLiteral("s1"), QStringLiteral("One"), QString()));
+        QVERIFY(f.store.pinSong(QStringLiteral("s2"), QStringLiteral("Two"), QString()));
+
+        StructuredLyrics lyrics;
+        lyrics.synced = true;
+        lyrics.language = QStringLiteral("eng");
+        lyrics.lines = {
+            {1'000, QStringLiteral("Hello world"), {{1'000, 1'400, QStringLiteral("Hello ")}, {1'400, 2'000, QStringLiteral("world")}}},
+            {3'000, QStringLiteral("Plain line")},
+        };
+        QVERIFY(f.store.setLyrics(QStringLiteral("s1"), lyrics, QStringLiteral("server")));
+
+        const std::optional<OfflineLyrics> stored = f.store.lyrics(QStringLiteral("s1"));
+        QVERIFY(stored);
+        QVERIFY(stored->found);
+        QCOMPARE(stored->lyrics.lines, lyrics.lines);
+
+        // Two-element legacy JSON rows still parse cleanly.
+        QSqlQuery query(f.library.connection());
+        QVERIFY(query.prepare(QStringLiteral("INSERT INTO offline_lyrics(song_id, found, source, synced, language, lines) VALUES('s2', 1, 'server', 1, 'eng', ?)")));
+        query.addBindValue(QStringLiteral(R"([[500,"Legacy line"]])"));
+        QVERIFY(query.exec());
+
+        const std::optional<OfflineLyrics> legacy = f.store.lyrics(QStringLiteral("s2"));
+        QVERIFY(legacy);
+        QVERIFY(legacy->found);
+        QCOMPARE(legacy->lyrics.lines, (QList<LyricLine>{{500, QStringLiteral("Legacy line")}}));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestOfflineStore)

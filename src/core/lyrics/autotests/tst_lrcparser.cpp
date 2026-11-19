@@ -88,6 +88,67 @@ private Q_SLOTS:
     {
         QVERIFY(parseLrc(QString()).isEmpty());
     }
+
+    void parsesEnhancedLrcWordTimestampsAndFillsMissingEnds()
+    {
+        const QString text = QStringLiteral(
+            "[00:10.00]<00:10.00>Hello <00:10.50>world <00:11.200>today<00:12.00>\n"
+            "[00:15.00]Plain line without cues\n"
+            "[00:18]<00:18>Last <00:19.1>line\n");
+        const QList<LyricLine> lines = parseLrc(text);
+        QCOMPARE(lines.size(), 3);
+
+        QCOMPARE(lines.at(0).startMs, 10'000);
+        QCOMPARE(lines.at(0).text, QStringLiteral("Hello world today"));
+        QCOMPARE(lines.at(0).cues,
+                 (QList<LyricCue>{
+                     {10'000, 10'500, QStringLiteral("Hello ")},
+                     {10'500, 11'200, QStringLiteral("world ")},
+                     {11'200, 12'000, QStringLiteral("today")},
+                 }));
+
+        QCOMPARE(lines.at(1).startMs, 15'000);
+        QCOMPARE(lines.at(1).text, QStringLiteral("Plain line without cues"));
+        QVERIFY(lines.at(1).cues.isEmpty());
+
+        QCOMPARE(lines.at(2).startMs, 18'000);
+        QCOMPARE(lines.at(2).text, QStringLiteral("Last line"));
+        QCOMPARE(lines.at(2).cues,
+                 (QList<LyricCue>{
+                     {18'000, 19'100, QStringLiteral("Last ")},
+                     {19'100, 0, QStringLiteral("line")},
+                 }));
+    }
+
+    void enhancedLrcFillsLastCueEndFromNextLineAndAppliesOffset()
+    {
+        const QString text = QStringLiteral(
+            "[offset:+500]\n"
+            "[00:00.40]<00:00.40>Word <00:00.80>two\n"
+            "[00:02.00]Next\n");
+        const QList<LyricLine> lines = parseLrc(text);
+        QCOMPARE(lines.size(), 2);
+        QCOMPARE(lines.at(0).startMs, 0);
+        QCOMPARE(lines.at(0).text, QStringLiteral("Word two"));
+        QCOMPARE(lines.at(0).cues,
+                 (QList<LyricCue>{
+                     {0, 300, QStringLiteral("Word ")},
+                     {300, 1'500, QStringLiteral("two")},
+                 }));
+        QCOMPARE(lines.at(1).startMs, 1'500);
+    }
+
+    void enhancedLrcWithLeadingTextBeforeFirstInlineTag()
+    {
+        const QList<LyricLine> lines = parseLrc(QStringLiteral("[00:05.00]Start <00:05.40>later\n[00:06.00]End\n"));
+        QCOMPARE(lines.size(), 2);
+        QCOMPARE(lines.at(0).text, QStringLiteral("Start later"));
+        QCOMPARE(lines.at(0).cues,
+                 (QList<LyricCue>{
+                     {5'000, 5'400, QStringLiteral("Start ")},
+                     {5'400, 6'000, QStringLiteral("later")},
+                 }));
+    }
 };
 
 QTEST_APPLESS_MAIN(TestLrcParser)

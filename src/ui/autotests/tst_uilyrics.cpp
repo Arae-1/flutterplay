@@ -432,6 +432,106 @@ private Q_SLOTS:
         QTRY_VERIFY((line = lineItem(fixture.window, 3)) != nullptr);
         QVERIFY(line->width() <= list->width());
     }
+
+    void wordLevelLyricsCueProgressionEscapingAndFallback()
+    {
+        UiFixture fixture(configFile("wordcues"));
+        addLyrics(fixture.server);
+        Testing::FakeNavidrome::FakeLyrics wordLyrics;
+        wordLyrics.synced = true;
+        wordLyrics.kind = QStringLiteral("main");
+        wordLyrics.cueLines = {
+            {1'000, 3'000, {{1'000, 2'000, QStringLiteral("A & <B> ")}, {2'000, 3'000, QStringLiteral("\"C\"")}}},
+            {4'000, 6'000, {{4'000, 5'000, QStringLiteral("Second ")}, {5'000, 6'000, QStringLiteral("line")}}},
+        };
+        fixture.server.lyrics.insert(QStringLiteral("s0-0-2"), wordLyrics);
+
+        QVERIFY(fixture.load());
+        fixture.window->resize(1400, 700);
+        QVERIFY(fixture.connectToServer());
+        openModule(fixture);
+
+        // Song 0 has line-level lyrics only: hasWordTiming is false and current line uses PlainText.
+        startPaused(fixture, 0);
+        QTRY_VERIFY(fixture.lyrics->isSynced());
+        QVERIFY(!fixture.lyrics->hasWordTiming());
+        seekPaused(fixture.playback.controller(), 700);
+        QTRY_COMPARE(fixture.lyrics->currentIndex(), 0);
+        QQuickItem *plainLabel = nullptr;
+        QTRY_VERIFY((plainLabel = itemNamed(fixture.window, QStringLiteral("lyricLabel_0"))) != nullptr);
+        QCOMPARE(plainLabel->property("textFormat").toInt(), int(Qt::PlainText));
+        QCOMPARE(plainLabel->property("text").toString(), QStringLiteral("Synced line 0 of the song"));
+
+        // Song 2 has word-level cues with HTML special characters.
+        startPaused(fixture, 2);
+        QTRY_VERIFY(fixture.lyrics->hasWordTiming());
+        QCOMPARE(fixture.lyrics->lines()->rowCount(), 2);
+        QVERIFY(fixture.lyrics->lines()->index(0, 0).data(LyricsModel::HasCuesRole).toBool());
+        QCOMPARE(fixture.lyrics->lines()->index(0, 0).data(LyricsModel::CuesRole).toList().size(), 2);
+
+        const QColor activeColor(QStringLiteral("#112233"));
+        const QColor inactiveColor(10, 20, 30, 128);
+        const QString htmlBefore = fixture.lyrics->richTextForLine(0, 1'500, activeColor, inactiveColor);
+        QVERIFY(htmlBefore.contains(QStringLiteral("A &amp; &lt;B&gt; ")));
+        QVERIFY(htmlBefore.contains(QStringLiteral("&quot;C&quot;")));
+        QVERIFY(htmlBefore.contains(QStringLiteral("style=\"color:#112233\">A &amp; &lt;B&gt; </span>")));
+        QVERIFY(htmlBefore.contains(QStringLiteral("style=\"color:rgba(10,20,30,")));
+
+        const QString htmlAfter = fixture.lyrics->richTextForLine(0, 2'100, activeColor, inactiveColor);
+        QCOMPARE(htmlAfter.count(QStringLiteral("#112233")), 2);
+
+        PlaybackController *controller = fixture.playback.controller();
+        seekPaused(controller, 1'200);
+        QTRY_COMPARE(fixture.lyrics->currentIndex(), 0);
+        QTRY_VERIFY(fixture.lyrics->positionMs() >= 1'200 && fixture.lyrics->positionMs() < 2'000);
+
+        QQuickItem *label0 = nullptr;
+        QQuickItem *label1 = nullptr;
+        QTRY_VERIFY((label0 = itemNamed(fixture.window, QStringLiteral("lyricLabel_0"))) != nullptr);
+        QTRY_VERIFY((label1 = itemNamed(fixture.window, QStringLiteral("lyricLabel_1"))) != nullptr);
+        QCOMPARE(label0->property("textFormat").toInt(), int(Qt::RichText));
+        const QString renderedAtCue0 = label0->property("text").toString();
+        QVERIFY(renderedAtCue0.contains(QStringLiteral("A &amp; &lt;B&gt; ")));
+        QVERIFY(renderedAtCue0.contains(QStringLiteral("rgba(")));
+        // Non-current line stays PlainText even though it has cues.
+        QCOMPARE(label1->property("textFormat").toInt(), int(Qt::PlainText));
+        QCOMPARE(label1->property("text").toString(), QStringLiteral("Second line"));
+
+        // Seek into the second cue of line 0: both cues become active.
+        seekPaused(controller, 2'200);
+        QTRY_VERIFY(fixture.lyrics->positionMs() >= 2'200 && fixture.lyrics->positionMs() < 4'000);
+        QTRY_VERIFY(!label0->property("text").toString().contains(QStringLiteral("rgba(")));
+    }
+
+    void enhancedLrcFromLrclibProvidesWordTiming()
+    {
+        UiFixture fixture(configFile("lrcword"));
+        QVERIFY(fixture.load());
+        Testing::MockHttpServer lrclib;
+        QVERIFY(lrclib.start());
+        lrclib.setHandler([](const Testing::MockRequest &) {
+            Testing::MockResponse response;
+            response.body = R"({"syncedLyrics":"[00:01.00]<00:01.00>One <00:01.50>two\n[00:03.00]Plain line"})";
+            return response;
+        });
+        LrclibClient::Options options;
+        options.baseUrl = lrclib.url();
+        options.allowPlainHttp = true;
+        LyricsController controller(&fixture.session, &fixture.playback, options);
+        QVERIFY(fixture.connectToServer());
+        controller.setActive(true);
+        controller.setLookupOnLrclib(true);
+        startPaused(fixture, 2);
+        QTRY_VERIFY(controller.hasLyrics());
+        QVERIFY(controller.isSynced());
+        QVERIFY(controller.hasWordTiming());
+        QVERIFY(controller.lines()->index(0, 0).data(LyricsModel::HasCuesRole).toBool());
+        QVERIFY(!controller.lines()->index(1, 0).data(LyricsModel::HasCuesRole).toBool());
+        QCOMPARE(controller.lines()->index(0, 0).data(LyricsModel::TextRole).toString(), QStringLiteral("One two"));
+        const QString html = controller.richTextForLine(0, 1'200, QColor(QStringLiteral("#ffffff")), QColor(QStringLiteral("#888888")));
+        QVERIFY(html.contains(QStringLiteral("<span style=\"color:#ffffff\">One </span>")));
+        QVERIFY(html.contains(QStringLiteral("<span style=\"color:#888888\">two</span>")));
+    }
 };
 
 int main(int argc, char *argv[])

@@ -126,6 +126,7 @@ PanelModule {
 
                 required property int index
                 required property string text
+                required property bool hasCues
 
                 readonly property bool current: Lyrics.synced && index === Lyrics.currentIndex
 
@@ -136,13 +137,21 @@ PanelModule {
                 QQC2.Label {
                     id: label
 
+                    objectName: "lyricLabel_" + line.index
                     anchors.fill: parent
                     anchors.leftMargin: Kirigami.Units.largeSpacing
                     anchors.rightMargin: Kirigami.Units.largeSpacing
                     verticalAlignment: Text.AlignVCenter
                     horizontalAlignment: Lyrics.synced ? Text.AlignHCenter : Text.AlignLeft
                     wrapMode: Text.Wrap
-                    text: line.text
+                    textFormat: line.current && line.hasCues ? Text.RichText : Text.PlainText
+                    text: line.current && line.hasCues
+                        ? Lyrics.richTextForLine(
+                            line.index,
+                            Lyrics.positionMs,
+                            Kirigami.Theme.highlightColor,
+                            Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, 0.6))
+                        : line.text
                     color: line.current ? Kirigami.Theme.highlightColor : Kirigami.Theme.textColor
                     opacity: !Lyrics.synced || line.current ? 1 : 0.6
                 }

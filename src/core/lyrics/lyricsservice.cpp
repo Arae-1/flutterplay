@@ -5,25 +5,40 @@
 
 #include <QPointer>
 
+#include <algorithm>
 #include <utility>
 
 namespace Araeplay
 {
 namespace
 {
-/// The best set of the structured lyrics: the first synced set, else the first set that has lines.
+int structuredScore(const StructuredLyrics &set)
+{
+    const bool isMain = set.kind.isEmpty() || set.kind == QLatin1String("main");
+    const bool hasCues = std::any_of(set.lines.cbegin(), set.lines.cend(), [](const LyricLine &line) {
+        return !line.cues.isEmpty();
+    });
+    if (set.synced) {
+        if (isMain) {
+            return hasCues ? 4 : 3;
+        }
+        return 2;
+    }
+    return isMain ? 1 : 0;
+}
+
+/// The best set of the structured lyrics: synced main with word cues, synced main, other synced non-translation, then unsynced.
 std::optional<Lyrics> chooseStructured(const QList<StructuredLyrics> &sets)
 {
     const StructuredLyrics *best = nullptr;
+    int bestScore = -1;
     for (const StructuredLyrics &set : sets) {
-        if (set.lines.isEmpty()) {
+        if (set.lines.isEmpty() || set.kind == QLatin1String("translation")) {
             continue;
         }
-        if (set.synced) {
-            best = &set;
-            break;
-        }
-        if (!best) {
+        const int score = structuredScore(set);
+        if (score > bestScore) {
+            bestScore = score;
             best = &set;
         }
     }

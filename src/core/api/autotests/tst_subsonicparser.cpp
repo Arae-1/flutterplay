@@ -466,17 +466,84 @@ private Q_SLOTS:
         QCOMPARE(plain.lines, expectedPlain);
     }
 
-    void lyricsListIgnoresOtherKindsAndHandlesNone()
+    void lyricsListReadsKindAndHandlesNone()
     {
         const auto result = SubsonicParser::parseLyricsList(object(R"({"lyricsList":{"structuredLyrics":[
             {"kind":"translation","lang":"eng","synced":false,"line":[{"value":"X"}]},
             {"kind":"main","lang":"ko","synced":false,"line":[{"value":"Y"}]}]}})"));
         QVERIFY(result.ok());
-        QCOMPARE(result.value().size(), 1);
-        QCOMPARE(result.value().constFirst().lines.constFirst().text, QStringLiteral("Y"));
+        QCOMPARE(result.value().size(), 2);
+        QCOMPARE(result.value().at(0).kind, QStringLiteral("translation"));
+        QCOMPARE(result.value().at(0).lines.constFirst().text, QStringLiteral("X"));
+        QCOMPARE(result.value().at(1).kind, QStringLiteral("main"));
+        QCOMPARE(result.value().at(1).lines.constFirst().text, QStringLiteral("Y"));
 
         QVERIFY(SubsonicParser::parseLyricsList(object(R"({"lyricsList":{}})")).value().isEmpty());
         QVERIFY(SubsonicParser::parseLyricsList(object(R"({})")).value().isEmpty());
+    }
+
+    void lyricsListPrefersCueLineAndAppliesOffsetAndMissingEnd()
+    {
+        const auto result = SubsonicParser::parseLyricsList(object(R"({"lyricsList":{"structuredLyrics":[
+            {"kind":"main","lang":"eng","offset":500,"synced":true,
+             "line":[{"start":1000,"value":"Ignored"}],
+             "cueLine":[
+                {"start":400,"end":2500,"cue":[
+                    {"start":400,"value":"Hello "},
+                    {"start":1200,"end":2100,"value":"world"}
+                ]},
+                {"start":3000,"cue":[
+                    {"start":3000,"value":"Next"}
+                ]}
+             ]},
+            {"kind":"main","lang":"eng","synced":true,
+             "cueLine":[],
+             "line":[{"start":1000,"value":"Fallback"}]}
+        ]}})"));
+        QVERIFY(result.ok());
+        QCOMPARE(result.value().size(), 2);
+
+        const StructuredLyrics &enhanced = result.value().at(0);
+        QCOMPARE(enhanced.kind, QStringLiteral("main"));
+        QCOMPARE(enhanced.lines.size(), 2);
+
+        const LyricLine &first = enhanced.lines.at(0);
+        // 400 - 500 clamps to 0.
+        QCOMPARE(first.startMs, 0);
+        QCOMPARE(first.text, QStringLiteral("Hello world"));
+        QCOMPARE(first.cues.size(), 2);
+        // Missing endMs of cue 0 comes from cue 1 startMs (1200 - 500 = 700).
+        QCOMPARE(first.cues.at(0), (LyricCue{0, 700, QStringLiteral("Hello ")}));
+        QCOMPARE(first.cues.at(1), (LyricCue{700, 1600, QStringLiteral("world")}));
+
+        // Missing endMs of cue without line end stays 0; cue 1 of first line without explicit end uses line end (2500 - 500 = 2000).
+        const LyricLine &second = enhanced.lines.at(1);
+        QCOMPARE(second.startMs, 2500);
+        QCOMPARE(second.text, QStringLiteral("Next"));
+        QCOMPARE(second.cues, (QList<LyricCue>{{2500, 0, QStringLiteral("Next")}}));
+
+        const StructuredLyrics &fallback = result.value().at(1);
+        QCOMPARE(fallback.lines.size(), 1);
+        QCOMPARE(fallback.lines.constFirst().text, QStringLiteral("Fallback"));
+        QVERIFY(fallback.lines.constFirst().cues.isEmpty());
+    }
+
+    void lyricsListFillsLastCueEndFromLineEnd()
+    {
+        const auto result = SubsonicParser::parseLyricsList(object(R"({"lyricsList":{"structuredLyrics":[
+            {"synced":true,"cueLine":[
+                {"start":1000,"end":2400,"cue":[
+                    {"start":1000,"value":"One "},
+                    {"start":1500,"value":"two"}
+                ]}
+            ]}
+        ]}})"));
+        QVERIFY(result.ok());
+        QCOMPARE(result.value().size(), 1);
+        const QList<LyricCue> &cues = result.value().constFirst().lines.constFirst().cues;
+        QCOMPARE(cues.size(), 2);
+        QCOMPARE(cues.at(0), (LyricCue{1000, 1500, QStringLiteral("One ")}));
+        QCOMPARE(cues.at(1), (LyricCue{1500, 2400, QStringLiteral("two")}));
     }
 
     void oldLyricsReply()

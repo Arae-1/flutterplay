@@ -63,13 +63,28 @@ public:
     /// The server has the extension "songLyrics". When false, getLyricsBySongId answers with the API error 70 (not found),
     /// as a server does that does not know the call, and the extension list lacks the name.
     bool songLyricsExtension = true;
+    /// One word cue in a line of fake lyrics.
+    struct FakeCue {
+        qint64 startMs = 0;
+        qint64 endMs = 0;
+        QString text;
+    };
+    /// One cue line of fake lyrics.
+    struct FakeCueLine {
+        qint64 startMs = 0;
+        qint64 endMs = 0;
+        QList<FakeCue> cues;
+    };
     /// The lyrics of a song. A song that has no entry has no lyrics.
     struct FakeLyrics {
         bool synced = false;
         qint64 offsetMs = 0; ///< The field "offset" of the structured lyrics. Left out when 0.
         QList<QPair<qint64, QString>> lines; ///< Start (ms; ignored when not synced) and text.
+        QString kind{}; ///< Optional track kind (for example "main" or "translation").
+        QList<FakeCueLine> cueLines{}; ///< Optional word-level lines sent as "cueLine" when "enhanced=true".
     };
     QHash<QString, FakeLyrics> lyrics; ///< By song id.
+    QHash<QString, QList<FakeLyrics>> extraLyrics; ///< Additional structured lyrics sets by song id.
     int lyricsDelayMs = 0; ///< The calls getLyricsBySongId and getLyrics answer after this time.
     int extensionsDelayMs = 0; ///< The call getOpenSubsonicExtensions answers after this time.
     int latencyMs = 0; ///< Every answer comes after at least this time. It models a slow network.

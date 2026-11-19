@@ -12,6 +12,21 @@
 
 namespace Araeplay
 {
+namespace
+{
+QString cssColor(const QColor &color)
+{
+    if (color.alpha() == 255) {
+        return color.name(QColor::HexRgb);
+    }
+    return QStringLiteral("rgba(%1,%2,%3,%4)")
+        .arg(color.red())
+        .arg(color.green())
+        .arg(color.blue())
+        .arg(color.alphaF(), 0, 'f', 3);
+}
+} // namespace
+
 int LyricsModel::rowCount(const QModelIndex &parent) const
 {
     return parent.isValid() ? 0 : static_cast<int>(m_lines.size());
@@ -28,6 +43,16 @@ QVariant LyricsModel::data(const QModelIndex &index, int role) const
         return line.text;
     case StartMsRole:
         return line.startMs;
+    case CuesRole: {
+        QVariantList list;
+        list.reserve(line.cues.size());
+        for (const LyricCue &cue : line.cues) {
+            list.append(QVariantMap{{QStringLiteral("startMs"), cue.startMs}, {QStringLiteral("endMs"), cue.endMs}, {QStringLiteral("text"), cue.text}});
+        }
+        return list;
+    }
+    case HasCuesRole:
+        return !line.cues.isEmpty();
     default:
         return {};
     }
@@ -35,7 +60,7 @@ QVariant LyricsModel::data(const QModelIndex &index, int role) const
 
 QHash<int, QByteArray> LyricsModel::roleNames() const
 {
-    return {{TextRole, "text"}, {StartMsRole, "startMs"}};
+    return {{TextRole, "text"}, {StartMsRole, "startMs"}, {CuesRole, "cues"}, {HasCuesRole, "hasCues"}};
 }
 
 void LyricsModel::setLines(const QList<LyricLine> &lines)
@@ -67,7 +92,7 @@ LyricsController::LyricsController(Session *session, Playback *playback, const L
 {
     PlaybackController *controller = m_playback->controller();
     connect(controller, &PlaybackController::currentSongInfoChanged, this, &LyricsController::refresh);
-    connect(controller, &PlaybackController::positionChanged, this, &LyricsController::updateCurrentIndex);
+    connect(controller, &PlaybackController::positionChanged, this, &LyricsController::updatePosition);
     connect(m_playback->group(), &GroupPlayback::canControlChanged, this, &LyricsController::canSeekChanged);
     connect(m_session, &Session::libraryChanged, this, &LyricsController::bindServer);
     bindServer();
@@ -122,6 +147,26 @@ void LyricsController::seekToLine(int row)
     m_playback->controller()->seek(m_model.lines().at(row).startMs);
 }
 
+QString LyricsController::richTextForLine(int row, qint64 positionMs, const QColor &activeColor, const QColor &inactiveColor) const
+{
+    const QList<LyricLine> &lines = m_model.lines();
+    if (row < 0 || row >= lines.size()) {
+        return {};
+    }
+    const LyricLine &line = lines.at(row);
+    if (line.cues.isEmpty()) {
+        return line.text.toHtmlEscaped();
+    }
+    const QString activeCss = cssColor(activeColor);
+    const QString inactiveCss = cssColor(inactiveColor);
+    QString html;
+    for (const LyricCue &cue : line.cues) {
+        const QString &color = positionMs >= cue.startMs ? activeCss : inactiveCss;
+        html += QStringLiteral("<span style=\"color:%1\">%2</span>").arg(color, cue.text.toHtmlEscaped());
+    }
+    return html;
+}
+
 void LyricsController::refresh()
 {
     if (!m_active) {
@@ -161,9 +206,19 @@ void LyricsController::setLoading(bool loading)
 void LyricsController::applyLyrics(const std::optional<Lyrics> &lyrics)
 {
     m_synced = lyrics && lyrics->synced;
+    m_hasWordTiming = lyrics && lyrics->hasWordTiming();
     m_model.setLines(lyrics ? lyrics->lines : QList<LyricLine>());
     Q_EMIT linesChanged();
     updateCurrentIndex();
+    setPositionMs((m_active && m_synced) ? m_playback->controller()->positionMs() : 0);
+}
+
+void LyricsController::updatePosition()
+{
+    updateCurrentIndex();
+    if (m_active && m_synced) {
+        setPositionMs(m_playback->controller()->positionMs());
+    }
 }
 
 void LyricsController::updateCurrentIndex()
@@ -172,6 +227,14 @@ void LyricsController::updateCurrentIndex()
     if (index != m_currentIndex) {
         m_currentIndex = index;
         Q_EMIT currentIndexChanged();
+    }
+}
+
+void LyricsController::setPositionMs(qint64 positionMs)
+{
+    if (positionMs != m_positionMs) {
+        m_positionMs = positionMs;
+        Q_EMIT positionMsChanged();
     }
 }
 } // namespace Araeplay

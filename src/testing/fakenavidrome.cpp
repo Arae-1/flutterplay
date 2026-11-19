@@ -748,30 +748,93 @@ MockResponse FakeNavidrome::handleNative(const MockRequest &request)
     return response;
 }
 
+namespace
+{
+QJsonObject structuredLyricsJson(const FakeNavidrome::FakeLyrics &entry, bool enhanced)
+{
+    QJsonArray lines;
+    if (!entry.lines.isEmpty()) {
+        for (const auto &line : entry.lines) {
+            QJsonObject object{{"value", line.second}};
+            if (entry.synced) {
+                object.insert(QStringLiteral("start"), line.first);
+            }
+            lines.append(object);
+        }
+    } else {
+        for (const auto &cueLine : entry.cueLines) {
+            QString text;
+            for (const auto &cue : cueLine.cues) {
+                text += cue.text;
+            }
+            QJsonObject object{{"value", text}};
+            if (entry.synced) {
+                object.insert(QStringLiteral("start"), cueLine.startMs);
+            }
+            lines.append(object);
+        }
+    }
+
+    QJsonObject set{{"lang", QStringLiteral("und")}, {"synced", entry.synced}, {"line", lines}};
+    if (!entry.kind.isEmpty()) {
+        set.insert(QStringLiteral("kind"), entry.kind);
+    }
+    if (entry.offsetMs != 0) {
+        set.insert(QStringLiteral("offset"), entry.offsetMs);
+    }
+    if (enhanced && !entry.cueLines.isEmpty()) {
+        QJsonArray cueLines;
+        for (const auto &cueLine : entry.cueLines) {
+            QJsonArray cues;
+            for (const auto &cue : cueLine.cues) {
+                QJsonObject cueObject{{"value", cue.text}};
+                if (entry.synced) {
+                    cueObject.insert(QStringLiteral("start"), cue.startMs);
+                    if (cue.endMs > 0) {
+                        cueObject.insert(QStringLiteral("end"), cue.endMs);
+                    }
+                }
+                cues.append(cueObject);
+            }
+            QJsonObject lineObject{{"cue", cues}};
+            if (entry.synced) {
+                lineObject.insert(QStringLiteral("start"), cueLine.startMs);
+                if (cueLine.endMs > 0) {
+                    lineObject.insert(QStringLiteral("end"), cueLine.endMs);
+                }
+            }
+            cueLines.append(lineObject);
+        }
+        set.insert(QStringLiteral("cueLine"), cueLines);
+    }
+    return set;
+}
+} // namespace
+
 MockResponse FakeNavidrome::handleLyrics(const QString &endpoint, const QUrlQuery &parameters) const
 {
     if (endpoint == QLatin1String("getLyricsBySongId")) {
         if (!songLyricsExtension) {
             return jsonResponse(subsonicFailed(70, QStringLiteral("Data not found")));
         }
-        const auto found = lyrics.constFind(parameters.queryItemValue(QStringLiteral("id")));
-        if (found == lyrics.cend()) {
+        const QString songIdParam = parameters.queryItemValue(QStringLiteral("id"));
+        const auto found = lyrics.constFind(songIdParam);
+        const auto extraFound = extraLyrics.constFind(songIdParam);
+        if (found == lyrics.cend() && (extraFound == extraLyrics.cend() || extraFound->isEmpty())) {
             // A song without lyrics.
             return jsonResponse(subsonicOk({{"lyricsList", QJsonObject{}}}));
         }
-        QJsonArray lines;
-        for (const auto &line : found->lines) {
-            QJsonObject object{{"value", line.second}};
-            if (found->synced) {
-                object.insert(QStringLiteral("start"), line.first);
+        const bool enhanced = parameters.queryItemValue(QStringLiteral("enhanced")) == QLatin1String("true");
+        QJsonArray sets;
+        if (found != lyrics.cend()) {
+            sets.append(structuredLyricsJson(*found, enhanced));
+        }
+        if (extraFound != extraLyrics.cend()) {
+            for (const FakeLyrics &extra : *extraFound) {
+                sets.append(structuredLyricsJson(extra, enhanced));
             }
-            lines.append(object);
         }
-        QJsonObject set{{"lang", QStringLiteral("und")}, {"synced", found->synced}, {"line", lines}};
-        if (found->offsetMs != 0) {
-            set.insert(QStringLiteral("offset"), found->offsetMs);
-        }
-        return jsonResponse(subsonicOk({{"lyricsList", QJsonObject{{"structuredLyrics", QJsonArray{set}}}}}));
+        return jsonResponse(subsonicOk({{"lyricsList", QJsonObject{{"structuredLyrics", sets}}}}));
     }
     // The old call finds a song by artist and title. It gives plain text and no times.
     const QString artistName = parameters.queryItemValue(QStringLiteral("artist"));
@@ -785,8 +848,18 @@ MockResponse FakeNavidrome::handleLyrics(const QString &endpoint, const QUrlQuer
                     continue;
                 }
                 QStringList texts;
-                for (const auto &line : found->lines) {
-                    texts.append(line.second);
+                if (!found->lines.isEmpty()) {
+                    for (const auto &line : found->lines) {
+                        texts.append(line.second);
+                    }
+                } else {
+                    for (const auto &cueLine : found->cueLines) {
+                        QString text;
+                        for (const auto &cue : cueLine.cues) {
+                            text += cue.text;
+                        }
+                        texts.append(text);
+                    }
                 }
                 return jsonResponse(subsonicOk({{"lyrics", QJsonObject{{"artist", artistName}, {"title", title}, {"value", texts.join(QLatin1Char('\n'))}}}}));
             }

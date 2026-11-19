@@ -6,6 +6,7 @@
 #include "core/lyrics/lyricsservice.h"
 
 #include <QAbstractListModel>
+#include <QColor>
 #include <QObject>
 
 #include <memory>
@@ -15,7 +16,7 @@ namespace Araeplay
 class Playback;
 class Session;
 
-/// The lines of the lyrics for a list view. The roles are "text" and "startMs".
+/// The lines of the lyrics for a list view. The roles are "text", "startMs", "cues", and "hasCues".
 class LyricsModel : public QAbstractListModel
 {
     Q_OBJECT
@@ -24,6 +25,8 @@ public:
     enum Role {
         TextRole = Qt::UserRole + 1,
         StartMsRole,
+        CuesRole,
+        HasCuesRole,
     };
 
     using QAbstractListModel::QAbstractListModel;
@@ -59,9 +62,13 @@ class LyricsController : public QObject
     Q_PROPERTY(bool hasLyrics READ hasLyrics NOTIFY linesChanged)
     /// The lines have start times. Unsynced lines are plain text.
     Q_PROPERTY(bool synced READ isSynced NOTIFY linesChanged)
+    /// True when the synced lyrics hold word cues.
+    Q_PROPERTY(bool hasWordTiming READ hasWordTiming NOTIFY linesChanged)
     Q_PROPERTY(QAbstractItemModel *lines READ lines CONSTANT)
     /// The row of the line that the position of the player is in. -1 before the first line, and for unsynced lyrics.
     Q_PROPERTY(int currentIndex READ currentIndex NOTIFY currentIndexChanged)
+    /// Playback position in milliseconds while the module is active and the lyrics are synced.
+    Q_PROPERTY(qint64 positionMs READ positionMs NOTIFY positionMsChanged)
     /// A click on a line can seek.
     Q_PROPERTY(bool canSeek READ canSeek NOTIFY canSeekChanged)
     /// Look up lyrics on lrclib.net when the server has none. Off by default.
@@ -91,6 +98,10 @@ public:
     {
         return m_synced;
     }
+    bool hasWordTiming() const
+    {
+        return m_hasWordTiming;
+    }
     QAbstractItemModel *lines()
     {
         return &m_model;
@@ -98,6 +109,10 @@ public:
     int currentIndex() const
     {
         return m_currentIndex;
+    }
+    qint64 positionMs() const
+    {
+        return m_positionMs;
     }
     bool canSeek() const;
     bool lookupOnLrclib() const
@@ -108,6 +123,8 @@ public:
 
     /// Seek to the start of a line of synced lyrics. Nothing happens for unsynced lyrics or when the seek is not allowed.
     Q_INVOKABLE void seekToLine(int row);
+    /// Return rich text HTML for one line, colouring spoken cues with activeColor and unspoken cues with inactiveColor.
+    Q_INVOKABLE QString richTextForLine(int row, qint64 positionMs, const QColor &activeColor, const QColor &inactiveColor) const;
 
     LyricsService *service()
     {
@@ -122,6 +139,7 @@ Q_SIGNALS:
     void loadingChanged();
     void linesChanged();
     void currentIndexChanged();
+    void positionMsChanged();
     void canSeekChanged();
     void lookupOnLrclibChanged();
 
@@ -129,7 +147,9 @@ private:
     void refresh();
     void setLoading(bool loading);
     void applyLyrics(const std::optional<Lyrics> &lyrics);
+    void updatePosition();
     void updateCurrentIndex();
+    void setPositionMs(qint64 positionMs);
     void bindServer();
 
     Session *m_session;
@@ -140,7 +160,9 @@ private:
     bool m_active = false;
     bool m_loading = false;
     bool m_synced = false;
+    bool m_hasWordTiming = false;
     int m_currentIndex = -1;
+    qint64 m_positionMs = 0;
     QString m_songId; ///< The song of the lines, or of the lookup that runs. Empty when there is none.
     quint64 m_token = 0; ///< Counts the lookups. An answer of an old lookup is ignored.
 };

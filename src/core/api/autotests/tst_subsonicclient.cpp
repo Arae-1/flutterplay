@@ -1081,6 +1081,33 @@ private Q_SLOTS:
         QVERIFY(!body.hasQueryItem(QStringLiteral("homepageUrl")));
     }
 
+    void getLyricsBySongIdSendsEnhancedAndParsesCueLines()
+    {
+        MockHttpServer server;
+        QVERIFY(server.start());
+        server.setHandler([](const MockRequest &) {
+            return json(okBody(R"("lyricsList":{"structuredLyrics":[{"kind":"main","synced":true,"line":[{"start":1000,"value":"Hi there"}],"cueLine":[{"start":1000,"end":2200,"cue":[{"start":1000,"end":1500,"value":"Hi "},{"start":1500,"value":"there"}]}]}]})"));
+        });
+
+        SubsonicClient client(profileFor(server.url()), kPassword, &m_transport);
+        Capture<QList<StructuredLyrics>> capture;
+        client.getLyricsBySongId(QStringLiteral("s1"), this, capture.callback());
+        QTRY_VERIFY(capture.done());
+        QVERIFY(capture.result().ok());
+        QCOMPARE(capture.result().value().size(), 1);
+        const StructuredLyrics &lyrics = capture.result().value().constFirst();
+        QCOMPARE(lyrics.kind, QStringLiteral("main"));
+        QVERIFY(lyrics.synced);
+        QCOMPARE(lyrics.lines.size(), 1);
+        QCOMPARE(lyrics.lines.constFirst().text, QStringLiteral("Hi there"));
+        QCOMPARE(lyrics.lines.constFirst().cues, (QList<LyricCue>{{1000, 1500, QStringLiteral("Hi ")}, {1500, 2200, QStringLiteral("there")}}));
+
+        const MockRequest request = server.requests().last();
+        QCOMPARE(request.path, QStringLiteral("/rest/getLyricsBySongId"));
+        QCOMPARE(request.query.queryItemValue(QStringLiteral("id")), QStringLiteral("s1"));
+        QCOMPARE(request.query.queryItemValue(QStringLiteral("enhanced")), QStringLiteral("true"));
+    }
+
     void callbackDoesNotRunAfterTheContextIsDeleted()
     {
         MockHttpServer server;

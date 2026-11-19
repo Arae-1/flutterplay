@@ -556,6 +556,76 @@ private Q_SLOTS:
         });
         QTRY_VERIFY(done);
     }
+
+    void serverWordCuesAreParsedAndPreferred()
+    {
+        Setup setup;
+        // First set: synced main without cues.
+        FakeNavidrome::FakeLyrics plainSynced = synced();
+        plainSynced.kind = QStringLiteral("main");
+        setup.navidrome.lyrics.insert(kSong, plainSynced);
+
+        // Second set: translation (must be ignored even with cues).
+        FakeNavidrome::FakeLyrics translation;
+        translation.synced = true;
+        translation.kind = QStringLiteral("translation");
+        translation.cueLines = {{1'000, 2'000, {{1'000, 2'000, QStringLiteral("Translated")}}}};
+
+        // Third set: synced main with word cues (must win over plainSynced and translation).
+        FakeNavidrome::FakeLyrics enhancedMain;
+        enhancedMain.synced = true;
+        enhancedMain.kind = QStringLiteral("main");
+        enhancedMain.cueLines = {{1'000, 2'500, {{1'000, 1'700, QStringLiteral("Word ")}, {1'700, 0, QStringLiteral("cue")}}}};
+        setup.navidrome.extraLyrics.insert(kSong, {translation, enhancedMain});
+
+        QVERIFY(setup.start());
+        const auto fetched = setup.fetch();
+        QVERIFY(fetched.has_value());
+        QVERIFY(fetched->synced);
+        QVERIFY(fetched->hasWordTiming());
+        QCOMPARE(fetched->lines.size(), 1);
+        QCOMPARE(fetched->lines.constFirst().text, QStringLiteral("Word cue"));
+        QCOMPARE(fetched->lines.constFirst().cues,
+                 (QList<LyricCue>{
+                     {1'000, 1'700, QStringLiteral("Word ")},
+                     {1'700, 2'500, QStringLiteral("cue")},
+                 }));
+    }
+
+    void chooseStructuredFallsBackFromMainToNonTranslationAndUnsynced()
+    {
+        Setup setup;
+        // Translation plus synced pronunciation plus unsynced main: synced non-translation wins over unsynced.
+        FakeNavidrome::FakeLyrics translation;
+        translation.synced = true;
+        translation.kind = QStringLiteral("translation");
+        translation.lines = {{1'000, QStringLiteral("Translation")}};
+
+        FakeNavidrome::FakeLyrics unsyncedMain;
+        unsyncedMain.synced = false;
+        unsyncedMain.kind = QStringLiteral("main");
+        unsyncedMain.lines = {{0, QStringLiteral("Unsynced main")}};
+
+        FakeNavidrome::FakeLyrics syncedPronunciation;
+        syncedPronunciation.synced = true;
+        syncedPronunciation.kind = QStringLiteral("pronunciation");
+        syncedPronunciation.lines = {{1'000, QStringLiteral("Pronunciation")}};
+
+        setup.navidrome.lyrics.insert(kSong, translation);
+        setup.navidrome.extraLyrics.insert(kSong, {unsyncedMain, syncedPronunciation});
+
+        // Song 2: only translation -> NotFound.
+        const QString onlyTranslationSong = QStringLiteral("s0-0-1");
+        setup.navidrome.lyrics.insert(onlyTranslationSong, translation);
+
+        QVERIFY(setup.start());
+        const auto fetched = setup.fetch();
+        QVERIFY(fetched.has_value());
+        QVERIFY(fetched->synced);
+        QCOMPARE(fetched->lines.constFirst().text, QStringLiteral("Pronunciation"));
+
+        QCOMPARE(setup.fetchResult(onlyTranslationSong).status, LyricsResult::Status::NotFound);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestLyricsService)

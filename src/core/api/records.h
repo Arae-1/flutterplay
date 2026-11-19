@@ -246,10 +246,20 @@ struct ServerCapabilities {
     bool songLyrics = false; ///< The call getLyricsBySongId answers with structured lyrics.
 };
 
+/// One word cue in a line of lyrics. The start and the end are in milliseconds from the start of the song.
+struct LyricCue {
+    qint64 startMs = 0;
+    qint64 endMs = 0;
+    QString text;
+
+    friend bool operator==(const LyricCue &, const LyricCue &) = default;
+};
+
 /// One line of lyrics. The start is in milliseconds from the start of the song. A line of unsynced lyrics has the start 0.
 struct LyricLine {
     qint64 startMs = 0;
     QString text;
+    QList<LyricCue> cues{};
 
     friend bool operator==(const LyricLine &, const LyricLine &) = default;
 };
@@ -260,6 +270,7 @@ struct StructuredLyrics {
     /// In milliseconds. A positive value means that the lines appear sooner. This is already applied to "lines".
     qint64 offsetMs = 0;
     QString language;
+    QString kind;
     QList<LyricLine> lines;
 };
 

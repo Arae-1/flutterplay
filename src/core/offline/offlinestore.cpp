@@ -562,7 +562,15 @@ bool OfflineStore::setLyrics(const QString &songId, const std::optional<Structur
         QJsonArray lines;
         if (lyrics) {
             for (const LyricLine &line : lyrics->lines) {
-                lines.append(QJsonArray{line.startMs, line.text});
+                QJsonArray row{line.startMs, line.text};
+                if (!line.cues.isEmpty()) {
+                    QJsonArray cues;
+                    for (const LyricCue &cue : line.cues) {
+                        cues.append(QJsonArray{cue.startMs, cue.endMs, cue.text});
+                    }
+                    row.append(cues);
+                }
+                lines.append(row);
             }
         }
         return exec(QStringLiteral("INSERT INTO offline_lyrics(song_id, found, source, synced, language, lines) VALUES(?, ?, ?, ?, ?, ?) "
@@ -592,9 +600,22 @@ std::optional<OfflineLyrics> OfflineStore::lyrics(const QString &songId) const
     result.lyrics.language = query.value(3).toString();
     const QJsonArray lines = QJsonDocument::fromJson(query.value(4).toString().toUtf8()).array();
     for (const QJsonValue &entry : lines) {
-        const QJsonArray pair = entry.toArray();
-        if (pair.size() == 2) {
-            result.lyrics.lines.append({pair.at(0).toInteger(), pair.at(1).toString()});
+        const QJsonArray row = entry.toArray();
+        if (row.size() >= 2) {
+            LyricLine line;
+            line.startMs = row.at(0).toInteger();
+            line.text = row.at(1).toString();
+            if (row.size() >= 3 && row.at(2).isArray()) {
+                const QJsonArray cues = row.at(2).toArray();
+                line.cues.reserve(cues.size());
+                for (const QJsonValue &cueValue : cues) {
+                    const QJsonArray cueArray = cueValue.toArray();
+                    if (cueArray.size() >= 3) {
+                        line.cues.append({cueArray.at(0).toInteger(), cueArray.at(1).toInteger(), cueArray.at(2).toString()});
+                    }
+                }
+            }
+            result.lyrics.lines.append(std::move(line));
         }
     }
     return result;
