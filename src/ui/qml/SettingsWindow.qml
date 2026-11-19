@@ -75,7 +75,11 @@ Kirigami.ApplicationWindow {
         onActivated: root.close()
     }
 
-    globalDrawer: Kirigami.GlobalDrawer {
+    globalDrawer: ResizableSidebar {
+        settingName: "SettingsSidebar"
+        label: i18nc("@info:whatsthis accessible name", "Resize the sidebar")
+        // The widest field of a page (the Discord page) and the margins of the page need this width.
+        minimumPageWidth: Kirigami.Units.gridUnit * 22
         modal: false
         collapsible: false
         handleVisible: false

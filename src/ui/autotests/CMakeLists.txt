@@ -75,6 +75,9 @@ araeplay_add_ui_test(tst_uilayout)
 # The sidebar shows each entry once at every window width.
 araeplay_add_ui_test(tst_uisidebar)
 
+# The dividers between the columns: the sidebars, the side panel, and the pages. Resizing, the saved width, and the layout at the limits.
+araeplay_add_ui_test(tst_uidividers)
+
 # The side panel: resizing, the saved width, the tabs, and a guard against a width loop.
 araeplay_add_ui_test(tst_uipanel)
 

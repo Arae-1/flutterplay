@@ -51,8 +51,31 @@ Kirigami.ApplicationWindow {
             return;
         }
         const component = Qt.createComponent("local.arae.araeplay.app", page);
-        pageStack.push(component.createObject(null, Object.assign({}, entry.properties, creation)));
+        const item = component.createObject(null, Object.assign({}, entry.properties, creation));
+        pageHandle.createObject(item, {
+            pageRow: pageStack,
+            settingName: "Page" + page
+        });
+        pageStack.push(item);
         stackEntries = stackEntries.concat([entry]);
+    }
+
+    /// The handle on the right edge of a page. The handle changes the width of the page when the stack shows pages side by side.
+    Component {
+        id: pageHandle
+
+        PageColumnHandle {
+            label: i18nc("@info:whatsthis accessible name", "Resize the page")
+        }
+    }
+
+    // The page row of Kirigami gives each page the same width when it shows pages side by side. Pages that the user can resize need
+    // widths of their own. The row goes back to its own mode when the window is narrow and shows one page.
+    Binding {
+        target: pageStack.columnView
+        property: "columnResizeMode"
+        value: Kirigami.ColumnView.DynamicColumns
+        when: pageStack.wideMode
     }
 
     /// Open the page of an artist on the page stack.
@@ -522,8 +545,11 @@ Kirigami.ApplicationWindow {
         available: root.ready
     }
 
-    globalDrawer: Kirigami.GlobalDrawer {
+    globalDrawer: ResizableSidebar {
         id: mainDrawer
+
+        settingName: "Sidebar"
+        label: i18nc("@info:whatsthis accessible name", "Resize the sidebar")
 
         // Without a server the sidebar is closed and cannot be opened.
         // With a server the sidebar stays open next to the page. The button "Close Sidebar" collapses it.

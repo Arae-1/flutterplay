@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "layoutcheck.h"
 #include "uifixture.h"
 
 #include <KIconTheme>
@@ -28,43 +29,6 @@ class TestUiLayout : public QObject
 private:
     QTemporaryDir m_config;
 
-    /// The visible items below an item that reach beyond the right edge of the window, or beyond the right edge of an
-    /// item that clips them. An item that is wholly outside of such a clip rectangle (a delegate of a list that is far
-    /// below the view) is not visible, so the check skips it. The result describes the items.
-    static QStringList clippedItems(QQuickItem *item, QRectF clipRect)
-    {
-        QStringList result;
-        if (!item->isVisible() || item->opacity() == 0) {
-            return result;
-        }
-        const QRectF rect = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
-        if (item->width() > 0 && item->height() > 0) {
-            if (!rect.intersects(clipRect)) {
-                return result;
-            }
-            if (rect.right() > clipRect.right() + 1) {
-                result << QStringLiteral("%1 %2 at %3,%4 size %5 right edge %6")
-                              .arg(QString::fromLatin1(item->metaObject()->className()), item->objectName())
-                              .arg(rect.x())
-                              .arg(rect.y())
-                              .arg(rect.width())
-                              .arg(rect.right());
-            }
-        }
-        // A view that scrolls sideways (the tabs of a narrow bar) shows its content in parts on purpose.
-        if (item->property("contentWidth").toReal() > item->width() + 1) {
-            return result;
-        }
-        if (item->clip()) {
-            clipRect = clipRect.intersected(rect);
-        }
-        const auto children = item->childItems();
-        for (QQuickItem *child : children) {
-            result << clippedItems(child, clipRect);
-        }
-        return result;
-    }
-
     void check(QQuickWindow *window, const QString &name)
     {
         QTest::qWait(700);
@@ -73,7 +37,7 @@ private:
             QDir().mkpath(directory);
             QVERIFY(window->grabWindow().save(QDir(directory).filePath(name + QStringLiteral(".png"))));
         }
-        const QStringList clipped = clippedItems(window->contentItem(), QRectF(0, 0, window->width(), window->height()));
+        const QStringList clipped = LayoutCheck::clippedItems(window->contentItem(), QRectF(0, 0, window->width(), window->height()));
         QVERIFY2(clipped.isEmpty(), qPrintable(name + QLatin1Char('\n') + clipped.join(QLatin1Char('\n'))));
     }
 

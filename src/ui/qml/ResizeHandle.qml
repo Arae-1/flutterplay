@@ -65,6 +65,7 @@ Item {
 
     Component.onCompleted: preferredWidth = AppSettings.columnWidth(settingName)
 
+    objectName: "resizeHandle_" + settingName
     width: Kirigami.Units.smallSpacing * 2
     activeFocusOnTab: true
     Accessible.role: Accessible.Splitter
