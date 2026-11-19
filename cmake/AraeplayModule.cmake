@@ -27,3 +27,21 @@ function(araeplay_add_test name)
         TEST_NAME ${name}
         LINK_LIBRARIES Qt6::Test ${ARG_LIBS})
 endfunction()
+
+# Create the include directory of the automatic code generation of each target, at configure time.
+# The compiler gets this directory as an include path. The object libraries that Qt makes for resources compile
+# before the code generation makes the directory, and -Wmissing-include-dirs then gives a warning in a new build directory.
+function(_araeplay_make_autogen_include_dirs directory)
+    get_property(targets DIRECTORY ${directory} PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(target IN LISTS targets)
+        get_target_property(binary_dir ${target} BINARY_DIR)
+        get_target_property(automoc ${target} AUTOMOC)
+        if(automoc)
+            file(MAKE_DIRECTORY ${binary_dir}/${target}_autogen/include)
+        endif()
+    endforeach()
+    get_property(subdirectories DIRECTORY ${directory} PROPERTY SUBDIRECTORIES)
+    foreach(subdirectory IN LISTS subdirectories)
+        _araeplay_make_autogen_include_dirs(${subdirectory})
+    endforeach()
+endfunction()

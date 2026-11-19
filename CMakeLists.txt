@@ -41,4 +41,6 @@ qt_policy(SET QTP0001 NEW)
 add_subdirectory(src)
 add_subdirectory(data)
 
+cmake_language(DEFER DIRECTORY ${CMAKE_SOURCE_DIR} CALL _araeplay_make_autogen_include_dirs ${CMAKE_SOURCE_DIR})
+
 feature_summary(WHAT ALL INCLUDE_QUIET_PACKAGES FATAL_ON_MISSING_REQUIRED_PACKAGES)
