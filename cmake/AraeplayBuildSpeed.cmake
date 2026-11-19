@@ -3,10 +3,35 @@
 # The build of a package (BUILD_TESTING off) does not use them.
 #
 #   - Precompiled header for the common Qt headers (option ARAEPLAY_PRECOMPILED_HEADERS).
+#   - The compiler cache ccache, when it is installed.
+#   - The linker mold or lld, when one of them is installed.
 
 include(CMakeDependentOption)
 
 cmake_dependent_option(ARAEPLAY_PRECOMPILED_HEADERS "Use a precompiled header for the common Qt headers" ON "BUILD_TESTING" OFF)
+
+# The compiler cache. ccache uses a precompiled header only with these two relaxed checks.
+if(BUILD_TESTING AND NOT CMAKE_CXX_COMPILER_LAUNCHER)
+    find_program(ARAEPLAY_CCACHE ccache)
+    if(ARAEPLAY_CCACHE)
+        set(CMAKE_CXX_COMPILER_LAUNCHER ${CMAKE_COMMAND} -E env CCACHE_SLOPPINESS=pch_defines,time_macros ${ARAEPLAY_CCACHE})
+    endif()
+endif()
+
+# The faster linker. The first one that the compiler can use is the choice. A linker that the user sets is not changed.
+if(BUILD_TESTING AND NOT CMAKE_EXE_LINKER_FLAGS MATCHES "-fuse-ld=")
+    include(CheckLinkerFlag)
+    foreach(linker IN ITEMS mold lld)
+        find_program(ARAEPLAY_LINKER_${linker} NAMES ${linker} ld.${linker})
+        if(ARAEPLAY_LINKER_${linker})
+            check_linker_flag(CXX -fuse-ld=${linker} ARAEPLAY_CAN_USE_${linker})
+            if(ARAEPLAY_CAN_USE_${linker})
+                add_link_options(-fuse-ld=${linker})
+                break()
+            endif()
+        endif()
+    endforeach()
+endif()
 
 # One donor target holds the precompiled header. All other targets reuse it.
 # GCC accepts a precompiled header from a target with other macro definitions and include directories.

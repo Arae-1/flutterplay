@@ -68,6 +68,27 @@ Optional: run the tests. Some tests start a private session bus and need the pro
 ctest --test-dir build --output-on-failure
 ```
 
+## Faster builds (developers)
+
+These options are for a build with the tests (BUILD_TESTING on, the default). A build without the tests does not use them.
+
+On automatically:
+
+- One precompiled header for the common Qt headers. To switch it off, add `-DARAEPLAY_PRECOMPILED_HEADERS=OFF` to the configure command.
+  Switch it off to check that each source file includes the headers that it needs.
+- The compiler cache `ccache`, when the program is installed. CMake sets the launcher and the two ccache settings that a precompiled header needs.
+  To use another launcher, add `-DCMAKE_CXX_COMPILER_LAUNCHER=<program>` to the configure command.
+- The linker `mold`, or else `lld`, when the program is installed. To use another linker, add `-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=<linker>`.
+
+To go faster, install the programs (Fedora):
+
+```sh
+sudo dnf install ccache mold
+```
+
+Run the configure command again after you install a program.
+The debug information is the largest part of the link time. `-DCMAKE_CXX_FLAGS_DEBUG=-g1` makes the debug build faster, but the debugger then shows no local variables.
+
 ## Run
 
 ```sh
