@@ -224,7 +224,7 @@ public:
     /// The volume step of one command of the user (tray scroll, global shortcut), in percent.
     static constexpr int kVolumeStep = 5;
     /// Change the volume by "steps" times kVolumeStep percent. A negative value lowers the volume. The volume stays from 0 to 100.
-    void stepVolume(int steps);
+    Q_INVOKABLE void stepVolume(int steps);
 
     PlayQueueModel *queue() const
     {
@@ -307,7 +307,7 @@ public:
     /// speedLocked() is true.
     void setSpeed(double speed);
     /// Change the speed by "steps" times kSpeedStep. A negative value slows down.
-    void stepSpeed(int steps);
+    Q_INVOKABLE void stepSpeed(int steps);
     bool pitchCorrection() const
     {
         return m_pitchCorrection;

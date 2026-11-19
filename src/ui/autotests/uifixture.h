@@ -9,6 +9,7 @@
 #include "testing/fakenavidrome.h"
 #include "testing/memorycredentialstore.h"
 #include "ui/glue/annotations.h"
+#include "ui/glue/appshortcuts.h"
 #include "ui/glue/appsettings.h"
 #include "ui/glue/bookmarks.h"
 #include "ui/glue/discordcontroller.h"
@@ -66,6 +67,7 @@ public:
         , search(&session)
         , offline(session.transport())
         , settings(KSharedConfig::openConfig(configFile, KConfig::SimpleConfig))
+        , appShortcuts(KSharedConfig::openConfig(configFile, KConfig::SimpleConfig))
         , configPath(configFile)
     {
     }
@@ -90,6 +92,7 @@ public:
         RadioForeign::instance = nullptr;
         ListeningStatsForeign::instance = nullptr;
         AppSettingsForeign::instance = nullptr;
+        AppShortcutsForeign::instance = nullptr;
         TrayIconForeign::instance = nullptr;
         GlobalShortcutsForeign::instance = nullptr;
         GroupNotifierForeign::instance = nullptr;
@@ -143,11 +146,14 @@ public:
         RadioForeign::instance = radioStations.get();
         ListeningStatsForeign::instance = listeningStats.get();
         AppSettingsForeign::instance = &settings;
+        AppShortcutsForeign::instance = &appShortcuts;
         auto fakeItem = std::make_unique<Testing::FakeTrayItem>();
         trayItem = fakeItem.get();
         tray = std::make_unique<TrayIcon>(std::move(fakeItem), playback.controller());
         TrayIconForeign::instance = tray.get();
-        shortcuts = std::make_unique<GlobalShortcuts>(std::make_unique<Testing::FakeShortcutRegistry>(true), playback.controller());
+        auto fakeRegistry = std::make_unique<Testing::FakeShortcutRegistry>(globalShortcutsAvailable);
+        shortcutRegistry = fakeRegistry.get();
+        shortcuts = std::make_unique<GlobalShortcuts>(std::move(fakeRegistry), playback.controller());
         GlobalShortcutsForeign::instance = shortcuts.get();
         auto fakeSender = std::make_unique<Testing::FakeNotificationSender>();
         groupSender = fakeSender.get();
@@ -231,6 +237,8 @@ public:
     LrclibClient::Options lrclibOptions = defaultTestLrclibOptions();
     std::unique_ptr<LyricsController> lyrics; ///< Made in load().
     AppSettings settings;
+    AppShortcuts appShortcuts;
+    bool globalShortcutsAvailable = true;
     QString configPath; ///< The file of the settings.
     std::unique_ptr<OfflineBinding> offlineBinding; ///< Made in load(), after the lyrics object.
     std::unique_ptr<OfflineController> offlineController; ///< Made in load().
@@ -244,6 +252,7 @@ public:
     std::unique_ptr<GroupNotifier> groupNotifier; ///< Made in load(). The sender is a fake one.
     Testing::FakeNotificationSender *groupSender = nullptr;
     std::unique_ptr<GlobalShortcuts> shortcuts; ///< Made in load(). The registry is a fake one.
+    Testing::FakeShortcutRegistry *shortcutRegistry = nullptr;
     QQmlApplicationEngine engine;
     QQuickWindow *window = nullptr;
 };

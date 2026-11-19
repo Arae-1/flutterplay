@@ -65,6 +65,8 @@ ecm_target_qml_sources(araeplay_appqml SOURCES
     ${dir}/qml/ServerSettingsPage.qml
     ${dir}/qml/SettingsPage.qml
     ${dir}/qml/SettingsWindow.qml
+    ${dir}/qml/ShortcutCaptureButton.qml
+    ${dir}/qml/ShortcutsSettingsPage.qml
     ${dir}/qml/AlbumsPage.qml
     ${dir}/qml/ArtistHeader.qml
     ${dir}/qml/ArtistInfoSection.qml

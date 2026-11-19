@@ -184,12 +184,12 @@ Kirigami.ApplicationWindow {
 
     Component.onCompleted: {
         Navigation.window = root;
-        // The page row of Kirigami has its own shortcut for the key "Back" (Alt+Left). The key would then be ambiguous, and no
-        // shortcut would fire. The shortcut of the page row only scrolls to the column before and never pops a page. So the
-        // shortcut of the back action replaces it.
+        // The page row of Kirigami has its own shortcut for "Back" (Alt+Left).
+        // Two shortcuts with the same key sequence are ambiguous, and then neither runs.
+        // Disable the shortcut of the page row so that backShortcut handles the Back key.
         for (let index = 0; index < pageStack.data.length; ++index) {
             const child = pageStack.data[index];
-            if (child.sequences !== undefined && child.nativeText === backAction.shortcut) {
+            if (child.sequences !== undefined && child.nativeText === "Alt+Left") {
                 child.enabled = false;
             }
         }
@@ -282,7 +282,6 @@ Kirigami.ApplicationWindow {
 
         icon.name: "go-previous"
         text: i18nc("@action:button", "Back")
-        shortcut: "Alt+Left"
         enabled: root.canGoBack
         onTriggered: root.goBack()
     }
@@ -292,7 +291,6 @@ Kirigami.ApplicationWindow {
 
         icon.name: "go-home"
         text: i18nc("@action:button", "Home")
-        shortcut: "Alt+Home"
         onTriggered: root.goHome()
     }
 
@@ -315,7 +313,6 @@ Kirigami.ApplicationWindow {
 
         icon.name: "configure"
         text: i18nc("@action:button", "Settings")
-        shortcut: "Ctrl+,"
         onTriggered: root.openSettings("")
     }
 
@@ -324,10 +321,83 @@ Kirigami.ApplicationWindow {
 
         icon.name: checked ? "sidebar-collapse-right" : "sidebar-expand-right"
         text: i18nc("@action:button", "Side panel")
-        shortcut: "F9"
         checkable: true
         enabled: root.ready
         onToggled: AppSettings.sidePanelVisible = checked
+    }
+
+    // Use Shortcut items for header actions instead of Action.shortcut.
+    // QQuickAction and ToolButton both register shortcuts when Action.shortcut changes dynamically.
+    Shortcut {
+        sequence: AppShortcuts.back
+        enabled: AppShortcuts.back.length > 0 && root.canGoBack
+        onActivated: root.goBack()
+    }
+    Shortcut {
+        sequence: AppShortcuts.home
+        enabled: AppShortcuts.home.length > 0
+        onActivated: root.goHome()
+    }
+    Shortcut {
+        sequence: AppShortcuts.miniPlayer
+        enabled: AppShortcuts.miniPlayer.length > 0
+        onActivated: root.toggleMiniPlayer()
+    }
+    Shortcut {
+        sequence: AppShortcuts.settings
+        enabled: AppShortcuts.settings.length > 0
+        onActivated: root.openSettings("")
+    }
+    Shortcut {
+        sequence: AppShortcuts.sidePanel
+        enabled: AppShortcuts.sidePanel.length > 0 && root.ready
+        onActivated: AppSettings.sidePanelVisible = !AppSettings.sidePanelVisible
+    }
+
+    Shortcut {
+        sequence: AppShortcuts.playPause
+        enabled: AppShortcuts.playPause.length > 0
+        onActivated: Player.controller.togglePlayPause()
+    }
+    Shortcut {
+        sequence: AppShortcuts.next
+        enabled: AppShortcuts.next.length > 0
+        onActivated: Player.controller.next()
+    }
+    Shortcut {
+        sequence: AppShortcuts.previous
+        enabled: AppShortcuts.previous.length > 0
+        onActivated: Player.controller.previous()
+    }
+    Shortcut {
+        sequence: AppShortcuts.stop
+        enabled: AppShortcuts.stop.length > 0
+        onActivated: Player.controller.stop()
+    }
+    Shortcut {
+        sequence: AppShortcuts.volumeUp
+        enabled: AppShortcuts.volumeUp.length > 0
+        onActivated: Player.controller.stepVolume(1)
+    }
+    Shortcut {
+        sequence: AppShortcuts.volumeDown
+        enabled: AppShortcuts.volumeDown.length > 0
+        onActivated: Player.controller.stepVolume(-1)
+    }
+    Shortcut {
+        sequence: AppShortcuts.speedUp
+        enabled: AppShortcuts.speedUp.length > 0
+        onActivated: Player.controller.stepSpeed(1)
+    }
+    Shortcut {
+        sequence: AppShortcuts.speedDown
+        enabled: AppShortcuts.speedDown.length > 0
+        onActivated: Player.controller.stepSpeed(-1)
+    }
+    Shortcut {
+        sequence: AppShortcuts.sleepTimer
+        enabled: AppShortcuts.sleepTimer.length > 0
+        onActivated: SleepTimer.toggle()
     }
     // A click toggles "checked" and ends a binding. This keeps the action in step with the settings.
     Binding {
@@ -640,7 +710,7 @@ Kirigami.ApplicationWindow {
                         objectName: "backButton"
                         action: backAction
                         display: QQC2.AbstractButton.IconOnly
-                        QQC2.ToolTip.text: i18nc("@info:tooltip", "Go back (%1)", backAction.shortcut)
+                        QQC2.ToolTip.text: AppShortcuts.back ? i18nc("@info:tooltip", "Go back (%1)", AppShortcuts.back) : i18nc("@info:tooltip", "Go back")
                         QQC2.ToolTip.visible: hovered
                         QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
                     }
@@ -648,7 +718,7 @@ Kirigami.ApplicationWindow {
                         objectName: "homeButton"
                         action: homeAction
                         display: QQC2.AbstractButton.IconOnly
-                        QQC2.ToolTip.text: i18nc("@info:tooltip", "Go to the main view (%1)", homeAction.shortcut)
+                        QQC2.ToolTip.text: AppShortcuts.home ? i18nc("@info:tooltip", "Go to the main view (%1)", AppShortcuts.home) : i18nc("@info:tooltip", "Go to the main view")
                         QQC2.ToolTip.visible: hovered
                         QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
                     }
@@ -662,6 +732,7 @@ Kirigami.ApplicationWindow {
                         Layout.fillWidth: true
                         Layout.maximumWidth: Kirigami.Units.gridUnit * 18
                         Layout.minimumWidth: Kirigami.Units.gridUnit * 6
+                        focusSequences: AppShortcuts.focusSearch.length > 0 ? [AppShortcuts.focusSearch] : []
                         onSearchRequested: text => root.search(text)
                         onCleared: {
                             Search.clear();
@@ -674,7 +745,7 @@ Kirigami.ApplicationWindow {
                         objectName: "miniPlayerButton"
                         action: miniPlayerAction
                         display: QQC2.AbstractButton.IconOnly
-                        QQC2.ToolTip.text: i18nc("@info:tooltip", "Show or hide the mini player")
+                        QQC2.ToolTip.text: AppShortcuts.miniPlayer ? i18nc("@info:tooltip", "Show or hide the mini player (%1)", AppShortcuts.miniPlayer) : i18nc("@info:tooltip", "Show or hide the mini player")
                         QQC2.ToolTip.visible: hovered
                         QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
                     }
@@ -682,14 +753,14 @@ Kirigami.ApplicationWindow {
                         objectName: "settingsButton"
                         action: settingsAction
                         display: QQC2.AbstractButton.IconOnly
-                        QQC2.ToolTip.text: i18nc("@info:tooltip", "Open the settings (%1)", settingsAction.shortcut)
+                        QQC2.ToolTip.text: AppShortcuts.settings ? i18nc("@info:tooltip", "Open the settings (%1)", AppShortcuts.settings) : i18nc("@info:tooltip", "Open the settings")
                         QQC2.ToolTip.visible: hovered
                         QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
                     }
                     QQC2.ToolButton {
                         action: sidePanelAction
                         display: QQC2.AbstractButton.IconOnly
-                        QQC2.ToolTip.text: i18nc("@info:tooltip", "Show or hide the side panel (%1)", sidePanelAction.shortcut)
+                        QQC2.ToolTip.text: AppShortcuts.sidePanel ? i18nc("@info:tooltip", "Show or hide the side panel (%1)", AppShortcuts.sidePanel) : i18nc("@info:tooltip", "Show or hide the side panel")
                         QQC2.ToolTip.visible: hovered
                         QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
                     }

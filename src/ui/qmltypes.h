@@ -7,6 +7,7 @@
 #include "core/library/librarymodel.h"
 #include "core/library/libraryservice.h"
 #include "ui/glue/annotations.h"
+#include "ui/glue/appshortcuts.h"
 #include "ui/glue/artistinfosource.h"
 #include "ui/glue/appsettings.h"
 #include "ui/glue/bookmarks.h"
@@ -358,6 +359,23 @@ public:
     inline static Araeplay::GlobalShortcuts *instance = nullptr;
 
     static Araeplay::GlobalShortcuts *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+struct AppShortcutsForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::AppShortcuts)
+    QML_NAMED_ELEMENT(AppShortcuts)
+    QML_SINGLETON
+
+public:
+    /// The application creates AppShortcuts and sets the pointer here before it loads QML.
+    inline static Araeplay::AppShortcuts *instance = nullptr;
+
+    static Araeplay::AppShortcuts *create(QQmlEngine *, QJSEngine *)
     {
         QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
         return instance;

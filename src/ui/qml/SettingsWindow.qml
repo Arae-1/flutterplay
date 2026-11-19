@@ -8,7 +8,7 @@ import local.arae.araeplay.app
 Kirigami.ApplicationWindow {
     id: root
 
-    /// The id of the category that the window shows: general, playback, audio, library, offline, visualiser, discord, or server.
+    /// The id of the category that the window shows: general, playback, audio, library, offline, visualiser, discord, shortcuts, or server.
     property string currentCategory
 
     readonly property bool hasServer: Backend.state === Backend.Ready
@@ -22,6 +22,7 @@ Kirigami.ApplicationWindow {
             offline: "OfflineSettingsPage",
             visualiser: "VisualiserSettingsPage",
             discord: "DiscordSettingsPage",
+            shortcuts: "ShortcutsSettingsPage",
             server: "ServerSettingsPage"
         })
 
@@ -70,6 +71,7 @@ Kirigami.ApplicationWindow {
 
     Shortcut {
         sequences: [StandardKey.Cancel]
+        enabled: !(root.activeFocusItem && root.activeFocusItem.capturing === true)
         onActivated: root.close()
     }
 
@@ -131,6 +133,13 @@ Kirigami.ApplicationWindow {
                 icon.name: "network-connect"
                 checked: root.currentCategory === "discord"
                 onTriggered: root.openCategory("discord")
+            },
+            Kirigami.Action {
+                objectName: "shortcutsCategory"
+                text: i18nc("@action:button settings category", "Shortcuts")
+                icon.name: "configure-shortcuts"
+                checked: root.currentCategory === "shortcuts"
+                onTriggered: root.openCategory("shortcuts")
             },
             Kirigami.Action {
                 objectName: "serverCategory"

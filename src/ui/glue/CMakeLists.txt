@@ -3,6 +3,7 @@
 araeplay_add_module(uiglue
     SOURCES
         annotations.cpp
+        appshortcuts.cpp
         artistinfosource.cpp
         appsettings.cpp
         bookmarks.cpp

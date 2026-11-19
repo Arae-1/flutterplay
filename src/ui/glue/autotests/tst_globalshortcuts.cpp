@@ -219,10 +219,44 @@ private Q_SLOTS:
     {
         Fixture f(m_audio.path(), false);
         QVERIFY(f.registry->registered.isEmpty());
+        QVERIFY(!f.shortcuts->isAvailable());
+        QVERIFY(!f.shortcuts->setGlobalShortcut(QStringLiteral("playPause"), QStringLiteral("Meta+P")));
+        f.shortcuts->resetAll();
         QCOMPARE(f.shortcuts->actions().size(), 11); // The actions still work as normal actions.
         f.controller->setVolume(50);
         f.shortcuts->action(QStringLiteral("volumeUp"))->trigger();
         QCOMPARE(f.controller->volume(), 55);
+    }
+
+    void globalShortcutsCanBeReadSetClearedAndReset()
+    {
+        Fixture f(m_audio.path(), true);
+        QVERIFY(f.shortcuts->isAvailable());
+        QCOMPARE(f.shortcuts->rowCount(), 11);
+        QCOMPARE(f.shortcuts->entries().size(), 11);
+        QCOMPARE(f.shortcuts->sequence(QStringLiteral("playPause")), QString());
+
+        QSignalSpy entriesSpy(f.shortcuts.get(), &GlobalShortcuts::entriesChanged);
+        QVERIFY(f.shortcuts->setGlobalShortcut(QStringLiteral("playPause"), QStringLiteral("Meta+P")));
+        QCOMPARE(f.shortcuts->sequence(QStringLiteral("playPause")), QStringLiteral("Meta+P"));
+        QCOMPARE(f.registry->shortcut(f.shortcuts->action(QStringLiteral("playPause"))), QKeySequence(QStringLiteral("Meta+P")));
+        QCOMPARE(entriesSpy.count(), 1);
+        QCOMPARE(f.shortcuts->entries().first().toMap().value(QStringLiteral("sequence")).toString(), QStringLiteral("Meta+P"));
+
+        // An external change updates the model and the exposed entries.
+        f.registry->simulateShortcutChanged(f.shortcuts->action(QStringLiteral("next")), QKeySequence(QStringLiteral("Meta+N")));
+        QCOMPARE(f.shortcuts->sequence(QStringLiteral("next")), QStringLiteral("Meta+N"));
+        QCOMPARE(entriesSpy.count(), 2);
+
+        // Clear one shortcut.
+        QVERIFY(f.shortcuts->setGlobalShortcut(QStringLiteral("playPause"), QString()));
+        QCOMPARE(f.shortcuts->sequence(QStringLiteral("playPause")), QString());
+        QCOMPARE(f.shortcuts->sequence(QStringLiteral("next")), QStringLiteral("Meta+N"));
+
+        // Reset all global shortcuts.
+        f.shortcuts->resetAll();
+        QCOMPARE(f.shortcuts->sequence(QStringLiteral("next")), QString());
+        QVERIFY(f.registry->shortcut(f.shortcuts->action(QStringLiteral("next"))).isEmpty());
     }
 
     void theRegistryWithoutABusIsNotAvailable()

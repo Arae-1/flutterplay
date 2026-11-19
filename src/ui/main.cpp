@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "integration/credentialstore.h"
 #include "ui/glue/annotations.h"
+#include "ui/glue/appshortcuts.h"
 #include "ui/glue/appsettings.h"
 #include "ui/glue/bookmarks.h"
 #include "ui/glue/closetotray.h"
@@ -153,6 +154,9 @@ int main(int argc, char *argv[])
     // The global shortcuts have no keys until the user assigns them in the shortcut settings of the desktop.
     Araeplay::GlobalShortcuts shortcuts(std::make_unique<Araeplay::KdeShortcutRegistry>(), playback.controller());
     GlobalShortcutsForeign::instance = &shortcuts;
+
+    Araeplay::AppShortcuts appShortcuts(KSharedConfig::openConfig());
+    AppShortcutsForeign::instance = &appShortcuts;
 
     // Notifications for new songs and for errors. No notification for a song while the user works in a window of the application.
     Araeplay::WindowActivity windowActivity;

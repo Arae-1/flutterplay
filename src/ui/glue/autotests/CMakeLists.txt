@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 araeplay_add_test(tst_session SOURCE tst_session.cpp LIBS Araeplay::uiglue Araeplay::testing)
 araeplay_add_test(tst_appsettings SOURCE tst_appsettings.cpp LIBS Araeplay::uiglue Araeplay::testing)
+araeplay_add_test(tst_appshortcuts SOURCE tst_appshortcuts.cpp LIBS Araeplay::uiglue)
+set_tests_properties(tst_appshortcuts PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 araeplay_add_test(tst_dynamictheme SOURCE tst_dynamictheme.cpp LIBS Araeplay::uiglue Araeplay::testing Qt6::Gui Qt6::Widgets)
 araeplay_add_test(tst_playback SOURCE tst_playback.cpp LIBS Araeplay::uiglue Araeplay::testing)
 araeplay_add_test(tst_groupglue SOURCE tst_groupglue.cpp LIBS Araeplay::uiglue Araeplay::testing)

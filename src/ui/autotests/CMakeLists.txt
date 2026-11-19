@@ -57,6 +57,9 @@ araeplay_add_ui_test(tst_uicoverrequests)
 # The settings window: the pages of the categories and their options.
 araeplay_add_ui_test(tst_uisettings)
 
+# Configurable in-app and global shortcuts.
+araeplay_add_ui_test(tst_uishortcuts)
+
 # The mini player: the window, its state, its controls, and its images.
 araeplay_add_ui_test(tst_uiminiplayer)
 

@@ -169,7 +169,7 @@ private Q_SLOTS:
         QVERIFY(settings);
         const QStringList categories{
             QStringLiteral("general"), QStringLiteral("playback"), QStringLiteral("audio"), QStringLiteral("library"), QStringLiteral("offline"),
-            QStringLiteral("discord"), QStringLiteral("server")};
+            QStringLiteral("discord"), QStringLiteral("shortcuts"), QStringLiteral("server")};
         for (const QString &category : categories) {
             QVERIFY(openSettings(fixture.window, category));
             QTRY_COMPARE(settings->property("currentCategory").toString(), category);

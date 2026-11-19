@@ -20,7 +20,7 @@ Kirigami.ScrollablePage {
         text: i18nc("@action:button", "Refresh")
         tooltip: Backend.offlineMode.offline ? i18nc("@info:tooltip", "Not available in offline mode") : i18nc("@info:tooltip", "Read the lists from the server again")
         enabled: !Backend.offlineMode.offline && !root.loading
-        shortcut: StandardKey.Refresh
+        shortcut: AppShortcuts.refresh
         onTriggered: root.rows.forEach(row => row.albums.refresh())
     }
 
