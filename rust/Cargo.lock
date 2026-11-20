@@ -264,6 +264,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "araeplay_settings"
+version = "0.1.0"
+dependencies = [
+ "tempfile",
+]
+
+[[package]]
 name = "araeplay_store"
 version = "0.1.0"
 dependencies = [
