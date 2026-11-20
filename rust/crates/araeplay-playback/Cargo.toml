@@ -1,0 +1,20 @@
+[package]
+name = "araeplay_playback"
+description = "Playback state, equalizer, ReplayGain, audio analysis, bar levels, waveform history, stream info, log redaction, scrobble rule, play tracker, sleep timer, and playback controller."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["rlib"]
+
+[features]
+testing = []
+
+[dependencies]
+araeplay_platform = { path = "../araeplay-platform" }
+araeplay_queue = { path = "../araeplay-queue" }
+araeplay_types = { path = "../araeplay-types" }
+regex.workspace = true
+thiserror.workspace = true

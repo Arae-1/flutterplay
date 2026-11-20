@@ -141,6 +141,17 @@ name = "araeplay_platform"
 version = "0.1.0"
 
 [[package]]
+name = "araeplay_playback"
+version = "0.1.0"
+dependencies = [
+ "araeplay_platform",
+ "araeplay_queue",
+ "araeplay_types",
+ "regex",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "araeplay_queue"
 version = "0.1.0"
 dependencies = [
