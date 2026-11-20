@@ -2745,3 +2745,81 @@ fn in_a_group_a_song_without_a_bit_rate_can_start_at_an_offset() {
     host.until("out of the group", |h| !h.group.in_group);
     host.until("no offset", |_| shared.seek_url(&song, 30).is_empty());
 }
+
+/// Put songs with one title and one artist into the library cache of a core.
+fn fill_library_titled(harness: &Harness, ids: &[&str], title: &str) {
+    let songs: Vec<araeplay_types::Song> = ids
+        .iter()
+        .map(|id| araeplay_types::Song {
+            title: title.to_owned(),
+            ..group_song(id)
+        })
+        .collect();
+    let server = harness.core.current_server().expect("a set-up server");
+    server
+        .library
+        .run_now(move |store| store.upsert_songs(&songs, 1))
+        .expect("the songs are stored");
+}
+
+const SAME_SONG_ANSWER: &str = r#"{"subsonic-response":{"status":"ok","version":"1.16.1","song":{"id":"x","title":"Same","artist":"Artist","album":"Album"}}}"#;
+
+/// A host with songs in its library and a member that answers `getSong` with the body. The host starts the group when the
+/// library is full, so that the probe finds the songs. The result is the event of the probe of the member.
+fn probe_result(member_answer: &str) -> (Harness, Harness) {
+    let clock = TestClock::new();
+    let (mut host, _host_player) = Harness::connected_group(RecordingTransport::ok(), &clock);
+    fill_library_titled(&host, &["p1", "p2", "p3"], "Same");
+    let transport = RecordingTransport::ok();
+    transport.route("getSong", member_answer);
+    let (mut member, _member_player) = Harness::connected_group(transport, &clock);
+    host.core.send(Command::GroupHost {
+        group_name: "Group".to_owned(),
+        display_name: "Host".to_owned(),
+        mode: crate::GroupMode::Equal,
+        port: 0,
+    });
+    host.until("the group", |h| h.group.in_group && h.group.port != 0);
+    // The host needs a moment to read the songs for the probe.
+    std::thread::sleep(Duration::from_millis(300));
+    member.core.send(Command::GroupJoin {
+        address: "127.0.0.1".to_owned(),
+        port: host.group.port,
+        key: host.group.join_key.clone(),
+        name: "Member".to_owned(),
+    });
+    member.until("the probe", |h| {
+        h.group_events
+            .iter()
+            .any(|event| matches!(event, crate::GroupEvent::ServerProbeFinished { .. }))
+    });
+    (host, member)
+}
+
+#[test]
+fn the_probe_of_a_member_with_the_same_songs_finds_a_match() {
+    let (_host, member) = probe_result(SAME_SONG_ANSWER);
+    assert!(
+        member
+            .group_events
+            .contains(&crate::GroupEvent::ServerProbeFinished {
+                matched: 3,
+                checked: 3,
+            })
+    );
+    assert!(!member.group.other_server_suspected);
+}
+
+#[test]
+fn the_probe_of_a_member_whose_server_lacks_the_songs_suspects_another_server() {
+    let (_host, mut member) = probe_result(SERVER_REFUSAL);
+    assert!(
+        member
+            .group_events
+            .contains(&crate::GroupEvent::ServerProbeFinished {
+                matched: 0,
+                checked: 3,
+            })
+    );
+    member.until("the suspicion", |h| h.group.other_server_suspected);
+}

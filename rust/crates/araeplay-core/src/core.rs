@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use araeplay_api::{ApiTransport, HttpTransport, NativeClient, ReqwestTransport, SubsonicClient};
 use araeplay_group::{
     ControllerEvent as GroupControllerEvent, GroupMode, GroupPlayback, GroupPlaybackConfig,
-    GroupPlaybackEvent, Placement, PlaybackControl, RepeatMode as GroupRepeat,
+    GroupPlaybackEvent, Placement, PlaybackControl, RepeatMode as GroupRepeat, SongCheck, SongInfo,
 };
 use araeplay_group_discovery::Availability;
 use araeplay_offline::{
@@ -35,7 +35,8 @@ use araeplay_queue::{
     SyncTimer, TimerCommand,
 };
 use araeplay_store::{
-    LibraryStore, PlayQueueCopy, PlayQueueCopyStore, ProfileStore, ScrobbleStore,
+    LibraryEntity, LibraryItem, LibraryQuery, LibraryStore, PlayQueueCopy, PlayQueueCopyStore,
+    ProfileStore, ScrobbleStore, SortSpec, sort_field,
 };
 use araeplay_types::{
     ApiError, ApiResult, ErrorKind, ItemKind, ServerInfo, ServerPlayQueue, ServerProfile, Song,
@@ -57,11 +58,11 @@ use crate::stream_urls::{STREAM_BIT_RATES, normalized_http_url};
 use crate::sync::{LibrarySync, STATE_SYNCED_AT, SyncEvent, now_iso_utc};
 use crate::types::{
     Command, CoreConfig, CoreError, DownloadsState, EqualizerState, ErrorCode, FoundGroup,
-    FoundGroupStatus, GroupClock, GroupEvent, GroupMember, GroupQueueItem, GroupSong, GroupState,
-    GroupSuggestion, MarkChange, MarkFailure, Notice, NoticeCode, OfflineKind, OfflineState,
-    PinError, PinFailure, PinKind, PinRequest, Platform, PlayerState, ReplayGainSettings,
-    ScrobbleState, SessionPhase, SessionState, SleepTimerState, StoredOfflineSettings, SyncPhase,
-    Update,
+    FoundGroupStatus, GroupClock, GroupEvent, GroupMember, GroupQueueItem, GroupRole, GroupSong,
+    GroupState, GroupSuggestion, MarkChange, MarkFailure, Notice, NoticeCode, OfflineKind,
+    OfflineState, PinError, PinFailure, PinKind, PinRequest, Platform, PlayerState,
+    ReplayGainSettings, ScrobbleState, SessionPhase, SessionState, SleepTimerState,
+    StoredOfflineSettings, SyncPhase, Update,
 };
 
 /// The seconds between two writes of the queue to the server while a song plays, if the user sets none.
@@ -317,10 +318,24 @@ impl Core {
                 let _ = wake_sender.send(Msg::GroupWake(wake));
             }),
         );
+        let probe_pool: Arc<Mutex<Vec<SongInfo>>> = Arc::default();
         let group = platform.group.map(|platform_group| {
             let mut config = GroupPlaybackConfig::with_clock(platform_group.clock);
             config.publisher = platform_group.publisher;
             config.browser_backend = platform_group.browser;
+            let pool = Arc::clone(&probe_pool);
+            config.sample_songs = Some(Arc::new(move |count| sample_probe_songs(&pool, count)));
+            let (checker_shared, checker_handle) = (Arc::clone(&shared), handle.clone());
+            config.check_song = Some(Arc::new(move |song_id, title, artist, done| {
+                check_probe_song(
+                    &checker_shared,
+                    &checker_handle,
+                    song_id,
+                    title,
+                    artist,
+                    done,
+                );
+            }));
             let group = GroupPlayback::with_runtime(
                 Arc::clone(&group_control) as Arc<dyn PlaybackControl>,
                 config,
@@ -368,6 +383,7 @@ impl Core {
             group,
             group_control,
             group_dirty: false,
+            probe_pool,
             queue_sync_suspended: false,
             group_sent: None,
             groups_dirty: false,
@@ -720,6 +736,59 @@ impl AudioPlayer for SharedPlayer {
     }
 }
 
+/// The number of songs of the library that a host keeps for the probe.
+const PROBE_SAMPLE_POOL: i32 = 20;
+
+/// Up to `count` songs of the pool, in a random order.
+fn sample_probe_songs(pool: &Mutex<Vec<SongInfo>>, count: usize) -> Vec<SongInfo> {
+    use std::hash::BuildHasher;
+    let mut samples = pool
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    // A Fisher-Yates shuffle. The keys of `RandomState` differ for each instance.
+    let state = std::collections::hash_map::RandomState::new();
+    for index in (1..samples.len()).rev() {
+        let pick = usize::try_from(state.hash_one(index) % (index as u64 + 1)).unwrap_or(0);
+        samples.swap(index, pick);
+    }
+    samples.truncate(count);
+    samples
+}
+
+/// Look up a probe song on the own server. Only an answer of the server that the song is not there says that the group has
+/// another server. A network error or a refused login says nothing about the songs.
+fn check_probe_song(
+    shared: &Shared,
+    handle: &Handle,
+    song_id: &str,
+    title: &str,
+    artist: &str,
+    done: Box<dyn FnOnce(SongCheck) + Send>,
+) {
+    let Some(server) = shared.get() else {
+        done(SongCheck::Unknown);
+        return;
+    };
+    let (call, title, artist) = (
+        server.subsonic.get_song(song_id),
+        title.to_owned(),
+        artist.to_owned(),
+    );
+    handle.spawn(async move {
+        let same =
+            |first: &str, second: &str| first.trim().to_lowercase() == second.trim().to_lowercase();
+        done(match call.await {
+            Ok(song) if same(&song.title, &title) && same(&song.artist_name, &artist) => {
+                SongCheck::Match
+            }
+            Ok(_) => SongCheck::NoMatch,
+            Err(error) if error.kind == ErrorKind::Server => SongCheck::NoMatch,
+            Err(_) => SongCheck::Unknown,
+        });
+    });
+}
+
 fn group_song(info: &araeplay_group::SongInfo) -> GroupSong {
     GroupSong {
         song_id: info.song_id.to_string_lossy(),
@@ -787,6 +856,8 @@ struct Actor {
     group_control: Arc<GroupControl>,
     /// The state of the group changed since the last update.
     group_dirty: bool,
+    /// Songs of the library for the probe of a host. A member checks them on its own server.
+    probe_pool: Arc<Mutex<Vec<SongInfo>>>,
     /// The sync of the play queue waits while the device is in a group. A new sync starts with this value.
     queue_sync_suspended: bool,
     group_sent: Option<GroupState>,
@@ -1003,6 +1074,47 @@ impl Actor {
         }
     }
 
+    /// Read random songs of the library for the probe. The probe needs them when the queue of the host has too few songs.
+    fn refresh_probe_samples(&self) {
+        let Some(library) = self
+            .server
+            .as_ref()
+            .and_then(|server| server.library.clone())
+        else {
+            self.probe_pool
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clear();
+            return;
+        };
+        let pool = Arc::clone(&self.probe_pool);
+        self.handle.spawn(async move {
+            let query = LibraryQuery {
+                entity: LibraryEntity::Song,
+                sort: SortSpec::new(sort_field::RANDOM, false),
+                ..LibraryQuery::default()
+            };
+            let rows = library
+                .run(move |store| store.fetch(&query, 0, PROBE_SAMPLE_POOL))
+                .await
+                .unwrap_or_default();
+            let samples = rows
+                .into_iter()
+                .filter_map(|item| match item {
+                    LibraryItem::Song(song) => Some(SongInfo {
+                        song_id: song.id.as_str().into(),
+                        title: song.title.as_str().into(),
+                        artist: song.artist_name.as_str().into(),
+                        album: song.album_name.as_str().into(),
+                        duration_ms: 0,
+                    }),
+                    _ => None,
+                })
+                .collect();
+            *pool.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = samples;
+        });
+    }
+
     /// While the device is in a group, or joins one, the offline mode counts no failure and never switches by itself. It refuses
     /// the manual offline mode.
     fn follow_group_in_offline_mode(&self) {
@@ -1035,6 +1147,7 @@ impl Actor {
             }
             GroupPlaybackEvent::CanControlChanged(_) => self.follow_group_in_sleep_timer(),
             GroupPlaybackEvent::JoiningChanged(_) => self.follow_group_in_offline_mode(),
+            GroupPlaybackEvent::RoleChanged(GroupRole::Host) => self.refresh_probe_samples(),
             _ => {}
         }
     }
