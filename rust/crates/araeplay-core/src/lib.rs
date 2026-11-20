@@ -28,6 +28,6 @@ pub use types::{
     Command, CoreConfig, CoreError, DownloadsState, EqSettings, EqualizerPreset, EqualizerState,
     ErrorCode, FileProgress, MarkChange, MarkFailure, Notice, NoticeCode, OfflineKind,
     OfflineState, Overview, PageRequest, PinError, PinFailure, PinKind, Platform, PlayerFactory,
-    PlayerState, ReplayGainSettings, ScrobbleState, SessionPhase, SessionState, StopReason,
-    SyncPhase, Update,
+    PlayerState, ReplayGainSettings, ScrobbleState, SessionPhase, SessionState, SleepTimerMode,
+    SleepTimerState, StopReason, SyncPhase, Update,
 };

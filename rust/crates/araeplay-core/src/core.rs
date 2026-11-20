@@ -22,7 +22,8 @@ use araeplay_platform::{
 };
 use araeplay_playback::{
     AudioPlayerDeck, ControllerEvent, ControllerTimerCommand, DeckId, EngineEvent, EqualizerPreset,
-    PlaybackController, SystemTrackerClock, built_in_equalizer_presets, equalizer,
+    PlaybackController, SleepTimer, SleepTimerOutput, SystemTrackerClock,
+    built_in_equalizer_presets, equalizer,
 };
 use araeplay_queue::{
     PlayQueue, PlayQueueSync, PlayQueueSyncTiming, QueueDiff, SavePayload, SyncOutput, SyncTimer,
@@ -49,7 +50,7 @@ use crate::types::{
     Command, CoreConfig, CoreError, DownloadsState, EqualizerState, ErrorCode, MarkChange,
     MarkFailure, Notice, NoticeCode, OfflineKind, OfflineState, PinError, PinFailure, PinKind,
     Platform, PlayerState, ReplayGainSettings, ScrobbleState, SessionPhase, SessionState,
-    SyncPhase, Update,
+    SleepTimerState, SyncPhase, Update,
 };
 
 /// The seconds between two writes of the queue to the server while a song plays, if the user sets none.
@@ -295,6 +296,14 @@ impl Core {
             equalizer: EqSettings::default(),
             user_presets: Vec::new(),
             equalizer_sent: None,
+            sleep: SleepTimer::new(),
+            sleep_sent: None,
+            origin: Instant::now(),
+            stop_flag_seen: false,
+            sleep_tick: None,
+            sleep_tick_run: 0,
+            sleep_restore: None,
+            sleep_restore_run: 0,
             queue_sync: None,
             sync_timers: SyncTimers::default(),
             restore_queue: true,
@@ -380,6 +389,10 @@ enum Msg {
     ScrobbleTick,
     /// A step of the crossfade ramp.
     CrossfadeTick,
+    /// The step timer of the sleep timer ticks.
+    SleepTick(u64),
+    /// The volume of the sleep timer comes back after the pause.
+    SleepRestore(u64),
     /// The offline mode found the server again.
     WentOnline,
     /// The first check of the server found no server. The library cache is all that the core has.
@@ -608,6 +621,18 @@ struct Actor {
     equalizer: EqSettings,
     user_presets: Vec<EqualizerPreset>,
     equalizer_sent: Option<EqualizerState>,
+    sleep: SleepTimer,
+    sleep_sent: Option<SleepTimerState>,
+    /// The clock of the sleep timer. It counts from the start of the core.
+    origin: Instant,
+    /// The value of the flag "stop after the current song" that the actor knows. A change that it did not make came from outside.
+    stop_flag_seen: bool,
+    /// The step timer of the sleep timer, and the timer that restores the volume after the pause. Each has a number of the run:
+    /// a message of an older run does nothing.
+    sleep_tick: Option<JoinHandle<()>>,
+    sleep_tick_run: u64,
+    sleep_restore: Option<JoinHandle<()>>,
+    sleep_restore_run: u64,
 
     /// The sync of the play queue with the server. It exists while a server is set up.
     queue_sync: Option<PlayQueueSync>,
@@ -668,6 +693,7 @@ impl Actor {
         self.publish_scrobble_state();
         self.publish_replay_gain();
         self.publish_equalizer();
+        self.publish_sleep_timer();
         self.publish_offline_state();
         self.publish_downloads_state();
     }
@@ -728,15 +754,111 @@ impl Actor {
     }
 
     /// Handle the events of the controller until it has no more. The handling can make new events.
+    /// The sleep timer is part of the loop: its outputs can change the controller.
     fn drain_controller_events(&mut self) {
         loop {
             let events = self.controller.take_events();
             if events.is_empty() {
-                return;
+                self.check_stop_flag();
+                if !self.run_sleep_outputs() {
+                    return;
+                }
+                continue;
             }
             for event in events {
                 self.on_controller_event(event);
             }
+        }
+    }
+
+    /// The flag "stop after the current song" can end outside of the sleep timer: the controller clears it when it stops.
+    fn check_stop_flag(&mut self) {
+        let flag = self.controller.queue().modes().stop_after_current();
+        if flag != self.stop_flag_seen {
+            self.stop_flag_seen = flag;
+            self.sleep
+                .on_stop_after_current_changed(flag, self.controller.is_playing());
+        }
+    }
+
+    fn now_ms(&self) -> i64 {
+        i64::try_from(self.origin.elapsed().as_millis()).unwrap_or(i64::MAX)
+    }
+
+    /// Do what the sleep timer asks. The result is true when it asked for something.
+    fn run_sleep_outputs(&mut self) -> bool {
+        let outputs = self.sleep.take_outputs();
+        let any = !outputs.is_empty();
+        for output in outputs {
+            match output {
+                SleepTimerOutput::SetVolumeScale(scale) => self.controller.set_volume_scale(scale),
+                SleepTimerOutput::PausePlayback => self.controller.pause(),
+                SleepTimerOutput::SetStopAfterCurrent(stop) => {
+                    self.stop_flag_seen = stop;
+                    self.controller
+                        .mutate_queue(|queue| queue.set_stop_after_current(stop));
+                }
+                SleepTimerOutput::StartTickTimer(delay_ms) => {
+                    self.sleep_tick_run += 1;
+                    let run = self.sleep_tick_run;
+                    let task = self.sleep_timer_task(delay_ms, Msg::SleepTick(run));
+                    if let Some(old) = self.sleep_tick.replace(task) {
+                        old.abort();
+                    }
+                }
+                SleepTimerOutput::StopTickTimer => {
+                    self.sleep_tick_run += 1;
+                    if let Some(task) = self.sleep_tick.take() {
+                        task.abort();
+                    }
+                }
+                SleepTimerOutput::StartRestoreTimer(delay_ms) => {
+                    self.sleep_restore_run += 1;
+                    let run = self.sleep_restore_run;
+                    let task = self.sleep_timer_task(delay_ms, Msg::SleepRestore(run));
+                    if let Some(old) = self.sleep_restore.replace(task) {
+                        old.abort();
+                    }
+                }
+                SleepTimerOutput::StopRestoreTimer => {
+                    self.sleep_restore_run += 1;
+                    if let Some(task) = self.sleep_restore.take() {
+                        task.abort();
+                    }
+                }
+                // The state update carries these values.
+                SleepTimerOutput::ModeChanged(_)
+                | SleepTimerOutput::RemainingChanged(_)
+                | SleepTimerOutput::FadingChanged(_)
+                | SleepTimerOutput::AvailabilityChanged
+                | SleepTimerOutput::LastMinutesChanged(_)
+                | SleepTimerOutput::Finished => {}
+            }
+        }
+        any
+    }
+
+    /// A task that sends a message once, after the delay.
+    fn sleep_timer_task(&self, delay_ms: u64, message: Msg) -> JoinHandle<()> {
+        let commands = self.commands.clone();
+        self.handle.spawn(async move {
+            tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+            let _ = commands.send(message);
+        })
+    }
+
+    fn publish_sleep_timer(&mut self) {
+        let state = SleepTimerState {
+            mode: self.sleep.mode(),
+            remaining_seconds: self.sleep.remaining_seconds(),
+            fading: self.sleep.is_fading(),
+            last_minutes: self.sleep.last_minutes(),
+            time_available: self.sleep.time_available(),
+            end_available: self.sleep.end_available(),
+        };
+        if self.sleep_sent != Some(state) {
+            self.sleep_sent = Some(state);
+            self.send(Update::SleepTimer(state));
         }
     }
 
@@ -754,11 +876,13 @@ impl Actor {
                 {
                     sync.on_content_changed();
                 }
+                self.sleep.on_queue_changed(self.controller.queue());
                 if let Some(diff) = ListDiff::from_queue(diff) {
                     self.send(Update::Queue(diff));
                 }
             }
             ControllerEvent::CurrentSongChanged => {
+                self.sleep.on_queue_changed(self.controller.queue());
                 if !self.restoring
                     && let Some(sync) = &mut self.queue_sync
                 {
@@ -782,6 +906,7 @@ impl Actor {
             ControllerEvent::PlayBegan(song) => self.scrobbler.begin(song),
             ControllerEvent::PlayEnded => self.scrobbler.end(),
             ControllerEvent::PlayingChanged(playing) => {
+                self.sleep.on_playing_changed(playing);
                 self.scrobbler.set_playing(playing);
                 if let Some(sync) = &mut self.queue_sync {
                     sync.set_playing(playing, self.controller.queue());
@@ -1025,6 +1150,12 @@ impl Actor {
             Msg::Sync { run, event } if run == self.sync_run => self.sync_event(event),
             Msg::ScrobbleTick => self.scrobbler.check(),
             Msg::CrossfadeTick => self.controller.on_crossfade_tick(),
+            Msg::SleepTick(run) if run == self.sleep_tick_run => {
+                self.sleep.tick(self.now_ms(), self.controller.is_playing());
+            }
+            Msg::SleepRestore(run) if run == self.sleep_restore_run => {
+                self.sleep.on_restore_timeout();
+            }
             Msg::WentOnline => {
                 // The stored queue could not be read at the start. The queue that the user made in the meantime wins.
                 if self.restore_queue
@@ -1185,8 +1316,15 @@ impl Actor {
             Command::Seek { position_ms } => self.controller.seek(position_ms),
             Command::SetVolume(percent) => self.controller.set_volume(percent),
             Command::SetSpeed(speed) => self.controller.set_speed(speed),
-            Command::SetShuffle(shuffle) => self.controller.set_shuffle(shuffle),
-            Command::SetRepeat(repeat) => self.controller.set_repeat(repeat),
+            Command::SetShuffle(shuffle) => {
+                self.controller.set_shuffle(shuffle);
+                // The song after the current one can change.
+                self.sleep.on_queue_changed(self.controller.queue());
+            }
+            Command::SetRepeat(repeat) => {
+                self.controller.set_repeat(repeat);
+                self.sleep.on_queue_changed(self.controller.queue());
+            }
             Command::QueueAppend { song_ids } => {
                 let (songs, _) = self.resolve(&song_ids, 0);
                 self.controller.mutate_queue(|queue| queue.append(songs));
@@ -1227,6 +1365,18 @@ impl Actor {
             Command::SetRestoreQueue(restore) => self.restore_queue = restore,
             Command::SetQueueWriteInterval(seconds) => self.set_queue_write_interval(seconds),
             Command::SetMaxStreamBitRate(kbps) => self.set_max_stream_bit_rate(kbps),
+            Command::StartSleepTimer { minutes } => {
+                self.sleep
+                    .start_minutes(minutes, self.now_ms(), self.controller.is_playing());
+            }
+            Command::StartSleepTimerAtEnd(mode) => {
+                self.sleep.start_at_end(mode, self.controller.queue());
+            }
+            Command::CancelSleepTimer => self.sleep.cancel(),
+            Command::ToggleSleepTimer => {
+                self.sleep
+                    .toggle(self.now_ms(), self.controller.is_playing());
+            }
             Command::SetCrossfadeSeconds(seconds) => self.controller.set_crossfade_seconds(seconds),
             Command::SetReplayGain(settings) => self.controller.set_replay_gain(settings),
             Command::SetEqualizerEnabled(enabled) => self.update_equalizer(EqSettings {

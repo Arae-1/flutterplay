@@ -11,7 +11,7 @@ use araeplay_queue::{QueueEntry, RepeatMode};
 use araeplay_types::{ApiError, ErrorKind, ItemKind, Song};
 
 pub use araeplay_offline::{FileProgress, Overview, PinError, PinKind, StopReason};
-pub use araeplay_playback::{EqSettings, EqualizerPreset, ReplayGainSettings};
+pub use araeplay_playback::{EqSettings, EqualizerPreset, ReplayGainSettings, SleepTimerMode};
 
 use crate::listdiff::ListDiff;
 
@@ -220,6 +220,22 @@ pub struct EqualizerState {
     pub current_preset: Option<String>,
 }
 
+/// The state of the sleep timer. The UI makes the texts from these values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SleepTimerState {
+    pub mode: SleepTimerMode,
+    /// The seconds that are left in the mode `Time`. 0 in the other modes.
+    pub remaining_seconds: i32,
+    /// The volume goes down before the end of the timer.
+    pub fading: bool,
+    /// The minutes of the last timer that the user started. A toggle starts it again.
+    pub last_minutes: i32,
+    /// A timer with a time can start.
+    pub time_available: bool,
+    /// A timer that ends at the end of the song, the album, or the queue can start.
+    pub end_available: bool,
+}
+
 /// The state of scrobbling.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ScrobbleState {
@@ -302,6 +318,7 @@ pub enum Update {
     /// The ReplayGain settings after the limits. The core sends them at the start and after each change.
     ReplayGain(ReplayGainSettings),
     Equalizer(EqualizerState),
+    SleepTimer(SleepTimerState),
     Offline(OfflineState),
     Downloads(DownloadsState),
     PinFailed(PinFailure),
@@ -412,6 +429,17 @@ pub enum Command {
     /// The new gain applies to the song that loads next. A song that plays keeps its gain.
     SetReplayGain(ReplayGainSettings),
     /// Turn the equalizer on or off.
+    /// Start the sleep timer for a time, from 1 to 720 minutes. The core limits the value. The playback pauses at the end.
+    /// The volume goes down in the last 5 seconds.
+    StartSleepTimer {
+        minutes: i32,
+    },
+    /// Start a sleep timer that stops the playback at the end of the song, of the album, or of the queue.
+    /// The modes `Off` and `Time` do nothing.
+    StartSleepTimerAtEnd(SleepTimerMode),
+    CancelSleepTimer,
+    /// Cancel the timer when one runs. Else start it with the minutes of the last timer.
+    ToggleSleepTimer,
     SetEqualizerEnabled(bool),
     /// Set the preamp in dB. The core limits it to its range.
     SetEqualizerPreamp(f64),

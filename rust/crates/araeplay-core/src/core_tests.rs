@@ -133,6 +133,7 @@ struct Harness {
     queue: Vec<QueueEntry>,
     replay_gain: Option<crate::ReplayGainSettings>,
     equalizer: Option<crate::EqualizerState>,
+    sleep: Option<crate::SleepTimerState>,
     _paths: tempfile::TempDir,
 }
 
@@ -163,6 +164,7 @@ impl Harness {
             transport,
             commands,
             Box::new(move |events| {
+                recorded.lock().expect("lock").events = Some(Arc::clone(&events));
                 Arc::new(RecordingPlayer {
                     events,
                     calls: recorded,
@@ -241,6 +243,7 @@ impl Harness {
             queue: Vec::new(),
             replay_gain: None,
             equalizer: None,
+            sleep: None,
             _paths: directory,
         };
         harness.until("the setup form", |h| {
@@ -281,6 +284,7 @@ impl Harness {
                 Some(Update::Notice(notice)) => self.notices.push(notice.code),
                 Some(Update::PinFailed(failure)) => self.pin_failures.push(failure),
                 Some(Update::Queue(diff)) => diff.apply(&mut self.queue),
+                Some(Update::SleepTimer(state)) => self.sleep = Some(state),
                 Some(Update::Equalizer(state)) => self.equalizer = Some(state),
                 Some(Update::ReplayGain(settings)) => self.replay_gain = Some(settings),
                 Some(_) => {}
@@ -986,4 +990,109 @@ fn the_next_song_starts_on_the_second_deck_and_the_first_deck_stops_after_the_fa
     harness.until("the stop of the first deck", |_| {
         last_load_url(&first).is_empty()
     });
+}
+
+fn sleep_mode(harness: &Harness) -> Option<crate::SleepTimerMode> {
+    harness.sleep.map(|state| state.mode)
+}
+
+#[test]
+fn a_sleep_timer_counts_down_is_cancelled_and_starts_again_with_the_last_minutes() {
+    use crate::SleepTimerMode;
+
+    let mut harness = Harness::connected(RecordingTransport::ok());
+    harness.until("the first state", |h| h.sleep.is_some());
+    assert_eq!(sleep_mode(&harness), Some(SleepTimerMode::Off));
+    // A time of 0 minutes is raised to 1 minute.
+    harness.core.send(Command::StartSleepTimer { minutes: 0 });
+    harness.until("the timer", |h| {
+        h.sleep.is_some_and(|state| {
+            state.mode == SleepTimerMode::Time
+                && (59..=60).contains(&state.remaining_seconds)
+                && state.last_minutes == 1
+        })
+    });
+    harness.core.send(Command::CancelSleepTimer);
+    harness.until("off", |h| {
+        h.sleep
+            .is_some_and(|state| state.mode == SleepTimerMode::Off && state.remaining_seconds == 0)
+    });
+    harness
+        .core
+        .send(Command::StartSleepTimer { minutes: 5000 });
+    harness.until("the long timer", |h| {
+        h.sleep
+            .is_some_and(|state| state.last_minutes == 720 && state.remaining_seconds > 43_000)
+    });
+    harness.core.send(Command::ToggleSleepTimer);
+    harness.until("the toggle cancels", |h| {
+        sleep_mode(h) == Some(SleepTimerMode::Off)
+    });
+    harness.core.send(Command::ToggleSleepTimer);
+    harness.until("the toggle starts", |h| {
+        sleep_mode(h) == Some(SleepTimerMode::Time)
+    });
+    // The modes Off and Time cannot start at the end of a song.
+    harness.core.send(Command::CancelSleepTimer);
+    harness
+        .core
+        .send(Command::StartSleepTimerAtEnd(SleepTimerMode::Time));
+    harness.until("off again", |h| sleep_mode(h) == Some(SleepTimerMode::Off));
+}
+
+#[test]
+fn a_sleep_timer_at_the_end_of_the_song_stops_the_playback_and_ends() {
+    use crate::SleepTimerMode;
+
+    let transport = RecordingTransport::ok();
+    transport.route("getPlayQueue", &play_queue_answer(&["s1", "s2"], "s1", 0));
+    let (mut harness, calls) = Harness::connected_recording(transport, &[], PlayerCaps::default());
+    harness.until("the restored queue", |h| h.queue.len() == 2);
+    harness.core.send(Command::PlayIndex(0));
+    harness.until("the first song", |_| !last_load_url(&calls).is_empty());
+    let events = engine_events(&calls);
+    events.state(EngineState::Ready);
+    harness.until("playing", |h| h.player.playing);
+    harness
+        .core
+        .send(Command::StartSleepTimerAtEnd(SleepTimerMode::EndOfSong));
+    harness.until("the mode", |h| {
+        sleep_mode(h) == Some(SleepTimerMode::EndOfSong)
+    });
+    events.state(EngineState::Ended);
+    harness.until("the end of the timer", |h| {
+        sleep_mode(h) == Some(SleepTimerMode::Off)
+    });
+    harness.until("stopped", |h| !h.player.playing);
+    // The queue goes to the next song and waits there. It does not play it.
+    assert_eq!(harness.player.queue_index, Some(1));
+}
+
+#[test]
+fn a_sleep_timer_at_the_end_of_the_queue_waits_for_the_last_song() {
+    use crate::SleepTimerMode;
+
+    let transport = RecordingTransport::ok();
+    transport.route("getPlayQueue", &play_queue_answer(&["s1", "s2"], "s1", 0));
+    let (mut harness, calls) = Harness::connected_recording(transport, &[], PlayerCaps::default());
+    harness.until("the restored queue", |h| h.queue.len() == 2);
+    harness.core.send(Command::PlayIndex(0));
+    harness.until("the first song", |_| !last_load_url(&calls).is_empty());
+    let events = engine_events(&calls);
+    events.state(EngineState::Ready);
+    harness
+        .core
+        .send(Command::StartSleepTimerAtEnd(SleepTimerMode::EndOfQueue));
+    harness.until("the mode", |h| {
+        sleep_mode(h) == Some(SleepTimerMode::EndOfQueue)
+    });
+    // The queue changes to the last song. Now the end of the song is the end of the queue.
+    harness.core.send(Command::PlayIndex(1));
+    harness.until("the last song", |h| h.player.queue_index == Some(1));
+    events.state(EngineState::Ready);
+    events.state(EngineState::Ended);
+    harness.until("the end of the timer", |h| {
+        sleep_mode(h) == Some(SleepTimerMode::Off)
+    });
+    harness.until("stopped", |h| !h.player.playing);
 }
