@@ -4,7 +4,10 @@
 use std::future::Future;
 use std::sync::Arc;
 
-use araeplay_store::{LibraryEntity, LibraryQuery, LibraryStore, StoreResult};
+use araeplay_store::{
+    LibraryEntity, LibraryQuery, LibraryStore, PlayHistoryEntry, PlayHistoryStore, SortSpec,
+    StoreResult,
+};
 use araeplay_types::{
     Album, Artist, Bookmark, Genre, InternetRadioStation, Page, Playlist, SearchResults, Song,
 };
@@ -91,6 +94,20 @@ impl Core {
             page,
             LibraryStore::fetch_playlists,
         )
+        .await
+    }
+
+    /// All plays of the history in the order of `sort`. A play shows the song of the library cache when the cache has it, and else the
+    /// copy that the history made at the play. The sort is as the store takes it: the caller applies `effective_sort` for the context
+    /// `History` first (an empty sort is the order by time with the oldest play first).
+    pub async fn play_history(&self, sort: SortSpec) -> Result<Vec<PlayHistoryEntry>, CoreError> {
+        let server = self.server()?;
+        self.on_runtime(async move {
+            server
+                .library
+                .run(move |store| PlayHistoryStore::new(store).entries_with_library_songs(&sort))
+                .await
+        })
         .await
     }
 

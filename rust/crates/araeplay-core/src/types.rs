@@ -638,6 +638,8 @@ pub enum Command {
     SignInAgain,
     /// Delete the profile, the saved password, and the cache.
     ForgetServer,
+    /// Delete all plays of the history of the user. `Update::LibraryChanged` follows, also when the delete fails.
+    ClearPlays,
     /// Replace the queue with the songs (ids of the library cache) and play the song at `start`.
     Play {
         song_ids: Vec<String>,

@@ -2144,6 +2144,7 @@ impl Actor {
                 self.session.phase = SessionPhase::NoServer;
             }
             Command::ForgetServer => self.forget_server(),
+            Command::ClearPlays => self.clear_plays(),
             Command::Play { song_ids, start } => {
                 let (songs, start) = self.resolve(&song_ids, start);
                 if !songs.is_empty() {
@@ -2937,6 +2938,22 @@ impl Actor {
             }
         }
         self.send(Update::MarkFailed(failure));
+    }
+
+    /// Delete the plays of the history. The page of the history reads the cache again, also when the delete fails.
+    fn clear_plays(&self) {
+        let Some(library) = self
+            .server
+            .as_ref()
+            .and_then(|server| server.library.clone())
+        else {
+            return;
+        };
+        self.touch_library(async move {
+            let _ = library
+                .run(|store| araeplay_store::PlayHistoryStore::new(store).clear())
+                .await;
+        });
     }
 
     /// Run a write to the library cache in the background, and then tell the UI to read its pages again.
