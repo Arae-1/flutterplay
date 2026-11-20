@@ -1,14 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Parser for synchronised lyrics in LRC format, with word cues (enhanced LRC).
-//!
-//! The input is UTF-8 text. The output is plain data: `Vec`, `String`, and `i64` milliseconds.
-//! The module `ffi` is the cxx bridge for C++. The types of the bridge are the types of the crate.
-
-mod lrc;
-mod plain;
-
-pub use lrc::{LrcDocument, LrcTag, parse_lrc, parse_lrc_document};
-pub use plain::split_plain_lyrics;
+//! The cxx bridge of the LRC parser for C++. The parser is in the crate `araeplay_lrc`.
+//! A shared struct of a bridge must be defined in the bridge, so the types here convert to and from the types of the parser.
 
 #[cxx::bridge(namespace = "araeplay::lyrics")]
 pub mod ffi {
@@ -37,3 +29,52 @@ pub mod ffi {
 }
 
 pub use ffi::{LyricCue, LyricLine};
+
+impl From<araeplay_lrc::LyricCue> for LyricCue {
+    fn from(cue: araeplay_lrc::LyricCue) -> Self {
+        Self {
+            start_ms: cue.start_ms,
+            end_ms: cue.end_ms,
+            text: cue.text,
+        }
+    }
+}
+
+impl From<araeplay_lrc::LyricLine> for LyricLine {
+    fn from(line: araeplay_lrc::LyricLine) -> Self {
+        Self {
+            start_ms: line.start_ms,
+            text: line.text,
+            cues: line.cues.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+fn parse_lrc(text: &str) -> Vec<LyricLine> {
+    araeplay_lrc::parse_lrc(text)
+        .into_iter()
+        .map(Into::into)
+        .collect()
+}
+
+fn split_plain_lyrics(text: &str) -> Vec<LyricLine> {
+    araeplay_lrc::split_plain_lyrics(text)
+        .into_iter()
+        .map(Into::into)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_bridge_gives_the_lines_and_the_cues_of_the_parser() {
+        let lines = parse_lrc("[00:01.00]<00:01.00>one <00:01.50>two");
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].start_ms, 1000);
+        assert_eq!(lines[0].cues.len(), 2);
+        assert_eq!(lines[0].cues[1].start_ms, 1500);
+        assert_eq!(split_plain_lyrics("a\nb").len(), 2);
+    }
+}

@@ -68,7 +68,7 @@ name = "araeplay_core"
 version = "0.1.0"
 dependencies = [
  "araeplay_api",
- "araeplay_lyrics",
+ "araeplay_lrc",
  "araeplay_offline",
  "araeplay_platform",
  "araeplay_playback",
@@ -166,9 +166,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "araeplay_lrc"
+version = "0.1.0"
+dependencies = [
+ "araeplay_types",
+]
+
+[[package]]
 name = "araeplay_lyrics"
 version = "0.1.0"
 dependencies = [
+ "araeplay_lrc",
  "cxx",
  "cxx-qt-build",
 ]

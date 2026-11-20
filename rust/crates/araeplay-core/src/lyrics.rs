@@ -12,8 +12,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use araeplay_api::SubsonicClient;
-use araeplay_lyrics::{parse_lrc, split_plain_lyrics};
-use araeplay_types::{LyricCue, LyricLine, StructuredLyrics};
+use araeplay_lrc::{parse_lrc, split_plain_lyrics};
+use araeplay_types::{LyricLine, StructuredLyrics};
 
 use crate::core::{Core, ServerHandles};
 use crate::types::CoreError;
@@ -143,28 +143,12 @@ fn choose_structured(sets: &[StructuredLyrics]) -> Option<Lyrics> {
     })
 }
 
-fn line_of(line: araeplay_lyrics::LyricLine) -> LyricLine {
-    LyricLine {
-        start_ms: line.start_ms,
-        text: line.text,
-        cues: line
-            .cues
-            .into_iter()
-            .map(|cue| LyricCue {
-                start_ms: cue.start_ms,
-                end_ms: cue.end_ms,
-                text: cue.text,
-            })
-            .collect(),
-    }
-}
-
 /// The text of the old call getLyrics. A server can give LRC text there.
 fn from_text(text: &str) -> Option<Lyrics> {
-    let mut lines: Vec<LyricLine> = parse_lrc(text).into_iter().map(line_of).collect();
+    let mut lines: Vec<LyricLine> = parse_lrc(text);
     let synced = !lines.is_empty();
     if !synced {
-        lines = split_plain_lyrics(text).into_iter().map(line_of).collect();
+        lines = split_plain_lyrics(text);
     }
     (!lines.is_empty()).then_some(Lyrics {
         synced,
@@ -266,6 +250,7 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use araeplay_types::LyricCue;
 
     fn lyrics(text: &str) -> Lyrics {
         Lyrics {
