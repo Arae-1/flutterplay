@@ -31,7 +31,7 @@ araeplay_add_module(uiglue
         offlinepinsmodel.cpp
         notifier.cpp
         playback.cpp
-        playhistorymodel.cpp
+        playhistorylink.cpp
         playlists.cpp
         queueschedule.cpp
         queuesharing.cpp

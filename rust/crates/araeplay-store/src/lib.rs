@@ -29,7 +29,7 @@ pub use listening_stats_store::{
 pub use migrations::{
     LIBRARY_MIGRATIONS, PROFILE_MIGRATIONS, apply_migrations, open_sqlite, statements_of,
 };
-pub use play_history_store::{PlayHistoryEntry, PlayHistoryStore};
+pub use play_history_store::{PlayHistoryEntry, PlayHistoryStore, same_plays};
 pub use play_queue_copy_store::{PlayQueueCopy, PlayQueueCopyStore};
 pub use profile_store::ProfileStore;
 pub use query::{LibraryEntity, LibraryQuery};

@@ -1,18 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // These tests use the fake server only. No test talks to a real server.
+#include "araeplay_desktop/src/play_history_model.cxxqt.h"
 #include "core/library/playhistorystore.h"
 #include "testing/fakenavidrome.h"
 #include "testing/memorycredentialstore.h"
-#include "ui/glue/playhistorymodel.h"
+#include "testing/metaobjectdump.h"
 #include "ui/glue/session.h"
 
 #include <KLocalizedString>
 
 #include <QDate>
 #include <QDateTime>
+#include <QFile>
+#include <QJsonDocument>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+
+#include <cmath>
 
 using namespace Araeplay;
 using namespace Araeplay::Testing;
@@ -71,7 +76,7 @@ private:
     static QStringList idsOf(const PlayHistoryModel &model)
     {
         QStringList ids;
-        for (int row = 0; row < model.rowCount(); ++row) {
+        for (int row = 0; row < model.rowCount(QModelIndex()); ++row) {
             ids.append(model.item(row).value<Song>().id);
         }
         return ids;
@@ -96,9 +101,9 @@ private Q_SLOTS:
         connectAndSync(session, server);
         PlayHistoryModel model;
         model.setSession(&session);
-        QTRY_VERIFY(model.isLoaded());
-        QCOMPARE(model.count(), 0);
-        QVERIFY(model.isGrouped());
+        QTRY_VERIFY(model.getLoaded());
+        QCOMPARE(model.getCount(), 0);
+        QVERIFY(model.getGrouped());
     }
 
     void thePlaysShowNewestFirstWithTheirRolesAndDays()
@@ -114,7 +119,7 @@ private Q_SLOTS:
 
         PlayHistoryModel model;
         model.setSession(&session);
-        QTRY_COMPARE(model.count(), 3);
+        QTRY_COMPARE(model.getCount(), 3);
         // The same song twice is two rows.
         QCOMPARE(idsOf(model), (QStringList{QStringLiteral("s0-0-0"), QStringLiteral("s0-0-1"), QStringLiteral("s0-0-0")}));
         const QModelIndex first = model.index(0);
@@ -140,7 +145,7 @@ private Q_SLOTS:
         addPlays(session, {{songOf(QStringLiteral("s0-0-0"), QStringLiteral("Old name")), now - 2000}, {songOf(QStringLiteral("gone"), QStringLiteral("Removed song")), now - 1000}});
         PlayHistoryModel model;
         model.setSession(&session);
-        QTRY_COMPARE(model.count(), 2);
+        QTRY_COMPARE(model.getCount(), 2);
         // The newest play is first.
         QCOMPARE(model.item(0).value<Song>().title, QStringLiteral("Removed song"));
         QCOMPARE(model.item(0).value<Song>().artistName, QStringLiteral("Artist X"));
@@ -160,7 +165,7 @@ private Q_SLOTS:
         addPlays(session, {{songOf(QStringLiteral("s0-0-1")), now - 5000}});
         PlayHistoryModel model;
         model.setSession(&session);
-        QTRY_COMPARE(model.count(), 1);
+        QTRY_COMPARE(model.getCount(), 1);
 
         QSignalSpy resets(&model, &QAbstractItemModel::modelReset);
         QSignalSpy changes(&model, &QAbstractItemModel::dataChanged);
@@ -183,7 +188,7 @@ private Q_SLOTS:
 
         // A new play adds a row at the top and resets the model.
         addPlays(session, {{songOf(QStringLiteral("s0-0-0")), now}});
-        QTRY_COMPARE(model.count(), 2);
+        QTRY_COMPARE(model.getCount(), 2);
         QCOMPARE(model.item(0).value<Song>().id, QStringLiteral("s0-0-0"));
         QCOMPARE(counts.size(), 1);
     }
@@ -198,18 +203,18 @@ private Q_SLOTS:
         addPlays(session, {{songOf(QStringLiteral("b"), QStringLiteral("Bravo")), now - 3000}, {songOf(QStringLiteral("c"), QStringLiteral("Charlie")), now - 2000}, {songOf(QStringLiteral("a"), QStringLiteral("Alpha")), now - 1000}});
         PlayHistoryModel model;
         model.setSession(&session);
-        QTRY_COMPARE(model.count(), 3);
+        QTRY_COMPARE(model.getCount(), 3);
         QCOMPARE(idsOf(model), (QStringList{QStringLiteral("a"), QStringLiteral("c"), QStringLiteral("b")}));
-        QVERIFY(model.isGrouped());
+        QVERIFY(model.getGrouped());
 
         QSignalSpy sorted(&model, &PlayHistoryModel::sortChanged);
         model.setSort(SortSpec{SortField::Title, false});
         model.setSort(SortSpec{SortField::Title, false});
         QCOMPARE(sorted.size(), 1);
-        QVERIFY(!model.isGrouped());
+        QVERIFY(!model.getGrouped());
         QTRY_COMPARE(idsOf(model), (QStringList{QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}));
         model.setSort(SortSpec{SortField::Time, false});
-        QVERIFY(model.isGrouped());
+        QVERIFY(model.getGrouped());
         QTRY_COMPARE(idsOf(model), (QStringList{QStringLiteral("b"), QStringLiteral("c"), QStringLiteral("a")}));
     }
 
@@ -222,15 +227,15 @@ private Q_SLOTS:
         addPlays(session, {{songOf(QStringLiteral("a")), 1}, {songOf(QStringLiteral("b")), 2}});
         PlayHistoryModel model;
         model.setSession(&session);
-        QTRY_COMPARE(model.count(), 2);
+        QTRY_COMPARE(model.getCount(), 2);
         model.clear();
-        QTRY_COMPARE(model.count(), 0);
-        QVERIFY(model.isLoaded());
+        QTRY_COMPARE(model.getCount(), 0);
+        QVERIFY(model.getLoaded());
         // A new object finds nothing either.
         PlayHistoryModel again;
         again.setSession(&session);
-        QTRY_VERIFY(again.isLoaded());
-        QCOMPARE(again.count(), 0);
+        QTRY_VERIFY(again.getLoaded());
+        QCOMPARE(again.getCount(), 0);
     }
 
     void theHistoryStaysInTheCacheOfTheProfile()
@@ -245,7 +250,7 @@ private Q_SLOTS:
             addPlays(session, {{songOf(QStringLiteral("a"), QStringLiteral("Kept")), 5}});
             PlayHistoryModel model;
             model.setSession(&session);
-            QTRY_COMPARE(model.count(), 1);
+            QTRY_COMPARE(model.getCount(), 1);
         }
         // A new session on the same folders, and the server does not answer: the history shows from the cache.
         server.http().stop();
@@ -254,7 +259,7 @@ private Q_SLOTS:
         QTRY_COMPARE_WITH_TIMEOUT(second.state(), Session::Ready, 15'000);
         PlayHistoryModel model;
         model.setSession(&second);
-        QTRY_COMPARE(model.count(), 1);
+        QTRY_COMPARE(model.getCount(), 1);
         QCOMPARE(model.item(0).value<Song>().title, QStringLiteral("Kept"));
     }
 
@@ -267,20 +272,88 @@ private Q_SLOTS:
         addPlays(session, {{songOf(QStringLiteral("a")), 1}});
         PlayHistoryModel model;
         model.setSession(&session);
-        QTRY_COMPARE(model.count(), 1);
+        QTRY_COMPARE(model.getCount(), 1);
         session.forgetServer();
-        QTRY_COMPARE(model.count(), 0);
+        QTRY_COMPARE(model.getCount(), 0);
+    }
+
+    void aRowHoldsAllFieldsOfTheSongOfTheLibrary()
+    {
+        FakeNavidrome server(2, 2, 2);
+        QVERIFY(server.start());
+        Session session(m_data.path(), m_cache.path(), &m_credentials);
+        connectAndSync(session, server);
+        addPlays(session, {{songOf(QStringLiteral("s0-0-0")), QDateTime::currentMSecsSinceEpoch()}});
+        // The song as the C++ library cache reads it.
+        Song expected;
+        bool done = false;
+        session.library()->run<Song>(
+            [](LibraryStore &store) {
+                const QList<Song> songs = store.songsByIds({QStringLiteral("s0-0-0")});
+                return songs.isEmpty() ? Song() : songs.first();
+            },
+            this,
+            [&](Song song) {
+                expected = song;
+                done = true;
+            });
+        QTRY_VERIFY(done);
+        QVERIFY(!expected.id.isEmpty());
+
+        PlayHistoryModel model;
+        model.setSession(&session);
+        QTRY_COMPARE(model.getCount(), 1);
+        const Song actual = model.item(0).value<Song>();
+        const QMetaObject &type = Song::staticMetaObject;
+        for (int i = 0; i < type.propertyCount(); ++i) {
+            const QMetaProperty property = type.property(i);
+            QVERIFY2(property.readOnGadget(&actual) == property.readOnGadget(&expected), property.name());
+            // The role of a row has the value of the property.
+            QCOMPARE(model.data(model.index(0), roleOf(model, property.name())), property.readOnGadget(&expected));
+        }
+        // The members that are no properties.
+        const auto same = [](double a, double b) {
+            return (std::isnan(a) && std::isnan(b)) || a == b;
+        };
+        QVERIFY(same(actual.replayGainTrackGain, expected.replayGainTrackGain));
+        QVERIFY(same(actual.replayGainAlbumGain, expected.replayGainAlbumGain));
+        QVERIFY(same(actual.replayGainTrackPeak, expected.replayGainTrackPeak));
+        QVERIFY(same(actual.replayGainAlbumPeak, expected.replayGainAlbumPeak));
+        QVERIFY(same(actual.replayGainBaseGain, expected.replayGainBaseGain));
+        QVERIFY(same(actual.replayGainFallbackGain, expected.replayGainFallbackGain));
+        // The songs of all rows are the same values.
+        QCOMPARE(model.songs().size(), 1);
+        QCOMPARE(model.songs().first().value<Song>().id, expected.id);
+    }
+
+    void theQmlContractStaysTheSame()
+    {
+        // The golden file holds what QML sees of the type: the properties, the signals, the methods, and the roles of the rows.
+        QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/playhistorymodel.json"));
+        QVERIFY2(file.open(QIODevice::ReadOnly), qPrintable(file.fileName()));
+        const QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
+        PlayHistoryModel model;
+        QJsonObject actual = dumpContract(PlayHistoryModel::staticMetaObject);
+        actual.insert(QStringLiteral("roles"), dumpRoles(model));
+        if (qEnvironmentVariableIsSet("ARAEPLAY_WRITE_CONTRACT")) {
+            file.close();
+            QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            file.write(QJsonDocument(actual).toJson());
+            return;
+        }
+        QCOMPARE(QJsonDocument(actual).toJson(), QJsonDocument(golden).toJson());
     }
 
     void dayLabelsAreTodayYesterdayAndTheDate()
     {
+        PlayHistoryModel model;
         const QDate today = QDate::currentDate();
-        QCOMPARE(PlayHistoryModel::dayLabel(today.toString(Qt::ISODate)), QStringLiteral("Today"));
-        QCOMPARE(PlayHistoryModel::dayLabel(today.addDays(-1).toString(Qt::ISODate)), QStringLiteral("Yesterday"));
-        const QString other = PlayHistoryModel::dayLabel(today.addDays(-40).toString(Qt::ISODate));
+        QCOMPARE(model.dayLabel(today.toString(Qt::ISODate)), QStringLiteral("Today"));
+        QCOMPARE(model.dayLabel(today.addDays(-1).toString(Qt::ISODate)), QStringLiteral("Yesterday"));
+        const QString other = model.dayLabel(today.addDays(-40).toString(Qt::ISODate));
         QVERIFY(other != QLatin1String("Today") && other != QLatin1String("Yesterday"));
         QVERIFY(other.contains(QString::number(today.addDays(-40).year())));
-        QCOMPARE(PlayHistoryModel::dayLabel(QStringLiteral("not a date")), QStringLiteral("not a date"));
+        QCOMPARE(model.dayLabel(QStringLiteral("not a date")), QStringLiteral("not a date"));
     }
 };
 

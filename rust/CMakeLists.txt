@@ -23,7 +23,7 @@ message(STATUS "Rust toolchain of rust-toolchain.toml: ${Rust_TOOLCHAIN}")
 
 FetchContent_MakeAvailable(Corrosion CxxQt)
 
-set(_araeplay_crates araeplay_hello araeplay_theme araeplay_lyrics araeplay_group_ffi)
+set(_araeplay_crates araeplay_hello araeplay_theme araeplay_lyrics araeplay_group_ffi araeplay_desktop)
 if(BUILD_TESTING)
     # The test bridge of the group crypto. Only test targets link it. The product targets never link it.
     list(APPEND _araeplay_crates araeplay_group_ffi_testing)
@@ -32,7 +32,21 @@ cxx_qt_import_crate(
     MANIFEST_PATH ${CMAKE_CURRENT_SOURCE_DIR}/Cargo.toml
     CRATES ${_araeplay_crates}
     LOCKED
-    QT_MODULES Qt6::Core)
+    # Qt Network and Qt Sql: the C++ glue headers that the bridge of araeplay_desktop includes use them.
+    QT_MODULES Qt6::Core Qt6::Network Qt6::Sql)
+
+# The desktop crate reads the library database with the SQLite of the system, the copy that the Qt SQL driver uses. One process shall hold
+# one copy of SQLite only (RUST_PLAN.md, section 6.2), so the crate does not use the bundled SQLite. The link needs libsqlite3.so, the file
+# that the package sqlite-devel installs. Without that package, give a directory that holds a libsqlite3.so that points at the library.
+set(ARAEPLAY_SQLITE3_LIB_DIR "" CACHE PATH "A directory with libsqlite3.so, for a system without the package sqlite-devel")
+target_link_libraries(araeplay_desktop-static INTERFACE sqlite3)
+if(ARAEPLAY_SQLITE3_LIB_DIR)
+    corrosion_set_env_vars(araeplay_desktop SQLITE3_LIB_DIR=${ARAEPLAY_SQLITE3_LIB_DIR})
+    target_link_directories(araeplay_desktop-static INTERFACE ${ARAEPLAY_SQLITE3_LIB_DIR})
+endif()
+
+# The desktop crate calls the C++ glue (src/ui/glue). The dependency goes one way: the glue does not use the crate.
+target_link_libraries(araeplay_desktop-static INTERFACE Araeplay::uiglue)
 
 if(NOT BUILD_TESTING)
     return()

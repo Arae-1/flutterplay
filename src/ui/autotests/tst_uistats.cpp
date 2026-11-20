@@ -2,8 +2,8 @@
 // Tests of the Statistics page. The tests use the real QML of the application with the fake server on the offscreen platform.
 #include "uifixture.h"
 
+#include "araeplay_desktop/src/play_history_model.cxxqt.h"
 #include "core/library/playhistorystore.h"
-#include "ui/glue/playhistorymodel.h"
 
 #include <KIconTheme>
 #include <KLocalizedString>
@@ -224,7 +224,7 @@ private Q_SLOTS:
         QVERIFY(page);
         PlayHistoryModel history;
         history.setSession(&fixture.session);
-        QTRY_COMPARE(history.count(), 3);
+        QTRY_COMPARE(history.getCount(), 3);
         history.clear();
         QTRY_VERIFY(itemNamed(page, QStringLiteral("statsPlaceholder")) != nullptr);
     }

@@ -90,6 +90,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "araeplay_desktop"
+version = "0.1.0"
+dependencies = [
+ "araeplay_cxx_unify",
+ "araeplay_store",
+ "araeplay_types",
+ "cxx",
+ "cxx-qt",
+ "cxx-qt-build",
+ "cxx-qt-lib",
+]
+
+[[package]]
 name = "araeplay_group"
 version = "0.1.0"
 dependencies = [

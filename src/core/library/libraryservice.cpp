@@ -62,6 +62,7 @@ void LibraryService::deliver(QPointer<QObject> context, std::function<void()> ca
 void LibraryService::open(const QString &path, QObject *context, std::function<void(QString)> done)
 {
     Q_ASSERT(context && context->thread() == thread());
+    m_databasePath = path;
     QMetaObject::invokeMethod(
         m_worker,
         [this, worker = m_worker, path, context = QPointer<QObject>(context), done = std::move(done)]() {

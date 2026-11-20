@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Play history table in the library cache.
 
+use std::collections::HashMap;
+
 use araeplay_types::Song;
 use rusqlite::{Row, params};
 
@@ -17,6 +19,11 @@ pub struct PlayHistoryEntry {
     pub played_at_ms: i64,
     /// Copy of the display fields of the song.
     pub song: Song,
+}
+
+/// True when both lists hold the same plays in the same order. The data of the songs may differ.
+pub fn same_plays(a: &[PlayHistoryEntry], b: &[PlayHistoryEntry]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.id == y.id)
 }
 
 fn order_of(sort: &SortSpec) -> String {
@@ -115,6 +122,30 @@ impl<'a> PlayHistoryStore<'a> {
         let mut entries = Vec::new();
         for item in rows {
             entries.push(item?);
+        }
+        Ok(entries)
+    }
+
+    /// Return all plays in the order requested by `sort`. The song of a play is the song of the library cache
+    /// when the cache has it (so a star or a new name shows), and else the copy that the history made at the play.
+    pub fn entries_with_library_songs(
+        &self,
+        sort: &SortSpec,
+    ) -> StoreResult<Vec<PlayHistoryEntry>> {
+        let mut entries = self.entries(sort)?;
+        let mut ids: Vec<String> = entries.iter().map(|entry| entry.song.id.clone()).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        let known: HashMap<String, Song> = self
+            .library
+            .songs_by_ids(&ids)?
+            .into_iter()
+            .map(|song| (song.id.clone(), song))
+            .collect();
+        for entry in &mut entries {
+            if let Some(song) = known.get(&entry.song.id) {
+                entry.song = song.clone();
+            }
         }
         Ok(entries)
     }

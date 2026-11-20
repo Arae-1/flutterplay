@@ -1,0 +1,25 @@
+[package]
+name = "araeplay_desktop"
+description = "The desktop UI of araeplay: cxx-qt objects for the QML pages. The C++ app links this crate while the cutover to Rust is in progress."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+# The objects need the C++ glue that only the CMake build links. A test binary of this crate cannot link.
+# The logic that cargo tests check lives in araeplay_store.
+test = false
+doctest = false
+
+[dependencies]
+araeplay_cxx_unify = { path = "../araeplay-cxx-unify" }
+araeplay_store = { path = "../araeplay-store" }
+araeplay_types = { path = "../araeplay-types" }
+cxx.workspace = true
+cxx-qt.workspace = true
+cxx-qt-lib.workspace = true
+
+[build-dependencies]
+cxx-qt-build.workspace = true

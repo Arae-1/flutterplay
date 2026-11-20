@@ -32,6 +32,12 @@ public:
     /// Open the database file on the worker thread. The callback gets an empty text on success, or the error text.
     void open(const QString &path, QObject *context, std::function<void(QString)> done);
 
+    /// The path of the database file that open() was called with. Empty before open(). Another connection may read the file (WAL mode).
+    QString databasePath() const
+    {
+        return m_databasePath;
+    }
+
     /// Run a job on the worker thread and give its result to the callback.
     template<typename R>
     void run(std::function<R(LibraryStore &)> job, QObject *context, std::function<void(R)> done)
@@ -62,5 +68,6 @@ private:
 
     QThread m_thread;
     Worker *m_worker;
+    QString m_databasePath;
 };
 } // namespace Araeplay

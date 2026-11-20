@@ -14,6 +14,7 @@ The source code contains no server address, no account, and no personal data.
 - QtKeychain for Qt 6, version 0.14 or newer
 - mpv development files (libmpv)
 - libsodium development files, version 1.0.19 or newer (required)
+- SQLite development files (the Rust code links the SQLite of the system, the copy that Qt uses). Without them, give the build a directory with a `libsqlite3.so` in `-DARAEPLAY_SQLITE3_LIB_DIR=<directory>`
 - The Qt SVG runtime plugin, for the icons
 - Rust, installed with rustup. The file `rust/rust-toolchain.toml` pins the version, and rustup installs it. The first configure needs the network (CMake takes Corrosion and cxx-qt-cmake, and cargo takes the crates)
 
@@ -27,7 +28,7 @@ sudo dnf install cmake ninja-build gcc-c++ extra-cmake-modules \
     kf6-kconfig-devel kf6-kcoreaddons-devel kf6-kdnssd-devel kf6-kglobalaccel-devel \
     kf6-ki18n-devel kf6-kiconthemes-devel kf6-knotifications-devel \
     kf6-kstatusnotifieritem-devel kf6-kirigami-devel kf6-kirigami-addons-devel \
-    qtkeychain-qt6-devel mpv-devel libsodium-devel
+    qtkeychain-qt6-devel mpv-devel libsodium-devel sqlite-devel
 ```
 
 Debian and Ubuntu (use a release that has Qt 6.8 and KDE Frameworks 6.10 or newer):
@@ -38,7 +39,7 @@ sudo apt install cmake ninja-build g++ pkgconf extra-cmake-modules \
     libkf6config-dev libkf6coreaddons-dev libkf6dnssd-dev libkf6globalaccel-dev \
     libkf6i18n-dev libkf6iconthemes-dev libkf6notifications-dev \
     libkf6statusnotifieritem-dev libkirigami-dev kirigami-addons-dev \
-    qtkeychain-qt6-dev libmpv-dev libsodium-dev
+    qtkeychain-qt6-dev libmpv-dev libsodium-dev libsqlite3-dev
 ```
 
 Arch Linux:
@@ -47,7 +48,7 @@ Arch Linux:
 sudo pacman -S --needed cmake ninja gcc pkgconf extra-cmake-modules \
     qt6-base qt6-declarative qt6-websockets qt6-svg \
     kconfig kcoreaddons kdnssd kglobalaccel ki18n kiconthemes knotifications \
-    kstatusnotifieritem kirigami kirigami-addons qtkeychain-qt6 mpv libsodium
+    kstatusnotifieritem kirigami kirigami-addons qtkeychain-qt6 mpv libsodium sqlite
 ```
 
 ## Build
