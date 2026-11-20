@@ -1,0 +1,10 @@
+[package]
+name = "araeplay_lyrics"
+description = "LRC and enhanced LRC (word-level) lyrics parser. Plain data in, plain structs out."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["staticlib", "rlib"]
