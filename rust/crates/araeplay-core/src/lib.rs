@@ -27,6 +27,6 @@ pub use lyrics::{Lyrics, LyricsRequest, LyricsResult, LyricsSource, current_line
 pub use types::{
     Command, CoreConfig, CoreError, DownloadsState, ErrorCode, FileProgress, MarkChange,
     MarkFailure, Notice, NoticeCode, OfflineKind, OfflineState, Overview, PageRequest, PinError,
-    PinFailure, PinKind, Platform, PlayerFactory, PlayerState, ScrobbleState, SessionPhase,
-    SessionState, StopReason, SyncPhase, Update,
+    PinFailure, PinKind, Platform, PlayerFactory, PlayerState, ReplayGainSettings, ScrobbleState,
+    SessionPhase, SessionState, StopReason, SyncPhase, Update,
 };

@@ -47,7 +47,7 @@ use crate::sync::{LibrarySync, STATE_SYNCED_AT, SyncEvent, now_iso_utc};
 use crate::types::{
     Command, CoreConfig, CoreError, DownloadsState, ErrorCode, MarkChange, MarkFailure, Notice,
     NoticeCode, OfflineKind, OfflineState, PinError, PinFailure, PinKind, Platform, PlayerState,
-    ScrobbleState, SessionPhase, SessionState, SyncPhase, Update,
+    ReplayGainSettings, ScrobbleState, SessionPhase, SessionState, SyncPhase, Update,
 };
 
 /// The seconds between two writes of the queue to the server while a song plays, if the user sets none.
@@ -281,6 +281,7 @@ impl Core {
             scrobble_timer: None,
             scrobble_error: None,
             scrobble_sent: None,
+            replay_gain_sent: None,
             queue_sync: None,
             sync_timers: SyncTimers::default(),
             restore_queue: true,
@@ -552,6 +553,7 @@ struct Actor {
     scrobble_timer: Option<JoinHandle<()>>,
     scrobble_error: Option<CoreError>,
     scrobble_sent: Option<ScrobbleState>,
+    replay_gain_sent: Option<ReplayGainSettings>,
 
     /// The sync of the play queue with the server. It exists while a server is set up.
     queue_sync: Option<PlayQueueSync>,
@@ -610,6 +612,7 @@ impl Actor {
             self.player_pending = true;
         }
         self.publish_scrobble_state();
+        self.publish_replay_gain();
         self.publish_offline_state();
         self.publish_downloads_state();
     }
@@ -780,6 +783,14 @@ impl Actor {
                     }
                 }
             }
+        }
+    }
+
+    fn publish_replay_gain(&mut self) {
+        let settings = *self.controller.replay_gain();
+        if self.replay_gain_sent != Some(settings) {
+            self.replay_gain_sent = Some(settings);
+            self.send(Update::ReplayGain(settings));
         }
     }
 
@@ -1083,6 +1094,7 @@ impl Actor {
             Command::SetRestoreQueue(restore) => self.restore_queue = restore,
             Command::SetQueueWriteInterval(seconds) => self.set_queue_write_interval(seconds),
             Command::SetMaxStreamBitRate(kbps) => self.set_max_stream_bit_rate(kbps),
+            Command::SetReplayGain(settings) => self.controller.set_replay_gain(settings),
         }
     }
 

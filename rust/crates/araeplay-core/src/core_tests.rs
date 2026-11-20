@@ -128,6 +128,7 @@ struct Harness {
     pin_failures: Vec<crate::PinFailure>,
     first_update: bool,
     queue: Vec<QueueEntry>,
+    replay_gain: Option<crate::ReplayGainSettings>,
     _paths: tempfile::TempDir,
 }
 
@@ -195,6 +196,7 @@ impl Harness {
             pin_failures: Vec::new(),
             first_update: false,
             queue: Vec::new(),
+            replay_gain: None,
             _paths: directory,
         };
         harness.until("the setup form", |h| {
@@ -235,6 +237,7 @@ impl Harness {
                 Some(Update::Notice(notice)) => self.notices.push(notice.code),
                 Some(Update::PinFailed(failure)) => self.pin_failures.push(failure),
                 Some(Update::Queue(diff)) => diff.apply(&mut self.queue),
+                Some(Update::ReplayGain(settings)) => self.replay_gain = Some(settings),
                 Some(_) => {}
                 None => std::thread::sleep(Duration::from_millis(10)),
             }
@@ -668,6 +671,15 @@ fn last_load_url(calls: &Arc<Mutex<PlayerCalls>>) -> String {
         .unwrap_or_default()
 }
 
+fn last_load_gain(calls: &Arc<Mutex<PlayerCalls>>) -> Option<f64> {
+    calls
+        .lock()
+        .expect("lock")
+        .loads
+        .last()
+        .and_then(|load| load.replaygain_db)
+}
+
 #[test]
 fn the_stream_asks_for_the_original_file_and_then_for_the_limit() {
     let transport = RecordingTransport::ok();
@@ -729,4 +741,50 @@ fn a_song_below_the_limit_streams_without_an_offset() {
     harness.core.send(Command::Resume);
     harness.until("the load", |_| !last_load_url(&calls).is_empty());
     assert!(!last_load_url(&calls).contains("timeOffset"));
+}
+
+#[test]
+fn the_replay_gain_settings_are_limited_and_the_next_load_uses_them() {
+    use crate::ReplayGainSettings;
+    use araeplay_playback::ReplayGainMode;
+
+    let transport = RecordingTransport::ok();
+    transport.route(
+        "getPlayQueue",
+        r#"{"subsonic-response":{"status":"ok","version":"1.16.1","playQueue":{"current":"s1","position":0,"entry":[{"id":"s1","title":"One","duration":300,"replayGain":{"trackGain":-6.0,"trackPeak":1.0}}]}}}"#,
+    );
+    let (mut harness, calls) = Harness::connected_recording(
+        transport,
+        &[Command::SetReplayGain(ReplayGainSettings {
+            mode: ReplayGainMode::Track,
+            preamp_db: 40.0,
+            fallback_db: 0.0,
+            prevent_clipping: false,
+        })],
+        PlayerCaps::default(),
+    );
+    harness.until("the limited settings", |h| {
+        h.replay_gain
+            .is_some_and(|settings| settings.mode == ReplayGainMode::Track)
+    });
+    assert_eq!(
+        harness.replay_gain.map(|settings| settings.preamp_db),
+        Some(15.0)
+    );
+    harness.until("the queue", |h| h.queue.len() == 1);
+    harness.core.send(Command::PlayIndex(0));
+    harness.until("the load", |_| !last_load_url(&calls).is_empty());
+    // The track gain of -6 dB plus the preamp of 15 dB.
+    assert_eq!(last_load_gain(&calls), Some(9.0));
+
+    harness
+        .core
+        .send(Command::SetReplayGain(ReplayGainSettings {
+            mode: ReplayGainMode::Off,
+            ..ReplayGainSettings::default()
+        }));
+    harness.core.send(Command::PlayIndex(0));
+    harness.until("the load without gain", |_| {
+        last_load_gain(&calls) == Some(0.0)
+    });
 }

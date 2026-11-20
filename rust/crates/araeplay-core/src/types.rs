@@ -11,6 +11,7 @@ use araeplay_queue::{QueueEntry, RepeatMode};
 use araeplay_types::{ApiError, ErrorKind, ItemKind, Song};
 
 pub use araeplay_offline::{FileProgress, Overview, PinError, PinKind, StopReason};
+pub use araeplay_playback::ReplayGainSettings;
 
 use crate::listdiff::ListDiff;
 
@@ -284,6 +285,8 @@ pub enum Update {
     Session(SessionState),
     Player(PlayerState),
     Scrobble(ScrobbleState),
+    /// The ReplayGain settings after the limits. The core sends them at the start and after each change.
+    ReplayGain(ReplayGainSettings),
     Offline(OfflineState),
     Downloads(DownloadsState),
     PinFailed(PinFailure),
@@ -387,6 +390,9 @@ pub enum Command {
     /// The most kilobits per second that a stream may have: 0 (no limit), 64, 96, 128, 192, 256, or 320. Another value does
     /// nothing. The server transcodes a song above the limit.
     SetMaxStreamBitRate(i32),
+    /// Set the ReplayGain options. The core limits the preamp and the fallback gain to their ranges.
+    /// The new gain applies to the song that loads next. A song that plays keeps its gain.
+    SetReplayGain(ReplayGainSettings),
     /// Star a song, an album, or an artist. The mark shows at once. The write waits for the server when the core is offline.
     Star {
         kind: ItemKind,
