@@ -8,6 +8,16 @@ edition = "2024"
 license = "GPL-3.0-or-later"
 publish = false
 
+# The crypto dependencies run too slowly without optimisation in the 10 000-case tests against libsodium.
+[profile.dev.package.curve25519-dalek]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3
+[profile.dev.package.chacha20]
+opt-level = 3
+[profile.dev.package.poly1305]
+opt-level = 3
+
 [workspace.dependencies]
 cxx = "=1.0.205"
 cxx-qt = "=0.10.0"
