@@ -68,6 +68,10 @@ dependencies = [
 [[package]]
 name = "araeplay_lyrics"
 version = "0.1.0"
+dependencies = [
+ "cxx",
+ "cxx-qt-build",
+]
 
 [[package]]
 name = "araeplay_theme"
