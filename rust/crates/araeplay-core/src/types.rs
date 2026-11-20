@@ -60,6 +60,8 @@ pub enum ErrorCode {
     TaskFailed,
     /// Plays cannot be saved for the server. The detail is the reason.
     PlaysNotSaved,
+    /// The server cannot be reached, and its library cache never synced. There is nothing to show.
+    NoCachedLibrary,
 }
 
 /// An error with a code, the English detail of the lower layer, and the number of an API error or HTTP status.
@@ -150,6 +152,35 @@ pub struct SessionState {
     pub sync_error: Option<CoreError>,
     /// The time of the last sync that ended without an error, as UTC text (`2026-11-20T10:00:00Z`).
     pub last_sync: Option<String>,
+    /// The core waits for the first answer of the server (or for the offline mode) before the first sync.
+    pub awaiting_server: bool,
+}
+
+/// The offline mode of the application.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OfflineKind {
+    /// The requests go to the server.
+    #[default]
+    Online,
+    /// The user chose offline mode. It stays until the user changes it.
+    Manual,
+    /// The server cannot be reached. A probe of the server ends the state by itself.
+    Automatic,
+}
+
+/// The state of the offline mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct OfflineState {
+    pub kind: OfflineKind,
+    /// A probe of the server runs.
+    pub probing: bool,
+}
+
+impl OfflineState {
+    /// True in both offline states.
+    pub fn is_offline(&self) -> bool {
+        self.kind != OfflineKind::Online
+    }
 }
 
 /// The state of scrobbling.
@@ -225,6 +256,7 @@ pub enum Update {
     Session(SessionState),
     Player(PlayerState),
     Scrobble(ScrobbleState),
+    Offline(OfflineState),
     MarkFailed(MarkFailure),
     Queue(ListDiff<QueueEntry>),
     /// The library cache changed. The UI pulls its pages again.
@@ -292,6 +324,10 @@ pub enum Command {
     SetScrobbleEnabled(bool),
     /// With the private mode on, the core sends no "now playing" and stores no play.
     SetPrivateMode(bool),
+    /// Choose manual offline mode (`true`), or leave offline mode (`false`). Leaving probes the server at once, also from the
+    /// automatic offline state. The UI sends the stored choice at the start. The core does not store it: the UI reads the
+    /// choice from `Update::Offline`.
+    SetOfflineMode(bool),
     /// Read the play queue of the server at the start of a session, and put it into the queue.
     SetRestoreQueue(bool),
     /// The seconds between two writes of the queue to the server while a song plays: 5, 10, 15, 30, or 60.

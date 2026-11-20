@@ -24,6 +24,6 @@ pub use listdiff::ListDiff;
 pub use lyrics::{Lyrics, LyricsRequest, LyricsResult, LyricsSource, current_line_index};
 pub use types::{
     Command, CoreConfig, CoreError, ErrorCode, MarkChange, MarkFailure, Notice, NoticeCode,
-    PageRequest, Platform, PlayerFactory, PlayerState, ScrobbleState, SessionPhase, SessionState,
-    SyncPhase, Update,
+    OfflineKind, OfflineState, PageRequest, Platform, PlayerFactory, PlayerState, ScrobbleState,
+    SessionPhase, SessionState, SyncPhase, Update,
 };

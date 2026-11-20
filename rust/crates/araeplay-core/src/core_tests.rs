@@ -15,8 +15,8 @@ use crate::testing::RecordingTransport;
 use araeplay_types::{ErrorKind, ItemKind};
 
 use crate::{
-    Command, Core, CoreConfig, MarkChange, MarkFailure, Platform, PlayerState, SessionPhase,
-    SessionState, Update, UpdateStream,
+    Command, Core, CoreConfig, ErrorCode, MarkChange, MarkFailure, OfflineKind, OfflineState,
+    Platform, PlayerState, SessionPhase, SessionState, Update, UpdateStream,
 };
 
 const WAIT: Duration = Duration::from_secs(10);
@@ -86,6 +86,7 @@ struct Harness {
     session: SessionState,
     player: PlayerState,
     failures: Vec<MarkFailure>,
+    offline: OfflineState,
     first_update: bool,
     queue: Vec<QueueEntry>,
     _paths: tempfile::TempDir,
@@ -115,6 +116,7 @@ impl Harness {
             session: SessionState::default(),
             player: PlayerState::default(),
             failures: Vec::new(),
+            offline: OfflineState::default(),
             first_update: false,
             queue: Vec::new(),
             _paths: directory,
@@ -152,6 +154,7 @@ impl Harness {
                 }
                 Some(Update::Player(state)) => self.player = state,
                 Some(Update::MarkFailed(failure)) => self.failures.push(failure),
+                Some(Update::Offline(state)) => self.offline = state,
                 Some(Update::Queue(diff)) => diff.apply(&mut self.queue),
                 Some(_) => {}
                 None => std::thread::sleep(Duration::from_millis(10)),
@@ -439,4 +442,53 @@ fn no_server_gives_a_failed_lookup() {
         .block_on(core.lyrics(lyrics_request("s1")))
         .expect("answer");
     assert_eq!(result, crate::LyricsResult::Failed);
+}
+
+#[test]
+fn the_start_checks_the_server_once_and_the_sync_runs_once() {
+    let transport = RecordingTransport::ok();
+    let mut harness = Harness::connected(Arc::clone(&transport));
+    harness.until_requests("getScanStatus", 1);
+    harness.until("the end of the wait", |h| !h.session.awaiting_server);
+    // One ping tests the login at the connect, and one ping is the check of the offline mode.
+    assert_eq!(transport.queries_of("ping").len(), 2);
+    assert_eq!(transport.queries_of("getScanStatus").len(), 1);
+    assert_eq!(harness.offline.kind, OfflineKind::Online);
+}
+
+#[test]
+fn manual_offline_mode_stops_the_sync_and_leaving_it_starts_the_sync() {
+    let transport = RecordingTransport::ok();
+    let mut harness = Harness::connected(Arc::clone(&transport));
+    harness.until_requests("getScanStatus", 1);
+    harness.until("the end of the wait", |h| !h.session.awaiting_server);
+    harness.core.send(Command::SetOfflineMode(true));
+    harness.until("the manual state", |h| {
+        h.offline.kind == OfflineKind::Manual
+    });
+    harness.core.send(Command::Refresh { force: true });
+    harness.core.send(Command::SetOfflineMode(false));
+    harness.until("the online state", |h| {
+        h.offline.kind == OfflineKind::Online && !h.offline.probing
+    });
+    harness.until_requests("getScanStatus", 2);
+    // The refresh in offline mode did nothing, and the return to online mode started one sync.
+    assert_eq!(transport.queries_of("getScanStatus").len(), 2);
+}
+
+#[test]
+fn a_server_that_does_not_answer_at_the_start_ends_the_session_without_a_cached_library() {
+    let transport = RecordingTransport::ok();
+    transport.fail_pings_after(1);
+    let mut harness = Harness::connected_with(Arc::clone(&transport), &[]);
+    harness.until("the failed session", |h| {
+        h.session.phase == SessionPhase::NoServer
+            && h.session
+                .error
+                .as_ref()
+                .is_some_and(|error| error.code == ErrorCode::NoCachedLibrary)
+    });
+    assert_eq!(harness.offline.kind, OfflineKind::Automatic);
+    assert!(!harness.session.awaiting_server);
+    assert!(transport.queries_of("getScanStatus").is_empty());
 }

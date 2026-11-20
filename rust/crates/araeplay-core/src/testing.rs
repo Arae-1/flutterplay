@@ -11,6 +11,8 @@ pub(crate) struct RecordingTransport {
     body: String,
     /// The body for an endpoint. An endpoint without a route gets `body`.
     routes: Mutex<HashMap<String, String>>,
+    /// The number of pings that still get an answer. After them, a ping fails like a lost connection. `None` means no limit.
+    pings_left: Mutex<Option<usize>>,
 }
 
 impl RecordingTransport {
@@ -24,6 +26,7 @@ impl RecordingTransport {
             requests: Mutex::new(Vec::new()),
             body: body.to_owned(),
             routes: Mutex::default(),
+            pings_left: Mutex::new(None),
         })
     }
 
@@ -33,6 +36,11 @@ impl RecordingTransport {
             .lock()
             .expect("lock")
             .insert(endpoint.to_owned(), body.to_owned());
+    }
+
+    /// Let `count` pings work, then make each ping fail like a lost connection.
+    pub(crate) fn fail_pings_after(&self, count: usize) {
+        *self.pings_left.lock().expect("lock") = Some(count);
     }
 
     /// The arguments (the query and the body) of each request of an endpoint, in the order of the requests.
@@ -64,6 +72,20 @@ impl HttpTransport for RecordingTransport {
             .lock()
             .expect("lock")
             .push((endpoint.clone(), arguments));
+        if endpoint == "ping" {
+            let mut left = self.pings_left.lock().expect("lock");
+            if let Some(count) = left.as_mut() {
+                if *count == 0 {
+                    return Box::pin(async {
+                        Err(TransportError::network(
+                            "no connection",
+                            araeplay_types::network_code::CONNECTION_REFUSED,
+                        ))
+                    });
+                }
+                *count -= 1;
+            }
+        }
         let body = self
             .routes
             .lock()

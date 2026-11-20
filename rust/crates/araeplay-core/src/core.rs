@@ -12,7 +12,8 @@ use std::time::{Duration, Instant};
 
 use araeplay_api::{ApiTransport, NativeClient, ReqwestTransport, SubsonicClient};
 use araeplay_offline::{
-    AsyncRuntime, OfflineMode, OfflineModeEvent, TokioRuntime, WriteQueue, WriteQueueEvent,
+    AsyncRuntime, OfflineMode, OfflineModeEvent, OfflineModeState, TokioRuntime, WriteQueue,
+    WriteQueueEvent,
 };
 use araeplay_platform::{
     AudioPlayer, EngineState, EqSettings, LoadRequest, PlayerCaps, PlayerEvents, PositionSample,
@@ -43,7 +44,8 @@ use crate::scrobble::{ScrobbleAction, ScrobbleTarget, Scrobbler};
 use crate::sync::{LibrarySync, STATE_SYNCED_AT, SyncEvent, now_iso_utc};
 use crate::types::{
     Command, CoreConfig, CoreError, ErrorCode, MarkChange, MarkFailure, Notice, NoticeCode,
-    Platform, PlayerState, ScrobbleState, SessionPhase, SessionState, SyncPhase, Update,
+    OfflineKind, OfflineState, Platform, PlayerState, ScrobbleState, SessionPhase, SessionState,
+    SyncPhase, Update,
 };
 
 /// The seconds between two writes of the queue to the server while a song plays, if the user sets none.
@@ -180,9 +182,19 @@ impl Core {
             let offline = OfflineMode::new(Arc::clone(transport), Arc::clone(&async_runtime));
             let sender = commands.clone();
             offline.add_listener(Arc::new(move |event| {
-                if event == OfflineModeEvent::WentOnline {
-                    let _ = sender.send(Msg::WentOnline);
-                }
+                let message = match event {
+                    OfflineModeEvent::WentOnline => Msg::WentOnline,
+                    OfflineModeEvent::StartedOffline => Msg::StartedOffline,
+                    OfflineModeEvent::GoOnlineFailed(_) => Msg::GoOnlineFailed,
+                    // The state and the probe flag go out with the next update.
+                    OfflineModeEvent::StateChanged | OfflineModeEvent::ProbingChanged => {
+                        Msg::OfflineChanged
+                    }
+                    OfflineModeEvent::ManualOfflineChanged(_) | OfflineModeEvent::WentOffline => {
+                        return;
+                    }
+                };
+                let _ = sender.send(message);
             }));
             offline
         });
@@ -216,6 +228,7 @@ impl Core {
             player_sent_at: None,
             player_pending: false,
             offline,
+            offline_sent: None,
             async_runtime,
             scrobbler,
             scrobble_timer: None,
@@ -270,6 +283,8 @@ struct Server {
     library: Option<Arc<LibraryDb>>,
     /// The write queue and the plays of the server. They exist after `install`.
     scrobble: Option<Arc<ScrobbleTarget>>,
+    /// The server was just set up by the user (a connect). The saved server at the start is not fresh.
+    fresh: bool,
 }
 
 enum Msg {
@@ -304,6 +319,17 @@ enum Msg {
     ScrobbleTick,
     /// The offline mode found the server again.
     WentOnline,
+    /// The first check of the server found no server. The library cache is all that the core has.
+    StartedOffline,
+    /// A probe that the user started got no answer.
+    GoOnlineFailed,
+    /// The state of the offline mode or its probe flag changed.
+    OfflineChanged,
+    /// The time of the last sync of the library cache, read after the first check failed.
+    CachedLibrary {
+        epoch: u64,
+        synced_at: String,
+    },
     Write {
         epoch: u64,
         event: WriteQueueEvent,
@@ -462,6 +488,7 @@ struct Actor {
 
     /// `None` when the transport cannot start. Then no server can be set up.
     offline: Option<Arc<OfflineMode>>,
+    offline_sent: Option<OfflineState>,
     async_runtime: Arc<dyn AsyncRuntime>,
     scrobbler: Scrobbler<SystemTrackerClock>,
     scrobble_timer: Option<JoinHandle<()>>,
@@ -525,6 +552,25 @@ impl Actor {
             self.player_pending = true;
         }
         self.publish_scrobble_state();
+        self.publish_offline_state();
+    }
+
+    fn publish_offline_state(&mut self) {
+        let Some(offline) = &self.offline else {
+            return;
+        };
+        let state = OfflineState {
+            kind: match offline.state() {
+                OfflineModeState::Online => OfflineKind::Online,
+                OfflineModeState::OfflineManual => OfflineKind::Manual,
+                OfflineModeState::OfflineAutomatic => OfflineKind::Automatic,
+            },
+            probing: offline.is_probing(),
+        };
+        if self.offline_sent != Some(state) {
+            self.offline_sent = Some(state);
+            self.send(Update::Offline(state));
+        }
     }
 
     /// Handle the events of the controller until it has no more. The handling can make new events.
@@ -748,6 +794,17 @@ impl Actor {
                 }
                 self.server_reachable();
             }
+            Msg::StartedOffline => self.check_cached_library(),
+            Msg::GoOnlineFailed => self.session.awaiting_server = false,
+            Msg::OfflineChanged => {}
+            Msg::CachedLibrary { epoch, synced_at } if epoch == self.epoch => {
+                // A library that synced once is the cache that the core shows.
+                if synced_at.is_empty() {
+                    self.discard_server();
+                    self.session.phase = SessionPhase::NoServer;
+                    self.session.error = Some(CoreError::new(ErrorCode::NoCachedLibrary, ""));
+                }
+            }
             Msg::Write { epoch, event } if epoch == self.epoch => self.write_event(event),
             Msg::LibraryTouched { epoch } if epoch == self.epoch => self.library_changed(),
             Msg::OldPlaysStored { epoch, ids } if epoch == self.epoch => self.remove_old_plays(ids),
@@ -805,6 +862,12 @@ impl Actor {
             }
             Command::CancelPlainHttp => self.cancel_plain_http(),
             Command::Refresh { force } => self.refresh(force),
+            Command::SetOfflineMode(manual) => {
+                if let Some(offline) = &self.offline {
+                    // Offline mode is refused while the device is in a group. The group is not part of the core yet.
+                    offline.set_manual_offline(manual);
+                }
+            }
             Command::SignInAgain => {
                 self.discard_server();
                 self.session.error = None;
@@ -971,6 +1034,7 @@ impl Actor {
             native: Arc::new(NativeClient::new(profile.clone(), password, transport)),
             library: None,
             scrobble: None,
+            fresh: false,
         })
     }
 
@@ -1051,6 +1115,7 @@ impl Actor {
             return;
         }
         server.profile = profile.clone();
+        server.fresh = true;
         self.set_form(profile.clone());
 
         // The secret store may ask the user for a password. The library does not wait for it.
@@ -1106,6 +1171,7 @@ impl Actor {
     }
 
     fn install(&mut self, mut server: Server, library: LibraryDb) {
+        let fresh = server.fresh;
         self.discard_server();
         let library = Arc::new(library);
         server.library = Some(Arc::clone(&library));
@@ -1128,13 +1194,49 @@ impl Actor {
         self.start_queue_sync();
         self.library_changed();
         self.session.phase = SessionPhase::Ready;
-        // The offline mode plugs in here: it checks the server first, and the sync starts when the server answers.
-        self.server_reachable();
+        self.check_server(fresh);
+    }
+
+    /// The offline mode checks the server first. The sync starts when the server answers (`server_reachable`).
+    fn check_server(&mut self, fresh: bool) {
+        let Some(offline) = self.offline.clone() else {
+            return;
+        };
+        if offline.is_manual_offline() && !fresh {
+            self.check_cached_library();
+            return;
+        }
+        self.session.awaiting_server = true;
+        // A connect of the user ends the manual offline mode.
+        if offline.is_manual_offline() {
+            offline.go_online();
+        } else {
+            offline.start();
+        }
+    }
+
+    /// No server answers. A library that never synced has nothing to show, and `Msg::CachedLibrary` ends the session then.
+    fn check_cached_library(&mut self) {
+        self.session.awaiting_server = false;
+        let Some(library) = self
+            .server
+            .as_ref()
+            .and_then(|server| server.library.clone())
+        else {
+            return;
+        };
+        let (epoch, commands) = (self.epoch, self.commands.clone());
+        self.handle.spawn(async move {
+            if let Ok(synced_at) = library.run(|store| store.sync_state(STATE_SYNCED_AT)).await {
+                let _ = commands.send(Msg::CachedLibrary { epoch, synced_at });
+            }
+        });
     }
 
     /// The server answers: sync the library, and send the writes that wait for it.
     fn server_reachable(&mut self) {
         self.refresh(false);
+        self.session.awaiting_server = false;
         if let Some(target) = self.scrobble_target() {
             target.writes.flush();
         }
@@ -1517,6 +1619,14 @@ impl Actor {
     }
 
     fn refresh(&mut self, force: bool) {
+        // Offline mode: the sync needs the server, and it would only fail.
+        if self
+            .offline
+            .as_ref()
+            .is_none_or(|offline| offline.is_offline())
+        {
+            return;
+        }
         let Some(server) = &self.server else {
             return;
         };
@@ -1596,6 +1706,7 @@ impl Actor {
         if let Some(offline) = &self.offline {
             offline.set_client(None);
         }
+        self.session.awaiting_server = false;
         self.epoch += 1;
         self.session.last_sync = None;
         self.session.sync_error = None;
