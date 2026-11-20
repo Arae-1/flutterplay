@@ -137,6 +137,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "araeplay_offline"
+version = "0.1.0"
+dependencies = [
+ "araeplay_api",
+ "araeplay_platform",
+ "araeplay_store",
+ "araeplay_types",
+ "libc",
+ "reqwest",
+ "rusqlite",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "araeplay_platform"
 version = "0.1.0"
 
