@@ -8,3 +8,4 @@ use araeplay_cxx_unify as _;
 
 mod play_history_model;
 mod song_fields;
+pub mod spike;
