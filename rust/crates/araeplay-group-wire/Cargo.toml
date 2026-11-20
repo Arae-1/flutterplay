@@ -1,0 +1,12 @@
+[package]
+name = "araeplay_group_wire"
+description = "Wire layer of the group protocol araeplay/4: the QDataStream (Qt_6_0) subset, handshake frames, message types, and the limits. Pure data in, plain structs out."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
