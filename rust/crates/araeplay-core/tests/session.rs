@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use araeplay_core::{
-    Command, Core, CoreConfig, ErrorCode, NoticeCode, PageRequest, Platform, PlayerState,
-    ScrobbleState, SessionPhase, SessionState, SyncPhase, Update, UpdateStream,
+    Command, Core, CoreConfig, ErrorCode, MarkFailure, NoticeCode, PageRequest, Platform,
+    PlayerState, ScrobbleState, SessionPhase, SessionState, SyncPhase, Update, UpdateStream,
 };
 use araeplay_platform::{
     AudioPlayer, BoxFuture, EngineState, EqSettings, LoadRequest, Paths, PlayerCaps, PlayerEvents,
@@ -121,6 +121,7 @@ struct Client {
     queue: Vec<QueueEntry>,
     revision: u64,
     notices: Vec<NoticeCode>,
+    mark_failures: Vec<MarkFailure>,
 }
 
 impl Client {
@@ -136,6 +137,7 @@ impl Client {
                     Update::Session(state) => self.session = state,
                     Update::Player(state) => self.player = state,
                     Update::Scrobble(state) => self.scrobble = state,
+                    Update::MarkFailed(failure) => self.mark_failures.push(failure),
                     Update::Queue(diff) => diff.apply(&mut self.queue),
                     Update::LibraryChanged { revision } => self.revision = revision,
                     Update::Notice(notice) => self.notices.push(notice.code),
@@ -199,6 +201,7 @@ fn start(paths: Arc<TempPaths>, secrets: Arc<MemorySecrets>) -> Setup {
         queue: Vec::new(),
         revision: 0,
         notices: Vec::new(),
+        mark_failures: Vec::new(),
     };
     let player = Arc::clone(slot.get().expect("the factory ran"));
     Setup {

@@ -12,9 +12,11 @@ use araeplay_platform::{
 use araeplay_queue::QueueEntry;
 
 use crate::testing::RecordingTransport;
+use araeplay_types::{ErrorKind, ItemKind};
+
 use crate::{
-    Command, Core, CoreConfig, Platform, PlayerState, SessionPhase, SessionState, Update,
-    UpdateStream,
+    Command, Core, CoreConfig, MarkChange, MarkFailure, Platform, PlayerState, SessionPhase,
+    SessionState, Update, UpdateStream,
 };
 
 const WAIT: Duration = Duration::from_secs(10);
@@ -41,20 +43,20 @@ impl SecretStore for MemorySecrets {
     }
 }
 
-struct TempPaths(tempfile::TempDir);
+struct TempPaths(std::path::PathBuf);
 
 impl Paths for TempPaths {
     fn data_dir(&self) -> String {
-        self.0.path().join("data").display().to_string()
+        self.0.join("data").display().to_string()
     }
     fn cache_dir(&self) -> String {
-        self.0.path().join("cache").display().to_string()
+        self.0.join("cache").display().to_string()
     }
     fn config_dir(&self) -> String {
-        self.0.path().join("config").display().to_string()
+        self.0.join("config").display().to_string()
     }
     fn download_dir(&self) -> String {
-        self.0.path().join("downloads").display().to_string()
+        self.0.join("downloads").display().to_string()
     }
 }
 
@@ -83,6 +85,8 @@ struct Harness {
     transport: Arc<RecordingTransport>,
     session: SessionState,
     player: PlayerState,
+    failures: Vec<MarkFailure>,
+    first_update: bool,
     queue: Vec<QueueEntry>,
     _paths: tempfile::TempDir,
 }
@@ -96,9 +100,7 @@ impl Harness {
     /// The commands go to the core before the connect.
     fn connected_with(transport: Arc<RecordingTransport>, commands: &[Command]) -> Self {
         let directory = tempfile::tempdir().expect("temporary directory");
-        let paths = Arc::new(TempPaths(
-            tempfile::tempdir_in(directory.path()).expect("paths"),
-        ));
+        let paths = Arc::new(TempPaths(directory.path().to_path_buf()));
         let platform = Platform {
             paths,
             secrets: Arc::new(MemorySecrets(Mutex::default())),
@@ -112,6 +114,8 @@ impl Harness {
             transport,
             session: SessionState::default(),
             player: PlayerState::default(),
+            failures: Vec::new(),
+            first_update: false,
             queue: Vec::new(),
             _paths: directory,
         };
@@ -136,10 +140,18 @@ impl Harness {
     fn until(&mut self, what: &str, done: impl Fn(&Harness) -> bool) {
         let end = Instant::now() + WAIT;
         while !done(self) {
-            assert!(Instant::now() < end, "timeout while waiting for: {what}");
+            assert!(
+                Instant::now() < end,
+                "timeout while waiting for: {what}; session: {:?}",
+                self.session
+            );
             match self.updates.try_recv() {
-                Some(Update::Session(state)) => self.session = state,
+                Some(Update::Session(state)) => {
+                    self.session = state;
+                    self.first_update = true;
+                }
                 Some(Update::Player(state)) => self.player = state,
+                Some(Update::MarkFailed(failure)) => self.failures.push(failure),
                 Some(Update::Queue(diff)) => diff.apply(&mut self.queue),
                 Some(_) => {}
                 None => std::thread::sleep(Duration::from_millis(10)),
@@ -214,4 +226,109 @@ fn with_the_restore_off_the_server_queue_is_not_read() {
     std::thread::sleep(Duration::from_millis(300));
     harness.until("the idle state", |h| h.queue.is_empty());
     assert!(harness.transport.queries_of("getPlayQueue").is_empty());
+}
+
+const SERVER_REFUSAL: &str = r#"{"subsonic-response":{"status":"failed","version":"1.16.1","error":{"code":70,"message":"Data not found"}}}"#;
+
+fn queue_of_two() -> Arc<RecordingTransport> {
+    let transport = RecordingTransport::ok();
+    transport.route("getPlayQueue", &play_queue_answer(&["s1", "s2"], "s1", 0));
+    transport
+}
+
+fn song_of_row(harness: &Harness, row: usize) -> araeplay_types::Song {
+    harness.queue[row].song.clone()
+}
+
+#[test]
+fn a_star_shows_at_once_goes_to_the_server_and_a_star_is_taken_away() {
+    let mut harness = Harness::connected(queue_of_two());
+    harness.until("the restored queue", |h| h.queue.len() == 2);
+    harness.core.send(Command::Star {
+        kind: ItemKind::Song,
+        id: "s2".to_owned(),
+    });
+    harness.until("the star in the queue", |h| {
+        !song_of_row(h, 1).starred_at.is_empty()
+    });
+    let calls = harness.until_requests("star", 1);
+    assert!(calls[0].contains("id=s2"), "{}", calls[0]);
+    harness.core.send(Command::Unstar {
+        kind: ItemKind::Song,
+        id: "s2".to_owned(),
+    });
+    harness.until("the star away", |h| song_of_row(h, 1).starred_at.is_empty());
+    let calls = harness.until_requests("unstar", 1);
+    assert!(calls[0].contains("id=s2"), "{}", calls[0]);
+    assert!(harness.failures.is_empty());
+}
+
+#[test]
+fn an_album_and_an_artist_use_their_own_arguments() {
+    let mut harness = Harness::connected(RecordingTransport::ok());
+    harness.core.send(Command::Star {
+        kind: ItemKind::Album,
+        id: "al1".to_owned(),
+    });
+    harness.core.send(Command::Star {
+        kind: ItemKind::Artist,
+        id: "ar1".to_owned(),
+    });
+    let calls = harness.until_requests("star", 2);
+    assert!(calls[0].contains("albumId=al1"), "{}", calls[0]);
+    assert!(calls[1].contains("artistId=ar1"), "{}", calls[1]);
+}
+
+#[test]
+fn a_rating_goes_to_the_server_in_the_range_of_0_to_5() {
+    let mut harness = Harness::connected(queue_of_two());
+    harness.until("the restored queue", |h| h.queue.len() == 2);
+    harness.core.send(Command::SetRating {
+        song_id: "s1".to_owned(),
+        rating: 9,
+    });
+    harness.until("the rating in the queue", |h| song_of_row(h, 0).rating == 5);
+    let calls = harness.until_requests("setRating", 1);
+    assert!(
+        calls[0].contains("id=s1") && calls[0].contains("rating=5"),
+        "{}",
+        calls[0]
+    );
+}
+
+#[test]
+fn a_refused_star_puts_the_earlier_value_back_and_tells_the_ui() {
+    let transport = queue_of_two();
+    transport.route("star", SERVER_REFUSAL);
+    let mut harness = Harness::connected(transport);
+    harness.until("the restored queue", |h| h.queue.len() == 2);
+    harness.core.send(Command::Star {
+        kind: ItemKind::Song,
+        id: "s2".to_owned(),
+    });
+    harness.until("the refusal", |h| !h.failures.is_empty());
+    let failure = &harness.failures[0];
+    assert_eq!(
+        (failure.change, failure.kind, failure.item_id.as_str()),
+        (MarkChange::Star, ItemKind::Song, "s2")
+    );
+    assert_eq!(failure.error.code, crate::ErrorCode::Api(ErrorKind::Server));
+    harness.until("the earlier value", |h| {
+        song_of_row(h, 1).starred_at.is_empty()
+    });
+}
+
+#[test]
+fn a_refused_rating_puts_the_earlier_value_back() {
+    let transport = queue_of_two();
+    transport.route("setRating", SERVER_REFUSAL);
+    let mut harness = Harness::connected(transport);
+    harness.until("the restored queue", |h| h.queue.len() == 2);
+    harness.core.send(Command::SetRating {
+        song_id: "s1".to_owned(),
+        rating: 3,
+    });
+    harness.until("the refusal", |h| !h.failures.is_empty());
+    assert_eq!(harness.failures[0].change, MarkChange::Rating);
+    harness.until("the earlier value", |h| song_of_row(h, 0).rating == 0);
 }

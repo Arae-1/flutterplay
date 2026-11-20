@@ -4,6 +4,7 @@
 //! and the actor drops a result of an old run (`m_connectRun` and `m_run` of the C++ code).
 
 use std::collections::HashMap;
+use std::future::Future;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
@@ -28,7 +29,7 @@ use araeplay_store::{
     LibraryStore, PlayQueueCopy, PlayQueueCopyStore, ProfileStore, ScrobbleStore,
 };
 use araeplay_types::{
-    ApiError, ApiResult, ErrorKind, ServerInfo, ServerPlayQueue, ServerProfile, Song,
+    ApiError, ApiResult, ErrorKind, ItemKind, ServerInfo, ServerPlayQueue, ServerProfile, Song,
 };
 use tokio::runtime::{Builder, Handle, Runtime};
 use tokio::sync::mpsc;
@@ -38,10 +39,10 @@ use crate::library::LibraryDb;
 use crate::listdiff::ListDiff;
 use crate::queue_sync::SyncTimers;
 use crate::scrobble::{ScrobbleAction, ScrobbleTarget, Scrobbler};
-use crate::sync::{LibrarySync, STATE_SYNCED_AT, SyncEvent};
+use crate::sync::{LibrarySync, STATE_SYNCED_AT, SyncEvent, now_iso_utc};
 use crate::types::{
-    Command, CoreConfig, CoreError, ErrorCode, Notice, NoticeCode, Platform, PlayerState,
-    ScrobbleState, SessionPhase, SessionState, SyncPhase, Update,
+    Command, CoreConfig, CoreError, ErrorCode, MarkChange, MarkFailure, Notice, NoticeCode,
+    Platform, PlayerState, ScrobbleState, SessionPhase, SessionState, SyncPhase, Update,
 };
 
 /// The seconds between two writes of the queue to the server while a song plays, if the user sets none.
@@ -334,6 +335,18 @@ enum Msg {
         epoch: u64,
         result: ApiResult<()>,
     },
+    /// A mark was refused. `previous` is the value from before.
+    MarkFailed {
+        epoch: u64,
+        failure: MarkFailure,
+        previous: Mark,
+    },
+}
+
+/// The value of a mark: a time stamp text for a star, a number for a rating.
+enum Mark {
+    Star(String),
+    Rating(i32),
 }
 
 /// Gives the events of the player to the actor.
@@ -754,6 +767,11 @@ impl Actor {
                     sync.use_local_copy(queue);
                 }
             }
+            Msg::MarkFailed {
+                epoch,
+                failure,
+                previous,
+            } if epoch == self.epoch => self.undo_mark(failure, &previous),
             Msg::QueueSaved { epoch, result } if epoch == self.epoch => {
                 if let Some(sync) = &mut self.queue_sync {
                     sync.on_save_finished(result, self.controller.queue());
@@ -842,6 +860,9 @@ impl Actor {
             Command::QueueClear => self.controller.mutate_queue(PlayQueue::clear),
             Command::SetScrobbleEnabled(enabled) => self.scrobbler.set_enabled(enabled),
             Command::SetPrivateMode(private_mode) => self.scrobbler.set_private_mode(private_mode),
+            Command::Star { kind, id } => self.set_starred(kind, id, true),
+            Command::Unstar { kind, id } => self.set_starred(kind, id, false),
+            Command::SetRating { song_id, rating } => self.set_rating(song_id, rating),
             Command::SetRestoreQueue(restore) => self.restore_queue = restore,
             Command::SetQueueWriteInterval(seconds) => self.set_queue_write_interval(seconds),
         }
@@ -1132,6 +1153,11 @@ impl Actor {
         writes.add_listener(Arc::new(move |event| {
             let _ = sender.send(Msg::Write { epoch, event });
         }));
+        // The write queue changes the cache for a mark. The lists that read the cache show the mark when the cache has changed.
+        let sender = commands.clone();
+        library.handle().set_change_listener(Some(Arc::new(move || {
+            let _ = sender.send(Msg::LibraryTouched { epoch });
+        })));
         let sender = commands.clone();
         server.scrobble = Some(Arc::new(ScrobbleTarget {
             subsonic: Arc::clone(&server.subsonic),
@@ -1144,6 +1170,126 @@ impl Actor {
             }),
         }));
         self.import_old_plays(writes, server.profile.id.clone());
+    }
+
+    /// A mark takes effect at once: the copies in the play queue change. The write queue changes the library cache and sends the
+    /// call, or keeps it for the server (offline, or no connection). When the server refuses the call, the earlier value comes back.
+    fn set_starred(&mut self, kind: ItemKind, id: String, starred: bool) {
+        let Some(target) = self.scrobble_target().filter(|_| !id.is_empty()) else {
+            return;
+        };
+        // The text is a time stamp like the one of the server. The cache only needs it to be not empty.
+        let starred_at = if starred {
+            now_iso_utc()
+        } else {
+            String::new()
+        };
+        self.apply_star(kind, &id, &starred_at);
+        let (commands, epoch) = (self.commands.clone(), self.epoch);
+        let change = if starred {
+            MarkChange::Star
+        } else {
+            MarkChange::Unstar
+        };
+        let item_id = id.clone();
+        target
+            .writes
+            .set_starred(kind, id, starred, starred_at, move |previous, result| {
+                if let Err(error) = result {
+                    let _ = commands.send(Msg::MarkFailed {
+                        epoch,
+                        failure: MarkFailure {
+                            change,
+                            kind,
+                            item_id,
+                            error: error.into(),
+                        },
+                        previous: Mark::Star(previous),
+                    });
+                }
+            });
+    }
+
+    fn set_rating(&mut self, song_id: String, rating: i32) {
+        let Some(target) = self.scrobble_target().filter(|_| !song_id.is_empty()) else {
+            return;
+        };
+        let rating = rating.clamp(0, 5);
+        self.apply_rating(&song_id, rating);
+        let (commands, epoch) = (self.commands.clone(), self.epoch);
+        let item_id = song_id.clone();
+        target
+            .writes
+            .set_rating(song_id, rating, move |previous, result| {
+                if let Err(error) = result {
+                    let _ = commands.send(Msg::MarkFailed {
+                        epoch,
+                        failure: MarkFailure {
+                            change: MarkChange::Rating,
+                            kind: ItemKind::Song,
+                            item_id,
+                            error: error.into(),
+                        },
+                        previous: Mark::Rating(previous),
+                    });
+                }
+            });
+    }
+
+    /// Change the copies of an item in the play queue. The library cache is not part of this.
+    fn apply_star(&mut self, kind: ItemKind, id: &str, starred_at: &str) {
+        if kind == ItemKind::Song {
+            self.controller.mutate_queue(|queue| {
+                queue.update_song(id, |song| song.starred_at = starred_at.to_owned());
+            });
+        }
+    }
+
+    fn apply_rating(&mut self, id: &str, rating: i32) {
+        self.controller
+            .mutate_queue(|queue| queue.update_song(id, |song| song.rating = rating));
+    }
+
+    /// Put the earlier value back into the copies in the queue and into the library cache, and tell the UI.
+    fn undo_mark(&mut self, failure: MarkFailure, previous: &Mark) {
+        let Some(library) = self
+            .server
+            .as_ref()
+            .and_then(|server| server.library.clone())
+        else {
+            return;
+        };
+        let (kind, id) = (failure.kind, failure.item_id.clone());
+        match previous {
+            Mark::Star(starred_at) => {
+                self.apply_star(kind, &id, starred_at);
+                let starred_at = starred_at.clone();
+                self.touch_library(async move {
+                    let _ = library
+                        .run(move |store| store.set_starred_at(kind, &id, &starred_at))
+                        .await;
+                });
+            }
+            Mark::Rating(rating) => {
+                self.apply_rating(&id, *rating);
+                let rating = *rating;
+                self.touch_library(async move {
+                    let _ = library
+                        .run(move |store| store.set_song_rating(&id, rating))
+                        .await;
+                });
+            }
+        }
+        self.send(Update::MarkFailed(failure));
+    }
+
+    /// Run a write to the library cache in the background, and then tell the UI to read its pages again.
+    fn touch_library(&self, write: impl Future<Output = ()> + Send + 'static) {
+        let (commands, epoch) = (self.commands.clone(), self.epoch);
+        self.handle.spawn(async move {
+            write.await;
+            let _ = commands.send(Msg::LibraryTouched { epoch });
+        });
     }
 
     fn set_queue_write_interval(&mut self, seconds: i32) {

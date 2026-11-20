@@ -21,6 +21,7 @@ mod types;
 pub use core::{Core, UpdateStream, is_plain_http};
 pub use listdiff::ListDiff;
 pub use types::{
-    Command, CoreConfig, CoreError, ErrorCode, Notice, NoticeCode, PageRequest, Platform,
-    PlayerFactory, PlayerState, ScrobbleState, SessionPhase, SessionState, SyncPhase, Update,
+    Command, CoreConfig, CoreError, ErrorCode, MarkChange, MarkFailure, Notice, NoticeCode,
+    PageRequest, Platform, PlayerFactory, PlayerState, ScrobbleState, SessionPhase, SessionState,
+    SyncPhase, Update,
 };
