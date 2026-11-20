@@ -1001,14 +1001,27 @@ impl Actor {
         }
     }
 
+    /// While the device is in a group, or joins one, the offline mode counts no failure and never switches by itself. It refuses
+    /// the manual offline mode.
+    fn follow_group_in_offline_mode(&self) {
+        if let (Some(group), Some(offline)) = (&self.group, &self.offline) {
+            offline.set_group_active(group.in_group() || group.is_joining());
+        }
+    }
+
     /// What a change of the group does to the rest of the core.
     fn apply_group_effects(&mut self, event: &GroupPlaybackEvent) {
-        if let GroupPlaybackEvent::InGroupChanged(in_group) = event {
-            // The queue of the player is the queue of the group, so the server must not store it.
-            self.queue_sync_suspended = *in_group;
-            if let Some(sync) = &mut self.queue_sync {
-                sync.set_suspended(*in_group);
+        match event {
+            GroupPlaybackEvent::InGroupChanged(in_group) => {
+                // The queue of the player is the queue of the group, so the server must not store it.
+                self.queue_sync_suspended = *in_group;
+                if let Some(sync) = &mut self.queue_sync {
+                    sync.set_suspended(*in_group);
+                }
+                self.follow_group_in_offline_mode();
             }
+            GroupPlaybackEvent::JoiningChanged(_) => self.follow_group_in_offline_mode(),
+            _ => {}
         }
     }
 
@@ -1799,6 +1812,10 @@ impl Actor {
                 if let (Some(downloads), Some(offline)) = (&self.downloads, &self.offline) {
                     downloads.set_allowed(!offline.is_offline());
                 }
+                // A group needs the server for the songs, so it is not available in offline mode.
+                if let (Some(group), Some(offline)) = (&self.group, &self.offline) {
+                    group.set_available(offline.group_available());
+                }
             }
             Msg::DownloadsChanged => {}
             Msg::PinFinished {
@@ -1954,7 +1971,7 @@ impl Actor {
             }
             Command::SetOfflineMode(manual) => {
                 if let Some(offline) = &self.offline {
-                    // Offline mode is refused while the device is in a group. The group is not part of the core yet.
+                    // The offline mode refuses the manual mode while the device is in a group: the state stays as it is.
                     offline.set_manual_offline(manual);
                 }
             }

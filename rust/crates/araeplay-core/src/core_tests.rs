@@ -2571,3 +2571,39 @@ fn the_queue_of_a_group_is_not_stored_on_the_server_and_the_sync_goes_on_after_t
     assert!(saves[0].contains("id=s2"), "{}", saves[0]);
     assert!(!saves[0].contains("id=l1"), "{}", saves[0]);
 }
+
+#[test]
+fn a_group_refuses_the_manual_offline_mode_and_the_offline_mode_ends_the_availability() {
+    let clock = TestClock::new();
+    let (mut host, _player) = Harness::connected_group(RecordingTransport::ok(), &clock);
+    host.core.send(Command::GroupHost {
+        group_name: "Group".to_owned(),
+        display_name: "Host".to_owned(),
+        mode: crate::GroupMode::Equal,
+        port: 0,
+    });
+    host.until("the group", |h| h.group.in_group);
+    // The manual offline mode is refused in a group.
+    host.core.send(Command::SetOfflineMode(true));
+    let end = Instant::now() + Duration::from_millis(500);
+    host.until("the time", |_| Instant::now() >= end);
+    assert_eq!(host.offline.kind, OfflineKind::Online);
+    host.core.send(Command::GroupLeave);
+    host.until("out of the group", |h| !h.group.in_group);
+    host.core.send(Command::SetOfflineMode(true));
+    host.until("manual offline", |h| h.offline.kind == OfflineKind::Manual);
+    // A group is not available in offline mode: the host does not start.
+    host.until("no group", |h| !h.group.available);
+    host.core.send(Command::GroupHost {
+        group_name: "Group".to_owned(),
+        display_name: "Host".to_owned(),
+        mode: crate::GroupMode::Equal,
+        port: 0,
+    });
+    host.until("the answer", |h| {
+        h.group_events.contains(&crate::GroupEvent::Unavailable)
+    });
+    assert!(!host.group.in_group);
+    host.core.send(Command::SetOfflineMode(false));
+    host.until("the group is available again", |h| h.group.available);
+}
