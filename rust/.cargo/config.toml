@@ -1,2 +1,6 @@
 [target.x86_64-unknown-linux-gnu]
 rustflags = ["-C", "link-arg=-fuse-ld=mold"]
+
+[env]
+# GCC 16 warns about a template of the Qt headers (-Wsfinae-incomplete). Cargo prints a build script warning again on every build.
+CXXFLAGS = "-Wno-sfinae-incomplete"
