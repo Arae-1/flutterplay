@@ -1153,8 +1153,12 @@ impl PlaybackController {
                 EngineState::Ready => {
                     let was_loading = self.was_loading;
                     self.on_state_changed(deck);
-                    if deck == self.active_deck && was_loading {
-                        self.on_file_loaded(deck);
+                    if deck == self.active_deck {
+                        // The file is loaded once per load. The playback restarts after the load and after each seek:
+                        // the sync of the group waits for it.
+                        if was_loading {
+                            self.on_file_loaded(deck);
+                        }
                         self.on_playback_restarted(deck);
                     }
                 }
