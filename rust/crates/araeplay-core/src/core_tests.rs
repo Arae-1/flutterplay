@@ -21,6 +21,8 @@ use crate::{
     Platform, PlayerState, SessionPhase, SessionState, Update, UpdateStream,
 };
 
+mod session_state;
+
 const WAIT: Duration = Duration::from_secs(10);
 
 struct MemorySecrets(Mutex<HashMap<String, String>>);

@@ -946,6 +946,12 @@ impl Actor {
         self.drain_controller_events();
         self.run_sync_outputs();
         self.run_scrobble_actions();
+        self.session.syncing =
+            self.server.is_some() && (self.session.awaiting_server || self.sync_running);
+        self.session.server_epoch = self.epoch;
+        self.session.pending_writes = self
+            .scrobble_target()
+            .map_or(0, |target| target.writes.pending_count());
         if self.session_sent.as_ref() != Some(&self.session) {
             self.session_sent = Some(self.session.clone());
             self.send(Update::Session(self.session.clone()));

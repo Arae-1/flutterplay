@@ -188,6 +188,20 @@ pub struct SessionState {
     pub last_sync: Option<String>,
     /// The core waits for the first answer of the server (or for the offline mode) before the first sync.
     pub awaiting_server: bool,
+    /// A sync runs, or the core waits for the first answer of the server before the first sync. False when no server is set up.
+    pub syncing: bool,
+    /// Changes when a server is set up or discarded. A list that belongs to one server (search results, the home lists, the
+    /// information about an artist) reads again when the number changes. `Update::LibraryChanged` also comes for a change of the rows.
+    pub server_epoch: u64,
+    /// The number of writes (marks, plays, the saved queue) that wait for the server. 0 when no server is set up.
+    pub pending_writes: i32,
+}
+
+impl SessionState {
+    /// True when the last sync failed because the server refused the user name or the password.
+    pub fn sync_needs_sign_in(&self) -> bool {
+        self.sync_error.as_ref().is_some_and(CoreError::is_auth)
+    }
 }
 
 /// The offline mode of the application.
