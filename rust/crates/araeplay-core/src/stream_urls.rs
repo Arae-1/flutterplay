@@ -23,6 +23,28 @@ pub(crate) fn normalized_http_url(text: &str) -> String {
 }
 
 impl Shared {
+    /// The path of the offline file of a song, or an empty text when the song has none. A file in the index that is gone is reported
+    /// to the offline cache, which makes it again. The song then streams.
+    pub(crate) fn local_file(&self, song: &Song) -> String {
+        let Some(downloads) = self.get().and_then(|server| server.downloads.clone()) else {
+            return String::new();
+        };
+        if song.is_radio() {
+            return String::new();
+        }
+        let path = downloads.local_files().song_path(&song.id);
+        if path.is_empty() {
+            return String::new();
+        }
+        if std::fs::metadata(&path).is_ok_and(|meta| meta.is_file())
+            && std::fs::File::open(&path).is_ok()
+        {
+            return path;
+        }
+        downloads.report_lost_file(&song.id);
+        String::new()
+    }
+
     /// The address of the stream of a song or of a radio station. It is empty in offline mode, because the player opens no
     /// address then.
     pub(crate) fn stream_url(&self, song: &Song) -> String {

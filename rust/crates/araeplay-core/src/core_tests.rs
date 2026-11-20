@@ -140,6 +140,9 @@ struct Harness {
     sleep: Option<crate::SleepTimerState>,
     bookmark_changes: usize,
     radio_changes: usize,
+    stored_settings: Vec<crate::StoredOfflineSettings>,
+    folder_problems: Vec<crate::RootProblem>,
+    move_results: Vec<(bool, bool, crate::StorageMoveError)>,
     radio_failures: Vec<crate::CoreError>,
     notice_details: Vec<(crate::NoticeCode, String)>,
     bookmark_failures: Vec<crate::CoreError>,
@@ -255,6 +258,9 @@ impl Harness {
             sleep: None,
             bookmark_changes: 0,
             radio_changes: 0,
+            stored_settings: Vec::new(),
+            folder_problems: Vec::new(),
+            move_results: Vec::new(),
             radio_failures: Vec::new(),
             notice_details: Vec::new(),
             bookmark_failures: Vec::new(),
@@ -302,6 +308,13 @@ impl Harness {
                 Some(Update::PinFailed(failure)) => self.pin_failures.push(failure),
                 Some(Update::Queue(diff)) => diff.apply(&mut self.queue),
                 Some(Update::BookmarksChanged) => self.bookmark_changes += 1,
+                Some(Update::OfflineSettings(settings)) => self.stored_settings.push(settings),
+                Some(Update::FolderRejected(problem)) => self.folder_problems.push(problem),
+                Some(Update::StorageMoveFinished {
+                    ok,
+                    cancelled,
+                    error,
+                }) => self.move_results.push((ok, cancelled, error)),
                 Some(Update::RadioStationsChanged) => self.radio_changes += 1,
                 Some(Update::RadioStationFailed(error)) => self.radio_failures.push(error),
                 Some(Update::BookmarkFailed(error)) => self.bookmark_failures.push(error),
@@ -1652,4 +1665,199 @@ fn a_cover_without_a_server_is_an_error() {
     let error = block_on(core.cover_art("al-1".to_owned(), 64, true)).expect_err("no server");
     assert_eq!(error.code, ErrorCode::NoServer);
     assert_eq!(block_on(core.cover_art_file("al-1".to_owned(), 64)), None);
+}
+
+fn directory_text(directory: &tempfile::TempDir, name: &str) -> String {
+    directory.path().join(name).display().to_string()
+}
+
+#[test]
+fn a_pin_without_a_folder_waits_and_starts_when_the_folder_is_confirmed() {
+    use crate::{NoticeCode, PinKind, PinRequest, RootProblem};
+
+    let transport = RecordingTransport::ok();
+    let mut harness = Harness::connected(Arc::clone(&transport));
+    harness.until("the downloads", |h| !h.downloads.storage_chosen);
+    harness.core.send(Command::Pin {
+        kind: PinKind::Album,
+        item_id: "al1".to_owned(),
+    });
+    harness.until("the notice", |h| {
+        h.notices.contains(&NoticeCode::FolderChoiceNeeded)
+    });
+    harness.until("the held pin", |h| {
+        h.downloads.pending_pin
+            == Some(PinRequest {
+                kind: PinKind::Album,
+                item_id: "al1".to_owned(),
+            })
+    });
+    assert!(transport.queries_of("getAlbum").is_empty());
+
+    // Only the last request is kept.
+    harness.core.send(Command::Pin {
+        kind: PinKind::Playlist,
+        item_id: "pl1".to_owned(),
+    });
+    harness.until("the last pin", |h| {
+        h.downloads
+            .pending_pin
+            .as_ref()
+            .is_some_and(|request| request.item_id == "pl1")
+    });
+
+    // A folder that is not usable keeps the request and the choice.
+    harness.core.send(Command::ConfirmFolder {
+        directory: "relative/path".to_owned(),
+    });
+    harness.until("the problem", |h| !h.folder_problems.is_empty());
+    assert_eq!(harness.folder_problems, [RootProblem::NotAbsolute]);
+    assert!(harness.downloads.pending_pin.is_some());
+    assert!(!harness.downloads.storage_chosen);
+
+    harness.core.send(Command::Pin {
+        kind: PinKind::Album,
+        item_id: "al1".to_owned(),
+    });
+    let folder = directory_text(&harness._paths, "offline files");
+    harness.core.send(Command::ConfirmFolder {
+        directory: folder.clone(),
+    });
+    harness.until("the settings", |h| !h.stored_settings.is_empty());
+    let stored = &harness.stored_settings[0];
+    assert_eq!(stored.storage_directory, folder);
+    assert!(stored.storage_chosen);
+    harness.until("the chosen folder", |h| {
+        h.downloads.storage_chosen && h.downloads.pending_pin.is_none()
+    });
+    // The pin that waited has started.
+    harness.until_requests("getAlbum", 1);
+}
+
+#[test]
+fn the_default_folder_is_stored_as_an_empty_text_and_a_cancel_drops_the_request() {
+    use crate::PinKind;
+
+    let mut harness = Harness::connected(RecordingTransport::ok());
+    harness.until("the downloads", |h| !h.downloads.storage_chosen);
+    harness.core.send(Command::Pin {
+        kind: PinKind::Song,
+        item_id: "s1".to_owned(),
+    });
+    harness.until("the held pin", |h| h.downloads.pending_pin.is_some());
+    harness.core.send(Command::CancelFolderChoice);
+    harness.until("no held pin", |h| h.downloads.pending_pin.is_none());
+
+    // An unpin of the song that waits drops the request too.
+    harness.core.send(Command::Pin {
+        kind: PinKind::Song,
+        item_id: "s2".to_owned(),
+    });
+    harness.until("the held pin", |h| h.downloads.pending_pin.is_some());
+    harness.core.send(Command::Unpin {
+        kind: PinKind::Song,
+        item_id: "s2".to_owned(),
+    });
+    harness.until("no held pin", |h| h.downloads.pending_pin.is_none());
+
+    let default_folder = directory_text(&harness._paths, "data/offline");
+    harness.core.send(Command::ConfirmFolder {
+        directory: format!("{default_folder}/"),
+    });
+    harness.until("the settings", |h| !h.stored_settings.is_empty());
+    assert_eq!(harness.stored_settings[0].storage_directory, "");
+    assert!(harness.stored_settings[0].storage_chosen);
+}
+
+#[test]
+fn the_offline_files_move_to_a_new_folder_and_the_new_folder_goes_to_the_ui() {
+    use crate::StorageMoveError;
+
+    let mut harness = Harness::connected(RecordingTransport::ok());
+    harness.until("the downloads", |_| true);
+    // Before the first choice the change is the choice.
+    let first = directory_text(&harness._paths, "first");
+    harness.core.send(Command::ChangeStorageDirectory {
+        directory: first.clone(),
+    });
+    harness.until("the first choice", |h| !h.stored_settings.is_empty());
+    assert_eq!(harness.stored_settings[0].storage_directory, first);
+    assert!(harness.move_results.is_empty());
+
+    let second = directory_text(&harness._paths, "second");
+    harness.core.send(Command::ChangeStorageDirectory {
+        directory: second.clone(),
+    });
+    harness.until("the move", |h| !h.move_results.is_empty());
+    assert_eq!(
+        harness.move_results[0],
+        (true, false, StorageMoveError::None)
+    );
+    harness.until("the new folder", |h| h.stored_settings.len() == 2);
+    assert_eq!(harness.stored_settings[1].storage_directory, second);
+    assert!(!harness.downloads.moving);
+
+    // The same folder, and a folder inside the folder, do not start a move.
+    for (directory, expected) in [
+        (second.clone(), StorageMoveError::SameFolder),
+        (format!("{second}/inner"), StorageMoveError::Nested),
+        ("relative".to_owned(), StorageMoveError::NotAbsolute),
+    ] {
+        let before = harness.move_results.len();
+        harness
+            .core
+            .send(Command::ChangeStorageDirectory { directory });
+        harness.until("the refusal", |h| h.move_results.len() == before + 1);
+        assert_eq!(harness.move_results[before], (false, false, expected));
+    }
+    assert_eq!(harness.stored_settings.len(), 2);
+    harness.core.send(Command::CancelStorageMove);
+}
+
+#[test]
+fn a_redownload_without_songs_says_that_nothing_is_to_do() {
+    use crate::NoticeCode;
+
+    let mut harness = Harness::connected(RecordingTransport::ok());
+    harness.core.send(Command::RedownloadAll);
+    harness.until("the notice", |h| {
+        h.notices.contains(&NoticeCode::RedownloadNothingToDo)
+    });
+}
+
+#[test]
+fn a_song_file_that_is_gone_is_reported_and_the_song_streams() {
+    use std::collections::HashMap;
+
+    let mut harness = Harness::connected(RecordingTransport::ok());
+    let folder = directory_text(&harness._paths, "offline files");
+    harness.core.send(Command::ConfirmFolder {
+        directory: folder.clone(),
+    });
+    harness.until("the folder", |h| h.downloads.storage_chosen);
+    let server = harness.core.current_server().expect("a server");
+    let downloads = server.downloads.clone().expect("the downloads");
+    let relative = araeplay_offline::OfflineStorage::relative_song_path("s1", "mp3");
+    downloads
+        .local_files()
+        .set_files(HashMap::from([("s1".to_owned(), relative.clone())]));
+    let path = downloads.local_files().song_path("s1");
+    assert!(path.starts_with(&folder), "{path}");
+    let song = araeplay_types::Song {
+        id: "s1".to_owned(),
+        ..araeplay_types::Song::default()
+    };
+    let shared = harness.core.shared();
+    // The index lists a file that is not on the disk.
+    assert_eq!(shared.local_file(&song), "");
+    assert!(!downloads.local_files().has_song("s1"));
+
+    downloads
+        .local_files()
+        .set_files(HashMap::from([("s1".to_owned(), relative)]));
+    std::fs::create_dir_all(std::path::Path::new(&path).parent().expect("folder")).expect("dir");
+    std::fs::write(&path, b"audio").expect("file");
+    assert_eq!(shared.local_file(&song), path);
+    // A radio item and an unknown song have no file.
+    assert_eq!(shared.local_file(&araeplay_types::Song::default()), "");
 }

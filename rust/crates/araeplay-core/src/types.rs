@@ -10,7 +10,10 @@ use araeplay_platform::{AudioPlayer, Paths, PlayerEvents, SecretStore};
 use araeplay_queue::{QueueEntry, RepeatMode};
 use araeplay_types::{ApiError, ErrorKind, ItemKind, Song};
 
-pub use araeplay_offline::{FileProgress, Overview, PinError, PinKind, StopReason};
+pub use araeplay_offline::{
+    FileProgress, MoveProgress, Overview, PinError, PinKind, RootProblem, StopReason,
+    StorageMoveError,
+};
 pub use araeplay_playback::{EqSettings, EqualizerPreset, ReplayGainSettings, SleepTimerMode};
 
 use crate::listdiff::ListDiff;
@@ -203,6 +206,28 @@ pub struct DownloadsState {
     pub paused: bool,
     /// The user chose the folder of the offline files.
     pub storage_chosen: bool,
+    /// The offline files move to a new folder.
+    pub moving: bool,
+    /// The progress of the move. All values are 0 when no move runs.
+    pub move_progress: MoveProgress,
+    /// The pin that waits for the choice of the folder. The core starts it after `Command::ConfirmFolder`.
+    pub pending_pin: Option<PinRequest>,
+}
+
+/// A request to make an item available offline.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PinRequest {
+    pub kind: PinKind,
+    pub item_id: String,
+}
+
+/// The settings of the offline files, as the UI stores them. They have the same values as `Command::SetOfflineSettings`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredOfflineSettings {
+    /// Empty when the folder is the default folder.
+    pub storage_directory: String,
+    pub quality_key: String,
+    pub storage_chosen: bool,
 }
 
 /// A pin that the core could not store.
@@ -292,6 +317,12 @@ pub enum NoticeCode {
     BookmarkDeleted,
     /// The address of a radio station is not an http or https address with a host.
     RadioAddressInvalid,
+    /// The server queued songs for a new download in the quality of the settings. The detail is the number of the songs.
+    RedownloadQueued,
+    /// All songs have the quality of the settings already.
+    RedownloadNothingToDo,
+    /// The library cache failed, so the core could not queue the songs.
+    RedownloadFailed,
     /// The user must choose the folder of the offline files first. The core did not start the pin.
     FolderChoiceNeeded,
     /// The name or the stream address of a radio station is missing or not valid. The core sent nothing to the server.
@@ -351,6 +382,16 @@ pub enum Update {
     Offline(OfflineState),
     Downloads(DownloadsState),
     PinFailed(PinFailure),
+    /// The settings of the offline files changed in the core (the user chose a folder, or a move ended). The UI shall store them.
+    OfflineSettings(StoredOfflineSettings),
+    /// The folder that `Command::ConfirmFolder` got is not usable. The pin request stays.
+    FolderRejected(RootProblem),
+    /// A move of the offline files ended, or it did not start. `cancelled` is true when the user stopped it.
+    StorageMoveFinished {
+        ok: bool,
+        cancelled: bool,
+        error: StorageMoveError,
+    },
     MarkFailed(MarkFailure),
     Queue(ListDiff<QueueEntry>),
     /// The library cache changed. The UI pulls its pages again.
@@ -441,6 +482,22 @@ pub enum Command {
         kind: PinKind,
         item_id: String,
     },
+    /// Use this folder for the offline files. It is the answer to `NoticeCode::FolderChoiceNeeded`: the core stores the folder
+    /// (`Update::OfflineSettings`) and starts the pin that waited. When the folder is already chosen, only the pin starts.
+    /// A folder that is not usable gives `Update::FolderRejected`, and the pin stays.
+    ConfirmFolder {
+        directory: String,
+    },
+    /// The user closed the dialog of the folder. The pin that waited is dropped.
+    CancelFolderChoice,
+    /// Move the offline files to another folder. Before the first choice this is the same as `ConfirmFolder`. During a move it does
+    /// nothing. The end comes as `Update::StorageMoveFinished`, and the new folder as `Update::OfflineSettings`.
+    ChangeStorageDirectory {
+        directory: String,
+    },
+    CancelStorageMove,
+    /// Download the files again that do not have the quality of the settings. The answer is a notice.
+    RedownloadAll,
     PauseDownloads,
     ResumeDownloads,
     /// Try the failed downloads again.

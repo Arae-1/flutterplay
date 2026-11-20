@@ -144,6 +144,9 @@ impl Client {
                     Update::Offline(_)
                     | Update::Downloads(_)
                     | Update::PinFailed(_)
+                    | Update::OfflineSettings(_)
+                    | Update::FolderRejected(_)
+                    | Update::StorageMoveFinished { .. }
                     | Update::ReplayGain(_)
                     | Update::Equalizer(_)
                     | Update::SleepTimer(_)

@@ -12,9 +12,9 @@ use std::time::{Duration, Instant};
 
 use araeplay_api::{ApiTransport, NativeClient, ReqwestTransport, SubsonicClient};
 use araeplay_offline::{
-    AsyncRuntime, OfflineDownloaderEvent, OfflineManager, OfflineManagerEvent, OfflineMode,
-    OfflineModeEvent, OfflineModeState, OfflineSettings, ReqwestDownloader, TokioRuntime,
-    WriteQueue, WriteQueueEvent,
+    AsyncRuntime, MoveProgress, OfflineDownloaderEvent, OfflineManager, OfflineManagerEvent,
+    OfflineMode, OfflineModeEvent, OfflineModeState, OfflineSettings, OfflineStorage,
+    ReqwestDownloader, RootProblem, StorageMoveError, TokioRuntime, WriteQueue, WriteQueueEvent,
 };
 use araeplay_platform::{
     AudioPlayer, EngineState, EqSettings, LoadRequest, PlayerCaps, PlayerEvents, PositionSample,
@@ -51,8 +51,8 @@ use crate::sync::{LibrarySync, STATE_SYNCED_AT, SyncEvent, now_iso_utc};
 use crate::types::{
     Command, CoreConfig, CoreError, DownloadsState, EqualizerState, ErrorCode, MarkChange,
     MarkFailure, Notice, NoticeCode, OfflineKind, OfflineState, PinError, PinFailure, PinKind,
-    Platform, PlayerState, ReplayGainSettings, ScrobbleState, SessionPhase, SessionState,
-    SleepTimerState, SyncPhase, Update,
+    PinRequest, Platform, PlayerState, ReplayGainSettings, ScrobbleState, SessionPhase,
+    SessionState, SleepTimerState, StoredOfflineSettings, SyncPhase, Update,
 };
 
 /// The seconds between two writes of the queue to the server while a song plays, if the user sets none.
@@ -182,6 +182,8 @@ impl Core {
         let provider = Arc::clone(&shared);
         controller.set_stream_url_provider(Some(Box::new(move |song| provider.stream_url(song))));
         let provider = Arc::clone(&shared);
+        controller.set_local_file_provider(Some(Box::new(move |song| provider.local_file(song))));
+        let provider = Arc::clone(&shared);
         controller.set_seek_url_provider(Some(Box::new(move |song, offset_seconds| {
             provider.seek_url(song, offset_seconds)
         })));
@@ -234,6 +236,22 @@ impl Core {
                         error,
                     },
                     OfflineManagerEvent::StorageNotChosen => Msg::FolderChoiceNeeded,
+                    OfflineManagerEvent::SettingsChanged(settings) => {
+                        Msg::OfflineSettingsChanged(settings)
+                    }
+                    OfflineManagerEvent::StorageMoveProgress(progress) => {
+                        Msg::StorageMoveProgress(progress)
+                    }
+                    OfflineManagerEvent::StorageMoveFinished {
+                        ok,
+                        cancelled,
+                        error,
+                    } => Msg::StorageMoveFinished {
+                        ok,
+                        cancelled,
+                        error,
+                    },
+                    OfflineManagerEvent::RedownloadQueued(count) => Msg::RedownloadQueued(count),
                     OfflineManagerEvent::SyncFinished(_)
                     | OfflineManagerEvent::PinsChanged
                     | OfflineManagerEvent::UnpinFinished { .. } => Msg::DownloadsChanged,
@@ -290,6 +308,8 @@ impl Core {
             offline_sent: None,
             downloads,
             downloads_sent: None,
+            pending_pin: None,
+            move_progress: MoveProgress::default(),
             async_runtime,
             scrobbler,
             scrobble_timer: None,
@@ -350,6 +370,11 @@ impl Core {
     /// One-way input. It never blocks and never returns state.
     pub fn send(&self, command: Command) {
         let _ = self.inner.commands.send(Msg::Command(command));
+    }
+
+    #[cfg(test)]
+    pub(crate) fn shared(&self) -> Arc<Shared> {
+        Arc::clone(&self.inner.shared)
     }
 
     pub(crate) fn current_server(&self) -> Option<Arc<ServerHandles>> {
@@ -437,6 +462,16 @@ enum Msg {
         error: PinError,
     },
     FolderChoiceNeeded,
+    /// The settings of the offline files changed in the manager (the move of the folder ended).
+    OfflineSettingsChanged(OfflineSettings),
+    StorageMoveProgress(MoveProgress),
+    StorageMoveFinished {
+        ok: bool,
+        cancelled: bool,
+        error: StorageMoveError,
+    },
+    /// The count of songs that the manager queued for a new download. A negative count means that the library cache failed.
+    RedownloadQueued(i32),
     /// The time of the last sync of the library cache, read after the first check failed.
     CachedLibrary {
         epoch: u64,
@@ -661,6 +696,9 @@ struct Actor {
     /// The manager of the offline files and its downloader. It lives as long as the core, and it serves the set-up server.
     downloads: Option<Arc<OfflineManager>>,
     downloads_sent: Option<DownloadsState>,
+    /// The last pin that the user asked for while no folder was chosen. Only the last request is kept.
+    pending_pin: Option<PinRequest>,
+    move_progress: MoveProgress,
     async_runtime: Arc<dyn AsyncRuntime>,
     scrobbler: Scrobbler<SystemTrackerClock>,
     scrobble_timer: Option<JoinHandle<()>>,
@@ -763,10 +801,95 @@ impl Actor {
         {
             self.notice(NoticeCode::OfflineNotPossible, String::new());
         } else if !downloads.storage_chosen() {
+            // The UI asks the user for a folder. The pin starts at `Command::ConfirmFolder`.
+            self.pending_pin = Some(PinRequest {
+                kind,
+                item_id: item_id.to_owned(),
+            });
             self.notice(NoticeCode::FolderChoiceNeeded, String::new());
         } else {
+            self.pending_pin = None;
             downloads.pin(kind, item_id);
         }
+    }
+
+    /// Remove a pin. A pin that waits for the choice of the folder is dropped.
+    fn unpin(&mut self, kind: PinKind, item_id: &str) {
+        let Some(downloads) = &self.downloads else {
+            return;
+        };
+        if self
+            .pending_pin
+            .as_ref()
+            .is_some_and(|request| request.kind == kind && request.item_id == item_id)
+        {
+            self.pending_pin = None;
+        }
+        downloads.unpin(kind, item_id);
+    }
+
+    /// The settings as the UI stores them. The default folder is stored as an empty text.
+    fn stored_settings(settings: &OfflineSettings) -> StoredOfflineSettings {
+        StoredOfflineSettings {
+            storage_directory: settings.storage_directory.clone(),
+            quality_key: settings.quality.key(),
+            storage_chosen: settings.storage_chosen,
+        }
+    }
+
+    /// The user chose a folder. Before the first choice the core checks the folder, stores it, and starts the sync. Then the pin that
+    /// waited starts.
+    fn confirm_folder(&mut self, directory: &str) {
+        let Some(downloads) = self.downloads.clone() else {
+            return;
+        };
+        if !downloads.storage_chosen() {
+            let clean = OfflineSettings::clean_directory(directory);
+            let problem = if clean.is_empty() {
+                RootProblem::NotAbsolute
+            } else {
+                OfflineStorage::check_root(&clean, true)
+            };
+            if problem != RootProblem::None {
+                self.send(Update::FolderRejected(problem));
+                return;
+            }
+            let mut settings = downloads.settings();
+            settings.storage_directory =
+                if clean == OfflineSettings::default_directory(&self.data_dir) {
+                    String::new()
+                } else {
+                    clean
+                };
+            settings.storage_chosen = true;
+            downloads.set_settings(settings.clone());
+            self.send(Update::OfflineSettings(Self::stored_settings(&settings)));
+            if self
+                .offline
+                .as_ref()
+                .is_some_and(|offline| !offline.is_offline())
+            {
+                downloads.sync();
+            }
+        }
+        if let Some(request) = self.pending_pin.take() {
+            downloads.pin(request.kind, &request.item_id);
+        }
+    }
+
+    fn change_storage_directory(&mut self, directory: &str) {
+        let Some(downloads) = self.downloads.clone() else {
+            return;
+        };
+        if !downloads.storage_chosen() {
+            self.confirm_folder(directory);
+            return;
+        }
+        if downloads.is_moving_storage() {
+            return;
+        }
+        self.move_progress = MoveProgress::default();
+        downloads.change_storage_directory(directory);
     }
 
     fn publish_downloads_state(&mut self) {
@@ -781,6 +904,9 @@ impl Actor {
             running: downloader.is_running(),
             paused: downloader.is_paused(),
             storage_chosen: downloads.storage_chosen(),
+            moving: downloads.is_moving_storage(),
+            move_progress: self.move_progress,
+            pending_pin: self.pending_pin.clone(),
         };
         if self.downloads_sent.as_ref() != Some(&state) {
             self.downloads_sent = Some(state.clone());
@@ -1359,7 +1485,33 @@ impl Actor {
                     }));
                 }
             }
-            Msg::FolderChoiceNeeded => self.notice(NoticeCode::FolderChoiceNeeded, String::new()),
+            Msg::FolderChoiceNeeded => {
+                // A pin that the core holds has the dialog already.
+                if self.pending_pin.is_none() {
+                    self.notice(NoticeCode::FolderChoiceNeeded, String::new());
+                }
+            }
+            Msg::OfflineSettingsChanged(settings) => {
+                self.send(Update::OfflineSettings(Self::stored_settings(&settings)));
+            }
+            Msg::StorageMoveProgress(progress) => self.move_progress = progress,
+            Msg::StorageMoveFinished {
+                ok,
+                cancelled,
+                error,
+            } => {
+                self.move_progress = MoveProgress::default();
+                self.send(Update::StorageMoveFinished {
+                    ok,
+                    cancelled,
+                    error,
+                });
+            }
+            Msg::RedownloadQueued(count) => match count {
+                1.. => self.notice(NoticeCode::RedownloadQueued, count.to_string()),
+                0 => self.notice(NoticeCode::RedownloadNothingToDo, String::new()),
+                _ => self.notice(NoticeCode::RedownloadFailed, String::new()),
+            },
             Msg::CachedLibrary { epoch, synced_at } if epoch == self.epoch => {
                 // A library that synced once is the cache that the core shows.
                 if synced_at.is_empty() {
@@ -1439,9 +1591,20 @@ impl Actor {
                 }
             }
             Command::Pin { kind, item_id } => self.pin(kind, &item_id),
-            Command::Unpin { kind, item_id } => {
+            Command::Unpin { kind, item_id } => self.unpin(kind, &item_id),
+            Command::ConfirmFolder { directory } => self.confirm_folder(&directory),
+            Command::CancelFolderChoice => self.pending_pin = None,
+            Command::ChangeStorageDirectory { directory } => {
+                self.change_storage_directory(&directory);
+            }
+            Command::CancelStorageMove => {
                 if let Some(downloads) = &self.downloads {
-                    downloads.unpin(kind, &item_id);
+                    downloads.cancel_storage_move();
+                }
+            }
+            Command::RedownloadAll => {
+                if let Some(downloads) = &self.downloads {
+                    downloads.redownload_all();
                 }
             }
             Command::PauseDownloads => {
@@ -2628,6 +2791,7 @@ impl Actor {
         if let Some(downloads) = &self.downloads {
             downloads.set_server(None, None, None, "");
         }
+        self.pending_pin = None;
         self.session.awaiting_server = false;
         self.epoch += 1;
         self.session.last_sync = None;

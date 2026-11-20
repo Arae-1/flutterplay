@@ -28,8 +28,9 @@ pub use listdiff::ListDiff;
 pub use lyrics::{Lyrics, LyricsRequest, LyricsResult, LyricsSource, current_line_index};
 pub use types::{
     Command, CoreConfig, CoreError, DownloadsState, EqSettings, EqualizerPreset, EqualizerState,
-    ErrorCode, FileProgress, MarkChange, MarkFailure, Notice, NoticeCode, OfflineKind,
-    OfflineState, Overview, PageRequest, PinError, PinFailure, PinKind, Platform, PlayerFactory,
-    PlayerState, ReplayGainSettings, ScrobbleState, SessionPhase, SessionState, SleepTimerMode,
-    SleepTimerState, StopReason, SyncPhase, Update,
+    ErrorCode, FileProgress, MarkChange, MarkFailure, MoveProgress, Notice, NoticeCode,
+    OfflineKind, OfflineState, Overview, PageRequest, PinError, PinFailure, PinKind, PinRequest,
+    Platform, PlayerFactory, PlayerState, ReplayGainSettings, RootProblem, ScrobbleState,
+    SessionPhase, SessionState, SleepTimerMode, SleepTimerState, StopReason, StorageMoveError,
+    StoredOfflineSettings, SyncPhase, Update,
 };
