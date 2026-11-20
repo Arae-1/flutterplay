@@ -15,6 +15,7 @@ The source code contains no server address, no account, and no personal data.
 - mpv development files (libmpv)
 - libsodium development files, version 1.0.19 or newer (required)
 - The Qt SVG runtime plugin, for the icons
+- Rust, installed with rustup. The file `rust/rust-toolchain.toml` pins the version, and rustup installs it. The first configure needs the network (CMake takes Corrosion and cxx-qt-cmake, and cargo takes the crates)
 
 Install the packages with the command for your distribution.
 

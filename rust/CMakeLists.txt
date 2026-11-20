@@ -25,19 +25,33 @@ FetchContent_MakeAvailable(Corrosion CxxQt)
 
 cxx_qt_import_crate(
     MANIFEST_PATH ${CMAKE_CURRENT_SOURCE_DIR}/Cargo.toml
-    CRATES araeplay_hello
+    CRATES araeplay_hello araeplay_theme
     LOCKED
     QT_MODULES Qt6::Core)
 
-# The workspace tests. They use their own target directory, because cargo builds the tests with other settings.
+if(NOT BUILD_TESTING)
+    return()
+endif()
+
+# The workspace checks. They use their own target directory, because cargo builds the tests with other settings.
 # --locked stops a change of Cargo.lock. Cargo needs no network when the crates are in the cargo cache.
+# The checks share the target directory, so they take one resource lock and run one after the other.
 add_test(NAME rust_cargo_test
     COMMAND $<TARGET_FILE:Rust::Cargo> test --workspace --locked
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
-# Cargo of the toolchain needs rustc in PATH.
-set_tests_properties(rust_cargo_test PROPERTIES
-    ENVIRONMENT "CARGO_TARGET_DIR=${CMAKE_CURRENT_BINARY_DIR}/cargo-test"
-    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Rust::Cargo>"
-    TIMEOUT 1800)
+add_test(NAME rust_cargo_clippy
+    COMMAND $<TARGET_FILE:Rust::Cargo> clippy --workspace --all-targets --locked -- -D warnings
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME rust_cargo_fmt
+    COMMAND $<TARGET_FILE:Rust::Cargo> fmt --all --check
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+foreach(check IN ITEMS rust_cargo_test rust_cargo_clippy rust_cargo_fmt)
+    # Cargo of the toolchain needs rustc in PATH.
+    set_tests_properties(${check} PROPERTIES
+        ENVIRONMENT "CARGO_TARGET_DIR=${CMAKE_CURRENT_BINARY_DIR}/cargo-test"
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Rust::Cargo>"
+        RESOURCE_LOCK rust_cargo_target
+        TIMEOUT 1800)
+endforeach()
 
 add_subdirectory(autotests)

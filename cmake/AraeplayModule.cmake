@@ -4,16 +4,21 @@
 #   araeplay_add_module(<name>
 #       SOURCES <file>...
 #       PUBLIC_LIBS <target>...
-#       PRIVATE_LIBS <target>...)
+#       PRIVATE_LIBS <target>...
+#       [TARGET <target>])
 #
-# The target is araeplay_<name>. The alias is Araeplay::<name>.
+# The target is araeplay_<name>, or the name that TARGET gives (for a module whose name a Rust crate already uses).
+# The alias is Araeplay::<name>.
 # All headers are included relative to the src directory, for example "core/api/serverprofile.h".
 function(araeplay_add_module name)
-    cmake_parse_arguments(ARG "" "" "SOURCES;PUBLIC_LIBS;PRIVATE_LIBS" ${ARGN})
-    add_library(araeplay_${name} STATIC ${ARG_SOURCES})
-    add_library(Araeplay::${name} ALIAS araeplay_${name})
-    target_include_directories(araeplay_${name} PUBLIC ${PROJECT_SOURCE_DIR}/src)
-    target_link_libraries(araeplay_${name}
+    cmake_parse_arguments(ARG "" "TARGET" "SOURCES;PUBLIC_LIBS;PRIVATE_LIBS" ${ARGN})
+    if(NOT ARG_TARGET)
+        set(ARG_TARGET araeplay_${name})
+    endif()
+    add_library(${ARG_TARGET} STATIC ${ARG_SOURCES})
+    add_library(Araeplay::${name} ALIAS ${ARG_TARGET})
+    target_include_directories(${ARG_TARGET} PUBLIC ${PROJECT_SOURCE_DIR}/src)
+    target_link_libraries(${ARG_TARGET}
         PUBLIC ${ARG_PUBLIC_LIBS}
         PRIVATE ${ARG_PRIVATE_LIBS})
 endfunction()
