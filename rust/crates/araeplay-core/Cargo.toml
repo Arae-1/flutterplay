@@ -1,0 +1,26 @@
+[package]
+name = "araeplay_core"
+description = "The core facade: Core::start, Command, Update, ListDiff, and the pull queries. It joins the API, store, queue, and playback crates."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+araeplay_api = { path = "../araeplay-api", features = ["reqwest-transport"] }
+araeplay_platform = { path = "../araeplay-platform" }
+araeplay_playback = { path = "../araeplay-playback" }
+araeplay_queue = { path = "../araeplay-queue" }
+araeplay_store = { path = "../araeplay-store" }
+araeplay_types = { path = "../araeplay-types" }
+futures-util.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
+
+[dev-dependencies]
+araeplay_testserver = { path = "../araeplay-testserver" }
+rusqlite = { workspace = true, features = ["bundled"] }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }

@@ -1,0 +1,264 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The plain data that crosses the core boundary: configuration, commands, updates, and errors.
+//! The core sends codes and values. It sends no translated text.
+
+use std::fmt;
+use std::sync::Arc;
+
+use araeplay_api::HttpTransport;
+use araeplay_platform::{AudioPlayer, Paths, PlayerEvents, SecretStore};
+use araeplay_queue::{QueueEntry, RepeatMode};
+use araeplay_types::{ApiError, ErrorKind, Song};
+
+use crate::listdiff::ListDiff;
+
+/// The settings of the core itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CoreConfig {
+    /// The number of threads of the runtime that the core owns.
+    pub worker_threads: usize,
+}
+
+impl Default for CoreConfig {
+    fn default() -> Self {
+        Self { worker_threads: 2 }
+    }
+}
+
+/// Makes the audio player. The core gives the sink for the events of the player.
+pub type PlayerFactory = Box<dyn FnOnce(Arc<dyn PlayerEvents>) -> Arc<dyn AudioPlayer> + Send>;
+
+/// The parts that the platform gives to the core.
+pub struct Platform {
+    pub paths: Arc<dyn Paths>,
+    pub secrets: Arc<dyn SecretStore>,
+    pub player: PlayerFactory,
+    /// The HTTP transport. `None` selects the transport on reqwest.
+    pub transport: Option<Arc<dyn HttpTransport>>,
+}
+
+/// The reason for a failure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ErrorCode {
+    /// An API call failed. The `ErrorKind` tells why.
+    Api(ErrorKind),
+    NoServer,
+    /// The application database cannot be opened. The detail is the reason.
+    AppDatabaseOpenFailed,
+    PasswordNotSaved,
+    /// The saved password cannot be read from the secret store. The detail is the reason.
+    SecretReadFailed,
+    SecretWriteFailed,
+    /// The address or the user name is missing or not valid.
+    ServerInputInvalid,
+    PasswordMissing,
+    ProfileSaveFailed,
+    /// A folder cannot be created. The detail is the path.
+    FolderCreateFailed,
+    LibraryOpenFailed,
+    /// The background task of a query ended before it gave an answer.
+    TaskFailed,
+}
+
+/// An error with a code, the English detail of the lower layer, and the number of an API error or HTTP status.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CoreError {
+    pub code: ErrorCode,
+    pub detail: String,
+    pub api_code: i32,
+}
+
+impl CoreError {
+    pub fn new(code: ErrorCode, detail: impl Into<String>) -> Self {
+        Self {
+            code,
+            detail: detail.into(),
+            api_code: 0,
+        }
+    }
+
+    /// True when the server refused the user name or the password.
+    pub fn is_auth(&self) -> bool {
+        self.code == ErrorCode::Api(ErrorKind::Auth)
+    }
+}
+
+impl From<ApiError> for CoreError {
+    fn from(error: ApiError) -> Self {
+        Self {
+            code: ErrorCode::Api(error.kind),
+            detail: error.detail,
+            api_code: error.code,
+        }
+    }
+}
+
+impl fmt::Display for CoreError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:?}: {}", self.code, self.detail)
+    }
+}
+
+impl std::error::Error for CoreError {}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SessionPhase {
+    /// The setup form is needed.
+    #[default]
+    NoServer,
+    /// A connect attempt runs.
+    Connecting,
+    /// A server is set up. The library is available.
+    Ready,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SyncPhase {
+    #[default]
+    Idle,
+    Checking,
+    Artists,
+    Albums,
+    Songs,
+    Genres,
+    Playlists,
+    Starred,
+}
+
+/// The state of the connection to the server and of the library sync.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SessionState {
+    pub phase: SessionPhase,
+    /// The address and the user name of the saved profile, or of the last form input.
+    pub server_url: String,
+    pub profile_name: String,
+    pub user_name: String,
+    /// The name for the title of the sidebar.
+    pub server_name: String,
+    pub uses_plain_http: bool,
+    /// A connect attempt waits for the confirmation of a connection without encryption.
+    pub awaiting_plain_http: bool,
+    /// The reason that the last connect attempt or the start failed.
+    pub error: Option<CoreError>,
+    pub sync_phase: SyncPhase,
+    /// Progress of the step. `sync_total` is -1 when it is not known.
+    pub sync_done: i32,
+    pub sync_total: i32,
+    /// The reason that the last sync failed. The cache stays usable.
+    pub sync_error: Option<CoreError>,
+    /// The time of the last sync that ended without an error, as UTC text (`2026-11-20T10:00:00Z`).
+    pub last_sync: Option<String>,
+}
+
+/// The state of the player. It is a full value, sent at most 20 times a second.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PlayerState {
+    pub playing: bool,
+    pub loading: bool,
+    pub song: Option<Song>,
+    pub current_entry_id: u64,
+    pub queue_index: Option<usize>,
+    /// The position of the last sample, with the clock of the platform at the same instant (0 when the platform gave none).
+    /// The UI extrapolates between the samples.
+    pub position_ms: i64,
+    pub position_clock_ns: i64,
+    pub duration_ms: i64,
+    pub volume: i32,
+    pub muted: bool,
+    pub speed: f64,
+    pub has_next: bool,
+    pub shuffle: bool,
+    pub repeat: RepeatMode,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoticeCode {
+    /// The player reported an error. The detail is its text.
+    PlayerError,
+    /// The queue skipped songs that cannot play. The detail is the number.
+    SongsSkipped,
+    NoSongCanPlay,
+}
+
+/// An event for the user, with a code and the parameters. The UI translates it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notice {
+    pub code: NoticeCode,
+    pub detail: String,
+}
+
+/// What the core pushes to the UI.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Update {
+    Session(SessionState),
+    Player(PlayerState),
+    Queue(ListDiff<QueueEntry>),
+    /// The library cache changed. The UI pulls its pages again.
+    LibraryChanged {
+        revision: u64,
+    },
+    Notice(Notice),
+}
+
+/// The input of the UI. A command never returns state.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Command {
+    /// Test the login and save the profile and the password. The address may omit the scheme: then `https` is used.
+    Connect {
+        name: String,
+        url: String,
+        user_name: String,
+        password: String,
+    },
+    ConfirmPlainHttp,
+    CancelPlainHttp,
+    /// Read the library from the server again. With `force` the sync also reads the albums and songs when the server reports no change.
+    Refresh {
+        force: bool,
+    },
+    /// Go back to the setup form. The profile and the cache stay.
+    SignInAgain,
+    /// Delete the profile, the saved password, and the cache.
+    ForgetServer,
+    /// Replace the queue with the songs (ids of the library cache) and play the song at `start`.
+    Play {
+        song_ids: Vec<String>,
+        start: usize,
+    },
+    PlayIndex(usize),
+    Pause,
+    Resume,
+    TogglePlayPause,
+    Stop,
+    Next,
+    Previous,
+    Seek {
+        position_ms: i64,
+    },
+    SetVolume(i32),
+    SetSpeed(f64),
+    SetShuffle(bool),
+    SetRepeat(RepeatMode),
+    QueueAppend {
+        song_ids: Vec<String>,
+    },
+    QueuePlayNext {
+        song_ids: Vec<String>,
+    },
+    QueueRemove {
+        entry_ids: Vec<u64>,
+    },
+    /// Move the entry so that it ends at row `to`.
+    QueueMove {
+        entry_id: u64,
+        to: usize,
+    },
+    QueueClear,
+}
+
+/// A range of rows of a list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PageRequest {
+    pub offset: i32,
+    pub limit: i32,
+}

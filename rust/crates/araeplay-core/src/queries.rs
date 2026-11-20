@@ -1,0 +1,135 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The pull queries. Each one runs as a task on the core runtime, so the caller can use any executor.
+
+use std::future::Future;
+use std::sync::Arc;
+
+use araeplay_store::{LibraryEntity, LibraryQuery, LibraryStore, StoreResult};
+use araeplay_types::{Album, Artist, Genre, Page, Playlist, SearchResults, Song};
+
+use crate::core::{Core, ServerHandles};
+use crate::types::{CoreError, ErrorCode, PageRequest};
+
+/// The most results of each kind that a search asks for.
+const RESULTS_PER_KIND: i32 = 30;
+
+type Fetch<T> = fn(&LibraryStore, &LibraryQuery, i32, i32) -> StoreResult<Vec<T>>;
+
+impl Core {
+    pub async fn albums(
+        &self,
+        query: LibraryQuery,
+        page: PageRequest,
+    ) -> Result<Page<Album>, CoreError> {
+        self.page(
+            LibraryEntity::Album,
+            query,
+            page,
+            LibraryStore::fetch_albums,
+        )
+        .await
+    }
+
+    pub async fn artists(
+        &self,
+        query: LibraryQuery,
+        page: PageRequest,
+    ) -> Result<Page<Artist>, CoreError> {
+        self.page(
+            LibraryEntity::Artist,
+            query,
+            page,
+            LibraryStore::fetch_artists,
+        )
+        .await
+    }
+
+    pub async fn songs(
+        &self,
+        query: LibraryQuery,
+        page: PageRequest,
+    ) -> Result<Page<Song>, CoreError> {
+        self.page(LibraryEntity::Song, query, page, LibraryStore::fetch_songs)
+            .await
+    }
+
+    pub async fn genres(
+        &self,
+        query: LibraryQuery,
+        page: PageRequest,
+    ) -> Result<Page<Genre>, CoreError> {
+        self.page(
+            LibraryEntity::Genre,
+            query,
+            page,
+            LibraryStore::fetch_genres,
+        )
+        .await
+    }
+
+    pub async fn playlists(
+        &self,
+        query: LibraryQuery,
+        page: PageRequest,
+    ) -> Result<Page<Playlist>, CoreError> {
+        self.page(
+            LibraryEntity::Playlist,
+            query,
+            page,
+            LibraryStore::fetch_playlists,
+        )
+        .await
+    }
+
+    /// Search the server for artists, albums, and songs. An empty text gives an empty result.
+    pub async fn search(&self, text: String) -> Result<SearchResults, CoreError> {
+        let server = self.server()?;
+        self.on_runtime(async move {
+            let text = text.trim();
+            if text.is_empty() {
+                return Ok(SearchResults::default());
+            }
+            Ok(server.subsonic.search(text, RESULTS_PER_KIND).await?)
+        })
+        .await
+    }
+
+    async fn page<T: Send + 'static>(
+        &self,
+        entity: LibraryEntity,
+        mut query: LibraryQuery,
+        page: PageRequest,
+        fetch: Fetch<T>,
+    ) -> Result<Page<T>, CoreError> {
+        let server = self.server()?;
+        query.entity = entity;
+        self.on_runtime(async move {
+            server
+                .library
+                .run(move |store| {
+                    let items = fetch(store, &query, page.offset, page.limit)?;
+                    Ok(Page {
+                        items,
+                        total_count: store.count(&query)?,
+                    })
+                })
+                .await
+        })
+        .await
+    }
+
+    fn server(&self) -> Result<Arc<ServerHandles>, CoreError> {
+        self.current_server()
+            .ok_or_else(|| CoreError::new(ErrorCode::NoServer, "No server is set up."))
+    }
+
+    async fn on_runtime<R: Send + 'static>(
+        &self,
+        task: impl Future<Output = Result<R, CoreError>> + Send + 'static,
+    ) -> Result<R, CoreError> {
+        self.runtime_handle()
+            .spawn(task)
+            .await
+            .map_err(|error| CoreError::new(ErrorCode::TaskFailed, error.to_string()))?
+    }
+}

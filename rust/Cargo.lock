@@ -64,6 +64,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "araeplay_core"
+version = "0.1.0"
+dependencies = [
+ "araeplay_api",
+ "araeplay_platform",
+ "araeplay_playback",
+ "araeplay_queue",
+ "araeplay_store",
+ "araeplay_testserver",
+ "araeplay_types",
+ "futures-util",
+ "rusqlite",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "araeplay_group"
 version = "0.1.0"
 dependencies = [
