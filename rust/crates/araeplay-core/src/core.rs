@@ -11,6 +11,11 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use araeplay_api::{ApiTransport, HttpTransport, NativeClient, ReqwestTransport, SubsonicClient};
+use araeplay_group::{
+    ControllerEvent as GroupControllerEvent, GroupMode, GroupPlayback, GroupPlaybackConfig,
+    GroupPlaybackEvent, Placement, PlaybackControl, RepeatMode as GroupRepeat, SongCheck, SongInfo,
+};
+use araeplay_group_discovery::Availability;
 use araeplay_offline::{
     AsyncRuntime, MoveProgress, OfflineDownloaderEvent, OfflineManager, OfflineManagerEvent,
     OfflineMode, OfflineModeEvent, OfflineModeState, OfflineSettings, OfflineStorage,
@@ -26,11 +31,12 @@ use araeplay_playback::{
     built_in_equalizer_presets, equalizer,
 };
 use araeplay_queue::{
-    PlayQueue, PlayQueueSync, PlayQueueSyncTiming, QueueDiff, SavePayload, SyncOutput, SyncTimer,
-    TimerCommand,
+    PlayQueue, PlayQueueSync, PlayQueueSyncTiming, QueueDiff, RepeatMode, SavePayload, SyncOutput,
+    SyncTimer, TimerCommand,
 };
 use araeplay_store::{
-    LibraryStore, PlayQueueCopy, PlayQueueCopyStore, ProfileStore, ScrobbleStore,
+    LibraryEntity, LibraryItem, LibraryQuery, LibraryStore, PlayQueueCopy, PlayQueueCopyStore,
+    ProfileStore, ScrobbleStore, SortSpec, sort_field,
 };
 use araeplay_types::{
     ApiError, ApiResult, ErrorKind, ItemKind, ServerInfo, ServerPlayQueue, ServerProfile, Song,
@@ -40,6 +46,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
 use crate::covers::CoverArtCache;
+use crate::group_control::{GroupControl, SharedController, Wake};
 use crate::library::LibraryDb;
 use crate::listdiff::ListDiff;
 use crate::lrclib::LrclibClient;
@@ -50,10 +57,12 @@ use crate::scrobble::{ScrobbleAction, ScrobbleTarget, Scrobbler};
 use crate::stream_urls::{STREAM_BIT_RATES, normalized_http_url};
 use crate::sync::{LibrarySync, STATE_SYNCED_AT, SyncEvent, now_iso_utc};
 use crate::types::{
-    Command, CoreConfig, CoreError, DownloadsState, EqualizerState, ErrorCode, MarkChange,
-    MarkFailure, Notice, NoticeCode, OfflineKind, OfflineState, PinError, PinFailure, PinKind,
-    PinRequest, Platform, PlayerState, ReplayGainSettings, ScrobbleState, SessionPhase,
-    SessionState, SleepTimerState, StoredOfflineSettings, SyncPhase, Update,
+    Command, CoreConfig, CoreError, DownloadsState, EqualizerState, ErrorCode, FoundGroup,
+    FoundGroupStatus, GroupClock, GroupEvent, GroupMember, GroupQueueItem, GroupRole, GroupSong,
+    GroupState, GroupSuggestion, MarkChange, MarkFailure, Notice, NoticeCode, OfflineKind,
+    OfflineState, PinError, PinFailure, PinKind, PinRequest, Platform, PlayerState,
+    ReplayGainSettings, ScrobbleState, SessionPhase, SessionState, SleepTimerState,
+    StoredOfflineSettings, SyncPhase, Update,
 };
 
 /// The seconds between two writes of the queue to the server while a song plays, if the user sets none.
@@ -130,6 +139,8 @@ pub(crate) struct Shared {
     pub(crate) max_bit_rate: AtomicI32,
     /// Look up lyrics on lrclib.net when the server has none. Off by default.
     lookup_on_lrclib: AtomicBool,
+    /// The device is in a group. The stream providers of the controller read it.
+    pub(crate) in_group: AtomicBool,
 }
 
 impl Shared {
@@ -299,6 +310,54 @@ impl Core {
             Some(manager)
         });
         let scrobbler = Scrobbler::new(SystemTrackerClock::new(), controller.engine_speed());
+        let controller = SharedController::new(controller);
+        let wake_sender = commands.clone();
+        let group_control = GroupControl::new(
+            controller.clone(),
+            Arc::new(move |wake| {
+                let _ = wake_sender.send(Msg::GroupWake(wake));
+            }),
+        );
+        let probe_pool: Arc<Mutex<Vec<SongInfo>>> = Arc::default();
+        let group = platform.group.map(|platform_group| {
+            let mut config = GroupPlaybackConfig::with_clock(platform_group.clock);
+            config.publisher = platform_group.publisher;
+            config.browser_backend = platform_group.browser;
+            let pool = Arc::clone(&probe_pool);
+            config.sample_songs = Some(Arc::new(move |count| sample_probe_songs(&pool, count)));
+            let (checker_shared, checker_handle) = (Arc::clone(&shared), handle.clone());
+            config.check_song = Some(Arc::new(move |song_id, title, artist, done| {
+                check_probe_song(
+                    &checker_shared,
+                    &checker_handle,
+                    song_id,
+                    title,
+                    artist,
+                    done,
+                );
+            }));
+            let group = GroupPlayback::with_runtime(
+                Arc::clone(&group_control) as Arc<dyn PlaybackControl>,
+                config,
+                handle.clone(),
+            );
+            let mut events = group.subscribe();
+            let sender = commands.clone();
+            handle.spawn(async move {
+                while let Some(event) = events.recv().await {
+                    if sender.send(Msg::Group(event)).is_err() {
+                        break;
+                    }
+                }
+            });
+            if let Some(browser) = group.browser() {
+                let sender = commands.clone();
+                browser.set_change_listener(Some(Arc::new(move |_| {
+                    let _ = sender.send(Msg::GroupBrowserChanged);
+                })));
+            }
+            group
+        });
         let mut actor = Actor {
             commands: commands.clone(),
             updates,
@@ -321,6 +380,14 @@ impl Core {
             sync_task: None,
             revision: 0,
             controller,
+            group,
+            group_control,
+            group_dirty: false,
+            probe_pool,
+            queue_sync_suspended: false,
+            group_sent: None,
+            groups_dirty: false,
+            groups_sent: None,
             primary,
             secondary,
             crossfade_timer: None,
@@ -430,6 +497,12 @@ enum Msg {
     /// The time limit of a wait of the end of the program has passed. The number tells which wait.
     QuitTimeout(u64),
     Engine(DeckId, EngineEvent),
+    /// The group changed the controller, or the user called a transport function that the group takes.
+    GroupWake(Wake),
+    /// An event of the group.
+    Group(GroupPlaybackEvent),
+    /// The list of the groups on the network changed.
+    GroupBrowserChanged,
     PasswordRead {
         run: u64,
         profile: ServerProfile,
@@ -663,6 +736,78 @@ impl AudioPlayer for SharedPlayer {
     }
 }
 
+/// The number of songs of the library that a host keeps for the probe.
+const PROBE_SAMPLE_POOL: i32 = 20;
+
+/// Up to `count` songs of the pool, in a random order.
+fn sample_probe_songs(pool: &Mutex<Vec<SongInfo>>, count: usize) -> Vec<SongInfo> {
+    use std::hash::BuildHasher;
+    let mut samples = pool
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    // A Fisher-Yates shuffle. The keys of `RandomState` differ for each instance.
+    let state = std::collections::hash_map::RandomState::new();
+    for index in (1..samples.len()).rev() {
+        let pick = usize::try_from(state.hash_one(index) % (index as u64 + 1)).unwrap_or(0);
+        samples.swap(index, pick);
+    }
+    samples.truncate(count);
+    samples
+}
+
+/// Look up a probe song on the own server. Only an answer of the server that the song is not there says that the group has
+/// another server. A network error or a refused login says nothing about the songs.
+fn check_probe_song(
+    shared: &Shared,
+    handle: &Handle,
+    song_id: &str,
+    title: &str,
+    artist: &str,
+    done: Box<dyn FnOnce(SongCheck) + Send>,
+) {
+    let Some(server) = shared.get() else {
+        done(SongCheck::Unknown);
+        return;
+    };
+    let (call, title, artist) = (
+        server.subsonic.get_song(song_id),
+        title.to_owned(),
+        artist.to_owned(),
+    );
+    handle.spawn(async move {
+        let same =
+            |first: &str, second: &str| first.trim().to_lowercase() == second.trim().to_lowercase();
+        done(match call.await {
+            Ok(song) if same(&song.title, &title) && same(&song.artist_name, &artist) => {
+                SongCheck::Match
+            }
+            Ok(_) => SongCheck::NoMatch,
+            Err(error) if error.kind == ErrorKind::Server => SongCheck::NoMatch,
+            Err(_) => SongCheck::Unknown,
+        });
+    });
+}
+
+fn group_song(info: &araeplay_group::SongInfo) -> GroupSong {
+    GroupSong {
+        song_id: info.song_id.to_string_lossy(),
+        title: info.title.to_string_lossy(),
+        artist: info.artist.to_string_lossy(),
+        album: info.album.to_string_lossy(),
+        duration_ms: info.duration_ms,
+    }
+}
+
+fn group_suggestion(suggestion: &araeplay_group::Suggestion) -> GroupSuggestion {
+    GroupSuggestion {
+        suggestion_id: suggestion.suggestion_id,
+        member_id: suggestion.member_id,
+        member_name: suggestion.member_name.to_string_lossy(),
+        song: group_song(&suggestion.song),
+    }
+}
+
 fn profile_from_form(name: &str, url: &str, user_name: &str) -> ServerProfile {
     let mut text = url.trim().to_owned();
     // An address without a scheme is a secure address.
@@ -704,7 +849,20 @@ struct Actor {
     sync_task: Option<JoinHandle<()>>,
     revision: u64,
 
-    controller: PlaybackController,
+    /// The controller is shared with the group (see `group_control`). Lock it for one statement at a time.
+    controller: SharedController,
+    /// `None` when the platform gives no group.
+    group: Option<GroupPlayback<GroupClock>>,
+    group_control: Arc<GroupControl>,
+    /// The state of the group changed since the last update.
+    group_dirty: bool,
+    /// Songs of the library for the probe of a host. A member checks them on its own server.
+    probe_pool: Arc<Mutex<Vec<SongInfo>>>,
+    /// The sync of the play queue waits while the device is in a group. A new sync starts with this value.
+    queue_sync_suspended: bool,
+    group_sent: Option<GroupState>,
+    groups_dirty: bool,
+    groups_sent: Option<Vec<FoundGroup>>,
     primary: DeckRecorder,
     /// The second deck for the crossfade. The platform may give none.
     secondary: Option<DeckRecorder>,
@@ -812,6 +970,239 @@ impl Actor {
         self.publish_sleep_timer();
         self.publish_offline_state();
         self.publish_downloads_state();
+        self.publish_group_state();
+        self.publish_groups_found();
+    }
+
+    /// Send the list of the groups on the network when it changed.
+    fn publish_groups_found(&mut self) {
+        if !self.groups_dirty {
+            return;
+        }
+        self.groups_dirty = false;
+        let found: Vec<FoundGroup> = self
+            .group
+            .as_ref()
+            .and_then(GroupPlayback::browser)
+            .map(|browser| {
+                browser
+                    .entries()
+                    .iter()
+                    .map(|entry| FoundGroup {
+                        key: entry.service.key.clone(),
+                        name: entry.display_name().to_owned(),
+                        addresses: entry.service.addresses.clone(),
+                        port: entry.service.port,
+                        member_count: entry.record.member_count,
+                        status: match entry.availability() {
+                            Availability::Joinable => FoundGroupStatus::Joinable,
+                            Availability::VersionMismatch => FoundGroupStatus::VersionMismatch,
+                            Availability::Locked => FoundGroupStatus::Locked,
+                        },
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        if self.groups_sent.as_ref() != Some(&found) {
+            self.groups_sent = Some(found.clone());
+            self.send(Update::GroupsFound(found));
+        }
+    }
+
+    /// Send the state of the group when an event of the group, or a change of the queue in a group, made it dirty.
+    fn publish_group_state(&mut self) {
+        if !self.group_dirty {
+            return;
+        }
+        self.group_dirty = false;
+        let state = self.group_state();
+        if self.group_sent.as_ref() != Some(&state) {
+            self.group_sent = Some(state.clone());
+            self.send(Update::Group(state));
+        }
+    }
+
+    fn group_state(&self) -> GroupState {
+        let Some(group) = &self.group else {
+            return GroupState {
+                available: false,
+                ..GroupState::default()
+            };
+        };
+        let session = group.state();
+        GroupState {
+            role: group.role(),
+            in_group: group.in_group(),
+            joining: group.is_joining(),
+            reconnecting: group.is_reconnecting(),
+            available: group.is_available(),
+            mode: session.mode,
+            can_control: group.can_control(),
+            group_name: session.group_name.to_string_lossy(),
+            join_key: group.join_key(),
+            port: group.port(),
+            self_id: group.self_id(),
+            shuffle: session.shuffle,
+            repeat: match session.repeat {
+                GroupRepeat::Off => RepeatMode::Off,
+                GroupRepeat::All => RepeatMode::All,
+                GroupRepeat::One => RepeatMode::One,
+            },
+            muted: group.is_muted(),
+            latency_offset_ms: group.latency_offset_ms(),
+            other_server_suspected: group.other_server_suspected(),
+            current_item_id: session.current_item_id,
+            playing: session.playing,
+            members: session
+                .members
+                .iter()
+                .map(|member| GroupMember {
+                    member_id: member.member_id,
+                    name: member.name.to_string_lossy(),
+                })
+                .collect(),
+            queue: session
+                .queue
+                .iter()
+                .map(|item| GroupQueueItem {
+                    item_id: item.item_id,
+                    song: group_song(&item.song),
+                    added_by: item.added_by.to_string_lossy(),
+                })
+                .collect(),
+            suggestions: session.suggestions.iter().map(group_suggestion).collect(),
+        }
+    }
+
+    /// Read random songs of the library for the probe. The probe needs them when the queue of the host has too few songs.
+    fn refresh_probe_samples(&self) {
+        let Some(library) = self
+            .server
+            .as_ref()
+            .and_then(|server| server.library.clone())
+        else {
+            self.probe_pool
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clear();
+            return;
+        };
+        let pool = Arc::clone(&self.probe_pool);
+        self.handle.spawn(async move {
+            let query = LibraryQuery {
+                entity: LibraryEntity::Song,
+                sort: SortSpec::new(sort_field::RANDOM, false),
+                ..LibraryQuery::default()
+            };
+            let rows = library
+                .run(move |store| store.fetch(&query, 0, PROBE_SAMPLE_POOL))
+                .await
+                .unwrap_or_default();
+            let samples = rows
+                .into_iter()
+                .filter_map(|item| match item {
+                    LibraryItem::Song(song) => Some(SongInfo {
+                        song_id: song.id.as_str().into(),
+                        title: song.title.as_str().into(),
+                        artist: song.artist_name.as_str().into(),
+                        album: song.album_name.as_str().into(),
+                        duration_ms: 0,
+                    }),
+                    _ => None,
+                })
+                .collect();
+            *pool.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = samples;
+        });
+    }
+
+    /// While the device is in a group, or joins one, the offline mode counts no failure and never switches by itself. It refuses
+    /// the manual offline mode.
+    fn follow_group_in_offline_mode(&self) {
+        if let (Some(group), Some(offline)) = (&self.group, &self.offline) {
+            offline.set_group_active(group.in_group() || group.is_joining());
+        }
+    }
+
+    /// The timer for the end of a song needs the queue of the device, so it ends when a group starts. A device that cannot control
+    /// the group cannot pause it, so it cannot start a timer for a time.
+    fn follow_group_in_sleep_timer(&mut self) {
+        if let Some(group) = &self.group {
+            self.sleep
+                .on_group_changed(group.in_group(), group.can_control());
+        }
+    }
+
+    /// What a change of the group does to the rest of the core.
+    fn apply_group_effects(&mut self, event: &GroupPlaybackEvent) {
+        match event {
+            GroupPlaybackEvent::InGroupChanged(in_group) => {
+                // The queue of the player is the queue of the group, so the server must not store it.
+                self.queue_sync_suspended = *in_group;
+                self.shared.in_group.store(*in_group, Ordering::Relaxed);
+                if let Some(sync) = &mut self.queue_sync {
+                    sync.set_suspended(*in_group);
+                }
+                self.follow_group_in_offline_mode();
+                self.follow_group_in_sleep_timer();
+            }
+            GroupPlaybackEvent::CanControlChanged(_) => self.follow_group_in_sleep_timer(),
+            GroupPlaybackEvent::JoiningChanged(_) => self.follow_group_in_offline_mode(),
+            GroupPlaybackEvent::RoleChanged(GroupRole::Host) => self.refresh_probe_samples(),
+            _ => {}
+        }
+    }
+
+    /// An event of the group. Each event can change the state, so the next publish sends it.
+    fn on_group_event(&mut self, event: GroupPlaybackEvent) {
+        self.group_dirty = true;
+        self.apply_group_effects(&event);
+        let event = match event {
+            GroupPlaybackEvent::Unavailable => GroupEvent::Unavailable,
+            GroupPlaybackEvent::Reconnected => GroupEvent::Reconnected,
+            GroupPlaybackEvent::Notice(notice) => GroupEvent::MemberAction {
+                member_name: notice.member_name.to_string_lossy(),
+                action: notice.action,
+            },
+            GroupPlaybackEvent::MemberJoined(name) => {
+                GroupEvent::MemberJoined(name.to_string_lossy())
+            }
+            GroupPlaybackEvent::MemberLeft(name) => GroupEvent::MemberLeft(name.to_string_lossy()),
+            GroupPlaybackEvent::SuggestionAdded(suggestion) => {
+                GroupEvent::SuggestionAdded(group_suggestion(&suggestion))
+            }
+            GroupPlaybackEvent::Suggested(count) => GroupEvent::Suggested(count),
+            GroupPlaybackEvent::SuggestionResolved { suggestion, end } => {
+                GroupEvent::SuggestionResolved {
+                    suggestion: group_suggestion(&suggestion),
+                    end,
+                }
+            }
+            GroupPlaybackEvent::CommandRefused {
+                reason,
+                winner_name,
+            } => GroupEvent::CommandRefused {
+                reason,
+                winner_name: winner_name.to_string_lossy(),
+            },
+            GroupPlaybackEvent::SongSkippedLocally {
+                song_id,
+                title,
+                reason,
+            } => GroupEvent::SongSkippedLocally {
+                song_id,
+                title,
+                reason,
+            },
+            GroupPlaybackEvent::SessionEnded(reason) => GroupEvent::SessionEnded(reason),
+            GroupPlaybackEvent::JoinFailed(reason) => GroupEvent::JoinFailed(reason),
+            GroupPlaybackEvent::JoinKeyRotated(key) => GroupEvent::JoinKeyRotated(key),
+            GroupPlaybackEvent::ServerProbeFinished { matched, checked } => {
+                GroupEvent::ServerProbeFinished { matched, checked }
+            }
+            // The state carries the other values.
+            _ => return,
+        };
+        self.send(Update::GroupEvent(event));
     }
 
     /// A pin needs the server, and a folder for the files.
@@ -961,7 +1352,7 @@ impl Actor {
     /// The sleep timer is part of the loop: its outputs can change the controller.
     fn drain_controller_events(&mut self) {
         loop {
-            let events = self.controller.take_events();
+            let events = self.controller.lock().take_events();
             if events.is_empty() {
                 self.check_stop_flag();
                 if !self.run_sleep_outputs() {
@@ -977,11 +1368,11 @@ impl Actor {
 
     /// The flag "stop after the current song" can end outside of the sleep timer: the controller clears it when it stops.
     fn check_stop_flag(&mut self) {
-        let flag = self.controller.queue().modes().stop_after_current();
+        let flag = self.controller.lock().queue().modes().stop_after_current();
         if flag != self.stop_flag_seen {
             self.stop_flag_seen = flag;
             self.sleep
-                .on_stop_after_current_changed(flag, self.controller.is_playing());
+                .on_stop_after_current_changed(flag, self.controller.lock().is_playing());
         }
     }
 
@@ -995,11 +1386,14 @@ impl Actor {
         let any = !outputs.is_empty();
         for output in outputs {
             match output {
-                SleepTimerOutput::SetVolumeScale(scale) => self.controller.set_volume_scale(scale),
-                SleepTimerOutput::PausePlayback => self.controller.pause(),
+                SleepTimerOutput::SetVolumeScale(scale) => {
+                    self.controller.lock().set_volume_scale(scale)
+                }
+                SleepTimerOutput::PausePlayback => self.controller.lock().pause(),
                 SleepTimerOutput::SetStopAfterCurrent(stop) => {
                     self.stop_flag_seen = stop;
                     self.controller
+                        .lock()
                         .mutate_queue(|queue| queue.set_stop_after_current(stop));
                 }
                 SleepTimerOutput::StartTickTimer(delay_ms) => {
@@ -1066,7 +1460,53 @@ impl Actor {
         }
     }
 
+    /// Give the group the events of the controller that it follows.
+    fn forward_to_group(&self, event: &ControllerEvent) {
+        if self.group.is_none() {
+            return;
+        }
+        let mapped = match event {
+            ControllerEvent::FileLoaded => GroupControllerEvent::FileLoaded,
+            ControllerEvent::PlaybackRestarted => GroupControllerEvent::PlaybackRestarted,
+            ControllerEvent::PositionChanged(position_ms) => {
+                GroupControllerEvent::PositionChanged(*position_ms)
+            }
+            ControllerEvent::SongFinished {
+                song,
+                player_continues,
+            } => GroupControllerEvent::SongFinished {
+                song: song.clone(),
+                player_continues: *player_continues,
+            },
+            ControllerEvent::SongFailed {
+                song,
+                reason,
+                player_continues,
+            } => GroupControllerEvent::SongFailed {
+                song: song.clone(),
+                reason: reason.clone(),
+                player_continues: *player_continues,
+            },
+            // New data of an entry can change the upcoming song of the group.
+            ControllerEvent::QueueDiff(QueueDiff::EntryChanged { .. }) => {
+                GroupControllerEvent::QueueDataChanged
+            }
+            _ => return,
+        };
+        self.group_control.emit(&mapped);
+    }
+
     fn on_controller_event(&mut self, event: ControllerEvent) {
+        self.forward_to_group(&event);
+        if matches!(
+            event,
+            ControllerEvent::QueueDiff(_)
+                | ControllerEvent::CurrentSongChanged
+                | ControllerEvent::PlayingChanged(_)
+        ) && self.group.as_ref().is_some_and(GroupPlayback::in_group)
+        {
+            self.group_dirty = true;
+        }
         match event {
             ControllerEvent::QueueDiff(diff) => {
                 // A change of the rows is an edit of the queue. A flag or a changed entry is not.
@@ -1080,13 +1520,13 @@ impl Actor {
                 {
                     sync.on_content_changed();
                 }
-                self.sleep.on_queue_changed(self.controller.queue());
+                self.sleep.on_queue_changed(self.controller.lock().queue());
                 if let Some(diff) = ListDiff::from_queue(diff) {
                     self.send(Update::Queue(diff));
                 }
             }
             ControllerEvent::CurrentSongChanged => {
-                self.sleep.on_queue_changed(self.controller.queue());
+                self.sleep.on_queue_changed(self.controller.lock().queue());
                 if !self.restoring
                     && let Some(sync) = &mut self.queue_sync
                 {
@@ -1113,7 +1553,7 @@ impl Actor {
                 self.sleep.on_playing_changed(playing);
                 self.scrobbler.set_playing(playing);
                 if let Some(sync) = &mut self.queue_sync {
-                    sync.set_playing(playing, self.controller.queue());
+                    sync.set_playing(playing, self.controller.lock().queue());
                 }
             }
             ControllerEvent::LoadingChanged(loading) => self.scrobbler.set_loading(loading),
@@ -1226,7 +1666,7 @@ impl Actor {
         if settings != self.equalizer {
             self.equalizer = settings;
             // The player always gets the settings. A missing value would reset the gains.
-            self.controller.set_equalizer(Some(settings));
+            self.controller.lock().set_equalizer(Some(settings));
         }
     }
 
@@ -1245,7 +1685,7 @@ impl Actor {
     }
 
     fn publish_replay_gain(&mut self) {
-        let settings = *self.controller.replay_gain();
+        let settings = *self.controller.lock().replay_gain();
         if self.replay_gain_sent != Some(settings) {
             self.replay_gain_sent = Some(settings);
             self.send(Update::ReplayGain(settings));
@@ -1272,7 +1712,7 @@ impl Actor {
     }
 
     fn player_state(&self) -> PlayerState {
-        let controller = &self.controller;
+        let controller = self.controller.lock();
         let queue = controller.queue();
         PlayerState {
             playing: controller.is_playing(),
@@ -1315,8 +1755,8 @@ impl Actor {
             return;
         }
         if let Some(sync) = &mut self.queue_sync {
-            sync.set_playing(false, self.controller.queue());
-            sync.flush(self.controller.queue());
+            sync.set_playing(false, self.controller.lock().queue());
+            sync.flush(self.controller.lock().queue());
         }
         self.run_sync_outputs();
         self.quit = Some(QuitWait::new(done));
@@ -1381,6 +1821,10 @@ impl Actor {
     fn handle_message(&mut self, message: Msg) {
         match message {
             Msg::Command(command) => self.command(command),
+            Msg::GroupWake(Wake::Touched) => {}
+            Msg::GroupWake(Wake::Transport(call)) => self.group_control.run_transport(call),
+            Msg::Group(event) => self.on_group_event(event),
+            Msg::GroupBrowserChanged => self.groups_dirty = true,
             Msg::Engine(deck, event) => {
                 let recorder = match deck {
                     DeckId::Primary => Some(&self.primary),
@@ -1390,11 +1834,11 @@ impl Actor {
                     recorder.record(&event);
                 }
                 if let EngineEvent::Position(sample) = &event
-                    && deck == self.controller.active_deck_id()
+                    && deck == self.controller.lock().active_deck_id()
                 {
                     self.clock_ns = sample.clock_ns;
                 }
-                self.controller.on_engine_event(deck, event);
+                self.controller.lock().on_engine_event(deck, event);
             }
             Msg::PasswordRead {
                 run,
@@ -1471,9 +1915,10 @@ impl Actor {
                 }
                 Err(error) => self.send(Update::RadioStationFailed(error.into())),
             },
-            Msg::CrossfadeTick => self.controller.on_crossfade_tick(),
+            Msg::CrossfadeTick => self.controller.lock().on_crossfade_tick(),
             Msg::SleepTick(run) if run == self.sleep_tick_run => {
-                self.sleep.tick(self.now_ms(), self.controller.is_playing());
+                self.sleep
+                    .tick(self.now_ms(), self.controller.lock().is_playing());
             }
             Msg::SleepRestore(run) if run == self.sleep_restore_run => {
                 self.sleep.on_restore_timeout();
@@ -1493,6 +1938,10 @@ impl Actor {
                 // No downloads in offline mode.
                 if let (Some(downloads), Some(offline)) = (&self.downloads, &self.offline) {
                     downloads.set_allowed(!offline.is_offline());
+                }
+                // A group needs the server for the songs, so it is not available in offline mode.
+                if let (Some(group), Some(offline)) = (&self.group, &self.offline) {
+                    group.set_available(offline.group_available());
                 }
             }
             Msg::DownloadsChanged => {}
@@ -1554,7 +2003,7 @@ impl Actor {
                 generation,
             } if epoch == self.epoch && self.sync_timers.is_current(timer, generation) => {
                 if let Some(sync) = &mut self.queue_sync {
-                    sync.on_timer(timer, self.controller.queue());
+                    sync.on_timer(timer, self.controller.lock().queue());
                 }
             }
             Msg::QueueRead { epoch, result } if epoch == self.epoch => {
@@ -1574,7 +2023,7 @@ impl Actor {
             } if epoch == self.epoch => self.undo_mark(failure, &previous),
             Msg::QueueSaved { epoch, result } if epoch == self.epoch => {
                 if let Some(sync) = &mut self.queue_sync {
-                    sync.on_save_finished(result, self.controller.queue());
+                    sync.on_save_finished(result, self.controller.lock().queue());
                 }
             }
             Msg::PlaysNotSaved { epoch, detail } if epoch == self.epoch => {
@@ -1649,7 +2098,7 @@ impl Actor {
             }
             Command::SetOfflineMode(manual) => {
                 if let Some(offline) = &self.offline {
-                    // Offline mode is refused while the device is in a group. The group is not part of the core yet.
+                    // The offline mode refuses the manual mode while the device is in a group: the state stays as it is.
                     offline.set_manual_offline(manual);
                 }
             }
@@ -1662,41 +2111,85 @@ impl Actor {
             Command::Play { song_ids, start } => {
                 let (songs, start) = self.resolve(&song_ids, start);
                 if !songs.is_empty() {
-                    self.controller.play_songs(songs, start);
+                    self.controller.lock().play_songs(songs, start);
                 }
             }
-            Command::PlayIndex(row) => self.controller.play_index(row),
-            Command::Pause => self.controller.pause(),
-            Command::Resume => self.controller.play(),
-            Command::TogglePlayPause => self.controller.toggle_play_pause(),
-            Command::Stop => self.controller.stop(),
-            Command::Next => self.controller.next(),
-            Command::Previous => self.controller.previous(),
-            Command::Seek { position_ms } => self.controller.seek(position_ms),
-            Command::SetVolume(percent) => self.controller.set_volume(percent),
-            Command::SetSpeed(speed) => self.controller.set_speed(speed),
+            Command::PlayIndex(row) => self.controller.lock().play_index(row),
+            Command::Pause => self.controller.lock().pause(),
+            Command::Resume => self.controller.lock().play(),
+            Command::TogglePlayPause => self.controller.lock().toggle_play_pause(),
+            Command::Stop => self.controller.lock().stop(),
+            Command::Next => self.controller.lock().next(),
+            Command::Previous => self.controller.lock().previous(),
+            Command::Seek { position_ms } => self.controller.lock().seek(position_ms),
+            Command::SetVolume(percent) => self.controller.lock().set_volume(percent),
+            Command::SetSpeed(speed) => self.controller.lock().set_speed(speed),
             Command::SetShuffle(shuffle) => {
-                self.controller.set_shuffle(shuffle);
+                self.controller.lock().set_shuffle(shuffle);
                 // The song after the current one can change.
-                self.sleep.on_queue_changed(self.controller.queue());
+                self.sleep.on_queue_changed(self.controller.lock().queue());
             }
             Command::SetRepeat(repeat) => {
-                self.controller.set_repeat(repeat);
-                self.sleep.on_queue_changed(self.controller.queue());
+                self.controller.lock().set_repeat(repeat);
+                self.sleep.on_queue_changed(self.controller.lock().queue());
             }
             // The actor does not set `stop_flag_seen` here: `check_stop_flag` tells the sleep timer about the change.
             Command::SetStopAfterCurrent(stop) => self
                 .controller
+                .lock()
                 .mutate_queue(|queue| queue.set_stop_after_current(stop)),
             Command::QueueAppend { song_ids } => {
                 let (songs, _) = self.resolve(&song_ids, 0);
-                self.controller.mutate_queue(|queue| queue.append(songs));
+                if self.in_group() {
+                    self.with_group(|group| group.enqueue(&songs, Placement::End));
+                } else {
+                    self.controller
+                        .lock()
+                        .mutate_queue(|queue| queue.append(songs));
+                }
             }
             Command::QueuePlayNext { song_ids } => {
                 let (songs, _) = self.resolve(&song_ids, 0);
-                self.controller.mutate_queue(|queue| queue.play_next(songs));
+                if self.in_group() {
+                    self.with_group(|group| group.enqueue(&songs, Placement::AfterCurrent));
+                } else {
+                    self.controller
+                        .lock()
+                        .mutate_queue(|queue| queue.play_next(songs));
+                }
             }
-            Command::QueueRemove { entry_ids } => self.controller.mutate_queue(|queue| {
+            // In a group the queue of the player mirrors the queue of the group: an edit goes to the group, and the mirror follows.
+            Command::QueueRemove { entry_ids } if self.in_group() => {
+                let items: Vec<u64> = entry_ids
+                    .iter()
+                    .filter_map(|entry_id| self.group_item_of_entry(*entry_id))
+                    .collect();
+                for item_id in items {
+                    self.with_group(|group| group.remove(item_id));
+                }
+            }
+            Command::QueueMove { entry_id, to } if self.in_group() => {
+                if let Some(item_id) = self.group_item_of_entry(entry_id)
+                    && let Some(group) = &self.group
+                {
+                    let others: Vec<u64> = group
+                        .state()
+                        .queue
+                        .iter()
+                        .map(|item| item.item_id)
+                        .filter(|id| *id != item_id)
+                        .collect();
+                    let after = to.checked_sub(1).map_or(0, |row| {
+                        others
+                            .get(row.min(others.len().saturating_sub(1)))
+                            .copied()
+                            .unwrap_or(0)
+                    });
+                    group.move_item(item_id, after);
+                }
+            }
+            Command::QueueClear if self.in_group() => self.with_group(GroupPlayback::clear),
+            Command::QueueRemove { entry_ids } => self.controller.lock().mutate_queue(|queue| {
                 let mut rows: Vec<usize> = queue
                     .entries()
                     .iter()
@@ -1710,7 +2203,7 @@ impl Actor {
                     queue.remove_at(row);
                 }
             }),
-            Command::QueueMove { entry_id, to } => self.controller.mutate_queue(|queue| {
+            Command::QueueMove { entry_id, to } => self.controller.lock().mutate_queue(|queue| {
                 if let Some(from) = queue
                     .entries()
                     .iter()
@@ -1719,12 +2212,71 @@ impl Actor {
                     queue.move_entry(from, to);
                 }
             }),
-            Command::QueueClear => self.controller.mutate_queue(PlayQueue::clear),
+            Command::QueueClear => self.controller.lock().mutate_queue(PlayQueue::clear),
             Command::SetScrobbleEnabled(enabled) => self.scrobbler.set_enabled(enabled),
             Command::SetPrivateMode(private_mode) => self.scrobbler.set_private_mode(private_mode),
             Command::Star { kind, id } => self.set_starred(kind, id, true),
             Command::Unstar { kind, id } => self.set_starred(kind, id, false),
             Command::SetRating { song_id, rating } => self.set_rating(song_id, rating),
+            Command::GroupHost {
+                group_name,
+                display_name,
+                mode,
+                port,
+            } => self.group_host(&group_name, &display_name, mode, port),
+            Command::GroupJoin {
+                address,
+                port,
+                key,
+                name,
+            } => self.group_join(&address, port, &key, &name),
+            Command::GroupLeave => {
+                if let Some(group) = &self.group {
+                    group.leave();
+                }
+            }
+            Command::GroupSetMode(mode) => self.with_group(|group| group.set_mode(mode)),
+            Command::GroupKick { member_id } => self.with_group(|group| group.kick(member_id)),
+            Command::GroupSetMute(muted) => self.with_group(|group| group.set_mute(muted)),
+            Command::GroupSetLatencyOffset(offset_ms) => {
+                self.with_group(|group| group.set_latency_offset_ms(offset_ms));
+            }
+            Command::GroupSuggest { song_id } => {
+                let (songs, _) = self.resolve(&[song_id], 0);
+                if let Some(song) = songs.first() {
+                    self.with_group(|group| group.suggest(song));
+                }
+            }
+            Command::GroupAccept {
+                suggestion_id,
+                at_end,
+            } => self.with_group(|group| group.accept(suggestion_id, at_end)),
+            Command::GroupReject { suggestion_id } => {
+                self.with_group(|group| group.reject(suggestion_id));
+            }
+            Command::GroupWithdraw { suggestion_id } => {
+                self.with_group(|group| group.withdraw(suggestion_id));
+            }
+            Command::GroupRemove { item_id } => self.with_group(|group| group.remove(item_id)),
+            Command::GroupMove {
+                item_id,
+                after_item_id,
+            } => self.with_group(|group| group.move_item(item_id, after_item_id)),
+            Command::GroupPlayItem { item_id } => {
+                self.with_group(|group| group.play_item(item_id));
+            }
+            Command::GroupClear => self.with_group(GroupPlayback::clear),
+            Command::GroupStartBrowsing => {
+                if !self
+                    .group
+                    .as_ref()
+                    .is_some_and(GroupPlayback::start_browsing)
+                {
+                    self.send(Update::GroupEvent(GroupEvent::BrowsingUnavailable));
+                }
+                self.groups_dirty = true;
+            }
+            Command::GroupStopBrowsing => self.with_group(GroupPlayback::stop_browsing),
             Command::SetRestoreQueue(restore) => self.restore_queue = restore,
             Command::SetQueueWriteInterval(seconds) => self.set_queue_write_interval(seconds),
             Command::SetMaxStreamBitRate(kbps) => self.set_max_stream_bit_rate(kbps),
@@ -1735,13 +2287,16 @@ impl Actor {
                 comment,
             } => self.create_bookmark(song_id, position_ms, &comment),
             Command::BookmarkCurrent { comment } => {
-                let song = self
-                    .controller
-                    .has_song()
-                    .then(|| self.controller.queue().current_song().cloned())
-                    .flatten();
+                let (song, position_ms) = {
+                    let controller = self.controller.lock();
+                    let song = controller
+                        .has_song()
+                        .then(|| controller.queue().current_song().cloned())
+                        .flatten();
+                    (song, controller.position_ms())
+                };
                 if let Some(song) = song.filter(|song| !song.id.is_empty() && !song.is_radio()) {
-                    self.create_bookmark(song.id, self.controller.position_ms(), &comment);
+                    self.create_bookmark(song.id, position_ms, &comment);
                 }
             }
             Command::PlayRadio {
@@ -1765,19 +2320,25 @@ impl Actor {
             Command::DeleteRadioStation { id } => self.delete_radio_station(id),
             Command::PlayBookmark { song, position_ms } => self.play_bookmark(*song, position_ms),
             Command::StartSleepTimer { minutes } => {
-                self.sleep
-                    .start_minutes(minutes, self.now_ms(), self.controller.is_playing());
+                self.sleep.start_minutes(
+                    minutes,
+                    self.now_ms(),
+                    self.controller.lock().is_playing(),
+                );
             }
             Command::StartSleepTimerAtEnd(mode) => {
-                self.sleep.start_at_end(mode, self.controller.queue());
+                self.sleep
+                    .start_at_end(mode, self.controller.lock().queue());
             }
             Command::CancelSleepTimer => self.sleep.cancel(),
             Command::ToggleSleepTimer => {
                 self.sleep
-                    .toggle(self.now_ms(), self.controller.is_playing());
+                    .toggle(self.now_ms(), self.controller.lock().is_playing());
             }
-            Command::SetCrossfadeSeconds(seconds) => self.controller.set_crossfade_seconds(seconds),
-            Command::SetReplayGain(settings) => self.controller.set_replay_gain(settings),
+            Command::SetCrossfadeSeconds(seconds) => {
+                self.controller.lock().set_crossfade_seconds(seconds)
+            }
+            Command::SetReplayGain(settings) => self.controller.lock().set_replay_gain(settings),
             Command::SetEqualizerEnabled(enabled) => self.update_equalizer(EqSettings {
                 enabled,
                 ..self.equalizer
@@ -1807,6 +2368,53 @@ impl Actor {
                     .filter(|preset| !preset.is_built_in())
                     .collect();
             }
+        }
+    }
+
+    fn with_group(&self, action: impl FnOnce(&GroupPlayback<GroupClock>)) {
+        if let Some(group) = &self.group {
+            action(group);
+        }
+    }
+
+    fn in_group(&self) -> bool {
+        self.group.as_ref().is_some_and(GroupPlayback::in_group)
+    }
+
+    /// The id of the group item for an entry of the queue of the player. The rows of the queue of the player are the rows of the
+    /// queue of the group.
+    fn group_item_of_entry(&self, entry_id: u64) -> Option<u64> {
+        let row = self
+            .controller
+            .lock()
+            .queue()
+            .entries()
+            .iter()
+            .position(|entry| entry.id == entry_id)?;
+        self.group
+            .as_ref()?
+            .state()
+            .queue
+            .get(row)
+            .map(|item| item.item_id)
+    }
+
+    /// Start a group. The group does nothing when it is not available: it sends `GroupEvent::Unavailable`.
+    fn group_host(&mut self, group_name: &str, display_name: &str, mode: GroupMode, port: u16) {
+        let Some(group) = &self.group else {
+            self.send(Update::GroupEvent(GroupEvent::Unavailable));
+            return;
+        };
+        // A group that is not available sends its own event.
+        if !group.host(group_name, display_name, mode, port) && group.is_available() {
+            self.send(Update::GroupEvent(GroupEvent::HostFailed));
+        }
+    }
+
+    fn group_join(&mut self, address: &str, port: u16, key: &str, name: &str) {
+        match &self.group {
+            Some(group) => group.join(address, port, key, name),
+            None => self.send(Update::GroupEvent(GroupEvent::Unavailable)),
         }
     }
 
@@ -2250,7 +2858,7 @@ impl Actor {
     /// Change the copies of an item in the play queue. The library cache is not part of this.
     fn apply_star(&mut self, kind: ItemKind, id: &str, starred_at: &str) {
         if kind == ItemKind::Song {
-            self.controller.mutate_queue(|queue| {
+            self.controller.lock().mutate_queue(|queue| {
                 queue.update_song(id, |song| song.starred_at = starred_at.to_owned());
             });
         }
@@ -2258,6 +2866,7 @@ impl Actor {
 
     fn apply_rating(&mut self, id: &str, rating: i32) {
         self.controller
+            .lock()
             .mutate_queue(|queue| queue.update_song(id, |song| song.rating = rating));
     }
 
@@ -2453,6 +3062,10 @@ impl Actor {
         if self.client_for_write().is_none() {
             return;
         }
+        if self.in_group() {
+            self.notice(NoticeCode::NotAvailableInGroup, String::new());
+            return;
+        }
         let address = normalized_http_url(stream_url);
         if address.is_empty() {
             self.notice(NoticeCode::RadioAddressInvalid, String::new());
@@ -2469,29 +3082,37 @@ impl Actor {
             cover_art_id,
             ..Song::default()
         };
-        self.controller.play_songs(vec![song], 0);
+        self.controller.lock().play_songs(vec![song], 0);
     }
 
     fn play_bookmark(&mut self, song: Song, position_ms: i64) {
+        if self
+            .group
+            .as_ref()
+            .is_some_and(|group| group.in_group() && !group.can_control())
+        {
+            self.notice(NoticeCode::HostControlsGroup, String::new());
+            return;
+        }
         if song.id.is_empty() {
             return;
         }
-        let is_current = self.controller.has_song()
-            && self
-                .controller
+        let mut controller = self.controller.lock();
+        let is_current = controller.has_song()
+            && controller
                 .queue()
                 .current_song()
                 .is_some_and(|current| current.id == song.id);
         if is_current {
-            self.controller.seek(position_ms);
-            if !self.controller.is_playing() {
-                self.controller.play();
+            controller.seek(position_ms);
+            if !controller.is_playing() {
+                controller.play();
             }
             return;
         }
-        self.controller.play_songs(vec![song], 0);
+        controller.play_songs(vec![song], 0);
         if position_ms > 0 {
-            self.controller.seek(position_ms);
+            controller.seek(position_ms);
         }
     }
 
@@ -2503,7 +3124,7 @@ impl Actor {
         }
         self.shared.max_bit_rate.store(kbps, Ordering::Relaxed);
         // The address of the next song holds the limit.
-        self.controller.refresh_next();
+        self.controller.lock().refresh_next();
     }
 
     fn set_queue_write_interval(&mut self, seconds: i32) {
@@ -2527,6 +3148,7 @@ impl Actor {
         } else {
             sync.skip_restore();
         }
+        sync.set_suspended(self.queue_sync_suspended);
         self.queue_sync = Some(sync);
     }
 
@@ -2614,6 +3236,7 @@ impl Actor {
         self.restoring = true;
         let row = usize::try_from(stored.current_index).unwrap_or(0);
         self.controller
+            .lock()
             .restore(stored.songs, row, stored.position_ms);
         self.drain_controller_events();
         self.restoring = false;
@@ -2809,11 +3432,17 @@ impl Actor {
         self.end_sync();
         self.shared.set(None);
         self.server = None;
+        // The group belongs to one server: the stream addresses and the song ids are the ones of this server.
+        if let Some(group) = &self.group
+            && (group.in_group() || group.is_joining())
+        {
+            group.leave();
+        }
         // The songs of the old server mean nothing to the new server.
         self.queue_sync = None;
         self.sync_timers.stop_all();
-        self.controller.stop();
-        self.controller.mutate_queue(PlayQueue::clear);
+        self.controller.lock().stop();
+        self.controller.lock().mutate_queue(PlayQueue::clear);
         if let Some(offline) = &self.offline {
             offline.set_client(None);
         }

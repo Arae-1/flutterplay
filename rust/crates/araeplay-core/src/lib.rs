@@ -9,6 +9,9 @@ mod core;
 #[cfg(test)]
 mod core_tests;
 mod covers;
+mod group_control;
+#[cfg(test)]
+mod group_sim;
 mod library;
 mod listdiff;
 mod lrclib;
@@ -29,9 +32,11 @@ pub use listdiff::ListDiff;
 pub use lyrics::{Lyrics, LyricsRequest, LyricsResult, LyricsSource, current_line_index};
 pub use types::{
     Command, CoreConfig, CoreError, DownloadsState, EqSettings, EqualizerPreset, EqualizerState,
-    ErrorCode, FileProgress, MarkChange, MarkFailure, MoveProgress, Notice, NoticeCode,
-    OfflineKind, OfflineState, Overview, PageRequest, PinError, PinFailure, PinKind, PinRequest,
-    Platform, PlayerFactory, PlayerState, ReplayGainSettings, RootProblem, ScrobbleState,
-    SessionPhase, SessionState, SleepTimerMode, SleepTimerState, StopReason, StorageMoveError,
-    StoredOfflineSettings, SyncPhase, Update,
+    ErrorCode, FileProgress, FoundGroup, FoundGroupStatus, GroupClock, GroupCommandResult,
+    GroupError, GroupEvent, GroupMember, GroupMemberAction, GroupMode, GroupPlatform,
+    GroupQueueItem, GroupRole, GroupSong, GroupState, GroupSuggestion, MarkChange, MarkFailure,
+    MoveProgress, Notice, NoticeCode, OfflineKind, OfflineState, Overview, PageRequest, PinError,
+    PinFailure, PinKind, PinRequest, Platform, PlayerFactory, PlayerState, ReplayGainSettings,
+    RootProblem, ScrobbleState, SessionPhase, SessionState, SleepTimerMode, SleepTimerState,
+    StopReason, StorageMoveError, StoredOfflineSettings, SuggestionEnd, SyncPhase, Update,
 };

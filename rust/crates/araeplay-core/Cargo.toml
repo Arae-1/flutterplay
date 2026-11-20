@@ -11,6 +11,9 @@ crate-type = ["rlib"]
 
 [dependencies]
 araeplay_api = { path = "../araeplay-api", features = ["reqwest-transport"] }
+araeplay_group = { path = "../araeplay-group" }
+araeplay_group_discovery = { path = "../araeplay-group-discovery" }
+araeplay_group_sync = { path = "../araeplay-group-sync" }
 araeplay_lrc = { path = "../araeplay-lrc" }
 araeplay_offline = { path = "../araeplay-offline" }
 araeplay_platform = { path = "../araeplay-platform" }

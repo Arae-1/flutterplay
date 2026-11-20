@@ -6,10 +6,17 @@ use std::fmt;
 use std::sync::Arc;
 
 use araeplay_api::HttpTransport;
-use araeplay_platform::{AudioPlayer, Paths, PlayerEvents, SecretStore};
+use araeplay_group_sync::Clock;
+use araeplay_platform::{
+    AudioPlayer, DiscoveryBrowser, DiscoveryPublisher, Paths, PlayerEvents, SecretStore,
+};
 use araeplay_queue::{QueueEntry, RepeatMode};
 use araeplay_types::{ApiError, ErrorKind, ItemKind, Song};
 
+pub use araeplay_group::{
+    CommandResult as GroupCommandResult, GroupMode, GroupPlaybackRole as GroupRole,
+    GuestTransportError as GroupError, NoticeAction as GroupMemberAction, SuggestionEnd,
+};
 pub use araeplay_offline::{
     FileProgress, MoveProgress, Overview, PinError, PinKind, RootProblem, StopReason,
     StorageMoveError,
@@ -34,6 +41,20 @@ impl Default for CoreConfig {
 /// Makes the audio player. The core gives the sink for the events of the player.
 pub type PlayerFactory = Box<dyn FnOnce(Arc<dyn PlayerEvents>) -> Arc<dyn AudioPlayer> + Send>;
 
+/// The clock of the group. Only the difference between two readings has a meaning. The clock of a position sample of the
+/// player and this clock shall be the same clock.
+pub type GroupClock = Arc<dyn Clock + Send + Sync>;
+
+/// What the core needs for a group. The clock belongs to the platform: the core never reads a system clock.
+#[derive(Clone)]
+pub struct GroupPlatform {
+    pub clock: GroupClock,
+    /// Announces the group of the host on the network. Without it the host is not announced.
+    pub publisher: Option<Arc<dyn DiscoveryPublisher>>,
+    /// Finds the groups on the network. Without it the device cannot search.
+    pub browser: Option<Arc<dyn DiscoveryBrowser>>,
+}
+
 /// The parts that the platform gives to the core.
 pub struct Platform {
     pub paths: Arc<dyn Paths>,
@@ -44,6 +65,8 @@ pub struct Platform {
     pub secondary_player: Option<PlayerFactory>,
     /// The HTTP transport. `None` selects the transport on reqwest.
     pub transport: Option<Arc<dyn HttpTransport>>,
+    /// The group. Without it the device cannot host a group and cannot join one.
+    pub group: Option<GroupPlatform>,
 }
 
 /// The reason for a failure.
@@ -335,6 +358,10 @@ pub enum NoticeCode {
     RadioStationUpdated,
     /// The server deleted a radio station. The detail is the id of the station.
     RadioStationDeleted,
+    /// The action is not possible in a group: the radio station would replace the queue of the group.
+    NotAvailableInGroup,
+    /// The host controls the queue of the group, so this device cannot play the song.
+    HostControlsGroup,
 }
 
 /// An event for the user, with a code and the parameters. The UI translates it.
@@ -359,6 +386,177 @@ pub struct MarkFailure {
     pub kind: ItemKind,
     pub item_id: String,
     pub error: CoreError,
+}
+
+/// A song of a group. The text comes from the device that put the song in the queue.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct GroupSong {
+    pub song_id: String,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    /// The length that the server of the other device gave. 0 when it is not known.
+    pub duration_ms: i64,
+}
+
+/// An item of the queue of the group. The item id is the same on all devices.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupQueueItem {
+    pub item_id: u64,
+    pub song: GroupSong,
+    /// The name of the member that put the song in the queue.
+    pub added_by: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupMember {
+    /// 0 is the host.
+    pub member_id: u32,
+    pub name: String,
+}
+
+/// A song that a member suggests in the mode "host controls".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupSuggestion {
+    pub suggestion_id: u64,
+    pub member_id: u32,
+    pub member_name: String,
+    pub song: GroupSong,
+}
+
+/// The state of the group of this device, as the group knows it. Outside of a group the lists are empty.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GroupState {
+    pub role: GroupRole,
+    /// True when this device hosts a group, or has joined one.
+    pub in_group: bool,
+    /// True while a join is under way.
+    pub joining: bool,
+    /// True while a member has lost the connection to the host and joins again. `in_group` stays true.
+    pub reconnecting: bool,
+    /// False while the core cannot host or join a group (offline mode, or no group in the platform).
+    pub available: bool,
+    pub mode: GroupMode,
+    /// True when the user can change the queue and the transport. A member cannot in the mode "host controls".
+    pub can_control: bool,
+    pub group_name: String,
+    /// The join key of the host. Empty for a member.
+    pub join_key: String,
+    /// The port of the host. 0 for a device that does not host.
+    pub port: u16,
+    /// The id of this device in the group. 0 for the host.
+    pub self_id: u32,
+    pub shuffle: bool,
+    pub repeat: RepeatMode,
+    /// The output of this device is muted. The mute ends when the device leaves.
+    pub muted: bool,
+    pub latency_offset_ms: i32,
+    /// Member: the probe at the join says that the group may use another server.
+    pub other_server_suspected: bool,
+    pub current_item_id: u64,
+    pub playing: bool,
+    pub members: Vec<GroupMember>,
+    pub queue: Vec<GroupQueueItem>,
+    pub suggestions: Vec<GroupSuggestion>,
+}
+
+impl Default for GroupState {
+    fn default() -> Self {
+        Self {
+            role: GroupRole::None,
+            in_group: false,
+            joining: false,
+            reconnecting: false,
+            available: true,
+            mode: GroupMode::default(),
+            can_control: true,
+            group_name: String::new(),
+            join_key: String::new(),
+            port: 0,
+            self_id: 0,
+            shuffle: false,
+            repeat: RepeatMode::default(),
+            muted: false,
+            latency_offset_ms: 0,
+            other_server_suspected: false,
+            current_item_id: 0,
+            playing: false,
+            members: Vec::new(),
+            queue: Vec::new(),
+            suggestions: Vec::new(),
+        }
+    }
+}
+
+/// Whether a group that the device found on the network can be joined.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FoundGroupStatus {
+    Joinable,
+    /// The group uses an unknown discovery format.
+    VersionMismatch,
+    /// The host closed the join window.
+    Locked,
+}
+
+/// A group of another device that the search on the network found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoundGroup {
+    /// A key that is unique for the group on the network.
+    pub key: String,
+    /// The name of the group. When the group has no name, the name of the host.
+    pub name: String,
+    pub addresses: Vec<std::net::IpAddr>,
+    pub port: u16,
+    pub member_count: i32,
+    pub status: FoundGroupStatus,
+}
+
+/// An event of the group for the user. The UI translates it. Names and song data are data, not text of the UI.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GroupEvent {
+    /// `GroupHost` or `GroupJoin` did nothing: the group is not available (offline mode, or no group in the platform).
+    Unavailable,
+    /// `GroupHost` did not start a group: the device cannot listen, or it is in a group already.
+    HostFailed,
+    /// `GroupStartBrowsing` did nothing: the platform has no discovery service.
+    BrowsingUnavailable,
+    /// A member that had lost the connection is in the group again.
+    Reconnected,
+    /// A member used the transport or cleared the queue.
+    MemberAction {
+        member_name: String,
+        action: GroupMemberAction,
+    },
+    MemberJoined(String),
+    MemberLeft(String),
+    SuggestionAdded(GroupSuggestion),
+    /// A member in the mode "host controls" used the queue functions, and the songs went to the host as suggestions.
+    /// The number is the number of songs.
+    Suggested(usize),
+    SuggestionResolved {
+        suggestion: GroupSuggestion,
+        end: SuggestionEnd,
+    },
+    /// A command did not work. For `Stale`, `PlayWins`, and `SeekTaken` the name is the name of the member whose command won.
+    CommandRefused {
+        reason: GroupCommandResult,
+        winner_name: String,
+    },
+    /// This device cannot play a song. It stays silent for this song and stays in the group. The reason is the text of the player.
+    SongSkippedLocally {
+        song_id: String,
+        title: String,
+        reason: String,
+    },
+    /// The group ended for this device: the host ended it, the host removed the device, or the connection was lost.
+    SessionEnded(GroupError),
+    JoinFailed(GroupError),
+    JoinKeyRotated(String),
+    /// Member: the probe at the join ended. `checked` is the number of songs that gave an answer. The join is never blocked.
+    ServerProbeFinished {
+        matched: usize,
+        checked: usize,
+    },
 }
 
 /// What the core pushes to the UI.
@@ -399,6 +597,11 @@ pub enum Update {
         revision: u64,
     },
     Notice(Notice),
+    /// The state of the group, sent after each change.
+    Group(GroupState),
+    GroupEvent(GroupEvent),
+    /// The groups on the network, while the search runs. The list is complete: it replaces the earlier list.
+    GroupsFound(Vec<FoundGroup>),
 }
 
 /// The input of the UI. A command never returns state.
@@ -612,6 +815,69 @@ pub enum Command {
         song_id: String,
         rating: i32,
     },
+    /// Start a group. The port 0 selects a free port. The group name is the label of the group. The display name is the name
+    /// of the host in the member list and in the queue. A start that does not work gives `GroupEvent::HostFailed`. In offline mode
+    /// the answer is `GroupEvent::Unavailable`. In a group, the queue of the player is the queue of the group, and the own
+    /// queue comes back when the device leaves.
+    GroupHost {
+        group_name: String,
+        display_name: String,
+        mode: GroupMode,
+        port: u16,
+    },
+    /// Join the group of a host. The result is `GroupState::in_group`, or `GroupEvent::JoinFailed`.
+    GroupJoin {
+        address: String,
+        port: u16,
+        key: String,
+        name: String,
+    },
+    /// Leave the group, or end it when this device is the host.
+    GroupLeave,
+    /// Host only: change the mode. A member gets `GroupEvent::CommandRefused`.
+    GroupSetMode(GroupMode),
+    /// Host only: remove a member. The join key changes.
+    GroupKick {
+        member_id: u32,
+    },
+    /// Mute the output of this device. The volume and the other devices stay the same. The mute ends when the device leaves.
+    GroupSetMute(bool),
+    /// The offset of the audio device of this device in milliseconds, from -500 to 500. A positive value plays later audio.
+    /// The core limits the value. The UI stores it and sends the stored value at the start.
+    GroupSetLatencyOffset(i32),
+    /// Mode "host controls": suggest a song of the library cache. The host accepts or rejects.
+    GroupSuggest {
+        song_id: String,
+    },
+    /// Host only: put a suggested song in the queue, at the end or after the current song.
+    GroupAccept {
+        suggestion_id: u64,
+        at_end: bool,
+    },
+    GroupReject {
+        suggestion_id: u64,
+    },
+    /// Withdraw a suggestion of this device.
+    GroupWithdraw {
+        suggestion_id: u64,
+    },
+    /// Remove an item of the queue of the group.
+    GroupRemove {
+        item_id: u64,
+    },
+    /// Move an item after another item. The id 0 puts it at the front.
+    GroupMove {
+        item_id: u64,
+        after_item_id: u64,
+    },
+    /// Play an item of the queue of the group.
+    GroupPlayItem {
+        item_id: u64,
+    },
+    GroupClear,
+    /// Start the search for groups on the network. The groups come as `Update::GroupsFound`.
+    GroupStartBrowsing,
+    GroupStopBrowsing,
 }
 
 /// A range of rows of a list.

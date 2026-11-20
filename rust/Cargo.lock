@@ -68,6 +68,9 @@ name = "araeplay_core"
 version = "0.1.0"
 dependencies = [
  "araeplay_api",
+ "araeplay_group",
+ "araeplay_group_discovery",
+ "araeplay_group_sync",
  "araeplay_lrc",
  "araeplay_offline",
  "araeplay_platform",
