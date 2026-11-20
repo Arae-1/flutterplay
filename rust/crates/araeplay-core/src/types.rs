@@ -36,6 +36,9 @@ pub struct Platform {
     pub paths: Arc<dyn Paths>,
     pub secrets: Arc<dyn SecretStore>,
     pub player: PlayerFactory,
+    /// The second player for the crossfade. Without it the core cannot crossfade, and the crossfade time has no effect.
+    /// The core gives it the sink for its events, like the first player.
+    pub secondary_player: Option<PlayerFactory>,
     /// The HTTP transport. `None` selects the transport on reqwest.
     pub transport: Option<Arc<dyn HttpTransport>>,
 }
@@ -249,6 +252,8 @@ pub struct PlayerState {
     pub has_next: bool,
     pub shuffle: bool,
     pub repeat: RepeatMode,
+    /// The seconds of the crossfade between two songs. 0 means off.
+    pub crossfade_seconds: i32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -400,6 +405,9 @@ pub enum Command {
     /// The most kilobits per second that a stream may have: 0 (no limit), 64, 96, 128, 192, 256, or 320. Another value does
     /// nothing. The server transcodes a song above the limit.
     SetMaxStreamBitRate(i32),
+    /// The seconds of the crossfade between two songs, from 0 (off) to 12. The core limits the value.
+    /// A crossfade needs `Platform::secondary_player`.
+    SetCrossfadeSeconds(i32),
     /// Set the ReplayGain options. The core limits the preamp and the fallback gain to their ranges.
     /// The new gain applies to the song that loads next. A song that plays keeps its gain.
     SetReplayGain(ReplayGainSettings),

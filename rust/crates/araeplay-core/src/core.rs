@@ -21,8 +21,8 @@ use araeplay_platform::{
     SecretError, SecretStore,
 };
 use araeplay_playback::{
-    AudioPlayerDeck, ControllerEvent, DeckId, EngineEvent, EqualizerPreset, PlaybackController,
-    SystemTrackerClock, built_in_equalizer_presets, equalizer,
+    AudioPlayerDeck, ControllerEvent, ControllerTimerCommand, DeckId, EngineEvent, EqualizerPreset,
+    PlaybackController, SystemTrackerClock, built_in_equalizer_presets, equalizer,
 };
 use araeplay_queue::{
     PlayQueue, PlayQueueSync, PlayQueueSyncTiming, QueueDiff, SavePayload, SyncOutput, SyncTimer,
@@ -161,13 +161,20 @@ impl Core {
         let (updates, update_receiver) = mpsc::unbounded_channel();
         let shared = Arc::new(Shared::default());
 
-        let paused = Arc::new(AtomicBool::new(false));
-        let player = (platform.player)(Arc::new(EventSink(commands.clone())));
-        let deck = Arc::new(AudioPlayerDeck::new(SharedPlayer {
-            inner: player,
-            paused: Arc::clone(&paused),
-        }));
-        let mut controller = PlaybackController::new(deck.clone(), PlayQueue::new());
+        let primary = DeckRecorder::new((platform.player)(Arc::new(EventSink(
+            commands.clone(),
+            DeckId::Primary,
+        ))));
+        let secondary = platform.secondary_player.map(|factory| {
+            DeckRecorder::new(factory(Arc::new(EventSink(
+                commands.clone(),
+                DeckId::Secondary,
+            ))))
+        });
+        let mut controller = PlaybackController::new(primary.deck.clone(), PlayQueue::new());
+        if let Some(secondary) = &secondary {
+            controller.set_secondary_player(Some(secondary.deck.clone()));
+        }
         let provider = Arc::clone(&shared);
         controller.set_stream_url_provider(Some(Box::new(move |song| provider.stream_url(song))));
         let provider = Arc::clone(&shared);
@@ -268,8 +275,9 @@ impl Core {
             sync_task: None,
             revision: 0,
             controller,
-            deck,
-            paused,
+            primary,
+            secondary,
+            crossfade_timer: None,
             clock_ns: 0,
             player_sent: None,
             player_sent_at: None,
@@ -342,7 +350,7 @@ struct Server {
 
 enum Msg {
     Command(Command),
-    Engine(EngineEvent),
+    Engine(DeckId, EngineEvent),
     PasswordRead {
         run: u64,
         profile: ServerProfile,
@@ -370,6 +378,8 @@ enum Msg {
     },
     /// The check timer of the play tracker ticks.
     ScrobbleTick,
+    /// A step of the crossfade ramp.
+    CrossfadeTick,
     /// The offline mode found the server again.
     WentOnline,
     /// The first check of the server found no server. The library cache is all that the core has.
@@ -439,24 +449,58 @@ enum Mark {
     Rating(i32),
 }
 
-/// Gives the events of the player to the actor.
-struct EventSink(mpsc::UnboundedSender<Msg>);
+/// Gives the events of one deck of the player to the actor.
+struct EventSink(mpsc::UnboundedSender<Msg>, DeckId);
 
 impl PlayerEvents for EventSink {
     fn position(&self, sample: PositionSample) {
-        let _ = self.0.send(Msg::Engine(EngineEvent::Position(sample)));
+        let _ = self
+            .0
+            .send(Msg::Engine(self.1, EngineEvent::Position(sample)));
     }
 
     fn state(&self, state: EngineState) {
-        let _ = self.0.send(Msg::Engine(EngineEvent::State(state)));
+        let _ = self.0.send(Msg::Engine(self.1, EngineEvent::State(state)));
     }
 
     fn track_changed(&self, token: u64) {
-        let _ = self.0.send(Msg::Engine(EngineEvent::TrackChanged(token)));
+        let _ = self
+            .0
+            .send(Msg::Engine(self.1, EngineEvent::TrackChanged(token)));
     }
 
     fn levels(&self, frame: araeplay_platform::AnalysisFrame) {
-        let _ = self.0.send(Msg::Engine(EngineEvent::Levels(frame)));
+        let _ = self.0.send(Msg::Engine(self.1, EngineEvent::Levels(frame)));
+    }
+}
+
+/// A deck of the controller and the last pause request of its player. The deck adapter needs the request to read the engine state.
+struct DeckRecorder {
+    deck: Arc<AudioPlayerDeck<SharedPlayer>>,
+    paused: Arc<AtomicBool>,
+}
+
+impl DeckRecorder {
+    fn new(player: Arc<dyn AudioPlayer>) -> Self {
+        let paused = Arc::new(AtomicBool::new(false));
+        Self {
+            deck: Arc::new(AudioPlayerDeck::new(SharedPlayer {
+                inner: player,
+                paused: Arc::clone(&paused),
+            })),
+            paused,
+        }
+    }
+
+    /// Record the state and the position that the deck adapter reports to the controller.
+    fn record(&self, event: &EngineEvent) {
+        match event {
+            EngineEvent::State(state) => self
+                .deck
+                .record_engine_state(state, self.paused.load(Ordering::Relaxed)),
+            EngineEvent::Position(sample) => self.deck.record_position(*sample),
+            _ => {}
+        }
     }
 }
 
@@ -540,8 +584,10 @@ struct Actor {
     revision: u64,
 
     controller: PlaybackController,
-    deck: Arc<AudioPlayerDeck<SharedPlayer>>,
-    paused: Arc<AtomicBool>,
+    primary: DeckRecorder,
+    /// The second deck for the crossfade. The platform may give none.
+    secondary: Option<DeckRecorder>,
+    crossfade_timer: Option<JoinHandle<()>>,
     clock_ns: i64,
     player_sent: Option<PlayerState>,
     player_sent_at: Option<Instant>,
@@ -743,7 +789,37 @@ impl Actor {
             }
             ControllerEvent::LoadingChanged(loading) => self.scrobbler.set_loading(loading),
             ControllerEvent::EngineSpeedChanged(speed) => self.scrobbler.set_speed(speed),
+            ControllerEvent::CrossfadeTimer(command) => self.crossfade_timer_command(command),
             _ => {}
+        }
+    }
+
+    fn crossfade_timer_command(&mut self, command: ControllerTimerCommand) {
+        if let Some(old) = self.crossfade_timer.take() {
+            old.abort();
+        }
+        if let ControllerTimerCommand::Start {
+            interval_ms,
+            single_shot,
+        } = command
+        {
+            let commands = self.commands.clone();
+            let interval = Duration::from_millis(interval_ms);
+            self.crossfade_timer = Some(self.handle.spawn(async move {
+                if single_shot {
+                    tokio::time::sleep(interval).await;
+                    let _ = commands.send(Msg::CrossfadeTick);
+                    return;
+                }
+                let mut ticks = tokio::time::interval(interval);
+                ticks.tick().await;
+                loop {
+                    ticks.tick().await;
+                    if commands.send(Msg::CrossfadeTick).is_err() {
+                        return;
+                    }
+                }
+            }));
         }
     }
 
@@ -884,24 +960,27 @@ impl Actor {
             has_next: controller.has_next(),
             shuffle: queue.shuffle(),
             repeat: queue.repeat(),
+            crossfade_seconds: controller.crossfade_seconds(),
         }
     }
 
     fn handle(&mut self, message: Msg) {
         match message {
             Msg::Command(command) => self.command(command),
-            Msg::Engine(event) => {
-                match &event {
-                    EngineEvent::State(state) => self
-                        .deck
-                        .record_engine_state(state, self.paused.load(Ordering::Relaxed)),
-                    EngineEvent::Position(sample) => {
-                        self.deck.record_position(*sample);
-                        self.clock_ns = sample.clock_ns;
-                    }
-                    _ => {}
+            Msg::Engine(deck, event) => {
+                let recorder = match deck {
+                    DeckId::Primary => Some(&self.primary),
+                    DeckId::Secondary => self.secondary.as_ref(),
+                };
+                if let Some(recorder) = recorder {
+                    recorder.record(&event);
                 }
-                self.controller.on_engine_event(DeckId::Primary, event);
+                if let EngineEvent::Position(sample) = &event
+                    && deck == self.controller.active_deck_id()
+                {
+                    self.clock_ns = sample.clock_ns;
+                }
+                self.controller.on_engine_event(deck, event);
             }
             Msg::PasswordRead {
                 run,
@@ -945,6 +1024,7 @@ impl Actor {
             }
             Msg::Sync { run, event } if run == self.sync_run => self.sync_event(event),
             Msg::ScrobbleTick => self.scrobbler.check(),
+            Msg::CrossfadeTick => self.controller.on_crossfade_tick(),
             Msg::WentOnline => {
                 // The stored queue could not be read at the start. The queue that the user made in the meantime wins.
                 if self.restore_queue
@@ -1147,6 +1227,7 @@ impl Actor {
             Command::SetRestoreQueue(restore) => self.restore_queue = restore,
             Command::SetQueueWriteInterval(seconds) => self.set_queue_write_interval(seconds),
             Command::SetMaxStreamBitRate(kbps) => self.set_max_stream_bit_rate(kbps),
+            Command::SetCrossfadeSeconds(seconds) => self.controller.set_crossfade_seconds(seconds),
             Command::SetReplayGain(settings) => self.controller.set_replay_gain(settings),
             Command::SetEqualizerEnabled(enabled) => self.update_equalizer(EqSettings {
                 enabled,

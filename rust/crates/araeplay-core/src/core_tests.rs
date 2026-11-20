@@ -82,6 +82,8 @@ impl AudioPlayer for SilentPlayer {
 /// What a `RecordingPlayer` was asked to do.
 #[derive(Default)]
 struct PlayerCalls {
+    /// The sink for the events of the player, so that a test can play the part of the engine.
+    events: Option<Arc<dyn PlayerEvents>>,
     loads: Vec<LoadRequest>,
     equalizers: Vec<Option<EqSettings>>,
     volumes: Vec<f32>,
@@ -176,12 +178,51 @@ impl Harness {
         commands: &[Command],
         player: crate::PlayerFactory,
     ) -> Self {
+        Self::connected_with_decks(transport, commands, player, None)
+    }
+
+    /// A core with two recording players. The second one is the deck for the crossfade.
+    fn connected_crossfade(
+        transport: Arc<RecordingTransport>,
+        commands: &[Command],
+    ) -> (Self, Arc<Mutex<PlayerCalls>>, Arc<Mutex<PlayerCalls>>) {
+        let factory = |calls: &Arc<Mutex<PlayerCalls>>| -> crate::PlayerFactory {
+            let calls = Arc::clone(calls);
+            Box::new(move |events| {
+                calls.lock().expect("lock").events = Some(Arc::clone(&events));
+                Arc::new(RecordingPlayer {
+                    events,
+                    calls,
+                    caps: PlayerCaps::default(),
+                })
+            })
+        };
+        let (first, second) = (
+            Arc::new(Mutex::new(PlayerCalls::default())),
+            Arc::new(Mutex::new(PlayerCalls::default())),
+        );
+        let harness = Self::connected_with_decks(
+            transport,
+            commands,
+            factory(&first),
+            Some(factory(&second)),
+        );
+        (harness, first, second)
+    }
+
+    fn connected_with_decks(
+        transport: Arc<RecordingTransport>,
+        commands: &[Command],
+        player: crate::PlayerFactory,
+        secondary_player: Option<crate::PlayerFactory>,
+    ) -> Self {
         let directory = tempfile::tempdir().expect("temporary directory");
         let paths = Arc::new(TempPaths(directory.path().to_path_buf()));
         let platform = Platform {
             paths,
             secrets: Arc::new(MemorySecrets(Mutex::default())),
             player,
+            secondary_player,
             transport: Some(transport.clone()),
         };
         let (core, updates) = Core::start(CoreConfig::default(), platform);
@@ -520,6 +561,7 @@ fn no_server_gives_a_failed_lookup() {
         paths: Arc::new(TempPaths(directory.path().to_path_buf())),
         secrets: Arc::new(MemorySecrets(Mutex::default())),
         player: Box::new(|events| Arc::new(SilentPlayer(events))),
+        secondary_player: None,
         transport: Some(transport),
     };
     let (core, _updates) = Core::start(CoreConfig::default(), platform);
@@ -896,5 +938,52 @@ fn a_preset_sets_the_gains_and_keeps_the_switches() {
         .send(Command::SetEqualizer(EqSettings::default()));
     harness.until("flat again", |h| {
         current_preset(h).as_deref() == Some("flat")
+    });
+}
+
+#[test]
+fn the_crossfade_time_is_limited_and_the_player_state_shows_it() {
+    let mut harness = Harness::connected(RecordingTransport::ok());
+    harness.core.send(Command::SetCrossfadeSeconds(99));
+    harness.until("the limit", |h| h.player.crossfade_seconds == 12);
+    harness.core.send(Command::SetCrossfadeSeconds(-3));
+    harness.until("off", |h| h.player.crossfade_seconds == 0);
+}
+
+fn engine_events(calls: &Arc<Mutex<PlayerCalls>>) -> Arc<dyn PlayerEvents> {
+    calls
+        .lock()
+        .expect("lock")
+        .events
+        .clone()
+        .expect("the core made the player")
+}
+
+#[test]
+fn the_next_song_starts_on_the_second_deck_and_the_first_deck_stops_after_the_fade() {
+    let transport = RecordingTransport::ok();
+    transport.route("getPlayQueue", &play_queue_answer(&["s1", "s2"], "s1", 0));
+    let (mut harness, first, second) =
+        Harness::connected_crossfade(transport, &[Command::SetCrossfadeSeconds(5)]);
+    harness.until("the restored queue", |h| h.queue.len() == 2);
+    harness.core.send(Command::PlayIndex(0));
+    harness.until("the first song", |_| !last_load_url(&first).is_empty());
+    assert!(last_load_url(&first).contains("id=s1"));
+    // The first player plays the song and is one second before its end (the songs are 200 seconds long).
+    let events = engine_events(&first);
+    events.state(EngineState::Ready);
+    events.position(araeplay_platform::PositionSample {
+        media_us: 199_000_000,
+        clock_ns: 1,
+    });
+    harness.until("the next song on the second deck", |_| {
+        last_load_url(&second).contains("id=s2")
+    });
+    harness.until("the next song is current", |h| {
+        h.player.queue_index == Some(1)
+    });
+    // The fade ends after its time. Then the first deck is stopped: it loads an empty address.
+    harness.until("the stop of the first deck", |_| {
+        last_load_url(&first).is_empty()
     });
 }
