@@ -148,7 +148,9 @@ impl Client {
                     | Update::Equalizer(_)
                     | Update::SleepTimer(_)
                     | Update::BookmarksChanged
-                    | Update::BookmarkFailed(_) => {}
+                    | Update::BookmarkFailed(_)
+                    | Update::RadioStationsChanged
+                    | Update::RadioStationFailed(_) => {}
                 }
             }
         })

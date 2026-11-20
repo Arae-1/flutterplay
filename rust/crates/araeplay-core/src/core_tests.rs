@@ -139,6 +139,9 @@ struct Harness {
     equalizer: Option<crate::EqualizerState>,
     sleep: Option<crate::SleepTimerState>,
     bookmark_changes: usize,
+    radio_changes: usize,
+    radio_failures: Vec<crate::CoreError>,
+    notice_details: Vec<(crate::NoticeCode, String)>,
     bookmark_failures: Vec<crate::CoreError>,
     _paths: tempfile::TempDir,
 }
@@ -251,6 +254,9 @@ impl Harness {
             equalizer: None,
             sleep: None,
             bookmark_changes: 0,
+            radio_changes: 0,
+            radio_failures: Vec::new(),
+            notice_details: Vec::new(),
             bookmark_failures: Vec::new(),
             _paths: directory,
         };
@@ -289,10 +295,15 @@ impl Harness {
                 Some(Update::MarkFailed(failure)) => self.failures.push(failure),
                 Some(Update::Offline(state)) => self.offline = state,
                 Some(Update::Downloads(state)) => self.downloads = state,
-                Some(Update::Notice(notice)) => self.notices.push(notice.code),
+                Some(Update::Notice(notice)) => {
+                    self.notices.push(notice.code);
+                    self.notice_details.push((notice.code, notice.detail));
+                }
                 Some(Update::PinFailed(failure)) => self.pin_failures.push(failure),
                 Some(Update::Queue(diff)) => diff.apply(&mut self.queue),
                 Some(Update::BookmarksChanged) => self.bookmark_changes += 1,
+                Some(Update::RadioStationsChanged) => self.radio_changes += 1,
+                Some(Update::RadioStationFailed(error)) => self.radio_failures.push(error),
                 Some(Update::BookmarkFailed(error)) => self.bookmark_failures.push(error),
                 Some(Update::SleepTimer(state)) => self.sleep = Some(state),
                 Some(Update::Equalizer(state)) => self.equalizer = Some(state),
@@ -1372,4 +1383,125 @@ fn a_change_of_the_replay_gain_reaches_the_song_that_plays() {
     });
     // The song does not load again.
     assert_eq!(calls.lock().expect("lock").loads.len(), loads);
+}
+
+#[test]
+fn a_radio_station_is_checked_and_then_created_changed_and_deleted_on_the_server() {
+    use crate::NoticeCode;
+
+    let transport = RecordingTransport::ok();
+    let mut harness = Harness::connected(Arc::clone(&transport));
+    // The name and the stream address are needed. The home page address must be valid when it is there.
+    for (name, stream, home) in [
+        ("  ", "http://radio.example/live", ""),
+        ("Radio", "ftp://radio.example/live", ""),
+        ("Radio", "", ""),
+    ] {
+        harness.core.send(Command::CreateRadioStation {
+            name: name.to_owned(),
+            stream_url: stream.to_owned(),
+            home_page_url: home.to_owned(),
+        });
+    }
+    harness.core.send(Command::CreateRadioStation {
+        name: "Radio".to_owned(),
+        stream_url: "http://radio.example/live".to_owned(),
+        home_page_url: "radio.example".to_owned(),
+    });
+    harness.until("the notices", |h| {
+        h.notices
+            .iter()
+            .filter(|code| **code == NoticeCode::RadioInputInvalid)
+            .count()
+            == 3
+            && h.notices.contains(&NoticeCode::RadioHomePageInvalid)
+    });
+    assert!(
+        transport
+            .queries_of("createInternetRadioStation")
+            .is_empty()
+    );
+
+    harness.core.send(Command::CreateRadioStation {
+        name: "  Radio One ".to_owned(),
+        stream_url: " http://radio.example/live ".to_owned(),
+        home_page_url: String::new(),
+    });
+    harness.until("the change", |h| h.radio_changes == 1);
+    let calls = transport.queries_of("createInternetRadioStation");
+    assert_eq!(calls.len(), 1);
+    assert!(calls[0].contains("name=Radio+One&") || calls[0].contains("name=Radio%20One&"));
+    assert!(calls[0].contains("streamUrl=http"), "{}", calls[0]);
+    assert!(!calls[0].contains("homepageUrl"), "{}", calls[0]);
+    assert!(harness.notices.contains(&NoticeCode::RadioStationCreated));
+
+    harness.core.send(Command::UpdateRadioStation {
+        id: "r1".to_owned(),
+        name: "Radio Two".to_owned(),
+        stream_url: "https://radio.example/two".to_owned(),
+        home_page_url: "https://radio.example".to_owned(),
+    });
+    harness.until("the second change", |h| h.radio_changes == 2);
+    let calls = transport.queries_of("updateInternetRadioStation");
+    assert!(
+        calls[0].contains("id=r1") && calls[0].contains("homepageUrl=https"),
+        "{}",
+        calls[0]
+    );
+    assert!(
+        harness
+            .notice_details
+            .contains(&(NoticeCode::RadioStationUpdated, "r1".to_owned()))
+    );
+
+    // An empty id does nothing.
+    harness
+        .core
+        .send(Command::DeleteRadioStation { id: String::new() });
+    harness.core.send(Command::UpdateRadioStation {
+        id: String::new(),
+        name: "Radio".to_owned(),
+        stream_url: "http://radio.example".to_owned(),
+        home_page_url: String::new(),
+    });
+    harness.core.send(Command::DeleteRadioStation {
+        id: "r1".to_owned(),
+    });
+    harness.until("the third change", |h| h.radio_changes == 3);
+    assert_eq!(transport.queries_of("deleteInternetRadioStation").len(), 1);
+    assert_eq!(transport.queries_of("updateInternetRadioStation").len(), 1);
+    assert!(
+        harness
+            .notice_details
+            .contains(&(NoticeCode::RadioStationDeleted, "r1".to_owned()))
+    );
+}
+
+#[test]
+fn a_refused_radio_call_gives_the_error_and_offline_mode_gives_a_notice() {
+    let transport = RecordingTransport::ok();
+    transport.route("deleteInternetRadioStation", SERVER_REFUSAL);
+    let mut harness = Harness::connected(Arc::clone(&transport));
+    harness.core.send(Command::DeleteRadioStation {
+        id: "r1".to_owned(),
+    });
+    harness.until("the refusal", |h| !h.radio_failures.is_empty());
+    assert_eq!(harness.radio_failures[0].api_code, 70);
+    assert_eq!(harness.radio_changes, 0);
+
+    harness.core.send(Command::SetOfflineMode(true));
+    harness.until("offline", |h| h.offline.kind == OfflineKind::Manual);
+    harness.core.send(Command::CreateRadioStation {
+        name: "Radio".to_owned(),
+        stream_url: "http://radio.example/live".to_owned(),
+        home_page_url: String::new(),
+    });
+    harness.until("the notice", |h| {
+        h.notices.contains(&crate::NoticeCode::OfflineNotPossible)
+    });
+    assert!(
+        transport
+            .queries_of("createInternetRadioStation")
+            .is_empty()
+    );
 }

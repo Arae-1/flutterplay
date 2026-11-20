@@ -294,6 +294,16 @@ pub enum NoticeCode {
     RadioAddressInvalid,
     /// The user must choose the folder of the offline files first. The core did not start the pin.
     FolderChoiceNeeded,
+    /// The name or the stream address of a radio station is missing or not valid. The core sent nothing to the server.
+    RadioInputInvalid,
+    /// The home page address of a radio station is not an http or https address with a host.
+    RadioHomePageInvalid,
+    /// The server created a radio station.
+    RadioStationCreated,
+    /// The server changed a radio station. The detail is the id of the station.
+    RadioStationUpdated,
+    /// The server deleted a radio station. The detail is the id of the station.
+    RadioStationDeleted,
 }
 
 /// An event for the user, with a code and the parameters. The UI translates it.
@@ -334,6 +344,10 @@ pub enum Update {
     BookmarksChanged,
     /// The server refused to store or delete a bookmark.
     BookmarkFailed(CoreError),
+    /// The radio stations on the server changed. The UI reads them again with `Core::radio_stations`.
+    RadioStationsChanged,
+    /// The server refused to create, change, or delete a radio station.
+    RadioStationFailed(CoreError),
     Offline(OfflineState),
     Downloads(DownloadsState),
     PinFailed(PinFailure),
@@ -485,6 +499,24 @@ pub enum Command {
         name: String,
         stream_url: String,
         cover_art_id: String,
+    },
+    /// Create a radio station on the server. The name is trimmed. The stream address must be an http or https address with a host.
+    /// The home page address can be empty. Not possible in offline mode.
+    CreateRadioStation {
+        name: String,
+        stream_url: String,
+        home_page_url: String,
+    },
+    /// Change a radio station on the server. The same rules as for `CreateRadioStation` apply. An empty id does nothing.
+    UpdateRadioStation {
+        id: String,
+        name: String,
+        stream_url: String,
+        home_page_url: String,
+    },
+    /// Delete a radio station on the server. An empty id does nothing. Not possible in offline mode.
+    DeleteRadioStation {
+        id: String,
     },
     SetEqualizerEnabled(bool),
     /// Set the preamp in dB. The core limits it to its range.

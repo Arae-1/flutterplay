@@ -438,6 +438,12 @@ enum Msg {
         epoch: u64,
         detail: String,
     },
+    /// The server answered a call that creates, changes, or deletes a radio station.
+    RadioDone {
+        epoch: u64,
+        change: RadioChange,
+        result: ApiResult<()>,
+    },
     SyncTimer {
         epoch: u64,
         timer: SyncTimer,
@@ -461,6 +467,13 @@ enum Msg {
         failure: MarkFailure,
         previous: Mark,
     },
+}
+
+/// What a call to the server did to a radio station. The id is empty after a create.
+enum RadioChange {
+    Created,
+    Updated(String),
+    Deleted(String),
 }
 
 /// The value of a mark: a time stamp text for a star, a number for a rating.
@@ -1182,6 +1195,22 @@ impl Actor {
                 }
                 Err(error) => self.send(Update::BookmarkFailed(error.into())),
             },
+            Msg::RadioDone {
+                epoch,
+                change,
+                result,
+            } if epoch == self.epoch => match result {
+                Ok(()) => {
+                    let (code, detail) = match change {
+                        RadioChange::Created => (NoticeCode::RadioStationCreated, String::new()),
+                        RadioChange::Updated(id) => (NoticeCode::RadioStationUpdated, id),
+                        RadioChange::Deleted(id) => (NoticeCode::RadioStationDeleted, id),
+                    };
+                    self.notice(code, detail);
+                    self.send(Update::RadioStationsChanged);
+                }
+                Err(error) => self.send(Update::RadioStationFailed(error.into())),
+            },
             Msg::CrossfadeTick => self.controller.on_crossfade_tick(),
             Msg::SleepTick(run) if run == self.sleep_tick_run => {
                 self.sleep.tick(self.now_ms(), self.controller.is_playing());
@@ -1424,6 +1453,18 @@ impl Actor {
                 cover_art_id,
             } => self.play_radio(station_id, name, &stream_url, cover_art_id),
             Command::DeleteBookmark { song_id } => self.delete_bookmark(song_id),
+            Command::CreateRadioStation {
+                name,
+                stream_url,
+                home_page_url,
+            } => self.create_radio_station(&name, &stream_url, &home_page_url),
+            Command::UpdateRadioStation {
+                id,
+                name,
+                stream_url,
+                home_page_url,
+            } => self.update_radio_station(id, &name, &stream_url, &home_page_url),
+            Command::DeleteRadioStation { id } => self.delete_radio_station(id),
             Command::PlayBookmark { song, position_ms } => self.play_bookmark(*song, position_ms),
             Command::StartSleepTimer { minutes } => {
                 self.sleep
@@ -1995,6 +2036,92 @@ impl Actor {
                 epoch,
                 song_id,
                 saved,
+                result,
+            });
+        });
+    }
+
+    /// The checks of a radio station that the user made: the name and the stream address are needed, and a home page address must be
+    /// valid when it is not empty. The result holds the values that go to the server. A failed check sends a notice.
+    fn checked_station(
+        &self,
+        name: &str,
+        stream_url: &str,
+        home_page_url: &str,
+    ) -> Option<(String, String, String)> {
+        let name = name.trim().to_owned();
+        let stream_url = normalized_http_url(stream_url);
+        if name.is_empty() || stream_url.is_empty() {
+            self.notice(NoticeCode::RadioInputInvalid, String::new());
+            return None;
+        }
+        let home_page_url = if home_page_url.trim().is_empty() {
+            String::new()
+        } else {
+            let normalized = normalized_http_url(home_page_url);
+            if normalized.is_empty() {
+                self.notice(NoticeCode::RadioHomePageInvalid, String::new());
+                return None;
+            }
+            normalized
+        };
+        Some((name, stream_url, home_page_url))
+    }
+
+    fn create_radio_station(&self, name: &str, stream_url: &str, home_page_url: &str) {
+        if self.server.is_none() {
+            return;
+        }
+        let Some(client) = self.client_for_write() else {
+            return;
+        };
+        let Some((name, stream_url, home_page_url)) =
+            self.checked_station(name, stream_url, home_page_url)
+        else {
+            return;
+        };
+        let call = client.create_internet_radio_station(&name, &stream_url, &home_page_url);
+        self.radio_call(RadioChange::Created, call);
+    }
+
+    fn update_radio_station(&self, id: String, name: &str, stream_url: &str, home_page_url: &str) {
+        if id.is_empty() || self.server.is_none() {
+            return;
+        }
+        let Some(client) = self.client_for_write() else {
+            return;
+        };
+        let Some((name, stream_url, home_page_url)) =
+            self.checked_station(name, stream_url, home_page_url)
+        else {
+            return;
+        };
+        let call = client.update_internet_radio_station(&id, &name, &stream_url, &home_page_url);
+        self.radio_call(RadioChange::Updated(id), call);
+    }
+
+    fn delete_radio_station(&self, id: String) {
+        if id.is_empty() || self.server.is_none() {
+            return;
+        }
+        let Some(client) = self.client_for_write() else {
+            return;
+        };
+        let call = client.delete_internet_radio_station(&id);
+        self.radio_call(RadioChange::Deleted(id), call);
+    }
+
+    fn radio_call(
+        &self,
+        change: RadioChange,
+        call: impl Future<Output = ApiResult<()>> + Send + 'static,
+    ) {
+        let (commands, epoch) = (self.commands.clone(), self.epoch);
+        self.handle.spawn(async move {
+            let result = call.await;
+            let _ = commands.send(Msg::RadioDone {
+                epoch,
+                change,
                 result,
             });
         });
