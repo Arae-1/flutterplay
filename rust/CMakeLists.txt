@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The Rust workspace. Corrosion builds the crates, and cxx-qt-cmake links them to the C++ targets.
+# The first configure needs the network (the two CMake projects below and the crates of Cargo.lock).
+# Later configures and builds use the sources that are in the build directory and in the cargo cache.
+include(FetchContent)
+
+# The pins. Corrosion is declared first, so cxx-qt-cmake uses this version and not its own.
+FetchContent_Declare(Corrosion
+    GIT_REPOSITORY https://github.com/corrosion-rs/corrosion.git
+    GIT_TAG v0.6.1
+    GIT_SHALLOW TRUE
+    UPDATE_DISCONNECTED TRUE)
+FetchContent_Declare(CxxQt
+    GIT_REPOSITORY https://github.com/KDAB/cxx-qt-cmake.git
+    GIT_TAG 0.10.0
+    GIT_SHALLOW TRUE
+    UPDATE_DISCONNECTED TRUE)
+
+# Corrosion does not read rust-toolchain.toml. Give it the pinned channel, so the build uses the toolchain of the file.
+file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/rust-toolchain.toml _araeplay_rust_channel REGEX "^channel *=")
+string(REGEX REPLACE "^channel *= *\"([^\"]+)\".*$" "\\1" Rust_TOOLCHAIN "${_araeplay_rust_channel}")
+message(STATUS "Rust toolchain of rust-toolchain.toml: ${Rust_TOOLCHAIN}")
+
+FetchContent_MakeAvailable(Corrosion CxxQt)
+
+cxx_qt_import_crate(
+    MANIFEST_PATH ${CMAKE_CURRENT_SOURCE_DIR}/Cargo.toml
+    CRATES araeplay_hello
+    LOCKED
+    QT_MODULES Qt6::Core)
+
+add_subdirectory(autotests)

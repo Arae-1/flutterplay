@@ -23,6 +23,8 @@ include(CTest)
 include(AraeplayModule)
 include(AraeplayBuildSpeed)
 
+cmake_dependent_option(ARAEPLAY_RUST "Build the Rust workspace (needs cargo)" ON "BUILD_TESTING" OFF)
+
 find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS
     Core DBus Gui Network Qml Quick QuickControls2 Sql Widgets WebSockets)
 if(BUILD_TESTING)
@@ -43,6 +45,9 @@ if(ARAEPLAY_PRECOMPILED_HEADERS)
     araeplay_setup_pch()
 endif()
 
+if(ARAEPLAY_RUST)
+    add_subdirectory(rust)
+endif()
 add_subdirectory(src)
 add_subdirectory(data)
 
