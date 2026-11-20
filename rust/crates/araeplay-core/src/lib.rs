@@ -6,9 +6,12 @@
 //! The core has no Qt type, no KDE type, no fixed file path, and no text for the user: it sends codes and values.
 
 mod core;
+#[cfg(test)]
+mod core_tests;
 mod library;
 mod listdiff;
 mod queries;
+mod queue_sync;
 mod scrobble;
 mod sync;
 #[cfg(test)]

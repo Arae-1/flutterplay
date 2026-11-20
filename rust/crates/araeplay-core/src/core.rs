@@ -20,21 +20,34 @@ use araeplay_platform::{
 use araeplay_playback::{
     AudioPlayerDeck, ControllerEvent, DeckId, EngineEvent, PlaybackController, SystemTrackerClock,
 };
-use araeplay_queue::PlayQueue;
-use araeplay_store::{LibraryStore, ProfileStore, ScrobbleStore};
-use araeplay_types::{ApiResult, ServerInfo, ServerProfile, Song};
+use araeplay_queue::{
+    PlayQueue, PlayQueueSync, PlayQueueSyncTiming, QueueDiff, SavePayload, SyncOutput, SyncTimer,
+    TimerCommand,
+};
+use araeplay_store::{
+    LibraryStore, PlayQueueCopy, PlayQueueCopyStore, ProfileStore, ScrobbleStore,
+};
+use araeplay_types::{
+    ApiError, ApiResult, ErrorKind, ServerInfo, ServerPlayQueue, ServerProfile, Song,
+};
 use tokio::runtime::{Builder, Handle, Runtime};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use crate::library::LibraryDb;
 use crate::listdiff::ListDiff;
+use crate::queue_sync::SyncTimers;
 use crate::scrobble::{ScrobbleAction, ScrobbleTarget, Scrobbler};
 use crate::sync::{LibrarySync, STATE_SYNCED_AT, SyncEvent};
 use crate::types::{
     Command, CoreConfig, CoreError, ErrorCode, Notice, NoticeCode, Platform, PlayerState,
     ScrobbleState, SessionPhase, SessionState, SyncPhase, Update,
 };
+
+/// The seconds between two writes of the queue to the server while a song plays, if the user sets none.
+const DEFAULT_QUEUE_WRITE_INTERVAL: i32 = 15;
+/// The values that the user can set for the seconds between two writes of the queue.
+const QUEUE_WRITE_INTERVALS: [i32; 5] = [5, 10, 15, 30, 60];
 
 /// The shortest time between two player updates: at most 20 a second.
 const PLAYER_UPDATE_INTERVAL: Duration = Duration::from_millis(50);
@@ -204,6 +217,11 @@ impl Core {
             scrobble_timer: None,
             scrobble_error: None,
             scrobble_sent: None,
+            queue_sync: None,
+            sync_timers: SyncTimers::default(),
+            restore_queue: true,
+            queue_write_interval: DEFAULT_QUEUE_WRITE_INTERVAL,
+            restoring: false,
         };
         runtime.spawn(async move {
             actor.start();
@@ -298,6 +316,23 @@ enum Msg {
     PlaysNotSaved {
         epoch: u64,
         detail: String,
+    },
+    SyncTimer {
+        epoch: u64,
+        timer: SyncTimer,
+        generation: u64,
+    },
+    QueueRead {
+        epoch: u64,
+        result: ApiResult<ServerPlayQueue>,
+    },
+    LocalQueueRead {
+        epoch: u64,
+        queue: ServerPlayQueue,
+    },
+    QueueSaved {
+        epoch: u64,
+        result: ApiResult<()>,
     },
 }
 
@@ -416,6 +451,15 @@ struct Actor {
     scrobble_timer: Option<JoinHandle<()>>,
     scrobble_error: Option<CoreError>,
     scrobble_sent: Option<ScrobbleState>,
+
+    /// The sync of the play queue with the server. It exists while a server is set up.
+    queue_sync: Option<PlayQueueSync>,
+    sync_timers: SyncTimers,
+    restore_queue: bool,
+    /// The seconds between two writes of the queue while a song plays.
+    queue_write_interval: i32,
+    /// True while the restored queue goes into the controller. Its changes are no edits of the user.
+    restoring: bool,
 }
 
 impl Actor {
@@ -443,30 +487,8 @@ impl Actor {
 
     /// Send the state values that have changed. A player update waits when the last one is younger than the interval.
     fn publish(&mut self) {
-        for event in self.controller.take_events() {
-            match event {
-                ControllerEvent::QueueDiff(diff) => {
-                    if let Some(diff) = ListDiff::from_queue(diff) {
-                        self.send(Update::Queue(diff));
-                    }
-                }
-                ControllerEvent::ErrorOccurred(detail) => {
-                    self.notice(NoticeCode::PlayerError, detail);
-                }
-                ControllerEvent::SongsSkipped(count) => {
-                    self.notice(NoticeCode::SongsSkipped, count.to_string());
-                }
-                ControllerEvent::NoSongCanPlay => {
-                    self.notice(NoticeCode::NoSongCanPlay, String::new());
-                }
-                ControllerEvent::PlayBegan(song) => self.scrobbler.begin(song),
-                ControllerEvent::PlayEnded => self.scrobbler.end(),
-                ControllerEvent::PlayingChanged(playing) => self.scrobbler.set_playing(playing),
-                ControllerEvent::LoadingChanged(loading) => self.scrobbler.set_loading(loading),
-                ControllerEvent::EngineSpeedChanged(speed) => self.scrobbler.set_speed(speed),
-                _ => {}
-            }
-        }
+        self.drain_controller_events();
+        self.run_sync_outputs();
         self.run_scrobble_actions();
         self.publish_scrobble_state();
         if self.session_sent.as_ref() != Some(&self.session) {
@@ -486,6 +508,72 @@ impl Actor {
             self.send(Update::Player(state));
         } else {
             self.player_pending = true;
+        }
+    }
+
+    /// Handle the events of the controller until it has no more. The handling can make new events.
+    fn drain_controller_events(&mut self) {
+        loop {
+            let events = self.controller.take_events();
+            if events.is_empty() {
+                return;
+            }
+            for event in events {
+                self.on_controller_event(event);
+            }
+        }
+    }
+
+    fn on_controller_event(&mut self, event: ControllerEvent) {
+        match event {
+            ControllerEvent::QueueDiff(diff) => {
+                // A change of the rows is an edit of the queue. A flag or a changed entry is not.
+                let edit = !matches!(
+                    diff,
+                    QueueDiff::EntryChanged { .. } | QueueDiff::CurrentFlagChanged { .. }
+                );
+                if edit
+                    && !self.restoring
+                    && let Some(sync) = &mut self.queue_sync
+                {
+                    sync.on_content_changed();
+                }
+                if let Some(diff) = ListDiff::from_queue(diff) {
+                    self.send(Update::Queue(diff));
+                }
+            }
+            ControllerEvent::CurrentSongChanged => {
+                if !self.restoring
+                    && let Some(sync) = &mut self.queue_sync
+                {
+                    sync.on_current_song_changed();
+                }
+            }
+            ControllerEvent::PositionChanged(position_ms) => {
+                if let Some(sync) = &mut self.queue_sync {
+                    sync.set_position_ms(position_ms);
+                }
+            }
+            ControllerEvent::ErrorOccurred(detail) => {
+                self.notice(NoticeCode::PlayerError, detail);
+            }
+            ControllerEvent::SongsSkipped(count) => {
+                self.notice(NoticeCode::SongsSkipped, count.to_string());
+            }
+            ControllerEvent::NoSongCanPlay => {
+                self.notice(NoticeCode::NoSongCanPlay, String::new());
+            }
+            ControllerEvent::PlayBegan(song) => self.scrobbler.begin(song),
+            ControllerEvent::PlayEnded => self.scrobbler.end(),
+            ControllerEvent::PlayingChanged(playing) => {
+                self.scrobbler.set_playing(playing);
+                if let Some(sync) = &mut self.queue_sync {
+                    sync.set_playing(playing, self.controller.queue());
+                }
+            }
+            ControllerEvent::LoadingChanged(loading) => self.scrobbler.set_loading(loading),
+            ControllerEvent::EngineSpeedChanged(speed) => self.scrobbler.set_speed(speed),
+            _ => {}
         }
     }
 
@@ -635,10 +723,42 @@ impl Actor {
             }
             Msg::Sync { run, event } if run == self.sync_run => self.sync_event(event),
             Msg::ScrobbleTick => self.scrobbler.check(),
-            Msg::WentOnline => self.server_reachable(),
+            Msg::WentOnline => {
+                // The stored queue could not be read at the start. The queue that the user made in the meantime wins.
+                if self.restore_queue
+                    && let Some(sync) = self.queue_sync.as_mut().filter(|sync| !sync.is_enabled())
+                {
+                    sync.restore();
+                }
+                self.server_reachable();
+            }
             Msg::Write { epoch, event } if epoch == self.epoch => self.write_event(event),
             Msg::LibraryTouched { epoch } if epoch == self.epoch => self.library_changed(),
             Msg::OldPlaysStored { epoch, ids } if epoch == self.epoch => self.remove_old_plays(ids),
+            Msg::SyncTimer {
+                epoch,
+                timer,
+                generation,
+            } if epoch == self.epoch && self.sync_timers.is_current(timer, generation) => {
+                if let Some(sync) = &mut self.queue_sync {
+                    sync.on_timer(timer, self.controller.queue());
+                }
+            }
+            Msg::QueueRead { epoch, result } if epoch == self.epoch => {
+                if let Some(sync) = &mut self.queue_sync {
+                    sync.on_restore_result(result);
+                }
+            }
+            Msg::LocalQueueRead { epoch, queue } if epoch == self.epoch => {
+                if let Some(sync) = &mut self.queue_sync {
+                    sync.use_local_copy(queue);
+                }
+            }
+            Msg::QueueSaved { epoch, result } if epoch == self.epoch => {
+                if let Some(sync) = &mut self.queue_sync {
+                    sync.on_save_finished(result, self.controller.queue());
+                }
+            }
             Msg::PlaysNotSaved { epoch, detail } if epoch == self.epoch => {
                 self.scrobble_error = Some(CoreError::new(ErrorCode::PlaysNotSaved, detail));
             }
@@ -722,6 +842,8 @@ impl Actor {
             Command::QueueClear => self.controller.mutate_queue(PlayQueue::clear),
             Command::SetScrobbleEnabled(enabled) => self.scrobbler.set_enabled(enabled),
             Command::SetPrivateMode(private_mode) => self.scrobbler.set_private_mode(private_mode),
+            Command::SetRestoreQueue(restore) => self.restore_queue = restore,
+            Command::SetQueueWriteInterval(seconds) => self.set_queue_write_interval(seconds),
         }
     }
 
@@ -977,6 +1099,7 @@ impl Actor {
                 let _ = commands.send(Msg::LastSync { epoch, synced_at });
             }
         });
+        self.start_queue_sync();
         self.library_changed();
         self.session.phase = SessionPhase::Ready;
         // The offline mode plugs in here: it checks the server first, and the sync starts when the server answers.
@@ -1021,6 +1144,161 @@ impl Actor {
             }),
         }));
         self.import_old_plays(writes, server.profile.id.clone());
+    }
+
+    fn set_queue_write_interval(&mut self, seconds: i32) {
+        if seconds == self.queue_write_interval || !QUEUE_WRITE_INTERVALS.contains(&seconds) {
+            return;
+        }
+        self.queue_write_interval = seconds;
+        if let Some(sync) = &mut self.queue_sync {
+            sync.set_position_interval_ms(seconds * 1000);
+        }
+    }
+
+    /// Start the sync of the play queue for the server that is set up. The queue comes back from the server, or from the local copy.
+    fn start_queue_sync(&mut self) {
+        let mut sync = PlayQueueSync::new(PlayQueueSyncTiming {
+            position_interval_ms: self.queue_write_interval * 1000,
+            ..PlayQueueSyncTiming::default()
+        });
+        if self.restore_queue {
+            sync.restore();
+        } else {
+            sync.skip_restore();
+        }
+        self.queue_sync = Some(sync);
+    }
+
+    /// Do what the sync of the play queue asks: timers, reads, and writes.
+    fn run_sync_outputs(&mut self) {
+        let Some(outputs) = self.queue_sync.as_mut().map(PlayQueueSync::take_output) else {
+            return;
+        };
+        for output in outputs {
+            match output {
+                SyncOutput::Timer(TimerCommand::Start {
+                    timer,
+                    interval_ms,
+                    single_shot,
+                }) => {
+                    let (commands, epoch) = (self.commands.clone(), self.epoch);
+                    self.sync_timers.start(
+                        &self.handle,
+                        timer,
+                        Duration::from_millis(interval_ms),
+                        single_shot,
+                        move |generation| {
+                            let _ = commands.send(Msg::SyncTimer {
+                                epoch,
+                                timer,
+                                generation,
+                            });
+                        },
+                    );
+                }
+                SyncOutput::Timer(TimerCommand::Stop(timer)) => self.sync_timers.stop(timer),
+                SyncOutput::RestoreQueue => self.read_server_queue(),
+                SyncOutput::Restored(stored) => self.apply_restored_queue(stored),
+                SyncOutput::RestoreFailed(_) => self.read_local_queue(),
+                SyncOutput::SaveLocal(payload) => self.save_local_queue(payload),
+                SyncOutput::SaveRemote(payload) => self.save_server_queue(payload),
+                // The user sees no sign of a failed write: the write queue keeps the last queue for the server.
+                SyncOutput::SaveFailed(_) | SyncOutput::SaveFinished => {}
+            }
+        }
+    }
+
+    fn read_server_queue(&self) {
+        let Some(server) = &self.server else {
+            return;
+        };
+        let (subsonic, commands, epoch) = (
+            Arc::clone(&server.subsonic),
+            self.commands.clone(),
+            self.epoch,
+        );
+        self.handle.spawn(async move {
+            subsonic.detect_capabilities().await;
+            let result = subsonic.get_play_queue().await;
+            let _ = commands.send(Msg::QueueRead { epoch, result });
+        });
+    }
+
+    /// The server wins when it answers. When it cannot be read, the queue comes from the local copy.
+    fn read_local_queue(&self) {
+        let Some(library) = self
+            .server
+            .as_ref()
+            .and_then(|server| server.library.clone())
+        else {
+            return;
+        };
+        let (commands, epoch) = (self.commands.clone(), self.epoch);
+        self.handle.spawn(async move {
+            let read = library
+                .run(|store| {
+                    let copy = PlayQueueCopyStore::new(store).load()?;
+                    let songs = store.songs_by_ids(&copy.song_ids)?;
+                    Ok(PlayQueueCopyStore::to_queue(&copy, &songs))
+                })
+                .await;
+            if let Ok(queue) = read {
+                let _ = commands.send(Msg::LocalQueueRead { epoch, queue });
+            }
+        });
+    }
+
+    /// Put the restored queue into the controller. It does not start the playback. Its changes are no edits of the user.
+    fn apply_restored_queue(&mut self, stored: ServerPlayQueue) {
+        self.restoring = true;
+        let row = usize::try_from(stored.current_index).unwrap_or(0);
+        self.controller
+            .restore(stored.songs, row, stored.position_ms);
+        self.drain_controller_events();
+        self.restoring = false;
+    }
+
+    /// The local copy of the queue goes to the library cache of the profile.
+    fn save_local_queue(&self, payload: SavePayload) {
+        let Some(library) = self
+            .server
+            .as_ref()
+            .and_then(|server| server.library.clone())
+        else {
+            return;
+        };
+        let copy = PlayQueueCopy {
+            song_ids: payload.song_ids,
+            current_index: payload.current_index,
+            position_ms: payload.position_ms,
+            saved_at_ms: araeplay_offline::system_now_ms(),
+        };
+        self.handle.spawn(async move {
+            let _ = library
+                .run(move |store| PlayQueueCopyStore::new(store).save(&copy))
+                .await;
+        });
+    }
+
+    /// The write queue sends the queue at once when online, and keeps the last queue for the server in offline mode.
+    fn save_server_queue(&self, payload: SavePayload) {
+        let (commands, epoch) = (self.commands.clone(), self.epoch);
+        let Some(target) = self.scrobble_target() else {
+            let _ = commands.send(Msg::QueueSaved {
+                epoch,
+                result: Err(ApiError::new(ErrorKind::Storage, "There is no server.", 0)),
+            });
+            return;
+        };
+        target.writes.save_play_queue(
+            payload.song_ids,
+            payload.current_index,
+            payload.position_ms,
+            move |result| {
+                let _ = commands.send(Msg::QueueSaved { epoch, result });
+            },
+        );
     }
 
     fn app_database(&self) -> std::path::PathBuf {
@@ -1159,6 +1437,11 @@ impl Actor {
         self.end_sync();
         self.shared.set(None);
         self.server = None;
+        // The songs of the old server mean nothing to the new server.
+        self.queue_sync = None;
+        self.sync_timers.stop_all();
+        self.controller.stop();
+        self.controller.mutate_queue(PlayQueue::clear);
         if let Some(offline) = &self.offline {
             offline.set_client(None);
         }

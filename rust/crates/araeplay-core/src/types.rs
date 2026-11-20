@@ -274,6 +274,11 @@ pub enum Command {
     SetScrobbleEnabled(bool),
     /// With the private mode on, the core sends no "now playing" and stores no play.
     SetPrivateMode(bool),
+    /// Read the play queue of the server at the start of a session, and put it into the queue.
+    SetRestoreQueue(bool),
+    /// The seconds between two writes of the queue to the server while a song plays: 5, 10, 15, 30, or 60.
+    /// Another value does nothing.
+    SetQueueWriteInterval(i32),
 }
 
 /// A range of rows of a list.
