@@ -138,6 +138,8 @@ pub(crate) struct Shared {
     pub(crate) max_bit_rate: AtomicI32,
     /// Look up lyrics on lrclib.net when the server has none. Off by default.
     lookup_on_lrclib: AtomicBool,
+    /// The device is in a group. The stream providers of the controller read it.
+    pub(crate) in_group: AtomicBool,
 }
 
 impl Shared {
@@ -1024,6 +1026,7 @@ impl Actor {
             GroupPlaybackEvent::InGroupChanged(in_group) => {
                 // The queue of the player is the queue of the group, so the server must not store it.
                 self.queue_sync_suspended = *in_group;
+                self.shared.in_group.store(*in_group, Ordering::Relaxed);
                 if let Some(sync) = &mut self.queue_sync {
                     sync.set_suspended(*in_group);
                 }

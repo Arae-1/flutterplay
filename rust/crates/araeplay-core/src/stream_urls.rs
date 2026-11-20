@@ -72,20 +72,24 @@ impl Shared {
     /// The address of a stream that starts `offset_seconds` into the song, or an empty text when the song needs no such stream.
     /// A stream that the server sends as it is can seek by bytes. The server transcodes a song when its bit rate is above the
     /// limit. A song without a bit rate is treated like a song that the server sends as it is, because an offset on such a
-    /// stream would start the song at the wrong place.
+    /// stream would start the song at the wrong place. The exception is a song of a group.
     pub(crate) fn seek_url(&self, song: &Song, offset_seconds: i32) -> String {
         // A radio stream has no offset.
         let Some(server) = self.get().filter(|_| !song.is_radio()) else {
             return String::new();
         };
         let max_bit_rate = self.max_bit_rate.load(Ordering::Relaxed);
+        // The songs of a group have no bit rate, so in a group the player decides: the controller asks for the stream with an
+        // offset only when the player cannot seek, and the server sends a stream that it does not transcode with the ability
+        // to seek.
+        let unknown_rate_is_fine = song.bit_rate <= 0 && self.in_group.load(Ordering::Relaxed);
         if server
             .offline
             .as_ref()
             .is_some_and(|mode| mode.is_offline())
             || !server.subsonic.capabilities().transcode_offset
             || max_bit_rate <= 0
-            || song.bit_rate <= max_bit_rate
+            || (song.bit_rate <= max_bit_rate && !unknown_rate_is_fine)
         {
             return String::new();
         }

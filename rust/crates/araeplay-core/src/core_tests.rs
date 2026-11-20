@@ -2706,3 +2706,42 @@ fn a_group_ends_the_sleep_timer_for_the_end_of_a_song_and_a_member_without_contr
                 .is_some_and(|state| state.time_available && state.end_available)
     });
 }
+
+#[test]
+fn in_a_group_a_song_without_a_bit_rate_can_start_at_an_offset() {
+    let transport = RecordingTransport::ok();
+    transport.route("getPlayQueue", &one_song_queue(0, 0));
+    transport.route("getOpenSubsonicExtensions", TRANSCODE_EXTENSIONS);
+    let clock = TestClock::new();
+    let (mut host, _player) = Harness::connected_group(transport, &clock);
+    host.until("the restored queue", |h| h.queue.len() == 1);
+    host.core.send(Command::SetMaxStreamBitRate(128));
+    let shared = host.core.shared_handle();
+    let waiting = Arc::clone(&shared);
+    host.until("the limit", |_| {
+        waiting
+            .max_bit_rate
+            .load(std::sync::atomic::Ordering::Relaxed)
+            == 128
+    });
+    let song = song_of_row(&host, 0);
+    assert_eq!(song.bit_rate, 0);
+    // Outside of a group the server sends such a song as it is: no offset.
+    assert!(shared.seek_url(&song, 30).is_empty());
+    host.core.send(Command::GroupHost {
+        group_name: "Group".to_owned(),
+        display_name: "Host".to_owned(),
+        mode: crate::GroupMode::Equal,
+        port: 0,
+    });
+    host.until("the group", |h| h.group.in_group);
+    host.until("the offset", |_| !shared.seek_url(&song, 30).is_empty());
+    let url = shared.seek_url(&song, 30);
+    assert!(
+        url.contains("timeOffset=30") && url.contains("maxBitRate=128"),
+        "{url}"
+    );
+    host.core.send(Command::GroupLeave);
+    host.until("out of the group", |h| !h.group.in_group);
+    host.until("no offset", |_| shared.seek_url(&song, 30).is_empty());
+}
