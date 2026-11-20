@@ -902,3 +902,11 @@ pub struct PageRequest {
     pub offset: i32,
     pub limit: i32,
 }
+
+/// The album list of one kind for the Home page.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct HomeAlbums {
+    pub albums: Vec<araeplay_types::Album>,
+    /// The time at which the cache got the list, in milliseconds since 1 January 1970. 0 when the cache holds no list of this kind.
+    pub fetched_at_ms: i64,
+}

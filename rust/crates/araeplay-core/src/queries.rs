@@ -5,15 +5,18 @@ use std::future::Future;
 use std::sync::Arc;
 
 use araeplay_store::{
-    LibraryEntity, LibraryQuery, LibraryStore, PlayHistoryEntry, PlayHistoryStore, SortSpec,
-    StoreResult,
+    HomeListStore, LibraryEntity, LibraryQuery, LibraryStore, ListeningStatsReport,
+    ListeningStatsStore, PlayHistoryEntry, PlayHistoryStore, SortSpec, StoreResult,
 };
 use araeplay_types::{
     Album, Artist, Bookmark, Genre, InternetRadioStation, Page, Playlist, SearchResults, Song,
 };
 
 use crate::core::{Core, ServerHandles};
-use crate::types::{CoreError, ErrorCode, PageRequest};
+use crate::types::{CoreError, ErrorCode, HomeAlbums, PageRequest};
+
+/// The number of albums in a list of the Home page.
+pub const HOME_LIST_SIZE: i32 = 20;
 
 /// The most results of each kind that a search asks for.
 const RESULTS_PER_KIND: i32 = 30;
@@ -107,6 +110,83 @@ impl Core {
                 .library
                 .run(move |store| PlayHistoryStore::new(store).entries_with_library_songs(&sort))
                 .await
+        })
+        .await
+    }
+
+    /// The statistics of the plays between two times (milliseconds since 1 January 1970). A bound of 0 or less means no bound. `limit`
+    /// is the length of each top list. The UI makes the bounds, because the period starts at midnight of the local day.
+    pub async fn listening_stats(
+        &self,
+        since_ms: i64,
+        until_ms: i64,
+        limit: i32,
+    ) -> Result<ListeningStatsReport, CoreError> {
+        let server = self.server()?;
+        self.on_runtime(async move {
+            server
+                .library
+                .run(move |store| ListeningStatsStore::new(store).report(since_ms, until_ms, limit))
+                .await
+        })
+        .await
+    }
+
+    /// The album list of one kind (`recent`, `frequent`, `newest`, `random`) as the cache holds it. In offline mode the list has only
+    /// the albums that are ready offline. An empty kind gives an empty list.
+    pub async fn home_albums(&self, kind: String) -> Result<HomeAlbums, CoreError> {
+        let server = self.server()?;
+        let offline = is_offline(&server);
+        self.on_runtime(async move {
+            if kind.is_empty() {
+                return Ok(HomeAlbums::default());
+            }
+            server
+                .library
+                .run(move |store| read_home_list(store, &kind, offline))
+                .await
+        })
+        .await
+    }
+
+    /// Ask the server for the list of a kind and keep it in the cache. The answer is `None` when no request is needed: in offline mode,
+    /// or when the cached list is younger than the lifetime of the kind and `force` is false. The call does not raise
+    /// `Update::LibraryChanged`. The caller shows the answer.
+    pub async fn refresh_home_albums(
+        &self,
+        kind: String,
+        force: bool,
+    ) -> Result<Option<HomeAlbums>, CoreError> {
+        let server = self.server()?;
+        let offline = is_offline(&server);
+        self.on_runtime(async move {
+            if kind.is_empty() || offline {
+                return Ok(None);
+            }
+            let stored = {
+                let kind = kind.clone();
+                server
+                    .library
+                    .run(move |store| Ok(HomeListStore::new(store).load(&kind)?.fetched_at_ms))
+                    .await?
+            };
+            let now = wall_clock_ms();
+            if !force && stored > 0 && now - stored < home_list_lifetime_ms(&kind) {
+                return Ok(None);
+            }
+            let albums = server
+                .subsonic
+                .get_album_list(&kind, HOME_LIST_SIZE, 0)
+                .await?;
+            let saved = albums.clone();
+            server
+                .library
+                .run(move |store| HomeListStore::new(store).save(&kind, &saved, now))
+                .await?;
+            Ok(Some(HomeAlbums {
+                albums,
+                fetched_at_ms: now,
+            }))
         })
         .await
     }
@@ -228,4 +308,53 @@ impl Core {
             .await
             .map_err(|error| CoreError::new(ErrorCode::TaskFailed, error.to_string()))?
     }
+}
+
+/// How long a cached list of the Home page stays current. The plays change while the user listens. New albums come with a scan. The
+/// random list changes only when the user asks.
+pub fn home_list_lifetime_ms(kind: &str) -> i64 {
+    const MINUTE: i64 = 60_000;
+    match kind {
+        "random" => 30 * MINUTE,
+        "newest" => 5 * MINUTE,
+        _ => MINUTE,
+    }
+}
+
+fn is_offline(server: &ServerHandles) -> bool {
+    server
+        .offline
+        .as_ref()
+        .is_some_and(|offline| offline.is_offline())
+}
+
+/// The time now in milliseconds since 1 January 1970.
+fn wall_clock_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| {
+            i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX)
+        })
+}
+
+/// The cached list, and in offline mode only the albums that are ready offline.
+fn read_home_list(store: &mut LibraryStore, kind: &str, offline: bool) -> StoreResult<HomeAlbums> {
+    let mut list = HomeListStore::new(store).load(kind)?;
+    if offline && !list.albums.is_empty() {
+        let query = LibraryQuery {
+            entity: LibraryEntity::Album,
+            playable_only: true,
+            ..LibraryQuery::default()
+        };
+        let ready: std::collections::HashSet<String> = store
+            .fetch_albums(&query, 0, i32::MAX)?
+            .into_iter()
+            .map(|album| album.id)
+            .collect();
+        list.albums.retain(|album| ready.contains(&album.id));
+    }
+    Ok(HomeAlbums {
+        albums: list.albums,
+        fetched_at_ms: list.fetched_at_ms,
+    })
 }

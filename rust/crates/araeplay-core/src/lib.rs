@@ -30,13 +30,15 @@ pub use araeplay_offline::OfflinePin;
 pub use core::{Core, UpdateStream, is_plain_http};
 pub use listdiff::ListDiff;
 pub use lyrics::{Lyrics, LyricsRequest, LyricsResult, LyricsSource, current_line_index};
+pub use queries::{HOME_LIST_SIZE, home_list_lifetime_ms};
 pub use types::{
     Command, CoreConfig, CoreError, DownloadsState, EqSettings, EqualizerPreset, EqualizerState,
     ErrorCode, FileProgress, FoundGroup, FoundGroupStatus, GroupClock, GroupCommandResult,
     GroupError, GroupEvent, GroupMember, GroupMemberAction, GroupMode, GroupPlatform,
-    GroupQueueItem, GroupRole, GroupSong, GroupState, GroupSuggestion, MarkChange, MarkFailure,
-    MoveProgress, Notice, NoticeCode, OfflineKind, OfflineState, Overview, PageRequest, PinError,
-    PinFailure, PinKind, PinRequest, Platform, PlayerFactory, PlayerState, ReplayGainSettings,
-    RootProblem, ScrobbleState, SessionPhase, SessionState, SleepTimerMode, SleepTimerState,
-    StopReason, StorageMoveError, StoredOfflineSettings, SuggestionEnd, SyncPhase, Update,
+    GroupQueueItem, GroupRole, GroupSong, GroupState, GroupSuggestion, HomeAlbums, MarkChange,
+    MarkFailure, MoveProgress, Notice, NoticeCode, OfflineKind, OfflineState, Overview,
+    PageRequest, PinError, PinFailure, PinKind, PinRequest, Platform, PlayerFactory, PlayerState,
+    ReplayGainSettings, RootProblem, ScrobbleState, SessionPhase, SessionState, SleepTimerMode,
+    SleepTimerState, StopReason, StorageMoveError, StoredOfflineSettings, SuggestionEnd, SyncPhase,
+    Update,
 };
