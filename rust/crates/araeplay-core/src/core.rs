@@ -1093,6 +1093,7 @@ impl Actor {
             shuffle: queue.shuffle(),
             repeat: queue.repeat(),
             crossfade_seconds: controller.crossfade_seconds(),
+            stop_after_current: queue.modes().stop_after_current(),
         }
     }
 
@@ -1349,6 +1350,10 @@ impl Actor {
                 self.controller.set_repeat(repeat);
                 self.sleep.on_queue_changed(self.controller.queue());
             }
+            // The actor does not set `stop_flag_seen` here: `check_stop_flag` tells the sleep timer about the change.
+            Command::SetStopAfterCurrent(stop) => self
+                .controller
+                .mutate_queue(|queue| queue.set_stop_after_current(stop)),
             Command::QueueAppend { song_ids } => {
                 let (songs, _) = self.resolve(&song_ids, 0);
                 self.controller.mutate_queue(|queue| queue.append(songs));

@@ -272,6 +272,9 @@ pub struct PlayerState {
     pub repeat: RepeatMode,
     /// The seconds of the crossfade between two songs. 0 means off.
     pub crossfade_seconds: i32,
+    /// The playback stops after the current song ends. The sleep timer and the user set the flag. The controller clears it
+    /// when it stops.
+    pub stop_after_current: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -382,6 +385,8 @@ pub enum Command {
     SetSpeed(f64),
     SetShuffle(bool),
     SetRepeat(RepeatMode),
+    /// Set the flag "stop after the current song". The flag ends when the playback stops.
+    SetStopAfterCurrent(bool),
     QueueAppend {
         song_ids: Vec<String>,
     },

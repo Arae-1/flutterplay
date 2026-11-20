@@ -1298,3 +1298,32 @@ fn the_radio_stations_come_from_the_server() {
     assert_eq!(stations[0].name, "Radio One");
     assert_eq!(stations[0].stream_url, "http://radio.example/live");
 }
+
+#[test]
+fn the_flag_stop_after_current_is_set_shows_in_the_player_state_and_stops_the_playback() {
+    let transport = RecordingTransport::ok();
+    transport.route("getPlayQueue", &play_queue_answer(&["s1", "s2"], "s1", 0));
+    let (mut harness, calls) = Harness::connected_recording(transport, &[], PlayerCaps::default());
+    harness.until("the restored queue", |h| h.queue.len() == 2);
+    harness.core.send(Command::PlayIndex(0));
+    harness.until("the first song", |_| !last_load_url(&calls).is_empty());
+    let events = engine_events(&calls);
+    events.state(EngineState::Ready);
+    harness.until("playing", |h| h.player.playing);
+    assert!(!harness.player.stop_after_current);
+    harness.core.send(Command::SetStopAfterCurrent(true));
+    harness.until("the flag", |h| h.player.stop_after_current);
+    events.state(EngineState::Ended);
+    harness.until("stopped", |h| !h.player.playing);
+    harness.until("the flag ends", |h| !h.player.stop_after_current);
+    assert_eq!(harness.player.queue_index, Some(1));
+}
+
+#[test]
+fn the_flag_stop_after_current_can_be_taken_away() {
+    let mut harness = Harness::connected(RecordingTransport::ok());
+    harness.core.send(Command::SetStopAfterCurrent(true));
+    harness.until("the flag", |h| h.player.stop_after_current);
+    harness.core.send(Command::SetStopAfterCurrent(false));
+    harness.until("the flag is off", |h| !h.player.stop_after_current);
+}
