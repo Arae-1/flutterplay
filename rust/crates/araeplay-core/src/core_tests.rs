@@ -87,6 +87,7 @@ struct PlayerCalls {
     loads: Vec<LoadRequest>,
     equalizers: Vec<Option<EqSettings>>,
     volumes: Vec<f32>,
+    gains: Vec<f64>,
 }
 
 /// A player that records its calls. The tests choose the capabilities.
@@ -114,6 +115,9 @@ impl AudioPlayer for RecordingPlayer {
     }
     fn set_equalizer(&self, eq: Option<EqSettings>) {
         self.calls.lock().expect("lock").equalizers.push(eq);
+    }
+    fn set_gain(&self, gain_db: f64) {
+        self.calls.lock().expect("lock").gains.push(gain_db);
     }
 }
 
@@ -1326,4 +1330,46 @@ fn the_flag_stop_after_current_can_be_taken_away() {
     harness.until("the flag", |h| h.player.stop_after_current);
     harness.core.send(Command::SetStopAfterCurrent(false));
     harness.until("the flag is off", |h| !h.player.stop_after_current);
+}
+
+#[test]
+fn a_change_of_the_replay_gain_reaches_the_song_that_plays() {
+    use crate::ReplayGainSettings;
+    use araeplay_playback::ReplayGainMode;
+
+    let transport = RecordingTransport::ok();
+    transport.route(
+        "getPlayQueue",
+        r#"{"subsonic-response":{"status":"ok","version":"1.16.1","playQueue":{"current":"s1","position":0,"entry":[{"id":"s1","title":"One","duration":300,"replayGain":{"trackGain":-6.0,"trackPeak":1.0}}]}}}"#,
+    );
+    let settings = ReplayGainSettings {
+        mode: ReplayGainMode::Track,
+        preamp_db: 0.0,
+        fallback_db: 0.0,
+        prevent_clipping: false,
+    };
+    let (mut harness, calls) = Harness::connected_recording(
+        transport,
+        &[Command::SetReplayGain(settings)],
+        PlayerCaps::default(),
+    );
+    harness.until("the queue", |h| h.queue.len() == 1);
+    harness.core.send(Command::PlayIndex(0));
+    harness.until("the load", |_| !last_load_url(&calls).is_empty());
+    assert_eq!(last_load_gain(&calls), Some(-6.0));
+    engine_events(&calls).state(EngineState::Ready);
+    harness.until("playing", |h| h.player.playing);
+
+    let loads = calls.lock().expect("lock").loads.len();
+    harness
+        .core
+        .send(Command::SetReplayGain(ReplayGainSettings {
+            preamp_db: 3.0,
+            ..settings
+        }));
+    harness.until("the live gain", |_| {
+        calls.lock().expect("lock").gains.last() == Some(&-3.0)
+    });
+    // The song does not load again.
+    assert_eq!(calls.lock().expect("lock").loads.len(), loads);
 }

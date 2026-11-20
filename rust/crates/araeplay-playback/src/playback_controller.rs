@@ -112,15 +112,13 @@ pub trait TransportDelegate: Send + Sync {
 
 /// Extended deck control interface used by [`PlaybackController`].
 ///
-/// Extends [`AudioPlayer`] with operations for stopping, live next-track updates,
-/// live ReplayGain updates, mute, pitch correction, and seekability inspection.
+/// Extends [`AudioPlayer`] with operations for stopping, live next-track updates, mute, pitch correction, and state inspection.
+/// The live ReplayGain update (`set_gain`) and the seekability check (`can_seek_to`) are methods of [`AudioPlayer`].
 pub trait DeckPlayer: AudioPlayer {
     fn stop(&self);
     fn set_next(&self, next: Option<NextTrack>);
-    fn set_gain(&self, gain_db: f64);
     fn set_muted(&self, muted: bool);
     fn set_pitch_correction(&self, enabled: bool);
-    fn can_seek_to(&self, position_ms: u64) -> bool;
     fn audio_pts_ms(&self) -> Option<i64>;
     fn duration_ms(&self) -> Option<i64>;
     fn stream_info(&self) -> StreamInfo;
@@ -243,6 +241,14 @@ impl<P: AudioPlayer> AudioPlayer for AudioPlayerDeck<P> {
     fn set_equalizer(&self, eq: Option<EqSettings>) {
         self.inner.set_equalizer(eq);
     }
+
+    fn set_gain(&self, gain_db: f64) {
+        self.inner.set_gain(gain_db);
+    }
+
+    fn can_seek_to(&self, position_ms: u64) -> bool {
+        self.inner.can_seek_to(position_ms)
+    }
 }
 
 impl<P: AudioPlayer> DeckPlayer for AudioPlayerDeck<P> {
@@ -270,8 +276,6 @@ impl<P: AudioPlayer> DeckPlayer for AudioPlayerDeck<P> {
         guard.has_next = next.is_some();
     }
 
-    fn set_gain(&self, _gain_db: f64) {}
-
     fn set_muted(&self, muted: bool) {
         let effective = {
             let mut guard = self.state.lock().expect("deck state lock");
@@ -282,10 +286,6 @@ impl<P: AudioPlayer> DeckPlayer for AudioPlayerDeck<P> {
     }
 
     fn set_pitch_correction(&self, _enabled: bool) {}
-
-    fn can_seek_to(&self, _position_ms: u64) -> bool {
-        true
-    }
 
     fn audio_pts_ms(&self) -> Option<i64> {
         let guard = self.state.lock().expect("deck state lock");

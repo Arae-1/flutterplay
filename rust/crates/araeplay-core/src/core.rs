@@ -560,6 +560,14 @@ impl AudioPlayer for SharedPlayer {
     fn set_equalizer(&self, eq: Option<EqSettings>) {
         self.inner.set_equalizer(eq);
     }
+
+    fn set_gain(&self, gain_db: f64) {
+        self.inner.set_gain(gain_db);
+    }
+
+    fn can_seek_to(&self, position_ms: u64) -> bool {
+        self.inner.can_seek_to(position_ms)
+    }
 }
 
 fn profile_from_form(name: &str, url: &str, user_name: &str) -> ServerProfile {

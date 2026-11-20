@@ -443,7 +443,8 @@ pub enum Command {
     /// A crossfade needs `Platform::secondary_player`.
     SetCrossfadeSeconds(i32),
     /// Set the ReplayGain options. The core limits the preamp and the fallback gain to their ranges.
-    /// The new gain applies to the song that loads next. A song that plays keeps its gain.
+    /// The new gain applies to the song that plays, if the player can change its gain (`AudioPlayer::set_gain`). Else it applies
+    /// to the song that loads next.
     SetReplayGain(ReplayGainSettings),
     /// Turn the equalizer on or off.
     /// Start the sleep timer for a time, from 1 to 720 minutes. The core limits the value. The playback pauses at the end.
