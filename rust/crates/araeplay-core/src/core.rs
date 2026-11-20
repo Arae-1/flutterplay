@@ -21,7 +21,8 @@ use araeplay_platform::{
     SecretError, SecretStore,
 };
 use araeplay_playback::{
-    AudioPlayerDeck, ControllerEvent, DeckId, EngineEvent, PlaybackController, SystemTrackerClock,
+    AudioPlayerDeck, ControllerEvent, DeckId, EngineEvent, EqualizerPreset, PlaybackController,
+    SystemTrackerClock, built_in_equalizer_presets, equalizer,
 };
 use araeplay_queue::{
     PlayQueue, PlayQueueSync, PlayQueueSyncTiming, QueueDiff, SavePayload, SyncOutput, SyncTimer,
@@ -45,9 +46,10 @@ use crate::scrobble::{ScrobbleAction, ScrobbleTarget, Scrobbler};
 use crate::stream_urls::STREAM_BIT_RATES;
 use crate::sync::{LibrarySync, STATE_SYNCED_AT, SyncEvent, now_iso_utc};
 use crate::types::{
-    Command, CoreConfig, CoreError, DownloadsState, ErrorCode, MarkChange, MarkFailure, Notice,
-    NoticeCode, OfflineKind, OfflineState, PinError, PinFailure, PinKind, Platform, PlayerState,
-    ReplayGainSettings, ScrobbleState, SessionPhase, SessionState, SyncPhase, Update,
+    Command, CoreConfig, CoreError, DownloadsState, EqualizerState, ErrorCode, MarkChange,
+    MarkFailure, Notice, NoticeCode, OfflineKind, OfflineState, PinError, PinFailure, PinKind,
+    Platform, PlayerState, ReplayGainSettings, ScrobbleState, SessionPhase, SessionState,
+    SyncPhase, Update,
 };
 
 /// The seconds between two writes of the queue to the server while a song plays, if the user sets none.
@@ -282,6 +284,9 @@ impl Core {
             scrobble_error: None,
             scrobble_sent: None,
             replay_gain_sent: None,
+            equalizer: EqSettings::default(),
+            user_presets: Vec::new(),
+            equalizer_sent: None,
             queue_sync: None,
             sync_timers: SyncTimers::default(),
             restore_queue: true,
@@ -554,6 +559,9 @@ struct Actor {
     scrobble_error: Option<CoreError>,
     scrobble_sent: Option<ScrobbleState>,
     replay_gain_sent: Option<ReplayGainSettings>,
+    equalizer: EqSettings,
+    user_presets: Vec<EqualizerPreset>,
+    equalizer_sent: Option<EqualizerState>,
 
     /// The sync of the play queue with the server. It exists while a server is set up.
     queue_sync: Option<PlayQueueSync>,
@@ -613,6 +621,7 @@ impl Actor {
         }
         self.publish_scrobble_state();
         self.publish_replay_gain();
+        self.publish_equalizer();
         self.publish_offline_state();
         self.publish_downloads_state();
     }
@@ -783,6 +792,50 @@ impl Actor {
                     }
                 }
             }
+        }
+    }
+
+    fn publish_equalizer(&mut self) {
+        let matches = |preset: &EqualizerPreset| {
+            preset.gains_db == self.equalizer.gains_db
+                && preset.preamp_db == self.equalizer.preamp_db
+        };
+        let current_preset = built_in_equalizer_presets()
+            .iter()
+            .chain(&self.user_presets)
+            .find(|preset| matches(preset))
+            .map(|preset| preset.id.clone());
+        let state = EqualizerState {
+            settings: self.equalizer,
+            current_preset,
+        };
+        if self.equalizer_sent.as_ref() != Some(&state) {
+            self.equalizer_sent = Some(state.clone());
+            self.send(Update::Equalizer(state));
+        }
+    }
+
+    /// Take new equalizer settings, limited to their ranges. The player gets them when they changed.
+    fn update_equalizer(&mut self, settings: EqSettings) {
+        let settings = equalizer::clamped(&settings);
+        if settings != self.equalizer {
+            self.equalizer = settings;
+            // The player always gets the settings. A missing value would reset the gains.
+            self.controller.set_equalizer(Some(settings));
+        }
+    }
+
+    fn apply_equalizer_preset(&mut self, id: &str) {
+        let found = built_in_equalizer_presets()
+            .iter()
+            .chain(&self.user_presets)
+            .find(|preset| preset.id == id);
+        if let Some(preset) = found {
+            self.update_equalizer(EqSettings {
+                gains_db: preset.gains_db,
+                preamp_db: preset.preamp_db,
+                ..self.equalizer
+            });
         }
     }
 
@@ -1095,6 +1148,35 @@ impl Actor {
             Command::SetQueueWriteInterval(seconds) => self.set_queue_write_interval(seconds),
             Command::SetMaxStreamBitRate(kbps) => self.set_max_stream_bit_rate(kbps),
             Command::SetReplayGain(settings) => self.controller.set_replay_gain(settings),
+            Command::SetEqualizerEnabled(enabled) => self.update_equalizer(EqSettings {
+                enabled,
+                ..self.equalizer
+            }),
+            Command::SetEqualizerPreamp(preamp_db) => self.update_equalizer(EqSettings {
+                preamp_db,
+                ..self.equalizer
+            }),
+            Command::SetEqualizerAutoHeadroom(auto_headroom) => {
+                self.update_equalizer(EqSettings {
+                    auto_headroom,
+                    ..self.equalizer
+                });
+            }
+            Command::SetEqualizerBand { band, gain_db } => {
+                if band < EqSettings::BANDS {
+                    let mut settings = self.equalizer;
+                    settings.gains_db[band] = gain_db;
+                    self.update_equalizer(settings);
+                }
+            }
+            Command::SetEqualizer(settings) => self.update_equalizer(settings),
+            Command::ApplyEqualizerPreset { id } => self.apply_equalizer_preset(&id),
+            Command::SetEqualizerUserPresets(presets) => {
+                self.user_presets = presets
+                    .into_iter()
+                    .filter(|preset| !preset.is_built_in())
+                    .collect();
+            }
         }
     }
 

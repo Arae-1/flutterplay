@@ -25,8 +25,9 @@ pub use core::{Core, UpdateStream, is_plain_http};
 pub use listdiff::ListDiff;
 pub use lyrics::{Lyrics, LyricsRequest, LyricsResult, LyricsSource, current_line_index};
 pub use types::{
-    Command, CoreConfig, CoreError, DownloadsState, ErrorCode, FileProgress, MarkChange,
-    MarkFailure, Notice, NoticeCode, OfflineKind, OfflineState, Overview, PageRequest, PinError,
-    PinFailure, PinKind, Platform, PlayerFactory, PlayerState, ReplayGainSettings, ScrobbleState,
-    SessionPhase, SessionState, StopReason, SyncPhase, Update,
+    Command, CoreConfig, CoreError, DownloadsState, EqSettings, EqualizerPreset, EqualizerState,
+    ErrorCode, FileProgress, MarkChange, MarkFailure, Notice, NoticeCode, OfflineKind,
+    OfflineState, Overview, PageRequest, PinError, PinFailure, PinKind, Platform, PlayerFactory,
+    PlayerState, ReplayGainSettings, ScrobbleState, SessionPhase, SessionState, StopReason,
+    SyncPhase, Update,
 };

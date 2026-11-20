@@ -9,6 +9,7 @@ use araeplay_platform::{
     AudioPlayer, BoxFuture, EngineState, EqSettings, LoadRequest, Paths, PlayerCaps, PlayerEvents,
     SecretError, SecretStore,
 };
+use araeplay_playback::EqualizerPreset;
 use araeplay_queue::QueueEntry;
 
 use crate::testing::RecordingTransport;
@@ -129,6 +130,7 @@ struct Harness {
     first_update: bool,
     queue: Vec<QueueEntry>,
     replay_gain: Option<crate::ReplayGainSettings>,
+    equalizer: Option<crate::EqualizerState>,
     _paths: tempfile::TempDir,
 }
 
@@ -197,6 +199,7 @@ impl Harness {
             first_update: false,
             queue: Vec::new(),
             replay_gain: None,
+            equalizer: None,
             _paths: directory,
         };
         harness.until("the setup form", |h| {
@@ -237,6 +240,7 @@ impl Harness {
                 Some(Update::Notice(notice)) => self.notices.push(notice.code),
                 Some(Update::PinFailed(failure)) => self.pin_failures.push(failure),
                 Some(Update::Queue(diff)) => diff.apply(&mut self.queue),
+                Some(Update::Equalizer(state)) => self.equalizer = Some(state),
                 Some(Update::ReplayGain(settings)) => self.replay_gain = Some(settings),
                 Some(_) => {}
                 None => std::thread::sleep(Duration::from_millis(10)),
@@ -786,5 +790,111 @@ fn the_replay_gain_settings_are_limited_and_the_next_load_uses_them() {
     harness.core.send(Command::PlayIndex(0));
     harness.until("the load without gain", |_| {
         last_load_gain(&calls) == Some(0.0)
+    });
+}
+
+fn equalizer_caps() -> PlayerCaps {
+    PlayerCaps {
+        equalizer: true,
+        ..PlayerCaps::default()
+    }
+}
+
+fn current_preset(harness: &Harness) -> Option<String> {
+    harness
+        .equalizer
+        .as_ref()
+        .and_then(|state| state.current_preset.clone())
+}
+
+#[test]
+fn the_equalizer_commands_limit_the_values_and_reach_the_player() {
+    let (mut harness, calls) =
+        Harness::connected_recording(RecordingTransport::ok(), &[], equalizer_caps());
+    harness.until("the first state", |h| h.equalizer.is_some());
+    // The flat start matches the built-in preset "flat".
+    assert_eq!(current_preset(&harness).as_deref(), Some("flat"));
+
+    harness.core.send(Command::SetEqualizerEnabled(true));
+    harness.core.send(Command::SetEqualizerBand {
+        band: 3,
+        gain_db: 20.0,
+    });
+    // A band that does not exist does nothing.
+    harness.core.send(Command::SetEqualizerBand {
+        band: 10,
+        gain_db: 5.0,
+    });
+    harness.core.send(Command::SetEqualizerPreamp(-30.0));
+    harness.until("the limited values", |h| {
+        h.equalizer.as_ref().is_some_and(|state| {
+            state.settings.enabled
+                && state.settings.gains_db[3] == 12.0
+                && state.settings.preamp_db == -12.0
+        })
+    });
+    let state = harness.equalizer.clone().expect("state");
+    assert_eq!(state.current_preset, None);
+    assert_eq!(
+        state
+            .settings
+            .gains_db
+            .iter()
+            .filter(|g| **g != 0.0)
+            .count(),
+        1
+    );
+    // Each change reaches the player with the full settings. The player never gets `None`.
+    let sent = calls.lock().expect("lock").equalizers.clone();
+    assert_eq!(sent.len(), 3);
+    assert!(sent.iter().all(Option::is_some));
+    assert_eq!(sent.last().copied().flatten(), Some(state.settings));
+}
+
+#[test]
+fn a_preset_sets_the_gains_and_keeps_the_switches() {
+    let (mut harness, calls) =
+        Harness::connected_recording(RecordingTransport::ok(), &[], equalizer_caps());
+    harness.core.send(Command::SetEqualizerEnabled(true));
+    harness.core.send(Command::SetEqualizerAutoHeadroom(true));
+    harness.core.send(Command::ApplyEqualizerPreset {
+        id: "bass-boost".to_owned(),
+    });
+    harness.until("the preset", |h| {
+        current_preset(h).as_deref() == Some("bass-boost")
+    });
+    let state = harness.equalizer.clone().expect("state");
+    assert!(state.settings.enabled && state.settings.auto_headroom);
+    assert_eq!(state.settings.gains_db[0], 6.0);
+
+    // An unknown id does nothing.
+    let before = calls.lock().expect("lock").equalizers.len();
+    harness.core.send(Command::ApplyEqualizerPreset {
+        id: "unknown".to_owned(),
+    });
+    // A user preset comes from the list of the UI. An id without the prefix does not count.
+    let mut mine = EqualizerPreset::default();
+    mine.id = "user:Night".to_owned();
+    mine.gains_db[9] = -4.0;
+    let mut foreign = EqualizerPreset::default();
+    foreign.id = "night".to_owned();
+    harness
+        .core
+        .send(Command::SetEqualizerUserPresets(vec![mine, foreign]));
+    harness.core.send(Command::ApplyEqualizerPreset {
+        id: "user:Night".to_owned(),
+    });
+    harness.until("the user preset", |h| {
+        current_preset(h).as_deref() == Some("user:Night")
+    });
+    assert_eq!(calls.lock().expect("lock").equalizers.len(), before + 1);
+    harness.core.send(Command::ApplyEqualizerPreset {
+        id: "night".to_owned(),
+    });
+    harness
+        .core
+        .send(Command::SetEqualizer(EqSettings::default()));
+    harness.until("flat again", |h| {
+        current_preset(h).as_deref() == Some("flat")
     });
 }

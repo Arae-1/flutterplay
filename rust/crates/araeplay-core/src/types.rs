@@ -11,7 +11,7 @@ use araeplay_queue::{QueueEntry, RepeatMode};
 use araeplay_types::{ApiError, ErrorKind, ItemKind, Song};
 
 pub use araeplay_offline::{FileProgress, Overview, PinError, PinKind, StopReason};
-pub use araeplay_playback::ReplayGainSettings;
+pub use araeplay_playback::{EqSettings, EqualizerPreset, ReplayGainSettings};
 
 use crate::listdiff::ListDiff;
 
@@ -208,6 +208,15 @@ pub struct PinFailure {
     pub error: PinError,
 }
 
+/// The state of the equalizer.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct EqualizerState {
+    pub settings: EqSettings,
+    /// The id of the built-in or user preset that has the same preamp and gains as the settings.
+    /// A built-in preset wins over a user preset.
+    pub current_preset: Option<String>,
+}
+
 /// The state of scrobbling.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ScrobbleState {
@@ -287,6 +296,7 @@ pub enum Update {
     Scrobble(ScrobbleState),
     /// The ReplayGain settings after the limits. The core sends them at the start and after each change.
     ReplayGain(ReplayGainSettings),
+    Equalizer(EqualizerState),
     Offline(OfflineState),
     Downloads(DownloadsState),
     PinFailed(PinFailure),
@@ -393,6 +403,26 @@ pub enum Command {
     /// Set the ReplayGain options. The core limits the preamp and the fallback gain to their ranges.
     /// The new gain applies to the song that loads next. A song that plays keeps its gain.
     SetReplayGain(ReplayGainSettings),
+    /// Turn the equalizer on or off.
+    SetEqualizerEnabled(bool),
+    /// Set the preamp in dB. The core limits it to its range.
+    SetEqualizerPreamp(f64),
+    SetEqualizerAutoHeadroom(bool),
+    /// Set the gain of one band in dB, from band 0 (31 Hz) to band 9 (16 kHz). The core limits the gain. Another band does nothing.
+    SetEqualizerBand {
+        band: usize,
+        gain_db: f64,
+    },
+    /// Set all values of the equalizer. The UI sends the stored settings at the start.
+    SetEqualizer(EqSettings),
+    /// Take the preamp and the gains of a built-in preset or of a user preset. The enabled flag and the auto headroom stay.
+    /// An unknown id does nothing.
+    ApplyEqualizerPreset {
+        id: String,
+    },
+    /// The user presets (ids that start with `user:`). The UI keeps and stores them. It sends the list at the start and after each
+    /// change. A preset whose id does not start with `user:` is ignored.
+    SetEqualizerUserPresets(Vec<EqualizerPreset>),
     /// Star a song, an album, or an artist. The mark shows at once. The write waits for the server when the core is offline.
     Star {
         kind: ItemKind,
