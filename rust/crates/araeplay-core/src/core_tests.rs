@@ -332,3 +332,104 @@ fn a_refused_rating_puts_the_earlier_value_back() {
     assert_eq!(harness.failures[0].change, MarkChange::Rating);
     harness.until("the earlier value", |h| song_of_row(h, 0).rating == 0);
 }
+
+const EXTENSIONS: &str = r#"{"subsonic-response":{"status":"ok","version":"1.16.1","openSubsonicExtensions":[{"name":"songLyrics","versions":[1]}]}}"#;
+const SYNCED_LYRICS: &str = r#"{"subsonic-response":{"status":"ok","version":"1.16.1","lyricsList":{"structuredLyrics":[{"synced":true,"lang":"en","offset":0,"line":[{"start":1000,"value":"one"},{"start":2000,"value":"two"}]}]}}}"#;
+const NO_LYRICS: &str =
+    r#"{"subsonic-response":{"status":"ok","version":"1.16.1","lyricsList":{}}}"#;
+
+fn lyrics_request(song_id: &str) -> crate::LyricsRequest {
+    crate::LyricsRequest {
+        song_id: song_id.to_owned(),
+        artist: "Some Artist".to_owned(),
+        title: "Some Title".to_owned(),
+    }
+}
+
+fn find_lyrics(harness: &Harness, song_id: &str) -> crate::LyricsResult {
+    tokio::runtime::Runtime::new()
+        .expect("runtime")
+        .block_on(harness.core.lyrics(lyrics_request(song_id)))
+        .expect("answer")
+}
+
+#[test]
+fn lyrics_come_from_the_structured_call_and_the_cache_keeps_them() {
+    let transport = RecordingTransport::ok();
+    transport.route("getOpenSubsonicExtensions", EXTENSIONS);
+    transport.route("getLyricsBySongId", SYNCED_LYRICS);
+    let harness = Harness::connected(transport);
+    let crate::LyricsResult::Found(lyrics) = find_lyrics(&harness, "s1") else {
+        panic!("the lyrics are found");
+    };
+    assert!(lyrics.synced);
+    assert_eq!(lyrics.source, crate::LyricsSource::Server);
+    assert_eq!(lyrics.lines.len(), 2);
+    assert_eq!(lyrics.lines[1].start_ms, 2000);
+    assert_eq!(
+        find_lyrics(&harness, "s1"),
+        crate::LyricsResult::Found(lyrics)
+    );
+    let calls = harness.transport.queries_of("getLyricsBySongId");
+    assert_eq!(calls.len(), 1);
+    assert!(calls[0].contains("id=s1"), "{}", calls[0]);
+}
+
+#[test]
+fn a_server_without_the_extension_gets_the_old_call_with_artist_and_title() {
+    let transport = RecordingTransport::ok();
+    transport.route(
+        "getLyrics",
+        r#"{"subsonic-response":{"status":"ok","version":"1.16.1","lyrics":{"value":"[00:01.00]hello"}}}"#,
+    );
+    let harness = Harness::connected(transport);
+    let crate::LyricsResult::Found(lyrics) = find_lyrics(&harness, "s1") else {
+        panic!("the lyrics are found");
+    };
+    assert!(lyrics.synced);
+    assert_eq!(lyrics.lines[0].text, "hello");
+    assert!(harness.transport.queries_of("getLyricsBySongId").is_empty());
+    let calls = harness.transport.queries_of("getLyrics");
+    assert!(
+        calls[0].contains("artist=Some+Artist") || calls[0].contains("artist=Some%20Artist"),
+        "{}",
+        calls[0]
+    );
+}
+
+#[test]
+fn a_song_without_lyrics_is_kept_and_a_failure_is_not() {
+    let transport = RecordingTransport::ok();
+    transport.route("getOpenSubsonicExtensions", EXTENSIONS);
+    transport.route("getLyricsBySongId", NO_LYRICS);
+    let harness = Harness::connected(Arc::clone(&transport));
+    assert_eq!(find_lyrics(&harness, "s1"), crate::LyricsResult::NotFound);
+    assert_eq!(find_lyrics(&harness, "s1"), crate::LyricsResult::NotFound);
+    assert_eq!(transport.queries_of("getLyricsBySongId").len(), 1);
+
+    transport.route("getLyricsBySongId", SERVER_REFUSAL);
+    assert_eq!(find_lyrics(&harness, "s2"), crate::LyricsResult::Failed);
+    transport.route("getLyricsBySongId", SYNCED_LYRICS);
+    assert!(matches!(
+        find_lyrics(&harness, "s2"),
+        crate::LyricsResult::Found(_)
+    ));
+}
+
+#[test]
+fn no_server_gives_a_failed_lookup() {
+    let transport = RecordingTransport::ok();
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let platform = Platform {
+        paths: Arc::new(TempPaths(directory.path().to_path_buf())),
+        secrets: Arc::new(MemorySecrets(Mutex::default())),
+        player: Box::new(|events| Arc::new(SilentPlayer(events))),
+        transport: Some(transport),
+    };
+    let (core, _updates) = Core::start(CoreConfig::default(), platform);
+    let result = tokio::runtime::Runtime::new()
+        .expect("runtime")
+        .block_on(core.lyrics(lyrics_request("s1")))
+        .expect("answer");
+    assert_eq!(result, crate::LyricsResult::Failed);
+}

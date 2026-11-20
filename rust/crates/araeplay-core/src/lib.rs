@@ -10,6 +10,7 @@ mod core;
 mod core_tests;
 mod library;
 mod listdiff;
+mod lyrics;
 mod queries;
 mod queue_sync;
 mod scrobble;
@@ -20,6 +21,7 @@ mod types;
 
 pub use core::{Core, UpdateStream, is_plain_http};
 pub use listdiff::ListDiff;
+pub use lyrics::{Lyrics, LyricsRequest, LyricsResult, LyricsSource, current_line_index};
 pub use types::{
     Command, CoreConfig, CoreError, ErrorCode, MarkChange, MarkFailure, Notice, NoticeCode,
     PageRequest, Platform, PlayerFactory, PlayerState, ScrobbleState, SessionPhase, SessionState,

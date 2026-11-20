@@ -123,7 +123,7 @@ impl Core {
             .ok_or_else(|| CoreError::new(ErrorCode::NoServer, "No server is set up."))
     }
 
-    async fn on_runtime<R: Send + 'static>(
+    pub(crate) async fn on_runtime<R: Send + 'static>(
         &self,
         task: impl Future<Output = Result<R, CoreError>> + Send + 'static,
     ) -> Result<R, CoreError> {

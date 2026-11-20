@@ -37,6 +37,7 @@ use tokio::task::JoinHandle;
 
 use crate::library::LibraryDb;
 use crate::listdiff::ListDiff;
+use crate::lyrics::LyricsState;
 use crate::queue_sync::SyncTimers;
 use crate::scrobble::{ScrobbleAction, ScrobbleTarget, Scrobbler};
 use crate::sync::{LibrarySync, STATE_SYNCED_AT, SyncEvent, now_iso_utc};
@@ -104,6 +105,8 @@ impl UpdateStream {
 pub(crate) struct ServerHandles {
     pub subsonic: Arc<SubsonicClient>,
     pub library: Arc<LibraryDb>,
+    pub offline: Option<Arc<OfflineMode>>,
+    pub lyrics: LyricsState,
 }
 
 #[derive(Default)]
@@ -1111,6 +1114,8 @@ impl Actor {
         self.shared.set(Some(Arc::new(ServerHandles {
             subsonic: Arc::clone(&server.subsonic),
             library: Arc::clone(&library),
+            offline: self.offline.clone(),
+            lyrics: LyricsState::new(),
         })));
         self.set_form(server.profile.clone());
         self.server = Some(server);
