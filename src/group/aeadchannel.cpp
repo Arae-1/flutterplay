@@ -42,14 +42,4 @@ bool AeadChannel::hasFailed() const
 {
     return araeplay::group::aead_has_failed(*m_impl->channel);
 }
-
-void AeadChannel::setSendCounterForTest(quint64 value)
-{
-    araeplay::group::aead_set_send_counter(*m_impl->channel, value);
-}
-
-void AeadChannel::setReceiveCounterForTest(quint64 value)
-{
-    araeplay::group::aead_set_receive_counter(*m_impl->channel, value);
-}
 } // namespace Araeplay

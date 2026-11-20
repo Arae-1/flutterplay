@@ -23,9 +23,14 @@ message(STATUS "Rust toolchain of rust-toolchain.toml: ${Rust_TOOLCHAIN}")
 
 FetchContent_MakeAvailable(Corrosion CxxQt)
 
+set(_araeplay_crates araeplay_hello araeplay_theme araeplay_lyrics araeplay_group_ffi)
+if(BUILD_TESTING)
+    # The test bridge of the group crypto. Only test targets link it. The product targets never link it.
+    list(APPEND _araeplay_crates araeplay_group_ffi_testing)
+endif()
 cxx_qt_import_crate(
     MANIFEST_PATH ${CMAKE_CURRENT_SOURCE_DIR}/Cargo.toml
-    CRATES araeplay_hello araeplay_theme araeplay_lyrics araeplay_group_ffi
+    CRATES ${_araeplay_crates}
     LOCKED
     QT_MODULES Qt6::Core)
 

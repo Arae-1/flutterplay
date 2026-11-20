@@ -63,15 +63,6 @@ QByteArray CpaceSession::createMessage()
     return message;
 }
 
-QByteArray CpaceSession::createMessageWithScalar(QByteArrayView scalar)
-{
-    QByteArray message(Cpace::pointSize, Qt::Uninitialized);
-    if (araeplay::group::cpace_create_message_with_scalar(*m_impl->session, view(scalar), RustBytes::writable(message)) != CpaceError::None) {
-        return {};
-    }
-    return message;
-}
-
 bool CpaceSession::processPeerMessage(QByteArrayView peerMessage)
 {
     return araeplay::group::cpace_process_peer_message(*m_impl->session, view(peerMessage)) == CpaceError::None;

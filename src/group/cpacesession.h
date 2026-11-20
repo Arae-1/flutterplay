@@ -12,8 +12,6 @@
 
 namespace Araeplay
 {
-struct CpaceSessionTestAccess;
-
 /// One run of the CPace handshake for one device (DESIGN.md section 6.5).
 /// The class is a wrapper of the session of the Rust crate araeplay_group_crypto. The crate keeps all state and all secrets.
 /// The guest is the initiator and the host is the responder. The class does no input or output.
@@ -80,10 +78,6 @@ public:
     Error error() const;
 
 private:
-    friend struct CpaceSessionTestAccess;
-
-    QByteArray createMessageWithScalar(QByteArrayView scalar);
-
     struct Impl;
     std::unique_ptr<Impl> m_impl;
     GroupRole m_role;

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "group/cpace.h"
+#include "groupcryptotesting.h"
 #include "group/cpacesession.h"
 #include "group/joinkey.h"
 
@@ -7,15 +8,7 @@
 
 #include <sodium.h>
 
-namespace Araeplay
-{
-struct CpaceSessionTestAccess {
-    static QByteArray createMessageWithScalar(CpaceSession &session, QByteArrayView scalar)
-    {
-        return session.createMessageWithScalar(scalar);
-    }
-};
-} // namespace Araeplay
+#include <type_traits>
 
 using namespace Araeplay;
 using Error = CpaceSession::Error;
@@ -54,14 +47,16 @@ struct Setup {
 };
 
 /// Run the whole handshake. The guest and the host get their own set up, so that a test can change one value.
-struct Handshake {
-    explicit Handshake(const Setup &guestSetup, const Setup &hostSetup, bool fixedScalars = false)
+template<class Session>
+struct BasicHandshake {
+    explicit BasicHandshake(const Setup &guestSetup, const Setup &hostSetup)
         : guest(guestSetup.parameters(GroupRole::Guest))
         , host(hostSetup.parameters(GroupRole::Host))
     {
-        if (fixedScalars) {
-            ya = CpaceSessionTestAccess::createMessageWithScalar(guest, draftYa);
-            yb = CpaceSessionTestAccess::createMessageWithScalar(host, draftYb);
+        // The session of the test bridge uses the scalars of the draft.
+        if constexpr (std::is_same_v<Session, Testing::CpaceSession>) {
+            ya = guest.createMessageWithScalar(draftYa);
+            yb = host.createMessageWithScalar(draftYb);
         } else {
             ya = guest.createMessage();
             yb = host.createMessage();
@@ -85,11 +80,15 @@ struct Handshake {
         return guestOk && hostOk;
     }
 
-    CpaceSession guest;
-    CpaceSession host;
+    Session guest;
+    Session host;
     QByteArray ya;
     QByteArray yb;
 };
+
+// The session of the product, and the session of the test bridge that can use a fixed scalar.
+using Handshake = BasicHandshake<CpaceSession>;
+using FixedHandshake = BasicHandshake<Testing::CpaceSession>;
 } // namespace
 
 class TestCpaceSession : public QObject
@@ -124,7 +123,7 @@ private Q_SLOTS:
         // The vectors of the draft prove the functions of Cpace. This test checks the order of the session
         // against the same functions with the scalars of the draft.
         const Setup setup;
-        Handshake handshake(setup, setup, true);
+        FixedHandshake handshake(setup, setup);
         QVERIFY(!handshake.ya.isEmpty() && !handshake.yb.isEmpty());
 
         const QByteArray ci = Cpace::lvCat({setup.guestId, setup.hostId, setup.groupId, Cpace::protocolVersion});
@@ -166,8 +165,8 @@ private Q_SLOTS:
     void fixedScalarsGiveRepeatableKeys()
     {
         const Setup setup;
-        Handshake first(setup, setup, true);
-        Handshake second(setup, setup, true);
+        FixedHandshake first(setup, setup);
+        FixedHandshake second(setup, setup);
         QVERIFY(first.exchange() && first.confirm());
         QVERIFY(second.exchange() && second.confirm());
         QVERIFY(first.guest.takeSessionKeys()->guestToHost == second.host.takeSessionKeys()->guestToHost);
@@ -178,8 +177,8 @@ private Q_SLOTS:
         Setup setup;
         Setup other = setup;
         other.sid = randomBytes(16);
-        Handshake first(setup, setup, true);
-        Handshake second(other, other, true);
+        FixedHandshake first(setup, setup);
+        FixedHandshake second(other, other);
         QVERIFY(first.exchange() && first.confirm());
         QVERIFY(second.exchange() && second.confirm());
         const auto keysFirst = first.guest.takeSessionKeys();

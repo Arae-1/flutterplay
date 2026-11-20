@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Test vectors from draft-irtf-cfrg-cpace-21, Appendix A and Appendix B.3 (ristretto255, SHA-512).
 #include "group/cpace.h"
+#include "groupcryptotesting.h"
 
 #include <QTest>
 

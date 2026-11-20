@@ -12,8 +12,6 @@
 
 namespace Araeplay
 {
-struct AeadChannelTestAccess;
-
 /// The encrypted frames of one connection (DESIGN.md section 6.6): XChaCha20-Poly1305 IETF.
 /// The class is a wrapper of the channel of the Rust crate araeplay_group_crypto.
 /// Each direction has its own key and its own message counter. The counter makes the nonce and is not sent.
@@ -41,9 +39,7 @@ public:
     bool hasFailed() const;
 
 private:
-    friend struct AeadChannelTestAccess;
-
-    void setSendCounterForTest(quint64 value);
+    friend     void setSendCounterForTest(quint64 value);
     void setReceiveCounterForTest(quint64 value);
 
     struct Impl;

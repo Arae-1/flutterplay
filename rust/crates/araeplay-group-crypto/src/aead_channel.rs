@@ -58,6 +58,14 @@ impl AeadChannel {
         }
     }
 
+    /// Make a channel in the failed state. It holds no key, and every call returns `None`.
+    /// The bridge uses it when the caller gives a key of the wrong size: a channel must never run with a key that is not from the handshake.
+    pub fn failed(role: GroupRole) -> Self {
+        let mut channel = Self::new(role, SessionKeys::default());
+        channel.fail();
+        channel
+    }
+
     fn send_key(&self) -> &[u8; SessionKeys::KEY_SIZE] {
         match self.role {
             GroupRole::Guest => &self.keys.guest_to_host,
@@ -130,13 +138,14 @@ impl AeadChannel {
     }
 
     /// Set the counter of the sender. This is for tests only (the limit tests need it).
-    #[doc(hidden)]
+    /// The feature `test-support` is off by default, so the product library has no such function.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn set_send_counter_for_test(&mut self, value: u64) {
         self.send_counter = value;
     }
 
     /// Set the counter of the receiver. This is for tests only (the limit tests need it).
-    #[doc(hidden)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn set_receive_counter_for_test(&mut self, value: u64) {
         self.receive_counter = value;
     }

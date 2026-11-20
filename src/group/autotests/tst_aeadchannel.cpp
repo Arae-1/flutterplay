@@ -1,25 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "group/aeadchannel.h"
+#include "groupcryptotesting.h"
 
 #include <QTest>
 
 #include <sodium.h>
 
 #include <memory>
-
-namespace Araeplay
-{
-struct AeadChannelTestAccess {
-    static void setSendCounter(AeadChannel &channel, quint64 value)
-    {
-        channel.setSendCounterForTest(value);
-    }
-    static void setReceiveCounter(AeadChannel &channel, quint64 value)
-    {
-        channel.setReceiveCounterForTest(value);
-    }
-};
-} // namespace Araeplay
 
 using namespace Araeplay;
 
@@ -41,19 +28,24 @@ SessionKeys copyOf(const SessionKeys &keys)
     return copy;
 }
 
-struct Pair {
-    Pair()
-        : Pair(randomKeys())
+template<class Channel>
+struct BasicPair {
+    BasicPair()
+        : BasicPair(randomKeys())
     {
     }
-    explicit Pair(const SessionKeys &keys)
+    explicit BasicPair(const SessionKeys &keys)
         : guest(GroupRole::Guest, copyOf(keys))
         , host(GroupRole::Host, copyOf(keys))
     {
     }
-    AeadChannel guest;
-    AeadChannel host;
+    Channel guest;
+    Channel host;
 };
+
+// The normal channel of the product, and the channel of the test bridge that can set the counters.
+using Pair = BasicPair<AeadChannel>;
+using CounterPair = BasicPair<Testing::AeadChannel>;
 } // namespace
 
 class TestAeadChannel : public QObject
@@ -101,9 +93,9 @@ private Q_SLOTS:
     void firstFrameUsesCounterZero()
     {
         // The nonce is the 64-bit little endian counter and 16 zero bytes. A receiver at counter 1 cannot open frame 0.
-        Pair pair;
+        CounterPair pair;
         const auto first = pair.guest.seal("a");
-        AeadChannelTestAccess::setReceiveCounter(pair.host, 1);
+        pair.host.setReceiveCounter(1);
         QVERIFY(!pair.host.open(*first));
     }
 
@@ -191,9 +183,9 @@ private Q_SLOTS:
 
     void senderStopsAtCounterLimit()
     {
-        Pair pair;
-        AeadChannelTestAccess::setSendCounter(pair.guest, AeadChannel::counterLimit - 1);
-        AeadChannelTestAccess::setReceiveCounter(pair.host, AeadChannel::counterLimit - 1);
+        CounterPair pair;
+        pair.guest.setSendCounter(AeadChannel::counterLimit - 1);
+        pair.host.setReceiveCounter(AeadChannel::counterLimit - 1);
         const auto last = pair.guest.seal("last");
         QVERIFY(last);
         QCOMPARE(pair.host.open(*last), QByteArray("last"));
@@ -203,8 +195,8 @@ private Q_SLOTS:
 
     void receiverStopsAtCounterLimit()
     {
-        Pair pair;
-        AeadChannelTestAccess::setReceiveCounter(pair.host, AeadChannel::counterLimit);
+        CounterPair pair;
+        pair.host.setReceiveCounter(AeadChannel::counterLimit);
         QVERIFY(!pair.host.open(*pair.guest.seal("x")));
     }
 

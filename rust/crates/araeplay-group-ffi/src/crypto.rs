@@ -1,6 +1,6 @@
 //! Bridge of `araeplay_group_crypto`: CPace, the session, the frame channel, and the join key.
 
-use araeplay_group_crypto::cpace::{self, POINT_SIZE, SCALAR_SIZE, TAG_SIZE};
+use araeplay_group_crypto::cpace::{POINT_SIZE, TAG_SIZE};
 use araeplay_group_crypto::session_keys::SessionKeys;
 use araeplay_group_crypto::{AeadChannel, CpaceSession, Error, GroupRole, Parameters, join_key};
 
@@ -29,30 +29,6 @@ pub mod ffi {
         type CpaceHandle;
         type ChannelHandle;
 
-        // The building blocks of CPace. An empty result means that the call failed.
-        fn cpace_prepend_len(data: &[u8]) -> Vec<u8>;
-        fn cpace_generator_string(
-            dsi: &[u8],
-            prs: &[u8],
-            ci: &[u8],
-            sid: &[u8],
-            s_in_bytes: usize,
-        ) -> Vec<u8>;
-        fn cpace_transcript_ir(ya: &[u8], ada: &[u8], yb: &[u8], adb: &[u8]) -> Vec<u8>;
-        fn cpace_calculate_generator(prs: &[u8], ci: &[u8], sid: &[u8]) -> Vec<u8>;
-        fn cpace_scalar_mult_vfy(scalar: &[u8], point: &[u8]) -> Vec<u8>;
-        fn cpace_is_acceptable_point(point: &[u8]) -> bool;
-        fn cpace_intermediate_session_key(sid: &[u8], k: &[u8], transcript: &[u8]) -> Vec<u8>;
-        fn cpace_mac_key(sid: &[u8], isk: &[u8]) -> Vec<u8>;
-        fn cpace_confirmation_tag(mac_key: &[u8], point: &[u8], ad: &[u8]) -> Vec<u8>;
-        /// Write the two keys into the buffers (32 bytes each). Return false when the derivation fails.
-        fn cpace_derive_session_keys(
-            sid: &[u8],
-            isk: &[u8],
-            guest_to_host: &mut [u8],
-            host_to_guest: &mut [u8],
-        ) -> bool;
-
         // One handshake.
         fn cpace_session_new(
             is_host: bool,
@@ -64,12 +40,6 @@ pub mod ffi {
         ) -> Box<CpaceHandle>;
         /// Write the own point (32 bytes) into `message`.
         fn cpace_create_message(session: &mut CpaceHandle, message: &mut [u8]) -> CpaceError;
-        /// Like `cpace_create_message`, with a fixed scalar. For tests only.
-        fn cpace_create_message_with_scalar(
-            session: &mut CpaceHandle,
-            scalar: &[u8],
-            message: &mut [u8],
-        ) -> CpaceError;
         fn cpace_process_peer_message(session: &mut CpaceHandle, peer: &[u8]) -> CpaceError;
         /// Write the own tag (64 bytes) into `tag`. Return false when the call is not allowed yet.
         fn cpace_local_confirmation(session: &CpaceHandle, tag: &mut [u8]) -> bool;
@@ -93,10 +63,6 @@ pub mod ffi {
         fn aead_seal(channel: &mut ChannelHandle, plaintext: &[u8]) -> Frame;
         fn aead_open(channel: &mut ChannelHandle, frame: &[u8]) -> Frame;
         fn aead_has_failed(channel: &ChannelHandle) -> bool;
-        /// Set the counter of the sender. For tests only.
-        fn aead_set_send_counter(channel: &mut ChannelHandle, value: u64);
-        /// Set the counter of the receiver. For tests only.
-        fn aead_set_receive_counter(channel: &mut ChannelHandle, value: u64);
 
         // The join key.
         fn join_key_is_valid(text: &str) -> bool;
@@ -144,56 +110,15 @@ fn copy_keys(keys: &SessionKeys, guest_to_host: &mut [u8], host_to_guest: &mut [
     true
 }
 
-fn cpace_prepend_len(data: &[u8]) -> Vec<u8> {
-    cpace::prepend_len(data)
-}
-
-fn cpace_generator_string(
-    dsi: &[u8],
-    prs: &[u8],
-    ci: &[u8],
-    sid: &[u8],
-    s_in_bytes: usize,
-) -> Vec<u8> {
-    cpace::generator_string(dsi, prs, ci, sid, s_in_bytes)
-}
-
-fn cpace_transcript_ir(ya: &[u8], ada: &[u8], yb: &[u8], adb: &[u8]) -> Vec<u8> {
-    cpace::transcript_ir(ya, ada, yb, adb)
-}
-
-fn cpace_calculate_generator(prs: &[u8], ci: &[u8], sid: &[u8]) -> Vec<u8> {
-    cpace::calculate_generator(prs, ci, sid).to_vec()
-}
-
-fn cpace_scalar_mult_vfy(scalar: &[u8], point: &[u8]) -> Vec<u8> {
-    cpace::scalar_mult_vfy(scalar, point).map_or_else(Vec::new, |result| result.to_vec())
-}
-
-fn cpace_is_acceptable_point(point: &[u8]) -> bool {
-    cpace::is_acceptable_point(point)
-}
-
-fn cpace_intermediate_session_key(sid: &[u8], k: &[u8], transcript: &[u8]) -> Vec<u8> {
-    cpace::intermediate_session_key(sid, k, transcript).to_vec()
-}
-
-fn cpace_mac_key(sid: &[u8], isk: &[u8]) -> Vec<u8> {
-    cpace::mac_key(sid, isk).to_vec()
-}
-
-fn cpace_confirmation_tag(mac_key: &[u8], point: &[u8], ad: &[u8]) -> Vec<u8> {
-    cpace::confirmation_tag(mac_key, point, ad).to_vec()
-}
-
-fn cpace_derive_session_keys(
-    sid: &[u8],
-    isk: &[u8],
-    guest_to_host: &mut [u8],
-    host_to_guest: &mut [u8],
-) -> bool {
-    cpace::derive_session_keys(sid, isk)
-        .is_some_and(|keys| copy_keys(&keys, guest_to_host, host_to_guest))
+/// Copy two keys of the caller into `keys`. Return false when a key has the wrong size.
+fn copy_keys_in(keys: &mut SessionKeys, guest_to_host: &[u8], host_to_guest: &[u8]) -> bool {
+    if guest_to_host.len() != SessionKeys::KEY_SIZE || host_to_guest.len() != SessionKeys::KEY_SIZE
+    {
+        return false;
+    }
+    keys.guest_to_host.copy_from_slice(guest_to_host);
+    keys.host_to_guest.copy_from_slice(host_to_guest);
+    true
 }
 
 fn cpace_session_new(
@@ -219,26 +144,6 @@ fn cpace_create_message(session: &mut CpaceHandle, message: &mut [u8]) -> CpaceE
         return CpaceError::InvalidParameters;
     }
     match session.0.create_message() {
-        Ok(point) => {
-            message.copy_from_slice(&point);
-            CpaceError::None
-        }
-        Err(error) => error_code(error),
-    }
-}
-
-fn cpace_create_message_with_scalar(
-    session: &mut CpaceHandle,
-    scalar: &[u8],
-    message: &mut [u8],
-) -> CpaceError {
-    let Ok(scalar) = <&[u8; SCALAR_SIZE]>::try_from(scalar) else {
-        return CpaceError::InvalidParameters;
-    };
-    if message.len() != POINT_SIZE {
-        return CpaceError::InvalidParameters;
-    }
-    match session.0.create_message_with_fixed_scalar(scalar) {
         Ok(point) => {
             message.copy_from_slice(&point);
             CpaceError::None
@@ -288,17 +193,16 @@ fn cpace_error(session: &CpaceHandle) -> CpaceError {
     session.0.error().map_or(CpaceError::None, error_code)
 }
 
+/// A key of the wrong size gives a channel in the failed state: it refuses every call.
+/// It never runs with a key that is not from the handshake.
 fn aead_channel_new(
     is_host: bool,
     guest_to_host: &[u8],
     host_to_guest: &[u8],
 ) -> Box<ChannelHandle> {
     let mut keys = SessionKeys::default();
-    // A key of the wrong size leaves the key at zero. C++ always passes 32 bytes.
-    if guest_to_host.len() == SessionKeys::KEY_SIZE && host_to_guest.len() == SessionKeys::KEY_SIZE
-    {
-        keys.guest_to_host.copy_from_slice(guest_to_host);
-        keys.host_to_guest.copy_from_slice(host_to_guest);
+    if !copy_keys_in(&mut keys, guest_to_host, host_to_guest) {
+        return Box::new(ChannelHandle(AeadChannel::failed(role(is_host))));
     }
     Box::new(ChannelHandle(AeadChannel::new(role(is_host), keys)))
 }
@@ -325,18 +229,38 @@ fn aead_has_failed(channel: &ChannelHandle) -> bool {
     channel.0.has_failed()
 }
 
-fn aead_set_send_counter(channel: &mut ChannelHandle, value: u64) {
-    channel.0.set_send_counter_for_test(value);
-}
-
-fn aead_set_receive_counter(channel: &mut ChannelHandle, value: u64) {
-    channel.0.set_receive_counter_for_test(value);
-}
-
 fn join_key_is_valid(text: &str) -> bool {
     join_key::is_valid(text)
 }
 
 fn join_key_generate() -> String {
     join_key::generate().unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_key_of_the_wrong_size_gives_a_failed_channel() {
+        let good = [7u8; SessionKeys::KEY_SIZE];
+        for (first, second) in [
+            (&good[..16], &good[..]),
+            (&good[..], &good[..]),
+            (&good[..], &[][..]),
+        ] {
+            let mut channel = aead_channel_new(true, first, second);
+            let expected_failed = first.len() != 32 || second.len() != 32;
+            assert_eq!(aead_has_failed(&channel), expected_failed);
+            assert_eq!(aead_seal(&mut channel, b"data").ok, !expected_failed);
+        }
+    }
+
+    #[test]
+    fn a_failed_channel_refuses_every_call() {
+        let mut channel = aead_channel_new(false, &[1u8; 5], &[2u8; 32]);
+        assert!(!aead_seal(&mut channel, b"data").ok);
+        assert!(!aead_open(&mut channel, &[0u8; 64]).ok);
+        assert!(aead_has_failed(&channel));
+    }
 }

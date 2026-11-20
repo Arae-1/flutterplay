@@ -1,0 +1,8 @@
+//! The cxx bridge of the group crypto for the C++ tests.
+//!
+//! The product bridge `araeplay_group_ffi` has no test entry point. This crate has them: the building blocks of CPace
+//! (with the shared point K, the ISK, and the MAC key as plain bytes), a session with a fixed scalar, and a channel with
+//! settable counters. The crate has its own types and no link to the handles of the product bridge. Only the test targets
+//! of C++ link it. The product library and the application never link it.
+
+mod testing;

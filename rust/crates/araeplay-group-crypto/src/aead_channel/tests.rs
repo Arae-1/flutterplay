@@ -272,3 +272,11 @@ fn large_message() {
     let frame = pair.guest.seal(&message).unwrap();
     assert_eq!(pair.host.open(&frame), Some(message));
 }
+
+#[test]
+fn a_failed_channel_has_no_key_and_refuses_every_call() {
+    let mut channel = AeadChannel::failed(GroupRole::Guest);
+    assert!(channel.has_failed());
+    assert!(channel.seal(b"data").is_none());
+    assert!(channel.open(&[0u8; 64]).is_none());
+}

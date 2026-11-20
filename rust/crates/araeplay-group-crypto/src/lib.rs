@@ -44,9 +44,10 @@
 //! 10. **Associated data.** Each frame binds the protocol version and the direction label, so a frame of one
 //!     direction cannot be reflected into the other.
 //! 11. **Test-only entry points.** `CpaceSession::create_message_with_fixed_scalar` and the two functions of
-//!     `AeadChannel` that set a counter are `pub` and `doc(hidden)`. The C++ tests of the draft vectors and of the
-//!     counter limit need them. No production code calls them. The crate `araeplay_group_ffi` holds the bridge to C++,
-//!     so this crate keeps `forbid(unsafe_code)`.
+//!     `AeadChannel` that set a counter exist only with the cargo feature `test-support` (off by default) and in the
+//!     unit tests. The product bridge (`araeplay_group_ffi`) does not enable the feature. The test bridge
+//!     (`araeplay_group_ffi_testing`) enables it and is linked only into C++ test targets. The crate `araeplay_group_ffi`
+//!     holds the bridge to C++, so this crate keeps `forbid(unsafe_code)`.
 //! 12. **Random source.** `getrandom` (the operating system). A failure gives [`Error::CryptoFailure`] and never
 //!     a fixed value.
 
