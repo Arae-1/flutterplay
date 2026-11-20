@@ -21,6 +21,7 @@ use crate::{
     Platform, PlayerState, SessionPhase, SessionState, Update, UpdateStream,
 };
 
+mod library_changes;
 mod session_state;
 
 const WAIT: Duration = Duration::from_secs(10);
@@ -152,6 +153,7 @@ struct Harness {
     group: crate::GroupState,
     group_events: Vec<crate::GroupEvent>,
     found: Vec<crate::FoundGroup>,
+    revision: u64,
     _paths: tempfile::TempDir,
 }
 
@@ -312,6 +314,7 @@ impl Harness {
             group: crate::GroupState::default(),
             group_events: Vec::new(),
             found: Vec::new(),
+            revision: 0,
             _paths: directory,
         };
         harness.until("the setup form", |h| {
@@ -372,6 +375,7 @@ impl Harness {
                 Some(Update::GroupEvent(event)) => self.group_events.push(event),
                 Some(Update::GroupsFound(found)) => self.found = found,
                 Some(Update::ReplayGain(settings)) => self.replay_gain = Some(settings),
+                Some(Update::LibraryChanged { revision }) => self.revision = revision,
                 Some(_) => {}
                 None => std::thread::sleep(Duration::from_millis(10)),
             }
