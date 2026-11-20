@@ -71,6 +71,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "araeplay_group_sync"
+version = "0.1.0"
+dependencies = [
+ "araeplay_group_wire",
+]
+
+[[package]]
 name = "araeplay_group_wire"
 version = "0.1.0"
 
