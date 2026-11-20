@@ -506,7 +506,6 @@ impl Actor {
         self.drain_controller_events();
         self.run_sync_outputs();
         self.run_scrobble_actions();
-        self.publish_scrobble_state();
         if self.session_sent.as_ref() != Some(&self.session) {
             self.session_sent = Some(self.session.clone());
             self.send(Update::Session(self.session.clone()));
@@ -525,6 +524,7 @@ impl Actor {
         } else {
             self.player_pending = true;
         }
+        self.publish_scrobble_state();
     }
 
     /// Handle the events of the controller until it has no more. The handling can make new events.

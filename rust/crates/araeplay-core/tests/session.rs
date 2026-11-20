@@ -172,13 +172,15 @@ struct Setup {
     core: Core,
     client: Client,
     player: Arc<FakePlayer>,
+    /// Keeps the temporary directory until the test ends.
+    _paths: Arc<TempPaths>,
 }
 
 fn start(paths: Arc<TempPaths>, secrets: Arc<MemorySecrets>) -> Setup {
     let slot: Arc<OnceLock<Arc<FakePlayer>>> = Arc::new(OnceLock::new());
     let factory_slot = Arc::clone(&slot);
     let platform = Platform {
-        paths,
+        paths: paths.clone(),
         secrets,
         player: Box::new(move |events| {
             let player = Arc::new(FakePlayer {
@@ -208,6 +210,7 @@ fn start(paths: Arc<TempPaths>, secrets: Arc<MemorySecrets>) -> Setup {
         core,
         client,
         player,
+        _paths: paths,
     }
 }
 
@@ -250,6 +253,7 @@ async fn a_scripted_session_logs_in_browses_and_plays() {
         core,
         mut client,
         player,
+        ..
     } = start(paths, secrets);
 
     // No profile is saved: the setup form is needed. Queries fail without a server.
