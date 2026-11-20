@@ -153,7 +153,9 @@ impl Client {
                     | Update::BookmarksChanged
                     | Update::BookmarkFailed(_)
                     | Update::RadioStationsChanged
-                    | Update::RadioStationFailed(_) => {}
+                    | Update::RadioStationFailed(_)
+                    | Update::Group(_)
+                    | Update::GroupEvent(_) => {}
                 }
             }
         })

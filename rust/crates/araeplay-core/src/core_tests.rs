@@ -12,6 +12,7 @@ use araeplay_platform::{
 use araeplay_playback::EqualizerPreset;
 use araeplay_queue::QueueEntry;
 
+use crate::group_sim::{SimPlayer, SimState, TestClock};
 use crate::testing::RecordingTransport;
 use araeplay_types::{ErrorKind, ItemKind};
 
@@ -146,6 +147,8 @@ struct Harness {
     radio_failures: Vec<crate::CoreError>,
     notice_details: Vec<(crate::NoticeCode, String)>,
     bookmark_failures: Vec<crate::CoreError>,
+    group: crate::GroupState,
+    group_events: Vec<crate::GroupEvent>,
     _paths: tempfile::TempDir,
 }
 
@@ -192,7 +195,34 @@ impl Harness {
         commands: &[Command],
         player: crate::PlayerFactory,
     ) -> Self {
-        Self::connected_with_decks(transport, commands, player, None)
+        Self::connected_with_decks(transport, commands, player, None, None)
+    }
+
+    /// A core in a group test: it has the sim player, the clock, and no discovery. The player comes back with it.
+    fn connected_group(transport: Arc<RecordingTransport>, clock: &TestClock) -> (Self, SimPlayer) {
+        let slot: Arc<Mutex<Option<SimPlayer>>> = Arc::default();
+        let (recorded, player_clock) = (Arc::clone(&slot), clock.clone());
+        let harness = Self::connected_with_decks(
+            transport,
+            &[],
+            Box::new(move |events| {
+                let player = SimPlayer::new(events, player_clock);
+                *recorded.lock().expect("lock") = Some(player.clone());
+                Arc::new(player)
+            }),
+            None,
+            Some(crate::GroupPlatform {
+                clock: Arc::new(clock.clone()),
+                publisher: None,
+                browser: None,
+            }),
+        );
+        let player = slot
+            .lock()
+            .expect("lock")
+            .take()
+            .expect("the player exists");
+        (harness, player)
     }
 
     /// A core with two recording players. The second one is the deck for the crossfade.
@@ -220,6 +250,7 @@ impl Harness {
             commands,
             factory(&first),
             Some(factory(&second)),
+            None,
         );
         (harness, first, second)
     }
@@ -229,6 +260,7 @@ impl Harness {
         commands: &[Command],
         player: crate::PlayerFactory,
         secondary_player: Option<crate::PlayerFactory>,
+        group: Option<crate::GroupPlatform>,
     ) -> Self {
         let directory = tempfile::tempdir().expect("temporary directory");
         let paths = Arc::new(TempPaths(directory.path().to_path_buf()));
@@ -238,7 +270,7 @@ impl Harness {
             player,
             secondary_player,
             transport: Some(transport.clone()),
-            group: None,
+            group,
         };
         let (core, updates) = Core::start(CoreConfig::default(), platform);
         let mut harness = Self {
@@ -265,6 +297,8 @@ impl Harness {
             radio_failures: Vec::new(),
             notice_details: Vec::new(),
             bookmark_failures: Vec::new(),
+            group: crate::GroupState::default(),
+            group_events: Vec::new(),
             _paths: directory,
         };
         harness.until("the setup form", |h| {
@@ -321,6 +355,8 @@ impl Harness {
                 Some(Update::BookmarkFailed(error)) => self.bookmark_failures.push(error),
                 Some(Update::SleepTimer(state)) => self.sleep = Some(state),
                 Some(Update::Equalizer(state)) => self.equalizer = Some(state),
+                Some(Update::Group(state)) => self.group = state,
+                Some(Update::GroupEvent(event)) => self.group_events.push(event),
                 Some(Update::ReplayGain(settings)) => self.replay_gain = Some(settings),
                 Some(_) => {}
                 None => std::thread::sleep(Duration::from_millis(10)),
@@ -2131,4 +2167,164 @@ fn the_downloader_gets_the_lyrics_of_the_core_with_the_source() {
         assert!(Instant::now() < end, "no answer");
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+fn group_song(id: &str) -> araeplay_types::Song {
+    araeplay_types::Song {
+        id: id.to_owned(),
+        title: format!("Title {id}"),
+        artist_name: "Artist".to_owned(),
+        album_name: "Album".to_owned(),
+        duration_ms: 200_000,
+        ..araeplay_types::Song::default()
+    }
+}
+
+/// A host and a member on the loopback address. Both have the sim player and the same clock.
+struct GroupPair {
+    host: Harness,
+    host_player: SimPlayer,
+    member: Harness,
+    member_player: SimPlayer,
+}
+
+impl GroupPair {
+    /// The host has a group with the name "Group" and the mode of the argument, and the member has joined it.
+    fn joined(mode: crate::GroupMode) -> Self {
+        let clock = TestClock::new();
+        let (mut host, host_player) = Harness::connected_group(queue_of_two(), &clock);
+        let (mut member, member_player) =
+            Harness::connected_group(RecordingTransport::ok(), &clock);
+        host.core.send(Command::GroupHost {
+            group_name: "Group".to_owned(),
+            display_name: "Host".to_owned(),
+            mode,
+            port: 0,
+        });
+        host.until("the group of the host", |h| {
+            h.group.in_group && h.group.port != 0 && !h.group.join_key.is_empty()
+        });
+        member.core.send(Command::GroupJoin {
+            address: "127.0.0.1".to_owned(),
+            port: host.group.port,
+            key: host.group.join_key.clone(),
+            name: "Member".to_owned(),
+        });
+        member.until("the member in the group", |h| {
+            h.group.in_group && h.group.members.len() == 2
+        });
+        host.until("two members", |h| h.group.members.len() == 2);
+        Self {
+            host,
+            host_player,
+            member,
+            member_player,
+        }
+    }
+}
+
+#[test]
+fn a_member_joins_a_host_and_both_play_the_same_song_in_step() {
+    let mut pair = GroupPair::joined(crate::GroupMode::Equal);
+    assert_eq!(pair.host.group.role, crate::GroupRole::Host);
+    assert_eq!(pair.member.group.role, crate::GroupRole::Member);
+    assert_eq!(pair.host.group.group_name, "Group");
+    assert_eq!(pair.member.group.group_name, "Group");
+    assert!(pair.member.group.join_key.is_empty());
+    assert!(
+        !pair
+            .host
+            .group_events
+            .contains(&crate::GroupEvent::Unavailable)
+    );
+    // The own queue of the host waits aside.
+    assert!(pair.host.group.queue.is_empty());
+
+    pair.host.core.send(Command::PlayBookmark {
+        song: Box::new(group_song("g1")),
+        position_ms: 0,
+    });
+    pair.member
+        .until("the queue of the group", |h| h.group.queue.len() == 1);
+    assert_eq!(pair.member.group.queue[0].song.song_id, "g1");
+    assert_eq!(pair.member.group.queue[0].song.title, "Title g1");
+    assert_eq!(pair.member.group.queue[0].added_by, "Host");
+    let (host_player, member_player) = (&pair.host_player, &pair.member_player);
+    pair.member.until("the player of the member", |_| {
+        member_player.state() == SimState::Playing && host_player.state() == SimState::Playing
+    });
+    assert!(
+        member_player
+            .loads()
+            .iter()
+            .any(|url| url.contains("id=g1")),
+        "{:?}",
+        member_player.loads()
+    );
+    pair.host
+        .until("the current item", |h| h.group.current_item_id != 0);
+    pair.member.until("the current item of the member", |h| {
+        h.group.current_item_id != 0
+    });
+    assert_eq!(
+        pair.member.group.current_item_id,
+        pair.host.group.current_item_id
+    );
+    assert!(pair.member.group.playing);
+    // Both players are in step.
+    std::thread::sleep(Duration::from_millis(1_500));
+    let distance = (host_player.position_ms() - member_player.position_ms()).abs();
+    assert!(distance < 500, "the players are {distance} ms apart");
+    assert!((member_player.speed() - 1.0).abs() < 0.1);
+
+    // A pause of the host stops both players.
+    pair.host.core.send(Command::Pause);
+    pair.member.until("the pause", |_| {
+        member_player.state() == SimState::Paused && host_player.state() == SimState::Paused
+    });
+    pair.member
+        .until("the state of the member", |h| !h.group.playing);
+}
+
+#[test]
+fn leaving_ends_the_group_for_the_member_and_gives_the_queue_back() {
+    let mut pair = GroupPair::joined(crate::GroupMode::Equal);
+    pair.member.core.send(Command::GroupLeave);
+    pair.member.until("the member out", |h| !h.group.in_group);
+    assert_eq!(pair.member.group.role, crate::GroupRole::None);
+    pair.host
+        .until("one member", |h| h.group.members.len() == 1);
+    assert!(pair.host.group.in_group);
+    pair.host.core.send(Command::GroupLeave);
+    pair.host.until("the host out", |h| !h.group.in_group);
+    // The own queue of the host comes back, paused at its old position.
+    pair.host.until("the own queue", |h| h.queue.len() == 2);
+    assert!(!pair.host.player.playing);
+    assert!(
+        !pair
+            .host
+            .group_events
+            .iter()
+            .any(|event| matches!(event, crate::GroupEvent::HostFailed))
+    );
+}
+
+#[test]
+fn a_wrong_key_gives_a_failed_join_and_no_group() {
+    let pair = GroupPair::joined(crate::GroupMode::Equal);
+    let (mut other, _player) =
+        Harness::connected_group(RecordingTransport::ok(), &TestClock::new());
+    other.core.send(Command::GroupJoin {
+        address: "127.0.0.1".to_owned(),
+        port: pair.host.group.port,
+        key: "wrong".to_owned(),
+        name: "Other".to_owned(),
+    });
+    other.until("the failed join", |h| {
+        h.group_events
+            .iter()
+            .any(|event| matches!(event, crate::GroupEvent::JoinFailed(_)))
+    });
+    assert!(!other.group.in_group);
+    assert_eq!(pair.host.group.members.len(), 2);
 }

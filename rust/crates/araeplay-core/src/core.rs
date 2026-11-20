@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 
 use araeplay_api::{ApiTransport, HttpTransport, NativeClient, ReqwestTransport, SubsonicClient};
 use araeplay_group::{
-    ControllerEvent as GroupControllerEvent, GroupPlayback, GroupPlaybackConfig,
-    GroupPlaybackEvent, PlaybackControl,
+    ControllerEvent as GroupControllerEvent, GroupMode, GroupPlayback, GroupPlaybackConfig,
+    GroupPlaybackEvent, PlaybackControl, RepeatMode as GroupRepeat,
 };
 use araeplay_offline::{
     AsyncRuntime, MoveProgress, OfflineDownloaderEvent, OfflineManager, OfflineManagerEvent,
@@ -30,8 +30,8 @@ use araeplay_playback::{
     built_in_equalizer_presets, equalizer,
 };
 use araeplay_queue::{
-    PlayQueue, PlayQueueSync, PlayQueueSyncTiming, QueueDiff, SavePayload, SyncOutput, SyncTimer,
-    TimerCommand,
+    PlayQueue, PlayQueueSync, PlayQueueSyncTiming, QueueDiff, RepeatMode, SavePayload, SyncOutput,
+    SyncTimer, TimerCommand,
 };
 use araeplay_store::{
     LibraryStore, PlayQueueCopy, PlayQueueCopyStore, ProfileStore, ScrobbleStore,
@@ -56,8 +56,9 @@ use crate::stream_urls::{STREAM_BIT_RATES, normalized_http_url};
 use crate::sync::{LibrarySync, STATE_SYNCED_AT, SyncEvent, now_iso_utc};
 use crate::types::{
     Command, CoreConfig, CoreError, DownloadsState, EqualizerState, ErrorCode, GroupClock,
-    MarkChange, MarkFailure, Notice, NoticeCode, OfflineKind, OfflineState, PinError, PinFailure,
-    PinKind, PinRequest, Platform, PlayerState, ReplayGainSettings, ScrobbleState, SessionPhase,
+    GroupEvent, GroupMember, GroupQueueItem, GroupSong, GroupState, GroupSuggestion, MarkChange,
+    MarkFailure, Notice, NoticeCode, OfflineKind, OfflineState, PinError, PinFailure, PinKind,
+    PinRequest, Platform, PlayerState, ReplayGainSettings, ScrobbleState, SessionPhase,
     SessionState, SleepTimerState, StoredOfflineSettings, SyncPhase, Update,
 };
 
@@ -356,6 +357,8 @@ impl Core {
             controller,
             group,
             group_control,
+            group_dirty: false,
+            group_sent: None,
             primary,
             secondary,
             crossfade_timer: None,
@@ -702,6 +705,25 @@ impl AudioPlayer for SharedPlayer {
     }
 }
 
+fn group_song(info: &araeplay_group::SongInfo) -> GroupSong {
+    GroupSong {
+        song_id: info.song_id.to_string_lossy(),
+        title: info.title.to_string_lossy(),
+        artist: info.artist.to_string_lossy(),
+        album: info.album.to_string_lossy(),
+        duration_ms: info.duration_ms,
+    }
+}
+
+fn group_suggestion(suggestion: &araeplay_group::Suggestion) -> GroupSuggestion {
+    GroupSuggestion {
+        suggestion_id: suggestion.suggestion_id,
+        member_id: suggestion.member_id,
+        member_name: suggestion.member_name.to_string_lossy(),
+        song: group_song(&suggestion.song),
+    }
+}
+
 fn profile_from_form(name: &str, url: &str, user_name: &str) -> ServerProfile {
     let mut text = url.trim().to_owned();
     // An address without a scheme is a secure address.
@@ -748,6 +770,9 @@ struct Actor {
     /// `None` when the platform gives no group.
     group: Option<GroupPlayback<GroupClock>>,
     group_control: Arc<GroupControl>,
+    /// The state of the group changed since the last update.
+    group_dirty: bool,
+    group_sent: Option<GroupState>,
     primary: DeckRecorder,
     /// The second deck for the crossfade. The platform may give none.
     secondary: Option<DeckRecorder>,
@@ -855,6 +880,124 @@ impl Actor {
         self.publish_sleep_timer();
         self.publish_offline_state();
         self.publish_downloads_state();
+        self.publish_group_state();
+    }
+
+    /// Send the state of the group when an event of the group, or a change of the queue in a group, made it dirty.
+    fn publish_group_state(&mut self) {
+        if !self.group_dirty {
+            return;
+        }
+        self.group_dirty = false;
+        let state = self.group_state();
+        if self.group_sent.as_ref() != Some(&state) {
+            self.group_sent = Some(state.clone());
+            self.send(Update::Group(state));
+        }
+    }
+
+    fn group_state(&self) -> GroupState {
+        let Some(group) = &self.group else {
+            return GroupState {
+                available: false,
+                ..GroupState::default()
+            };
+        };
+        let session = group.state();
+        GroupState {
+            role: group.role(),
+            in_group: group.in_group(),
+            joining: group.is_joining(),
+            reconnecting: group.is_reconnecting(),
+            available: group.is_available(),
+            mode: session.mode,
+            can_control: group.can_control(),
+            group_name: session.group_name.to_string_lossy(),
+            join_key: group.join_key(),
+            port: group.port(),
+            self_id: group.self_id(),
+            shuffle: session.shuffle,
+            repeat: match session.repeat {
+                GroupRepeat::Off => RepeatMode::Off,
+                GroupRepeat::All => RepeatMode::All,
+                GroupRepeat::One => RepeatMode::One,
+            },
+            muted: group.is_muted(),
+            latency_offset_ms: group.latency_offset_ms(),
+            other_server_suspected: group.other_server_suspected(),
+            current_item_id: session.current_item_id,
+            playing: session.playing,
+            members: session
+                .members
+                .iter()
+                .map(|member| GroupMember {
+                    member_id: member.member_id,
+                    name: member.name.to_string_lossy(),
+                })
+                .collect(),
+            queue: session
+                .queue
+                .iter()
+                .map(|item| GroupQueueItem {
+                    item_id: item.item_id,
+                    song: group_song(&item.song),
+                    added_by: item.added_by.to_string_lossy(),
+                })
+                .collect(),
+            suggestions: session.suggestions.iter().map(group_suggestion).collect(),
+        }
+    }
+
+    /// An event of the group. Each event can change the state, so the next publish sends it.
+    fn on_group_event(&mut self, event: GroupPlaybackEvent) {
+        self.group_dirty = true;
+        let event = match event {
+            GroupPlaybackEvent::Unavailable => GroupEvent::Unavailable,
+            GroupPlaybackEvent::Reconnected => GroupEvent::Reconnected,
+            GroupPlaybackEvent::Notice(notice) => GroupEvent::MemberAction {
+                member_name: notice.member_name.to_string_lossy(),
+                action: notice.action,
+            },
+            GroupPlaybackEvent::MemberJoined(name) => {
+                GroupEvent::MemberJoined(name.to_string_lossy())
+            }
+            GroupPlaybackEvent::MemberLeft(name) => GroupEvent::MemberLeft(name.to_string_lossy()),
+            GroupPlaybackEvent::SuggestionAdded(suggestion) => {
+                GroupEvent::SuggestionAdded(group_suggestion(&suggestion))
+            }
+            GroupPlaybackEvent::Suggested(count) => GroupEvent::Suggested(count),
+            GroupPlaybackEvent::SuggestionResolved { suggestion, end } => {
+                GroupEvent::SuggestionResolved {
+                    suggestion: group_suggestion(&suggestion),
+                    end,
+                }
+            }
+            GroupPlaybackEvent::CommandRefused {
+                reason,
+                winner_name,
+            } => GroupEvent::CommandRefused {
+                reason,
+                winner_name: winner_name.to_string_lossy(),
+            },
+            GroupPlaybackEvent::SongSkippedLocally {
+                song_id,
+                title,
+                reason,
+            } => GroupEvent::SongSkippedLocally {
+                song_id,
+                title,
+                reason,
+            },
+            GroupPlaybackEvent::SessionEnded(reason) => GroupEvent::SessionEnded(reason),
+            GroupPlaybackEvent::JoinFailed(reason) => GroupEvent::JoinFailed(reason),
+            GroupPlaybackEvent::JoinKeyRotated(key) => GroupEvent::JoinKeyRotated(key),
+            GroupPlaybackEvent::ServerProbeFinished { matched, checked } => {
+                GroupEvent::ServerProbeFinished { matched, checked }
+            }
+            // The state carries the other values.
+            _ => return,
+        };
+        self.send(Update::GroupEvent(event));
     }
 
     /// A pin needs the server, and a folder for the files.
@@ -1148,11 +1291,17 @@ impl Actor {
         self.group_control.emit(&mapped);
     }
 
-    /// An event of the group. The effects on the rest of the core come with the commands of the group.
-    fn on_group_event(&mut self, _event: GroupPlaybackEvent) {}
-
     fn on_controller_event(&mut self, event: ControllerEvent) {
         self.forward_to_group(&event);
+        if matches!(
+            event,
+            ControllerEvent::QueueDiff(_)
+                | ControllerEvent::CurrentSongChanged
+                | ControllerEvent::PlayingChanged(_)
+        ) && self.group.as_ref().is_some_and(GroupPlayback::in_group)
+        {
+            self.group_dirty = true;
+        }
         match event {
             ControllerEvent::QueueDiff(diff) => {
                 // A change of the rows is an edit of the queue. A flag or a changed entry is not.
@@ -1820,6 +1969,23 @@ impl Actor {
             Command::Star { kind, id } => self.set_starred(kind, id, true),
             Command::Unstar { kind, id } => self.set_starred(kind, id, false),
             Command::SetRating { song_id, rating } => self.set_rating(song_id, rating),
+            Command::GroupHost {
+                group_name,
+                display_name,
+                mode,
+                port,
+            } => self.group_host(&group_name, &display_name, mode, port),
+            Command::GroupJoin {
+                address,
+                port,
+                key,
+                name,
+            } => self.group_join(&address, port, &key, &name),
+            Command::GroupLeave => {
+                if let Some(group) = &self.group {
+                    group.leave();
+                }
+            }
             Command::SetRestoreQueue(restore) => self.restore_queue = restore,
             Command::SetQueueWriteInterval(seconds) => self.set_queue_write_interval(seconds),
             Command::SetMaxStreamBitRate(kbps) => self.set_max_stream_bit_rate(kbps),
@@ -1911,6 +2077,25 @@ impl Actor {
                     .filter(|preset| !preset.is_built_in())
                     .collect();
             }
+        }
+    }
+
+    /// Start a group. The group does nothing when it is not available: it sends `GroupEvent::Unavailable`.
+    fn group_host(&mut self, group_name: &str, display_name: &str, mode: GroupMode, port: u16) {
+        let Some(group) = &self.group else {
+            self.send(Update::GroupEvent(GroupEvent::Unavailable));
+            return;
+        };
+        // A group that is not available sends its own event.
+        if !group.host(group_name, display_name, mode, port) && group.is_available() {
+            self.send(Update::GroupEvent(GroupEvent::HostFailed));
+        }
+    }
+
+    fn group_join(&mut self, address: &str, port: u16, key: &str, name: &str) {
+        match &self.group {
+            Some(group) => group.join(address, port, key, name),
+            None => self.send(Update::GroupEvent(GroupEvent::Unavailable)),
         }
     }
 
