@@ -5,7 +5,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 use araeplay_store::{LibraryEntity, LibraryQuery, LibraryStore, StoreResult};
-use araeplay_types::{Album, Artist, Genre, Page, Playlist, SearchResults, Song};
+use araeplay_types::{Album, Artist, Bookmark, Genre, Page, Playlist, SearchResults, Song};
 
 use crate::core::{Core, ServerHandles};
 use crate::types::{CoreError, ErrorCode, PageRequest};
@@ -103,6 +103,20 @@ impl Core {
             Ok(server.subsonic.search(text, RESULTS_PER_KIND).await?)
         })
         .await
+    }
+
+    /// Read the bookmarks of the user from the server. Not possible in offline mode.
+    pub async fn bookmarks(&self) -> Result<Vec<Bookmark>, CoreError> {
+        let server = self.server()?;
+        if server
+            .offline
+            .as_ref()
+            .is_none_or(|offline| offline.is_offline())
+        {
+            return Err(CoreError::new(ErrorCode::Offline, ""));
+        }
+        self.on_runtime(async move { Ok(server.subsonic.get_bookmarks().await?) })
+            .await
     }
 
     async fn page<T: Send + 'static>(

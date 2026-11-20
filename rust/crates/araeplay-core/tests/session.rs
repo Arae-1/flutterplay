@@ -146,7 +146,9 @@ impl Client {
                     | Update::PinFailed(_)
                     | Update::ReplayGain(_)
                     | Update::Equalizer(_)
-                    | Update::SleepTimer(_) => {}
+                    | Update::SleepTimer(_)
+                    | Update::BookmarksChanged
+                    | Update::BookmarkFailed(_) => {}
                 }
             }
         })

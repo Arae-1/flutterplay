@@ -49,6 +49,8 @@ pub enum ErrorCode {
     /// An API call failed. The `ErrorKind` tells why.
     Api(ErrorKind),
     NoServer,
+    /// The action needs the server, and the core is in offline mode.
+    Offline,
     /// The application database cannot be opened. The detail is the reason.
     AppDatabaseOpenFailed,
     PasswordNotSaved,
@@ -279,8 +281,14 @@ pub enum NoticeCode {
     /// The queue skipped songs that cannot play. The detail is the number.
     SongsSkipped,
     NoSongCanPlay,
-    /// A pin is not possible in offline mode.
+    /// A pin, a bookmark, or a radio station is not possible in offline mode.
     OfflineNotPossible,
+    /// The server stored a bookmark. The detail is the id of the song.
+    BookmarkSaved,
+    /// The server deleted a bookmark. The detail is the id of the song.
+    BookmarkDeleted,
+    /// The address of a radio station is not an http or https address with a host.
+    RadioAddressInvalid,
     /// The user must choose the folder of the offline files first. The core did not start the pin.
     FolderChoiceNeeded,
 }
@@ -319,6 +327,10 @@ pub enum Update {
     ReplayGain(ReplayGainSettings),
     Equalizer(EqualizerState),
     SleepTimer(SleepTimerState),
+    /// The bookmarks on the server changed. The UI reads them again with `Core::bookmarks`.
+    BookmarksChanged,
+    /// The server refused to store or delete a bookmark.
+    BookmarkFailed(CoreError),
     Offline(OfflineState),
     Downloads(DownloadsState),
     PinFailed(PinFailure),
@@ -440,6 +452,25 @@ pub enum Command {
     CancelSleepTimer,
     /// Cancel the timer when one runs. Else start it with the minutes of the last timer.
     ToggleSleepTimer,
+    /// Store a bookmark for a song at a position on the server. The position is cut at 0. The comment is trimmed.
+    /// A bookmark of the same song on the server is replaced. Not possible in offline mode.
+    CreateBookmark {
+        song_id: String,
+        position_ms: i64,
+        comment: String,
+    },
+    /// Store a bookmark for the current song at the current position. A radio item has no bookmark.
+    BookmarkCurrent {
+        comment: String,
+    },
+    DeleteBookmark {
+        song_id: String,
+    },
+    /// Play the song of a bookmark from its position. When the song is the current song, the playback only seeks.
+    PlayBookmark {
+        song: Song,
+        position_ms: i64,
+    },
     SetEqualizerEnabled(bool),
     /// Set the preamp in dB. The core limits it to its range.
     SetEqualizerPreamp(f64),

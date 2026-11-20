@@ -134,6 +134,8 @@ struct Harness {
     replay_gain: Option<crate::ReplayGainSettings>,
     equalizer: Option<crate::EqualizerState>,
     sleep: Option<crate::SleepTimerState>,
+    bookmark_changes: usize,
+    bookmark_failures: Vec<crate::CoreError>,
     _paths: tempfile::TempDir,
 }
 
@@ -244,6 +246,8 @@ impl Harness {
             replay_gain: None,
             equalizer: None,
             sleep: None,
+            bookmark_changes: 0,
+            bookmark_failures: Vec::new(),
             _paths: directory,
         };
         harness.until("the setup form", |h| {
@@ -284,6 +288,8 @@ impl Harness {
                 Some(Update::Notice(notice)) => self.notices.push(notice.code),
                 Some(Update::PinFailed(failure)) => self.pin_failures.push(failure),
                 Some(Update::Queue(diff)) => diff.apply(&mut self.queue),
+                Some(Update::BookmarksChanged) => self.bookmark_changes += 1,
+                Some(Update::BookmarkFailed(error)) => self.bookmark_failures.push(error),
                 Some(Update::SleepTimer(state)) => self.sleep = Some(state),
                 Some(Update::Equalizer(state)) => self.equalizer = Some(state),
                 Some(Update::ReplayGain(settings)) => self.replay_gain = Some(settings),
@@ -1095,4 +1101,114 @@ fn a_sleep_timer_at_the_end_of_the_queue_waits_for_the_last_song() {
         sleep_mode(h) == Some(SleepTimerMode::Off)
     });
     harness.until("stopped", |h| !h.player.playing);
+}
+
+const BOOKMARKS_ANSWER: &str = r#"{"subsonic-response":{"status":"ok","version":"1.16.1","bookmarks":{"bookmark":[{"entry":{"id":"s7","title":"Seven","duration":600},"position":5000,"username":"user","comment":"later","created":"2026-01-01T00:00:00Z","changed":"2026-01-02T00:00:00Z"}]}}}"#;
+
+fn block_on<T>(future: impl std::future::Future<Output = T>) -> T {
+    tokio::runtime::Runtime::new()
+        .expect("runtime")
+        .block_on(future)
+}
+
+#[test]
+fn a_bookmark_of_the_current_song_goes_to_the_server_and_the_list_changes() {
+    let transport = RecordingTransport::ok();
+    transport.route("getPlayQueue", &play_queue_answer(&["s1"], "s1", 1500));
+    transport.route("getBookmarks", BOOKMARKS_ANSWER);
+    let mut harness = Harness::connected(Arc::clone(&transport));
+    harness.until("the position of the restore", |h| {
+        h.player.position_ms == 1500
+    });
+    harness.core.send(Command::BookmarkCurrent {
+        comment: "  halfway  ".to_owned(),
+    });
+    let saves = harness.until_requests("createBookmark", 1);
+    assert!(saves[0].contains("id=s1"), "{}", saves[0]);
+    assert!(saves[0].contains("position=1500"), "{}", saves[0]);
+    assert!(
+        saves[0].contains("comment=halfway&") || saves[0].ends_with("comment=halfway"),
+        "{}",
+        saves[0]
+    );
+    harness.until("the change of the list", |h| h.bookmark_changes == 1);
+    assert!(harness.notices.contains(&crate::NoticeCode::BookmarkSaved));
+
+    let list = block_on(harness.core.bookmarks()).expect("the bookmarks");
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].entry.id, "s7");
+    assert_eq!(list[0].position_ms, 5000);
+    assert_eq!(list[0].comment, "later");
+
+    harness.core.send(Command::DeleteBookmark {
+        song_id: "s7".to_owned(),
+    });
+    let deletes = harness.until_requests("deleteBookmark", 1);
+    assert!(deletes[0].contains("id=s7"), "{}", deletes[0]);
+    harness.until("the second change", |h| h.bookmark_changes == 2);
+    assert!(
+        harness
+            .notices
+            .contains(&crate::NoticeCode::BookmarkDeleted)
+    );
+}
+
+#[test]
+fn a_refused_bookmark_gives_the_error_and_offline_mode_gives_a_notice() {
+    let transport = RecordingTransport::ok();
+    transport.route("createBookmark", SERVER_REFUSAL);
+    let mut harness = Harness::connected(Arc::clone(&transport));
+    harness.core.send(Command::CreateBookmark {
+        song_id: "s1".to_owned(),
+        position_ms: -5,
+        comment: String::new(),
+    });
+    harness.until("the refusal", |h| !h.bookmark_failures.is_empty());
+    assert_eq!(harness.bookmark_failures[0].api_code, 70);
+    assert_eq!(harness.bookmark_changes, 0);
+    // A negative position is sent as 0.
+    assert!(transport.queries_of("createBookmark")[0].contains("position=0"));
+
+    harness.core.send(Command::SetOfflineMode(true));
+    harness.until("offline", |h| h.offline.kind == OfflineKind::Manual);
+    harness.core.send(Command::DeleteBookmark {
+        song_id: "s1".to_owned(),
+    });
+    harness.until("the notice", |h| {
+        h.notices.contains(&crate::NoticeCode::OfflineNotPossible)
+    });
+    assert!(transport.queries_of("deleteBookmark").is_empty());
+    let error = block_on(harness.core.bookmarks()).expect_err("no list in offline mode");
+    assert_eq!(error.code, ErrorCode::Offline);
+}
+
+#[test]
+fn a_bookmark_plays_its_own_song_from_the_position_or_seeks_in_the_current_song() {
+    let transport = RecordingTransport::ok();
+    transport.route("getPlayQueue", &play_queue_answer(&["s1"], "s1", 0));
+    let (mut harness, calls) = Harness::connected_recording(transport, &[], PlayerCaps::default());
+    harness.until("the restored queue", |h| h.queue.len() == 1);
+    let song = araeplay_types::Song {
+        id: "s7".to_owned(),
+        title: "Seven".to_owned(),
+        duration_ms: 600_000,
+        ..araeplay_types::Song::default()
+    };
+    harness.core.send(Command::PlayBookmark {
+        song: song.clone(),
+        position_ms: 5000,
+    });
+    harness.until("the song of the bookmark", |h| {
+        h.player.song.as_ref().is_some_and(|song| song.id == "s7") && h.player.position_ms == 5000
+    });
+    assert!(last_load_url(&calls).contains("id=s7"));
+    let loads = calls.lock().expect("lock").loads.len();
+
+    // The song is the current song now: no new load, only a seek and a play.
+    harness.core.send(Command::PlayBookmark {
+        song,
+        position_ms: 9000,
+    });
+    harness.until("the new position", |h| h.player.position_ms == 9000);
+    assert_eq!(calls.lock().expect("lock").loads.len(), loads);
 }

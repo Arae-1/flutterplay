@@ -389,6 +389,13 @@ enum Msg {
     ScrobbleTick,
     /// A step of the crossfade ramp.
     CrossfadeTick,
+    /// The server answered a bookmark call.
+    BookmarkDone {
+        epoch: u64,
+        song_id: String,
+        saved: bool,
+        result: ApiResult<()>,
+    },
     /// The step timer of the sleep timer ticks.
     SleepTick(u64),
     /// The volume of the sleep timer comes back after the pause.
@@ -1149,6 +1156,23 @@ impl Actor {
             }
             Msg::Sync { run, event } if run == self.sync_run => self.sync_event(event),
             Msg::ScrobbleTick => self.scrobbler.check(),
+            Msg::BookmarkDone {
+                epoch,
+                song_id,
+                saved,
+                result,
+            } if epoch == self.epoch => match result {
+                Ok(()) => {
+                    let code = if saved {
+                        NoticeCode::BookmarkSaved
+                    } else {
+                        NoticeCode::BookmarkDeleted
+                    };
+                    self.notice(code, song_id);
+                    self.send(Update::BookmarksChanged);
+                }
+                Err(error) => self.send(Update::BookmarkFailed(error.into())),
+            },
             Msg::CrossfadeTick => self.controller.on_crossfade_tick(),
             Msg::SleepTick(run) if run == self.sleep_tick_run => {
                 self.sleep.tick(self.now_ms(), self.controller.is_playing());
@@ -1365,6 +1389,23 @@ impl Actor {
             Command::SetRestoreQueue(restore) => self.restore_queue = restore,
             Command::SetQueueWriteInterval(seconds) => self.set_queue_write_interval(seconds),
             Command::SetMaxStreamBitRate(kbps) => self.set_max_stream_bit_rate(kbps),
+            Command::CreateBookmark {
+                song_id,
+                position_ms,
+                comment,
+            } => self.create_bookmark(song_id, position_ms, &comment),
+            Command::BookmarkCurrent { comment } => {
+                let song = self
+                    .controller
+                    .has_song()
+                    .then(|| self.controller.queue().current_song().cloned())
+                    .flatten();
+                if let Some(song) = song.filter(|song| !song.id.is_empty() && !song.is_radio()) {
+                    self.create_bookmark(song.id, self.controller.position_ms(), &comment);
+                }
+            }
+            Command::DeleteBookmark { song_id } => self.delete_bookmark(song_id),
+            Command::PlayBookmark { song, position_ms } => self.play_bookmark(song, position_ms),
             Command::StartSleepTimer { minutes } => {
                 self.sleep
                     .start_minutes(minutes, self.now_ms(), self.controller.is_playing());
@@ -1884,6 +1925,83 @@ impl Actor {
             write.await;
             let _ = commands.send(Msg::LibraryTouched { epoch });
         });
+    }
+
+    /// The client of the server for a call that changes data on the server. In offline mode the core sends a notice.
+    fn client_for_write(&self) -> Option<Arc<SubsonicClient>> {
+        let server = self.server.as_ref()?;
+        if self
+            .offline
+            .as_ref()
+            .is_none_or(|offline| offline.is_offline())
+        {
+            self.notice(NoticeCode::OfflineNotPossible, String::new());
+            return None;
+        }
+        Some(Arc::clone(&server.subsonic))
+    }
+
+    fn create_bookmark(&self, song_id: String, position_ms: i64, comment: &str) {
+        if song_id.is_empty() {
+            return;
+        }
+        let Some(client) = self.client_for_write() else {
+            return;
+        };
+        let call = client.create_bookmark(&song_id, position_ms.max(0), comment.trim());
+        self.bookmark_call(song_id, true, call);
+    }
+
+    fn delete_bookmark(&self, song_id: String) {
+        if song_id.is_empty() {
+            return;
+        }
+        let Some(client) = self.client_for_write() else {
+            return;
+        };
+        let call = client.delete_bookmark(&song_id);
+        self.bookmark_call(song_id, false, call);
+    }
+
+    fn bookmark_call(
+        &self,
+        song_id: String,
+        saved: bool,
+        call: impl Future<Output = ApiResult<()>> + Send + 'static,
+    ) {
+        let (commands, epoch) = (self.commands.clone(), self.epoch);
+        self.handle.spawn(async move {
+            let result = call.await;
+            let _ = commands.send(Msg::BookmarkDone {
+                epoch,
+                song_id,
+                saved,
+                result,
+            });
+        });
+    }
+
+    fn play_bookmark(&mut self, song: Song, position_ms: i64) {
+        if song.id.is_empty() {
+            return;
+        }
+        let is_current = self.controller.has_song()
+            && self
+                .controller
+                .queue()
+                .current_song()
+                .is_some_and(|current| current.id == song.id);
+        if is_current {
+            self.controller.seek(position_ms);
+            if !self.controller.is_playing() {
+                self.controller.play();
+            }
+            return;
+        }
+        self.controller.play_songs(vec![song], 0);
+        if position_ms > 0 {
+            self.controller.seek(position_ms);
+        }
     }
 
     fn set_max_stream_bit_rate(&mut self, kbps: i32) {
