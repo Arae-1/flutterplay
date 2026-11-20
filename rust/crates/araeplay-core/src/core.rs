@@ -36,13 +36,14 @@ use araeplay_types::{
     ApiError, ApiResult, ErrorKind, ItemKind, ServerInfo, ServerPlayQueue, ServerProfile, Song,
 };
 use tokio::runtime::{Builder, Handle, Runtime};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
 use crate::library::LibraryDb;
 use crate::listdiff::ListDiff;
 use crate::lyrics::LyricsState;
 use crate::queue_sync::SyncTimers;
+use crate::quit::{QUIT_WAIT, QuitStep, QuitWait};
 use crate::scrobble::{ScrobbleAction, ScrobbleTarget, Scrobbler};
 use crate::stream_urls::{STREAM_BIT_RATES, normalized_http_url};
 use crate::sync::{LibrarySync, STATE_SYNCED_AT, SyncEvent, now_iso_utc};
@@ -309,6 +310,9 @@ impl Core {
             restore_queue: true,
             queue_write_interval: DEFAULT_QUEUE_WRITE_INTERVAL,
             restoring: false,
+            quit: None,
+            quit_run: 0,
+            quit_timer: None,
         };
         runtime.spawn(async move {
             actor.start();
@@ -329,6 +333,16 @@ impl Core {
                 receiver: update_receiver,
             },
         )
+    }
+
+    /// Prepare the end of the program. The core writes the play queue at once, stops the retries of the write queue, and waits for the
+    /// plays that are in flight. Each wait ends after 2 seconds. Call this before the core goes away, and wait for the answer.
+    pub async fn shutdown(&self) {
+        let (done, finished) = oneshot::channel();
+        if self.inner.commands.send(Msg::Shutdown(done)).is_ok() {
+            // A dropped sender means that the actor has ended. Then nothing is left to wait for.
+            let _ = finished.await;
+        }
     }
 
     /// One-way input. It never blocks and never returns state.
@@ -359,6 +373,10 @@ struct Server {
 
 enum Msg {
     Command(Command),
+    /// The program ends. The sender gets a value when the core is ready for it.
+    Shutdown(oneshot::Sender<()>),
+    /// The time limit of a wait of the end of the program has passed. The number tells which wait.
+    QuitTimeout(u64),
     Engine(DeckId, EngineEvent),
     PasswordRead {
         run: u64,
@@ -670,6 +688,10 @@ struct Actor {
     queue_write_interval: i32,
     /// True while the restored queue goes into the controller. Its changes are no edits of the user.
     restoring: bool,
+    /// The waits of the end of the program. `None` when the program does not end.
+    quit: Option<QuitWait>,
+    quit_run: u64,
+    quit_timer: Option<JoinHandle<()>>,
 }
 
 impl Actor {
@@ -1119,6 +1141,90 @@ impl Actor {
     }
 
     fn handle(&mut self, message: Msg) {
+        match message {
+            Msg::Shutdown(done) => self.begin_quit(done),
+            Msg::QuitTimeout(run) if run == self.quit_run => self.advance_quit(true),
+            message => {
+                self.handle_message(message);
+                // Each answer can end the wait of the end of the program.
+                if self.quit.is_some() {
+                    self.advance_quit(false);
+                }
+            }
+        }
+    }
+
+    /// Write the queue now, then wait for the write (`Playback::shutdown`). `advance_quit` does the rest.
+    fn begin_quit(&mut self, done: oneshot::Sender<()>) {
+        if let Some(wait) = &mut self.quit {
+            wait.add_waiter(done);
+            return;
+        }
+        if let Some(sync) = &mut self.queue_sync {
+            sync.set_playing(false, self.controller.queue());
+            sync.flush(self.controller.queue());
+        }
+        self.run_sync_outputs();
+        self.quit = Some(QuitWait::new(done));
+        self.advance_quit(false);
+    }
+
+    /// Do the next step of the end of the program (`Scrobbler::shutdown` is the second step).
+    fn advance_quit(&mut self, mut timed_out: bool) {
+        loop {
+            let saving = self
+                .queue_sync
+                .as_ref()
+                .is_some_and(PlayQueueSync::is_saving);
+            let in_flight = self
+                .scrobble_target()
+                .map_or(0, |target| target.writes.scrobbles_in_flight());
+            let Some(wait) = self.quit.as_mut() else {
+                return;
+            };
+            match wait.step(saving, in_flight, timed_out) {
+                QuitStep::Wait { start_timer } => {
+                    if start_timer {
+                        self.start_quit_timer();
+                    }
+                    return;
+                }
+                QuitStep::CloseWrites => {
+                    self.stop_quit_timer();
+                    if let Some(target) = self.scrobble_target() {
+                        target.writes.close_for_quit();
+                    }
+                    timed_out = false;
+                }
+                QuitStep::Done => {
+                    self.stop_quit_timer();
+                    if let Some(wait) = self.quit.take() {
+                        wait.finish();
+                    }
+                    return;
+                }
+            }
+        }
+    }
+
+    fn start_quit_timer(&mut self) {
+        self.stop_quit_timer();
+        let (run, commands) = (self.quit_run, self.commands.clone());
+        self.quit_timer = Some(self.handle.spawn(async move {
+            tokio::time::sleep(QUIT_WAIT).await;
+            let _ = commands.send(Msg::QuitTimeout(run));
+        }));
+    }
+
+    /// Stop the time limit. The number of the run changes, so a message of the old timer does nothing.
+    fn stop_quit_timer(&mut self) {
+        self.quit_run += 1;
+        if let Some(timer) = self.quit_timer.take() {
+            timer.abort();
+        }
+    }
+
+    fn handle_message(&mut self, message: Msg) {
         match message {
             Msg::Command(command) => self.command(command),
             Msg::Engine(deck, event) => {

@@ -1505,3 +1505,114 @@ fn a_refused_radio_call_gives_the_error_and_offline_mode_gives_a_notice() {
             .is_empty()
     );
 }
+
+/// The core after a restore of three songs and an edit of the queue. The write of the queue waits for its delay.
+fn harness_with_an_edited_queue(transport: Arc<RecordingTransport>) -> Harness {
+    transport.route(
+        "getPlayQueue",
+        &play_queue_answer(&["s1", "s2", "s3"], "s2", 1500),
+    );
+    let mut harness = Harness::connected(transport);
+    harness.until("the restored queue", |h| h.queue.len() == 3);
+    harness.until("the current song", |h| h.player.queue_index == Some(1));
+    let first = harness.queue[0].id;
+    harness.core.send(Command::QueueRemove {
+        entry_ids: vec![first],
+    });
+    harness.until("the edit", |h| h.queue.len() == 2);
+    harness
+}
+
+#[test]
+fn the_end_of_the_program_writes_the_queue_at_once() {
+    let transport = RecordingTransport::ok();
+    let harness = harness_with_an_edited_queue(Arc::clone(&transport));
+    let started = Instant::now();
+    block_on(harness.core.shutdown());
+    assert!(started.elapsed() < Duration::from_millis(1_500));
+    let saves = transport.queries_of("savePlayQueue");
+    assert_eq!(saves.len(), 1);
+    assert!(
+        saves[0].contains("id=s2") && saves[0].contains("id=s3") && !saves[0].contains("id=s1"),
+        "{}",
+        saves[0]
+    );
+    // A second call after the end does not wait.
+    block_on(harness.core.shutdown());
+}
+
+#[test]
+fn the_end_of_the_program_waits_for_the_answer_of_the_write() {
+    let transport = RecordingTransport::ok();
+    transport.delay("savePlayQueue", Duration::from_millis(700));
+    let harness = harness_with_an_edited_queue(Arc::clone(&transport));
+    let started = Instant::now();
+    block_on(harness.core.shutdown());
+    let waited = started.elapsed();
+    assert!(waited >= Duration::from_millis(600), "{waited:?}");
+    assert!(waited < Duration::from_millis(1_900), "{waited:?}");
+    assert_eq!(transport.queries_of("savePlayQueue").len(), 1);
+}
+
+#[test]
+fn the_end_of_the_program_waits_only_two_seconds_for_the_write() {
+    let transport = RecordingTransport::ok();
+    transport.delay("savePlayQueue", Duration::from_secs(6));
+    let harness = harness_with_an_edited_queue(Arc::clone(&transport));
+    let started = Instant::now();
+    block_on(harness.core.shutdown());
+    let waited = started.elapsed();
+    assert!(waited >= Duration::from_millis(1_500), "{waited:?}");
+    assert!(waited < Duration::from_millis(3_500), "{waited:?}");
+}
+
+#[test]
+fn the_end_of_the_program_without_a_server_does_not_wait() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let platform = Platform {
+        paths: Arc::new(TempPaths(directory.path().to_path_buf())),
+        secrets: Arc::new(MemorySecrets(Mutex::default())),
+        player: Box::new(|events| Arc::new(SilentPlayer(events))),
+        secondary_player: None,
+        transport: Some(RecordingTransport::ok()),
+    };
+    let (core, _updates) = Core::start(CoreConfig::default(), platform);
+    let started = Instant::now();
+    block_on(core.shutdown());
+    assert!(started.elapsed() < Duration::from_millis(500));
+}
+
+#[test]
+fn the_end_of_the_program_waits_for_a_play_in_flight() {
+    let transport = RecordingTransport::ok();
+    transport.route(
+        "getPlayQueue",
+        r#"{"subsonic-response":{"status":"ok","version":"1.16.1","playQueue":{"current":"s1","position":0,"entry":[{"id":"s1","title":"One","duration":31}]}}}"#,
+    );
+    transport.delay("scrobble", Duration::from_millis(900));
+    let (mut harness, calls) =
+        Harness::connected_recording(Arc::clone(&transport), &[], PlayerCaps::default());
+    harness.until("the queue", |h| h.queue.len() == 1);
+    harness.core.send(Command::PlayIndex(0));
+    harness.until("the load", |_| !last_load_url(&calls).is_empty());
+    engine_events(&calls).state(EngineState::Ready);
+    // The play counts at half of the song. The fast speed makes the test short.
+    harness.core.send(Command::SetSpeed(4.0));
+    let counted = |transport: &RecordingTransport| {
+        transport
+            .queries_of("scrobble")
+            .iter()
+            .any(|call| call.contains("submission=true"))
+    };
+    let end = Instant::now() + Duration::from_secs(12);
+    while !counted(&transport) {
+        assert!(Instant::now() < end, "the play does not count");
+        harness.until("an update", |_| true);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let started = Instant::now();
+    block_on(harness.core.shutdown());
+    let waited = started.elapsed();
+    assert!(waited >= Duration::from_millis(300), "{waited:?}");
+    assert!(waited < Duration::from_millis(1_900), "{waited:?}");
+}

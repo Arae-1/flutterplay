@@ -13,6 +13,7 @@ mod listdiff;
 mod lyrics;
 mod queries;
 mod queue_sync;
+mod quit;
 mod scrobble;
 mod stream_urls;
 mod sync;

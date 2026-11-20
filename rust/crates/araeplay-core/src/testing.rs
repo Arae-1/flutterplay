@@ -13,6 +13,8 @@ pub(crate) struct RecordingTransport {
     routes: Mutex<HashMap<String, String>>,
     /// The number of pings that still get an answer. After them, a ping fails like a lost connection. `None` means no limit.
     pings_left: Mutex<Option<usize>>,
+    /// The time that the answer of an endpoint waits.
+    delays: Mutex<HashMap<String, std::time::Duration>>,
 }
 
 impl RecordingTransport {
@@ -27,6 +29,7 @@ impl RecordingTransport {
             body: body.to_owned(),
             routes: Mutex::default(),
             pings_left: Mutex::new(None),
+            delays: Mutex::default(),
         })
     }
 
@@ -36,6 +39,14 @@ impl RecordingTransport {
             .lock()
             .expect("lock")
             .insert(endpoint.to_owned(), body.to_owned());
+    }
+
+    /// Make the answers of an endpoint wait for the time.
+    pub(crate) fn delay(&self, endpoint: &str, time: std::time::Duration) {
+        self.delays
+            .lock()
+            .expect("lock")
+            .insert(endpoint.to_owned(), time);
     }
 
     /// Let `count` pings work, then make each ping fail like a lost connection.
@@ -94,7 +105,11 @@ impl HttpTransport for RecordingTransport {
             .unwrap_or(&self.body)
             .clone()
             .into_bytes();
+        let delay = self.delays.lock().expect("lock").get(&endpoint).copied();
         Box::pin(async move {
+            if let Some(delay) = delay {
+                tokio::time::sleep(delay).await;
+            }
             Ok(HttpResponse {
                 status: 200,
                 reason: "OK".to_owned(),
