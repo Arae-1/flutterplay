@@ -11,6 +11,10 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use araeplay_api::{ApiTransport, HttpTransport, NativeClient, ReqwestTransport, SubsonicClient};
+use araeplay_group::{
+    ControllerEvent as GroupControllerEvent, GroupPlayback, GroupPlaybackConfig,
+    GroupPlaybackEvent, PlaybackControl,
+};
 use araeplay_offline::{
     AsyncRuntime, MoveProgress, OfflineDownloaderEvent, OfflineManager, OfflineManagerEvent,
     OfflineMode, OfflineModeEvent, OfflineModeState, OfflineSettings, OfflineStorage,
@@ -40,6 +44,7 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
 use crate::covers::CoverArtCache;
+use crate::group_control::{GroupControl, SharedController, Wake};
 use crate::library::LibraryDb;
 use crate::listdiff::ListDiff;
 use crate::lrclib::LrclibClient;
@@ -50,9 +55,9 @@ use crate::scrobble::{ScrobbleAction, ScrobbleTarget, Scrobbler};
 use crate::stream_urls::{STREAM_BIT_RATES, normalized_http_url};
 use crate::sync::{LibrarySync, STATE_SYNCED_AT, SyncEvent, now_iso_utc};
 use crate::types::{
-    Command, CoreConfig, CoreError, DownloadsState, EqualizerState, ErrorCode, MarkChange,
-    MarkFailure, Notice, NoticeCode, OfflineKind, OfflineState, PinError, PinFailure, PinKind,
-    PinRequest, Platform, PlayerState, ReplayGainSettings, ScrobbleState, SessionPhase,
+    Command, CoreConfig, CoreError, DownloadsState, EqualizerState, ErrorCode, GroupClock,
+    MarkChange, MarkFailure, Notice, NoticeCode, OfflineKind, OfflineState, PinError, PinFailure,
+    PinKind, PinRequest, Platform, PlayerState, ReplayGainSettings, ScrobbleState, SessionPhase,
     SessionState, SleepTimerState, StoredOfflineSettings, SyncPhase, Update,
 };
 
@@ -299,6 +304,34 @@ impl Core {
             Some(manager)
         });
         let scrobbler = Scrobbler::new(SystemTrackerClock::new(), controller.engine_speed());
+        let controller = SharedController::new(controller);
+        let wake_sender = commands.clone();
+        let group_control = GroupControl::new(
+            controller.clone(),
+            Arc::new(move |wake| {
+                let _ = wake_sender.send(Msg::GroupWake(wake));
+            }),
+        );
+        let group = platform.group.map(|platform_group| {
+            let mut config = GroupPlaybackConfig::with_clock(platform_group.clock);
+            config.publisher = platform_group.publisher;
+            config.browser_backend = platform_group.browser;
+            let group = GroupPlayback::with_runtime(
+                Arc::clone(&group_control) as Arc<dyn PlaybackControl>,
+                config,
+                handle.clone(),
+            );
+            let mut events = group.subscribe();
+            let sender = commands.clone();
+            handle.spawn(async move {
+                while let Some(event) = events.recv().await {
+                    if sender.send(Msg::Group(event)).is_err() {
+                        break;
+                    }
+                }
+            });
+            group
+        });
         let mut actor = Actor {
             commands: commands.clone(),
             updates,
@@ -321,6 +354,8 @@ impl Core {
             sync_task: None,
             revision: 0,
             controller,
+            group,
+            group_control,
             primary,
             secondary,
             crossfade_timer: None,
@@ -430,6 +465,10 @@ enum Msg {
     /// The time limit of a wait of the end of the program has passed. The number tells which wait.
     QuitTimeout(u64),
     Engine(DeckId, EngineEvent),
+    /// The group changed the controller, or the user called a transport function that the group takes.
+    GroupWake(Wake),
+    /// An event of the group.
+    Group(GroupPlaybackEvent),
     PasswordRead {
         run: u64,
         profile: ServerProfile,
@@ -704,7 +743,11 @@ struct Actor {
     sync_task: Option<JoinHandle<()>>,
     revision: u64,
 
-    controller: PlaybackController,
+    /// The controller is shared with the group (see `group_control`). Lock it for one statement at a time.
+    controller: SharedController,
+    /// `None` when the platform gives no group.
+    group: Option<GroupPlayback<GroupClock>>,
+    group_control: Arc<GroupControl>,
     primary: DeckRecorder,
     /// The second deck for the crossfade. The platform may give none.
     secondary: Option<DeckRecorder>,
@@ -961,7 +1004,7 @@ impl Actor {
     /// The sleep timer is part of the loop: its outputs can change the controller.
     fn drain_controller_events(&mut self) {
         loop {
-            let events = self.controller.take_events();
+            let events = self.controller.lock().take_events();
             if events.is_empty() {
                 self.check_stop_flag();
                 if !self.run_sleep_outputs() {
@@ -977,11 +1020,11 @@ impl Actor {
 
     /// The flag "stop after the current song" can end outside of the sleep timer: the controller clears it when it stops.
     fn check_stop_flag(&mut self) {
-        let flag = self.controller.queue().modes().stop_after_current();
+        let flag = self.controller.lock().queue().modes().stop_after_current();
         if flag != self.stop_flag_seen {
             self.stop_flag_seen = flag;
             self.sleep
-                .on_stop_after_current_changed(flag, self.controller.is_playing());
+                .on_stop_after_current_changed(flag, self.controller.lock().is_playing());
         }
     }
 
@@ -995,11 +1038,14 @@ impl Actor {
         let any = !outputs.is_empty();
         for output in outputs {
             match output {
-                SleepTimerOutput::SetVolumeScale(scale) => self.controller.set_volume_scale(scale),
-                SleepTimerOutput::PausePlayback => self.controller.pause(),
+                SleepTimerOutput::SetVolumeScale(scale) => {
+                    self.controller.lock().set_volume_scale(scale)
+                }
+                SleepTimerOutput::PausePlayback => self.controller.lock().pause(),
                 SleepTimerOutput::SetStopAfterCurrent(stop) => {
                     self.stop_flag_seen = stop;
                     self.controller
+                        .lock()
                         .mutate_queue(|queue| queue.set_stop_after_current(stop));
                 }
                 SleepTimerOutput::StartTickTimer(delay_ms) => {
@@ -1066,7 +1112,47 @@ impl Actor {
         }
     }
 
+    /// Give the group the events of the controller that it follows.
+    fn forward_to_group(&self, event: &ControllerEvent) {
+        if self.group.is_none() {
+            return;
+        }
+        let mapped = match event {
+            ControllerEvent::FileLoaded => GroupControllerEvent::FileLoaded,
+            ControllerEvent::PlaybackRestarted => GroupControllerEvent::PlaybackRestarted,
+            ControllerEvent::PositionChanged(position_ms) => {
+                GroupControllerEvent::PositionChanged(*position_ms)
+            }
+            ControllerEvent::SongFinished {
+                song,
+                player_continues,
+            } => GroupControllerEvent::SongFinished {
+                song: song.clone(),
+                player_continues: *player_continues,
+            },
+            ControllerEvent::SongFailed {
+                song,
+                reason,
+                player_continues,
+            } => GroupControllerEvent::SongFailed {
+                song: song.clone(),
+                reason: reason.clone(),
+                player_continues: *player_continues,
+            },
+            // New data of an entry can change the upcoming song of the group.
+            ControllerEvent::QueueDiff(QueueDiff::EntryChanged { .. }) => {
+                GroupControllerEvent::QueueDataChanged
+            }
+            _ => return,
+        };
+        self.group_control.emit(&mapped);
+    }
+
+    /// An event of the group. The effects on the rest of the core come with the commands of the group.
+    fn on_group_event(&mut self, _event: GroupPlaybackEvent) {}
+
     fn on_controller_event(&mut self, event: ControllerEvent) {
+        self.forward_to_group(&event);
         match event {
             ControllerEvent::QueueDiff(diff) => {
                 // A change of the rows is an edit of the queue. A flag or a changed entry is not.
@@ -1080,13 +1166,13 @@ impl Actor {
                 {
                     sync.on_content_changed();
                 }
-                self.sleep.on_queue_changed(self.controller.queue());
+                self.sleep.on_queue_changed(self.controller.lock().queue());
                 if let Some(diff) = ListDiff::from_queue(diff) {
                     self.send(Update::Queue(diff));
                 }
             }
             ControllerEvent::CurrentSongChanged => {
-                self.sleep.on_queue_changed(self.controller.queue());
+                self.sleep.on_queue_changed(self.controller.lock().queue());
                 if !self.restoring
                     && let Some(sync) = &mut self.queue_sync
                 {
@@ -1113,7 +1199,7 @@ impl Actor {
                 self.sleep.on_playing_changed(playing);
                 self.scrobbler.set_playing(playing);
                 if let Some(sync) = &mut self.queue_sync {
-                    sync.set_playing(playing, self.controller.queue());
+                    sync.set_playing(playing, self.controller.lock().queue());
                 }
             }
             ControllerEvent::LoadingChanged(loading) => self.scrobbler.set_loading(loading),
@@ -1226,7 +1312,7 @@ impl Actor {
         if settings != self.equalizer {
             self.equalizer = settings;
             // The player always gets the settings. A missing value would reset the gains.
-            self.controller.set_equalizer(Some(settings));
+            self.controller.lock().set_equalizer(Some(settings));
         }
     }
 
@@ -1245,7 +1331,7 @@ impl Actor {
     }
 
     fn publish_replay_gain(&mut self) {
-        let settings = *self.controller.replay_gain();
+        let settings = *self.controller.lock().replay_gain();
         if self.replay_gain_sent != Some(settings) {
             self.replay_gain_sent = Some(settings);
             self.send(Update::ReplayGain(settings));
@@ -1272,7 +1358,7 @@ impl Actor {
     }
 
     fn player_state(&self) -> PlayerState {
-        let controller = &self.controller;
+        let controller = self.controller.lock();
         let queue = controller.queue();
         PlayerState {
             playing: controller.is_playing(),
@@ -1315,8 +1401,8 @@ impl Actor {
             return;
         }
         if let Some(sync) = &mut self.queue_sync {
-            sync.set_playing(false, self.controller.queue());
-            sync.flush(self.controller.queue());
+            sync.set_playing(false, self.controller.lock().queue());
+            sync.flush(self.controller.lock().queue());
         }
         self.run_sync_outputs();
         self.quit = Some(QuitWait::new(done));
@@ -1381,6 +1467,9 @@ impl Actor {
     fn handle_message(&mut self, message: Msg) {
         match message {
             Msg::Command(command) => self.command(command),
+            Msg::GroupWake(Wake::Touched) => {}
+            Msg::GroupWake(Wake::Transport(call)) => self.group_control.run_transport(call),
+            Msg::Group(event) => self.on_group_event(event),
             Msg::Engine(deck, event) => {
                 let recorder = match deck {
                     DeckId::Primary => Some(&self.primary),
@@ -1390,11 +1479,11 @@ impl Actor {
                     recorder.record(&event);
                 }
                 if let EngineEvent::Position(sample) = &event
-                    && deck == self.controller.active_deck_id()
+                    && deck == self.controller.lock().active_deck_id()
                 {
                     self.clock_ns = sample.clock_ns;
                 }
-                self.controller.on_engine_event(deck, event);
+                self.controller.lock().on_engine_event(deck, event);
             }
             Msg::PasswordRead {
                 run,
@@ -1471,9 +1560,10 @@ impl Actor {
                 }
                 Err(error) => self.send(Update::RadioStationFailed(error.into())),
             },
-            Msg::CrossfadeTick => self.controller.on_crossfade_tick(),
+            Msg::CrossfadeTick => self.controller.lock().on_crossfade_tick(),
             Msg::SleepTick(run) if run == self.sleep_tick_run => {
-                self.sleep.tick(self.now_ms(), self.controller.is_playing());
+                self.sleep
+                    .tick(self.now_ms(), self.controller.lock().is_playing());
             }
             Msg::SleepRestore(run) if run == self.sleep_restore_run => {
                 self.sleep.on_restore_timeout();
@@ -1554,7 +1644,7 @@ impl Actor {
                 generation,
             } if epoch == self.epoch && self.sync_timers.is_current(timer, generation) => {
                 if let Some(sync) = &mut self.queue_sync {
-                    sync.on_timer(timer, self.controller.queue());
+                    sync.on_timer(timer, self.controller.lock().queue());
                 }
             }
             Msg::QueueRead { epoch, result } if epoch == self.epoch => {
@@ -1574,7 +1664,7 @@ impl Actor {
             } if epoch == self.epoch => self.undo_mark(failure, &previous),
             Msg::QueueSaved { epoch, result } if epoch == self.epoch => {
                 if let Some(sync) = &mut self.queue_sync {
-                    sync.on_save_finished(result, self.controller.queue());
+                    sync.on_save_finished(result, self.controller.lock().queue());
                 }
             }
             Msg::PlaysNotSaved { epoch, detail } if epoch == self.epoch => {
@@ -1662,41 +1752,46 @@ impl Actor {
             Command::Play { song_ids, start } => {
                 let (songs, start) = self.resolve(&song_ids, start);
                 if !songs.is_empty() {
-                    self.controller.play_songs(songs, start);
+                    self.controller.lock().play_songs(songs, start);
                 }
             }
-            Command::PlayIndex(row) => self.controller.play_index(row),
-            Command::Pause => self.controller.pause(),
-            Command::Resume => self.controller.play(),
-            Command::TogglePlayPause => self.controller.toggle_play_pause(),
-            Command::Stop => self.controller.stop(),
-            Command::Next => self.controller.next(),
-            Command::Previous => self.controller.previous(),
-            Command::Seek { position_ms } => self.controller.seek(position_ms),
-            Command::SetVolume(percent) => self.controller.set_volume(percent),
-            Command::SetSpeed(speed) => self.controller.set_speed(speed),
+            Command::PlayIndex(row) => self.controller.lock().play_index(row),
+            Command::Pause => self.controller.lock().pause(),
+            Command::Resume => self.controller.lock().play(),
+            Command::TogglePlayPause => self.controller.lock().toggle_play_pause(),
+            Command::Stop => self.controller.lock().stop(),
+            Command::Next => self.controller.lock().next(),
+            Command::Previous => self.controller.lock().previous(),
+            Command::Seek { position_ms } => self.controller.lock().seek(position_ms),
+            Command::SetVolume(percent) => self.controller.lock().set_volume(percent),
+            Command::SetSpeed(speed) => self.controller.lock().set_speed(speed),
             Command::SetShuffle(shuffle) => {
-                self.controller.set_shuffle(shuffle);
+                self.controller.lock().set_shuffle(shuffle);
                 // The song after the current one can change.
-                self.sleep.on_queue_changed(self.controller.queue());
+                self.sleep.on_queue_changed(self.controller.lock().queue());
             }
             Command::SetRepeat(repeat) => {
-                self.controller.set_repeat(repeat);
-                self.sleep.on_queue_changed(self.controller.queue());
+                self.controller.lock().set_repeat(repeat);
+                self.sleep.on_queue_changed(self.controller.lock().queue());
             }
             // The actor does not set `stop_flag_seen` here: `check_stop_flag` tells the sleep timer about the change.
             Command::SetStopAfterCurrent(stop) => self
                 .controller
+                .lock()
                 .mutate_queue(|queue| queue.set_stop_after_current(stop)),
             Command::QueueAppend { song_ids } => {
                 let (songs, _) = self.resolve(&song_ids, 0);
-                self.controller.mutate_queue(|queue| queue.append(songs));
+                self.controller
+                    .lock()
+                    .mutate_queue(|queue| queue.append(songs));
             }
             Command::QueuePlayNext { song_ids } => {
                 let (songs, _) = self.resolve(&song_ids, 0);
-                self.controller.mutate_queue(|queue| queue.play_next(songs));
+                self.controller
+                    .lock()
+                    .mutate_queue(|queue| queue.play_next(songs));
             }
-            Command::QueueRemove { entry_ids } => self.controller.mutate_queue(|queue| {
+            Command::QueueRemove { entry_ids } => self.controller.lock().mutate_queue(|queue| {
                 let mut rows: Vec<usize> = queue
                     .entries()
                     .iter()
@@ -1710,7 +1805,7 @@ impl Actor {
                     queue.remove_at(row);
                 }
             }),
-            Command::QueueMove { entry_id, to } => self.controller.mutate_queue(|queue| {
+            Command::QueueMove { entry_id, to } => self.controller.lock().mutate_queue(|queue| {
                 if let Some(from) = queue
                     .entries()
                     .iter()
@@ -1719,7 +1814,7 @@ impl Actor {
                     queue.move_entry(from, to);
                 }
             }),
-            Command::QueueClear => self.controller.mutate_queue(PlayQueue::clear),
+            Command::QueueClear => self.controller.lock().mutate_queue(PlayQueue::clear),
             Command::SetScrobbleEnabled(enabled) => self.scrobbler.set_enabled(enabled),
             Command::SetPrivateMode(private_mode) => self.scrobbler.set_private_mode(private_mode),
             Command::Star { kind, id } => self.set_starred(kind, id, true),
@@ -1735,13 +1830,16 @@ impl Actor {
                 comment,
             } => self.create_bookmark(song_id, position_ms, &comment),
             Command::BookmarkCurrent { comment } => {
-                let song = self
-                    .controller
-                    .has_song()
-                    .then(|| self.controller.queue().current_song().cloned())
-                    .flatten();
+                let (song, position_ms) = {
+                    let controller = self.controller.lock();
+                    let song = controller
+                        .has_song()
+                        .then(|| controller.queue().current_song().cloned())
+                        .flatten();
+                    (song, controller.position_ms())
+                };
                 if let Some(song) = song.filter(|song| !song.id.is_empty() && !song.is_radio()) {
-                    self.create_bookmark(song.id, self.controller.position_ms(), &comment);
+                    self.create_bookmark(song.id, position_ms, &comment);
                 }
             }
             Command::PlayRadio {
@@ -1765,19 +1863,25 @@ impl Actor {
             Command::DeleteRadioStation { id } => self.delete_radio_station(id),
             Command::PlayBookmark { song, position_ms } => self.play_bookmark(*song, position_ms),
             Command::StartSleepTimer { minutes } => {
-                self.sleep
-                    .start_minutes(minutes, self.now_ms(), self.controller.is_playing());
+                self.sleep.start_minutes(
+                    minutes,
+                    self.now_ms(),
+                    self.controller.lock().is_playing(),
+                );
             }
             Command::StartSleepTimerAtEnd(mode) => {
-                self.sleep.start_at_end(mode, self.controller.queue());
+                self.sleep
+                    .start_at_end(mode, self.controller.lock().queue());
             }
             Command::CancelSleepTimer => self.sleep.cancel(),
             Command::ToggleSleepTimer => {
                 self.sleep
-                    .toggle(self.now_ms(), self.controller.is_playing());
+                    .toggle(self.now_ms(), self.controller.lock().is_playing());
             }
-            Command::SetCrossfadeSeconds(seconds) => self.controller.set_crossfade_seconds(seconds),
-            Command::SetReplayGain(settings) => self.controller.set_replay_gain(settings),
+            Command::SetCrossfadeSeconds(seconds) => {
+                self.controller.lock().set_crossfade_seconds(seconds)
+            }
+            Command::SetReplayGain(settings) => self.controller.lock().set_replay_gain(settings),
             Command::SetEqualizerEnabled(enabled) => self.update_equalizer(EqSettings {
                 enabled,
                 ..self.equalizer
@@ -2250,7 +2354,7 @@ impl Actor {
     /// Change the copies of an item in the play queue. The library cache is not part of this.
     fn apply_star(&mut self, kind: ItemKind, id: &str, starred_at: &str) {
         if kind == ItemKind::Song {
-            self.controller.mutate_queue(|queue| {
+            self.controller.lock().mutate_queue(|queue| {
                 queue.update_song(id, |song| song.starred_at = starred_at.to_owned());
             });
         }
@@ -2258,6 +2362,7 @@ impl Actor {
 
     fn apply_rating(&mut self, id: &str, rating: i32) {
         self.controller
+            .lock()
             .mutate_queue(|queue| queue.update_song(id, |song| song.rating = rating));
     }
 
@@ -2469,29 +2574,29 @@ impl Actor {
             cover_art_id,
             ..Song::default()
         };
-        self.controller.play_songs(vec![song], 0);
+        self.controller.lock().play_songs(vec![song], 0);
     }
 
     fn play_bookmark(&mut self, song: Song, position_ms: i64) {
         if song.id.is_empty() {
             return;
         }
-        let is_current = self.controller.has_song()
-            && self
-                .controller
+        let mut controller = self.controller.lock();
+        let is_current = controller.has_song()
+            && controller
                 .queue()
                 .current_song()
                 .is_some_and(|current| current.id == song.id);
         if is_current {
-            self.controller.seek(position_ms);
-            if !self.controller.is_playing() {
-                self.controller.play();
+            controller.seek(position_ms);
+            if !controller.is_playing() {
+                controller.play();
             }
             return;
         }
-        self.controller.play_songs(vec![song], 0);
+        controller.play_songs(vec![song], 0);
         if position_ms > 0 {
-            self.controller.seek(position_ms);
+            controller.seek(position_ms);
         }
     }
 
@@ -2503,7 +2608,7 @@ impl Actor {
         }
         self.shared.max_bit_rate.store(kbps, Ordering::Relaxed);
         // The address of the next song holds the limit.
-        self.controller.refresh_next();
+        self.controller.lock().refresh_next();
     }
 
     fn set_queue_write_interval(&mut self, seconds: i32) {
@@ -2614,6 +2719,7 @@ impl Actor {
         self.restoring = true;
         let row = usize::try_from(stored.current_index).unwrap_or(0);
         self.controller
+            .lock()
             .restore(stored.songs, row, stored.position_ms);
         self.drain_controller_events();
         self.restoring = false;
@@ -2809,11 +2915,17 @@ impl Actor {
         self.end_sync();
         self.shared.set(None);
         self.server = None;
+        // The group belongs to one server: the stream addresses and the song ids are the ones of this server.
+        if let Some(group) = &self.group
+            && (group.in_group() || group.is_joining())
+        {
+            group.leave();
+        }
         // The songs of the old server mean nothing to the new server.
         self.queue_sync = None;
         self.sync_timers.stop_all();
-        self.controller.stop();
-        self.controller.mutate_queue(PlayQueue::clear);
+        self.controller.lock().stop();
+        self.controller.lock().mutate_queue(PlayQueue::clear);
         if let Some(offline) = &self.offline {
             offline.set_client(None);
         }

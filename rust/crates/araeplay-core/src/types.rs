@@ -6,7 +6,10 @@ use std::fmt;
 use std::sync::Arc;
 
 use araeplay_api::HttpTransport;
-use araeplay_platform::{AudioPlayer, Paths, PlayerEvents, SecretStore};
+use araeplay_group_sync::Clock;
+use araeplay_platform::{
+    AudioPlayer, DiscoveryBrowser, DiscoveryPublisher, Paths, PlayerEvents, SecretStore,
+};
 use araeplay_queue::{QueueEntry, RepeatMode};
 use araeplay_types::{ApiError, ErrorKind, ItemKind, Song};
 
@@ -34,6 +37,20 @@ impl Default for CoreConfig {
 /// Makes the audio player. The core gives the sink for the events of the player.
 pub type PlayerFactory = Box<dyn FnOnce(Arc<dyn PlayerEvents>) -> Arc<dyn AudioPlayer> + Send>;
 
+/// The clock of the group. Only the difference between two readings has a meaning. The clock of a position sample of the
+/// player and this clock shall be the same clock.
+pub type GroupClock = Arc<dyn Clock + Send + Sync>;
+
+/// What the core needs for a group. The clock belongs to the platform: the core never reads a system clock.
+#[derive(Clone)]
+pub struct GroupPlatform {
+    pub clock: GroupClock,
+    /// Announces the group of the host on the network. Without it the host is not announced.
+    pub publisher: Option<Arc<dyn DiscoveryPublisher>>,
+    /// Finds the groups on the network. Without it the device cannot search.
+    pub browser: Option<Arc<dyn DiscoveryBrowser>>,
+}
+
 /// The parts that the platform gives to the core.
 pub struct Platform {
     pub paths: Arc<dyn Paths>,
@@ -44,6 +61,8 @@ pub struct Platform {
     pub secondary_player: Option<PlayerFactory>,
     /// The HTTP transport. `None` selects the transport on reqwest.
     pub transport: Option<Arc<dyn HttpTransport>>,
+    /// The group. Without it the device cannot host a group and cannot join one.
+    pub group: Option<GroupPlatform>,
 }
 
 /// The reason for a failure.

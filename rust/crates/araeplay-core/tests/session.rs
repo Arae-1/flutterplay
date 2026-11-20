@@ -207,6 +207,7 @@ fn start(paths: Arc<TempPaths>, secrets: Arc<MemorySecrets>) -> Setup {
         }),
         secondary_player: None,
         transport: None,
+        group: None,
     };
     let (core, updates) = Core::start(CoreConfig::default(), platform);
     let client = Client {

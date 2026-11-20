@@ -238,6 +238,7 @@ impl Harness {
             player,
             secondary_player,
             transport: Some(transport.clone()),
+            group: None,
         };
         let (core, updates) = Core::start(CoreConfig::default(), platform);
         let mut harness = Self {
@@ -603,6 +604,7 @@ fn no_server_gives_a_failed_lookup() {
         player: Box::new(|events| Arc::new(SilentPlayer(events))),
         secondary_player: None,
         transport: Some(transport),
+        group: None,
     };
     let (core, _updates) = Core::start(CoreConfig::default(), platform);
     let result = tokio::runtime::Runtime::new()
@@ -1590,6 +1592,7 @@ fn the_end_of_the_program_without_a_server_does_not_wait() {
         player: Box::new(|events| Arc::new(SilentPlayer(events))),
         secondary_player: None,
         transport: Some(RecordingTransport::ok()),
+        group: None,
     };
     let (core, _updates) = Core::start(CoreConfig::default(), platform);
     let started = Instant::now();
@@ -1662,6 +1665,7 @@ fn a_cover_without_a_server_is_an_error() {
         player: Box::new(|events| Arc::new(SilentPlayer(events))),
         secondary_player: None,
         transport: Some(RecordingTransport::ok()),
+        group: None,
     };
     let (core, _updates) = Core::start(CoreConfig::default(), platform);
     let error = block_on(core.cover_art("al-1".to_owned(), 64, true)).expect_err("no server");
