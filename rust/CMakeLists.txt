@@ -50,7 +50,15 @@ add_test(NAME rust_cargo_clippy
 add_test(NAME rust_cargo_fmt
     COMMAND $<TARGET_FILE:Rust::Cargo> fmt --all --check
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
-foreach(check IN ITEMS rust_cargo_test rust_cargo_clippy rust_cargo_fmt)
+
+# The Rust role of the group cross test (the example grouptest of araeplay_group). The cross tests of src/group run it.
+set(ARAEPLAY_RUST_GROUPTEST ${CMAKE_CURRENT_BINARY_DIR}/cargo-test/debug/examples/grouptest CACHE INTERNAL
+    "The Rust role of the group cross test")
+add_test(NAME rust_grouptest_build
+    COMMAND $<TARGET_FILE:Rust::Cargo> build -p araeplay_group --example grouptest --locked
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+set_tests_properties(rust_grouptest_build PROPERTIES FIXTURES_SETUP rust_grouptest)
+foreach(check IN ITEMS rust_cargo_test rust_cargo_clippy rust_cargo_fmt rust_grouptest_build)
     # Cargo of the toolchain needs rustc in PATH.
     set_tests_properties(${check} PROPERTIES
         ENVIRONMENT "CARGO_TARGET_DIR=${CMAKE_CURRENT_BINARY_DIR}/cargo-test"
