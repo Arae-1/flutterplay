@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Play queue logic, playback modes, shuffle order, queue codes, and server queue sync.
+//!
+//! The crate is sans-IO and has no Qt types, no fixed paths, and no runtime assumptions.
+//! Callers drive [`PlayQueueSync`] with events, timer ticks, and API results, and run the emitted commands.
+
+pub mod playbackmodes;
+pub mod playqueue;
+pub mod playqueuesync;
+pub mod queuecode;
+pub mod shuffle;
+
+pub use playbackmodes::{MAX_REPEAT_COUNT, MIN_REPEAT_COUNT, PlaybackModes, ShuffleStyle};
+pub use playqueue::{PlayQueue, PlayableFilter, QueueDiff, QueueEntry, QueueEvent, RepeatMode};
+pub use playqueuesync::{
+    DEFAULT_POSITION_INTERVAL_MS, DEFAULT_SAVE_DELAY_MS, PlayQueueSync, PlayQueueSyncTiming,
+    SavePayload, SyncOutput, SyncTimer, TimerCommand,
+};
+pub use queuecode::{DecodedQueueCode, QueueCode, QueueCodeError};
+pub use shuffle::{shuffle_weight, shuffled_order};
