@@ -156,8 +156,10 @@ impl CpaceSession {
 
     /// The deterministic form of [`CpaceSession::create_message`]. Only the tests use it, with the scalars of the
     /// draft and of the golden file. The production code has no entry point that takes a scalar from outside.
-    #[cfg(test)]
-    pub(crate) fn create_message_with_fixed_scalar(
+    /// Make the own message with a fixed scalar. This is for tests only (the draft vectors need it). A real handshake
+    /// uses `create_message`.
+    #[doc(hidden)]
+    pub fn create_message_with_fixed_scalar(
         &mut self,
         scalar: &[u8; SCALAR_SIZE],
     ) -> Result<[u8; POINT_SIZE], Error> {

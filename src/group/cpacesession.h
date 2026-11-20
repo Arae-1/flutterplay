@@ -7,6 +7,7 @@
 #include <QByteArrayView>
 #include <QString>
 
+#include <memory>
 #include <optional>
 
 namespace Araeplay
@@ -14,6 +15,7 @@ namespace Araeplay
 struct CpaceSessionTestAccess;
 
 /// One run of the CPace handshake for one device (DESIGN.md section 6.5).
+/// The class is a wrapper of the session of the Rust crate araeplay_group_crypto. The crate keeps all state and all secrets.
 /// The guest is the initiator and the host is the responder. The class does no input or output.
 /// The caller sends the messages. The order of the calls is:
 ///
@@ -47,7 +49,7 @@ public:
         InvalidSecret,
         /// The tag of the peer is wrong. For a host this counts as a failed attempt.
         ConfirmationFailed,
-        /// A function of libsodium failed.
+        /// The system gave no random bytes, or a key derivation failed.
         CryptoFailure,
     };
 
@@ -80,29 +82,10 @@ public:
 private:
     friend struct CpaceSessionTestAccess;
 
-    enum class State {
-        New,
-        MessageCreated,
-        KeysDerived,
-        Confirmed,
-        KeysTaken,
-        Failed,
-    };
-
     QByteArray createMessageWithScalar(QByteArrayView scalar);
-    bool fail(Error reason);
-    void wipeSecrets();
 
+    struct Impl;
+    std::unique_ptr<Impl> m_impl;
     GroupRole m_role;
-    State m_state = State::New;
-    Error m_error = Error::None;
-    QByteArray m_prs;
-    QByteArray m_context;
-    QByteArray m_sid;
-    QByteArray m_scalar;
-    QByteArray m_message;
-    QByteArray m_localTag;
-    QByteArray m_expectedPeerTag;
-    SessionKeys m_keys;
 };
 } // namespace Araeplay

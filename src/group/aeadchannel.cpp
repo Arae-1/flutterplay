@@ -1,112 +1,55 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// The frame channel is in the Rust crate araeplay_group_crypto. This file converts the types and calls the crate.
 #include "group/aeadchannel.h"
 
-#include "group/cpace.h"
-
-#include <QtEndian>
-
-#include <sodium.h>
-
-#include <array>
-#include <utility>
+#include "group/rustbytes.h"
 
 namespace Araeplay
 {
-namespace
-{
-constexpr QByteArrayView guestToHostLabel = "guest-to-host";
-constexpr QByteArrayView hostToGuestLabel = "host-to-guest";
-
-const unsigned char *bytes(QByteArrayView data)
-{
-    return reinterpret_cast<const unsigned char *>(data.constData());
-}
-
-/// The nonce has 24 bytes: the counter as 64-bit little endian, then 16 zero bytes.
-std::array<unsigned char, crypto_aead_xchacha20poly1305_ietf_NPUBBYTES> makeNonce(quint64 counter)
-{
-    std::array<unsigned char, crypto_aead_xchacha20poly1305_ietf_NPUBBYTES> nonce{};
-    qToLittleEndian(counter, nonce.data());
-    return nonce;
-}
-
-QByteArray associatedData(QByteArrayView directionLabel)
-{
-    return Cpace::lvCat({Cpace::protocolVersion, directionLabel});
-}
-} // namespace
+struct AeadChannel::Impl {
+    rust::Box<araeplay::group::ChannelHandle> channel;
+};
 
 AeadChannel::AeadChannel(GroupRole role, SessionKeys keys)
-    : m_keys(std::move(keys))
-    , m_role(role)
+    : m_impl(new Impl{araeplay::group::aead_channel_new(role == GroupRole::Host, rust::Slice<const std::uint8_t>(keys.guestToHost.data(), keys.guestToHost.size()),
+                                                        rust::Slice<const std::uint8_t>(keys.hostToGuest.data(), keys.hostToGuest.size()))})
 {
-    const bool isGuest = role == GroupRole::Guest;
-    m_sendAssociatedData = associatedData(isGuest ? guestToHostLabel : hostToGuestLabel);
-    m_receiveAssociatedData = associatedData(isGuest ? hostToGuestLabel : guestToHostLabel);
-    // sodium_init is safe to call more than once. It returns -1 only when the library cannot start.
-    m_failed = sodium_init() < 0;
+    // The Rust channel owns a copy of the keys. The parameter wipes its own keys when it is destroyed.
+    keys.wipe();
 }
 
 AeadChannel::~AeadChannel() = default;
 
 std::optional<QByteArray> AeadChannel::seal(QByteArrayView plaintext)
 {
-    if (m_failed || m_sendCounter >= counterLimit) {
-        fail();
+    const araeplay::group::Frame frame = araeplay::group::aead_seal(*m_impl->channel, RustBytes::view(plaintext));
+    if (!frame.ok) {
         return std::nullopt;
     }
-    const SessionKeys::Key &key = m_role == GroupRole::Guest ? m_keys.guestToHost : m_keys.hostToGuest;
-    const auto nonce = makeNonce(m_sendCounter);
-    QByteArray frame(plaintext.size() + tagSize, Qt::Uninitialized);
-    unsigned long long frameSize = 0;
-    crypto_aead_xchacha20poly1305_ietf_encrypt(reinterpret_cast<unsigned char *>(frame.data()),
-                                               &frameSize,
-                                               bytes(plaintext),
-                                               static_cast<unsigned long long>(plaintext.size()),
-                                               bytes(m_sendAssociatedData),
-                                               static_cast<unsigned long long>(m_sendAssociatedData.size()),
-                                               nullptr,
-                                               nonce.data(),
-                                               key.data());
-    ++m_sendCounter;
-    return frame;
+    return RustBytes::toArray(frame.data);
 }
 
 std::optional<QByteArray> AeadChannel::open(QByteArrayView frame)
 {
-    if (m_failed || m_receiveCounter >= counterLimit || frame.size() < tagSize) {
-        fail();
+    const araeplay::group::Frame result = araeplay::group::aead_open(*m_impl->channel, RustBytes::view(frame));
+    if (!result.ok) {
         return std::nullopt;
     }
-    const SessionKeys::Key &key = m_role == GroupRole::Guest ? m_keys.hostToGuest : m_keys.guestToHost;
-    const auto nonce = makeNonce(m_receiveCounter);
-    QByteArray plaintext(frame.size() - tagSize, Qt::Uninitialized);
-    unsigned long long plaintextSize = 0;
-    const int status = crypto_aead_xchacha20poly1305_ietf_decrypt(reinterpret_cast<unsigned char *>(plaintext.data()),
-                                                                  &plaintextSize,
-                                                                  nullptr,
-                                                                  bytes(frame),
-                                                                  static_cast<unsigned long long>(frame.size()),
-                                                                  bytes(m_receiveAssociatedData),
-                                                                  static_cast<unsigned long long>(m_receiveAssociatedData.size()),
-                                                                  nonce.data(),
-                                                                  key.data());
-    if (status != 0) {
-        fail();
-        return std::nullopt;
-    }
-    ++m_receiveCounter;
-    return plaintext;
+    return RustBytes::toArray(result.data);
 }
 
 bool AeadChannel::hasFailed() const
 {
-    return m_failed;
+    return araeplay::group::aead_has_failed(*m_impl->channel);
 }
 
-void AeadChannel::fail()
+void AeadChannel::setSendCounterForTest(quint64 value)
 {
-    m_failed = true;
-    m_keys.wipe();
+    araeplay::group::aead_set_send_counter(*m_impl->channel, value);
+}
+
+void AeadChannel::setReceiveCounterForTest(quint64 value)
+{
+    araeplay::group::aead_set_receive_counter(*m_impl->channel, value);
 }
 } // namespace Araeplay

@@ -1,50 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// The calculation is in the Rust crate araeplay_group_crypto (rust/crates/araeplay-group-crypto). This file converts the types
+// and calls the crate through the bridge of araeplay_group_ffi.
 #include "group/cpace.h"
+
+#include "group/rustbytes.h"
 
 #include <sodium.h>
 
 namespace Araeplay::Cpace
 {
-namespace
-{
-constexpr QByteArrayView dsi = "CPaceRistretto255";
-constexpr QByteArrayView dsiIsk = "CPaceRistretto255_ISK";
-constexpr QByteArrayView macLabel = "CPaceMac";
-constexpr QByteArrayView guestToHostLabel = "araeplay/4 guest-to-host";
-constexpr QByteArrayView hostToGuestLabel = "araeplay/4 host-to-guest";
-
-const unsigned char *bytes(QByteArrayView data)
-{
-    return reinterpret_cast<const unsigned char *>(data.constData());
-}
-
-unsigned char *bytes(QByteArray &data)
-{
-    return reinterpret_cast<unsigned char *>(data.data());
-}
-
-QByteArray sha512(const QByteArray &input)
-{
-    QByteArray hash(crypto_hash_sha512_BYTES, Qt::Uninitialized);
-    crypto_hash_sha512(bytes(hash), bytes(input), static_cast<unsigned long long>(input.size()));
-    return hash;
-}
-} // namespace
+using RustBytes::toArray;
+using RustBytes::view;
 
 QByteArray prependLen(QByteArrayView data)
 {
-    QByteArray result;
-    auto length = static_cast<quint64>(data.size());
-    do {
-        auto byte = static_cast<char>(length & 0x7f);
-        length >>= 7;
-        if (length != 0) {
-            byte = static_cast<char>(byte | 0x80);
-        }
-        result.append(byte);
-    } while (length != 0);
-    result.append(data);
-    return result;
+    return toArray(araeplay::group::cpace_prepend_len(view(data)));
 }
 
 QByteArray lvCat(std::initializer_list<QByteArrayView> fields)
@@ -56,94 +26,49 @@ QByteArray lvCat(std::initializer_list<QByteArrayView> fields)
     return result;
 }
 
-QByteArray generatorString(QByteArrayView dsiValue, QByteArrayView prs, QByteArrayView ci, QByteArrayView sid, int sInBytes)
+QByteArray generatorString(QByteArrayView dsi, QByteArrayView prs, QByteArrayView ci, QByteArrayView sid, int sInBytes)
 {
-    const qsizetype padding = qMax<qsizetype>(0, sInBytes - 1 - prependLen(prs).size() - prependLen(dsiValue).size());
-    const QByteArray zeros(padding, '\0');
-    return lvCat({dsiValue, prs, zeros, ci, sid});
+    return toArray(araeplay::group::cpace_generator_string(view(dsi), view(prs), view(ci), view(sid), static_cast<std::size_t>(sInBytes)));
 }
 
 QByteArray transcriptIr(QByteArrayView ya, QByteArrayView ada, QByteArrayView yb, QByteArrayView adb)
 {
-    QByteArray result = lvCat({ya, ada});
-    result.append(lvCat({yb, adb}));
-    return result;
+    return toArray(araeplay::group::cpace_transcript_ir(view(ya), view(ada), view(yb), view(adb)));
 }
 
 QByteArray calculateGenerator(QByteArrayView prs, QByteArrayView ci, QByteArrayView sid)
 {
-    QByteArray input = generatorString(dsi, prs, ci, sid, hashBlockSize);
-    QByteArray hash = sha512(input);
-    wipe(input);
-    QByteArray generator(pointSize, Qt::Uninitialized);
-    const int status = crypto_core_ristretto255_from_hash(bytes(generator), bytes(hash));
-    wipe(hash);
-    return status == 0 ? generator : QByteArray();
+    return toArray(araeplay::group::cpace_calculate_generator(view(prs), view(ci), view(sid)));
 }
 
 QByteArray scalarMultVfy(QByteArrayView scalar, QByteArrayView point)
 {
-    if (scalar.size() != scalarSize || point.size() != pointSize) {
-        return {};
-    }
-    QByteArray result(pointSize, Qt::Uninitialized);
-    // libsodium returns -1 for an invalid encoding and for an identity result.
-    if (crypto_scalarmult_ristretto255(bytes(result), bytes(scalar), bytes(point)) != 0) {
-        return {};
-    }
-    return result;
+    return toArray(araeplay::group::cpace_scalar_mult_vfy(view(scalar), view(point)));
 }
 
 bool isAcceptablePoint(QByteArrayView point)
 {
-    return point.size() == pointSize && crypto_core_ristretto255_is_valid_point(bytes(point)) == 1 && sodium_is_zero(bytes(point), pointSize) == 0;
+    return araeplay::group::cpace_is_acceptable_point(view(point));
 }
 
 QByteArray intermediateSessionKey(QByteArrayView sid, QByteArrayView k, QByteArrayView transcript)
 {
-    QByteArray input = lvCat({dsiIsk, sid, k});
-    input.append(transcript);
-    QByteArray isk = sha512(input);
-    wipe(input);
-    return isk;
+    return toArray(araeplay::group::cpace_intermediate_session_key(view(sid), view(k), view(transcript)));
 }
 
 QByteArray macKey(QByteArrayView sid, QByteArrayView isk)
 {
-    QByteArray input = macLabel.toByteArray();
-    input.append(sid);
-    input.append(isk);
-    QByteArray key = sha512(input);
-    wipe(input);
-    return key;
+    return toArray(araeplay::group::cpace_mac_key(view(sid), view(isk)));
 }
 
 QByteArray confirmationTag(QByteArrayView macKey, QByteArrayView point, QByteArrayView ad)
 {
-    // The key has 64 bytes. The one-shot function of libsodium takes only 32-byte keys, so use the incremental form.
-    const QByteArray message = lvCat({point, ad});
-    crypto_auth_hmacsha512_state state;
-    QByteArray tag(tagSize, Qt::Uninitialized);
-    crypto_auth_hmacsha512_init(&state, bytes(macKey), static_cast<size_t>(macKey.size()));
-    crypto_auth_hmacsha512_update(&state, bytes(message), static_cast<unsigned long long>(message.size()));
-    crypto_auth_hmacsha512_final(&state, bytes(tag));
-    sodium_memzero(&state, sizeof state);
-    return tag;
+    return toArray(araeplay::group::cpace_confirmation_tag(view(macKey), view(point), view(ad)));
 }
 
 bool deriveSessionKeys(QByteArrayView sid, QByteArrayView isk, SessionKeys &keys)
 {
-    unsigned char prk[crypto_kdf_hkdf_sha512_KEYBYTES];
-    bool ok = crypto_kdf_hkdf_sha512_extract(prk, bytes(sid), static_cast<size_t>(sid.size()), bytes(isk), static_cast<size_t>(isk.size())) == 0;
-    ok = ok
-        && crypto_kdf_hkdf_sha512_expand(keys.guestToHost.data(), keys.guestToHost.size(), guestToHostLabel.constData(), guestToHostLabel.size(), prk) == 0;
-    ok = ok
-        && crypto_kdf_hkdf_sha512_expand(keys.hostToGuest.data(), keys.hostToGuest.size(), hostToGuestLabel.constData(), hostToGuestLabel.size(), prk) == 0;
-    sodium_memzero(prk, sizeof prk);
-    if (!ok) {
-        keys.wipe();
-    }
-    return ok;
+    return araeplay::group::cpace_derive_session_keys(view(sid), view(isk), RustBytes::writable(keys.guestToHost), RustBytes::writable(keys.hostToGuest));
 }
 
 void wipe(QByteArray &data)

@@ -129,6 +129,18 @@ impl AeadChannel {
         self.keys.wipe();
     }
 
+    /// Set the counter of the sender. This is for tests only (the limit tests need it).
+    #[doc(hidden)]
+    pub fn set_send_counter_for_test(&mut self, value: u64) {
+        self.send_counter = value;
+    }
+
+    /// Set the counter of the receiver. This is for tests only (the limit tests need it).
+    #[doc(hidden)]
+    pub fn set_receive_counter_for_test(&mut self, value: u64) {
+        self.receive_counter = value;
+    }
+
     #[cfg(test)]
     pub(crate) fn set_counters_for_test(&mut self, send: u64, receive: u64) {
         self.send_counter = send;

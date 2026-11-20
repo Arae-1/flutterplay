@@ -43,8 +43,10 @@
 //!    reordered frame fails, and a failed channel refuses all later calls.
 //! 10. **Associated data.** Each frame binds the protocol version and the direction label, so a frame of one
 //!     direction cannot be reflected into the other.
-//! 11. **Test-only entry points.** `CpaceSession` has a function that takes a fixed scalar and `AeadChannel` has a
-//!     function that sets the counters. Both exist only with `cfg(test)`. They are not part of the built library.
+//! 11. **Test-only entry points.** `CpaceSession::create_message_with_fixed_scalar` and the two functions of
+//!     `AeadChannel` that set a counter are `pub` and `doc(hidden)`. The C++ tests of the draft vectors and of the
+//!     counter limit need them. No production code calls them. The crate `araeplay_group_ffi` holds the bridge to C++,
+//!     so this crate keeps `forbid(unsafe_code)`.
 //! 12. **Random source.** `getrandom` (the operating system). A failure gives [`Error::CryptoFailure`] and never
 //!     a fixed value.
 

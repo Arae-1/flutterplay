@@ -7,6 +7,7 @@
 #include <QByteArrayView>
 #include <QtGlobal>
 
+#include <memory>
 #include <optional>
 
 namespace Araeplay
@@ -14,6 +15,7 @@ namespace Araeplay
 struct AeadChannelTestAccess;
 
 /// The encrypted frames of one connection (DESIGN.md section 6.6): XChaCha20-Poly1305 IETF.
+/// The class is a wrapper of the channel of the Rust crate araeplay_group_crypto.
 /// Each direction has its own key and its own message counter. The counter makes the nonce and is not sent.
 /// The connection keeps the order of the frames. A lost, repeated, or reordered frame fails to decrypt.
 /// After a failure the channel refuses all calls. The caller must close the connection.
@@ -41,14 +43,10 @@ public:
 private:
     friend struct AeadChannelTestAccess;
 
-    void fail();
+    void setSendCounterForTest(quint64 value);
+    void setReceiveCounterForTest(quint64 value);
 
-    SessionKeys m_keys;
-    GroupRole m_role;
-    quint64 m_sendCounter = 0;
-    quint64 m_receiveCounter = 0;
-    QByteArray m_sendAssociatedData;
-    QByteArray m_receiveAssociatedData;
-    bool m_failed = false;
+    struct Impl;
+    std::unique_ptr<Impl> m_impl;
 };
 } // namespace Araeplay

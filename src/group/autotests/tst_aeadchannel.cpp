@@ -12,11 +12,11 @@ namespace Araeplay
 struct AeadChannelTestAccess {
     static void setSendCounter(AeadChannel &channel, quint64 value)
     {
-        channel.m_sendCounter = value;
+        channel.setSendCounterForTest(value);
     }
     static void setReceiveCounter(AeadChannel &channel, quint64 value)
     {
-        channel.m_receiveCounter = value;
+        channel.setReceiveCounterForTest(value);
     }
 };
 } // namespace Araeplay

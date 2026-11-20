@@ -52,6 +52,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "araeplay_group_ffi"
+version = "0.1.0"
+dependencies = [
+ "araeplay_group_crypto",
+ "cxx",
+ "cxx-qt-build",
+]
+
+[[package]]
 name = "araeplay_group_wire"
 version = "0.1.0"
 

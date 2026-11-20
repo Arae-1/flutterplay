@@ -15,7 +15,7 @@ public:
     /// Return true when the text has the right length and only allowed characters.
     static bool isValid(const QString &text);
 
-    /// Make a new random key with the random generator of libsodium.
+    /// Make a new random key with the random generator of the operating system. Return an empty text when the system gives no random bytes.
     static QString generate();
 };
 } // namespace Araeplay

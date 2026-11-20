@@ -25,7 +25,7 @@ FetchContent_MakeAvailable(Corrosion CxxQt)
 
 cxx_qt_import_crate(
     MANIFEST_PATH ${CMAKE_CURRENT_SOURCE_DIR}/Cargo.toml
-    CRATES araeplay_hello araeplay_theme araeplay_lyrics
+    CRATES araeplay_hello araeplay_theme araeplay_lyrics araeplay_group_ffi
     LOCKED
     QT_MODULES Qt6::Core)
 

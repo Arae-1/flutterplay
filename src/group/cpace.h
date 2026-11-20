@@ -10,7 +10,8 @@
 
 /// Building blocks of the CPace key exchange with the suite CPACE-RISTR255-SHA512.
 /// Specification: draft-irtf-cfrg-cpace-21 (23 April 2026). DESIGN.md section 6.5 fixes the choices of araeplay.
-/// The functions have no state. CpaceSession uses them in the right order.
+/// The functions have no state. They call the Rust crate araeplay_group_crypto. The tests use them. CpaceSession is a wrapper of the
+/// handshake of the crate.
 namespace Araeplay::Cpace
 {
 /// The version string of the protocol. Change it when the bytes on the wire change.
@@ -37,7 +38,6 @@ QByteArray generatorString(QByteArrayView dsi, QByteArrayView prs, QByteArrayVie
 QByteArray transcriptIr(QByteArrayView ya, QByteArrayView ada, QByteArrayView yb, QByteArrayView adb);
 
 /// Draft section 8.3 with the group ristretto255 and SHA-512: the generator g of the password.
-/// Return an empty array when libsodium fails.
 QByteArray calculateGenerator(QByteArrayView prs, QByteArrayView ci, QByteArrayView sid);
 
 /// Draft section 8.3: scalar * point. Return an empty array when the point is not a valid encoding
@@ -57,7 +57,7 @@ QByteArray macKey(QByteArrayView sid, QByteArrayView isk);
 QByteArray confirmationTag(QByteArrayView macKey, QByteArrayView point, QByteArrayView ad);
 
 /// DESIGN.md section 6.5: HKDF-SHA512 with salt sid, one 32-byte key for each direction.
-/// Return false when libsodium fails.
+/// Return false when the derivation fails.
 bool deriveSessionKeys(QByteArrayView sid, QByteArrayView isk, SessionKeys &keys);
 
 /// Overwrite the content of the array with zeros.

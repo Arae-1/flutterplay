@@ -42,7 +42,7 @@ araeplay_add_module(group
         Qt6::Network
         Qt6::WebSockets
         KF6::DNSSD
-    PRIVATE_LIBS PkgConfig::SODIUM)
+    PRIVATE_LIBS PkgConfig::SODIUM araeplay_group_ffi)
 
 add_executable(araeplay-synctest tools/synctest.cpp)
 target_link_libraries(araeplay-synctest PRIVATE Araeplay::group Araeplay::player Qt6::Core)
