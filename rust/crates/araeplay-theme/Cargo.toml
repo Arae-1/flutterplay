@@ -1,0 +1,16 @@
+[package]
+name = "araeplay_theme"
+description = "HCT colour space (CAM16 with CIELAB tone), source colour scoring, and light and dark colour schemes. Pure data in, plain structs out."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+cxx.workspace = true
+
+[build-dependencies]
+cxx-qt-build.workspace = true
