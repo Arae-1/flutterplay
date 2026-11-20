@@ -9,12 +9,15 @@ mod core;
 mod library;
 mod listdiff;
 mod queries;
+mod scrobble;
 mod sync;
+#[cfg(test)]
+mod testing;
 mod types;
 
 pub use core::{Core, UpdateStream, is_plain_http};
 pub use listdiff::ListDiff;
 pub use types::{
     Command, CoreConfig, CoreError, ErrorCode, Notice, NoticeCode, PageRequest, Platform,
-    PlayerFactory, PlayerState, SessionPhase, SessionState, SyncPhase, Update,
+    PlayerFactory, PlayerState, ScrobbleState, SessionPhase, SessionState, SyncPhase, Update,
 };

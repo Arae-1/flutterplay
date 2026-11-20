@@ -58,6 +58,8 @@ pub enum ErrorCode {
     LibraryOpenFailed,
     /// The background task of a query ended before it gave an answer.
     TaskFailed,
+    /// Plays cannot be saved for the server. The detail is the reason.
+    PlaysNotSaved,
 }
 
 /// An error with a code, the English detail of the lower layer, and the number of an API error or HTTP status.
@@ -150,6 +152,19 @@ pub struct SessionState {
     pub last_sync: Option<String>,
 }
 
+/// The state of scrobbling.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ScrobbleState {
+    /// Scrobble plays. On by default.
+    pub enabled: bool,
+    /// No scrobbles while this is on.
+    pub private_mode: bool,
+    /// The plays that wait for the server.
+    pub pending_count: i32,
+    /// The reason that plays cannot be stored. The write queue and the old store of plays give it.
+    pub error: Option<CoreError>,
+}
+
 /// The state of the player. It is a full value, sent at most 20 times a second.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct PlayerState {
@@ -192,6 +207,7 @@ pub struct Notice {
 pub enum Update {
     Session(SessionState),
     Player(PlayerState),
+    Scrobble(ScrobbleState),
     Queue(ListDiff<QueueEntry>),
     /// The library cache changed. The UI pulls its pages again.
     LibraryChanged {
@@ -254,6 +270,10 @@ pub enum Command {
         to: usize,
     },
     QueueClear,
+    /// Turn the scrobbling of plays on or off.
+    SetScrobbleEnabled(bool),
+    /// With the private mode on, the core sends no "now playing" and stores no play.
+    SetPrivateMode(bool),
 }
 
 /// A range of rows of a list.

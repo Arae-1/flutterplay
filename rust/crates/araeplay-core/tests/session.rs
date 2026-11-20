@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use araeplay_core::{
     Command, Core, CoreConfig, ErrorCode, NoticeCode, PageRequest, Platform, PlayerState,
-    SessionPhase, SessionState, SyncPhase, Update, UpdateStream,
+    ScrobbleState, SessionPhase, SessionState, SyncPhase, Update, UpdateStream,
 };
 use araeplay_platform::{
     AudioPlayer, BoxFuture, EngineState, EqSettings, LoadRequest, Paths, PlayerCaps, PlayerEvents,
@@ -117,6 +117,7 @@ struct Client {
     updates: UpdateStream,
     session: SessionState,
     player: PlayerState,
+    scrobble: ScrobbleState,
     queue: Vec<QueueEntry>,
     revision: u64,
     notices: Vec<NoticeCode>,
@@ -134,6 +135,7 @@ impl Client {
                 match update {
                     Update::Session(state) => self.session = state,
                     Update::Player(state) => self.player = state,
+                    Update::Scrobble(state) => self.scrobble = state,
                     Update::Queue(diff) => diff.apply(&mut self.queue),
                     Update::LibraryChanged { revision } => self.revision = revision,
                     Update::Notice(notice) => self.notices.push(notice.code),
@@ -193,6 +195,7 @@ fn start(paths: Arc<TempPaths>, secrets: Arc<MemorySecrets>) -> Setup {
         updates,
         session: SessionState::default(),
         player: PlayerState::default(),
+        scrobble: ScrobbleState::default(),
         queue: Vec::new(),
         revision: 0,
         notices: Vec::new(),
@@ -518,4 +521,85 @@ fn a_blocking_client_reads_the_first_update_and_the_core_drops_outside_a_runtime
     assert!(matches!(first, Update::Session(_) | Update::Player(_)));
     drop(core);
     drop(client);
+}
+
+/// Connect with the fake server and wait for the sync.
+async fn ready_session(server: &FakeServer, setup: &mut Setup) {
+    setup
+        .client
+        .until("the first state", |c| {
+            c.session.phase == SessionPhase::NoServer
+        })
+        .await;
+    setup.core.send(connect(server, server.password()));
+    setup
+        .client
+        .until("the plain http question", |c| c.session.awaiting_plain_http)
+        .await;
+    setup.core.send(Command::ConfirmPlainHttp);
+    setup.client.synced().await;
+}
+
+async fn first_song_ids(core: &Core, count: usize) -> Vec<String> {
+    core.songs(LibraryQuery::default(), page(0))
+        .await
+        .expect("songs")
+        .items
+        .iter()
+        .take(count)
+        .map(|song| song.id.clone())
+        .collect()
+}
+
+async fn wait_for_scrobble(server: &FakeServer, song_id: &str, submission: bool) {
+    let result = tokio::time::timeout(WAIT, async {
+        loop {
+            let state = server.state().await.expect("state");
+            if state
+                .scrobbles
+                .iter()
+                .any(|call| call.song_id == song_id && call.submission == submission)
+            {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await;
+    assert!(result.is_ok(), "no scrobble call for {song_id}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_song_that_runs_tells_the_server_and_the_private_mode_stops_it() {
+    let server = server().await;
+    let (paths, secrets) = new_state();
+    let mut setup = start(paths, secrets);
+    ready_session(&server, &mut setup).await;
+    let ids = first_song_ids(&setup.core, 2).await;
+
+    // The first update of the scrobble state: on, not private, nothing waits.
+    assert!(setup.client.scrobble.enabled);
+    assert!(!setup.client.scrobble.private_mode);
+    assert_eq!(setup.client.scrobble.pending_count, 0);
+
+    setup.core.send(Command::Play {
+        song_ids: ids.clone(),
+        start: 0,
+    });
+    eventually("the load", || setup.player.load_count() == 1).await;
+    setup.player.ready(0);
+    wait_for_scrobble(&server, &ids[0], false).await;
+
+    // With the private mode on, the next song sends nothing.
+    setup.core.send(Command::SetPrivateMode(true));
+    setup
+        .client
+        .until("the private mode", |c| c.scrobble.private_mode)
+        .await;
+    setup.core.send(Command::Next);
+    eventually("the second load", || setup.player.load_count() == 2).await;
+    setup.player.ready(0);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let state = server.state().await.expect("state");
+    assert!(state.scrobbles.iter().all(|call| call.song_id != ids[1]));
 }
