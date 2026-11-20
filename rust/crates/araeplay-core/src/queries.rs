@@ -5,7 +5,9 @@ use std::future::Future;
 use std::sync::Arc;
 
 use araeplay_store::{LibraryEntity, LibraryQuery, LibraryStore, StoreResult};
-use araeplay_types::{Album, Artist, Bookmark, Genre, Page, Playlist, SearchResults, Song};
+use araeplay_types::{
+    Album, Artist, Bookmark, Genre, InternetRadioStation, Page, Playlist, SearchResults, Song,
+};
 
 use crate::core::{Core, ServerHandles};
 use crate::types::{CoreError, ErrorCode, PageRequest};
@@ -116,6 +118,20 @@ impl Core {
             return Err(CoreError::new(ErrorCode::Offline, ""));
         }
         self.on_runtime(async move { Ok(server.subsonic.get_bookmarks().await?) })
+            .await
+    }
+
+    /// Read the internet radio stations from the server. Not possible in offline mode.
+    pub async fn radio_stations(&self) -> Result<Vec<InternetRadioStation>, CoreError> {
+        let server = self.server()?;
+        if server
+            .offline
+            .as_ref()
+            .is_none_or(|offline| offline.is_offline())
+        {
+            return Err(CoreError::new(ErrorCode::Offline, ""));
+        }
+        self.on_runtime(async move { Ok(server.subsonic.get_internet_radio_stations().await?) })
             .await
     }
 

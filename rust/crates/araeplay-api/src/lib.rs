@@ -27,6 +27,7 @@ pub use transport::{
     ApiObserver, ApiTransport, BoxFuture, Gate, HttpRequest, HttpResponse, HttpTransport, Method,
     TransportError, TransportErrorKind,
 };
+pub use url::Url;
 
 /// A JSON object, as the parsers take it.
 pub type JsonObject = serde_json::Map<String, serde_json::Value>;

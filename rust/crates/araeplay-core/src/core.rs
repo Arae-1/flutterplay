@@ -44,7 +44,7 @@ use crate::listdiff::ListDiff;
 use crate::lyrics::LyricsState;
 use crate::queue_sync::SyncTimers;
 use crate::scrobble::{ScrobbleAction, ScrobbleTarget, Scrobbler};
-use crate::stream_urls::STREAM_BIT_RATES;
+use crate::stream_urls::{STREAM_BIT_RATES, normalized_http_url};
 use crate::sync::{LibrarySync, STATE_SYNCED_AT, SyncEvent, now_iso_utc};
 use crate::types::{
     Command, CoreConfig, CoreError, DownloadsState, EqualizerState, ErrorCode, MarkChange,
@@ -1404,6 +1404,12 @@ impl Actor {
                     self.create_bookmark(song.id, self.controller.position_ms(), &comment);
                 }
             }
+            Command::PlayRadio {
+                station_id,
+                name,
+                stream_url,
+                cover_art_id,
+            } => self.play_radio(station_id, name, &stream_url, cover_art_id),
             Command::DeleteBookmark { song_id } => self.delete_bookmark(song_id),
             Command::PlayBookmark { song, position_ms } => self.play_bookmark(song, position_ms),
             Command::StartSleepTimer { minutes } => {
@@ -1979,6 +1985,35 @@ impl Actor {
                 result,
             });
         });
+    }
+
+    fn play_radio(
+        &mut self,
+        station_id: String,
+        name: String,
+        stream_url: &str,
+        cover_art_id: String,
+    ) {
+        if self.client_for_write().is_none() {
+            return;
+        }
+        let address = normalized_http_url(stream_url);
+        if address.is_empty() {
+            self.notice(NoticeCode::RadioAddressInvalid, String::new());
+            return;
+        }
+        let song = Song {
+            id: if station_id.is_empty() {
+                address.clone()
+            } else {
+                station_id
+            },
+            title: name,
+            stream_url: address,
+            cover_art_id,
+            ..Song::default()
+        };
+        self.controller.play_songs(vec![song], 0);
     }
 
     fn play_bookmark(&mut self, song: Song, position_ms: i64) {

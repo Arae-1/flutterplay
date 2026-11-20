@@ -4,6 +4,7 @@
 
 use std::sync::atomic::Ordering;
 
+use araeplay_api::Url;
 use araeplay_types::Song;
 
 use crate::core::Shared;
@@ -11,8 +12,19 @@ use crate::core::Shared;
 /// The values of the maximum stream bit rate that the user can set, in kilobits per second. 0 means no limit.
 pub(crate) const STREAM_BIT_RATES: [i32; 7] = [0, 64, 96, 128, 192, 256, 320];
 
+/// The address of a radio station in its normal form, or an empty text when it is no http or https address with a host.
+pub(crate) fn normalized_http_url(text: &str) -> String {
+    match Url::parse(text.trim()) {
+        Ok(url) if matches!(url.scheme(), "http" | "https") && url.host_str().is_some() => {
+            url.to_string()
+        }
+        _ => String::new(),
+    }
+}
+
 impl Shared {
-    /// The address of the stream of a song. It is empty in offline mode, because the player opens no address then.
+    /// The address of the stream of a song or of a radio station. It is empty in offline mode, because the player opens no
+    /// address then.
     pub(crate) fn stream_url(&self, song: &Song) -> String {
         let Some(server) = self.get() else {
             return String::new();
@@ -23,6 +35,9 @@ impl Shared {
             .is_some_and(|mode| mode.is_offline())
         {
             return String::new();
+        }
+        if song.is_radio() {
+            return normalized_http_url(&song.stream_url);
         }
         let max_bit_rate = self.max_bit_rate.load(Ordering::Relaxed);
         server
@@ -37,7 +52,8 @@ impl Shared {
     /// limit. A song without a bit rate is treated like a song that the server sends as it is, because an offset on such a
     /// stream would start the song at the wrong place.
     pub(crate) fn seek_url(&self, song: &Song, offset_seconds: i32) -> String {
-        let Some(server) = self.get() else {
+        // A radio stream has no offset.
+        let Some(server) = self.get().filter(|_| !song.is_radio()) else {
             return String::new();
         };
         let max_bit_rate = self.max_bit_rate.load(Ordering::Relaxed);

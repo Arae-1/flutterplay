@@ -471,6 +471,15 @@ pub enum Command {
         song: Song,
         position_ms: i64,
     },
+    /// Play an internet radio station: the queue gets this one item. The id of the item is the id of the station, or the
+    /// address when the id is empty. Not possible in offline mode. A station with an address that is not http or https
+    /// gives `NoticeCode::RadioAddressInvalid`.
+    PlayRadio {
+        station_id: String,
+        name: String,
+        stream_url: String,
+        cover_art_id: String,
+    },
     SetEqualizerEnabled(bool),
     /// Set the preamp in dB. The core limits it to its range.
     SetEqualizerPreamp(f64),

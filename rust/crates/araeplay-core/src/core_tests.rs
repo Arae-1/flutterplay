@@ -1212,3 +1212,85 @@ fn a_bookmark_plays_its_own_song_from_the_position_or_seeks_in_the_current_song(
     harness.until("the new position", |h| h.player.position_ms == 9000);
     assert_eq!(calls.lock().expect("lock").loads.len(), loads);
 }
+
+fn play_radio_command(stream_url: &str) -> Command {
+    Command::PlayRadio {
+        station_id: "r1".to_owned(),
+        name: "Radio One".to_owned(),
+        stream_url: stream_url.to_owned(),
+        cover_art_id: "ra-1".to_owned(),
+    }
+}
+
+#[test]
+fn a_radio_station_plays_from_its_own_address() {
+    let (mut harness, calls) =
+        Harness::connected_recording(RecordingTransport::ok(), &[], PlayerCaps::default());
+    harness.core.send(Command::SetMaxStreamBitRate(64));
+    harness
+        .core
+        .send(play_radio_command("  http://radio.example/live  "));
+    harness.until("the load", |_| !last_load_url(&calls).is_empty());
+    // The stream holds no login data and no limit of the bit rate.
+    assert_eq!(last_load_url(&calls), "http://radio.example/live");
+    harness.until("the song", |h| h.player.song.is_some());
+    let song = harness.player.song.clone().expect("song");
+    assert_eq!((song.id.as_str(), song.title.as_str()), ("r1", "Radio One"));
+    assert!(song.is_radio());
+    assert_eq!(song.cover_art_key(), "ra-1");
+    assert_eq!(harness.queue.len(), 1);
+
+    // A station without an id uses its address as the id.
+    harness.core.send(Command::PlayRadio {
+        station_id: String::new(),
+        name: "No id".to_owned(),
+        stream_url: "https://radio.example/b".to_owned(),
+        cover_art_id: String::new(),
+    });
+    harness.until("the second song", |h| {
+        h.player
+            .song
+            .as_ref()
+            .is_some_and(|song| song.id == "https://radio.example/b")
+    });
+}
+
+#[test]
+fn a_radio_station_needs_a_valid_address_and_the_server() {
+    let (mut harness, calls) =
+        Harness::connected_recording(RecordingTransport::ok(), &[], PlayerCaps::default());
+    for address in ["ftp://radio.example/live", "radio.example", "http://", ""] {
+        harness.core.send(play_radio_command(address));
+    }
+    harness.until("the notices", |h| {
+        h.notices
+            .iter()
+            .filter(|code| **code == crate::NoticeCode::RadioAddressInvalid)
+            .count()
+            == 4
+    });
+    harness.core.send(Command::SetOfflineMode(true));
+    harness.until("offline", |h| h.offline.kind == OfflineKind::Manual);
+    harness
+        .core
+        .send(play_radio_command("http://radio.example/live"));
+    harness.until("the notice for offline mode", |h| {
+        h.notices.contains(&crate::NoticeCode::OfflineNotPossible)
+    });
+    assert!(last_load_url(&calls).is_empty());
+    assert!(harness.queue.is_empty());
+}
+
+#[test]
+fn the_radio_stations_come_from_the_server() {
+    let transport = RecordingTransport::ok();
+    transport.route(
+        "getInternetRadioStations",
+        r#"{"subsonic-response":{"status":"ok","version":"1.16.1","internetRadioStations":{"internetRadioStation":[{"id":"r1","name":"Radio One","streamUrl":"http://radio.example/live","homePageUrl":"http://radio.example"}]}}}"#,
+    );
+    let harness = Harness::connected(transport);
+    let stations = block_on(harness.core.radio_stations()).expect("the stations");
+    assert_eq!(stations.len(), 1);
+    assert_eq!(stations[0].name, "Radio One");
+    assert_eq!(stations[0].stream_url, "http://radio.example/live");
+}
