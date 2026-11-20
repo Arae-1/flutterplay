@@ -2607,3 +2607,51 @@ fn a_group_refuses_the_manual_offline_mode_and_the_offline_mode_ends_the_availab
     host.core.send(Command::SetOfflineMode(false));
     host.until("the group is available again", |h| h.group.available);
 }
+
+#[test]
+fn a_radio_station_is_not_possible_in_a_group_and_a_bookmark_needs_the_control() {
+    let mut pair = GroupPair::joined(crate::GroupMode::HostControl);
+    // The host plays no radio station in a group.
+    pair.host.core.send(Command::PlayRadio {
+        station_id: "r1".to_owned(),
+        name: "Radio".to_owned(),
+        stream_url: "http://radio.example/stream".to_owned(),
+        cover_art_id: String::new(),
+    });
+    pair.host.until("the notice of the radio", |h| {
+        h.notices.contains(&crate::NoticeCode::NotAvailableInGroup)
+    });
+    // A member in the mode "host controls" plays no bookmark.
+    pair.member.core.send(Command::PlayBookmark {
+        song: Box::new(group_song("b1")),
+        position_ms: 5_000,
+    });
+    pair.member.until("the notice of the bookmark", |h| {
+        h.notices.contains(&crate::NoticeCode::HostControlsGroup)
+    });
+    // The host can. The song goes to the queue of the group.
+    pair.host.core.send(Command::PlayBookmark {
+        song: Box::new(group_song("b1")),
+        position_ms: 0,
+    });
+    pair.member.until("the song", |h| h.group.queue.len() == 1);
+    assert_eq!(pair.member.group.queue[0].song.song_id, "b1");
+    assert!(
+        !pair
+            .host
+            .notices
+            .contains(&crate::NoticeCode::HostControlsGroup)
+    );
+    // Outside of the group the radio station plays.
+    pair.host.core.send(Command::GroupLeave);
+    pair.host.until("out of the group", |h| !h.group.in_group);
+    pair.host.core.send(Command::PlayRadio {
+        station_id: "r1".to_owned(),
+        name: "Radio".to_owned(),
+        stream_url: "http://radio.example/stream".to_owned(),
+        cover_art_id: String::new(),
+    });
+    pair.host.until("the station", |h| {
+        h.player.song.as_ref().is_some_and(|song| song.id == "r1")
+    });
+}

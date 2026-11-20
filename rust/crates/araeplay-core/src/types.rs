@@ -358,6 +358,10 @@ pub enum NoticeCode {
     RadioStationUpdated,
     /// The server deleted a radio station. The detail is the id of the station.
     RadioStationDeleted,
+    /// The action is not possible in a group: the radio station would replace the queue of the group.
+    NotAvailableInGroup,
+    /// The host controls the queue of the group, so this device cannot play the song.
+    HostControlsGroup,
 }
 
 /// An event for the user, with a code and the parameters. The UI translates it.

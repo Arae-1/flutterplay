@@ -2935,6 +2935,10 @@ impl Actor {
         if self.client_for_write().is_none() {
             return;
         }
+        if self.in_group() {
+            self.notice(NoticeCode::NotAvailableInGroup, String::new());
+            return;
+        }
         let address = normalized_http_url(stream_url);
         if address.is_empty() {
             self.notice(NoticeCode::RadioAddressInvalid, String::new());
@@ -2955,6 +2959,14 @@ impl Actor {
     }
 
     fn play_bookmark(&mut self, song: Song, position_ms: i64) {
+        if self
+            .group
+            .as_ref()
+            .is_some_and(|group| group.in_group() && !group.can_control())
+        {
+            self.notice(NoticeCode::HostControlsGroup, String::new());
+            return;
+        }
         if song.id.is_empty() {
             return;
         }
