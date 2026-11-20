@@ -10,6 +10,8 @@ use araeplay_platform::{AudioPlayer, Paths, PlayerEvents, SecretStore};
 use araeplay_queue::{QueueEntry, RepeatMode};
 use araeplay_types::{ApiError, ErrorKind, ItemKind, Song};
 
+pub use araeplay_offline::{FileProgress, Overview, PinError, PinKind, StopReason};
+
 use crate::listdiff::ListDiff;
 
 /// The settings of the core itself.
@@ -183,6 +185,28 @@ impl OfflineState {
     }
 }
 
+/// The state of the downloads of the offline files.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct DownloadsState {
+    pub overview: Overview,
+    /// The files that are in transfer or wait for a retry.
+    pub active: Vec<FileProgress>,
+    pub stop_reason: StopReason,
+    /// The downloader runs and has work.
+    pub running: bool,
+    pub paused: bool,
+    /// The user chose the folder of the offline files.
+    pub storage_chosen: bool,
+}
+
+/// A pin that the core could not store.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PinFailure {
+    pub kind: PinKind,
+    pub item_id: String,
+    pub error: PinError,
+}
+
 /// The state of scrobbling.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ScrobbleState {
@@ -224,6 +248,10 @@ pub enum NoticeCode {
     /// The queue skipped songs that cannot play. The detail is the number.
     SongsSkipped,
     NoSongCanPlay,
+    /// A pin is not possible in offline mode.
+    OfflineNotPossible,
+    /// The user must choose the folder of the offline files first. The core did not start the pin.
+    FolderChoiceNeeded,
 }
 
 /// An event for the user, with a code and the parameters. The UI translates it.
@@ -257,6 +285,8 @@ pub enum Update {
     Player(PlayerState),
     Scrobble(ScrobbleState),
     Offline(OfflineState),
+    Downloads(DownloadsState),
+    PinFailed(PinFailure),
     MarkFailed(MarkFailure),
     Queue(ListDiff<QueueEntry>),
     /// The library cache changed. The UI pulls its pages again.
@@ -328,6 +358,27 @@ pub enum Command {
     /// automatic offline state. The UI sends the stored choice at the start. The core does not store it: the UI reads the
     /// choice from `Update::Offline`.
     SetOfflineMode(bool),
+    /// Set the settings of the offline files. The UI sends the stored values at the start and after each change.
+    /// An invalid directory or quality key gives the defaults.
+    SetOfflineSettings {
+        storage_directory: String,
+        quality_key: String,
+        storage_chosen: bool,
+    },
+    /// Make an album, a playlist, or a song available offline. Not possible in offline mode.
+    /// The core sends `NoticeCode::FolderChoiceNeeded` when the user did not choose a folder.
+    Pin {
+        kind: PinKind,
+        item_id: String,
+    },
+    Unpin {
+        kind: PinKind,
+        item_id: String,
+    },
+    PauseDownloads,
+    ResumeDownloads,
+    /// Try the failed downloads again.
+    RetryFailedDownloads,
     /// Read the play queue of the server at the start of a session, and put it into the queue.
     SetRestoreQueue(bool),
     /// The seconds between two writes of the queue to the server while a song plays: 5, 10, 15, 30, or 60.

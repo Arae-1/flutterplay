@@ -12,8 +12,9 @@ use std::time::{Duration, Instant};
 
 use araeplay_api::{ApiTransport, NativeClient, ReqwestTransport, SubsonicClient};
 use araeplay_offline::{
-    AsyncRuntime, OfflineMode, OfflineModeEvent, OfflineModeState, TokioRuntime, WriteQueue,
-    WriteQueueEvent,
+    AsyncRuntime, OfflineDownloaderEvent, OfflineManager, OfflineManagerEvent, OfflineMode,
+    OfflineModeEvent, OfflineModeState, OfflineSettings, ReqwestDownloader, TokioRuntime,
+    WriteQueue, WriteQueueEvent,
 };
 use araeplay_platform::{
     AudioPlayer, EngineState, EqSettings, LoadRequest, PlayerCaps, PlayerEvents, PositionSample,
@@ -43,9 +44,9 @@ use crate::queue_sync::SyncTimers;
 use crate::scrobble::{ScrobbleAction, ScrobbleTarget, Scrobbler};
 use crate::sync::{LibrarySync, STATE_SYNCED_AT, SyncEvent, now_iso_utc};
 use crate::types::{
-    Command, CoreConfig, CoreError, ErrorCode, MarkChange, MarkFailure, Notice, NoticeCode,
-    OfflineKind, OfflineState, Platform, PlayerState, ScrobbleState, SessionPhase, SessionState,
-    SyncPhase, Update,
+    Command, CoreConfig, CoreError, DownloadsState, ErrorCode, MarkChange, MarkFailure, Notice,
+    NoticeCode, OfflineKind, OfflineState, PinError, PinFailure, PinKind, Platform, PlayerState,
+    ScrobbleState, SessionPhase, SessionState, SyncPhase, Update,
 };
 
 /// The seconds between two writes of the queue to the server while a song plays, if the user sets none.
@@ -108,6 +109,7 @@ pub(crate) struct ServerHandles {
     pub subsonic: Arc<SubsonicClient>,
     pub library: Arc<LibraryDb>,
     pub offline: Option<Arc<OfflineMode>>,
+    pub downloads: Option<Arc<OfflineManager>>,
     pub lyrics: LyricsState,
 }
 
@@ -198,6 +200,49 @@ impl Core {
             }));
             offline
         });
+        let downloads = transport.as_ref().ok().and_then(|transport| {
+            let downloader = ReqwestDownloader::new(handle.clone()).ok()?;
+            let manager = OfflineManager::with_reqwest_downloader(
+                Arc::clone(transport),
+                Arc::new(downloader),
+                Arc::clone(&platform.paths),
+                Arc::clone(&async_runtime),
+            );
+            let sender = commands.clone();
+            manager.add_listener(Arc::new(move |event| {
+                let message = match event {
+                    OfflineManagerEvent::PinFinished {
+                        kind,
+                        item_id,
+                        error,
+                    } => Msg::PinFinished {
+                        kind,
+                        item_id,
+                        error,
+                    },
+                    OfflineManagerEvent::StorageNotChosen => Msg::FolderChoiceNeeded,
+                    OfflineManagerEvent::SyncFinished(_)
+                    | OfflineManagerEvent::PinsChanged
+                    | OfflineManagerEvent::UnpinFinished { .. } => Msg::DownloadsChanged,
+                    _ => return,
+                };
+                let _ = sender.send(message);
+            }));
+            let sender = commands.clone();
+            manager.downloader().add_listener(Arc::new(move |event| {
+                if matches!(
+                    event,
+                    OfflineDownloaderEvent::OverviewChanged
+                        | OfflineDownloaderEvent::ProgressChanged(_)
+                        | OfflineDownloaderEvent::StopReasonChanged
+                        | OfflineDownloaderEvent::Idle
+                ) {
+                    let _ = sender.send(Msg::DownloadsChanged);
+                }
+            }));
+            manager.start();
+            Some(manager)
+        });
         let scrobbler = Scrobbler::new(SystemTrackerClock::new(), controller.engine_speed());
         let mut actor = Actor {
             commands: commands.clone(),
@@ -229,6 +274,8 @@ impl Core {
             player_pending: false,
             offline,
             offline_sent: None,
+            downloads,
+            downloads_sent: None,
             async_runtime,
             scrobbler,
             scrobble_timer: None,
@@ -325,6 +372,14 @@ enum Msg {
     GoOnlineFailed,
     /// The state of the offline mode or its probe flag changed.
     OfflineChanged,
+    /// The pins or the downloads changed.
+    DownloadsChanged,
+    PinFinished {
+        kind: PinKind,
+        item_id: String,
+        error: PinError,
+    },
+    FolderChoiceNeeded,
     /// The time of the last sync of the library cache, read after the first check failed.
     CachedLibrary {
         epoch: u64,
@@ -489,6 +544,9 @@ struct Actor {
     /// `None` when the transport cannot start. Then no server can be set up.
     offline: Option<Arc<OfflineMode>>,
     offline_sent: Option<OfflineState>,
+    /// The manager of the offline files and its downloader. It lives as long as the core, and it serves the set-up server.
+    downloads: Option<Arc<OfflineManager>>,
+    downloads_sent: Option<DownloadsState>,
     async_runtime: Arc<dyn AsyncRuntime>,
     scrobbler: Scrobbler<SystemTrackerClock>,
     scrobble_timer: Option<JoinHandle<()>>,
@@ -553,6 +611,44 @@ impl Actor {
         }
         self.publish_scrobble_state();
         self.publish_offline_state();
+        self.publish_downloads_state();
+    }
+
+    /// A pin needs the server, and a folder for the files.
+    fn pin(&mut self, kind: PinKind, item_id: &str) {
+        let Some(downloads) = self.downloads.clone() else {
+            return;
+        };
+        if self
+            .offline
+            .as_ref()
+            .is_none_or(|offline| offline.is_offline())
+        {
+            self.notice(NoticeCode::OfflineNotPossible, String::new());
+        } else if !downloads.storage_chosen() {
+            self.notice(NoticeCode::FolderChoiceNeeded, String::new());
+        } else {
+            downloads.pin(kind, item_id);
+        }
+    }
+
+    fn publish_downloads_state(&mut self) {
+        let Some(downloads) = &self.downloads else {
+            return;
+        };
+        let downloader = downloads.downloader();
+        let state = DownloadsState {
+            overview: downloader.overview(),
+            active: downloader.active_files(),
+            stop_reason: downloader.stop_reason(),
+            running: downloader.is_running(),
+            paused: downloader.is_paused(),
+            storage_chosen: downloads.storage_chosen(),
+        };
+        if self.downloads_sent.as_ref() != Some(&state) {
+            self.downloads_sent = Some(state.clone());
+            self.send(Update::Downloads(state));
+        }
     }
 
     fn publish_offline_state(&mut self) {
@@ -796,7 +892,28 @@ impl Actor {
             }
             Msg::StartedOffline => self.check_cached_library(),
             Msg::GoOnlineFailed => self.session.awaiting_server = false,
-            Msg::OfflineChanged => {}
+            Msg::OfflineChanged => {
+                // No downloads in offline mode.
+                if let (Some(downloads), Some(offline)) = (&self.downloads, &self.offline) {
+                    downloads.set_allowed(!offline.is_offline());
+                }
+            }
+            Msg::DownloadsChanged => {}
+            Msg::PinFinished {
+                kind,
+                item_id,
+                error,
+            } => {
+                // A repeat (Busy) has the answer of the first request later.
+                if error != PinError::None && error != PinError::Busy {
+                    self.send(Update::PinFailed(PinFailure {
+                        kind,
+                        item_id,
+                        error,
+                    }));
+                }
+            }
+            Msg::FolderChoiceNeeded => self.notice(NoticeCode::FolderChoiceNeeded, String::new()),
             Msg::CachedLibrary { epoch, synced_at } if epoch == self.epoch => {
                 // A library that synced once is the cache that the core shows.
                 if synced_at.is_empty() {
@@ -862,6 +979,40 @@ impl Actor {
             }
             Command::CancelPlainHttp => self.cancel_plain_http(),
             Command::Refresh { force } => self.refresh(force),
+            Command::SetOfflineSettings {
+                storage_directory,
+                quality_key,
+                storage_chosen,
+            } => {
+                if let Some(downloads) = &self.downloads {
+                    downloads.set_settings(OfflineSettings::from_stored(
+                        &storage_directory,
+                        &quality_key,
+                        storage_chosen,
+                    ));
+                }
+            }
+            Command::Pin { kind, item_id } => self.pin(kind, &item_id),
+            Command::Unpin { kind, item_id } => {
+                if let Some(downloads) = &self.downloads {
+                    downloads.unpin(kind, &item_id);
+                }
+            }
+            Command::PauseDownloads => {
+                if let Some(downloads) = &self.downloads {
+                    downloads.downloader().pause();
+                }
+            }
+            Command::ResumeDownloads => {
+                if let Some(downloads) = &self.downloads {
+                    downloads.downloader().resume();
+                }
+            }
+            Command::RetryFailedDownloads => {
+                if let Some(downloads) = &self.downloads {
+                    downloads.downloader().retry_failed();
+                }
+            }
             Command::SetOfflineMode(manual) => {
                 if let Some(offline) = &self.offline {
                     // Offline mode is refused while the device is in a group. The group is not part of the core yet.
@@ -1181,8 +1332,18 @@ impl Actor {
             subsonic: Arc::clone(&server.subsonic),
             library: Arc::clone(&library),
             offline: self.offline.clone(),
+            downloads: self.downloads.clone(),
             lyrics: LyricsState::new(),
         })));
+        if let Some(downloads) = &self.downloads {
+            // The offline files of the new server. The lyrics source of the offline cache is not ported yet.
+            downloads.set_server(
+                Some(library.handle()),
+                Some(Arc::clone(&server.subsonic)),
+                None,
+                &server.profile.id,
+            );
+        }
         self.set_form(server.profile.clone());
         self.server = Some(server);
         let (epoch, commands) = (self.epoch, self.commands.clone());
@@ -1664,6 +1825,10 @@ impl Actor {
                 self.session.last_sync = Some(synced_at);
                 self.session.sync_error = None;
                 self.library_changed();
+                // The pins follow the library: new songs of a pinned album come, and removed songs go.
+                if let Some(downloads) = self.downloads.as_ref().filter(|d| d.storage_chosen()) {
+                    downloads.sync();
+                }
             }
             SyncEvent::Failed(error) => {
                 self.end_sync();
@@ -1705,6 +1870,9 @@ impl Actor {
         self.controller.mutate_queue(PlayQueue::clear);
         if let Some(offline) = &self.offline {
             offline.set_client(None);
+        }
+        if let Some(downloads) = &self.downloads {
+            downloads.set_server(None, None, None, "");
         }
         self.session.awaiting_server = false;
         self.epoch += 1;

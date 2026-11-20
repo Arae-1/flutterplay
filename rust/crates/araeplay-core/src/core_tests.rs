@@ -87,6 +87,9 @@ struct Harness {
     player: PlayerState,
     failures: Vec<MarkFailure>,
     offline: OfflineState,
+    downloads: crate::DownloadsState,
+    notices: Vec<crate::NoticeCode>,
+    pin_failures: Vec<crate::PinFailure>,
     first_update: bool,
     queue: Vec<QueueEntry>,
     _paths: tempfile::TempDir,
@@ -117,6 +120,9 @@ impl Harness {
             player: PlayerState::default(),
             failures: Vec::new(),
             offline: OfflineState::default(),
+            downloads: crate::DownloadsState::default(),
+            notices: Vec::new(),
+            pin_failures: Vec::new(),
             first_update: false,
             queue: Vec::new(),
             _paths: directory,
@@ -155,6 +161,9 @@ impl Harness {
                 Some(Update::Player(state)) => self.player = state,
                 Some(Update::MarkFailed(failure)) => self.failures.push(failure),
                 Some(Update::Offline(state)) => self.offline = state,
+                Some(Update::Downloads(state)) => self.downloads = state,
+                Some(Update::Notice(notice)) => self.notices.push(notice.code),
+                Some(Update::PinFailed(failure)) => self.pin_failures.push(failure),
                 Some(Update::Queue(diff)) => diff.apply(&mut self.queue),
                 Some(_) => {}
                 None => std::thread::sleep(Duration::from_millis(10)),
@@ -491,4 +500,81 @@ fn a_server_that_does_not_answer_at_the_start_ends_the_session_without_a_cached_
     assert_eq!(harness.offline.kind, OfflineKind::Automatic);
     assert!(!harness.session.awaiting_server);
     assert!(transport.queries_of("getScanStatus").is_empty());
+}
+
+const SONG_ANSWER: &str = r#"{"subsonic-response":{"status":"ok","version":"1.16.1","song":{"id":"s1","title":"One","album":"A","albumId":"a1","artist":"B","duration":200,"size":1000,"suffix":"mp3"}}}"#;
+
+#[test]
+fn a_pin_needs_a_chosen_folder_and_the_server() {
+    let transport = RecordingTransport::ok();
+    transport.route("getSong", SONG_ANSWER);
+    let mut harness = Harness::connected(transport);
+    harness.core.send(Command::Pin {
+        kind: crate::PinKind::Song,
+        item_id: "s1".to_owned(),
+    });
+    harness.until("the question for the folder", |h| {
+        h.notices.contains(&crate::NoticeCode::FolderChoiceNeeded)
+    });
+    harness.core.send(Command::SetOfflineMode(true));
+    harness.until("the manual state", |h| {
+        h.offline.kind == OfflineKind::Manual
+    });
+    harness.core.send(Command::SetOfflineSettings {
+        storage_directory: String::new(),
+        quality_key: "original".to_owned(),
+        storage_chosen: true,
+    });
+    harness.until("the folder", |h| h.downloads.storage_chosen);
+    harness.core.send(Command::Pin {
+        kind: crate::PinKind::Song,
+        item_id: "s1".to_owned(),
+    });
+    harness.until("the refusal in offline mode", |h| {
+        h.notices.contains(&crate::NoticeCode::OfflineNotPossible)
+    });
+}
+
+#[test]
+fn a_pin_of_a_song_is_stored_and_unpin_takes_it_away() {
+    let transport = RecordingTransport::ok();
+    transport.route("getSong", SONG_ANSWER);
+    let mut harness = Harness::connected(Arc::clone(&transport));
+    harness.core.send(Command::SetOfflineSettings {
+        storage_directory: String::new(),
+        quality_key: "original".to_owned(),
+        storage_chosen: true,
+    });
+    harness.until("the folder", |h| h.downloads.storage_chosen);
+    harness.core.send(Command::Pin {
+        kind: crate::PinKind::Song,
+        item_id: "s1".to_owned(),
+    });
+    let core = &harness.core;
+    let end = Instant::now() + WAIT;
+    let mut pins = Vec::new();
+    while pins.is_empty() && Instant::now() < end {
+        pins = tokio::runtime::Runtime::new()
+            .expect("runtime")
+            .block_on(core.pins());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(pins.len(), 1);
+    assert_eq!(pins[0].item_id, "s1");
+    assert!(harness.pin_failures.is_empty());
+    harness.core.send(Command::Unpin {
+        kind: crate::PinKind::Song,
+        item_id: "s1".to_owned(),
+    });
+    let end = Instant::now() + WAIT;
+    while Instant::now() < end {
+        let left = tokio::runtime::Runtime::new()
+            .expect("runtime")
+            .block_on(harness.core.pins());
+        if left.is_empty() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    panic!("the pin is still there");
 }
