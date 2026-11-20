@@ -13,8 +13,9 @@ use std::time::{Duration, Instant};
 use araeplay_api::{ApiTransport, HttpTransport, NativeClient, ReqwestTransport, SubsonicClient};
 use araeplay_group::{
     ControllerEvent as GroupControllerEvent, GroupMode, GroupPlayback, GroupPlaybackConfig,
-    GroupPlaybackEvent, PlaybackControl, RepeatMode as GroupRepeat,
+    GroupPlaybackEvent, Placement, PlaybackControl, RepeatMode as GroupRepeat,
 };
+use araeplay_group_discovery::Availability;
 use araeplay_offline::{
     AsyncRuntime, MoveProgress, OfflineDownloaderEvent, OfflineManager, OfflineManagerEvent,
     OfflineMode, OfflineModeEvent, OfflineModeState, OfflineSettings, OfflineStorage,
@@ -55,11 +56,12 @@ use crate::scrobble::{ScrobbleAction, ScrobbleTarget, Scrobbler};
 use crate::stream_urls::{STREAM_BIT_RATES, normalized_http_url};
 use crate::sync::{LibrarySync, STATE_SYNCED_AT, SyncEvent, now_iso_utc};
 use crate::types::{
-    Command, CoreConfig, CoreError, DownloadsState, EqualizerState, ErrorCode, GroupClock,
-    GroupEvent, GroupMember, GroupQueueItem, GroupSong, GroupState, GroupSuggestion, MarkChange,
-    MarkFailure, Notice, NoticeCode, OfflineKind, OfflineState, PinError, PinFailure, PinKind,
-    PinRequest, Platform, PlayerState, ReplayGainSettings, ScrobbleState, SessionPhase,
-    SessionState, SleepTimerState, StoredOfflineSettings, SyncPhase, Update,
+    Command, CoreConfig, CoreError, DownloadsState, EqualizerState, ErrorCode, FoundGroup,
+    FoundGroupStatus, GroupClock, GroupEvent, GroupMember, GroupQueueItem, GroupSong, GroupState,
+    GroupSuggestion, MarkChange, MarkFailure, Notice, NoticeCode, OfflineKind, OfflineState,
+    PinError, PinFailure, PinKind, PinRequest, Platform, PlayerState, ReplayGainSettings,
+    ScrobbleState, SessionPhase, SessionState, SleepTimerState, StoredOfflineSettings, SyncPhase,
+    Update,
 };
 
 /// The seconds between two writes of the queue to the server while a song plays, if the user sets none.
@@ -331,6 +333,12 @@ impl Core {
                     }
                 }
             });
+            if let Some(browser) = group.browser() {
+                let sender = commands.clone();
+                browser.set_change_listener(Some(Arc::new(move |_| {
+                    let _ = sender.send(Msg::GroupBrowserChanged);
+                })));
+            }
             group
         });
         let mut actor = Actor {
@@ -359,6 +367,8 @@ impl Core {
             group_control,
             group_dirty: false,
             group_sent: None,
+            groups_dirty: false,
+            groups_sent: None,
             primary,
             secondary,
             crossfade_timer: None,
@@ -472,6 +482,8 @@ enum Msg {
     GroupWake(Wake),
     /// An event of the group.
     Group(GroupPlaybackEvent),
+    /// The list of the groups on the network changed.
+    GroupBrowserChanged,
     PasswordRead {
         run: u64,
         profile: ServerProfile,
@@ -773,6 +785,8 @@ struct Actor {
     /// The state of the group changed since the last update.
     group_dirty: bool,
     group_sent: Option<GroupState>,
+    groups_dirty: bool,
+    groups_sent: Option<Vec<FoundGroup>>,
     primary: DeckRecorder,
     /// The second deck for the crossfade. The platform may give none.
     secondary: Option<DeckRecorder>,
@@ -881,6 +895,42 @@ impl Actor {
         self.publish_offline_state();
         self.publish_downloads_state();
         self.publish_group_state();
+        self.publish_groups_found();
+    }
+
+    /// Send the list of the groups on the network when it changed.
+    fn publish_groups_found(&mut self) {
+        if !self.groups_dirty {
+            return;
+        }
+        self.groups_dirty = false;
+        let found: Vec<FoundGroup> = self
+            .group
+            .as_ref()
+            .and_then(GroupPlayback::browser)
+            .map(|browser| {
+                browser
+                    .entries()
+                    .iter()
+                    .map(|entry| FoundGroup {
+                        key: entry.service.key.clone(),
+                        name: entry.display_name().to_owned(),
+                        addresses: entry.service.addresses.clone(),
+                        port: entry.service.port,
+                        member_count: entry.record.member_count,
+                        status: match entry.availability() {
+                            Availability::Joinable => FoundGroupStatus::Joinable,
+                            Availability::VersionMismatch => FoundGroupStatus::VersionMismatch,
+                            Availability::Locked => FoundGroupStatus::Locked,
+                        },
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        if self.groups_sent.as_ref() != Some(&found) {
+            self.groups_sent = Some(found.clone());
+            self.send(Update::GroupsFound(found));
+        }
     }
 
     /// Send the state of the group when an event of the group, or a change of the queue in a group, made it dirty.
@@ -1619,6 +1669,7 @@ impl Actor {
             Msg::GroupWake(Wake::Touched) => {}
             Msg::GroupWake(Wake::Transport(call)) => self.group_control.run_transport(call),
             Msg::Group(event) => self.on_group_event(event),
+            Msg::GroupBrowserChanged => self.groups_dirty = true,
             Msg::Engine(deck, event) => {
                 let recorder = match deck {
                     DeckId::Primary => Some(&self.primary),
@@ -1930,16 +1981,55 @@ impl Actor {
                 .mutate_queue(|queue| queue.set_stop_after_current(stop)),
             Command::QueueAppend { song_ids } => {
                 let (songs, _) = self.resolve(&song_ids, 0);
-                self.controller
-                    .lock()
-                    .mutate_queue(|queue| queue.append(songs));
+                if self.in_group() {
+                    self.with_group(|group| group.enqueue(&songs, Placement::End));
+                } else {
+                    self.controller
+                        .lock()
+                        .mutate_queue(|queue| queue.append(songs));
+                }
             }
             Command::QueuePlayNext { song_ids } => {
                 let (songs, _) = self.resolve(&song_ids, 0);
-                self.controller
-                    .lock()
-                    .mutate_queue(|queue| queue.play_next(songs));
+                if self.in_group() {
+                    self.with_group(|group| group.enqueue(&songs, Placement::AfterCurrent));
+                } else {
+                    self.controller
+                        .lock()
+                        .mutate_queue(|queue| queue.play_next(songs));
+                }
             }
+            // In a group the queue of the player mirrors the queue of the group: an edit goes to the group, and the mirror follows.
+            Command::QueueRemove { entry_ids } if self.in_group() => {
+                let items: Vec<u64> = entry_ids
+                    .iter()
+                    .filter_map(|entry_id| self.group_item_of_entry(*entry_id))
+                    .collect();
+                for item_id in items {
+                    self.with_group(|group| group.remove(item_id));
+                }
+            }
+            Command::QueueMove { entry_id, to } if self.in_group() => {
+                if let Some(item_id) = self.group_item_of_entry(entry_id)
+                    && let Some(group) = &self.group
+                {
+                    let others: Vec<u64> = group
+                        .state()
+                        .queue
+                        .iter()
+                        .map(|item| item.item_id)
+                        .filter(|id| *id != item_id)
+                        .collect();
+                    let after = to.checked_sub(1).map_or(0, |row| {
+                        others
+                            .get(row.min(others.len().saturating_sub(1)))
+                            .copied()
+                            .unwrap_or(0)
+                    });
+                    group.move_item(item_id, after);
+                }
+            }
+            Command::QueueClear if self.in_group() => self.with_group(GroupPlayback::clear),
             Command::QueueRemove { entry_ids } => self.controller.lock().mutate_queue(|queue| {
                 let mut rows: Vec<usize> = queue
                     .entries()
@@ -1986,6 +2076,48 @@ impl Actor {
                     group.leave();
                 }
             }
+            Command::GroupSetMode(mode) => self.with_group(|group| group.set_mode(mode)),
+            Command::GroupKick { member_id } => self.with_group(|group| group.kick(member_id)),
+            Command::GroupSetMute(muted) => self.with_group(|group| group.set_mute(muted)),
+            Command::GroupSetLatencyOffset(offset_ms) => {
+                self.with_group(|group| group.set_latency_offset_ms(offset_ms));
+            }
+            Command::GroupSuggest { song_id } => {
+                let (songs, _) = self.resolve(&[song_id], 0);
+                if let Some(song) = songs.first() {
+                    self.with_group(|group| group.suggest(song));
+                }
+            }
+            Command::GroupAccept {
+                suggestion_id,
+                at_end,
+            } => self.with_group(|group| group.accept(suggestion_id, at_end)),
+            Command::GroupReject { suggestion_id } => {
+                self.with_group(|group| group.reject(suggestion_id));
+            }
+            Command::GroupWithdraw { suggestion_id } => {
+                self.with_group(|group| group.withdraw(suggestion_id));
+            }
+            Command::GroupRemove { item_id } => self.with_group(|group| group.remove(item_id)),
+            Command::GroupMove {
+                item_id,
+                after_item_id,
+            } => self.with_group(|group| group.move_item(item_id, after_item_id)),
+            Command::GroupPlayItem { item_id } => {
+                self.with_group(|group| group.play_item(item_id));
+            }
+            Command::GroupClear => self.with_group(GroupPlayback::clear),
+            Command::GroupStartBrowsing => {
+                if !self
+                    .group
+                    .as_ref()
+                    .is_some_and(GroupPlayback::start_browsing)
+                {
+                    self.send(Update::GroupEvent(GroupEvent::BrowsingUnavailable));
+                }
+                self.groups_dirty = true;
+            }
+            Command::GroupStopBrowsing => self.with_group(GroupPlayback::stop_browsing),
             Command::SetRestoreQueue(restore) => self.restore_queue = restore,
             Command::SetQueueWriteInterval(seconds) => self.set_queue_write_interval(seconds),
             Command::SetMaxStreamBitRate(kbps) => self.set_max_stream_bit_rate(kbps),
@@ -2078,6 +2210,34 @@ impl Actor {
                     .collect();
             }
         }
+    }
+
+    fn with_group(&self, action: impl FnOnce(&GroupPlayback<GroupClock>)) {
+        if let Some(group) = &self.group {
+            action(group);
+        }
+    }
+
+    fn in_group(&self) -> bool {
+        self.group.as_ref().is_some_and(GroupPlayback::in_group)
+    }
+
+    /// The id of the group item for an entry of the queue of the player. The rows of the queue of the player are the rows of the
+    /// queue of the group.
+    fn group_item_of_entry(&self, entry_id: u64) -> Option<u64> {
+        let row = self
+            .controller
+            .lock()
+            .queue()
+            .entries()
+            .iter()
+            .position(|entry| entry.id == entry_id)?;
+        self.group
+            .as_ref()?
+            .state()
+            .queue
+            .get(row)
+            .map(|item| item.item_id)
     }
 
     /// Start a group. The group does nothing when it is not available: it sends `GroupEvent::Unavailable`.

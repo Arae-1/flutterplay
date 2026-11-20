@@ -155,7 +155,8 @@ impl Client {
                     | Update::RadioStationsChanged
                     | Update::RadioStationFailed(_)
                     | Update::Group(_)
-                    | Update::GroupEvent(_) => {}
+                    | Update::GroupEvent(_)
+                    | Update::GroupsFound(_) => {}
                 }
             }
         })

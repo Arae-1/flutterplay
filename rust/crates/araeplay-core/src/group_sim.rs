@@ -6,7 +6,8 @@ use std::time::{Duration, Instant};
 
 use araeplay_group_sync::Clock;
 use araeplay_platform::{
-    AudioPlayer, EngineState, EqSettings, LoadRequest, PlayerCaps, PlayerEvents, PositionSample,
+    AudioPlayer, DiscoveredService, DiscoveryBrowser, DiscoveryEvent, EngineState, EqSettings,
+    LoadRequest, PlayerCaps, PlayerEvents, PositionSample,
 };
 
 /// A clock that counts from its start. All cores of a test share one clock.
@@ -187,4 +188,43 @@ impl AudioPlayer for SimPlayer {
     fn set_volume(&self, _: f32) {}
 
     fn set_equalizer(&self, _: Option<EqSettings>) {}
+}
+
+type BrowserListener = Arc<dyn Fn(DiscoveryEvent) + Send + Sync>;
+
+/// A discovery backend that finds the services that a test gives it.
+#[derive(Default)]
+pub(crate) struct FakeBrowser {
+    listener: Mutex<Option<BrowserListener>>,
+    running: std::sync::atomic::AtomicBool,
+}
+
+impl FakeBrowser {
+    pub(crate) fn running(&self) -> bool {
+        self.running.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    pub(crate) fn find(&self, service: DiscoveredService) {
+        let listener = self.listener.lock().expect("lock").clone();
+        if let Some(listener) = listener {
+            listener(DiscoveryEvent::ServiceResolved(service));
+        }
+    }
+}
+
+impl DiscoveryBrowser for FakeBrowser {
+    fn start(&self) -> bool {
+        self.running
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        true
+    }
+
+    fn stop(&self) {
+        self.running
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    fn set_listener(&self, listener: Option<BrowserListener>) {
+        *self.listener.lock().expect("lock") = listener;
+    }
 }

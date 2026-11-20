@@ -149,6 +149,7 @@ struct Harness {
     bookmark_failures: Vec<crate::CoreError>,
     group: crate::GroupState,
     group_events: Vec<crate::GroupEvent>,
+    found: Vec<crate::FoundGroup>,
     _paths: tempfile::TempDir,
 }
 
@@ -200,6 +201,15 @@ impl Harness {
 
     /// A core in a group test: it has the sim player, the clock, and no discovery. The player comes back with it.
     fn connected_group(transport: Arc<RecordingTransport>, clock: &TestClock) -> (Self, SimPlayer) {
+        Self::connected_group_with(transport, clock, None)
+    }
+
+    /// Like `connected_group`, with a discovery browser.
+    fn connected_group_with(
+        transport: Arc<RecordingTransport>,
+        clock: &TestClock,
+        browser: Option<Arc<dyn araeplay_platform::DiscoveryBrowser>>,
+    ) -> (Self, SimPlayer) {
         let slot: Arc<Mutex<Option<SimPlayer>>> = Arc::default();
         let (recorded, player_clock) = (Arc::clone(&slot), clock.clone());
         let harness = Self::connected_with_decks(
@@ -214,7 +224,7 @@ impl Harness {
             Some(crate::GroupPlatform {
                 clock: Arc::new(clock.clone()),
                 publisher: None,
-                browser: None,
+                browser,
             }),
         );
         let player = slot
@@ -299,6 +309,7 @@ impl Harness {
             bookmark_failures: Vec::new(),
             group: crate::GroupState::default(),
             group_events: Vec::new(),
+            found: Vec::new(),
             _paths: directory,
         };
         harness.until("the setup form", |h| {
@@ -357,6 +368,7 @@ impl Harness {
                 Some(Update::Equalizer(state)) => self.equalizer = Some(state),
                 Some(Update::Group(state)) => self.group = state,
                 Some(Update::GroupEvent(event)) => self.group_events.push(event),
+                Some(Update::GroupsFound(found)) => self.found = found,
                 Some(Update::ReplayGain(settings)) => self.replay_gain = Some(settings),
                 Some(_) => {}
                 None => std::thread::sleep(Duration::from_millis(10)),
@@ -2327,4 +2339,202 @@ fn a_wrong_key_gives_a_failed_join_and_no_group() {
     });
     assert!(!other.group.in_group);
     assert_eq!(pair.host.group.members.len(), 2);
+}
+
+/// Put songs into the library cache of a core, so that the commands with song ids find them.
+fn fill_library(harness: &Harness, ids: &[&str]) {
+    let songs: Vec<araeplay_types::Song> = ids.iter().map(|id| group_song(id)).collect();
+    let server = harness.core.current_server().expect("a set-up server");
+    server
+        .library
+        .run_now(move |store| store.upsert_songs(&songs, 1))
+        .expect("the songs are stored");
+}
+
+#[test]
+fn the_host_changes_the_mode_and_a_member_cannot_control_in_mode_two() {
+    let mut pair = GroupPair::joined(crate::GroupMode::HostControl);
+    pair.member.until("the mode", |h| {
+        h.group.mode == crate::GroupMode::HostControl
+    });
+    assert!(!pair.member.group.can_control);
+    assert!(pair.host.group.can_control);
+    pair.member.core.send(Command::Resume);
+    pair.member.until("the refusal", |h| {
+        h.group_events.iter().any(|event| {
+            matches!(
+                event,
+                crate::GroupEvent::CommandRefused {
+                    reason: crate::GroupCommandResult::NotAllowed,
+                    ..
+                }
+            )
+        })
+    });
+    pair.host
+        .core
+        .send(Command::GroupSetMode(crate::GroupMode::Equal));
+    pair.member.until("the new mode", |h| {
+        h.group.mode == crate::GroupMode::Equal && h.group.can_control
+    });
+}
+
+#[test]
+fn the_mute_and_the_latency_offset_stay_on_the_device_and_the_offset_is_limited() {
+    let mut pair = GroupPair::joined(crate::GroupMode::Equal);
+    pair.member.core.send(Command::GroupSetMute(true));
+    pair.member.core.send(Command::GroupSetLatencyOffset(900));
+    pair.member.until("the settings", |h| {
+        h.group.muted && h.group.latency_offset_ms == 500
+    });
+    pair.host.core.send(Command::GroupSetLatencyOffset(-900));
+    pair.host.until("the offset of the host", |h| {
+        h.group.latency_offset_ms == -500
+    });
+    assert!(!pair.host.group.muted);
+    pair.member.core.send(Command::GroupSetMute(false));
+    pair.member.until("no mute", |h| !h.group.muted);
+}
+
+#[test]
+fn the_host_removes_a_member_with_a_kick() {
+    let mut pair = GroupPair::joined(crate::GroupMode::Equal);
+    let key = pair.host.group.join_key.clone();
+    let member_id = pair.member.group.self_id;
+    assert_ne!(member_id, 0);
+    pair.host.core.send(Command::GroupKick { member_id });
+    pair.member.until("the end of the session", |h| {
+        h.group_events
+            .contains(&crate::GroupEvent::SessionEnded(crate::GroupError::Kicked))
+    });
+    pair.member.until("out of the group", |h| !h.group.in_group);
+    pair.host
+        .until("one member", |h| h.group.members.len() == 1);
+    // The join key changes after a kick.
+    pair.host.until("the new key", |h| {
+        h.group.join_key != key && !h.group.join_key.is_empty()
+    });
+}
+
+#[test]
+fn songs_go_to_the_queue_of_the_group_and_edits_follow_the_group() {
+    let mut pair = GroupPair::joined(crate::GroupMode::Equal);
+    fill_library(&pair.host, &["l1", "l2", "l3"]);
+    fill_library(&pair.member, &["l1", "l2", "l3"]);
+    pair.host.core.send(Command::QueueAppend {
+        song_ids: vec!["l1".to_owned(), "l2".to_owned()],
+    });
+    pair.member.until("the songs", |h| h.group.queue.len() == 2);
+    // The play next of a member goes to the host, after the current song.
+    pair.member.core.send(Command::QueuePlayNext {
+        song_ids: vec!["l3".to_owned()],
+    });
+    pair.host.until("three songs", |h| h.group.queue.len() == 3);
+    let ids = |harness: &Harness| -> Vec<String> {
+        harness
+            .group
+            .queue
+            .iter()
+            .map(|item| item.song.song_id.clone())
+            .collect()
+    };
+    assert_eq!(ids(&pair.host), ["l3", "l1", "l2"]);
+    // The queue of the player shows the same songs.
+    pair.host.until("the player queue", |h| h.queue.len() == 3);
+    // An edit of the local queue goes to the group.
+    let entry = pair.host.queue[0].id;
+    pair.host.core.send(Command::QueueRemove {
+        entry_ids: vec![entry],
+    });
+    pair.member
+        .until("one song less", |h| h.group.queue.len() == 2);
+    assert_eq!(ids(&pair.member), ["l1", "l2"]);
+    let first = pair.member.group.queue[0].item_id;
+    pair.member.core.send(Command::GroupMove {
+        item_id: first,
+        after_item_id: pair.member.group.queue[1].item_id,
+    });
+    pair.host.until("the move", |h| ids(h) == ["l2", "l1"]);
+    pair.host.core.send(Command::GroupClear);
+    pair.member.until("the clear", |h| h.group.queue.is_empty());
+}
+
+#[test]
+fn a_suggestion_of_a_member_goes_to_the_host_who_accepts_it() {
+    let mut pair = GroupPair::joined(crate::GroupMode::HostControl);
+    fill_library(&pair.member, &["l1"]);
+    pair.member.core.send(Command::GroupSuggest {
+        song_id: "l1".to_owned(),
+    });
+    pair.host
+        .until("the suggestion", |h| h.group.suggestions.len() == 1);
+    assert_eq!(pair.host.group.suggestions[0].member_name, "Member");
+    assert_eq!(pair.host.group.suggestions[0].song.song_id, "l1");
+    let id = pair.host.group.suggestions[0].suggestion_id;
+    pair.host.core.send(Command::GroupAccept {
+        suggestion_id: id,
+        at_end: true,
+    });
+    pair.member
+        .until("the song in the queue", |h| h.group.queue.len() == 1);
+    pair.member
+        .until("no suggestion", |h| h.group.suggestions.is_empty());
+    pair.host.until("the event of the suggestion", |h| {
+        h.group_events
+            .iter()
+            .any(|event| matches!(event, crate::GroupEvent::SuggestionAdded(_)))
+    });
+}
+
+#[test]
+fn the_search_lists_the_groups_that_the_platform_finds() {
+    let clock = TestClock::new();
+    let browser = Arc::new(crate::group_sim::FakeBrowser::default());
+    let (mut harness, _player) = Harness::connected_group_with(
+        RecordingTransport::ok(),
+        &clock,
+        Some(Arc::clone(&browser) as Arc<dyn araeplay_platform::DiscoveryBrowser>),
+    );
+    harness.core.send(Command::GroupStartBrowsing);
+    let waiting = Arc::clone(&browser);
+    harness.until("the search", |_| waiting.running());
+    let record = araeplay_group_discovery::record::GroupRecord {
+        name: "Evening".to_owned(),
+        group_id: vec![7; 16],
+        member_count: 3,
+        ..Default::default()
+    };
+    browser.find(araeplay_platform::DiscoveredService {
+        key: "evening".to_owned(),
+        host_name: "host.local".to_owned(),
+        addresses: vec!["192.168.1.5".parse().expect("an address")],
+        port: 4444,
+        txt: araeplay_group_discovery::record::to_txt(&record).expect("a record"),
+    });
+    harness.until("the group", |h| h.found.len() == 1);
+    assert_eq!(harness.found[0].name, "Evening");
+    assert_eq!(harness.found[0].port, 4444);
+    assert_eq!(harness.found[0].member_count, 3);
+    assert_eq!(harness.found[0].status, crate::FoundGroupStatus::Joinable);
+    harness.core.send(Command::GroupStopBrowsing);
+    harness.until("the end of the search", |_| !browser.running());
+}
+
+#[test]
+fn a_core_without_a_group_platform_answers_a_group_command_with_unavailable() {
+    let mut harness = Harness::connected(RecordingTransport::ok());
+    harness.core.send(Command::GroupHost {
+        group_name: "G".to_owned(),
+        display_name: "H".to_owned(),
+        mode: crate::GroupMode::Equal,
+        port: 0,
+    });
+    harness.until("the answer", |h| {
+        h.group_events.contains(&crate::GroupEvent::Unavailable)
+    });
+    harness.core.send(Command::GroupStartBrowsing);
+    harness.until("no search", |h| {
+        h.group_events
+            .contains(&crate::GroupEvent::BrowsingUnavailable)
+    });
 }

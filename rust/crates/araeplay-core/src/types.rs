@@ -484,6 +484,29 @@ impl Default for GroupState {
     }
 }
 
+/// Whether a group that the device found on the network can be joined.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FoundGroupStatus {
+    Joinable,
+    /// The group uses an unknown discovery format.
+    VersionMismatch,
+    /// The host closed the join window.
+    Locked,
+}
+
+/// A group of another device that the search on the network found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FoundGroup {
+    /// A key that is unique for the group on the network.
+    pub key: String,
+    /// The name of the group. When the group has no name, the name of the host.
+    pub name: String,
+    pub addresses: Vec<std::net::IpAddr>,
+    pub port: u16,
+    pub member_count: i32,
+    pub status: FoundGroupStatus,
+}
+
 /// An event of the group for the user. The UI translates it. Names and song data are data, not text of the UI.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GroupEvent {
@@ -491,6 +514,8 @@ pub enum GroupEvent {
     Unavailable,
     /// `GroupHost` did not start a group: the device cannot listen, or it is in a group already.
     HostFailed,
+    /// `GroupStartBrowsing` did nothing: the platform has no discovery service.
+    BrowsingUnavailable,
     /// A member that had lost the connection is in the group again.
     Reconnected,
     /// A member used the transport or cleared the queue.
@@ -571,6 +596,8 @@ pub enum Update {
     /// The state of the group, sent after each change.
     Group(GroupState),
     GroupEvent(GroupEvent),
+    /// The groups on the network, while the search runs. The list is complete: it replaces the earlier list.
+    GroupsFound(Vec<FoundGroup>),
 }
 
 /// The input of the UI. A command never returns state.
@@ -803,6 +830,50 @@ pub enum Command {
     },
     /// Leave the group, or end it when this device is the host.
     GroupLeave,
+    /// Host only: change the mode. A member gets `GroupEvent::CommandRefused`.
+    GroupSetMode(GroupMode),
+    /// Host only: remove a member. The join key changes.
+    GroupKick {
+        member_id: u32,
+    },
+    /// Mute the output of this device. The volume and the other devices stay the same. The mute ends when the device leaves.
+    GroupSetMute(bool),
+    /// The offset of the audio device of this device in milliseconds, from -500 to 500. A positive value plays later audio.
+    /// The core limits the value. The UI stores it and sends the stored value at the start.
+    GroupSetLatencyOffset(i32),
+    /// Mode "host controls": suggest a song of the library cache. The host accepts or rejects.
+    GroupSuggest {
+        song_id: String,
+    },
+    /// Host only: put a suggested song in the queue, at the end or after the current song.
+    GroupAccept {
+        suggestion_id: u64,
+        at_end: bool,
+    },
+    GroupReject {
+        suggestion_id: u64,
+    },
+    /// Withdraw a suggestion of this device.
+    GroupWithdraw {
+        suggestion_id: u64,
+    },
+    /// Remove an item of the queue of the group.
+    GroupRemove {
+        item_id: u64,
+    },
+    /// Move an item after another item. The id 0 puts it at the front.
+    GroupMove {
+        item_id: u64,
+        after_item_id: u64,
+    },
+    /// Play an item of the queue of the group.
+    GroupPlayItem {
+        item_id: u64,
+    },
+    GroupClear,
+    /// Start the search for groups on the network. The groups come as `Update::GroupsFound`.
+    GroupStartBrowsing,
+    GroupStopBrowsing,
 }
 
 /// A range of rows of a list.
