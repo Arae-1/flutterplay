@@ -9,6 +9,8 @@ araeplay_add_test(tst_groupglue SOURCE tst_groupglue.cpp LIBS Araeplay::uiglue A
 araeplay_add_test(tst_artistinfosource SOURCE tst_artistinfosource.cpp LIBS Araeplay::uiglue Araeplay::testing)
 araeplay_add_test(tst_homealbumlist SOURCE tst_homealbumlist.cpp LIBS Araeplay::uiglue Araeplay::testing)
 araeplay_add_test(tst_playhistorymodel SOURCE tst_playhistorymodel.cpp LIBS Araeplay::uiglue Araeplay::testing)
+# The golden file of the QML contract of the model: what QML sees of the type.
+target_compile_definitions(tst_playhistorymodel PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
 araeplay_add_test(tst_search SOURCE tst_search.cpp LIBS Araeplay::uiglue Araeplay::testing)
 araeplay_add_test(tst_equalizerobject SOURCE tst_equalizerobject.cpp LIBS Araeplay::uiglue)
 araeplay_add_test(tst_replaygainobject SOURCE tst_replaygainobject.cpp LIBS Araeplay::uiglue)

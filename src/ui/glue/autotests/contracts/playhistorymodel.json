@@ -1,0 +1,99 @@
+{
+    "methods": [
+        {
+            "returns": "void",
+            "signature": "clear()"
+        },
+        {
+            "returns": "QString",
+            "signature": "dayLabel(QString)"
+        },
+        {
+            "returns": "QVariant",
+            "signature": "item(int)"
+        },
+        {
+            "returns": "QVariantList",
+            "signature": "songs()"
+        }
+    ],
+    "properties": [
+        {
+            "name": "session",
+            "notify": "sessionChanged()",
+            "type": "Araeplay::Session*",
+            "writable": true
+        },
+        {
+            "name": "sort",
+            "notify": "sortChanged()",
+            "type": "Araeplay::SortSpec",
+            "writable": true
+        },
+        {
+            "name": "count",
+            "notify": "countChanged()",
+            "type": "int",
+            "writable": false
+        },
+        {
+            "name": "loaded",
+            "notify": "loadedChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "grouped",
+            "notify": "sortChanged()",
+            "type": "bool",
+            "writable": false
+        }
+    ],
+    "roles": {
+        "albumId": 258,
+        "albumName": 259,
+        "artistId": 260,
+        "artistName": 261,
+        "bitRate": 268,
+        "coverArtId": 271,
+        "coverArtKey": 276,
+        "dayKey": 281,
+        "discNumber": 263,
+        "durationMs": 264,
+        "entryId": 282,
+        "genre": 266,
+        "id": 256,
+        "path": 270,
+        "playCount": 275,
+        "playedAt": 280,
+        "radio": 279,
+        "rating": 274,
+        "size": 269,
+        "starred": 273,
+        "starredAt": 272,
+        "streamUrl": 278,
+        "suffix": 267,
+        "title": 257,
+        "trackNumber": 262,
+        "updatedAt": 277,
+        "year": 265
+    },
+    "signals": [
+        {
+            "returns": "void",
+            "signature": "countChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "loadedChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "sessionChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "sortChanged()"
+        }
+    ]
+}
