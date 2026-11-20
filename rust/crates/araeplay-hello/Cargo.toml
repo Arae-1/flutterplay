@@ -10,6 +10,7 @@ publish.workspace = true
 crate-type = ["staticlib", "rlib"]
 
 [dependencies]
+araeplay_cxx_unify = { path = "../araeplay-cxx-unify" }
 cxx.workspace = true
 cxx-qt.workspace = true
 cxx-qt-lib.workspace = true

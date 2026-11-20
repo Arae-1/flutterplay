@@ -12,6 +12,7 @@ crate-type = ["staticlib", "rlib"]
 [dependencies]
 araeplay_group_crypto = { path = "../araeplay-group-crypto" }
 araeplay_group_wire = { path = "../araeplay-group-wire" }
+araeplay_cxx_unify = { path = "../araeplay-cxx-unify" }
 cxx.workspace = true
 
 [build-dependencies]

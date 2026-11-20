@@ -83,6 +83,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "araeplay_cxx_unify"
+version = "0.1.0"
+dependencies = [
+ "syn 3.0.10",
+]
+
+[[package]]
 name = "araeplay_group"
 version = "0.1.0"
 dependencies = [
@@ -129,6 +136,7 @@ dependencies = [
 name = "araeplay_group_ffi"
 version = "0.1.0"
 dependencies = [
+ "araeplay_cxx_unify",
  "araeplay_group_crypto",
  "araeplay_group_wire",
  "cxx",
@@ -139,6 +147,7 @@ dependencies = [
 name = "araeplay_group_ffi_testing"
 version = "0.1.0"
 dependencies = [
+ "araeplay_cxx_unify",
  "araeplay_group_crypto",
  "cxx",
  "cxx-qt-build",
@@ -159,6 +168,7 @@ version = "0.1.0"
 name = "araeplay_hello"
 version = "0.1.0"
 dependencies = [
+ "araeplay_cxx_unify",
  "cxx",
  "cxx-qt",
  "cxx-qt-build",
@@ -176,6 +186,7 @@ dependencies = [
 name = "araeplay_lyrics"
 version = "0.1.0"
 dependencies = [
+ "araeplay_cxx_unify",
  "araeplay_lrc",
  "cxx",
  "cxx-qt-build",
@@ -263,6 +274,7 @@ dependencies = [
 name = "araeplay_theme"
 version = "0.1.0"
 dependencies = [
+ "araeplay_cxx_unify",
  "cxx",
  "cxx-qt-build",
 ]
