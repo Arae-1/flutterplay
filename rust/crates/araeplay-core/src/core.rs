@@ -366,6 +366,7 @@ impl Core {
             group,
             group_control,
             group_dirty: false,
+            queue_sync_suspended: false,
             group_sent: None,
             groups_dirty: false,
             groups_sent: None,
@@ -784,6 +785,8 @@ struct Actor {
     group_control: Arc<GroupControl>,
     /// The state of the group changed since the last update.
     group_dirty: bool,
+    /// The sync of the play queue waits while the device is in a group. A new sync starts with this value.
+    queue_sync_suspended: bool,
     group_sent: Option<GroupState>,
     groups_dirty: bool,
     groups_sent: Option<Vec<FoundGroup>>,
@@ -998,9 +1001,21 @@ impl Actor {
         }
     }
 
+    /// What a change of the group does to the rest of the core.
+    fn apply_group_effects(&mut self, event: &GroupPlaybackEvent) {
+        if let GroupPlaybackEvent::InGroupChanged(in_group) = event {
+            // The queue of the player is the queue of the group, so the server must not store it.
+            self.queue_sync_suspended = *in_group;
+            if let Some(sync) = &mut self.queue_sync {
+                sync.set_suspended(*in_group);
+            }
+        }
+    }
+
     /// An event of the group. Each event can change the state, so the next publish sends it.
     fn on_group_event(&mut self, event: GroupPlaybackEvent) {
         self.group_dirty = true;
+        self.apply_group_effects(&event);
         let event = match event {
             GroupPlaybackEvent::Unavailable => GroupEvent::Unavailable,
             GroupPlaybackEvent::Reconnected => GroupEvent::Reconnected,
@@ -2977,6 +2992,7 @@ impl Actor {
         } else {
             sync.skip_restore();
         }
+        sync.set_suspended(self.queue_sync_suspended);
         self.queue_sync = Some(sync);
     }
 

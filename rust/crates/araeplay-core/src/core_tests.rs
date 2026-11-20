@@ -2538,3 +2538,36 @@ fn a_core_without_a_group_platform_answers_a_group_command_with_unavailable() {
             .contains(&crate::GroupEvent::BrowsingUnavailable)
     });
 }
+
+#[test]
+fn the_queue_of_a_group_is_not_stored_on_the_server_and_the_sync_goes_on_after_the_group() {
+    let clock = TestClock::new();
+    let (mut host, _player) = Harness::connected_group(queue_of_two(), &clock);
+    host.until("the restored queue", |h| h.queue.len() == 2);
+    host.core.send(Command::GroupHost {
+        group_name: "Group".to_owned(),
+        display_name: "Host".to_owned(),
+        mode: crate::GroupMode::Equal,
+        port: 0,
+    });
+    host.until("the group", |h| h.group.in_group);
+    host.until("the empty queue", |h| h.queue.is_empty());
+    fill_library(&host, &["l1"]);
+    host.core.send(Command::QueueAppend {
+        song_ids: vec!["l1".to_owned()],
+    });
+    host.until("the song in the group", |h| h.group.queue.len() == 1);
+    // The edits of the group do not go to the server: the debounce time of the sync is long gone.
+    std::thread::sleep(Duration::from_millis(3_000));
+    assert!(host.transport.queries_of("savePlayQueue").is_empty());
+
+    host.core.send(Command::GroupLeave);
+    host.until("the own queue", |h| h.queue.len() == 2 && !h.group.in_group);
+    let first = host.queue[0].id;
+    host.core.send(Command::QueueRemove {
+        entry_ids: vec![first],
+    });
+    let saves = host.until_requests("savePlayQueue", 1);
+    assert!(saves[0].contains("id=s2"), "{}", saves[0]);
+    assert!(!saves[0].contains("id=l1"), "{}", saves[0]);
+}
