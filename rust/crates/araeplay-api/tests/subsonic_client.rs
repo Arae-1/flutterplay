@@ -1070,6 +1070,38 @@ async fn ping_timeout_reports_network_timeout() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_request_without_redirects_gets_the_redirect_answer() {
+    use araeplay_api::{Gate, HttpRequest};
+
+    let target = MockServer::start().await;
+    target.set_handler(|_| json("{}"));
+    let location = format!("{}/target", target.url());
+    let server = MockServer::start().await;
+    server.set_handler(move |_| MockResponse::status(302).with_header("Location", &location));
+    let url = Url::parse(&format!("{}/start", server.url())).unwrap();
+
+    let transport = api_transport();
+    let response = transport
+        .fetch(
+            HttpRequest::get(url.clone(), None).without_redirects(),
+            Gate::Respect,
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status, 302);
+    assert_eq!(response.url, url);
+    assert!(target.requests().is_empty());
+
+    // The default request follows the redirect.
+    let followed = transport
+        .fetch(HttpRequest::get(url, None), Gate::Respect)
+        .await
+        .unwrap();
+    assert_eq!(followed.status, 200);
+    assert_eq!(target.requests().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn too_many_redirects_reports_network_error() {
     let server = MockServer::start().await;
     let url = server.url();

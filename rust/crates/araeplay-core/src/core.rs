@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
-use araeplay_api::{ApiTransport, NativeClient, ReqwestTransport, SubsonicClient};
+use araeplay_api::{ApiTransport, HttpTransport, NativeClient, ReqwestTransport, SubsonicClient};
 use araeplay_offline::{
     AsyncRuntime, MoveProgress, OfflineDownloaderEvent, OfflineManager, OfflineManagerEvent,
     OfflineMode, OfflineModeEvent, OfflineModeState, OfflineSettings, OfflineStorage,
@@ -42,7 +42,8 @@ use tokio::task::JoinHandle;
 use crate::covers::CoverArtCache;
 use crate::library::LibraryDb;
 use crate::listdiff::ListDiff;
-use crate::lyrics::LyricsState;
+use crate::lrclib::LrclibClient;
+use crate::lyrics::{LyricsState, OfflineLyricsFetcher};
 use crate::queue_sync::SyncTimers;
 use crate::quit::{QUIT_WAIT, QuitStep, QuitWait};
 use crate::scrobble::{ScrobbleAction, ScrobbleTarget, Scrobbler};
@@ -117,6 +118,8 @@ pub(crate) struct ServerHandles {
     pub offline: Option<Arc<OfflineMode>>,
     pub downloads: Option<Arc<OfflineManager>>,
     pub lyrics: LyricsState,
+    /// `None` when the transport cannot start.
+    pub lrclib: Option<Arc<LrclibClient>>,
     pub covers: Arc<CoverArtCache>,
 }
 
@@ -125,6 +128,8 @@ pub(crate) struct Shared {
     server: RwLock<Option<Arc<ServerHandles>>>,
     /// The maximum bit rate of the streams in kilobits per second. 0 means no limit. The providers of the controller read it.
     pub(crate) max_bit_rate: AtomicI32,
+    /// Look up lyrics on lrclib.net when the server has none. Off by default.
+    lookup_on_lrclib: AtomicBool,
 }
 
 impl Shared {
@@ -133,6 +138,19 @@ impl Shared {
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone()
+    }
+
+    pub(crate) fn lookup_on_lrclib(&self) -> bool {
+        self.lookup_on_lrclib.load(Ordering::Relaxed)
+    }
+
+    /// Change the setting. The cache of the lyrics forgets its entries: a "none" is not true when lrclib.net can answer.
+    fn set_lookup_on_lrclib(&self, enabled: bool) {
+        if self.lookup_on_lrclib.swap(enabled, Ordering::Relaxed) != enabled
+            && let Some(server) = self.get()
+        {
+            server.lyrics.clear();
+        }
     }
 
     fn set(&self, server: Option<Arc<ServerHandles>>) {
@@ -188,12 +206,18 @@ impl Core {
             provider.seek_url(song, offset_seconds)
         })));
 
-        let transport = match platform.transport {
-            Some(transport) => Ok(ApiTransport::new(transport)),
+        let raw_transport: Result<Arc<dyn HttpTransport>, CoreError> = match platform.transport {
+            Some(transport) => Ok(transport),
             None => ReqwestTransport::new(handle.clone())
-                .map(|transport| ApiTransport::new(Arc::new(transport)))
+                .map(|transport| Arc::new(transport) as Arc<dyn HttpTransport>)
                 .map_err(CoreError::from),
         };
+        // The client of lrclib.net has its own wrapper of the transport: it shares nothing with the API of the server.
+        let lrclib = raw_transport
+            .as_ref()
+            .ok()
+            .map(|transport| Arc::new(LrclibClient::new(Arc::clone(transport))));
+        let transport = raw_transport.map(ApiTransport::new);
         let async_runtime: Arc<dyn AsyncRuntime> = Arc::new(TokioRuntime::new(handle.clone()));
         let offline = transport.as_ref().ok().map(|transport| {
             let offline = OfflineMode::new(Arc::clone(transport), Arc::clone(&async_runtime));
@@ -311,6 +335,7 @@ impl Core {
             pending_pin: None,
             move_progress: MoveProgress::default(),
             async_runtime,
+            lrclib,
             scrobbler,
             scrobble_timer: None,
             scrobble_error: None,
@@ -372,8 +397,7 @@ impl Core {
         let _ = self.inner.commands.send(Msg::Command(command));
     }
 
-    #[cfg(test)]
-    pub(crate) fn shared(&self) -> Arc<Shared> {
+    pub(crate) fn shared_handle(&self) -> Arc<Shared> {
         Arc::clone(&self.inner.shared)
     }
 
@@ -700,6 +724,7 @@ struct Actor {
     pending_pin: Option<PinRequest>,
     move_progress: MoveProgress,
     async_runtime: Arc<dyn AsyncRuntime>,
+    lrclib: Option<Arc<LrclibClient>>,
     scrobbler: Scrobbler<SystemTrackerClock>,
     scrobble_timer: Option<JoinHandle<()>>,
     scrobble_error: Option<CoreError>,
@@ -1703,6 +1728,7 @@ impl Actor {
             Command::SetRestoreQueue(restore) => self.restore_queue = restore,
             Command::SetQueueWriteInterval(seconds) => self.set_queue_write_interval(seconds),
             Command::SetMaxStreamBitRate(kbps) => self.set_max_stream_bit_rate(kbps),
+            Command::SetLookupOnLrclib(enabled) => self.shared.set_lookup_on_lrclib(enabled),
             Command::CreateBookmark {
                 song_id,
                 position_ms,
@@ -2038,6 +2064,7 @@ impl Actor {
             offline: self.offline.clone(),
             downloads: self.downloads.clone(),
             lyrics: LyricsState::new(),
+            lrclib: self.lrclib.clone(),
             covers: Arc::new(CoverArtCache::new(
                 Arc::clone(&server.subsonic),
                 Arc::clone(&server.transport),
@@ -2050,11 +2077,13 @@ impl Actor {
             )),
         })));
         if let Some(downloads) = &self.downloads {
-            // The offline files of the new server. The lyrics source of the offline cache is not ported yet.
+            // The offline files of the new server. The downloader stores the lyrics that the lookup of the core finds.
             downloads.set_server(
                 Some(library.handle()),
                 Some(Arc::clone(&server.subsonic)),
-                None,
+                Some(Arc::new(OfflineLyricsFetcher::new(Arc::downgrade(
+                    &self.shared,
+                )))),
                 &server.profile.id,
             );
         }

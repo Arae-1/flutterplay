@@ -61,6 +61,8 @@ fn redirect_policy(attempt: Attempt<'_>) -> Action {
 #[derive(Clone)]
 pub struct ReqwestTransport {
     client: reqwest::Client,
+    /// The client for a request that does not follow redirects.
+    client_without_redirects: reqwest::Client,
     handle: Handle,
 }
 
@@ -70,24 +72,35 @@ impl ReqwestTransport {
     /// # Errors
     /// Returns an error when the TLS layer cannot start (for example the system has no usable certificate store).
     pub fn new(handle: Handle) -> Result<Self, ApiError> {
-        let client = reqwest::Client::builder()
-            .redirect(Policy::custom(redirect_policy))
-            .no_proxy()
-            .build()
-            .map_err(|error| {
-                ApiError::new(
-                    ErrorKind::Network,
-                    format!("The HTTP client cannot start: {}", chain_text(&error)),
-                    network_code::UNKNOWN,
-                )
-            })?;
-        Ok(Self { client, handle })
+        let build = |policy: Policy| {
+            reqwest::Client::builder()
+                .redirect(policy)
+                .no_proxy()
+                .build()
+                .map_err(|error| {
+                    ApiError::new(
+                        ErrorKind::Network,
+                        format!("The HTTP client cannot start: {}", chain_text(&error)),
+                        network_code::UNKNOWN,
+                    )
+                })
+        };
+        Ok(Self {
+            client: build(Policy::custom(redirect_policy))?,
+            client_without_redirects: build(Policy::none())?,
+            handle,
+        })
     }
 }
 
 impl HttpTransport for ReqwestTransport {
     fn send(&self, request: HttpRequest) -> BoxFuture<Result<HttpResponse, TransportError>> {
-        let task = self.handle.spawn(exchange(self.client.clone(), request));
+        let client = if request.follow_redirects {
+            &self.client
+        } else {
+            &self.client_without_redirects
+        };
+        let task = self.handle.spawn(exchange(client.clone(), request));
         Box::pin(async move {
             task.await.unwrap_or_else(|_| {
                 Err(TransportError::network(

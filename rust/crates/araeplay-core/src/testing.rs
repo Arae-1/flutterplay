@@ -19,6 +19,12 @@ pub(crate) struct RecordingTransport {
     content_types: Mutex<HashMap<String, String>>,
     /// The endpoints that fail like a lost connection.
     failing: Mutex<std::collections::HashSet<String>>,
+    /// The requests as the transport got them, with the endpoint.
+    raw: Mutex<Vec<(String, HttpRequest)>>,
+    /// The HTTP status for an endpoint. An endpoint without an entry gets 200.
+    statuses: Mutex<HashMap<String, u16>>,
+    /// The address of the answer for an endpoint. An endpoint without an entry gets the address of the request.
+    answer_urls: Mutex<HashMap<String, araeplay_api::Url>>,
 }
 
 impl RecordingTransport {
@@ -36,6 +42,9 @@ impl RecordingTransport {
             delays: Mutex::default(),
             content_types: Mutex::default(),
             failing: Mutex::default(),
+            raw: Mutex::default(),
+            statuses: Mutex::default(),
+            answer_urls: Mutex::default(),
         })
     }
 
@@ -54,6 +63,34 @@ impl RecordingTransport {
             .lock()
             .expect("lock")
             .insert(endpoint.to_owned(), content_type.to_owned());
+    }
+
+    /// Answer the requests of an endpoint with a body and an HTTP status.
+    pub(crate) fn route_status(&self, endpoint: &str, body: &str, status: u16) {
+        self.route(endpoint, body);
+        self.statuses
+            .lock()
+            .expect("lock")
+            .insert(endpoint.to_owned(), status);
+    }
+
+    /// Let the answers of an endpoint come from another address, as after a redirect.
+    pub(crate) fn answer_from(&self, endpoint: &str, url: &str) {
+        self.answer_urls
+            .lock()
+            .expect("lock")
+            .insert(endpoint.to_owned(), url.parse().expect("a valid address"));
+    }
+
+    /// The requests of an endpoint as the transport got them.
+    pub(crate) fn requests_of(&self, endpoint: &str) -> Vec<HttpRequest> {
+        self.raw
+            .lock()
+            .expect("lock")
+            .iter()
+            .filter(|(name, _)| name == endpoint)
+            .map(|(_, request)| request.clone())
+            .collect()
     }
 
     /// Make the requests of an endpoint fail like a lost connection, or stop that.
@@ -108,6 +145,10 @@ impl HttpTransport for RecordingTransport {
             .lock()
             .expect("lock")
             .push((endpoint.clone(), arguments));
+        self.raw
+            .lock()
+            .expect("lock")
+            .push((endpoint.clone(), request.clone()));
         if endpoint == "ping" {
             let mut left = self.pings_left.lock().expect("lock");
             if let Some(count) = left.as_mut() {
@@ -144,15 +185,28 @@ impl HttpTransport for RecordingTransport {
             .unwrap_or(&self.body)
             .clone()
             .into_bytes();
+        let status = self
+            .statuses
+            .lock()
+            .expect("lock")
+            .get(&endpoint)
+            .copied()
+            .unwrap_or(200);
+        let answer_url = self
+            .answer_urls
+            .lock()
+            .expect("lock")
+            .get(&endpoint)
+            .cloned();
         let delay = self.delays.lock().expect("lock").get(&endpoint).copied();
         Box::pin(async move {
             if let Some(delay) = delay {
                 tokio::time::sleep(delay).await;
             }
             Ok(HttpResponse {
-                status: 200,
-                reason: "OK".to_owned(),
-                url: request.url,
+                status,
+                reason: "Reason".to_owned(),
+                url: answer_url.unwrap_or(request.url),
                 headers: content_type
                     .map(|value| vec![("Content-Type".to_owned(), value)])
                     .unwrap_or_default(),

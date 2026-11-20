@@ -44,6 +44,8 @@ pub struct HttpRequest {
     pub body: Vec<u8>,
     /// The transfer is stopped when it makes no progress for this time (the time-out of the C++ code, the transfer time-out of Qt).
     pub timeout: Duration,
+    /// When false, the transport does not follow a redirect. The answer is the redirect answer (for example the status 302).
+    pub follow_redirects: bool,
 }
 
 impl HttpRequest {
@@ -57,7 +59,14 @@ impl HttpRequest {
             timeout: timeout
                 .filter(|timeout| !timeout.is_zero())
                 .unwrap_or(TRANSFER_TIMEOUT),
+            follow_redirects: true,
         }
+    }
+
+    /// The transport does not follow a redirect for this request. A redirect answer is the result.
+    pub fn without_redirects(mut self) -> Self {
+        self.follow_redirects = false;
+        self
     }
 
     /// A POST request with a JSON body.
@@ -169,7 +178,8 @@ impl TransportError {
 /// A caller that drops the future does not stop the exchange. So a call that changes data on the server (a scrobble, a saved queue)
 /// reaches the server also when the caller loses interest. The C++ client has the same rule.
 ///
-/// The transport follows redirects (up to 50), but not from https to http. It reports each HTTP status as an `HttpResponse`
+/// The transport follows redirects (up to 50), but not from https to http. A request that says `follow_redirects` false gets the
+/// redirect answer itself. It reports each HTTP status as an `HttpResponse`
 /// and does not decide if a status is an error. It never ignores a certificate error.
 pub trait HttpTransport: Send + Sync {
     fn send(&self, request: HttpRequest) -> BoxFuture<Result<HttpResponse, TransportError>>;

@@ -11,6 +11,7 @@ mod core_tests;
 mod covers;
 mod library;
 mod listdiff;
+mod lrclib;
 mod lyrics;
 mod queries;
 mod queue_sync;

@@ -518,6 +518,8 @@ fn lyrics_request(song_id: &str) -> crate::LyricsRequest {
         song_id: song_id.to_owned(),
         artist: "Some Artist".to_owned(),
         title: "Some Title".to_owned(),
+        album: "Some Album".to_owned(),
+        duration_ms: 215_500,
     }
 }
 
@@ -1847,7 +1849,7 @@ fn a_song_file_that_is_gone_is_reported_and_the_song_streams() {
         id: "s1".to_owned(),
         ..araeplay_types::Song::default()
     };
-    let shared = harness.core.shared();
+    let shared = harness.core.shared_handle();
     // The index lists a file that is not on the disk.
     assert_eq!(shared.local_file(&song), "");
     assert!(!downloads.local_files().has_song("s1"));
@@ -1860,4 +1862,269 @@ fn a_song_file_that_is_gone_is_reported_and_the_song_streams() {
     assert_eq!(shared.local_file(&song), path);
     // A radio item and an unknown song have no file.
     assert_eq!(shared.local_file(&araeplay_types::Song::default()), "");
+}
+
+const LRCLIB_SYNCED: &str = r#"{"syncedLyrics":"[00:01.00]from lrclib\n[00:02.00]second","plainLyrics":"from lrclib\nsecond"}"#;
+const LRCLIB_PLAIN: &str = r#"{"syncedLyrics":null,"plainLyrics":"plain one\nplain two"}"#;
+
+/// A server that has the extension for the structured call, and answers it with `answer`.
+fn lyrics_transport(answer: &str) -> Arc<RecordingTransport> {
+    let transport = RecordingTransport::ok();
+    transport.route("getOpenSubsonicExtensions", EXTENSIONS);
+    transport.route("getLyricsBySongId", answer);
+    transport
+}
+
+#[test]
+fn lrclib_is_not_asked_while_the_setting_is_off_and_a_server_answer_wins() {
+    let transport = lyrics_transport(NO_LYRICS);
+    transport.route("get", LRCLIB_SYNCED);
+    let harness = Harness::connected(Arc::clone(&transport));
+    assert_eq!(find_lyrics(&harness, "s1"), crate::LyricsResult::NotFound);
+    assert!(transport.queries_of("get").is_empty());
+
+    // The lyrics of the server win over lrclib.net.
+    harness.core.send(Command::SetLookupOnLrclib(true));
+    transport.route("getLyricsBySongId", SYNCED_LYRICS);
+    let crate::LyricsResult::Found(lyrics) = find_lyrics(&harness, "s2") else {
+        panic!("the lyrics are found");
+    };
+    assert_eq!(lyrics.source, crate::LyricsSource::Server);
+    assert!(transport.queries_of("get").is_empty());
+}
+
+#[test]
+fn lrclib_gets_only_the_song_data_and_gives_synced_or_plain_lyrics() {
+    let transport = lyrics_transport(NO_LYRICS);
+    transport.route("get", LRCLIB_SYNCED);
+    let harness = Harness::connected(Arc::clone(&transport));
+    harness.core.send(Command::SetLookupOnLrclib(true));
+    let crate::LyricsResult::Found(lyrics) = find_lyrics(&harness, "s1") else {
+        panic!("the lyrics are found");
+    };
+    assert_eq!(lyrics.source, crate::LyricsSource::Lrclib);
+    assert!(lyrics.synced);
+    assert_eq!(lyrics.lines[0].text, "from lrclib");
+    let requests = transport.requests_of("get");
+    assert_eq!(requests.len(), 1);
+    let url = &requests[0].url;
+    assert_eq!(url.host_str(), Some("lrclib.net"));
+    assert_eq!(url.scheme(), "https");
+    let query = url.query().unwrap_or_default();
+    assert!(query.contains("artist_name=Some+Artist"), "{query}");
+    assert!(query.contains("track_name=Some+Title"), "{query}");
+    assert!(query.contains("album_name=Some+Album"), "{query}");
+    assert!(query.contains("duration=216"), "{query}");
+    // No secret of the server goes to the service.
+    for secret in ["password", "user", "music.example", "&t=", "&s=", "u="] {
+        assert!(!url.as_str().contains(secret), "{secret}: {url}");
+    }
+    assert!(!requests[0].follow_redirects);
+    assert!(requests[0].headers.iter().all(|(name, _)| {
+        !name.eq_ignore_ascii_case("authorization") && !name.eq_ignore_ascii_case("cookie")
+    }));
+
+    transport.route("get", LRCLIB_PLAIN);
+    let crate::LyricsResult::Found(plain) = find_lyrics(&harness, "s2") else {
+        panic!("the lyrics are found");
+    };
+    assert!(!plain.synced);
+    assert_eq!(plain.lines.len(), 2);
+}
+
+#[test]
+fn lrclib_not_found_is_kept_and_an_error_or_a_redirect_is_not() {
+    let transport = lyrics_transport(NO_LYRICS);
+    transport.route_status("get", "", 404);
+    let harness = Harness::connected(Arc::clone(&transport));
+    harness.core.send(Command::SetLookupOnLrclib(true));
+    assert_eq!(find_lyrics(&harness, "s1"), crate::LyricsResult::NotFound);
+    assert_eq!(find_lyrics(&harness, "s1"), crate::LyricsResult::NotFound);
+    assert_eq!(transport.queries_of("get").len(), 1);
+
+    transport.route_status("get", "{}", 500);
+    assert_eq!(find_lyrics(&harness, "s2"), crate::LyricsResult::Failed);
+    assert_eq!(find_lyrics(&harness, "s2"), crate::LyricsResult::Failed);
+    assert_eq!(transport.queries_of("get").len(), 3);
+
+    // A redirect is a failure and is not kept.
+    transport.route_status("get", LRCLIB_SYNCED, 200);
+    transport.answer_from("get", "https://elsewhere.example/api/get");
+    assert_eq!(find_lyrics(&harness, "s3"), crate::LyricsResult::Failed);
+
+    // An instrumental song has no lyrics.
+    transport.route("get", r#"{"instrumental":true,"plainLyrics":"x"}"#);
+    assert_eq!(find_lyrics(&harness, "s4"), crate::LyricsResult::Failed);
+}
+
+#[test]
+fn a_server_error_is_not_kept_and_lrclib_is_not_asked() {
+    let transport = lyrics_transport(SERVER_REFUSAL);
+    transport.route("get", LRCLIB_SYNCED);
+    let harness = Harness::connected(Arc::clone(&transport));
+    harness.core.send(Command::SetLookupOnLrclib(true));
+    assert_eq!(find_lyrics(&harness, "s1"), crate::LyricsResult::Failed);
+    assert!(transport.queries_of("get").is_empty());
+    transport.route("getLyricsBySongId", SYNCED_LYRICS);
+    assert!(matches!(
+        find_lyrics(&harness, "s1"),
+        crate::LyricsResult::Found(_)
+    ));
+}
+
+#[test]
+fn a_change_of_the_setting_makes_the_core_forget_the_none_entries() {
+    let transport = lyrics_transport(NO_LYRICS);
+    transport.route("get", LRCLIB_SYNCED);
+    let harness = Harness::connected(Arc::clone(&transport));
+    assert_eq!(find_lyrics(&harness, "s1"), crate::LyricsResult::NotFound);
+    harness.core.send(Command::SetLookupOnLrclib(true));
+    // The command runs on the actor. The lookup that follows asks again.
+    let end = Instant::now() + WAIT;
+    loop {
+        if matches!(find_lyrics(&harness, "s1"), crate::LyricsResult::Found(_)) {
+            break;
+        }
+        assert!(Instant::now() < end, "the setting does not reach the core");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(transport.queries_of("get").len(), 1);
+}
+
+#[test]
+fn a_lookup_in_flight_starts_again_when_the_setting_changes() {
+    for turned_on in [true, false] {
+        let transport = lyrics_transport(NO_LYRICS);
+        transport.route("get", LRCLIB_SYNCED);
+        transport.delay("getLyricsBySongId", Duration::from_millis(600));
+        let mut harness = if turned_on {
+            Harness::connected(Arc::clone(&transport))
+        } else {
+            Harness::connected_with(Arc::clone(&transport), &[Command::SetLookupOnLrclib(true)])
+        };
+        let core = harness.core.clone();
+        let runtime = tokio::runtime::Runtime::new().expect("runtime");
+        let lookup = runtime.spawn(async move { core.lyrics(lyrics_request("s1")).await });
+        // The server call is on its way. The setting changes before it ends.
+        harness.until_requests("getLyricsBySongId", 1);
+        harness.core.send(Command::SetLookupOnLrclib(turned_on));
+        let result = runtime
+            .block_on(lookup)
+            .expect("the task ends")
+            .expect("answer");
+        if turned_on {
+            // The "none" of the old setting is dropped. The new lookup asks lrclib.net.
+            assert!(
+                matches!(result, crate::LyricsResult::Found(_)),
+                "{result:?}"
+            );
+        } else {
+            // The lrclib.net lyrics of the old setting are dropped.
+            assert_eq!(result, crate::LyricsResult::NotFound);
+        }
+    }
+}
+
+/// Put a record of lyrics into the offline cache of the library, as the downloader does for a pinned song.
+fn store_offline_lyrics(harness: &Harness, song_id: &str, found: bool) {
+    let server = harness.core.current_server().expect("a server");
+    let id = song_id.to_owned();
+    block_on(server.library.run(move |store| {
+        let offline = araeplay_offline::OfflineStore::new(store);
+        offline.pin_song(&id, "Song", "")?;
+        let lyrics = araeplay_types::StructuredLyrics {
+            synced: true,
+            lines: vec![araeplay_types::LyricLine {
+                start_ms: 1000,
+                text: "offline line".to_owned(),
+                cues: Vec::new(),
+            }],
+            ..araeplay_types::StructuredLyrics::default()
+        };
+        offline.set_lyrics(&id, found.then_some(&lyrics), "lrclib")?;
+        Ok(())
+    }))
+    .expect("the record is stored");
+    // The manager reads the index of the records when a server is set.
+    let downloads = server.downloads.clone().expect("the downloads");
+    downloads.set_server(
+        Some(server.library.handle()),
+        Some(Arc::clone(&server.subsonic)),
+        None,
+        "profile",
+    );
+    let end = Instant::now() + WAIT;
+    while block_on(downloads.look_up_lyrics(song_id)).is_none() {
+        assert!(Instant::now() < end, "the index does not show the record");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn the_offline_cache_answers_before_the_server_and_in_offline_mode() {
+    let transport = lyrics_transport(SYNCED_LYRICS);
+    transport.route("get", LRCLIB_SYNCED);
+    let mut harness = Harness::connected(Arc::clone(&transport));
+    harness.core.send(Command::SetLookupOnLrclib(true));
+    store_offline_lyrics(&harness, "s1", true);
+    store_offline_lyrics(&harness, "s2", false);
+    let crate::LyricsResult::Found(lyrics) = find_lyrics(&harness, "s1") else {
+        panic!("the lyrics are found");
+    };
+    assert_eq!(lyrics.source, crate::LyricsSource::Lrclib);
+    assert_eq!(lyrics.lines[0].text, "offline line");
+    // A record "none" ends the lookup: no server call and no lrclib.net call.
+    assert_eq!(find_lyrics(&harness, "s2"), crate::LyricsResult::NotFound);
+    assert!(transport.queries_of("getLyricsBySongId").is_empty());
+    assert!(transport.queries_of("get").is_empty());
+
+    // In offline mode a song without a record gives a failure, and a song with a record gives its lyrics.
+    harness.core.send(Command::SetOfflineMode(true));
+    harness.until("offline", |h| h.offline.kind == OfflineKind::Manual);
+    assert_eq!(find_lyrics(&harness, "s9"), crate::LyricsResult::Failed);
+    assert_eq!(find_lyrics(&harness, "s2"), crate::LyricsResult::NotFound);
+    assert!(transport.queries_of("get").is_empty());
+}
+
+#[test]
+fn the_downloader_gets_the_lyrics_of_the_core_with_the_source() {
+    use araeplay_offline::{LyricsFetchOutcome, LyricsFetcher};
+
+    let transport = lyrics_transport(NO_LYRICS);
+    transport.route("get", LRCLIB_SYNCED);
+    let harness = Harness::connected(Arc::clone(&transport));
+    harness.core.send(Command::SetLookupOnLrclib(true));
+    let fetcher =
+        crate::lyrics::OfflineLyricsFetcher::new(Arc::downgrade(&harness.core.shared_handle()));
+    let request = |song_id: &str| araeplay_offline::LyricsRequest {
+        song_id: song_id.to_owned(),
+        artist: "Some Artist".to_owned(),
+        title: "Some Title".to_owned(),
+        album: "Some Album".to_owned(),
+        duration_ms: 1000,
+    };
+    // The setting reaches the actor after the command: ask until the lookup uses it.
+    let end = Instant::now() + WAIT;
+    let outcome = loop {
+        let outcome = block_on(fetcher.fetch(request("s1")));
+        if matches!(outcome, LyricsFetchOutcome::Found { .. }) {
+            break outcome;
+        }
+        assert!(Instant::now() < end, "{outcome:?}");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let LyricsFetchOutcome::Found { lyrics, source } = outcome else {
+        panic!("found");
+    };
+    assert_eq!(source, "lrclib");
+    assert!(lyrics.synced);
+    assert_eq!(lyrics.lines.len(), 2);
+    transport.route_status("get", "", 404);
+    harness.core.send(Command::SetLookupOnLrclib(false));
+    harness.core.send(Command::SetLookupOnLrclib(true));
+    let end = Instant::now() + WAIT;
+    while block_on(fetcher.fetch(request("s2"))) != LyricsFetchOutcome::NotFound {
+        assert!(Instant::now() < end, "no answer");
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }

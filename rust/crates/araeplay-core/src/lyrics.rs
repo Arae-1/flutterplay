@@ -1,21 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Find the lyrics of a song (`lyricsservice.*` and `lyrics.*` of the C++ code).
 //!
-//! Order: the Navidrome server. The call getLyricsBySongId is used when the server has the extension "songLyrics", else the older
-//! call getLyrics (artist and title). The sources lrclib.net and the offline cache are not ported yet.
+//! Order: (0) the local source, the offline cache. (1) The Navidrome server. The call getLyricsBySongId is used when the server has
+//! the extension "songLyrics", else the older call getLyrics (artist and title). (2) Only when the server has no lyrics, and the setting
+//! `Command::SetLookupOnLrclib` is on: lrclib.net. When the server fails (network or API error), the core does not ask lrclib.net.
+//! In offline mode the core asks no server and not lrclib.net.
 //!
 //! The cache keeps the results by song id, also "no lyrics". A failure (network error, offline mode) is not cached, so the next
-//! request tries again. The cache belongs to one server: it is gone when the server changes. A lookup that ends after a change
-//! of the server starts again for the new server.
+//! request tries again. The cache belongs to one server: it is gone when the server changes, and when the setting changes. A lookup
+//! that ends after such a change starts again.
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::Weak;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use araeplay_api::SubsonicClient;
 use araeplay_lrc::{parse_lrc, split_plain_lyrics};
+use araeplay_offline::{BoxFuture, LyricsFetchOutcome, LyricsFetcher};
 use araeplay_types::{LyricLine, StructuredLyrics};
 
-use crate::core::{Core, ServerHandles};
+use crate::core::{Core, ServerHandles, Shared};
+use crate::lrclib::{LrclibAnswer, LrclibQuery};
 use crate::types::CoreError;
 
 /// What the lookup needs to know about a song.
@@ -24,6 +30,10 @@ pub struct LyricsRequest {
     pub song_id: String,
     pub artist: String,
     pub title: String,
+    /// The album name. It can be empty. Only lrclib.net uses it.
+    pub album: String,
+    /// The length of the song in milliseconds. 0 means that it is not known. Only lrclib.net uses it.
+    pub duration_ms: i64,
 }
 
 /// The place where the lyrics came from.
@@ -31,7 +41,7 @@ pub struct LyricsRequest {
 pub enum LyricsSource {
     /// Navidrome (getLyricsBySongId or getLyrics).
     Server,
-    /// The service lrclib.net. The core does not use it yet.
+    /// The service lrclib.net.
     Lrclib,
 }
 
@@ -160,6 +170,8 @@ fn from_text(text: &str) -> Option<Lyrics> {
 /// What the lyrics lookup keeps for one server.
 pub(crate) struct LyricsState {
     cache: std::sync::Mutex<LyricsCache>,
+    /// Changes when the cache is cleared. A lookup that started in an older generation starts again.
+    generation: AtomicU64,
     /// One read of the extensions at a time.
     extensions: tokio::sync::Mutex<()>,
 }
@@ -168,6 +180,7 @@ impl LyricsState {
     pub(crate) fn new() -> Self {
         Self {
             cache: std::sync::Mutex::new(LyricsCache::new(LyricsCache::DEFAULT_CAPACITY)),
+            generation: AtomicU64::new(0),
             extensions: tokio::sync::Mutex::new(()),
         }
     }
@@ -176,6 +189,17 @@ impl LyricsState {
         self.cache
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Forget all entries. The "none" entries are not true any more when lrclib.net can answer.
+    pub(crate) fn clear(&self) {
+        let mut cache = self.cache();
+        *cache = LyricsCache::new(LyricsCache::DEFAULT_CAPACITY);
+        self.generation.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn generation(&self) -> u64 {
+        self.generation.load(Ordering::SeqCst)
     }
 }
 
@@ -205,45 +229,144 @@ async fn ask_server(server: &ServerHandles, request: &LyricsRequest) -> Option<O
     }
 }
 
+/// The lyrics that the offline cache stores for a song. `None` means that the cache has no record of the song.
+async fn ask_local_source(server: &ServerHandles, song_id: &str) -> Option<Option<Lyrics>> {
+    match server.downloads.as_ref()?.look_up_lyrics(song_id).await? {
+        LyricsFetchOutcome::Found { lyrics, source } => Some(Some(Lyrics {
+            synced: lyrics.synced,
+            lines: lyrics.lines,
+            source: if source == "lrclib" {
+                LyricsSource::Lrclib
+            } else {
+                LyricsSource::Server
+            },
+        })),
+        LyricsFetchOutcome::NotFound => Some(None),
+        // The local source gives no failure. The server is the next source.
+        LyricsFetchOutcome::Failed => None,
+    }
+}
+
+/// Ask lrclib.net. `None` means "failed".
+async fn ask_lrclib(server: &ServerHandles, request: &LyricsRequest) -> Option<Option<Lyrics>> {
+    let client = server.lrclib.as_ref()?;
+    let query = LrclibQuery {
+        artist: &request.artist,
+        title: &request.title,
+        album: &request.album,
+        duration_ms: request.duration_ms,
+    };
+    match client.get(&query).await {
+        LrclibAnswer::Found(lyrics) => Some(Some(lyrics)),
+        LrclibAnswer::NotFound => Some(None),
+        LrclibAnswer::Failed => None,
+    }
+}
+
+/// The sources, in order. `None` means "failed".
+async fn ask_sources(
+    shared: &Shared,
+    server: &ServerHandles,
+    request: &LyricsRequest,
+) -> Option<Option<Lyrics>> {
+    if let Some(local) = ask_local_source(server, &request.song_id).await {
+        return Some(local);
+    }
+    let answer = ask_server(server, request).await?;
+    // The setting is read when the server has answered.
+    if answer.is_none() && shared.lookup_on_lrclib() {
+        return ask_lrclib(server, request).await;
+    }
+    Some(answer)
+}
+
+/// Find the lyrics of a song for the server that is set up. The answer comes from the cache when the core has it.
+pub(crate) async fn find_lyrics(shared: &Shared, request: &LyricsRequest) -> LyricsResult {
+    loop {
+        let Some(server) = shared.get() else {
+            return LyricsResult::Failed;
+        };
+        let generation = server.lyrics.generation();
+        let cached = server.lyrics.cache().lookup(&request.song_id);
+        let answer = match cached {
+            Some(answer) => Some(answer),
+            None => ask_sources(shared, &server, request).await,
+        };
+        // The server or the setting changed during the lookup: the answer means nothing now. Start again.
+        let current = shared
+            .get()
+            .is_some_and(|current| Arc::ptr_eq(&current, &server));
+        if !current || server.lyrics.generation() != generation {
+            continue;
+        }
+        return match answer {
+            None => LyricsResult::Failed,
+            Some(lyrics) => {
+                server
+                    .lyrics
+                    .cache()
+                    .insert(&request.song_id, lyrics.clone());
+                lyrics.map_or(LyricsResult::NotFound, LyricsResult::Found)
+            }
+        };
+    }
+}
+
 impl Core {
     /// Find the lyrics of a song. The answer comes from the cache when the core has it.
     ///
     /// # Errors
     /// Returns an error only when the task of the query ends without an answer.
     pub async fn lyrics(&self, request: LyricsRequest) -> Result<LyricsResult, CoreError> {
-        let core = self.clone();
-        self.on_runtime(async move { Ok(core.find_lyrics(&request).await) })
+        let shared = self.shared_handle();
+        self.on_runtime(async move { Ok(find_lyrics(&shared, &request).await) })
             .await
     }
+}
 
-    async fn find_lyrics(&self, request: &LyricsRequest) -> LyricsResult {
-        loop {
-            let Some(server) = self.current_server() else {
-                return LyricsResult::Failed;
+/// Gives the lyrics lookup of the core to the downloader of the offline files, which stores the lyrics with the songs.
+/// It holds a weak reference: the downloader lives as long as the core.
+pub(crate) struct OfflineLyricsFetcher {
+    shared: Weak<Shared>,
+}
+
+impl OfflineLyricsFetcher {
+    pub(crate) fn new(shared: Weak<Shared>) -> Self {
+        Self { shared }
+    }
+}
+
+impl LyricsFetcher for OfflineLyricsFetcher {
+    fn fetch(&self, request: araeplay_offline::LyricsRequest) -> BoxFuture<LyricsFetchOutcome> {
+        let shared = self.shared.clone();
+        Box::pin(async move {
+            let Some(shared) = shared.upgrade() else {
+                return LyricsFetchOutcome::Failed;
             };
-            let cached = server.lyrics.cache().lookup(&request.song_id);
-            let answer = match cached {
-                Some(answer) => Some(answer),
-                None => ask_server(&server, request).await,
+            let request = LyricsRequest {
+                song_id: request.song_id,
+                artist: request.artist,
+                title: request.title,
+                album: request.album,
+                duration_ms: request.duration_ms,
             };
-            // The server changed during the lookup: the answer means nothing to the new server. Start again.
-            if !self
-                .current_server()
-                .is_some_and(|current| Arc::ptr_eq(&current, &server))
-            {
-                continue;
+            match find_lyrics(&shared, &request).await {
+                LyricsResult::Found(lyrics) => LyricsFetchOutcome::Found {
+                    source: match lyrics.source {
+                        LyricsSource::Lrclib => "lrclib",
+                        LyricsSource::Server => "server",
+                    }
+                    .to_owned(),
+                    lyrics: StructuredLyrics {
+                        synced: lyrics.synced,
+                        lines: lyrics.lines,
+                        ..StructuredLyrics::default()
+                    },
+                },
+                LyricsResult::NotFound => LyricsFetchOutcome::NotFound,
+                LyricsResult::Failed => LyricsFetchOutcome::Failed,
             }
-            return match answer {
-                None => LyricsResult::Failed,
-                Some(lyrics) => {
-                    server
-                        .lyrics
-                        .cache()
-                        .insert(&request.song_id, lyrics.clone());
-                    lyrics.map_or(LyricsResult::NotFound, LyricsResult::Found)
-                }
-            };
-        }
+        })
     }
 }
 

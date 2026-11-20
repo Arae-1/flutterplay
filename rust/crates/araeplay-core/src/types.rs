@@ -510,6 +510,10 @@ pub enum Command {
     /// The most kilobits per second that a stream may have: 0 (no limit), 64, 96, 128, 192, 256, or 320. Another value does
     /// nothing. The server transcodes a song above the limit.
     SetMaxStreamBitRate(i32),
+    /// Look up lyrics on lrclib.net when the server has none. Off by default. The UI sends the stored setting at the start. A
+    /// request to lrclib.net holds only the artist, the title, the album, and the length of the song. The core forgets the
+    /// lyrics that it kept, so the next lookup uses the new setting.
+    SetLookupOnLrclib(bool),
     /// The seconds of the crossfade between two songs, from 0 (off) to 12. The core limits the value.
     /// A crossfade needs `Platform::secondary_player`.
     SetCrossfadeSeconds(i32),
