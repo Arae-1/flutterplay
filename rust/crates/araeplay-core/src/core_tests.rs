@@ -275,8 +275,15 @@ fn an_album_and_an_artist_use_their_own_arguments() {
         id: "ar1".to_owned(),
     });
     let calls = harness.until_requests("star", 2);
-    assert!(calls[0].contains("albumId=al1"), "{}", calls[0]);
-    assert!(calls[1].contains("artistId=ar1"), "{}", calls[1]);
+    // The two writes run as tasks, so the requests can arrive in any order.
+    assert!(
+        calls.iter().any(|call| call.contains("albumId=al1")),
+        "{calls:?}"
+    );
+    assert!(
+        calls.iter().any(|call| call.contains("artistId=ar1")),
+        "{calls:?}"
+    );
 }
 
 #[test]
