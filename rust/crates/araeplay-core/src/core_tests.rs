@@ -925,11 +925,15 @@ fn a_preset_sets_the_gains_and_keeps_the_switches() {
         id: "unknown".to_owned(),
     });
     // A user preset comes from the list of the UI. An id without the prefix does not count.
-    let mut mine = EqualizerPreset::default();
-    mine.id = "user:Night".to_owned();
+    let mut mine = EqualizerPreset {
+        id: "user:Night".to_owned(),
+        ..EqualizerPreset::default()
+    };
     mine.gains_db[9] = -4.0;
-    let mut foreign = EqualizerPreset::default();
-    foreign.id = "night".to_owned();
+    let foreign = EqualizerPreset {
+        id: "night".to_owned(),
+        ..EqualizerPreset::default()
+    };
     harness
         .core
         .send(Command::SetEqualizerUserPresets(vec![mine, foreign]));
@@ -1195,7 +1199,7 @@ fn a_bookmark_plays_its_own_song_from_the_position_or_seeks_in_the_current_song(
         ..araeplay_types::Song::default()
     };
     harness.core.send(Command::PlayBookmark {
-        song: song.clone(),
+        song: Box::new(song.clone()),
         position_ms: 5000,
     });
     harness.until("the song of the bookmark", |h| {
@@ -1206,7 +1210,7 @@ fn a_bookmark_plays_its_own_song_from_the_position_or_seeks_in_the_current_song(
 
     // The song is the current song now: no new load, only a seek and a play.
     harness.core.send(Command::PlayBookmark {
-        song,
+        song: Box::new(song),
         position_ms: 9000,
     });
     harness.until("the new position", |h| h.player.position_ms == 9000);

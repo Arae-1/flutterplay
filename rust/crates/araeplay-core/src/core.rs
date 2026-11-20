@@ -1411,7 +1411,7 @@ impl Actor {
                 cover_art_id,
             } => self.play_radio(station_id, name, &stream_url, cover_art_id),
             Command::DeleteBookmark { song_id } => self.delete_bookmark(song_id),
-            Command::PlayBookmark { song, position_ms } => self.play_bookmark(song, position_ms),
+            Command::PlayBookmark { song, position_ms } => self.play_bookmark(*song, position_ms),
             Command::StartSleepTimer { minutes } => {
                 self.sleep
                     .start_minutes(minutes, self.now_ms(), self.controller.is_playing());

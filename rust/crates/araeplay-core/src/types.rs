@@ -468,7 +468,7 @@ pub enum Command {
     },
     /// Play the song of a bookmark from its position. When the song is the current song, the playback only seeks.
     PlayBookmark {
-        song: Song,
+        song: Box<Song>,
         position_ms: i64,
     },
     /// Play an internet radio station: the queue gets this one item. The id of the item is the id of the station, or the
