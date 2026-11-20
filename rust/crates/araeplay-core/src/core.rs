@@ -1009,6 +1009,15 @@ impl Actor {
         }
     }
 
+    /// The timer for the end of a song needs the queue of the device, so it ends when a group starts. A device that cannot control
+    /// the group cannot pause it, so it cannot start a timer for a time.
+    fn follow_group_in_sleep_timer(&mut self) {
+        if let Some(group) = &self.group {
+            self.sleep
+                .on_group_changed(group.in_group(), group.can_control());
+        }
+    }
+
     /// What a change of the group does to the rest of the core.
     fn apply_group_effects(&mut self, event: &GroupPlaybackEvent) {
         match event {
@@ -1019,7 +1028,9 @@ impl Actor {
                     sync.set_suspended(*in_group);
                 }
                 self.follow_group_in_offline_mode();
+                self.follow_group_in_sleep_timer();
             }
+            GroupPlaybackEvent::CanControlChanged(_) => self.follow_group_in_sleep_timer(),
             GroupPlaybackEvent::JoiningChanged(_) => self.follow_group_in_offline_mode(),
             _ => {}
         }

@@ -2655,3 +2655,54 @@ fn a_radio_station_is_not_possible_in_a_group_and_a_bookmark_needs_the_control()
         h.player.song.as_ref().is_some_and(|song| song.id == "r1")
     });
 }
+
+#[test]
+fn a_group_ends_the_sleep_timer_for_the_end_of_a_song_and_a_member_without_control_has_no_timer() {
+    let clock = TestClock::new();
+    let (mut host, _player) = Harness::connected_group(queue_of_two(), &clock);
+    host.until("the restored queue", |h| h.queue.len() == 2);
+    host.core.send(Command::StartSleepTimerAtEnd(
+        crate::SleepTimerMode::EndOfSong,
+    ));
+    host.until("the timer", |h| {
+        h.sleep
+            .is_some_and(|state| state.mode == crate::SleepTimerMode::EndOfSong)
+    });
+    host.core.send(Command::GroupHost {
+        group_name: "Group".to_owned(),
+        display_name: "Host".to_owned(),
+        mode: crate::GroupMode::HostControl,
+        port: 0,
+    });
+    host.until("no timer", |h| {
+        h.sleep.is_some_and(|state| {
+            state.mode == crate::SleepTimerMode::Off && !state.end_available && state.time_available
+        })
+    });
+    let (mut member, _member_player) = Harness::connected_group(RecordingTransport::ok(), &clock);
+    member.core.send(Command::GroupJoin {
+        address: "127.0.0.1".to_owned(),
+        port: {
+            host.until("the port", |h| h.group.port != 0);
+            host.group.port
+        },
+        key: host.group.join_key.clone(),
+        name: "Member".to_owned(),
+    });
+    member.until("no time timer", |h| {
+        h.group.in_group
+            && h.sleep
+                .is_some_and(|state| !state.time_available && !state.end_available)
+    });
+    host.core
+        .send(Command::GroupSetMode(crate::GroupMode::Equal));
+    member.until("the time timer", |h| {
+        h.sleep.is_some_and(|state| state.time_available)
+    });
+    member.core.send(Command::GroupLeave);
+    member.until("both timers", |h| {
+        !h.group.in_group
+            && h.sleep
+                .is_some_and(|state| state.time_available && state.end_available)
+    });
+}
