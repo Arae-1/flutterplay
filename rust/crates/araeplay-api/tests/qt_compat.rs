@@ -18,7 +18,10 @@ fn last_fm_of(address: &str) -> String {
 fn last_fm_address_is_written_like_qurl() {
     // The rows: input, QUrl::toString(FullyEncoded). An empty text means that the parser leaves the address out.
     let rows = [
-        ("https://www.last.fm/music/Band", "https://www.last.fm/music/Band"),
+        (
+            "https://www.last.fm/music/Band",
+            "https://www.last.fm/music/Band",
+        ),
         ("https://host", "https://host"),
         ("https://host/", "https://host/"),
         ("HTTPS://Host.COM/A b", "https://host.com/A%20b"),
