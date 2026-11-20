@@ -141,7 +141,19 @@ impl Client {
                     Update::Queue(diff) => diff.apply(&mut self.queue),
                     Update::LibraryChanged { revision } => self.revision = revision,
                     Update::Notice(notice) => self.notices.push(notice.code),
-                    Update::Offline(_) | Update::Downloads(_) | Update::PinFailed(_) => {}
+                    Update::Offline(_)
+                    | Update::Downloads(_)
+                    | Update::PinFailed(_)
+                    | Update::OfflineSettings(_)
+                    | Update::FolderRejected(_)
+                    | Update::StorageMoveFinished { .. }
+                    | Update::ReplayGain(_)
+                    | Update::Equalizer(_)
+                    | Update::SleepTimer(_)
+                    | Update::BookmarksChanged
+                    | Update::BookmarkFailed(_)
+                    | Update::RadioStationsChanged
+                    | Update::RadioStationFailed(_) => {}
                 }
             }
         })
@@ -193,6 +205,7 @@ fn start(paths: Arc<TempPaths>, secrets: Arc<MemorySecrets>) -> Setup {
             let _ = factory_slot.set(Arc::clone(&player));
             player
         }),
+        secondary_player: None,
         transport: None,
     };
     let (core, updates) = Core::start(CoreConfig::default(), platform);

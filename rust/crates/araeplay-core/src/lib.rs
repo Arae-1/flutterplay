@@ -8,12 +8,16 @@
 mod core;
 #[cfg(test)]
 mod core_tests;
+mod covers;
 mod library;
 mod listdiff;
+mod lrclib;
 mod lyrics;
 mod queries;
 mod queue_sync;
+mod quit;
 mod scrobble;
+mod stream_urls;
 mod sync;
 #[cfg(test)]
 mod testing;
@@ -24,8 +28,10 @@ pub use core::{Core, UpdateStream, is_plain_http};
 pub use listdiff::ListDiff;
 pub use lyrics::{Lyrics, LyricsRequest, LyricsResult, LyricsSource, current_line_index};
 pub use types::{
-    Command, CoreConfig, CoreError, DownloadsState, ErrorCode, FileProgress, MarkChange,
-    MarkFailure, Notice, NoticeCode, OfflineKind, OfflineState, Overview, PageRequest, PinError,
-    PinFailure, PinKind, Platform, PlayerFactory, PlayerState, ScrobbleState, SessionPhase,
-    SessionState, StopReason, SyncPhase, Update,
+    Command, CoreConfig, CoreError, DownloadsState, EqSettings, EqualizerPreset, EqualizerState,
+    ErrorCode, FileProgress, MarkChange, MarkFailure, MoveProgress, Notice, NoticeCode,
+    OfflineKind, OfflineState, Overview, PageRequest, PinError, PinFailure, PinKind, PinRequest,
+    Platform, PlayerFactory, PlayerState, ReplayGainSettings, RootProblem, ScrobbleState,
+    SessionPhase, SessionState, SleepTimerMode, SleepTimerState, StopReason, StorageMoveError,
+    StoredOfflineSettings, SyncPhase, Update,
 };

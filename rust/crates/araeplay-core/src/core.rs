@@ -6,22 +6,24 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
-use araeplay_api::{ApiTransport, NativeClient, ReqwestTransport, SubsonicClient};
+use araeplay_api::{ApiTransport, HttpTransport, NativeClient, ReqwestTransport, SubsonicClient};
 use araeplay_offline::{
-    AsyncRuntime, OfflineDownloaderEvent, OfflineManager, OfflineManagerEvent, OfflineMode,
-    OfflineModeEvent, OfflineModeState, OfflineSettings, ReqwestDownloader, TokioRuntime,
-    WriteQueue, WriteQueueEvent,
+    AsyncRuntime, MoveProgress, OfflineDownloaderEvent, OfflineManager, OfflineManagerEvent,
+    OfflineMode, OfflineModeEvent, OfflineModeState, OfflineSettings, OfflineStorage,
+    ReqwestDownloader, RootProblem, StorageMoveError, TokioRuntime, WriteQueue, WriteQueueEvent,
 };
 use araeplay_platform::{
     AudioPlayer, EngineState, EqSettings, LoadRequest, PlayerCaps, PlayerEvents, PositionSample,
     SecretError, SecretStore,
 };
 use araeplay_playback::{
-    AudioPlayerDeck, ControllerEvent, DeckId, EngineEvent, PlaybackController, SystemTrackerClock,
+    AudioPlayerDeck, ControllerEvent, ControllerTimerCommand, DeckId, EngineEvent, EqualizerPreset,
+    PlaybackController, SleepTimer, SleepTimerOutput, SystemTrackerClock,
+    built_in_equalizer_presets, equalizer,
 };
 use araeplay_queue::{
     PlayQueue, PlayQueueSync, PlayQueueSyncTiming, QueueDiff, SavePayload, SyncOutput, SyncTimer,
@@ -34,19 +36,24 @@ use araeplay_types::{
     ApiError, ApiResult, ErrorKind, ItemKind, ServerInfo, ServerPlayQueue, ServerProfile, Song,
 };
 use tokio::runtime::{Builder, Handle, Runtime};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
+use crate::covers::CoverArtCache;
 use crate::library::LibraryDb;
 use crate::listdiff::ListDiff;
-use crate::lyrics::LyricsState;
+use crate::lrclib::LrclibClient;
+use crate::lyrics::{LyricsState, OfflineLyricsFetcher};
 use crate::queue_sync::SyncTimers;
+use crate::quit::{QUIT_WAIT, QuitStep, QuitWait};
 use crate::scrobble::{ScrobbleAction, ScrobbleTarget, Scrobbler};
+use crate::stream_urls::{STREAM_BIT_RATES, normalized_http_url};
 use crate::sync::{LibrarySync, STATE_SYNCED_AT, SyncEvent, now_iso_utc};
 use crate::types::{
-    Command, CoreConfig, CoreError, DownloadsState, ErrorCode, MarkChange, MarkFailure, Notice,
-    NoticeCode, OfflineKind, OfflineState, PinError, PinFailure, PinKind, Platform, PlayerState,
-    ScrobbleState, SessionPhase, SessionState, SyncPhase, Update,
+    Command, CoreConfig, CoreError, DownloadsState, EqualizerState, ErrorCode, MarkChange,
+    MarkFailure, Notice, NoticeCode, OfflineKind, OfflineState, PinError, PinFailure, PinKind,
+    PinRequest, Platform, PlayerState, ReplayGainSettings, ScrobbleState, SessionPhase,
+    SessionState, SleepTimerState, StoredOfflineSettings, SyncPhase, Update,
 };
 
 /// The seconds between two writes of the queue to the server while a song plays, if the user sets none.
@@ -111,19 +118,39 @@ pub(crate) struct ServerHandles {
     pub offline: Option<Arc<OfflineMode>>,
     pub downloads: Option<Arc<OfflineManager>>,
     pub lyrics: LyricsState,
+    /// `None` when the transport cannot start.
+    pub lrclib: Option<Arc<LrclibClient>>,
+    pub covers: Arc<CoverArtCache>,
 }
 
 #[derive(Default)]
 pub(crate) struct Shared {
     server: RwLock<Option<Arc<ServerHandles>>>,
+    /// The maximum bit rate of the streams in kilobits per second. 0 means no limit. The providers of the controller read it.
+    pub(crate) max_bit_rate: AtomicI32,
+    /// Look up lyrics on lrclib.net when the server has none. Off by default.
+    lookup_on_lrclib: AtomicBool,
 }
 
 impl Shared {
-    fn get(&self) -> Option<Arc<ServerHandles>> {
+    pub(crate) fn get(&self) -> Option<Arc<ServerHandles>> {
         self.server
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone()
+    }
+
+    pub(crate) fn lookup_on_lrclib(&self) -> bool {
+        self.lookup_on_lrclib.load(Ordering::Relaxed)
+    }
+
+    /// Change the setting. The cache of the lyrics forgets its entries: a "none" is not true when lrclib.net can answer.
+    fn set_lookup_on_lrclib(&self, enabled: bool) {
+        if self.lookup_on_lrclib.swap(enabled, Ordering::Relaxed) != enabled
+            && let Some(server) = self.get()
+        {
+            server.lyrics.clear();
+        }
     }
 
     fn set(&self, server: Option<Arc<ServerHandles>>) {
@@ -156,29 +183,41 @@ impl Core {
         let (updates, update_receiver) = mpsc::unbounded_channel();
         let shared = Arc::new(Shared::default());
 
-        let paused = Arc::new(AtomicBool::new(false));
-        let player = (platform.player)(Arc::new(EventSink(commands.clone())));
-        let deck = Arc::new(AudioPlayerDeck::new(SharedPlayer {
-            inner: player,
-            paused: Arc::clone(&paused),
-        }));
-        let mut controller = PlaybackController::new(deck.clone(), PlayQueue::new());
+        let primary = DeckRecorder::new((platform.player)(Arc::new(EventSink(
+            commands.clone(),
+            DeckId::Primary,
+        ))));
+        let secondary = platform.secondary_player.map(|factory| {
+            DeckRecorder::new(factory(Arc::new(EventSink(
+                commands.clone(),
+                DeckId::Secondary,
+            ))))
+        });
+        let mut controller = PlaybackController::new(primary.deck.clone(), PlayQueue::new());
+        if let Some(secondary) = &secondary {
+            controller.set_secondary_player(Some(secondary.deck.clone()));
+        }
         let provider = Arc::clone(&shared);
-        controller.set_stream_url_provider(Some(Box::new(move |song| {
-            // The maximum bit rate is 0 until the playback settings exist in the core.
-            provider
-                .get()
-                .and_then(|server| server.subsonic.stream_url(&song.id, 0, 0, "").ok())
-                .map(String::from)
-                .unwrap_or_default()
+        controller.set_stream_url_provider(Some(Box::new(move |song| provider.stream_url(song))));
+        let provider = Arc::clone(&shared);
+        controller.set_local_file_provider(Some(Box::new(move |song| provider.local_file(song))));
+        let provider = Arc::clone(&shared);
+        controller.set_seek_url_provider(Some(Box::new(move |song, offset_seconds| {
+            provider.seek_url(song, offset_seconds)
         })));
 
-        let transport = match platform.transport {
-            Some(transport) => Ok(ApiTransport::new(transport)),
+        let raw_transport: Result<Arc<dyn HttpTransport>, CoreError> = match platform.transport {
+            Some(transport) => Ok(transport),
             None => ReqwestTransport::new(handle.clone())
-                .map(|transport| ApiTransport::new(Arc::new(transport)))
+                .map(|transport| Arc::new(transport) as Arc<dyn HttpTransport>)
                 .map_err(CoreError::from),
         };
+        // The client of lrclib.net has its own wrapper of the transport: it shares nothing with the API of the server.
+        let lrclib = raw_transport
+            .as_ref()
+            .ok()
+            .map(|transport| Arc::new(LrclibClient::new(Arc::clone(transport))));
+        let transport = raw_transport.map(ApiTransport::new);
         let async_runtime: Arc<dyn AsyncRuntime> = Arc::new(TokioRuntime::new(handle.clone()));
         let offline = transport.as_ref().ok().map(|transport| {
             let offline = OfflineMode::new(Arc::clone(transport), Arc::clone(&async_runtime));
@@ -221,6 +260,22 @@ impl Core {
                         error,
                     },
                     OfflineManagerEvent::StorageNotChosen => Msg::FolderChoiceNeeded,
+                    OfflineManagerEvent::SettingsChanged(settings) => {
+                        Msg::OfflineSettingsChanged(settings)
+                    }
+                    OfflineManagerEvent::StorageMoveProgress(progress) => {
+                        Msg::StorageMoveProgress(progress)
+                    }
+                    OfflineManagerEvent::StorageMoveFinished {
+                        ok,
+                        cancelled,
+                        error,
+                    } => Msg::StorageMoveFinished {
+                        ok,
+                        cancelled,
+                        error,
+                    },
+                    OfflineManagerEvent::RedownloadQueued(count) => Msg::RedownloadQueued(count),
                     OfflineManagerEvent::SyncFinished(_)
                     | OfflineManagerEvent::PinsChanged
                     | OfflineManagerEvent::UnpinFinished { .. } => Msg::DownloadsChanged,
@@ -266,8 +321,9 @@ impl Core {
             sync_task: None,
             revision: 0,
             controller,
-            deck,
-            paused,
+            primary,
+            secondary,
+            crossfade_timer: None,
             clock_ns: 0,
             player_sent: None,
             player_sent_at: None,
@@ -276,16 +332,34 @@ impl Core {
             offline_sent: None,
             downloads,
             downloads_sent: None,
+            pending_pin: None,
+            move_progress: MoveProgress::default(),
             async_runtime,
+            lrclib,
             scrobbler,
             scrobble_timer: None,
             scrobble_error: None,
             scrobble_sent: None,
+            replay_gain_sent: None,
+            equalizer: EqSettings::default(),
+            user_presets: Vec::new(),
+            equalizer_sent: None,
+            sleep: SleepTimer::new(),
+            sleep_sent: None,
+            origin: Instant::now(),
+            stop_flag_seen: false,
+            sleep_tick: None,
+            sleep_tick_run: 0,
+            sleep_restore: None,
+            sleep_restore_run: 0,
             queue_sync: None,
             sync_timers: SyncTimers::default(),
             restore_queue: true,
             queue_write_interval: DEFAULT_QUEUE_WRITE_INTERVAL,
             restoring: false,
+            quit: None,
+            quit_run: 0,
+            quit_timer: None,
         };
         runtime.spawn(async move {
             actor.start();
@@ -308,9 +382,23 @@ impl Core {
         )
     }
 
+    /// Prepare the end of the program. The core writes the play queue at once, stops the retries of the write queue, and waits for the
+    /// plays that are in flight. Each wait ends after 2 seconds. Call this before the core goes away, and wait for the answer.
+    pub async fn shutdown(&self) {
+        let (done, finished) = oneshot::channel();
+        if self.inner.commands.send(Msg::Shutdown(done)).is_ok() {
+            // A dropped sender means that the actor has ended. Then nothing is left to wait for.
+            let _ = finished.await;
+        }
+    }
+
     /// One-way input. It never blocks and never returns state.
     pub fn send(&self, command: Command) {
         let _ = self.inner.commands.send(Msg::Command(command));
+    }
+
+    pub(crate) fn shared_handle(&self) -> Arc<Shared> {
+        Arc::clone(&self.inner.shared)
     }
 
     pub(crate) fn current_server(&self) -> Option<Arc<ServerHandles>> {
@@ -327,6 +415,7 @@ struct Server {
     profile: ServerProfile,
     subsonic: Arc<SubsonicClient>,
     native: Arc<NativeClient>,
+    transport: Arc<ApiTransport>,
     library: Option<Arc<LibraryDb>>,
     /// The write queue and the plays of the server. They exist after `install`.
     scrobble: Option<Arc<ScrobbleTarget>>,
@@ -336,7 +425,11 @@ struct Server {
 
 enum Msg {
     Command(Command),
-    Engine(EngineEvent),
+    /// The program ends. The sender gets a value when the core is ready for it.
+    Shutdown(oneshot::Sender<()>),
+    /// The time limit of a wait of the end of the program has passed. The number tells which wait.
+    QuitTimeout(u64),
+    Engine(DeckId, EngineEvent),
     PasswordRead {
         run: u64,
         profile: ServerProfile,
@@ -364,6 +457,19 @@ enum Msg {
     },
     /// The check timer of the play tracker ticks.
     ScrobbleTick,
+    /// A step of the crossfade ramp.
+    CrossfadeTick,
+    /// The server answered a bookmark call.
+    BookmarkDone {
+        epoch: u64,
+        song_id: String,
+        saved: bool,
+        result: ApiResult<()>,
+    },
+    /// The step timer of the sleep timer ticks.
+    SleepTick(u64),
+    /// The volume of the sleep timer comes back after the pause.
+    SleepRestore(u64),
     /// The offline mode found the server again.
     WentOnline,
     /// The first check of the server found no server. The library cache is all that the core has.
@@ -380,6 +486,16 @@ enum Msg {
         error: PinError,
     },
     FolderChoiceNeeded,
+    /// The settings of the offline files changed in the manager (the move of the folder ended).
+    OfflineSettingsChanged(OfflineSettings),
+    StorageMoveProgress(MoveProgress),
+    StorageMoveFinished {
+        ok: bool,
+        cancelled: bool,
+        error: StorageMoveError,
+    },
+    /// The count of songs that the manager queued for a new download. A negative count means that the library cache failed.
+    RedownloadQueued(i32),
     /// The time of the last sync of the library cache, read after the first check failed.
     CachedLibrary {
         epoch: u64,
@@ -401,6 +517,12 @@ enum Msg {
     PlaysNotSaved {
         epoch: u64,
         detail: String,
+    },
+    /// The server answered a call that creates, changes, or deletes a radio station.
+    RadioDone {
+        epoch: u64,
+        change: RadioChange,
+        result: ApiResult<()>,
     },
     SyncTimer {
         epoch: u64,
@@ -427,30 +549,71 @@ enum Msg {
     },
 }
 
+/// What a call to the server did to a radio station. The id is empty after a create.
+enum RadioChange {
+    Created,
+    Updated(String),
+    Deleted(String),
+}
+
 /// The value of a mark: a time stamp text for a star, a number for a rating.
 enum Mark {
     Star(String),
     Rating(i32),
 }
 
-/// Gives the events of the player to the actor.
-struct EventSink(mpsc::UnboundedSender<Msg>);
+/// Gives the events of one deck of the player to the actor.
+struct EventSink(mpsc::UnboundedSender<Msg>, DeckId);
 
 impl PlayerEvents for EventSink {
     fn position(&self, sample: PositionSample) {
-        let _ = self.0.send(Msg::Engine(EngineEvent::Position(sample)));
+        let _ = self
+            .0
+            .send(Msg::Engine(self.1, EngineEvent::Position(sample)));
     }
 
     fn state(&self, state: EngineState) {
-        let _ = self.0.send(Msg::Engine(EngineEvent::State(state)));
+        let _ = self.0.send(Msg::Engine(self.1, EngineEvent::State(state)));
     }
 
     fn track_changed(&self, token: u64) {
-        let _ = self.0.send(Msg::Engine(EngineEvent::TrackChanged(token)));
+        let _ = self
+            .0
+            .send(Msg::Engine(self.1, EngineEvent::TrackChanged(token)));
     }
 
     fn levels(&self, frame: araeplay_platform::AnalysisFrame) {
-        let _ = self.0.send(Msg::Engine(EngineEvent::Levels(frame)));
+        let _ = self.0.send(Msg::Engine(self.1, EngineEvent::Levels(frame)));
+    }
+}
+
+/// A deck of the controller and the last pause request of its player. The deck adapter needs the request to read the engine state.
+struct DeckRecorder {
+    deck: Arc<AudioPlayerDeck<SharedPlayer>>,
+    paused: Arc<AtomicBool>,
+}
+
+impl DeckRecorder {
+    fn new(player: Arc<dyn AudioPlayer>) -> Self {
+        let paused = Arc::new(AtomicBool::new(false));
+        Self {
+            deck: Arc::new(AudioPlayerDeck::new(SharedPlayer {
+                inner: player,
+                paused: Arc::clone(&paused),
+            })),
+            paused,
+        }
+    }
+
+    /// Record the state and the position that the deck adapter reports to the controller.
+    fn record(&self, event: &EngineEvent) {
+        match event {
+            EngineEvent::State(state) => self
+                .deck
+                .record_engine_state(state, self.paused.load(Ordering::Relaxed)),
+            EngineEvent::Position(sample) => self.deck.record_position(*sample),
+            _ => {}
+        }
     }
 }
 
@@ -489,6 +652,14 @@ impl AudioPlayer for SharedPlayer {
 
     fn set_equalizer(&self, eq: Option<EqSettings>) {
         self.inner.set_equalizer(eq);
+    }
+
+    fn set_gain(&self, gain_db: f64) {
+        self.inner.set_gain(gain_db);
+    }
+
+    fn can_seek_to(&self, position_ms: u64) -> bool {
+        self.inner.can_seek_to(position_ms)
     }
 }
 
@@ -534,8 +705,10 @@ struct Actor {
     revision: u64,
 
     controller: PlaybackController,
-    deck: Arc<AudioPlayerDeck<SharedPlayer>>,
-    paused: Arc<AtomicBool>,
+    primary: DeckRecorder,
+    /// The second deck for the crossfade. The platform may give none.
+    secondary: Option<DeckRecorder>,
+    crossfade_timer: Option<JoinHandle<()>>,
     clock_ns: i64,
     player_sent: Option<PlayerState>,
     player_sent_at: Option<Instant>,
@@ -547,11 +720,31 @@ struct Actor {
     /// The manager of the offline files and its downloader. It lives as long as the core, and it serves the set-up server.
     downloads: Option<Arc<OfflineManager>>,
     downloads_sent: Option<DownloadsState>,
+    /// The last pin that the user asked for while no folder was chosen. Only the last request is kept.
+    pending_pin: Option<PinRequest>,
+    move_progress: MoveProgress,
     async_runtime: Arc<dyn AsyncRuntime>,
+    lrclib: Option<Arc<LrclibClient>>,
     scrobbler: Scrobbler<SystemTrackerClock>,
     scrobble_timer: Option<JoinHandle<()>>,
     scrobble_error: Option<CoreError>,
     scrobble_sent: Option<ScrobbleState>,
+    replay_gain_sent: Option<ReplayGainSettings>,
+    equalizer: EqSettings,
+    user_presets: Vec<EqualizerPreset>,
+    equalizer_sent: Option<EqualizerState>,
+    sleep: SleepTimer,
+    sleep_sent: Option<SleepTimerState>,
+    /// The clock of the sleep timer. It counts from the start of the core.
+    origin: Instant,
+    /// The value of the flag "stop after the current song" that the actor knows. A change that it did not make came from outside.
+    stop_flag_seen: bool,
+    /// The step timer of the sleep timer, and the timer that restores the volume after the pause. Each has a number of the run:
+    /// a message of an older run does nothing.
+    sleep_tick: Option<JoinHandle<()>>,
+    sleep_tick_run: u64,
+    sleep_restore: Option<JoinHandle<()>>,
+    sleep_restore_run: u64,
 
     /// The sync of the play queue with the server. It exists while a server is set up.
     queue_sync: Option<PlayQueueSync>,
@@ -561,6 +754,10 @@ struct Actor {
     queue_write_interval: i32,
     /// True while the restored queue goes into the controller. Its changes are no edits of the user.
     restoring: bool,
+    /// The waits of the end of the program. `None` when the program does not end.
+    quit: Option<QuitWait>,
+    quit_run: u64,
+    quit_timer: Option<JoinHandle<()>>,
 }
 
 impl Actor {
@@ -610,6 +807,9 @@ impl Actor {
             self.player_pending = true;
         }
         self.publish_scrobble_state();
+        self.publish_replay_gain();
+        self.publish_equalizer();
+        self.publish_sleep_timer();
         self.publish_offline_state();
         self.publish_downloads_state();
     }
@@ -626,10 +826,95 @@ impl Actor {
         {
             self.notice(NoticeCode::OfflineNotPossible, String::new());
         } else if !downloads.storage_chosen() {
+            // The UI asks the user for a folder. The pin starts at `Command::ConfirmFolder`.
+            self.pending_pin = Some(PinRequest {
+                kind,
+                item_id: item_id.to_owned(),
+            });
             self.notice(NoticeCode::FolderChoiceNeeded, String::new());
         } else {
+            self.pending_pin = None;
             downloads.pin(kind, item_id);
         }
+    }
+
+    /// Remove a pin. A pin that waits for the choice of the folder is dropped.
+    fn unpin(&mut self, kind: PinKind, item_id: &str) {
+        let Some(downloads) = &self.downloads else {
+            return;
+        };
+        if self
+            .pending_pin
+            .as_ref()
+            .is_some_and(|request| request.kind == kind && request.item_id == item_id)
+        {
+            self.pending_pin = None;
+        }
+        downloads.unpin(kind, item_id);
+    }
+
+    /// The settings as the UI stores them. The default folder is stored as an empty text.
+    fn stored_settings(settings: &OfflineSettings) -> StoredOfflineSettings {
+        StoredOfflineSettings {
+            storage_directory: settings.storage_directory.clone(),
+            quality_key: settings.quality.key(),
+            storage_chosen: settings.storage_chosen,
+        }
+    }
+
+    /// The user chose a folder. Before the first choice the core checks the folder, stores it, and starts the sync. Then the pin that
+    /// waited starts.
+    fn confirm_folder(&mut self, directory: &str) {
+        let Some(downloads) = self.downloads.clone() else {
+            return;
+        };
+        if !downloads.storage_chosen() {
+            let clean = OfflineSettings::clean_directory(directory);
+            let problem = if clean.is_empty() {
+                RootProblem::NotAbsolute
+            } else {
+                OfflineStorage::check_root(&clean, true)
+            };
+            if problem != RootProblem::None {
+                self.send(Update::FolderRejected(problem));
+                return;
+            }
+            let mut settings = downloads.settings();
+            settings.storage_directory =
+                if clean == OfflineSettings::default_directory(&self.data_dir) {
+                    String::new()
+                } else {
+                    clean
+                };
+            settings.storage_chosen = true;
+            downloads.set_settings(settings.clone());
+            self.send(Update::OfflineSettings(Self::stored_settings(&settings)));
+            if self
+                .offline
+                .as_ref()
+                .is_some_and(|offline| !offline.is_offline())
+            {
+                downloads.sync();
+            }
+        }
+        if let Some(request) = self.pending_pin.take() {
+            downloads.pin(request.kind, &request.item_id);
+        }
+    }
+
+    fn change_storage_directory(&mut self, directory: &str) {
+        let Some(downloads) = self.downloads.clone() else {
+            return;
+        };
+        if !downloads.storage_chosen() {
+            self.confirm_folder(directory);
+            return;
+        }
+        if downloads.is_moving_storage() {
+            return;
+        }
+        self.move_progress = MoveProgress::default();
+        downloads.change_storage_directory(directory);
     }
 
     fn publish_downloads_state(&mut self) {
@@ -644,6 +929,9 @@ impl Actor {
             running: downloader.is_running(),
             paused: downloader.is_paused(),
             storage_chosen: downloads.storage_chosen(),
+            moving: downloads.is_moving_storage(),
+            move_progress: self.move_progress,
+            pending_pin: self.pending_pin.clone(),
         };
         if self.downloads_sent.as_ref() != Some(&state) {
             self.downloads_sent = Some(state.clone());
@@ -670,15 +958,111 @@ impl Actor {
     }
 
     /// Handle the events of the controller until it has no more. The handling can make new events.
+    /// The sleep timer is part of the loop: its outputs can change the controller.
     fn drain_controller_events(&mut self) {
         loop {
             let events = self.controller.take_events();
             if events.is_empty() {
-                return;
+                self.check_stop_flag();
+                if !self.run_sleep_outputs() {
+                    return;
+                }
+                continue;
             }
             for event in events {
                 self.on_controller_event(event);
             }
+        }
+    }
+
+    /// The flag "stop after the current song" can end outside of the sleep timer: the controller clears it when it stops.
+    fn check_stop_flag(&mut self) {
+        let flag = self.controller.queue().modes().stop_after_current();
+        if flag != self.stop_flag_seen {
+            self.stop_flag_seen = flag;
+            self.sleep
+                .on_stop_after_current_changed(flag, self.controller.is_playing());
+        }
+    }
+
+    fn now_ms(&self) -> i64 {
+        i64::try_from(self.origin.elapsed().as_millis()).unwrap_or(i64::MAX)
+    }
+
+    /// Do what the sleep timer asks. The result is true when it asked for something.
+    fn run_sleep_outputs(&mut self) -> bool {
+        let outputs = self.sleep.take_outputs();
+        let any = !outputs.is_empty();
+        for output in outputs {
+            match output {
+                SleepTimerOutput::SetVolumeScale(scale) => self.controller.set_volume_scale(scale),
+                SleepTimerOutput::PausePlayback => self.controller.pause(),
+                SleepTimerOutput::SetStopAfterCurrent(stop) => {
+                    self.stop_flag_seen = stop;
+                    self.controller
+                        .mutate_queue(|queue| queue.set_stop_after_current(stop));
+                }
+                SleepTimerOutput::StartTickTimer(delay_ms) => {
+                    self.sleep_tick_run += 1;
+                    let run = self.sleep_tick_run;
+                    let task = self.sleep_timer_task(delay_ms, Msg::SleepTick(run));
+                    if let Some(old) = self.sleep_tick.replace(task) {
+                        old.abort();
+                    }
+                }
+                SleepTimerOutput::StopTickTimer => {
+                    self.sleep_tick_run += 1;
+                    if let Some(task) = self.sleep_tick.take() {
+                        task.abort();
+                    }
+                }
+                SleepTimerOutput::StartRestoreTimer(delay_ms) => {
+                    self.sleep_restore_run += 1;
+                    let run = self.sleep_restore_run;
+                    let task = self.sleep_timer_task(delay_ms, Msg::SleepRestore(run));
+                    if let Some(old) = self.sleep_restore.replace(task) {
+                        old.abort();
+                    }
+                }
+                SleepTimerOutput::StopRestoreTimer => {
+                    self.sleep_restore_run += 1;
+                    if let Some(task) = self.sleep_restore.take() {
+                        task.abort();
+                    }
+                }
+                // The state update carries these values.
+                SleepTimerOutput::ModeChanged(_)
+                | SleepTimerOutput::RemainingChanged(_)
+                | SleepTimerOutput::FadingChanged(_)
+                | SleepTimerOutput::AvailabilityChanged
+                | SleepTimerOutput::LastMinutesChanged(_)
+                | SleepTimerOutput::Finished => {}
+            }
+        }
+        any
+    }
+
+    /// A task that sends a message once, after the delay.
+    fn sleep_timer_task(&self, delay_ms: u64, message: Msg) -> JoinHandle<()> {
+        let commands = self.commands.clone();
+        self.handle.spawn(async move {
+            tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+            let _ = commands.send(message);
+        })
+    }
+
+    fn publish_sleep_timer(&mut self) {
+        let state = SleepTimerState {
+            mode: self.sleep.mode(),
+            remaining_seconds: self.sleep.remaining_seconds(),
+            fading: self.sleep.is_fading(),
+            last_minutes: self.sleep.last_minutes(),
+            time_available: self.sleep.time_available(),
+            end_available: self.sleep.end_available(),
+        };
+        if self.sleep_sent != Some(state) {
+            self.sleep_sent = Some(state);
+            self.send(Update::SleepTimer(state));
         }
     }
 
@@ -696,11 +1080,13 @@ impl Actor {
                 {
                     sync.on_content_changed();
                 }
+                self.sleep.on_queue_changed(self.controller.queue());
                 if let Some(diff) = ListDiff::from_queue(diff) {
                     self.send(Update::Queue(diff));
                 }
             }
             ControllerEvent::CurrentSongChanged => {
+                self.sleep.on_queue_changed(self.controller.queue());
                 if !self.restoring
                     && let Some(sync) = &mut self.queue_sync
                 {
@@ -724,6 +1110,7 @@ impl Actor {
             ControllerEvent::PlayBegan(song) => self.scrobbler.begin(song),
             ControllerEvent::PlayEnded => self.scrobbler.end(),
             ControllerEvent::PlayingChanged(playing) => {
+                self.sleep.on_playing_changed(playing);
                 self.scrobbler.set_playing(playing);
                 if let Some(sync) = &mut self.queue_sync {
                     sync.set_playing(playing, self.controller.queue());
@@ -731,7 +1118,37 @@ impl Actor {
             }
             ControllerEvent::LoadingChanged(loading) => self.scrobbler.set_loading(loading),
             ControllerEvent::EngineSpeedChanged(speed) => self.scrobbler.set_speed(speed),
+            ControllerEvent::CrossfadeTimer(command) => self.crossfade_timer_command(command),
             _ => {}
+        }
+    }
+
+    fn crossfade_timer_command(&mut self, command: ControllerTimerCommand) {
+        if let Some(old) = self.crossfade_timer.take() {
+            old.abort();
+        }
+        if let ControllerTimerCommand::Start {
+            interval_ms,
+            single_shot,
+        } = command
+        {
+            let commands = self.commands.clone();
+            let interval = Duration::from_millis(interval_ms);
+            self.crossfade_timer = Some(self.handle.spawn(async move {
+                if single_shot {
+                    tokio::time::sleep(interval).await;
+                    let _ = commands.send(Msg::CrossfadeTick);
+                    return;
+                }
+                let mut ticks = tokio::time::interval(interval);
+                ticks.tick().await;
+                loop {
+                    ticks.tick().await;
+                    if commands.send(Msg::CrossfadeTick).is_err() {
+                        return;
+                    }
+                }
+            }));
         }
     }
 
@@ -783,6 +1200,58 @@ impl Actor {
         }
     }
 
+    fn publish_equalizer(&mut self) {
+        let matches = |preset: &EqualizerPreset| {
+            preset.gains_db == self.equalizer.gains_db
+                && preset.preamp_db == self.equalizer.preamp_db
+        };
+        let current_preset = built_in_equalizer_presets()
+            .iter()
+            .chain(&self.user_presets)
+            .find(|preset| matches(preset))
+            .map(|preset| preset.id.clone());
+        let state = EqualizerState {
+            settings: self.equalizer,
+            current_preset,
+        };
+        if self.equalizer_sent.as_ref() != Some(&state) {
+            self.equalizer_sent = Some(state.clone());
+            self.send(Update::Equalizer(state));
+        }
+    }
+
+    /// Take new equalizer settings, limited to their ranges. The player gets them when they changed.
+    fn update_equalizer(&mut self, settings: EqSettings) {
+        let settings = equalizer::clamped(&settings);
+        if settings != self.equalizer {
+            self.equalizer = settings;
+            // The player always gets the settings. A missing value would reset the gains.
+            self.controller.set_equalizer(Some(settings));
+        }
+    }
+
+    fn apply_equalizer_preset(&mut self, id: &str) {
+        let found = built_in_equalizer_presets()
+            .iter()
+            .chain(&self.user_presets)
+            .find(|preset| preset.id == id);
+        if let Some(preset) = found {
+            self.update_equalizer(EqSettings {
+                gains_db: preset.gains_db,
+                preamp_db: preset.preamp_db,
+                ..self.equalizer
+            });
+        }
+    }
+
+    fn publish_replay_gain(&mut self) {
+        let settings = *self.controller.replay_gain();
+        if self.replay_gain_sent != Some(settings) {
+            self.replay_gain_sent = Some(settings);
+            self.send(Update::ReplayGain(settings));
+        }
+    }
+
     fn publish_scrobble_state(&mut self) {
         let state = ScrobbleState {
             enabled: self.scrobbler.enabled(),
@@ -820,24 +1289,112 @@ impl Actor {
             has_next: controller.has_next(),
             shuffle: queue.shuffle(),
             repeat: queue.repeat(),
+            crossfade_seconds: controller.crossfade_seconds(),
+            stop_after_current: queue.modes().stop_after_current(),
         }
     }
 
     fn handle(&mut self, message: Msg) {
         match message {
-            Msg::Command(command) => self.command(command),
-            Msg::Engine(event) => {
-                match &event {
-                    EngineEvent::State(state) => self
-                        .deck
-                        .record_engine_state(state, self.paused.load(Ordering::Relaxed)),
-                    EngineEvent::Position(sample) => {
-                        self.deck.record_position(*sample);
-                        self.clock_ns = sample.clock_ns;
-                    }
-                    _ => {}
+            Msg::Shutdown(done) => self.begin_quit(done),
+            Msg::QuitTimeout(run) if run == self.quit_run => self.advance_quit(true),
+            message => {
+                self.handle_message(message);
+                // Each answer can end the wait of the end of the program.
+                if self.quit.is_some() {
+                    self.advance_quit(false);
                 }
-                self.controller.on_engine_event(DeckId::Primary, event);
+            }
+        }
+    }
+
+    /// Write the queue now, then wait for the write (`Playback::shutdown`). `advance_quit` does the rest.
+    fn begin_quit(&mut self, done: oneshot::Sender<()>) {
+        if let Some(wait) = &mut self.quit {
+            wait.add_waiter(done);
+            return;
+        }
+        if let Some(sync) = &mut self.queue_sync {
+            sync.set_playing(false, self.controller.queue());
+            sync.flush(self.controller.queue());
+        }
+        self.run_sync_outputs();
+        self.quit = Some(QuitWait::new(done));
+        self.advance_quit(false);
+    }
+
+    /// Do the next step of the end of the program (`Scrobbler::shutdown` is the second step).
+    fn advance_quit(&mut self, mut timed_out: bool) {
+        loop {
+            let saving = self
+                .queue_sync
+                .as_ref()
+                .is_some_and(PlayQueueSync::is_saving);
+            let in_flight = self
+                .scrobble_target()
+                .map_or(0, |target| target.writes.scrobbles_in_flight());
+            let Some(wait) = self.quit.as_mut() else {
+                return;
+            };
+            match wait.step(saving, in_flight, timed_out) {
+                QuitStep::Wait { start_timer } => {
+                    if start_timer {
+                        self.start_quit_timer();
+                    }
+                    return;
+                }
+                QuitStep::CloseWrites => {
+                    self.stop_quit_timer();
+                    if let Some(target) = self.scrobble_target() {
+                        target.writes.close_for_quit();
+                    }
+                    timed_out = false;
+                }
+                QuitStep::Done => {
+                    self.stop_quit_timer();
+                    if let Some(wait) = self.quit.take() {
+                        wait.finish();
+                    }
+                    return;
+                }
+            }
+        }
+    }
+
+    fn start_quit_timer(&mut self) {
+        self.stop_quit_timer();
+        let (run, commands) = (self.quit_run, self.commands.clone());
+        self.quit_timer = Some(self.handle.spawn(async move {
+            tokio::time::sleep(QUIT_WAIT).await;
+            let _ = commands.send(Msg::QuitTimeout(run));
+        }));
+    }
+
+    /// Stop the time limit. The number of the run changes, so a message of the old timer does nothing.
+    fn stop_quit_timer(&mut self) {
+        self.quit_run += 1;
+        if let Some(timer) = self.quit_timer.take() {
+            timer.abort();
+        }
+    }
+
+    fn handle_message(&mut self, message: Msg) {
+        match message {
+            Msg::Command(command) => self.command(command),
+            Msg::Engine(deck, event) => {
+                let recorder = match deck {
+                    DeckId::Primary => Some(&self.primary),
+                    DeckId::Secondary => self.secondary.as_ref(),
+                };
+                if let Some(recorder) = recorder {
+                    recorder.record(&event);
+                }
+                if let EngineEvent::Position(sample) = &event
+                    && deck == self.controller.active_deck_id()
+                {
+                    self.clock_ns = sample.clock_ns;
+                }
+                self.controller.on_engine_event(deck, event);
             }
             Msg::PasswordRead {
                 run,
@@ -881,6 +1438,46 @@ impl Actor {
             }
             Msg::Sync { run, event } if run == self.sync_run => self.sync_event(event),
             Msg::ScrobbleTick => self.scrobbler.check(),
+            Msg::BookmarkDone {
+                epoch,
+                song_id,
+                saved,
+                result,
+            } if epoch == self.epoch => match result {
+                Ok(()) => {
+                    let code = if saved {
+                        NoticeCode::BookmarkSaved
+                    } else {
+                        NoticeCode::BookmarkDeleted
+                    };
+                    self.notice(code, song_id);
+                    self.send(Update::BookmarksChanged);
+                }
+                Err(error) => self.send(Update::BookmarkFailed(error.into())),
+            },
+            Msg::RadioDone {
+                epoch,
+                change,
+                result,
+            } if epoch == self.epoch => match result {
+                Ok(()) => {
+                    let (code, detail) = match change {
+                        RadioChange::Created => (NoticeCode::RadioStationCreated, String::new()),
+                        RadioChange::Updated(id) => (NoticeCode::RadioStationUpdated, id),
+                        RadioChange::Deleted(id) => (NoticeCode::RadioStationDeleted, id),
+                    };
+                    self.notice(code, detail);
+                    self.send(Update::RadioStationsChanged);
+                }
+                Err(error) => self.send(Update::RadioStationFailed(error.into())),
+            },
+            Msg::CrossfadeTick => self.controller.on_crossfade_tick(),
+            Msg::SleepTick(run) if run == self.sleep_tick_run => {
+                self.sleep.tick(self.now_ms(), self.controller.is_playing());
+            }
+            Msg::SleepRestore(run) if run == self.sleep_restore_run => {
+                self.sleep.on_restore_timeout();
+            }
             Msg::WentOnline => {
                 // The stored queue could not be read at the start. The queue that the user made in the meantime wins.
                 if self.restore_queue
@@ -913,7 +1510,33 @@ impl Actor {
                     }));
                 }
             }
-            Msg::FolderChoiceNeeded => self.notice(NoticeCode::FolderChoiceNeeded, String::new()),
+            Msg::FolderChoiceNeeded => {
+                // A pin that the core holds has the dialog already.
+                if self.pending_pin.is_none() {
+                    self.notice(NoticeCode::FolderChoiceNeeded, String::new());
+                }
+            }
+            Msg::OfflineSettingsChanged(settings) => {
+                self.send(Update::OfflineSettings(Self::stored_settings(&settings)));
+            }
+            Msg::StorageMoveProgress(progress) => self.move_progress = progress,
+            Msg::StorageMoveFinished {
+                ok,
+                cancelled,
+                error,
+            } => {
+                self.move_progress = MoveProgress::default();
+                self.send(Update::StorageMoveFinished {
+                    ok,
+                    cancelled,
+                    error,
+                });
+            }
+            Msg::RedownloadQueued(count) => match count {
+                1.. => self.notice(NoticeCode::RedownloadQueued, count.to_string()),
+                0 => self.notice(NoticeCode::RedownloadNothingToDo, String::new()),
+                _ => self.notice(NoticeCode::RedownloadFailed, String::new()),
+            },
             Msg::CachedLibrary { epoch, synced_at } if epoch == self.epoch => {
                 // A library that synced once is the cache that the core shows.
                 if synced_at.is_empty() {
@@ -993,9 +1616,20 @@ impl Actor {
                 }
             }
             Command::Pin { kind, item_id } => self.pin(kind, &item_id),
-            Command::Unpin { kind, item_id } => {
+            Command::Unpin { kind, item_id } => self.unpin(kind, &item_id),
+            Command::ConfirmFolder { directory } => self.confirm_folder(&directory),
+            Command::CancelFolderChoice => self.pending_pin = None,
+            Command::ChangeStorageDirectory { directory } => {
+                self.change_storage_directory(&directory);
+            }
+            Command::CancelStorageMove => {
                 if let Some(downloads) = &self.downloads {
-                    downloads.unpin(kind, &item_id);
+                    downloads.cancel_storage_move();
+                }
+            }
+            Command::RedownloadAll => {
+                if let Some(downloads) = &self.downloads {
+                    downloads.redownload_all();
                 }
             }
             Command::PauseDownloads => {
@@ -1041,8 +1675,19 @@ impl Actor {
             Command::Seek { position_ms } => self.controller.seek(position_ms),
             Command::SetVolume(percent) => self.controller.set_volume(percent),
             Command::SetSpeed(speed) => self.controller.set_speed(speed),
-            Command::SetShuffle(shuffle) => self.controller.set_shuffle(shuffle),
-            Command::SetRepeat(repeat) => self.controller.set_repeat(repeat),
+            Command::SetShuffle(shuffle) => {
+                self.controller.set_shuffle(shuffle);
+                // The song after the current one can change.
+                self.sleep.on_queue_changed(self.controller.queue());
+            }
+            Command::SetRepeat(repeat) => {
+                self.controller.set_repeat(repeat);
+                self.sleep.on_queue_changed(self.controller.queue());
+            }
+            // The actor does not set `stop_flag_seen` here: `check_stop_flag` tells the sleep timer about the change.
+            Command::SetStopAfterCurrent(stop) => self
+                .controller
+                .mutate_queue(|queue| queue.set_stop_after_current(stop)),
             Command::QueueAppend { song_ids } => {
                 let (songs, _) = self.resolve(&song_ids, 0);
                 self.controller.mutate_queue(|queue| queue.append(songs));
@@ -1082,6 +1727,86 @@ impl Actor {
             Command::SetRating { song_id, rating } => self.set_rating(song_id, rating),
             Command::SetRestoreQueue(restore) => self.restore_queue = restore,
             Command::SetQueueWriteInterval(seconds) => self.set_queue_write_interval(seconds),
+            Command::SetMaxStreamBitRate(kbps) => self.set_max_stream_bit_rate(kbps),
+            Command::SetLookupOnLrclib(enabled) => self.shared.set_lookup_on_lrclib(enabled),
+            Command::CreateBookmark {
+                song_id,
+                position_ms,
+                comment,
+            } => self.create_bookmark(song_id, position_ms, &comment),
+            Command::BookmarkCurrent { comment } => {
+                let song = self
+                    .controller
+                    .has_song()
+                    .then(|| self.controller.queue().current_song().cloned())
+                    .flatten();
+                if let Some(song) = song.filter(|song| !song.id.is_empty() && !song.is_radio()) {
+                    self.create_bookmark(song.id, self.controller.position_ms(), &comment);
+                }
+            }
+            Command::PlayRadio {
+                station_id,
+                name,
+                stream_url,
+                cover_art_id,
+            } => self.play_radio(station_id, name, &stream_url, cover_art_id),
+            Command::DeleteBookmark { song_id } => self.delete_bookmark(song_id),
+            Command::CreateRadioStation {
+                name,
+                stream_url,
+                home_page_url,
+            } => self.create_radio_station(&name, &stream_url, &home_page_url),
+            Command::UpdateRadioStation {
+                id,
+                name,
+                stream_url,
+                home_page_url,
+            } => self.update_radio_station(id, &name, &stream_url, &home_page_url),
+            Command::DeleteRadioStation { id } => self.delete_radio_station(id),
+            Command::PlayBookmark { song, position_ms } => self.play_bookmark(*song, position_ms),
+            Command::StartSleepTimer { minutes } => {
+                self.sleep
+                    .start_minutes(minutes, self.now_ms(), self.controller.is_playing());
+            }
+            Command::StartSleepTimerAtEnd(mode) => {
+                self.sleep.start_at_end(mode, self.controller.queue());
+            }
+            Command::CancelSleepTimer => self.sleep.cancel(),
+            Command::ToggleSleepTimer => {
+                self.sleep
+                    .toggle(self.now_ms(), self.controller.is_playing());
+            }
+            Command::SetCrossfadeSeconds(seconds) => self.controller.set_crossfade_seconds(seconds),
+            Command::SetReplayGain(settings) => self.controller.set_replay_gain(settings),
+            Command::SetEqualizerEnabled(enabled) => self.update_equalizer(EqSettings {
+                enabled,
+                ..self.equalizer
+            }),
+            Command::SetEqualizerPreamp(preamp_db) => self.update_equalizer(EqSettings {
+                preamp_db,
+                ..self.equalizer
+            }),
+            Command::SetEqualizerAutoHeadroom(auto_headroom) => {
+                self.update_equalizer(EqSettings {
+                    auto_headroom,
+                    ..self.equalizer
+                });
+            }
+            Command::SetEqualizerBand { band, gain_db } => {
+                if band < EqSettings::BANDS {
+                    let mut settings = self.equalizer;
+                    settings.gains_db[band] = gain_db;
+                    self.update_equalizer(settings);
+                }
+            }
+            Command::SetEqualizer(settings) => self.update_equalizer(settings),
+            Command::ApplyEqualizerPreset { id } => self.apply_equalizer_preset(&id),
+            Command::SetEqualizerUserPresets(presets) => {
+                self.user_presets = presets
+                    .into_iter()
+                    .filter(|preset| !preset.is_built_in())
+                    .collect();
+            }
         }
     }
 
@@ -1182,7 +1907,12 @@ impl Actor {
                 password,
                 Arc::clone(&transport),
             )),
-            native: Arc::new(NativeClient::new(profile.clone(), password, transport)),
+            native: Arc::new(NativeClient::new(
+                profile.clone(),
+                password,
+                Arc::clone(&transport),
+            )),
+            transport,
             library: None,
             scrobble: None,
             fresh: false,
@@ -1334,13 +2064,26 @@ impl Actor {
             offline: self.offline.clone(),
             downloads: self.downloads.clone(),
             lyrics: LyricsState::new(),
+            lrclib: self.lrclib.clone(),
+            covers: Arc::new(CoverArtCache::new(
+                Arc::clone(&server.subsonic),
+                Arc::clone(&server.transport),
+                Path::new(&self.cache_dir)
+                    .join(&server.profile.id)
+                    .join("covers"),
+                self.downloads
+                    .as_ref()
+                    .map(|downloads| Arc::clone(downloads.local_files())),
+            )),
         })));
         if let Some(downloads) = &self.downloads {
-            // The offline files of the new server. The lyrics source of the offline cache is not ported yet.
+            // The offline files of the new server. The downloader stores the lyrics that the lookup of the core finds.
             downloads.set_server(
                 Some(library.handle()),
                 Some(Arc::clone(&server.subsonic)),
-                None,
+                Some(Arc::new(OfflineLyricsFetcher::new(Arc::downgrade(
+                    &self.shared,
+                )))),
                 &server.profile.id,
             );
         }
@@ -1558,6 +2301,209 @@ impl Actor {
             write.await;
             let _ = commands.send(Msg::LibraryTouched { epoch });
         });
+    }
+
+    /// The client of the server for a call that changes data on the server. In offline mode the core sends a notice.
+    fn client_for_write(&self) -> Option<Arc<SubsonicClient>> {
+        let server = self.server.as_ref()?;
+        if self
+            .offline
+            .as_ref()
+            .is_none_or(|offline| offline.is_offline())
+        {
+            self.notice(NoticeCode::OfflineNotPossible, String::new());
+            return None;
+        }
+        Some(Arc::clone(&server.subsonic))
+    }
+
+    fn create_bookmark(&self, song_id: String, position_ms: i64, comment: &str) {
+        if song_id.is_empty() {
+            return;
+        }
+        let Some(client) = self.client_for_write() else {
+            return;
+        };
+        let call = client.create_bookmark(&song_id, position_ms.max(0), comment.trim());
+        self.bookmark_call(song_id, true, call);
+    }
+
+    fn delete_bookmark(&self, song_id: String) {
+        if song_id.is_empty() {
+            return;
+        }
+        let Some(client) = self.client_for_write() else {
+            return;
+        };
+        let call = client.delete_bookmark(&song_id);
+        self.bookmark_call(song_id, false, call);
+    }
+
+    fn bookmark_call(
+        &self,
+        song_id: String,
+        saved: bool,
+        call: impl Future<Output = ApiResult<()>> + Send + 'static,
+    ) {
+        let (commands, epoch) = (self.commands.clone(), self.epoch);
+        self.handle.spawn(async move {
+            let result = call.await;
+            let _ = commands.send(Msg::BookmarkDone {
+                epoch,
+                song_id,
+                saved,
+                result,
+            });
+        });
+    }
+
+    /// The checks of a radio station that the user made: the name and the stream address are needed, and a home page address must be
+    /// valid when it is not empty. The result holds the values that go to the server. A failed check sends a notice.
+    fn checked_station(
+        &self,
+        name: &str,
+        stream_url: &str,
+        home_page_url: &str,
+    ) -> Option<(String, String, String)> {
+        let name = name.trim().to_owned();
+        let stream_url = normalized_http_url(stream_url);
+        if name.is_empty() || stream_url.is_empty() {
+            self.notice(NoticeCode::RadioInputInvalid, String::new());
+            return None;
+        }
+        let home_page_url = if home_page_url.trim().is_empty() {
+            String::new()
+        } else {
+            let normalized = normalized_http_url(home_page_url);
+            if normalized.is_empty() {
+                self.notice(NoticeCode::RadioHomePageInvalid, String::new());
+                return None;
+            }
+            normalized
+        };
+        Some((name, stream_url, home_page_url))
+    }
+
+    fn create_radio_station(&self, name: &str, stream_url: &str, home_page_url: &str) {
+        if self.server.is_none() {
+            return;
+        }
+        let Some(client) = self.client_for_write() else {
+            return;
+        };
+        let Some((name, stream_url, home_page_url)) =
+            self.checked_station(name, stream_url, home_page_url)
+        else {
+            return;
+        };
+        let call = client.create_internet_radio_station(&name, &stream_url, &home_page_url);
+        self.radio_call(RadioChange::Created, call);
+    }
+
+    fn update_radio_station(&self, id: String, name: &str, stream_url: &str, home_page_url: &str) {
+        if id.is_empty() || self.server.is_none() {
+            return;
+        }
+        let Some(client) = self.client_for_write() else {
+            return;
+        };
+        let Some((name, stream_url, home_page_url)) =
+            self.checked_station(name, stream_url, home_page_url)
+        else {
+            return;
+        };
+        let call = client.update_internet_radio_station(&id, &name, &stream_url, &home_page_url);
+        self.radio_call(RadioChange::Updated(id), call);
+    }
+
+    fn delete_radio_station(&self, id: String) {
+        if id.is_empty() || self.server.is_none() {
+            return;
+        }
+        let Some(client) = self.client_for_write() else {
+            return;
+        };
+        let call = client.delete_internet_radio_station(&id);
+        self.radio_call(RadioChange::Deleted(id), call);
+    }
+
+    fn radio_call(
+        &self,
+        change: RadioChange,
+        call: impl Future<Output = ApiResult<()>> + Send + 'static,
+    ) {
+        let (commands, epoch) = (self.commands.clone(), self.epoch);
+        self.handle.spawn(async move {
+            let result = call.await;
+            let _ = commands.send(Msg::RadioDone {
+                epoch,
+                change,
+                result,
+            });
+        });
+    }
+
+    fn play_radio(
+        &mut self,
+        station_id: String,
+        name: String,
+        stream_url: &str,
+        cover_art_id: String,
+    ) {
+        if self.client_for_write().is_none() {
+            return;
+        }
+        let address = normalized_http_url(stream_url);
+        if address.is_empty() {
+            self.notice(NoticeCode::RadioAddressInvalid, String::new());
+            return;
+        }
+        let song = Song {
+            id: if station_id.is_empty() {
+                address.clone()
+            } else {
+                station_id
+            },
+            title: name,
+            stream_url: address,
+            cover_art_id,
+            ..Song::default()
+        };
+        self.controller.play_songs(vec![song], 0);
+    }
+
+    fn play_bookmark(&mut self, song: Song, position_ms: i64) {
+        if song.id.is_empty() {
+            return;
+        }
+        let is_current = self.controller.has_song()
+            && self
+                .controller
+                .queue()
+                .current_song()
+                .is_some_and(|current| current.id == song.id);
+        if is_current {
+            self.controller.seek(position_ms);
+            if !self.controller.is_playing() {
+                self.controller.play();
+            }
+            return;
+        }
+        self.controller.play_songs(vec![song], 0);
+        if position_ms > 0 {
+            self.controller.seek(position_ms);
+        }
+    }
+
+    fn set_max_stream_bit_rate(&mut self, kbps: i32) {
+        if kbps == self.shared.max_bit_rate.load(Ordering::Relaxed)
+            || !STREAM_BIT_RATES.contains(&kbps)
+        {
+            return;
+        }
+        self.shared.max_bit_rate.store(kbps, Ordering::Relaxed);
+        // The address of the next song holds the limit.
+        self.controller.refresh_next();
     }
 
     fn set_queue_write_interval(&mut self, seconds: i32) {
@@ -1874,6 +2820,7 @@ impl Actor {
         if let Some(downloads) = &self.downloads {
             downloads.set_server(None, None, None, "");
         }
+        self.pending_pin = None;
         self.session.awaiting_server = false;
         self.epoch += 1;
         self.session.last_sync = None;

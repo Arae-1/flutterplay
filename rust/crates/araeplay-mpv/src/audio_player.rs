@@ -38,6 +38,7 @@ enum Command {
     SetSpeed(f64),
     SetVolume(f32),
     SetEqualizer(Option<EqSettings>),
+    SetGain(f64),
     SetAnalysisEnabled(bool),
     RequestAnalysis,
     Quit,
@@ -94,6 +95,7 @@ impl Worker {
             Command::SetEqualizer(settings) => {
                 self.player.set_equalizer(&settings.unwrap_or_default());
             }
+            Command::SetGain(gain_db) => self.player.set_gain(gain_db),
             Command::SetAnalysisEnabled(enabled) => self.player.set_analysis_enabled(enabled),
             Command::RequestAnalysis => self.player.request_analysis(),
             Command::Quit => return false,
@@ -281,5 +283,9 @@ impl AudioPlayer for MpvAudioPlayer {
 
     fn set_equalizer(&self, eq: Option<EqSettings>) {
         self.send(Command::SetEqualizer(eq));
+    }
+
+    fn set_gain(&self, gain_db: f64) {
+        self.send(Command::SetGain(gain_db));
     }
 }

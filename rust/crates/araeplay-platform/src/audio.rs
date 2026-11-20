@@ -131,6 +131,18 @@ pub trait AudioPlayer: Send + Sync {
     fn set_speed(&self, speed: f64);
     fn set_volume(&self, volume: f32);
     fn set_equalizer(&self, eq: Option<EqSettings>);
+
+    /// Change the ReplayGain of the file that plays, in dB. The gain of a file comes with `LoadRequest::replaygain_db`.
+    /// The core can call this with the same value more than once: the player shall skip a value that it has already. A player
+    /// that cannot change the gain of a file that plays keeps the default, which does nothing. The new gain then applies at the
+    /// next load.
+    fn set_gain(&self, _gain_db: f64) {}
+
+    /// True when the player can seek to the position now, without a new load. A stream that cannot seek gives false: the core
+    /// then loads a stream that starts at the position (a transcoded stream). The default is true.
+    fn can_seek_to(&self, _position_ms: u64) -> bool {
+        true
+    }
 }
 
 /// Sink that receives events pushed from the platform audio engine.

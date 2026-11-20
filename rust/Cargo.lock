@@ -78,6 +78,8 @@ dependencies = [
  "araeplay_types",
  "futures-util",
  "rusqlite",
+ "serde_json",
+ "sha1",
  "tempfile",
  "tokio",
 ]

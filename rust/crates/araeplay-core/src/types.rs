@@ -10,7 +10,11 @@ use araeplay_platform::{AudioPlayer, Paths, PlayerEvents, SecretStore};
 use araeplay_queue::{QueueEntry, RepeatMode};
 use araeplay_types::{ApiError, ErrorKind, ItemKind, Song};
 
-pub use araeplay_offline::{FileProgress, Overview, PinError, PinKind, StopReason};
+pub use araeplay_offline::{
+    FileProgress, MoveProgress, Overview, PinError, PinKind, RootProblem, StopReason,
+    StorageMoveError,
+};
+pub use araeplay_playback::{EqSettings, EqualizerPreset, ReplayGainSettings, SleepTimerMode};
 
 use crate::listdiff::ListDiff;
 
@@ -35,6 +39,9 @@ pub struct Platform {
     pub paths: Arc<dyn Paths>,
     pub secrets: Arc<dyn SecretStore>,
     pub player: PlayerFactory,
+    /// The second player for the crossfade. Without it the core cannot crossfade, and the crossfade time has no effect.
+    /// The core gives it the sink for its events, like the first player.
+    pub secondary_player: Option<PlayerFactory>,
     /// The HTTP transport. `None` selects the transport on reqwest.
     pub transport: Option<Arc<dyn HttpTransport>>,
 }
@@ -45,6 +52,8 @@ pub enum ErrorCode {
     /// An API call failed. The `ErrorKind` tells why.
     Api(ErrorKind),
     NoServer,
+    /// The action needs the server, and the core is in offline mode.
+    Offline,
     /// The application database cannot be opened. The detail is the reason.
     AppDatabaseOpenFailed,
     PasswordNotSaved,
@@ -197,6 +206,28 @@ pub struct DownloadsState {
     pub paused: bool,
     /// The user chose the folder of the offline files.
     pub storage_chosen: bool,
+    /// The offline files move to a new folder.
+    pub moving: bool,
+    /// The progress of the move. All values are 0 when no move runs.
+    pub move_progress: MoveProgress,
+    /// The pin that waits for the choice of the folder. The core starts it after `Command::ConfirmFolder`.
+    pub pending_pin: Option<PinRequest>,
+}
+
+/// A request to make an item available offline.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PinRequest {
+    pub kind: PinKind,
+    pub item_id: String,
+}
+
+/// The settings of the offline files, as the UI stores them. They have the same values as `Command::SetOfflineSettings`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredOfflineSettings {
+    /// Empty when the folder is the default folder.
+    pub storage_directory: String,
+    pub quality_key: String,
+    pub storage_chosen: bool,
 }
 
 /// A pin that the core could not store.
@@ -205,6 +236,31 @@ pub struct PinFailure {
     pub kind: PinKind,
     pub item_id: String,
     pub error: PinError,
+}
+
+/// The state of the equalizer.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct EqualizerState {
+    pub settings: EqSettings,
+    /// The id of the built-in or user preset that has the same preamp and gains as the settings.
+    /// A built-in preset wins over a user preset.
+    pub current_preset: Option<String>,
+}
+
+/// The state of the sleep timer. The UI makes the texts from these values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SleepTimerState {
+    pub mode: SleepTimerMode,
+    /// The seconds that are left in the mode `Time`. 0 in the other modes.
+    pub remaining_seconds: i32,
+    /// The volume goes down before the end of the timer.
+    pub fading: bool,
+    /// The minutes of the last timer that the user started. A toggle starts it again.
+    pub last_minutes: i32,
+    /// A timer with a time can start.
+    pub time_available: bool,
+    /// A timer that ends at the end of the song, the album, or the queue can start.
+    pub end_available: bool,
 }
 
 /// The state of scrobbling.
@@ -239,6 +295,11 @@ pub struct PlayerState {
     pub has_next: bool,
     pub shuffle: bool,
     pub repeat: RepeatMode,
+    /// The seconds of the crossfade between two songs. 0 means off.
+    pub crossfade_seconds: i32,
+    /// The playback stops after the current song ends. The sleep timer and the user set the flag. The controller clears it
+    /// when it stops.
+    pub stop_after_current: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -248,10 +309,32 @@ pub enum NoticeCode {
     /// The queue skipped songs that cannot play. The detail is the number.
     SongsSkipped,
     NoSongCanPlay,
-    /// A pin is not possible in offline mode.
+    /// A pin, a bookmark, or a radio station is not possible in offline mode.
     OfflineNotPossible,
+    /// The server stored a bookmark. The detail is the id of the song.
+    BookmarkSaved,
+    /// The server deleted a bookmark. The detail is the id of the song.
+    BookmarkDeleted,
+    /// The address of a radio station is not an http or https address with a host.
+    RadioAddressInvalid,
+    /// The server queued songs for a new download in the quality of the settings. The detail is the number of the songs.
+    RedownloadQueued,
+    /// All songs have the quality of the settings already.
+    RedownloadNothingToDo,
+    /// The library cache failed, so the core could not queue the songs.
+    RedownloadFailed,
     /// The user must choose the folder of the offline files first. The core did not start the pin.
     FolderChoiceNeeded,
+    /// The name or the stream address of a radio station is missing or not valid. The core sent nothing to the server.
+    RadioInputInvalid,
+    /// The home page address of a radio station is not an http or https address with a host.
+    RadioHomePageInvalid,
+    /// The server created a radio station.
+    RadioStationCreated,
+    /// The server changed a radio station. The detail is the id of the station.
+    RadioStationUpdated,
+    /// The server deleted a radio station. The detail is the id of the station.
+    RadioStationDeleted,
 }
 
 /// An event for the user, with a code and the parameters. The UI translates it.
@@ -284,9 +367,31 @@ pub enum Update {
     Session(SessionState),
     Player(PlayerState),
     Scrobble(ScrobbleState),
+    /// The ReplayGain settings after the limits. The core sends them at the start and after each change.
+    ReplayGain(ReplayGainSettings),
+    Equalizer(EqualizerState),
+    SleepTimer(SleepTimerState),
+    /// The bookmarks on the server changed. The UI reads them again with `Core::bookmarks`.
+    BookmarksChanged,
+    /// The server refused to store or delete a bookmark.
+    BookmarkFailed(CoreError),
+    /// The radio stations on the server changed. The UI reads them again with `Core::radio_stations`.
+    RadioStationsChanged,
+    /// The server refused to create, change, or delete a radio station.
+    RadioStationFailed(CoreError),
     Offline(OfflineState),
     Downloads(DownloadsState),
     PinFailed(PinFailure),
+    /// The settings of the offline files changed in the core (the user chose a folder, or a move ended). The UI shall store them.
+    OfflineSettings(StoredOfflineSettings),
+    /// The folder that `Command::ConfirmFolder` got is not usable. The pin request stays.
+    FolderRejected(RootProblem),
+    /// A move of the offline files ended, or it did not start. `cancelled` is true when the user stopped it.
+    StorageMoveFinished {
+        ok: bool,
+        cancelled: bool,
+        error: StorageMoveError,
+    },
     MarkFailed(MarkFailure),
     Queue(ListDiff<QueueEntry>),
     /// The library cache changed. The UI pulls its pages again.
@@ -335,6 +440,8 @@ pub enum Command {
     SetSpeed(f64),
     SetShuffle(bool),
     SetRepeat(RepeatMode),
+    /// Set the flag "stop after the current song". The flag ends when the playback stops.
+    SetStopAfterCurrent(bool),
     QueueAppend {
         song_ids: Vec<String>,
     },
@@ -375,6 +482,22 @@ pub enum Command {
         kind: PinKind,
         item_id: String,
     },
+    /// Use this folder for the offline files. It is the answer to `NoticeCode::FolderChoiceNeeded`: the core stores the folder
+    /// (`Update::OfflineSettings`) and starts the pin that waited. When the folder is already chosen, only the pin starts.
+    /// A folder that is not usable gives `Update::FolderRejected`, and the pin stays.
+    ConfirmFolder {
+        directory: String,
+    },
+    /// The user closed the dialog of the folder. The pin that waited is dropped.
+    CancelFolderChoice,
+    /// Move the offline files to another folder. Before the first choice this is the same as `ConfirmFolder`. During a move it does
+    /// nothing. The end comes as `Update::StorageMoveFinished`, and the new folder as `Update::OfflineSettings`.
+    ChangeStorageDirectory {
+        directory: String,
+    },
+    CancelStorageMove,
+    /// Download the files again that do not have the quality of the settings. The answer is a notice.
+    RedownloadAll,
     PauseDownloads,
     ResumeDownloads,
     /// Try the failed downloads again.
@@ -384,6 +507,97 @@ pub enum Command {
     /// The seconds between two writes of the queue to the server while a song plays: 5, 10, 15, 30, or 60.
     /// Another value does nothing.
     SetQueueWriteInterval(i32),
+    /// The most kilobits per second that a stream may have: 0 (no limit), 64, 96, 128, 192, 256, or 320. Another value does
+    /// nothing. The server transcodes a song above the limit.
+    SetMaxStreamBitRate(i32),
+    /// Look up lyrics on lrclib.net when the server has none. Off by default. The UI sends the stored setting at the start. A
+    /// request to lrclib.net holds only the artist, the title, the album, and the length of the song. The core forgets the
+    /// lyrics that it kept, so the next lookup uses the new setting.
+    SetLookupOnLrclib(bool),
+    /// The seconds of the crossfade between two songs, from 0 (off) to 12. The core limits the value.
+    /// A crossfade needs `Platform::secondary_player`.
+    SetCrossfadeSeconds(i32),
+    /// Set the ReplayGain options. The core limits the preamp and the fallback gain to their ranges.
+    /// The new gain applies to the song that plays, if the player can change its gain (`AudioPlayer::set_gain`). Else it applies
+    /// to the song that loads next.
+    SetReplayGain(ReplayGainSettings),
+    /// Turn the equalizer on or off.
+    /// Start the sleep timer for a time, from 1 to 720 minutes. The core limits the value. The playback pauses at the end.
+    /// The volume goes down in the last 5 seconds.
+    StartSleepTimer {
+        minutes: i32,
+    },
+    /// Start a sleep timer that stops the playback at the end of the song, of the album, or of the queue.
+    /// The modes `Off` and `Time` do nothing.
+    StartSleepTimerAtEnd(SleepTimerMode),
+    CancelSleepTimer,
+    /// Cancel the timer when one runs. Else start it with the minutes of the last timer.
+    ToggleSleepTimer,
+    /// Store a bookmark for a song at a position on the server. The position is cut at 0. The comment is trimmed.
+    /// A bookmark of the same song on the server is replaced. Not possible in offline mode.
+    CreateBookmark {
+        song_id: String,
+        position_ms: i64,
+        comment: String,
+    },
+    /// Store a bookmark for the current song at the current position. A radio item has no bookmark.
+    BookmarkCurrent {
+        comment: String,
+    },
+    DeleteBookmark {
+        song_id: String,
+    },
+    /// Play the song of a bookmark from its position. When the song is the current song, the playback only seeks.
+    PlayBookmark {
+        song: Box<Song>,
+        position_ms: i64,
+    },
+    /// Play an internet radio station: the queue gets this one item. The id of the item is the id of the station, or the
+    /// address when the id is empty. Not possible in offline mode. A station with an address that is not http or https
+    /// gives `NoticeCode::RadioAddressInvalid`.
+    PlayRadio {
+        station_id: String,
+        name: String,
+        stream_url: String,
+        cover_art_id: String,
+    },
+    /// Create a radio station on the server. The name is trimmed. The stream address must be an http or https address with a host.
+    /// The home page address can be empty. Not possible in offline mode.
+    CreateRadioStation {
+        name: String,
+        stream_url: String,
+        home_page_url: String,
+    },
+    /// Change a radio station on the server. The same rules as for `CreateRadioStation` apply. An empty id does nothing.
+    UpdateRadioStation {
+        id: String,
+        name: String,
+        stream_url: String,
+        home_page_url: String,
+    },
+    /// Delete a radio station on the server. An empty id does nothing. Not possible in offline mode.
+    DeleteRadioStation {
+        id: String,
+    },
+    SetEqualizerEnabled(bool),
+    /// Set the preamp in dB. The core limits it to its range.
+    SetEqualizerPreamp(f64),
+    SetEqualizerAutoHeadroom(bool),
+    /// Set the gain of one band in dB, from band 0 (31 Hz) to band 9 (16 kHz). The core limits the gain. Another band does nothing.
+    SetEqualizerBand {
+        band: usize,
+        gain_db: f64,
+    },
+    /// Set all values of the equalizer. The UI sends the stored settings at the start.
+    SetEqualizer(EqSettings),
+    /// Take the preamp and the gains of a built-in preset or of a user preset. The enabled flag and the auto headroom stay.
+    /// An unknown id does nothing.
+    ApplyEqualizerPreset {
+        id: String,
+    },
+    /// The user presets (ids that start with `user:`). The UI keeps and stores them. It sends the list at the start and after each
+    /// change. A preset whose id does not start with `user:` is ignored.
+    SetEqualizerUserPresets(Vec<EqualizerPreset>),
     /// Star a song, an album, or an artist. The mark shows at once. The write waits for the server when the core is offline.
     Star {
         kind: ItemKind,

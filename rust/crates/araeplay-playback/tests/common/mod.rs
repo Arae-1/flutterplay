@@ -366,6 +366,17 @@ impl AudioPlayer for FakePlayer {
         self.inner.lock().expect("lock").caps
     }
 
+    fn set_gain(&self, gain_db: f64) {
+        self.inner.lock().expect("lock").gain_db = gain_db;
+    }
+
+    fn can_seek_to(&self, position_ms: u64) -> bool {
+        match self.inner.lock().expect("lock").seekable_until_ms {
+            Some(limit) => position_ms as i64 <= limit,
+            None => true,
+        }
+    }
+
     fn load(&self, req: LoadRequest) {
         if req.url.is_empty() {
             self.stop();
@@ -453,23 +464,12 @@ impl DeckPlayer for FakePlayer {
         self.inner.lock().expect("lock").next = next;
     }
 
-    fn set_gain(&self, gain_db: f64) {
-        self.inner.lock().expect("lock").gain_db = gain_db;
-    }
-
     fn set_muted(&self, muted: bool) {
         self.inner.lock().expect("lock").muted = muted;
     }
 
     fn set_pitch_correction(&self, enabled: bool) {
         self.inner.lock().expect("lock").pitch_correction = enabled;
-    }
-
-    fn can_seek_to(&self, position_ms: u64) -> bool {
-        match self.inner.lock().expect("lock").seekable_until_ms {
-            Some(limit) => position_ms as i64 <= limit,
-            None => true,
-        }
     }
 
     fn audio_pts_ms(&self) -> Option<i64> {
