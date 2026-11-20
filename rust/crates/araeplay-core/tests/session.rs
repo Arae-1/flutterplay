@@ -277,8 +277,8 @@ async fn a_scripted_session_logs_in_browses_and_plays() {
         .albums(LibraryQuery::default(), page(0))
         .await
         .expect("albums");
-    assert_eq!(albums.items.len(), 2);
-    assert_eq!(albums.total_count, 2);
+    assert_eq!(albums.items.len(), 4);
+    assert_eq!(albums.total_count, 4);
     let artists = core
         .artists(LibraryQuery::default(), page(0))
         .await
@@ -288,18 +288,18 @@ async fn a_scripted_session_logs_in_browses_and_plays() {
         .songs(LibraryQuery::default(), page(0))
         .await
         .expect("songs");
-    assert_eq!(songs.items.len(), 4);
+    assert_eq!(songs.items.len(), 16);
     let in_album = LibraryQuery {
         album_id: albums.items[0].id.clone(),
         ..LibraryQuery::default()
     };
     let album_songs = core.songs(in_album, page(0)).await.expect("album songs");
-    assert!(!album_songs.items.is_empty() && album_songs.items.len() < 4);
+    assert_eq!(album_songs.items.len(), 4);
     let last = core
         .songs(LibraryQuery::default(), page(3))
         .await
         .expect("last page");
-    assert_eq!((last.items.len(), last.total_count), (1, 4));
+    assert_eq!((last.items.len(), last.total_count), (13, 16));
 
     // Search goes to the server.
     let title = songs.items[0].title.clone();
@@ -317,6 +317,7 @@ async fn a_scripted_session_logs_in_browses_and_plays() {
     let ids: Vec<String> = songs
         .items
         .iter()
+        .take(4)
         .rev()
         .map(|song| song.id.clone())
         .collect();
@@ -475,7 +476,7 @@ async fn a_saved_profile_opens_again_and_forget_removes_it() {
         .songs(LibraryQuery::default(), page(0))
         .await
         .expect("songs");
-    assert_eq!(songs.items.len(), 4);
+    assert_eq!(songs.items.len(), 16);
 
     // A refresh with the same scan state skips the content steps but ends cleanly.
     let revision = client.revision;
