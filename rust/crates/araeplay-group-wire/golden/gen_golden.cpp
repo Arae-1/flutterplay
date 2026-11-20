@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Reference bytes of the group wire layer of the C++ code (src/group, protocol araeplay/4).
 //
+// Source of golden.txt and of the check: the C++ code of commit 1c40c19 and Qt 6.11.2. The generator
+// compiles the files of src/group by path. The C++ wire code goes away when the Rust crate replaces it
+// (and M4 changes the transport and CPace files that are linked). To make the file again, check out
+// that commit in another directory (git worktree add DIR 1c40c19) and build the generator there.
+//
 // Build, from the root of the repository (needs Qt 6 Core, Network, WebSockets, and libsodium; no Rust):
 //   cmake -S rust/crates/araeplay-group-wire/golden -B build-golden -G Ninja -DCMAKE_BUILD_TYPE=Debug
 //   nice -n 10 ninja -C build-golden gen_golden

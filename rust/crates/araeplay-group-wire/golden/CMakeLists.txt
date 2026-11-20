@@ -14,6 +14,7 @@ find_package(Qt6 REQUIRED COMPONENTS Core Network WebSockets)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(SODIUM REQUIRED IMPORTED_TARGET libsodium)
 
+# The sources must be those of commit 1c40c19 (the C++ wire code before the Rust port). See gen_golden.cpp.
 # src/group, from the directory of this file (rust/crates/araeplay-group-wire/golden).
 cmake_path(ABSOLUTE_PATH CMAKE_CURRENT_LIST_DIR NORMALIZE OUTPUT_VARIABLE golden_dir)
 cmake_path(APPEND golden_dir "../../../../src" OUTPUT_VARIABLE src_dir)
