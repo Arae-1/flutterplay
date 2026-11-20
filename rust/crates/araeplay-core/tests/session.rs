@@ -365,12 +365,17 @@ async fn a_scripted_session_logs_in_browses_and_plays() {
     .await;
     core.send(Command::Next);
     eventually("the second load", || player.load_count() == 2).await;
+    // The player was paused: the next song loads paused and stays paused (as in the C++ controller).
+    assert!(player.loads.lock().expect("lock")[1].start_paused);
     player.ready(0);
     client
         .until("the next song", |c| {
-            c.player.queue_index == Some(2) && c.player.playing
+            c.player.queue_index == Some(2) && !c.player.loading
         })
         .await;
+    assert!(!client.player.playing);
+    core.send(Command::Resume);
+    client.until("playing", |c| c.player.playing).await;
 
     // Queue edits come as diffs with stable ids.
     let removed = client.queue[3].id;
