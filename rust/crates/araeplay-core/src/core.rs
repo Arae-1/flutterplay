@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
@@ -42,6 +42,7 @@ use crate::listdiff::ListDiff;
 use crate::lyrics::LyricsState;
 use crate::queue_sync::SyncTimers;
 use crate::scrobble::{ScrobbleAction, ScrobbleTarget, Scrobbler};
+use crate::stream_urls::STREAM_BIT_RATES;
 use crate::sync::{LibrarySync, STATE_SYNCED_AT, SyncEvent, now_iso_utc};
 use crate::types::{
     Command, CoreConfig, CoreError, DownloadsState, ErrorCode, MarkChange, MarkFailure, Notice,
@@ -116,10 +117,12 @@ pub(crate) struct ServerHandles {
 #[derive(Default)]
 pub(crate) struct Shared {
     server: RwLock<Option<Arc<ServerHandles>>>,
+    /// The maximum bit rate of the streams in kilobits per second. 0 means no limit. The providers of the controller read it.
+    pub(crate) max_bit_rate: AtomicI32,
 }
 
 impl Shared {
-    fn get(&self) -> Option<Arc<ServerHandles>> {
+    pub(crate) fn get(&self) -> Option<Arc<ServerHandles>> {
         self.server
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -164,13 +167,10 @@ impl Core {
         }));
         let mut controller = PlaybackController::new(deck.clone(), PlayQueue::new());
         let provider = Arc::clone(&shared);
-        controller.set_stream_url_provider(Some(Box::new(move |song| {
-            // The maximum bit rate is 0 until the playback settings exist in the core.
-            provider
-                .get()
-                .and_then(|server| server.subsonic.stream_url(&song.id, 0, 0, "").ok())
-                .map(String::from)
-                .unwrap_or_default()
+        controller.set_stream_url_provider(Some(Box::new(move |song| provider.stream_url(song))));
+        let provider = Arc::clone(&shared);
+        controller.set_seek_url_provider(Some(Box::new(move |song, offset_seconds| {
+            provider.seek_url(song, offset_seconds)
         })));
 
         let transport = match platform.transport {
@@ -1082,6 +1082,7 @@ impl Actor {
             Command::SetRating { song_id, rating } => self.set_rating(song_id, rating),
             Command::SetRestoreQueue(restore) => self.restore_queue = restore,
             Command::SetQueueWriteInterval(seconds) => self.set_queue_write_interval(seconds),
+            Command::SetMaxStreamBitRate(kbps) => self.set_max_stream_bit_rate(kbps),
         }
     }
 
@@ -1558,6 +1559,17 @@ impl Actor {
             write.await;
             let _ = commands.send(Msg::LibraryTouched { epoch });
         });
+    }
+
+    fn set_max_stream_bit_rate(&mut self, kbps: i32) {
+        if kbps == self.shared.max_bit_rate.load(Ordering::Relaxed)
+            || !STREAM_BIT_RATES.contains(&kbps)
+        {
+            return;
+        }
+        self.shared.max_bit_rate.store(kbps, Ordering::Relaxed);
+        // The address of the next song holds the limit.
+        self.controller.refresh_next();
     }
 
     fn set_queue_write_interval(&mut self, seconds: i32) {

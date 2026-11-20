@@ -384,6 +384,9 @@ pub enum Command {
     /// The seconds between two writes of the queue to the server while a song plays: 5, 10, 15, 30, or 60.
     /// Another value does nothing.
     SetQueueWriteInterval(i32),
+    /// The most kilobits per second that a stream may have: 0 (no limit), 64, 96, 128, 192, 256, or 320. Another value does
+    /// nothing. The server transcodes a song above the limit.
+    SetMaxStreamBitRate(i32),
     /// Star a song, an album, or an artist. The mark shows at once. The write waits for the server when the core is offline.
     Star {
         kind: ItemKind,

@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The addresses that the player opens: the stream of a song and the stream that starts at an offset.
+//! The addresses hold the login token. They go to the player and nowhere else.
+
+use std::sync::atomic::Ordering;
+
+use araeplay_types::Song;
+
+use crate::core::Shared;
+
+/// The values of the maximum stream bit rate that the user can set, in kilobits per second. 0 means no limit.
+pub(crate) const STREAM_BIT_RATES: [i32; 7] = [0, 64, 96, 128, 192, 256, 320];
+
+impl Shared {
+    /// The address of the stream of a song. It is empty in offline mode, because the player opens no address then.
+    pub(crate) fn stream_url(&self, song: &Song) -> String {
+        let Some(server) = self.get() else {
+            return String::new();
+        };
+        if server
+            .offline
+            .as_ref()
+            .is_some_and(|mode| mode.is_offline())
+        {
+            return String::new();
+        }
+        let max_bit_rate = self.max_bit_rate.load(Ordering::Relaxed);
+        server
+            .subsonic
+            .stream_url(&song.id, max_bit_rate, 0, "")
+            .map(String::from)
+            .unwrap_or_default()
+    }
+
+    /// The address of a stream that starts `offset_seconds` into the song, or an empty text when the song needs no such stream.
+    /// A stream that the server sends as it is can seek by bytes. The server transcodes a song when its bit rate is above the
+    /// limit. A song without a bit rate is treated like a song that the server sends as it is, because an offset on such a
+    /// stream would start the song at the wrong place.
+    pub(crate) fn seek_url(&self, song: &Song, offset_seconds: i32) -> String {
+        let Some(server) = self.get() else {
+            return String::new();
+        };
+        let max_bit_rate = self.max_bit_rate.load(Ordering::Relaxed);
+        if server
+            .offline
+            .as_ref()
+            .is_some_and(|mode| mode.is_offline())
+            || !server.subsonic.capabilities().transcode_offset
+            || max_bit_rate <= 0
+            || song.bit_rate <= max_bit_rate
+        {
+            return String::new();
+        }
+        server
+            .subsonic
+            .stream_url(&song.id, max_bit_rate, offset_seconds, "")
+            .map(String::from)
+            .unwrap_or_default()
+    }
+}

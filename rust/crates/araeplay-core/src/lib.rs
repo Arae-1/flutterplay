@@ -14,6 +14,7 @@ mod lyrics;
 mod queries;
 mod queue_sync;
 mod scrobble;
+mod stream_urls;
 mod sync;
 #[cfg(test)]
 mod testing;

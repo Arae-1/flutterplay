@@ -78,6 +78,42 @@ impl AudioPlayer for SilentPlayer {
     fn set_equalizer(&self, _: Option<EqSettings>) {}
 }
 
+/// What a `RecordingPlayer` was asked to do.
+#[derive(Default)]
+struct PlayerCalls {
+    loads: Vec<LoadRequest>,
+    equalizers: Vec<Option<EqSettings>>,
+    volumes: Vec<f32>,
+}
+
+/// A player that records its calls. The tests choose the capabilities.
+struct RecordingPlayer {
+    events: Arc<dyn PlayerEvents>,
+    calls: Arc<Mutex<PlayerCalls>>,
+    caps: PlayerCaps,
+}
+
+impl AudioPlayer for RecordingPlayer {
+    fn capabilities(&self) -> PlayerCaps {
+        self.caps
+    }
+    fn load(&self, req: LoadRequest) {
+        if !req.url.is_empty() {
+            self.events.state(EngineState::Loading);
+        }
+        self.calls.lock().expect("lock").loads.push(req);
+    }
+    fn set_paused(&self, _: bool) {}
+    fn seek(&self, _: u64) {}
+    fn set_speed(&self, _: f64) {}
+    fn set_volume(&self, volume: f32) {
+        self.calls.lock().expect("lock").volumes.push(volume);
+    }
+    fn set_equalizer(&self, eq: Option<EqSettings>) {
+        self.calls.lock().expect("lock").equalizers.push(eq);
+    }
+}
+
 /// A core with a mock transport. It reads the updates and keeps the state that they build.
 struct Harness {
     core: Core,
@@ -103,12 +139,46 @@ impl Harness {
 
     /// The commands go to the core before the connect.
     fn connected_with(transport: Arc<RecordingTransport>, commands: &[Command]) -> Self {
+        Self::connected_with_player(
+            transport,
+            commands,
+            Box::new(|events| Arc::new(SilentPlayer(events))),
+        )
+    }
+
+    /// Like `connected_with`, with a player that records its calls.
+    fn connected_recording(
+        transport: Arc<RecordingTransport>,
+        commands: &[Command],
+        caps: PlayerCaps,
+    ) -> (Self, Arc<Mutex<PlayerCalls>>) {
+        let calls = Arc::new(Mutex::new(PlayerCalls::default()));
+        let recorded = Arc::clone(&calls);
+        let harness = Self::connected_with_player(
+            transport,
+            commands,
+            Box::new(move |events| {
+                Arc::new(RecordingPlayer {
+                    events,
+                    calls: recorded,
+                    caps,
+                })
+            }),
+        );
+        (harness, calls)
+    }
+
+    fn connected_with_player(
+        transport: Arc<RecordingTransport>,
+        commands: &[Command],
+        player: crate::PlayerFactory,
+    ) -> Self {
         let directory = tempfile::tempdir().expect("temporary directory");
         let paths = Arc::new(TempPaths(directory.path().to_path_buf()));
         let platform = Platform {
             paths,
             secrets: Arc::new(MemorySecrets(Mutex::default())),
-            player: Box::new(|events| Arc::new(SilentPlayer(events))),
+            player,
             transport: Some(transport.clone()),
         };
         let (core, updates) = Core::start(CoreConfig::default(), platform);
@@ -577,4 +647,86 @@ fn a_pin_of_a_song_is_stored_and_unpin_takes_it_away() {
         std::thread::sleep(Duration::from_millis(20));
     }
     panic!("the pin is still there");
+}
+
+const TRANSCODE_EXTENSIONS: &str = r#"{"subsonic-response":{"status":"ok","version":"1.16.1","openSubsonicExtensions":[{"name":"transcodeOffset","versions":[1]}]}}"#;
+
+/// A queue of one song with a bit rate. The server says that the song is at `position_ms`.
+fn one_song_queue(bit_rate: i32, position_ms: i64) -> String {
+    format!(
+        r#"{{"subsonic-response":{{"status":"ok","version":"1.16.1","playQueue":{{"current":"s1","position":{position_ms},"entry":[{{"id":"s1","title":"One","duration":300,"bitRate":{bit_rate}}}]}}}}}}"#
+    )
+}
+
+fn last_load_url(calls: &Arc<Mutex<PlayerCalls>>) -> String {
+    calls
+        .lock()
+        .expect("lock")
+        .loads
+        .last()
+        .map(|load| load.url.clone())
+        .unwrap_or_default()
+}
+
+#[test]
+fn the_stream_asks_for_the_original_file_and_then_for_the_limit() {
+    let transport = RecordingTransport::ok();
+    transport.route("getPlayQueue", &one_song_queue(320, 0));
+    let (mut harness, calls) = Harness::connected_recording(transport, &[], PlayerCaps::default());
+    harness.until("the restored queue", |h| h.queue.len() == 1);
+    harness.core.send(Command::PlayIndex(0));
+    harness.until("the first load", |_| !last_load_url(&calls).is_empty());
+    let url = last_load_url(&calls);
+    assert!(
+        url.contains("format=raw") && !url.contains("maxBitRate"),
+        "{url}"
+    );
+
+    // 100 is not a value of the list: nothing changes.
+    harness.core.send(Command::SetMaxStreamBitRate(100));
+    harness.core.send(Command::SetMaxStreamBitRate(128));
+    harness.core.send(Command::PlayIndex(0));
+    harness.until("the load with the limit", |_| {
+        last_load_url(&calls).contains("maxBitRate=128")
+    });
+    assert!(!last_load_url(&calls).contains("format=raw"));
+}
+
+#[test]
+fn a_transcoded_stream_starts_at_the_offset_only_with_the_server_extension() {
+    for (extensions, expect_offset) in [(true, true), (false, false)] {
+        let transport = RecordingTransport::ok();
+        transport.route("getPlayQueue", &one_song_queue(320, 61_000));
+        if extensions {
+            transport.route("getOpenSubsonicExtensions", TRANSCODE_EXTENSIONS);
+        }
+        let (mut harness, calls) = Harness::connected_recording(
+            transport,
+            &[Command::SetMaxStreamBitRate(128)],
+            PlayerCaps::default(),
+        );
+        harness.until("the restored queue", |h| h.queue.len() == 1);
+        harness.until("the position", |h| h.player.position_ms == 61_000);
+        harness.core.send(Command::Resume);
+        harness.until("the load", |_| !last_load_url(&calls).is_empty());
+        let url = last_load_url(&calls);
+        assert_eq!(url.contains("timeOffset=61"), expect_offset, "{url}");
+        assert!(url.contains("maxBitRate=128"), "{url}");
+    }
+}
+
+#[test]
+fn a_song_below_the_limit_streams_without_an_offset() {
+    let transport = RecordingTransport::ok();
+    transport.route("getPlayQueue", &one_song_queue(96, 61_000));
+    transport.route("getOpenSubsonicExtensions", TRANSCODE_EXTENSIONS);
+    let (mut harness, calls) = Harness::connected_recording(
+        transport,
+        &[Command::SetMaxStreamBitRate(128)],
+        PlayerCaps::default(),
+    );
+    harness.until("the position", |h| h.player.position_ms == 61_000);
+    harness.core.send(Command::Resume);
+    harness.until("the load", |_| !last_load_url(&calls).is_empty());
+    assert!(!last_load_url(&calls).contains("timeOffset"));
 }
