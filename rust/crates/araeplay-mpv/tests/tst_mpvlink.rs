@@ -3,6 +3,6 @@
 
 #[test]
 fn client_api_is_version_two_or_newer() {
-    let major = araeplay_mpv::ffi::client_api_version() >> 16;
+    let major = araeplay_mpv::client_api_version() >> 16;
     assert!(major >= 2, "libmpv client API 2 or newer is required");
 }

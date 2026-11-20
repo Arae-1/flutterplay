@@ -14,6 +14,8 @@
 //!   `CLOCK_MONOTONIC_RAW`.
 //! - `AnalysisReady` gives `levels`.
 
+#![forbid(unsafe_code)]
+
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::JoinHandle;

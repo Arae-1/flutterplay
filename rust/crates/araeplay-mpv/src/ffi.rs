@@ -8,8 +8,8 @@
 //! - [`Handle`] owns one `mpv_handle`. Its `Drop` removes the wakeup callback before mpv destroys
 //!   the handle.
 //!
-//! The libmpv client API is thread-safe (see the header `client.h`: "the client API is generally
-//! fully thread-safe"), so [`Handle`] is `Send` and `Sync`.
+//! The libmpv client API is thread-safe, so [`Handle`] is `Send`. It is not `Sync`, because only
+//! one thread at a time may wait for events of one handle (see `mpv_wait_event` in `client.h`).
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::fmt;
@@ -175,11 +175,10 @@ pub struct Handle {
     wakeup: Option<NonNull<WakeupCallback>>,
 }
 
-// SAFETY: the libmpv client API is thread-safe. The field `wakeup` is only used by `&mut self`
-// functions and by `Drop`.
+// SAFETY: the libmpv client API is thread-safe, so the handle can move to another thread. The field
+// `wakeup` is only used by `&mut self` functions and by `Drop`. `Handle` is not `Sync`: libmpv allows
+// only one thread at a time in `mpv_wait_event` for one handle.
 unsafe impl Send for Handle {}
-// SAFETY: see above. All functions that take `&self` call thread-safe API functions of mpv.
-unsafe impl Sync for Handle {}
 
 fn c_string(text: &str) -> Result<CString, MpvError> {
     CString::new(text).map_err(|_| MpvError::INVALID_PARAMETER)

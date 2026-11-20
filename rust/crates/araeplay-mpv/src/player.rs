@@ -18,6 +18,8 @@
 //! reads the replies of mpv, which come in the same order as the events of mpv. So `continues`
 //! tells what mpv did, also when the playlist changed in the moment that the file ended.
 
+#![forbid(unsafe_code)]
+
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
