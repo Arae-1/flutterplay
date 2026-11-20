@@ -1,0 +1,515 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! A scripted session without a UI: login, sync, browse, search, and play with a fake player, against `araeplay-fakeserver`.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+
+use araeplay_core::{
+    Command, Core, CoreConfig, ErrorCode, NoticeCode, PageRequest, Platform, PlayerState,
+    SessionPhase, SessionState, SyncPhase, Update, UpdateStream,
+};
+use araeplay_platform::{
+    AudioPlayer, BoxFuture, EngineState, EqSettings, LoadRequest, Paths, PlayerCaps, PlayerEvents,
+    PositionSample, SecretError, SecretStore,
+};
+use araeplay_queue::{QueueEntry, RepeatMode};
+use araeplay_store::LibraryQuery;
+use araeplay_testserver::{FakeServer, FakeServerOptions};
+use araeplay_types::ErrorKind;
+
+const WAIT: Duration = Duration::from_secs(20);
+
+struct MemorySecrets(Mutex<HashMap<String, String>>);
+
+impl SecretStore for MemorySecrets {
+    fn get(&self, key: &str) -> BoxFuture<Result<Option<String>, SecretError>> {
+        let value = self.0.lock().expect("lock").get(key).cloned();
+        Box::pin(async move { Ok(value) })
+    }
+
+    fn put(&self, key: &str, secret: &str) -> BoxFuture<Result<(), SecretError>> {
+        self.0
+            .lock()
+            .expect("lock")
+            .insert(key.to_owned(), secret.to_owned());
+        Box::pin(async { Ok(()) })
+    }
+
+    fn delete(&self, key: &str) -> BoxFuture<Result<(), SecretError>> {
+        self.0.lock().expect("lock").remove(key);
+        Box::pin(async { Ok(()) })
+    }
+}
+
+struct TempPaths(tempfile::TempDir);
+
+impl Paths for TempPaths {
+    fn data_dir(&self) -> String {
+        self.0.path().join("data").display().to_string()
+    }
+    fn cache_dir(&self) -> String {
+        self.0.path().join("cache").display().to_string()
+    }
+    fn config_dir(&self) -> String {
+        self.0.path().join("config").display().to_string()
+    }
+    fn download_dir(&self) -> String {
+        self.0.path().join("downloads").display().to_string()
+    }
+}
+
+/// An audio player that only remembers the calls. The test plays the part of the engine.
+struct FakePlayer {
+    events: Arc<dyn PlayerEvents>,
+    loads: Mutex<Vec<LoadRequest>>,
+    pauses: Mutex<Vec<bool>>,
+    seeks: Mutex<Vec<u64>>,
+}
+
+impl AudioPlayer for FakePlayer {
+    fn capabilities(&self) -> PlayerCaps {
+        PlayerCaps::default()
+    }
+    fn load(&self, req: LoadRequest) {
+        if !req.url.is_empty() {
+            self.loads.lock().expect("lock").push(req);
+            self.events.state(EngineState::Loading);
+        }
+    }
+    fn set_paused(&self, paused: bool) {
+        self.pauses.lock().expect("lock").push(paused);
+    }
+    fn seek(&self, position_ms: u64) {
+        self.seeks.lock().expect("lock").push(position_ms);
+    }
+    fn set_speed(&self, _: f64) {}
+    fn set_volume(&self, _: f32) {}
+    fn set_equalizer(&self, _: Option<EqSettings>) {}
+}
+
+impl FakePlayer {
+    fn load_count(&self) -> usize {
+        self.loads.lock().expect("lock").len()
+    }
+
+    fn last_url(&self) -> String {
+        self.loads
+            .lock()
+            .expect("lock")
+            .last()
+            .map(|load| load.url.clone())
+            .unwrap_or_default()
+    }
+
+    /// The engine has opened the file: it plays.
+    fn ready(&self, position_ms: i64) {
+        self.events.state(EngineState::Ready);
+        self.events.position(PositionSample {
+            media_us: position_ms * 1000,
+            clock_ns: position_ms * 1_000_000,
+        });
+    }
+}
+
+/// Reads the updates and keeps the state that they build, as a UI does.
+struct Client {
+    updates: UpdateStream,
+    session: SessionState,
+    player: PlayerState,
+    queue: Vec<QueueEntry>,
+    revision: u64,
+    notices: Vec<NoticeCode>,
+}
+
+impl Client {
+    async fn until(&mut self, what: &str, done: impl Fn(&Client) -> bool) {
+        let result = tokio::time::timeout(WAIT, async {
+            while !done(self) {
+                let update = self
+                    .updates
+                    .recv()
+                    .await
+                    .expect("the update stream is open");
+                match update {
+                    Update::Session(state) => self.session = state,
+                    Update::Player(state) => self.player = state,
+                    Update::Queue(diff) => diff.apply(&mut self.queue),
+                    Update::LibraryChanged { revision } => self.revision = revision,
+                    Update::Notice(notice) => self.notices.push(notice.code),
+                }
+            }
+        })
+        .await;
+        assert!(result.is_ok(), "timeout while waiting for: {what}");
+    }
+
+    async fn synced(&mut self) {
+        self.until("the end of the sync", |c| {
+            c.session.phase == SessionPhase::Ready
+                && c.session.last_sync.is_some()
+                && c.session.sync_phase == SyncPhase::Idle
+        })
+        .await;
+    }
+}
+
+async fn eventually(what: &str, mut condition: impl FnMut() -> bool) {
+    let result = tokio::time::timeout(WAIT, async {
+        while !condition() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+    assert!(result.is_ok(), "timeout while waiting for: {what}");
+}
+
+struct Setup {
+    core: Core,
+    client: Client,
+    player: Arc<FakePlayer>,
+}
+
+fn start(paths: Arc<TempPaths>, secrets: Arc<MemorySecrets>) -> Setup {
+    let slot: Arc<OnceLock<Arc<FakePlayer>>> = Arc::new(OnceLock::new());
+    let factory_slot = Arc::clone(&slot);
+    let platform = Platform {
+        paths,
+        secrets,
+        player: Box::new(move |events| {
+            let player = Arc::new(FakePlayer {
+                events,
+                loads: Mutex::default(),
+                pauses: Mutex::default(),
+                seeks: Mutex::default(),
+            });
+            let _ = factory_slot.set(Arc::clone(&player));
+            player
+        }),
+        transport: None,
+    };
+    let (core, updates) = Core::start(CoreConfig::default(), platform);
+    let client = Client {
+        updates,
+        session: SessionState::default(),
+        player: PlayerState::default(),
+        queue: Vec::new(),
+        revision: 0,
+        notices: Vec::new(),
+    };
+    let player = Arc::clone(slot.get().expect("the factory ran"));
+    Setup {
+        core,
+        client,
+        player,
+    }
+}
+
+fn new_state() -> (Arc<TempPaths>, Arc<MemorySecrets>) {
+    (
+        Arc::new(TempPaths(tempfile::tempdir().expect("temporary directory"))),
+        Arc::new(MemorySecrets(Mutex::default())),
+    )
+}
+
+async fn server() -> FakeServer {
+    FakeServer::start(FakeServerOptions {
+        artists: 2,
+        albums: 2,
+        songs: 4,
+        ..FakeServerOptions::default()
+    })
+    .await
+    .expect("fakeserver starts")
+}
+
+fn connect(server: &FakeServer, password: &str) -> Command {
+    Command::Connect {
+        name: "Test".to_owned(),
+        url: server.base_url().to_owned(),
+        user_name: server.user().to_owned(),
+        password: password.to_owned(),
+    }
+}
+
+fn page(offset: i32) -> PageRequest {
+    PageRequest { offset, limit: 50 }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_scripted_session_logs_in_browses_and_plays() {
+    let server = server().await;
+    let (paths, secrets) = new_state();
+    let Setup {
+        core,
+        mut client,
+        player,
+    } = start(paths, secrets);
+
+    // No profile is saved: the setup form is needed. Queries fail without a server.
+    client
+        .until("the first session state", |c| {
+            c.session.phase == SessionPhase::NoServer
+        })
+        .await;
+    let error = core
+        .albums(LibraryQuery::default(), page(0))
+        .await
+        .expect_err("no server is set up");
+    assert_eq!(error.code, ErrorCode::NoServer);
+
+    // Login. The address uses http, so the core waits for the confirmation.
+    core.send(connect(&server, server.password()));
+    client
+        .until("the plain http question", |c| c.session.awaiting_plain_http)
+        .await;
+    assert!(client.session.uses_plain_http);
+    assert_eq!(client.session.profile_name, "Test");
+    core.send(Command::ConfirmPlainHttp);
+    client.synced().await;
+    assert!(!client.session.awaiting_plain_http);
+    assert!(client.session.error.is_none());
+    assert!(client.session.sync_error.is_none());
+    assert!(client.revision > 0);
+
+    // Browse.
+    let albums = core
+        .albums(LibraryQuery::default(), page(0))
+        .await
+        .expect("albums");
+    assert_eq!(albums.items.len(), 2);
+    assert_eq!(albums.total_count, 2);
+    let artists = core
+        .artists(LibraryQuery::default(), page(0))
+        .await
+        .expect("artists");
+    assert_eq!(artists.items.len(), 2);
+    let songs = core
+        .songs(LibraryQuery::default(), page(0))
+        .await
+        .expect("songs");
+    assert_eq!(songs.items.len(), 4);
+    let in_album = LibraryQuery {
+        album_id: albums.items[0].id.clone(),
+        ..LibraryQuery::default()
+    };
+    let album_songs = core.songs(in_album, page(0)).await.expect("album songs");
+    assert!(!album_songs.items.is_empty() && album_songs.items.len() < 4);
+    let last = core
+        .songs(LibraryQuery::default(), page(3))
+        .await
+        .expect("last page");
+    assert_eq!((last.items.len(), last.total_count), (1, 4));
+
+    // Search goes to the server.
+    let title = songs.items[0].title.clone();
+    let results = core.search(title.clone()).await.expect("search");
+    assert!(results.songs.iter().any(|song| song.title == title));
+    assert!(
+        core.search("   ".to_owned())
+            .await
+            .expect("empty")
+            .songs
+            .is_empty()
+    );
+
+    // Play with the fake player. The ids come in a mixed order, with one that does not exist.
+    let ids: Vec<String> = songs
+        .items
+        .iter()
+        .rev()
+        .map(|song| song.id.clone())
+        .collect();
+    let mut request = ids.clone();
+    request.insert(1, "no-such-song".to_owned());
+    core.send(Command::Play {
+        song_ids: request,
+        start: 2,
+    });
+    client.until("the queue", |c| c.queue.len() == 4).await;
+    let queued: Vec<&str> = client
+        .queue
+        .iter()
+        .map(|entry| entry.song.id.as_str())
+        .collect();
+    assert_eq!(queued, ids.iter().map(String::as_str).collect::<Vec<_>>());
+    eventually("the load", || player.load_count() == 1).await;
+    // The start row counted the unknown id: row 2 of the request is row 1 of the songs.
+    let url = player.last_url();
+    assert!(url.contains(&format!("id={}", ids[1])), "{url}");
+    assert!(url.contains("/rest/stream"), "{url}");
+    client.until("loading", |c| c.player.loading).await;
+    player.ready(1500);
+    client
+        .until("playing", |c| {
+            c.player.playing && c.player.position_ms == 1500
+        })
+        .await;
+    assert_eq!(
+        client.player.song.as_ref().map(|song| song.id.as_str()),
+        Some(ids[1].as_str())
+    );
+    assert_eq!(client.player.queue_index, Some(1));
+    assert_eq!(client.player.current_entry_id, client.queue[1].id);
+    assert_eq!(client.player.position_clock_ns, 1_500_000_000);
+
+    // Transport commands reach the player.
+    core.send(Command::Pause);
+    client.until("paused", |c| !c.player.playing).await;
+    assert_eq!(player.pauses.lock().expect("lock").last(), Some(&true));
+    core.send(Command::Seek { position_ms: 4000 });
+    eventually("the seek", || {
+        player.seeks.lock().expect("lock").contains(&4000)
+    })
+    .await;
+    core.send(Command::Next);
+    eventually("the second load", || player.load_count() == 2).await;
+    player.ready(0);
+    client
+        .until("the next song", |c| {
+            c.player.queue_index == Some(2) && c.player.playing
+        })
+        .await;
+
+    // Queue edits come as diffs with stable ids.
+    let removed = client.queue[3].id;
+    core.send(Command::QueueRemove {
+        entry_ids: vec![removed],
+    });
+    core.send(Command::QueueMove {
+        entry_id: client.queue[0].id,
+        to: 2,
+    });
+    client
+        .until("the queue edits", |c| {
+            c.queue.len() == 3 && c.queue[2].song.id == ids[0]
+        })
+        .await;
+    assert!(client.queue.iter().all(|entry| entry.id != removed));
+    core.send(Command::SetShuffle(true));
+    core.send(Command::SetRepeat(RepeatMode::All));
+    core.send(Command::SetVolume(40));
+    client
+        .until("the modes", |c| {
+            c.player.shuffle && c.player.repeat == RepeatMode::All && c.player.volume == 40
+        })
+        .await;
+    core.send(Command::QueueClear);
+    client
+        .until("the empty queue", |c| c.queue.is_empty())
+        .await;
+    assert!(client.notices.is_empty(), "{:?}", client.notices);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wrong_password_gives_an_auth_error_and_saves_nothing() {
+    let server = server().await;
+    let (paths, secrets) = new_state();
+    let Setup {
+        core, mut client, ..
+    } = start(paths, Arc::clone(&secrets));
+    core.send(connect(&server, "wrong"));
+    client
+        .until("the plain http question", |c| c.session.awaiting_plain_http)
+        .await;
+    core.send(Command::ConfirmPlainHttp);
+    client
+        .until("the error", |c| c.session.error.is_some())
+        .await;
+    assert_eq!(client.session.phase, SessionPhase::NoServer);
+    let error = client.session.error.clone().expect("error");
+    assert_eq!(error.code, ErrorCode::Api(ErrorKind::Auth));
+    assert!(secrets.0.lock().expect("lock").is_empty());
+
+    // The form checks come first. Cancel drops the question.
+    core.send(Command::Connect {
+        name: String::new(),
+        url: String::new(),
+        user_name: String::new(),
+        password: "x".to_owned(),
+    });
+    client
+        .until("the input error", |c| {
+            c.session.error.as_ref().map(|e| e.code) == Some(ErrorCode::ServerInputInvalid)
+        })
+        .await;
+    core.send(connect(&server, ""));
+    client
+        .until("the password error", |c| {
+            c.session.error.as_ref().map(|e| e.code) == Some(ErrorCode::PasswordMissing)
+        })
+        .await;
+    core.send(connect(&server, "wrong"));
+    client
+        .until("the question", |c| c.session.awaiting_plain_http)
+        .await;
+    core.send(Command::CancelPlainHttp);
+    client
+        .until("no question", |c| !c.session.awaiting_plain_http)
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_saved_profile_opens_again_and_forget_removes_it() {
+    let server = server().await;
+    let (paths, secrets) = new_state();
+    {
+        let Setup {
+            core, mut client, ..
+        } = start(Arc::clone(&paths), Arc::clone(&secrets));
+        core.send(connect(&server, server.password()));
+        client
+            .until("the question", |c| c.session.awaiting_plain_http)
+            .await;
+        core.send(Command::ConfirmPlainHttp);
+        client.synced().await;
+    }
+
+    // The second start reads the profile and the password. The cache shows at once.
+    let Setup {
+        core, mut client, ..
+    } = start(Arc::clone(&paths), Arc::clone(&secrets));
+    client.synced().await;
+    assert_eq!(client.session.profile_name, "Test");
+    let songs = core
+        .songs(LibraryQuery::default(), page(0))
+        .await
+        .expect("songs");
+    assert_eq!(songs.items.len(), 4);
+
+    // A refresh with the same scan state skips the content steps but ends cleanly.
+    let revision = client.revision;
+    core.send(Command::Refresh { force: false });
+    client
+        .until("a library change", |c| c.revision > revision)
+        .await;
+    client.synced().await;
+
+    core.send(Command::SignInAgain);
+    client
+        .until("the form", |c| c.session.phase == SessionPhase::NoServer)
+        .await;
+    assert_eq!(client.session.user_name, server.user());
+    assert!(core.songs(LibraryQuery::default(), page(0)).await.is_err());
+
+    core.send(Command::ForgetServer);
+    client
+        .until("the empty form", |c| c.session.server_url.is_empty())
+        .await;
+    eventually("the password is gone", || {
+        secrets.0.lock().expect("lock").is_empty()
+    })
+    .await;
+}
+
+#[test]
+fn a_blocking_client_reads_the_first_update_and_the_core_drops_outside_a_runtime() {
+    let (paths, secrets) = new_state();
+    let Setup {
+        core, mut client, ..
+    } = start(paths, secrets);
+    let first = client.updates.blocking_recv().expect("an update");
+    assert!(matches!(first, Update::Session(_) | Update::Player(_)));
+    drop(core);
+    drop(client);
+}

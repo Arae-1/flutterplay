@@ -92,6 +92,8 @@ pub enum ControllerEvent {
     MoreSongsNeeded(Song),
     AnalysisLevels(AnalysisFrame),
     CrossfadeTimer(ControllerTimerCommand),
+    /// A list diff of the play queue, passed on in the order that the queue made it.
+    QueueDiff(QueueDiff),
 }
 
 /// Delegate that intercepts user transport commands (used by group playback).
@@ -1306,10 +1308,16 @@ impl PlaybackController {
                 | QueueEvent::PlayableChanged => {
                     update_next = true;
                 }
-                QueueEvent::ModesChanged(_) | QueueEvent::Diff(QueueDiff::EntryChanged { .. }) => {
+                QueueEvent::ModesChanged(_) => {
                     update_prefetch_only = true;
                 }
-                QueueEvent::Diff(_) | QueueEvent::CountChanged(_) => {}
+                QueueEvent::Diff(diff) => {
+                    if matches!(diff, QueueDiff::EntryChanged { .. }) {
+                        update_prefetch_only = true;
+                    }
+                    self.events.push(ControllerEvent::QueueDiff(diff));
+                }
+                QueueEvent::CountChanged(_) => {}
             }
         }
 

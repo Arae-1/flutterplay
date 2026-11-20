@@ -1,0 +1,951 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! `Core` and its actor. One task owns the session, the sync, and the playback controller. It reads one channel of messages:
+//! commands, events of the player, and results of background tasks. A result carries the run number of the attempt that started it,
+//! and the actor drops a result of an old run (`m_connectRun` and `m_run` of the C++ code).
+
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::{Duration, Instant};
+
+use araeplay_api::{ApiTransport, NativeClient, ReqwestTransport, SubsonicClient};
+use araeplay_platform::{
+    AudioPlayer, EngineState, EqSettings, LoadRequest, PlayerCaps, PlayerEvents, PositionSample,
+    SecretError, SecretStore,
+};
+use araeplay_playback::{
+    AudioPlayerDeck, ControllerEvent, DeckId, EngineEvent, PlaybackController,
+};
+use araeplay_queue::PlayQueue;
+use araeplay_store::{LibraryStore, ProfileStore};
+use araeplay_types::{ApiResult, ServerInfo, ServerProfile, Song};
+use tokio::runtime::{Builder, Handle, Runtime};
+use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
+
+use crate::library::LibraryDb;
+use crate::listdiff::ListDiff;
+use crate::sync::{LibrarySync, STATE_SYNCED_AT, SyncEvent};
+use crate::types::{
+    Command, CoreConfig, CoreError, ErrorCode, Notice, NoticeCode, Platform, PlayerState,
+    SessionPhase, SessionState, SyncPhase, Update,
+};
+
+/// The shortest time between two player updates: at most 20 a second.
+const PLAYER_UPDATE_INTERVAL: Duration = Duration::from_millis(50);
+
+/// The handle of the core. It is cheap to clone, and it is `Send` and `Sync`.
+#[derive(Clone)]
+pub struct Core {
+    inner: Arc<Inner>,
+}
+
+struct Inner {
+    commands: mpsc::UnboundedSender<Msg>,
+    handle: Handle,
+    shared: Arc<Shared>,
+    runtime: Mutex<Option<Runtime>>,
+}
+
+impl Drop for Inner {
+    fn drop(&mut self) {
+        // Dropping a runtime inside an async context panics. This call does not wait for the tasks.
+        let runtime = self
+            .runtime
+            .get_mut()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take();
+        if let Some(runtime) = runtime {
+            runtime.shutdown_background();
+        }
+    }
+}
+
+/// The updates of the core, in the order that the core made them.
+pub struct UpdateStream {
+    receiver: mpsc::UnboundedReceiver<Update>,
+}
+
+impl UpdateStream {
+    pub async fn recv(&mut self) -> Option<Update> {
+        self.receiver.recv().await
+    }
+
+    /// Wait for the next update on a thread that is not a task of a runtime.
+    pub fn blocking_recv(&mut self) -> Option<Update> {
+        self.receiver.blocking_recv()
+    }
+
+    pub fn try_recv(&mut self) -> Option<Update> {
+        self.receiver.try_recv().ok()
+    }
+}
+
+/// What the queries need from the active server.
+pub(crate) struct ServerHandles {
+    pub subsonic: Arc<SubsonicClient>,
+    pub library: Arc<LibraryDb>,
+}
+
+#[derive(Default)]
+pub(crate) struct Shared {
+    server: RwLock<Option<Arc<ServerHandles>>>,
+}
+
+impl Shared {
+    fn get(&self) -> Option<Arc<ServerHandles>> {
+        self.server
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    fn set(&self, server: Option<Arc<ServerHandles>>) {
+        *self
+            .server
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = server;
+    }
+}
+
+/// True when the address (as typed) leads to a connection without TLS.
+pub fn is_plain_http(url: &str) -> bool {
+    profile_from_form("", url, "").uses_plain_http()
+}
+
+impl Core {
+    /// Start the runtime, the actor, and the saved session. `platform` holds the trait objects of section 4.3.
+    ///
+    /// # Panics
+    /// Panics when the operating system cannot start the threads of the runtime.
+    pub fn start(config: CoreConfig, platform: Platform) -> (Core, UpdateStream) {
+        let runtime = Builder::new_multi_thread()
+            .worker_threads(config.worker_threads.max(1))
+            .thread_name("araeplay-core")
+            .enable_all()
+            .build()
+            .expect("the runtime of the core starts");
+        let handle = runtime.handle().clone();
+        let (commands, receiver) = mpsc::unbounded_channel();
+        let (updates, update_receiver) = mpsc::unbounded_channel();
+        let shared = Arc::new(Shared::default());
+
+        let paused = Arc::new(AtomicBool::new(false));
+        let player = (platform.player)(Arc::new(EventSink(commands.clone())));
+        let deck = Arc::new(AudioPlayerDeck::new(SharedPlayer {
+            inner: player,
+            paused: Arc::clone(&paused),
+        }));
+        let mut controller = PlaybackController::new(deck.clone(), PlayQueue::new());
+        let provider = Arc::clone(&shared);
+        controller.set_stream_url_provider(Some(Box::new(move |song| {
+            // The maximum bit rate is 0 until the playback settings exist in the core.
+            provider
+                .get()
+                .and_then(|server| server.subsonic.stream_url(&song.id, 0, 0, "").ok())
+                .map(String::from)
+                .unwrap_or_default()
+        })));
+
+        let transport = match platform.transport {
+            Some(transport) => Ok(ApiTransport::new(transport)),
+            None => ReqwestTransport::new(handle.clone())
+                .map(|transport| ApiTransport::new(Arc::new(transport)))
+                .map_err(CoreError::from),
+        };
+        let mut actor = Actor {
+            commands: commands.clone(),
+            updates,
+            handle: handle.clone(),
+            data_dir: platform.paths.data_dir(),
+            cache_dir: platform.paths.cache_dir(),
+            secrets: platform.secrets,
+            transport,
+            shared: Arc::clone(&shared),
+            profiles: ProfileStore::new(),
+            session: SessionState::default(),
+            session_sent: None,
+            form: ServerProfile::default(),
+            pending_connect: None,
+            connect_run: 0,
+            server: None,
+            epoch: 0,
+            sync_run: 0,
+            sync_running: false,
+            sync_task: None,
+            revision: 0,
+            controller,
+            deck,
+            paused,
+            clock_ns: 0,
+            player_sent: None,
+            player_sent_at: None,
+            player_pending: false,
+        };
+        runtime.spawn(async move {
+            actor.start();
+            actor.run(receiver).await;
+        });
+
+        let core = Core {
+            inner: Arc::new(Inner {
+                commands,
+                handle,
+                shared,
+                runtime: Mutex::new(Some(runtime)),
+            }),
+        };
+        (
+            core,
+            UpdateStream {
+                receiver: update_receiver,
+            },
+        )
+    }
+
+    /// One-way input. It never blocks and never returns state.
+    pub fn send(&self, command: Command) {
+        let _ = self.inner.commands.send(Msg::Command(command));
+    }
+
+    pub(crate) fn current_server(&self) -> Option<Arc<ServerHandles>> {
+        self.inner.shared.get()
+    }
+
+    pub(crate) fn runtime_handle(&self) -> &Handle {
+        &self.inner.handle
+    }
+}
+
+/// The server clients and the library of one set-up server. They live and end together.
+struct Server {
+    profile: ServerProfile,
+    subsonic: Arc<SubsonicClient>,
+    native: Arc<NativeClient>,
+    library: Option<Arc<LibraryDb>>,
+}
+
+enum Msg {
+    Command(Command),
+    Engine(EngineEvent),
+    PasswordRead {
+        run: u64,
+        profile: ServerProfile,
+        result: Result<Option<String>, SecretError>,
+    },
+    Pinged {
+        run: u64,
+        server: Server,
+        password: String,
+        result: ApiResult<ServerInfo>,
+    },
+    SecretWritten(Result<(), SecretError>),
+    LibraryOpened {
+        run: u64,
+        server: Server,
+        library: Result<LibraryDb, CoreError>,
+    },
+    LastSync {
+        epoch: u64,
+        synced_at: String,
+    },
+    Sync {
+        run: u64,
+        event: SyncEvent,
+    },
+}
+
+/// Gives the events of the player to the actor.
+struct EventSink(mpsc::UnboundedSender<Msg>);
+
+impl PlayerEvents for EventSink {
+    fn position(&self, sample: PositionSample) {
+        let _ = self.0.send(Msg::Engine(EngineEvent::Position(sample)));
+    }
+
+    fn state(&self, state: EngineState) {
+        let _ = self.0.send(Msg::Engine(EngineEvent::State(state)));
+    }
+
+    fn track_changed(&self, token: u64) {
+        let _ = self.0.send(Msg::Engine(EngineEvent::TrackChanged(token)));
+    }
+
+    fn levels(&self, frame: araeplay_platform::AnalysisFrame) {
+        let _ = self.0.send(Msg::Engine(EngineEvent::Levels(frame)));
+    }
+}
+
+/// The player of the platform. It also records the last pause request: the deck adapter needs it to read the engine state.
+struct SharedPlayer {
+    inner: Arc<dyn AudioPlayer>,
+    paused: Arc<AtomicBool>,
+}
+
+impl AudioPlayer for SharedPlayer {
+    fn capabilities(&self) -> PlayerCaps {
+        self.inner.capabilities()
+    }
+
+    fn load(&self, req: LoadRequest) {
+        self.paused.store(req.start_paused, Ordering::Relaxed);
+        self.inner.load(req);
+    }
+
+    fn set_paused(&self, paused: bool) {
+        self.paused.store(paused, Ordering::Relaxed);
+        self.inner.set_paused(paused);
+    }
+
+    fn seek(&self, position_ms: u64) {
+        self.inner.seek(position_ms);
+    }
+
+    fn set_speed(&self, speed: f64) {
+        self.inner.set_speed(speed);
+    }
+
+    fn set_volume(&self, volume: f32) {
+        self.inner.set_volume(volume);
+    }
+
+    fn set_equalizer(&self, eq: Option<EqSettings>) {
+        self.inner.set_equalizer(eq);
+    }
+}
+
+fn profile_from_form(name: &str, url: &str, user_name: &str) -> ServerProfile {
+    let mut text = url.trim().to_owned();
+    // An address without a scheme is a secure address.
+    if !text.is_empty() && !text.contains("://") {
+        text.insert_str(0, "https://");
+    }
+    ServerProfile {
+        base_url: text,
+        user_name: user_name.trim().to_owned(),
+        name: name.trim().to_owned(),
+        ..ServerProfile::default()
+    }
+}
+
+struct Actor {
+    commands: mpsc::UnboundedSender<Msg>,
+    updates: mpsc::UnboundedSender<Update>,
+    handle: Handle,
+    data_dir: String,
+    cache_dir: String,
+    secrets: Arc<dyn SecretStore>,
+    transport: Result<Arc<ApiTransport>, CoreError>,
+    shared: Arc<Shared>,
+    profiles: ProfileStore,
+
+    session: SessionState,
+    session_sent: Option<SessionState>,
+    /// The profile of the setup form.
+    form: ServerProfile,
+    /// A connect attempt that waits for the confirmation of the user.
+    pending_connect: Option<(ServerProfile, String)>,
+    /// Changes when a connect attempt starts or ends. A result of an old attempt does nothing.
+    connect_run: u64,
+    server: Option<Server>,
+    /// Changes when a server is set up or discarded.
+    epoch: u64,
+    sync_run: u64,
+    sync_running: bool,
+    sync_task: Option<JoinHandle<()>>,
+    revision: u64,
+
+    controller: PlaybackController,
+    deck: Arc<AudioPlayerDeck<SharedPlayer>>,
+    paused: Arc<AtomicBool>,
+    clock_ns: i64,
+    player_sent: Option<PlayerState>,
+    player_sent_at: Option<Instant>,
+    player_pending: bool,
+}
+
+impl Actor {
+    async fn run(&mut self, mut receiver: mpsc::UnboundedReceiver<Msg>) {
+        self.publish();
+        loop {
+            let deadline = self
+                .player_sent_at
+                .map(|sent| tokio::time::Instant::from_std(sent + PLAYER_UPDATE_INTERVAL));
+            tokio::select! {
+                message = receiver.recv() => match message {
+                    Some(message) => self.handle(message),
+                    None => return,
+                },
+                () = tokio::time::sleep_until(deadline.unwrap_or_else(tokio::time::Instant::now)),
+                    if self.player_pending => {}
+            }
+            self.publish();
+        }
+    }
+
+    fn send(&self, update: Update) {
+        let _ = self.updates.send(update);
+    }
+
+    /// Send the state values that have changed. A player update waits when the last one is younger than the interval.
+    fn publish(&mut self) {
+        for event in self.controller.take_events() {
+            match event {
+                ControllerEvent::QueueDiff(diff) => {
+                    if let Some(diff) = ListDiff::from_queue(diff) {
+                        self.send(Update::Queue(diff));
+                    }
+                }
+                ControllerEvent::ErrorOccurred(detail) => {
+                    self.notice(NoticeCode::PlayerError, detail);
+                }
+                ControllerEvent::SongsSkipped(count) => {
+                    self.notice(NoticeCode::SongsSkipped, count.to_string());
+                }
+                ControllerEvent::NoSongCanPlay => {
+                    self.notice(NoticeCode::NoSongCanPlay, String::new());
+                }
+                _ => {}
+            }
+        }
+        if self.session_sent.as_ref() != Some(&self.session) {
+            self.session_sent = Some(self.session.clone());
+            self.send(Update::Session(self.session.clone()));
+        }
+        let state = self.player_state();
+        if self.player_sent.as_ref() == Some(&state) {
+            self.player_pending = false;
+        } else if self
+            .player_sent_at
+            .is_none_or(|sent| sent.elapsed() >= PLAYER_UPDATE_INTERVAL)
+        {
+            self.player_sent = Some(state.clone());
+            self.player_sent_at = Some(Instant::now());
+            self.player_pending = false;
+            self.send(Update::Player(state));
+        } else {
+            self.player_pending = true;
+        }
+    }
+
+    fn notice(&self, code: NoticeCode, detail: String) {
+        self.send(Update::Notice(Notice { code, detail }));
+    }
+
+    fn player_state(&self) -> PlayerState {
+        let controller = &self.controller;
+        let queue = controller.queue();
+        PlayerState {
+            playing: controller.is_playing(),
+            loading: controller.is_loading(),
+            song: controller.current_song().cloned(),
+            current_entry_id: queue.current_entry_id(),
+            queue_index: queue.current_index(),
+            position_ms: controller.position_ms(),
+            position_clock_ns: self.clock_ns,
+            duration_ms: controller.duration_ms(),
+            volume: controller.volume(),
+            muted: controller.is_muted(),
+            speed: controller.speed(),
+            has_next: controller.has_next(),
+            shuffle: queue.shuffle(),
+            repeat: queue.repeat(),
+        }
+    }
+
+    fn handle(&mut self, message: Msg) {
+        match message {
+            Msg::Command(command) => self.command(command),
+            Msg::Engine(event) => {
+                match &event {
+                    EngineEvent::State(state) => self
+                        .deck
+                        .record_engine_state(state, self.paused.load(Ordering::Relaxed)),
+                    EngineEvent::Position(sample) => {
+                        self.deck.record_position(*sample);
+                        self.clock_ns = sample.clock_ns;
+                    }
+                    _ => {}
+                }
+                self.controller.on_engine_event(DeckId::Primary, event);
+            }
+            Msg::PasswordRead {
+                run,
+                profile,
+                result,
+            } if run == self.connect_run => match result {
+                Ok(Some(password)) => self.open_session(profile, &password),
+                Ok(None) => self.fail_connect(ErrorCode::PasswordNotSaved, ""),
+                Err(error) => self.fail_connect(ErrorCode::SecretReadFailed, &error.message),
+            },
+            Msg::Pinged {
+                run,
+                server,
+                password,
+                result,
+            } if run == self.connect_run => match result {
+                Ok(_) => self.finish_connect(server, &password),
+                Err(error) => {
+                    self.session.phase = SessionPhase::NoServer;
+                    self.session.error = Some(error.into());
+                }
+            },
+            Msg::SecretWritten(Err(error)) => {
+                // The session works without the saved password. The next start asks for it again.
+                self.session.error =
+                    Some(CoreError::new(ErrorCode::SecretWriteFailed, error.message));
+            }
+            Msg::LibraryOpened {
+                run,
+                server,
+                library,
+            } if run == self.connect_run => match library {
+                Ok(library) => self.install(server, library),
+                Err(error) => {
+                    self.session.phase = SessionPhase::NoServer;
+                    self.session.error = Some(error);
+                }
+            },
+            Msg::LastSync { epoch, synced_at } if epoch == self.epoch => {
+                self.session.last_sync = Some(synced_at).filter(|text| !text.is_empty());
+            }
+            Msg::Sync { run, event } if run == self.sync_run => self.sync_event(event),
+            // A result of an old run, or a result without an effect.
+            _ => {}
+        }
+    }
+
+    fn command(&mut self, command: Command) {
+        match command {
+            Command::Connect {
+                name,
+                url,
+                user_name,
+                password,
+            } => self.connect(&name, &url, &user_name, password),
+            Command::ConfirmPlainHttp => {
+                if let Some((mut profile, password)) = self.pending_connect.take() {
+                    self.session.awaiting_plain_http = false;
+                    profile.confirm_plain_http();
+                    self.start_connect(profile, password);
+                }
+            }
+            Command::CancelPlainHttp => self.cancel_plain_http(),
+            Command::Refresh { force } => self.refresh(force),
+            Command::SignInAgain => {
+                self.discard_server();
+                self.session.error = None;
+                self.session.phase = SessionPhase::NoServer;
+            }
+            Command::ForgetServer => self.forget_server(),
+            Command::Play { song_ids, start } => {
+                let (songs, start) = self.resolve(&song_ids, start);
+                if !songs.is_empty() {
+                    self.controller.play_songs(songs, start);
+                }
+            }
+            Command::PlayIndex(row) => self.controller.play_index(row),
+            Command::Pause => self.controller.pause(),
+            Command::Resume => self.controller.play(),
+            Command::TogglePlayPause => self.controller.toggle_play_pause(),
+            Command::Stop => self.controller.stop(),
+            Command::Next => self.controller.next(),
+            Command::Previous => self.controller.previous(),
+            Command::Seek { position_ms } => self.controller.seek(position_ms),
+            Command::SetVolume(percent) => self.controller.set_volume(percent),
+            Command::SetSpeed(speed) => self.controller.set_speed(speed),
+            Command::SetShuffle(shuffle) => self.controller.set_shuffle(shuffle),
+            Command::SetRepeat(repeat) => self.controller.set_repeat(repeat),
+            Command::QueueAppend { song_ids } => {
+                let (songs, _) = self.resolve(&song_ids, 0);
+                self.controller.mutate_queue(|queue| queue.append(songs));
+            }
+            Command::QueuePlayNext { song_ids } => {
+                let (songs, _) = self.resolve(&song_ids, 0);
+                self.controller.mutate_queue(|queue| queue.play_next(songs));
+            }
+            Command::QueueRemove { entry_ids } => self.controller.mutate_queue(|queue| {
+                let mut rows: Vec<usize> = queue
+                    .entries()
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, entry)| entry_ids.contains(&entry.id))
+                    .map(|(row, _)| row)
+                    .collect();
+                // Remove the last row first, so the other rows keep their place.
+                rows.reverse();
+                for row in rows {
+                    queue.remove_at(row);
+                }
+            }),
+            Command::QueueMove { entry_id, to } => self.controller.mutate_queue(|queue| {
+                if let Some(from) = queue
+                    .entries()
+                    .iter()
+                    .position(|entry| entry.id == entry_id)
+                {
+                    queue.move_entry(from, to);
+                }
+            }),
+            Command::QueueClear => self.controller.mutate_queue(PlayQueue::clear),
+        }
+    }
+
+    /// The songs of the library cache for the ids, in the order of the ids. An id without a song has no place in the list.
+    /// `start` is the row in the list of ids. The result gives the row in the list of songs.
+    /// The read is one indexed query. It runs here, so that the next command sees the queue that this one made.
+    fn resolve(&self, ids: &[String], start: usize) -> (Vec<Song>, usize) {
+        let Some(library) = self
+            .server
+            .as_ref()
+            .and_then(|server| server.library.clone())
+        else {
+            return (Vec::new(), 0);
+        };
+        let requested = ids.to_vec();
+        let Ok(found) = library.run_now(|store| store.songs_by_ids(&requested)) else {
+            return (Vec::new(), 0);
+        };
+        let mut by_id: HashMap<String, Song> = found
+            .into_iter()
+            .map(|song| (song.id.clone(), song))
+            .collect();
+        let mut songs = Vec::new();
+        let mut new_start = 0;
+        for (row, id) in ids.iter().enumerate() {
+            let song = by_id.get(id).cloned().or_else(|| by_id.remove(id));
+            if let Some(song) = song {
+                if row < start {
+                    new_start += 1;
+                }
+                songs.push(song);
+            }
+        }
+        (songs, new_start)
+    }
+
+    fn set_form(&mut self, profile: ServerProfile) {
+        self.session.server_url = profile.base_url.clone();
+        self.session.profile_name = profile.name.clone();
+        self.session.user_name = profile.user_name.clone();
+        self.session.server_name = profile.display_name();
+        self.session.uses_plain_http = profile.uses_plain_http();
+        self.form = profile;
+    }
+
+    /// Load the saved profile and read its password.
+    fn start(&mut self) {
+        let opened = std::fs::create_dir_all(&self.data_dir)
+            .map_err(|error| error.to_string())
+            .and_then(|()| {
+                self.profiles
+                    .open(Path::new(&self.data_dir).join("app.sqlite"))
+                    .map_err(|error| error.to_string())
+            });
+        if let Err(detail) = opened {
+            self.session.error = Some(CoreError::new(ErrorCode::AppDatabaseOpenFailed, detail));
+            return;
+        }
+        // One profile is supported in the interface for now.
+        let Some(profile) = self
+            .profiles
+            .profiles()
+            .unwrap_or_default()
+            .into_iter()
+            .next()
+        else {
+            return;
+        };
+        self.set_form(profile.clone());
+        self.session.phase = SessionPhase::Connecting;
+        self.connect_run += 1;
+        let (run, secrets, commands) = (
+            self.connect_run,
+            self.secrets.clone(),
+            self.commands.clone(),
+        );
+        self.handle.spawn(async move {
+            let result = secrets.get(&profile.id).await;
+            let _ = commands.send(Msg::PasswordRead {
+                run,
+                profile,
+                result,
+            });
+        });
+    }
+
+    fn fail_connect(&mut self, code: ErrorCode, detail: &str) {
+        self.session.phase = SessionPhase::NoServer;
+        self.session.error = Some(CoreError::new(code, detail));
+    }
+
+    fn make_server(&self, profile: &ServerProfile, password: &str) -> Result<Server, CoreError> {
+        let transport = self.transport.clone()?;
+        Ok(Server {
+            profile: profile.clone(),
+            subsonic: Arc::new(SubsonicClient::new(
+                profile.clone(),
+                password,
+                Arc::clone(&transport),
+            )),
+            native: Arc::new(NativeClient::new(profile.clone(), password, transport)),
+            library: None,
+        })
+    }
+
+    /// Set up the saved server after the start: the password is known, so no ping is needed.
+    fn open_session(&mut self, profile: ServerProfile, password: &str) {
+        match self.make_server(&profile, password) {
+            Ok(server) => self.open_library(server),
+            Err(error) => {
+                self.session.phase = SessionPhase::NoServer;
+                self.session.error = Some(error);
+            }
+        }
+    }
+
+    fn connect(&mut self, name: &str, url: &str, user_name: &str, password: String) {
+        self.cancel_plain_http();
+        let mut profile = profile_from_form(name, url, user_name);
+        self.set_form(profile.clone());
+        self.session.error = None;
+        if !profile.is_valid() {
+            self.session.error = Some(CoreError::new(ErrorCode::ServerInputInvalid, ""));
+            return;
+        }
+        if password.is_empty() {
+            self.session.error = Some(CoreError::new(ErrorCode::PasswordMissing, ""));
+            return;
+        }
+        // The same address and user name give the same profile, so the cache and the confirmation stay.
+        for known in self.profiles.profiles().unwrap_or_default() {
+            if known.base_url == profile.base_url && known.user_name == profile.user_name {
+                let form_name = std::mem::take(&mut profile.name);
+                profile = known;
+                profile.name = form_name;
+            }
+        }
+        if profile.needs_plain_http_confirmation() {
+            self.pending_connect = Some((profile, password));
+            self.session.awaiting_plain_http = true;
+            return;
+        }
+        self.start_connect(profile, password);
+    }
+
+    fn cancel_plain_http(&mut self) {
+        self.pending_connect = None;
+        self.session.awaiting_plain_http = false;
+    }
+
+    fn start_connect(&mut self, profile: ServerProfile, password: String) {
+        self.discard_server();
+        self.session.phase = SessionPhase::Connecting;
+        self.connect_run += 1;
+        let server = match self.make_server(&profile, &password) {
+            Ok(server) => server,
+            Err(error) => {
+                self.session.phase = SessionPhase::NoServer;
+                self.session.error = Some(error);
+                return;
+            }
+        };
+        let (run, commands) = (self.connect_run, self.commands.clone());
+        let ping = server.subsonic.ping(None);
+        self.handle.spawn(async move {
+            let result = ping.await;
+            let _ = commands.send(Msg::Pinged {
+                run,
+                server,
+                password,
+                result,
+            });
+        });
+    }
+
+    fn finish_connect(&mut self, mut server: Server, password: &str) {
+        let mut profile = server.profile.clone();
+        if let Err(error) = self.profiles.save(&mut profile) {
+            self.fail_connect(ErrorCode::ProfileSaveFailed, &error.to_string());
+            return;
+        }
+        server.profile = profile.clone();
+        self.set_form(profile.clone());
+
+        // The secret store may ask the user for a password. The library does not wait for it.
+        let (secrets, commands, password) = (
+            self.secrets.clone(),
+            self.commands.clone(),
+            password.to_owned(),
+        );
+        self.handle.spawn(async move {
+            let result = secrets.put(&profile.id, &password).await;
+            let _ = commands.send(Msg::SecretWritten(result));
+        });
+        self.open_library(server);
+    }
+
+    /// Open the library cache of the server on a blocking thread, then `install` shows it.
+    fn open_library(&mut self, server: Server) {
+        let directory = Path::new(&self.data_dir).join(&server.profile.id);
+        if let Err(error) = std::fs::create_dir_all(&directory) {
+            self.fail_connect(
+                ErrorCode::FolderCreateFailed,
+                &format!("{}: {error}", directory.display()),
+            );
+            return;
+        }
+        self.connect_run += 1;
+        let (run, commands) = (self.connect_run, self.commands.clone());
+        self.handle.spawn(async move {
+            let opened = tokio::task::spawn_blocking(move || {
+                let mut store = LibraryStore::new();
+                match store.open(directory.join("library.sqlite")) {
+                    Ok(()) => Ok(LibraryDb::new(store)),
+                    Err(error) => Err(CoreError::new(
+                        ErrorCode::LibraryOpenFailed,
+                        if store.last_error().is_empty() {
+                            error.to_string()
+                        } else {
+                            store.last_error().to_owned()
+                        },
+                    )),
+                }
+            })
+            .await;
+            let library = opened.unwrap_or_else(|error| {
+                Err(CoreError::new(ErrorCode::TaskFailed, error.to_string()))
+            });
+            let _ = commands.send(Msg::LibraryOpened {
+                run,
+                server,
+                library,
+            });
+        });
+    }
+
+    fn install(&mut self, mut server: Server, library: LibraryDb) {
+        self.discard_server();
+        let library = Arc::new(library);
+        server.library = Some(Arc::clone(&library));
+        self.shared.set(Some(Arc::new(ServerHandles {
+            subsonic: Arc::clone(&server.subsonic),
+            library: Arc::clone(&library),
+        })));
+        self.set_form(server.profile.clone());
+        self.server = Some(server);
+        self.epoch += 1;
+        let (epoch, commands) = (self.epoch, self.commands.clone());
+        self.handle.spawn(async move {
+            if let Ok(synced_at) = library.run(|store| store.sync_state(STATE_SYNCED_AT)).await {
+                let _ = commands.send(Msg::LastSync { epoch, synced_at });
+            }
+        });
+        self.library_changed();
+        self.session.phase = SessionPhase::Ready;
+        // The offline mode plugs in here: it checks the server first, and the sync starts when the server answers.
+        self.server_reachable();
+    }
+
+    /// The server answers: sync the library. (The writes that wait for the server go out here after the offline milestone.)
+    fn server_reachable(&mut self) {
+        self.refresh(false);
+    }
+
+    fn refresh(&mut self, force: bool) {
+        let Some(server) = &self.server else {
+            return;
+        };
+        let Some(library) = server.library.clone() else {
+            return;
+        };
+        self.session.sync_error = None;
+        if self.sync_running {
+            return;
+        }
+        self.sync_run += 1;
+        self.sync_running = true;
+        let (run, commands) = (self.sync_run, self.commands.clone());
+        let sync = LibrarySync {
+            subsonic: Arc::clone(&server.subsonic),
+            native: Arc::clone(&server.native),
+            library,
+            emit: Box::new(move |event| {
+                let _ = commands.send(Msg::Sync { run, event });
+            }),
+        };
+        self.sync_task = Some(self.handle.spawn(sync.run(force)));
+    }
+
+    fn sync_event(&mut self, event: SyncEvent) {
+        match event {
+            SyncEvent::Phase(phase) => self.session.sync_phase = phase,
+            SyncEvent::Progress { done, total } => {
+                self.session.sync_done = done;
+                self.session.sync_total = total;
+            }
+            SyncEvent::LibraryChanged => self.library_changed(),
+            SyncEvent::Finished { synced_at } => {
+                self.end_sync();
+                self.session.last_sync = Some(synced_at);
+                self.session.sync_error = None;
+                self.library_changed();
+            }
+            SyncEvent::Failed(error) => {
+                self.end_sync();
+                self.session.sync_error = Some(error);
+            }
+        }
+    }
+
+    fn end_sync(&mut self) {
+        self.sync_run += 1;
+        self.sync_running = false;
+        self.sync_task = None;
+        self.session.sync_phase = SyncPhase::Idle;
+        self.session.sync_done = 0;
+        self.session.sync_total = -1;
+    }
+
+    fn library_changed(&mut self) {
+        self.revision += 1;
+        self.send(Update::LibraryChanged {
+            revision: self.revision,
+        });
+    }
+
+    fn discard_server(&mut self) {
+        if self.server.is_none() {
+            return;
+        }
+        if let Some(task) = self.sync_task.take() {
+            task.abort();
+        }
+        self.end_sync();
+        self.shared.set(None);
+        self.server = None;
+        self.epoch += 1;
+        self.session.last_sync = None;
+        self.session.sync_error = None;
+        self.library_changed();
+    }
+
+    fn forget_server(&mut self) {
+        let id = self.form.id.clone();
+        self.discard_server();
+        self.session.error = None;
+        if !id.is_empty() {
+            let _ = self.profiles.remove(&id);
+            let secrets = self.secrets.clone();
+            let secret_id = id.clone();
+            self.handle.spawn(async move {
+                let _ = secrets.delete(&secret_id).await;
+            });
+            let _ = std::fs::remove_dir_all(Path::new(&self.data_dir).join(&id));
+            let _ = std::fs::remove_dir_all(Path::new(&self.cache_dir).join(&id));
+        }
+        self.set_form(ServerProfile::default());
+        self.session.phase = SessionPhase::NoServer;
+    }
+}
