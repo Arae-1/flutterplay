@@ -58,5 +58,7 @@ foreach(check IN ITEMS rust_cargo_test rust_cargo_clippy rust_cargo_fmt)
         RESOURCE_LOCK rust_cargo_target
         TIMEOUT 1800)
 endforeach()
+set_property(TEST rust_cargo_test APPEND PROPERTY
+    ENVIRONMENT "ARAEPLAY_FAKESERVER=$<TARGET_FILE:araeplay-fakeserver>")
 
 add_subdirectory(autotests)

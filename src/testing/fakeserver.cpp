@@ -33,6 +33,7 @@ int main(int argc, char *argv[])
     Araeplay::Testing::FakeNavidrome server(parser.value(QStringLiteral("artists")).toInt(),
                                             parser.value(QStringLiteral("albums")).toInt(),
                                             parser.value(QStringLiteral("songs")).toInt());
+    server.controlEnabled = true;
     server.nativeEnabled = !parser.isSet(QStringLiteral("no-native"));
     QTemporaryDir directory;
     const int streamSeconds = parser.value(QStringLiteral("stream-seconds")).toInt();

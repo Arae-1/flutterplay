@@ -682,6 +682,42 @@ private Q_SLOTS:
         QCOMPARE(deletedAgain.value(QStringLiteral("status")).toString(), QStringLiteral("failed"));
         QCOMPARE(deletedAgain.value(QStringLiteral("error")).toObject().value(QStringLiteral("code")).toInt(), 70);
     }
+
+    void controlEndpointsStayOffByDefaultAndWorkWhenEnabled()
+    {
+        FakeNavidrome server(2, 1, 3);
+        QVERIFY(server.start());
+        const QUrl stateUrl(server.url().toString() + QStringLiteral("/__control/state"));
+        QCOMPARE(fetch(stateUrl).status, 401);
+        QCOMPARE(server.hits(QStringLiteral("/__control/state")), 1);
+
+        server.clearHits();
+        server.controlEnabled = true;
+
+        const Answer initial = fetch(stateUrl);
+        QCOMPARE(initial.status, 200);
+        QCOMPARE(server.hits(QStringLiteral("/__control/state")), 0);
+        QCOMPARE(initial.json().value(QStringLiteral("totalSongs")).toInt(), 6);
+
+        const QByteArray updateBody = QJsonDocument(QJsonObject{
+            {QStringLiteral("offline"), true},
+            {QStringLiteral("failingEndpoint"), QStringLiteral("getAlbum")},
+            {QStringLiteral("nativeEnabled"), false},
+        }).toJson(QJsonDocument::Compact);
+        const Answer updated = fetch(stateUrl, {}, updateBody);
+        QCOMPARE(updated.status, 200);
+        QVERIFY(server.offline);
+        QCOMPARE(server.failingEndpoint, QStringLiteral("getAlbum"));
+        QVERIFY(!server.nativeEnabled);
+        QCOMPARE(fetch(restUrl(server, QStringLiteral("ping"))).status, 503);
+
+        fetch(stateUrl, {}, R"({"offline":false,"failingEndpoint":""})");
+        QCOMPARE(fetch(restUrl(server, QStringLiteral("ping"))).status, 200);
+        QCOMPARE(fetch(stateUrl).json().value(QStringLiteral("hits")).toObject().value(QStringLiteral("/rest/ping")).toInt(), 2);
+
+        QCOMPARE(fetch(QUrl(server.url().toString() + QStringLiteral("/__control/clear-hits")), {}, "{}").status, 200);
+        QCOMPARE(fetch(stateUrl).json().value(QStringLiteral("hits")).toObject().size(), 0);
+    }
 };
 
 QTEST_MAIN(TestFakeNavidrome)

@@ -658,6 +658,9 @@ MockResponse FakeNavidrome::errorDocument(const MockRequest &request, int code, 
 
 MockResponse FakeNavidrome::handle(const MockRequest &request)
 {
+    if (controlEnabled && request.path.startsWith(QLatin1String("/__control/"))) {
+        return handleControl(request);
+    }
     m_hits[request.path]++;
     MockResponse response = request.path.startsWith(QLatin1String("/rest/")) ? handleSubsonic(request) : handleNative(request);
     // The server sends the token again on every answer for a logged in user. The value has no "Bearer " prefix.
@@ -666,6 +669,324 @@ MockResponse FakeNavidrome::handle(const MockRequest &request)
     }
     response.delayMs = std::max(response.delayMs, latencyMs);
     return response;
+}
+
+QJsonObject FakeNavidrome::controlStateJson() const
+{
+    const auto stringArray = [](const QStringList &items) {
+        QJsonArray array;
+        for (const QString &item : items) {
+            array.append(item);
+        }
+        return array;
+    };
+    const auto sortedSetArray = [&stringArray](const QSet<QString> &items) {
+        QStringList list(items.cbegin(), items.cend());
+        list.sort();
+        return stringArray(list);
+    };
+
+    QJsonObject hitsObject;
+    for (auto it = m_hits.cbegin(); it != m_hits.cend(); ++it) {
+        hitsObject.insert(it.key(), it.value());
+    }
+
+    QJsonArray scrobbleArray;
+    for (const ScrobbleCall &call : scrobbles) {
+        scrobbleArray.append(QJsonObject{
+            {QStringLiteral("songId"), call.songId},
+            {QStringLiteral("playedAtMs"), call.playedAtMs},
+            {QStringLiteral("submission"), call.submission},
+        });
+    }
+
+    QJsonObject ratingsObject;
+    for (auto it = ratings.cbegin(); it != ratings.cend(); ++it) {
+        ratingsObject.insert(it.key(), it.value());
+    }
+
+    QJsonObject playCountsObject;
+    for (auto it = playCounts.cbegin(); it != playCounts.cend(); ++it) {
+        playCountsObject.insert(it.key(), it.value());
+    }
+
+    QJsonArray playlistArray;
+    for (const StoredPlaylist &playlist : m_playlists) {
+        playlistArray.append(QJsonObject{
+            {QStringLiteral("id"), playlist.id},
+            {QStringLiteral("name"), playlist.name},
+            {QStringLiteral("owner"), playlist.owner},
+            {QStringLiteral("isPublic"), playlist.isPublic},
+            {QStringLiteral("songIds"), stringArray(playlist.songIds)},
+        });
+    }
+
+    const QJsonObject queueObject{
+        {QStringLiteral("ids"), stringArray(playQueue.ids)},
+        {QStringLiteral("current"), playQueue.current},
+        {QStringLiteral("position"), playQueue.position},
+        {QStringLiteral("changed"), playQueue.changed},
+        {QStringLiteral("changedBy"), playQueue.changedBy},
+    };
+
+    return QJsonObject{
+        {QStringLiteral("hits"), hitsObject},
+        {QStringLiteral("scrobbles"), scrobbleArray},
+        {QStringLiteral("annotationCalls"), stringArray(annotationCalls)},
+        {QStringLiteral("playQueue"), queueObject},
+        {QStringLiteral("playQueueSaves"), playQueueSaves},
+        {QStringLiteral("starredIds"), sortedSetArray(starredIds)},
+        {QStringLiteral("ratings"), ratingsObject},
+        {QStringLiteral("playCounts"), playCountsObject},
+        {QStringLiteral("playlists"), playlistArray},
+        {QStringLiteral("offline"), offline},
+        {QStringLiteral("failingEndpoint"), failingEndpoint},
+        {QStringLiteral("nativeEnabled"), nativeEnabled},
+        {QStringLiteral("nativeDropsLastSong"), nativeDropsLastSong},
+        {QStringLiteral("indexBasedQueue"), indexBasedQueue},
+        {QStringLiteral("transcodeOffset"), transcodeOffset},
+        {QStringLiteral("emptyStarred"), emptyStarred},
+        {QStringLiteral("recentAlbumIds"), stringArray(recentAlbumIds)},
+        {QStringLiteral("frequentAlbumIds"), stringArray(frequentAlbumIds)},
+        {QStringLiteral("similarSongsAvailable"), similarSongsAvailable},
+        {QStringLiteral("artistInfoAvailable"), artistInfoAvailable},
+        {QStringLiteral("songLyricsExtension"), songLyricsExtension},
+        {QStringLiteral("lastScan"), lastScan},
+        {QStringLiteral("removedSongs"), sortedSetArray(removedSongs)},
+        {QStringLiteral("latencyMs"), latencyMs},
+        {QStringLiteral("missingSongs"), missingSongs},
+        {QStringLiteral("maxAlbumPageSize"), maxAlbumPageSize},
+        {QStringLiteral("totalSongs"), totalSongs()},
+        {QStringLiteral("totalAlbums"), totalAlbums()},
+    };
+}
+
+MockResponse FakeNavidrome::handleControl(const MockRequest &request)
+{
+    const QString endpoint = request.path.mid(QStringLiteral("/__control/").size());
+    const auto parseObject = [](const QByteArray &raw, QJsonObject *out) {
+        QJsonParseError error;
+        const QJsonDocument doc = QJsonDocument::fromJson(raw, &error);
+        if (error.error != QJsonParseError::NoError || !doc.isObject()) {
+            return false;
+        }
+        *out = doc.object();
+        return true;
+    };
+    const auto toStringList = [](const QJsonArray &array) {
+        QStringList list;
+        list.reserve(array.size());
+        for (const QJsonValue &value : array) {
+            list.append(value.toString());
+        }
+        return list;
+    };
+
+    if (endpoint == QLatin1String("state")) {
+        if (request.method == "GET") {
+            return jsonResponse(QJsonDocument(controlStateJson()).toJson(QJsonDocument::Compact));
+        }
+        if (request.method != "POST") {
+            return jsonResponse(R"({"error":"Method not allowed"})", 405);
+        }
+        QJsonObject body;
+        if (!parseObject(request.body, &body)) {
+            return jsonResponse(R"({"error":"Expected a JSON object"})", 400);
+        }
+        if (body.contains(QStringLiteral("offline"))) {
+            offline = body.value(QStringLiteral("offline")).toBool();
+        }
+        if (body.contains(QStringLiteral("failingEndpoint"))) {
+            failingEndpoint = body.value(QStringLiteral("failingEndpoint")).toString();
+        }
+        if (body.contains(QStringLiteral("nativeEnabled"))) {
+            nativeEnabled = body.value(QStringLiteral("nativeEnabled")).toBool();
+        }
+        if (body.contains(QStringLiteral("nativeDropsLastSong"))) {
+            nativeDropsLastSong = body.value(QStringLiteral("nativeDropsLastSong")).toBool();
+        }
+        if (body.contains(QStringLiteral("indexBasedQueue"))) {
+            indexBasedQueue = body.value(QStringLiteral("indexBasedQueue")).toBool();
+        }
+        if (body.contains(QStringLiteral("transcodeOffset"))) {
+            transcodeOffset = body.value(QStringLiteral("transcodeOffset")).toBool();
+        }
+        if (body.contains(QStringLiteral("emptyStarred"))) {
+            emptyStarred = body.value(QStringLiteral("emptyStarred")).toBool();
+        }
+        if (body.contains(QStringLiteral("recentAlbumIds"))) {
+            recentAlbumIds = toStringList(body.value(QStringLiteral("recentAlbumIds")).toArray());
+        }
+        if (body.contains(QStringLiteral("frequentAlbumIds"))) {
+            frequentAlbumIds = toStringList(body.value(QStringLiteral("frequentAlbumIds")).toArray());
+        }
+        if (body.contains(QStringLiteral("similarSongsAvailable"))) {
+            similarSongsAvailable = body.value(QStringLiteral("similarSongsAvailable")).toBool();
+        }
+        if (body.contains(QStringLiteral("artistInfoAvailable"))) {
+            artistInfoAvailable = body.value(QStringLiteral("artistInfoAvailable")).toBool();
+        }
+        if (body.contains(QStringLiteral("songLyricsExtension"))) {
+            songLyricsExtension = body.value(QStringLiteral("songLyricsExtension")).toBool();
+        }
+        if (body.contains(QStringLiteral("lastScan"))) {
+            lastScan = body.value(QStringLiteral("lastScan")).toString();
+        }
+        if (body.contains(QStringLiteral("removedSongs"))) {
+            const QStringList list = toStringList(body.value(QStringLiteral("removedSongs")).toArray());
+            removedSongs = QSet<QString>(list.cbegin(), list.cend());
+        }
+        if (body.contains(QStringLiteral("latencyMs"))) {
+            latencyMs = body.value(QStringLiteral("latencyMs")).toInt();
+        }
+        if (body.contains(QStringLiteral("missingSongs"))) {
+            missingSongs = body.value(QStringLiteral("missingSongs")).toInt();
+        }
+        if (body.contains(QStringLiteral("maxAlbumPageSize"))) {
+            maxAlbumPageSize = body.value(QStringLiteral("maxAlbumPageSize")).toInt();
+        }
+        if (body.contains(QStringLiteral("starredIds"))) {
+            const QStringList list = toStringList(body.value(QStringLiteral("starredIds")).toArray());
+            starredIds = QSet<QString>(list.cbegin(), list.cend());
+        }
+        if (body.contains(QStringLiteral("ratings")) && body.value(QStringLiteral("ratings")).isObject()) {
+            ratings.clear();
+            const QJsonObject map = body.value(QStringLiteral("ratings")).toObject();
+            for (auto it = map.constBegin(); it != map.constEnd(); ++it) {
+                ratings.insert(it.key(), it.value().toInt());
+            }
+        }
+        if (body.contains(QStringLiteral("playQueue")) && body.value(QStringLiteral("playQueue")).isObject()) {
+            const QJsonObject queue = body.value(QStringLiteral("playQueue")).toObject();
+            if (queue.contains(QStringLiteral("ids"))) {
+                playQueue.ids = toStringList(queue.value(QStringLiteral("ids")).toArray());
+            }
+            if (queue.contains(QStringLiteral("current"))) {
+                playQueue.current = queue.value(QStringLiteral("current")).toInt();
+            }
+            if (queue.contains(QStringLiteral("position"))) {
+                playQueue.position = queue.value(QStringLiteral("position")).toInteger();
+            }
+            if (queue.contains(QStringLiteral("changed"))) {
+                playQueue.changed = queue.value(QStringLiteral("changed")).toString();
+            }
+            if (queue.contains(QStringLiteral("changedBy"))) {
+                playQueue.changedBy = queue.value(QStringLiteral("changedBy")).toString();
+            }
+        }
+        if (body.value(QStringLiteral("clearScrobbles")).toBool()) {
+            scrobbles.clear();
+        }
+        if (body.value(QStringLiteral("clearAnnotationCalls")).toBool()) {
+            annotationCalls.clear();
+        }
+        if (body.value(QStringLiteral("clearPlayCounts")).toBool()) {
+            playCounts.clear();
+        }
+        return jsonResponse(QJsonDocument(controlStateJson()).toJson(QJsonDocument::Compact));
+    }
+
+    if (request.method != "POST") {
+        if (endpoint == QLatin1String("clear-hits") || endpoint == QLatin1String("album-song-count")
+            || endpoint == QLatin1String("playlist") || endpoint == QLatin1String("remove-playlist")
+            || endpoint == QLatin1String("lyrics")) {
+            return jsonResponse(R"({"error":"Method not allowed"})", 405);
+        }
+        return jsonResponse(R"({"error":"Unknown control endpoint"})", 404);
+    }
+
+    if (endpoint == QLatin1String("clear-hits")) {
+        clearHits();
+        return jsonResponse(R"({"ok":true})");
+    }
+
+    QJsonObject body;
+    if (!parseObject(request.body, &body)) {
+        return jsonResponse(R"({"error":"Expected a JSON object"})", 400);
+    }
+
+    if (endpoint == QLatin1String("album-song-count")) {
+        if (!body.contains(QStringLiteral("artist")) || !body.contains(QStringLiteral("album"))
+            || !body.contains(QStringLiteral("count"))) {
+            return jsonResponse(R"({"error":"Missing artist, album, or count"})", 400);
+        }
+        setAlbumSongCount(body.value(QStringLiteral("artist")).toInt(),
+                          body.value(QStringLiteral("album")).toInt(),
+                          body.value(QStringLiteral("count")).toInt());
+        return jsonResponse(R"({"ok":true})");
+    }
+
+    if (endpoint == QLatin1String("playlist")) {
+        const QString id = body.value(QStringLiteral("id")).toString();
+        const QString name = body.value(QStringLiteral("name")).toString();
+        if (id.isEmpty() || name.isEmpty()) {
+            return jsonResponse(R"({"error":"Missing id or name"})", 400);
+        }
+        const QString owner = body.contains(QStringLiteral("owner")) ? body.value(QStringLiteral("owner")).toString() : user;
+        const bool isPublic = body.value(QStringLiteral("isPublic")).toBool(false);
+        const QStringList songIds = toStringList(body.value(QStringLiteral("songIds")).toArray());
+        addPlaylist(id, name, owner, isPublic, songIds);
+        return jsonResponse(R"({"ok":true})");
+    }
+
+    if (endpoint == QLatin1String("remove-playlist")) {
+        const QString id = body.value(QStringLiteral("id")).toString();
+        if (id.isEmpty()) {
+            return jsonResponse(R"({"error":"Missing id"})", 400);
+        }
+        removePlaylist(id);
+        return jsonResponse(R"({"ok":true})");
+    }
+
+    if (endpoint == QLatin1String("lyrics")) {
+        const QString id = body.value(QStringLiteral("songId")).toString();
+        if (body.value(QStringLiteral("clear")).toBool()) {
+            if (id.isEmpty()) {
+                lyrics.clear();
+                extraLyrics.clear();
+            } else {
+                lyrics.remove(id);
+                extraLyrics.remove(id);
+            }
+            return jsonResponse(R"({"ok":true})");
+        }
+        if (id.isEmpty()) {
+            return jsonResponse(R"({"error":"Missing songId"})", 400);
+        }
+        FakeLyrics entry;
+        entry.synced = body.value(QStringLiteral("synced")).toBool(false);
+        entry.offsetMs = body.value(QStringLiteral("offsetMs")).toInteger(0);
+        entry.kind = body.value(QStringLiteral("kind")).toString();
+        const QJsonArray linesArray = body.value(QStringLiteral("lines")).toArray();
+        for (const QJsonValue &lineValue : linesArray) {
+            const QJsonObject lineObject = lineValue.toObject();
+            entry.lines.append({lineObject.value(QStringLiteral("startMs")).toInteger(0),
+                                lineObject.value(QStringLiteral("text")).toString()});
+        }
+        const QJsonArray cueLinesArray = body.value(QStringLiteral("cueLines")).toArray();
+        for (const QJsonValue &cueLineValue : cueLinesArray) {
+            const QJsonObject cueLineObject = cueLineValue.toObject();
+            FakeCueLine cueLine;
+            cueLine.startMs = cueLineObject.value(QStringLiteral("startMs")).toInteger(0);
+            cueLine.endMs = cueLineObject.value(QStringLiteral("endMs")).toInteger(0);
+            const QJsonArray cuesArray = cueLineObject.value(QStringLiteral("cues")).toArray();
+            for (const QJsonValue &cueValue : cuesArray) {
+                const QJsonObject cueObject = cueValue.toObject();
+                cueLine.cues.append({cueObject.value(QStringLiteral("startMs")).toInteger(0),
+                                     cueObject.value(QStringLiteral("endMs")).toInteger(0),
+                                     cueObject.value(QStringLiteral("text")).toString()});
+            }
+            entry.cueLines.append(cueLine);
+        }
+        if (body.value(QStringLiteral("extra")).toBool(false)) {
+            extraLyrics[id].append(entry);
+        } else {
+            lyrics.insert(id, entry);
+        }
+        return jsonResponse(R"({"ok":true})");
+    }
+
+    return jsonResponse(R"({"error":"Unknown control endpoint"})", 404);
 }
 
 MockResponse FakeNavidrome::handleNative(const MockRequest &request)

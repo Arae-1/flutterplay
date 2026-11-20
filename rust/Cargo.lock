@@ -49,6 +49,7 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 name = "araeplay_api"
 version = "0.1.0"
 dependencies = [
+ "araeplay_testserver",
  "araeplay_types",
  "getrandom 0.4.3",
  "md-5",
@@ -123,6 +124,16 @@ version = "0.1.0"
 dependencies = [
  "cxx",
  "cxx-qt-build",
+]
+
+[[package]]
+name = "araeplay_testserver"
+version = "0.1.0"
+dependencies = [
+ "reqwest",
+ "serde_json",
+ "tokio",
+ "url",
 ]
 
 [[package]]

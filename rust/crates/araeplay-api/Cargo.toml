@@ -26,6 +26,7 @@ rustls = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }
 
 [dev-dependencies]
+araeplay_testserver = { path = "../araeplay-testserver" }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "io-util", "time", "sync", "process"] }
 rustls = { workspace = true, features = ["aws_lc_rs"] }
 rustls-pki-types.workspace = true
@@ -37,4 +38,8 @@ required-features = ["reqwest-transport"]
 
 [[test]]
 name = "native_client"
+required-features = ["reqwest-transport"]
+
+[[test]]
+name = "fakeserver"
 required-features = ["reqwest-transport"]

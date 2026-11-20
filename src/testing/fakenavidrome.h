@@ -36,6 +36,7 @@ public:
     const QString password = QStringLiteral("correct horse");
 
     // Settings that tests can change.
+    bool controlEnabled = false; ///< When true, the /__control/ endpoints let an external test process read and change server state.
     QString lastScan = QStringLiteral("2026-11-01T10:20:30.123456789Z"); ///< The server writes nanoseconds. Compare it as text.
     bool nativeEnabled = true; ///< When false, the native API answers 404.
     bool nativeDropsLastSong = false; ///< The native song list has one item less than its X-Total-Count says.
@@ -266,6 +267,8 @@ private:
     static constexpr int kSortedIdOffsetLimit = 99999;
 
     MockResponse handle(const MockRequest &request);
+    MockResponse handleControl(const MockRequest &request);
+    QJsonObject controlStateJson() const;
     MockResponse handleNative(const MockRequest &request);
     MockResponse handleSubsonic(const MockRequest &request);
     /// The endpoint "stream" when "serveSongFiles" is true.
