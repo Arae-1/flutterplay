@@ -3,6 +3,9 @@
 //! The crate has no Qt types. Input is plain data (colours as `u32` in the layout 0xAARRGGBB, or RGBA
 //! bytes with a width and a height). Output is plain structs. The module `ffi` is the cxx bridge for C++.
 
+// Links the crate that gives all cxx bridges the same build of cxx. See its Cargo.toml.
+use araeplay_cxx_unify as _;
+
 pub mod dynamic;
 pub mod hct;
 

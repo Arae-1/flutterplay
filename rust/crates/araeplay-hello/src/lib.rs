@@ -1,5 +1,8 @@
 //! The smallest crate that C++ calls through cxx and cxx-qt.
 
+// Links the crate that gives all cxx bridges the same build of cxx. See its Cargo.toml.
+use araeplay_cxx_unify as _;
+
 use cxx_qt_lib::QString;
 
 #[cxx::bridge(namespace = "araeplay::hello")]

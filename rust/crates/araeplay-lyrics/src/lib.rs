@@ -2,6 +2,9 @@
 //! The cxx bridge of the LRC parser for C++. The parser is in the crate `araeplay_lrc`.
 //! A shared struct of a bridge must be defined in the bridge, so the types here convert to and from the types of the parser.
 
+// Links the crate that gives all cxx bridges the same build of cxx. See its Cargo.toml.
+use araeplay_cxx_unify as _;
+
 #[cxx::bridge(namespace = "araeplay::lyrics")]
 pub mod ffi {
     /// One word cue in a line of lyrics. Start and end are in milliseconds from the start of the song.
