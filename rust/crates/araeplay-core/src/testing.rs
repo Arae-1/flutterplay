@@ -15,6 +15,10 @@ pub(crate) struct RecordingTransport {
     pings_left: Mutex<Option<usize>>,
     /// The time that the answer of an endpoint waits.
     delays: Mutex<HashMap<String, std::time::Duration>>,
+    /// The value of the header Content-Type for an endpoint.
+    content_types: Mutex<HashMap<String, String>>,
+    /// The endpoints that fail like a lost connection.
+    failing: Mutex<std::collections::HashSet<String>>,
 }
 
 impl RecordingTransport {
@@ -30,6 +34,8 @@ impl RecordingTransport {
             routes: Mutex::default(),
             pings_left: Mutex::new(None),
             delays: Mutex::default(),
+            content_types: Mutex::default(),
+            failing: Mutex::default(),
         })
     }
 
@@ -39,6 +45,25 @@ impl RecordingTransport {
             .lock()
             .expect("lock")
             .insert(endpoint.to_owned(), body.to_owned());
+    }
+
+    /// Answer the requests of an endpoint with a body and a content type.
+    pub(crate) fn route_typed(&self, endpoint: &str, body: &str, content_type: &str) {
+        self.route(endpoint, body);
+        self.content_types
+            .lock()
+            .expect("lock")
+            .insert(endpoint.to_owned(), content_type.to_owned());
+    }
+
+    /// Make the requests of an endpoint fail like a lost connection, or stop that.
+    pub(crate) fn fail_endpoint(&self, endpoint: &str, fail: bool) {
+        let mut failing = self.failing.lock().expect("lock");
+        if fail {
+            failing.insert(endpoint.to_owned());
+        } else {
+            failing.remove(endpoint);
+        }
     }
 
     /// Make the answers of an endpoint wait for the time.
@@ -97,6 +122,20 @@ impl HttpTransport for RecordingTransport {
                 *count -= 1;
             }
         }
+        if self.failing.lock().expect("lock").contains(&endpoint) {
+            return Box::pin(async {
+                Err(TransportError::network(
+                    "no connection",
+                    araeplay_types::network_code::CONNECTION_REFUSED,
+                ))
+            });
+        }
+        let content_type = self
+            .content_types
+            .lock()
+            .expect("lock")
+            .get(&endpoint)
+            .cloned();
         let body = self
             .routes
             .lock()
@@ -114,7 +153,9 @@ impl HttpTransport for RecordingTransport {
                 status: 200,
                 reason: "OK".to_owned(),
                 url: request.url,
-                headers: Vec::new(),
+                headers: content_type
+                    .map(|value| vec![("Content-Type".to_owned(), value)])
+                    .unwrap_or_default(),
                 body,
             })
         })

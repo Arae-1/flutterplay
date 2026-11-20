@@ -1616,3 +1616,40 @@ fn the_end_of_the_program_waits_for_a_play_in_flight() {
     assert!(waited >= Duration::from_millis(300), "{waited:?}");
     assert!(waited < Duration::from_millis(1_900), "{waited:?}");
 }
+
+#[test]
+fn a_cover_comes_from_the_server_once_and_then_from_the_cache_directory() {
+    let transport = RecordingTransport::ok();
+    transport.route_typed("getCoverArt", "image data", "image/png");
+    let harness = Harness::connected(Arc::clone(&transport));
+    let first = block_on(harness.core.cover_art("al-1".to_owned(), 128, true)).expect("image");
+    assert_eq!(first, b"image data");
+    let second = block_on(harness.core.cover_art("al-1".to_owned(), 128, true)).expect("image");
+    assert_eq!(second, first);
+    assert_eq!(transport.queries_of("getCoverArt").len(), 1);
+    let path = block_on(harness.core.cover_art_file("al-1".to_owned(), 128)).expect("a path");
+    assert!(path.contains("covers"), "{path}");
+    assert_eq!(std::fs::read(&path).expect("file"), b"image data");
+    assert_eq!(
+        block_on(harness.core.cover_art_file("al-1".to_owned(), 64)),
+        None
+    );
+    let error = block_on(harness.core.cover_art(String::new(), 128, true)).expect_err("no id");
+    assert_eq!(error.code, ErrorCode::Api(ErrorKind::Server));
+}
+
+#[test]
+fn a_cover_without_a_server_is_an_error() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let platform = Platform {
+        paths: Arc::new(TempPaths(directory.path().to_path_buf())),
+        secrets: Arc::new(MemorySecrets(Mutex::default())),
+        player: Box::new(|events| Arc::new(SilentPlayer(events))),
+        secondary_player: None,
+        transport: Some(RecordingTransport::ok()),
+    };
+    let (core, _updates) = Core::start(CoreConfig::default(), platform);
+    let error = block_on(core.cover_art("al-1".to_owned(), 64, true)).expect_err("no server");
+    assert_eq!(error.code, ErrorCode::NoServer);
+    assert_eq!(block_on(core.cover_art_file("al-1".to_owned(), 64)), None);
+}

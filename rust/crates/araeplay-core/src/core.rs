@@ -39,6 +39,7 @@ use tokio::runtime::{Builder, Handle, Runtime};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
+use crate::covers::CoverArtCache;
 use crate::library::LibraryDb;
 use crate::listdiff::ListDiff;
 use crate::lyrics::LyricsState;
@@ -116,6 +117,7 @@ pub(crate) struct ServerHandles {
     pub offline: Option<Arc<OfflineMode>>,
     pub downloads: Option<Arc<OfflineManager>>,
     pub lyrics: LyricsState,
+    pub covers: Arc<CoverArtCache>,
 }
 
 #[derive(Default)]
@@ -364,6 +366,7 @@ struct Server {
     profile: ServerProfile,
     subsonic: Arc<SubsonicClient>,
     native: Arc<NativeClient>,
+    transport: Arc<ApiTransport>,
     library: Option<Arc<LibraryDb>>,
     /// The write queue and the plays of the server. They exist after `install`.
     scrobble: Option<Arc<ScrobbleTarget>>,
@@ -1715,7 +1718,12 @@ impl Actor {
                 password,
                 Arc::clone(&transport),
             )),
-            native: Arc::new(NativeClient::new(profile.clone(), password, transport)),
+            native: Arc::new(NativeClient::new(
+                profile.clone(),
+                password,
+                Arc::clone(&transport),
+            )),
+            transport,
             library: None,
             scrobble: None,
             fresh: false,
@@ -1867,6 +1875,16 @@ impl Actor {
             offline: self.offline.clone(),
             downloads: self.downloads.clone(),
             lyrics: LyricsState::new(),
+            covers: Arc::new(CoverArtCache::new(
+                Arc::clone(&server.subsonic),
+                Arc::clone(&server.transport),
+                Path::new(&self.cache_dir)
+                    .join(&server.profile.id)
+                    .join("covers"),
+                self.downloads
+                    .as_ref()
+                    .map(|downloads| Arc::clone(downloads.local_files())),
+            )),
         })));
         if let Some(downloads) = &self.downloads {
             // The offline files of the new server. The lyrics source of the offline cache is not ported yet.

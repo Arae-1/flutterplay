@@ -52,6 +52,7 @@ impl QuitWait {
         self.waiters.push(done);
     }
 
+    #[cfg(test)]
     pub(crate) fn stage(&self) -> QuitStage {
         self.stage
     }

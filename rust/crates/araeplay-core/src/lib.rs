@@ -8,6 +8,7 @@
 mod core;
 #[cfg(test)]
 mod core_tests;
+mod covers;
 mod library;
 mod listdiff;
 mod lyrics;

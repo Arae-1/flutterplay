@@ -135,6 +135,44 @@ impl Core {
             .await
     }
 
+    /// The image data of a cover (the bytes as the server sent them). A size of 0 asks for the original size. The core keeps the images
+    /// in a cache directory, and it reads the offline file of the cover first, unless `use_offline_file` is false.
+    /// A caller that finds that the offline file is no image asks again with `use_offline_file` false.
+    pub async fn cover_art(
+        &self,
+        cover_art_id: String,
+        size: i32,
+        use_offline_file: bool,
+    ) -> Result<Vec<u8>, CoreError> {
+        let server = self.server()?;
+        self.on_runtime(async move {
+            let data = server
+                .covers
+                .request(&cover_art_id, size, use_offline_file)
+                .await?;
+            Ok(Arc::unwrap_or_clone(data))
+        })
+        .await
+    }
+
+    /// The path of a file that has the cover now: the offline file, else the file of the cache for the size. `None` when there is
+    /// none. The call asks the disk.
+    pub async fn cover_art_file(&self, cover_art_id: String, size: i32) -> Option<String> {
+        let server = self.current_server()?;
+        self.on_runtime(async move {
+            let path = tokio::task::spawn_blocking(move || {
+                server.covers.existing_file(&cover_art_id, size)
+            })
+            .await
+            .ok()
+            .flatten();
+            Ok(path.map(|path| path.display().to_string()))
+        })
+        .await
+        .ok()
+        .flatten()
+    }
+
     async fn page<T: Send + 'static>(
         &self,
         entity: LibraryEntity,
