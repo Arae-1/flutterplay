@@ -29,4 +29,15 @@ cxx_qt_import_crate(
     LOCKED
     QT_MODULES Qt6::Core)
 
+# The workspace tests. They use their own target directory, because cargo builds the tests with other settings.
+# --locked stops a change of Cargo.lock. Cargo needs no network when the crates are in the cargo cache.
+add_test(NAME rust_cargo_test
+    COMMAND $<TARGET_FILE:Rust::Cargo> test --workspace --locked
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+# Cargo of the toolchain needs rustc in PATH.
+set_tests_properties(rust_cargo_test PROPERTIES
+    ENVIRONMENT "CARGO_TARGET_DIR=${CMAKE_CURRENT_BINARY_DIR}/cargo-test"
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Rust::Cargo>"
+    TIMEOUT 1800)
+
 add_subdirectory(autotests)
