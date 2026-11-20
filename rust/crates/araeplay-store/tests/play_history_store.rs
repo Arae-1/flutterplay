@@ -3,8 +3,8 @@
 use std::path::Path;
 
 use araeplay_store::{
-    LIBRARY_MIGRATIONS, LibraryStore, PlayHistoryEntry, PlayHistoryStore, SortSpec,
-    apply_migrations, sort_field,
+    LIBRARY_MIGRATIONS, LibraryStore, PlayHistoryEntry, PlayHistoryStore, SortContext, SortSpec,
+    apply_migrations, default_sort, same_plays, sort_field,
 };
 use araeplay_types::Song;
 use rusqlite::Connection;
@@ -343,4 +343,86 @@ fn a_database_of_the_old_version_gets_the_table() {
     let store = PlayHistoryStore::new(&library);
     store.add(&make_simple_song("a", "A"), 1).expect("add");
     assert_eq!(store.count().expect("count"), 1);
+}
+
+#[test]
+fn a_read_only_connection_reads_what_the_writer_wrote() {
+    let dir = TempDir::new().expect("tempdir");
+    let path = dir.path().join("library.sqlite");
+    let mut writer = LibraryStore::new();
+    writer.open(&path).expect("open");
+    PlayHistoryStore::new(&writer)
+        .add(&make_simple_song("a", "A"), 7)
+        .expect("add");
+
+    let mut reader = LibraryStore::new();
+    reader.open_read_only(&path).expect("open read only");
+    let history = PlayHistoryStore::new(&reader);
+    assert_eq!(history.count().expect("count"), 1);
+    // The reader does not see a play before the writer commits it, and sees it after.
+    PlayHistoryStore::new(&writer)
+        .add(&make_simple_song("b", "B"), 8)
+        .expect("add");
+    assert_eq!(history.count().expect("count"), 2);
+    // The reader cannot write.
+    assert!(history.clear().is_err());
+    assert_eq!(history.count().expect("count"), 2);
+}
+
+#[test]
+fn a_read_only_connection_does_not_create_or_migrate_a_file() {
+    let dir = TempDir::new().expect("tempdir");
+    let missing = dir.path().join("none.sqlite");
+    let mut reader = LibraryStore::new();
+    assert!(reader.open_read_only(&missing).is_err());
+    assert!(!missing.exists());
+    assert!(!reader.last_error().is_empty());
+
+    let old = dir.path().join("old.sqlite");
+    make_database_of_version(&old, 1);
+    reader.open_read_only(&old).expect("open read only");
+    // The schema stays as it is. The table of the history does not exist yet.
+    assert!(PlayHistoryStore::new(&reader).count().is_err());
+}
+
+#[test]
+fn the_entries_show_the_song_of_the_library_when_it_has_one() {
+    let mut library = LibraryStore::new();
+    library.open_in_memory().expect("open");
+    let known = Song {
+        title: "New name".to_owned(),
+        starred_at: "2026-11-01T00:00:00Z".to_owned(),
+        ..make_simple_song("known", "Old name")
+    };
+    library.upsert_songs(&[known], 1).expect("upsert");
+    let store = PlayHistoryStore::new(&library);
+    store
+        .add(&make_simple_song("known", "Old name"), 100)
+        .expect("add");
+    store
+        .add(&make_simple_song("gone", "Removed song"), 200)
+        .expect("add");
+    let entries = store
+        .entries_with_library_songs(&default_sort(SortContext::History))
+        .expect("entries");
+    assert_eq!(entries[0].song.title, "Removed song");
+    assert!(!entries[0].song.is_starred());
+    assert_eq!(entries[1].song.title, "New name");
+    assert!(entries[1].song.is_starred());
+}
+
+#[test]
+fn the_same_plays_ignore_the_data_of_the_songs() {
+    let mut library = LibraryStore::new();
+    library.open_in_memory().expect("open");
+    let store = PlayHistoryStore::new(&library);
+    store.add(&make_simple_song("a", "A"), 1).expect("add");
+    let before = store.entries(&SortSpec::default()).expect("entries");
+    let mut changed = before.clone();
+    changed[0].song.starred_at = "2026-11-01T00:00:00Z".to_owned();
+    assert!(same_plays(&before, &changed));
+    store.add(&make_simple_song("b", "B"), 2).expect("add");
+    let after = store.entries(&SortSpec::default()).expect("entries");
+    assert!(!same_plays(&before, &after));
+    assert!(same_plays(&[], &[]));
 }

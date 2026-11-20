@@ -6,7 +6,7 @@ use std::path::Path;
 
 use araeplay_types::{Album, Artist, Genre, ItemKind, Playlist, Song, StarredItems};
 use rusqlite::types::Value;
-use rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, params, params_from_iter};
 
 use crate::error::{StoreError, StoreResult};
 use crate::migrations::{LIBRARY_MIGRATIONS, open_sqlite};
@@ -475,6 +475,22 @@ impl LibraryStore {
             return self.fail(err);
         }
         Ok(())
+    }
+
+    /// Open an existing database file for reading only. Apply no migration, and write nothing.
+    /// Another connection (the writer of the file) keeps the schema and the sort keys.
+    /// The connection waits up to 5 seconds for a lock.
+    pub fn open_read_only(&mut self, path: impl AsRef<Path>) -> StoreResult<()> {
+        self.close();
+        self.last_error.clear();
+        let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        match Connection::open_with_flags(path, flags) {
+            Ok(conn) => {
+                self.conn = Some(conn);
+                Ok(())
+            }
+            Err(err) => self.fail(err.into()),
+        }
     }
 
     /// Open a new in-memory database and apply migrations.
