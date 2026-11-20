@@ -1,17 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "group/discoveryrecord.h"
 
+#include "group/rustwire.h"
+
 namespace Araeplay::Discovery
 {
 namespace
 {
-bool isRemoved(QChar::Category category)
-{
-    return category == QChar::Other_Control || category == QChar::Other_Format
-        || category == QChar::Separator_Line || category == QChar::Separator_Paragraph
-        || category == QChar::Other_Surrogate || category == QChar::Other_NotAssigned;
-}
-
 bool fitsEntry(const QString &key, const QByteArray &value)
 {
     return key.toUtf8().size() + 1 + value.size() <= maxEntryBytes;
@@ -34,27 +29,9 @@ std::optional<int> readInt(const TxtMap &txt, const QString &key)
 
 QString sanitizeGroupName(const QString &name)
 {
-    QString clean;
-    clean.reserve(name.size());
-    for (const char32_t code : name.toUcs4()) {
-        if (!isRemoved(QChar::category(code))) {
-            clean += QString::fromUcs4(&code, 1);
-        }
-    }
-    clean = clean.trimmed();
-
-    QString result;
-    qsizetype bytes = 0;
-    for (const char32_t code : clean.toUcs4()) {
-        const QString character = QString::fromUcs4(&code, 1);
-        const qsizetype size = character.toUtf8().size();
-        if (bytes + size > maxNameBytes) {
-            break;
-        }
-        bytes += size;
-        result += character;
-    }
-    return result.trimmed();
+    // The sanitizer is in the Rust crate araeplay_group_wire. Its character tables are made from Qt 6.11.2.
+    // After an update of the Unicode data of Qt, make the tables again with `gen_golden --tables`.
+    return RustWire::toQString(araeplay::group::wire_sanitize_group_name(RustWire::toWire(name)));
 }
 
 std::optional<TxtMap> toTxt(const GroupRecord &record)

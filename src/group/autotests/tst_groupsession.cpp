@@ -494,9 +494,10 @@ private Q_SLOTS:
         tooLong.song.title = QString(SessionLimits::maxTextChars + 1, QLatin1Char('x'));
         QVERIFY(!decodeCommand(encode(CommandMessage{1, tooLong})));
 
-        Command badKind = command(CommandKind::Play);
-        badKind.kind = CommandKind(200);
-        QVERIFY(!decodeCommand(encode(CommandMessage{1, badKind})));
+        // The encoder cannot write a kind that is outside the range. Change the kind byte (after the 4 bytes of the request id) of a good payload.
+        QByteArray badKind = encode(CommandMessage{1, command(CommandKind::Play)});
+        badKind[4] = char(200);
+        QVERIFY(!decodeCommand(badKind));
 
         // A list length above the limit is refused before the list is read.
         Snapshot snapshot;
@@ -511,7 +512,10 @@ private Q_SLOTS:
         QVERIFY(!decodeResult(QByteArray(result).append('x')));
         QVERIFY(!decodeResult(result.left(result.size() - 1)));
         QVERIFY(!decodeResult(encode(Result{1, CommandResult::Stale, QString(100, QLatin1Char('x'))})));
-        QVERIFY(!decodeResult(encode(Result{1, CommandResult(13), {}})));
+        // The same for the result: change the byte (after the 4 bytes of the request id) to a value outside the range.
+        QByteArray badResult = encode(Result{1, CommandResult::Ok, {}});
+        badResult[4] = char(13);
+        QVERIFY(!decodeResult(badResult));
     }
 
     void snapshotOfALateJoinerEqualsTheHostState()
