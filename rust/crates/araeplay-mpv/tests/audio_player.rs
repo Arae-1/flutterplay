@@ -1,0 +1,189 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Test of `MpvAudioPlayer` as `AudioPlayer` with a recording `PlayerEvents` sink. This test has no
+//! C++ original: it covers the new mapping from the mpv events to `PlayerEvents`.
+
+mod common;
+
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use araeplay_mpv::{MpvAudioPlayer, Options};
+use araeplay_platform::{
+    AnalysisFrame, AudioPlayer, EngineState, LoadRequest, NextTrack, PlayerEvents, PositionSample,
+};
+use common::write_click_track;
+
+#[derive(Debug, Clone, PartialEq)]
+enum Seen {
+    Position(PositionSample),
+    State(EngineState),
+    Track(u64),
+    Levels,
+}
+
+#[derive(Default)]
+struct Recorder {
+    seen: Mutex<Vec<Seen>>,
+}
+
+impl Recorder {
+    fn push(&self, item: Seen) {
+        self.seen.lock().unwrap().push(item);
+    }
+
+    fn states(&self) -> Vec<EngineState> {
+        self.seen
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|item| match item {
+                Seen::State(state) => Some(state.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn wait(&self, what: impl Fn(&[Seen]) -> bool) -> bool {
+        let end = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < end {
+            if what(&self.seen.lock().unwrap()) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        false
+    }
+}
+
+impl PlayerEvents for Recorder {
+    fn position(&self, sample: PositionSample) {
+        self.push(Seen::Position(sample));
+    }
+    fn state(&self, state: EngineState) {
+        self.push(Seen::State(state));
+    }
+    fn track_changed(&self, token: u64) {
+        self.push(Seen::Track(token));
+    }
+    fn levels(&self, _frame: AnalysisFrame) {
+        self.push(Seen::Levels);
+    }
+}
+
+fn player(recorder: &Arc<Recorder>) -> MpvAudioPlayer {
+    MpvAudioPlayer::new(
+        &Options {
+            audio_output: "null".to_owned(),
+            ..Options::default()
+        },
+        Arc::clone(recorder) as Arc<dyn PlayerEvents>,
+    )
+    .expect("mpv starts")
+}
+
+fn request(token: u64, url: &str) -> LoadRequest {
+    LoadRequest {
+        token,
+        url: url.to_owned(),
+        ..LoadRequest::default()
+    }
+}
+
+#[test]
+fn plays_a_file_and_reports_position_and_end() {
+    let dir = tempfile::tempdir().unwrap();
+    let track = dir.path().join("short.wav");
+    write_click_track(&track, 2);
+    let recorder = Arc::new(Recorder::default());
+    let engine = player(&recorder);
+    engine.load(request(1, track.to_str().unwrap()));
+    assert!(recorder.wait(|seen| {
+        seen.iter()
+            .any(|s| matches!(s, Seen::State(EngineState::Ended)))
+    }));
+    let states = recorder.states();
+    assert_eq!(states.first(), Some(&EngineState::Loading));
+    assert!(states.contains(&EngineState::Ready));
+    assert_eq!(states.last(), Some(&EngineState::Ended));
+    let seen = recorder.seen.lock().unwrap();
+    let positions: Vec<_> = seen
+        .iter()
+        .filter_map(|s| match s {
+            Seen::Position(p) => Some(*p),
+            _ => None,
+        })
+        .collect();
+    assert!(!positions.is_empty());
+    assert!(positions.windows(2).all(|w| w[1].clock_ns >= w[0].clock_ns));
+}
+
+#[test]
+fn a_next_track_gives_track_changed() {
+    let dir = tempfile::tempdir().unwrap();
+    let track = dir.path().join("short.wav");
+    write_click_track(&track, 2);
+    let url = track.to_str().unwrap();
+    let recorder = Arc::new(Recorder::default());
+    let engine = player(&recorder);
+    engine.load(LoadRequest {
+        next: Some(NextTrack {
+            token: 7,
+            url: url.to_owned(),
+            replaygain_db: None,
+        }),
+        ..request(1, url)
+    });
+    assert!(recorder.wait(|seen| seen.contains(&Seen::Track(7))));
+    assert!(recorder.wait(|seen| {
+        seen.iter()
+            .any(|s| matches!(s, Seen::State(EngineState::Ended)))
+    }));
+    // No state change between the two files: the end comes once, after the track change.
+    let seen = recorder.seen.lock().unwrap();
+    let ended = seen
+        .iter()
+        .filter(|s| matches!(s, Seen::State(EngineState::Ended)))
+        .count();
+    assert_eq!(ended, 1);
+}
+
+#[test]
+fn a_missing_file_gives_error_and_an_empty_url_gives_idle() {
+    let dir = tempfile::tempdir().unwrap();
+    let missing = dir.path().join("missing.wav");
+    let recorder = Arc::new(Recorder::default());
+    let engine = player(&recorder);
+    engine.load(request(1, missing.to_str().unwrap()));
+    assert!(recorder.wait(|seen| {
+        seen.iter()
+            .any(|s| matches!(s, Seen::State(EngineState::Error(_))))
+    }));
+    let track = dir.path().join("long.wav");
+    write_click_track(&track, 5);
+    engine.load(request(2, track.to_str().unwrap()));
+    assert!(recorder.wait(|seen| {
+        seen.iter()
+            .filter(|s| matches!(s, Seen::State(EngineState::Ready)))
+            .count()
+            >= 1
+    }));
+    engine.load(request(0, ""));
+    assert!(recorder.wait(|seen| seen.contains(&Seen::State(EngineState::Idle))));
+}
+
+#[test]
+fn analysis_gives_levels() {
+    let dir = tempfile::tempdir().unwrap();
+    let track = dir.path().join("long.wav");
+    write_click_track(&track, 5);
+    let recorder = Arc::new(Recorder::default());
+    let engine = player(&recorder);
+    engine.set_analysis_enabled(true);
+    engine.load(request(1, track.to_str().unwrap()));
+    let end = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < end && !recorder.seen.lock().unwrap().contains(&Seen::Levels) {
+        engine.request_analysis();
+        std::thread::sleep(Duration::from_millis(33));
+    }
+    assert!(recorder.seen.lock().unwrap().contains(&Seen::Levels));
+}

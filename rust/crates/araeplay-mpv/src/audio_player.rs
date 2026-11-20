@@ -1,0 +1,283 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The desktop implementation of [`AudioPlayer`] on top of [`MpvPlayer`].
+//!
+//! The implementation runs one [`MpvPlayer`] in a thread of its own. The calls of the trait send
+//! a message to that thread and return at once. The thread reads the events of mpv and pushes them
+//! to [`PlayerEvents`].
+//!
+//! Mapping of the events:
+//! - `Loading` of the player gives `EngineState::Loading`.
+//! - The end of the load (`FileLoaded`) and each restart of the playback give `EngineState::Ready`.
+//! - The end of a file without a next file gives `Ended` (end of file), `Error`, or `Idle` (stop).
+//! - The end of a file with a next file gives `track_changed` with the token of the next file.
+//! - A change of the time position gives `position` with the audio position and a reading of
+//!   `CLOCK_MONOTONIC_RAW`.
+//! - `AnalysisReady` gives `levels`.
+
+use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::thread::JoinHandle;
+use std::time::Instant;
+
+use araeplay_platform::{
+    AudioPlayer, EngineState, EqSettings, LoadRequest, PlayerCaps, PlayerEvents, PositionSample,
+};
+use araeplay_playback::{EndReason, PlaybackState};
+
+use crate::ffi::monotonic_raw_ns;
+use crate::player::{MpvPlayer, Options, PlayerEvent};
+
+enum Command {
+    /// mpv has new events.
+    Wake,
+    Load(LoadRequest),
+    SetPaused(bool),
+    Seek(u64),
+    SetSpeed(f64),
+    SetVolume(f32),
+    SetEqualizer(Option<EqSettings>),
+    SetAnalysisEnabled(bool),
+    RequestAnalysis,
+    Quit,
+}
+
+/// The state of the thread that owns the player.
+struct Worker {
+    player: MpvPlayer,
+    events: Arc<dyn PlayerEvents>,
+    /// The token of the file that plays now.
+    current_token: u64,
+    /// The position where the file that loads must start, in milliseconds.
+    pending_start_ms: u64,
+    /// The text of the newest error of the player. The end of a file with an error uses it.
+    last_error: String,
+}
+
+impl Worker {
+    fn run(mut self, receiver: &Receiver<Command>) {
+        self.dispatch();
+        loop {
+            let command = match self.player.next_deadline() {
+                Some(deadline) => {
+                    match receiver.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                    {
+                        Ok(command) => Some(command),
+                        Err(RecvTimeoutError::Timeout) => None,
+                        Err(RecvTimeoutError::Disconnected) => break,
+                    }
+                }
+                None => match receiver.recv() {
+                    Ok(command) => Some(command),
+                    Err(_) => break,
+                },
+            };
+            if let Some(command) = command
+                && !self.apply(command)
+            {
+                break;
+            }
+            self.dispatch();
+        }
+    }
+
+    /// Run one command. Return false when the thread must end.
+    fn apply(&mut self, command: Command) -> bool {
+        match command {
+            Command::Wake => {}
+            Command::Load(request) => self.load(request),
+            Command::SetPaused(paused) => self.player.set_paused(paused),
+            Command::Seek(position_ms) => self.player.seek(position_ms as f64 / 1000.0),
+            Command::SetSpeed(speed) => self.player.set_speed(speed),
+            Command::SetVolume(volume) => self.player.set_volume(f64::from(volume) * 100.0),
+            Command::SetEqualizer(settings) => {
+                self.player.set_equalizer(&settings.unwrap_or_default());
+            }
+            Command::SetAnalysisEnabled(enabled) => self.player.set_analysis_enabled(enabled),
+            Command::RequestAnalysis => self.player.request_analysis(),
+            Command::Quit => return false,
+        }
+        true
+    }
+
+    fn load(&mut self, request: LoadRequest) {
+        if request.url.is_empty() {
+            // The core sends an empty address to stop the player.
+            self.current_token = 0;
+            self.pending_start_ms = 0;
+            self.player.stop();
+            return;
+        }
+        self.current_token = request.token;
+        self.pending_start_ms = request.start_position_ms;
+        self.player.load(
+            &request.url,
+            request.start_paused,
+            request.replaygain_db.unwrap_or(0.0),
+        );
+        match request.next {
+            Some(next) => self.player.set_next(
+                &next.url,
+                &next.token.to_string(),
+                next.replaygain_db.unwrap_or(0.0),
+            ),
+            None => self.player.set_next("", "", 0.0),
+        }
+    }
+
+    /// Read the events of the player and push them to the sink.
+    fn dispatch(&mut self) {
+        for event in self.player.process_events() {
+            match event {
+                PlayerEvent::StateChanged(PlaybackState::Loading) => {
+                    self.events.state(EngineState::Loading);
+                }
+                PlayerEvent::FileLoaded => {
+                    self.events.state(EngineState::Ready);
+                    // The file is ready, so a seek to the start position works.
+                    let start_ms = std::mem::take(&mut self.pending_start_ms);
+                    if start_ms > 0 {
+                        self.player.seek(start_ms as f64 / 1000.0);
+                    }
+                }
+                PlayerEvent::PlaybackRestarted => self.events.state(EngineState::Ready),
+                PlayerEvent::PositionChanged(seconds) => {
+                    let media_seconds = self.player.audio_pts().unwrap_or(seconds);
+                    self.events.position(PositionSample {
+                        media_us: (media_seconds * 1e6) as i64,
+                        clock_ns: monotonic_raw_ns(),
+                    });
+                }
+                PlayerEvent::ErrorOccurred(message) => self.last_error = message,
+                PlayerEvent::FileEnded {
+                    reason,
+                    continues,
+                    next_id,
+                } => self.file_ended(reason, continues, &next_id),
+                PlayerEvent::AnalysisReady(frame) => self.events.levels(frame),
+                PlayerEvent::Warning(text) => eprintln!("araeplay.player: {text}"),
+                PlayerEvent::StateChanged(_)
+                | PlayerEvent::DurationChanged(_)
+                | PlayerEvent::StreamInfoChanged(_)
+                | PlayerEvent::EqualizerUpdated { .. } => {}
+            }
+        }
+    }
+
+    fn file_ended(&mut self, reason: EndReason, continues: bool, next_id: &str) {
+        let message = std::mem::take(&mut self.last_error);
+        if continues {
+            if let Ok(token) = next_id.parse::<u64>() {
+                self.current_token = token;
+                self.pending_start_ms = 0;
+                self.events.track_changed(token);
+            }
+            return;
+        }
+        self.events.state(match reason {
+            EndReason::EndOfFile => EngineState::Ended,
+            EndReason::Error => EngineState::Error(message),
+            EndReason::Stopped => EngineState::Idle,
+        });
+    }
+}
+
+/// The desktop audio engine: libmpv in a thread of its own.
+pub struct MpvAudioPlayer {
+    sender: Sender<Command>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl MpvAudioPlayer {
+    /// Start the engine. `events` receives the events of the engine from the thread of the engine.
+    ///
+    /// # Errors
+    ///
+    /// Return the error text of mpv when the core does not start.
+    pub fn new(options: &Options, events: Arc<dyn PlayerEvents>) -> Result<Self, String> {
+        let (sender, receiver) = mpsc::channel();
+        let wake = sender.clone();
+        let player = MpvPlayer::new(options, move || {
+            // The thread of the engine ends first when the receiver is gone. The error is then not important.
+            let _ = wake.send(Command::Wake);
+        })?;
+        let worker = Worker {
+            player,
+            events,
+            current_token: 0,
+            pending_start_ms: 0,
+            last_error: String::new(),
+        };
+        let thread = std::thread::Builder::new()
+            .name("araeplay-mpv".to_owned())
+            .spawn(move || worker.run(&receiver))
+            .map_err(|error| error.to_string())?;
+        Ok(Self {
+            sender,
+            thread: Some(thread),
+        })
+    }
+
+    /// Add the measurement filter of the visualiser to the filter chain, or take it out. The levels
+    /// come with [`PlayerEvents::levels`] after [`Self::request_analysis`].
+    pub fn set_analysis_enabled(&self, enabled: bool) {
+        self.send(Command::SetAnalysisEnabled(enabled));
+    }
+
+    /// Ask for the newest levels of the measurement filter. A request while the last request has
+    /// no answer is ignored.
+    pub fn request_analysis(&self) {
+        self.send(Command::RequestAnalysis);
+    }
+
+    fn send(&self, command: Command) {
+        // The send fails only when the thread has ended. A call after that has no effect.
+        let _ = self.sender.send(command);
+    }
+}
+
+impl Drop for MpvAudioPlayer {
+    fn drop(&mut self) {
+        self.send(Command::Quit);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+impl AudioPlayer for MpvAudioPlayer {
+    fn capabilities(&self) -> PlayerCaps {
+        PlayerCaps {
+            equalizer: true,
+            analysis: true,
+            replaygain: true,
+            crossfade: true,
+            gapless: true,
+            exact_position: true,
+            speed_steps: 0.01,
+        }
+    }
+
+    fn load(&self, req: LoadRequest) {
+        self.send(Command::Load(req));
+    }
+
+    fn set_paused(&self, paused: bool) {
+        self.send(Command::SetPaused(paused));
+    }
+
+    fn seek(&self, position_ms: u64) {
+        self.send(Command::Seek(position_ms));
+    }
+
+    fn set_speed(&self, speed: f64) {
+        self.send(Command::SetSpeed(speed));
+    }
+
+    fn set_volume(&self, volume: f32) {
+        self.send(Command::SetVolume(volume));
+    }
+
+    fn set_equalizer(&self, eq: Option<EqSettings>) {
+        self.send(Command::SetEqualizer(eq));
+    }
+}
