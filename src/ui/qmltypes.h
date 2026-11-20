@@ -7,7 +7,7 @@
 // The CMake option ARAEPLAY_UI_BACKEND sets ARAEPLAY_UI_RUST (1 for the value "rust", else 0).
 // Each QML type has one block. One QML name has one registration in one build.
 // A block that has a Rust class selects it with `#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_<TYPE>)`.
-// A slice that ports a type defines ARAEPLAY_RUST_<TYPE> below, includes the header of the Rust class, and writes the Rust block.
+// A slice that ports a type defines ARAEPLAY_RUST_<TYPE> above its block, includes the header of the Rust class, and writes the Rust block.
 // Until then the C++ class stays registered in both modes.
 #ifndef ARAEPLAY_UI_RUST
 #define ARAEPLAY_UI_RUST 0

@@ -8,9 +8,7 @@ fn main() {
     let mut builder = CxxQtBuilder::new()
         .qt_module("Network")
         .qt_module("Sql")
-        .qt_module("Quick")
-        .file("src/play_history_model.rs")
-        .file("src/spike.rs");
+        .file("src/play_history_model.rs");
     // SAFETY: the closure only adds an include directory to the compiler call.
     builder = unsafe {
         builder.cc_builder(move |cc| {
