@@ -1,48 +1,55 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The library cache behind a lock. A job runs on a blocking thread of the runtime, so a database call never stops a task.
+//! The library cache. One thread owns the one connection, so the sync, the queries, and the write queue use the same jobs queue.
 
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::Arc;
 
+use araeplay_offline::LibraryHandle;
 use araeplay_store::{LibraryStore, StoreResult};
 
 use crate::types::{CoreError, ErrorCode};
 
 pub(crate) struct LibraryDb {
-    store: Arc<Mutex<LibraryStore>>,
+    handle: Arc<LibraryHandle>,
 }
 
 impl LibraryDb {
     pub(crate) fn new(store: LibraryStore) -> Self {
         Self {
-            store: Arc::new(Mutex::new(store)),
+            handle: Arc::new(LibraryHandle::new(store)),
         }
     }
 
-    /// Run a job on a blocking thread. The jobs of one task run in the order of the calls.
+    /// The handle for the write queue. It runs its jobs on the same thread.
+    pub(crate) fn handle(&self) -> Arc<LibraryHandle> {
+        Arc::clone(&self.handle)
+    }
+
+    /// Run a job on the thread of the store. The jobs run in the order of the calls.
     pub(crate) async fn run<R: Send + 'static>(
         &self,
         job: impl FnOnce(&mut LibraryStore) -> StoreResult<R> + Send + 'static,
     ) -> Result<R, CoreError> {
-        let store = Arc::clone(&self.store);
-        tokio::task::spawn_blocking(move || job(&mut lock(&store)))
+        self.handle
+            .run(job)
             .await
-            .map_err(|error| CoreError::new(ErrorCode::TaskFailed, error.to_string()))?
+            .ok_or_else(task_failed)?
             .map_err(storage_error)
     }
 
-    /// Run a short job on the calling thread. Only for one indexed read, where the order against later commands matters.
-    pub(crate) fn run_now<R>(
+    /// Run a short job and wait for it on the calling thread. Only for one indexed read, where the order against later commands matters.
+    pub(crate) fn run_now<R: Send + 'static>(
         &self,
-        job: impl FnOnce(&mut LibraryStore) -> StoreResult<R>,
+        job: impl FnOnce(&mut LibraryStore) -> StoreResult<R> + Send + 'static,
     ) -> Result<R, CoreError> {
-        job(&mut lock(&self.store)).map_err(storage_error)
+        self.handle
+            .run_blocking(job)
+            .ok_or_else(task_failed)?
+            .map_err(storage_error)
     }
 }
 
-fn lock(store: &Mutex<LibraryStore>) -> MutexGuard<'_, LibraryStore> {
-    store
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+fn task_failed() -> CoreError {
+    CoreError::new(ErrorCode::TaskFailed, "The library thread has ended.")
 }
 
 pub(crate) fn storage_error(error: araeplay_store::StoreError) -> CoreError {

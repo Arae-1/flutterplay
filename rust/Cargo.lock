@@ -68,6 +68,8 @@ name = "araeplay_core"
 version = "0.1.0"
 dependencies = [
  "araeplay_api",
+ "araeplay_lyrics",
+ "araeplay_offline",
  "araeplay_platform",
  "araeplay_playback",
  "araeplay_queue",

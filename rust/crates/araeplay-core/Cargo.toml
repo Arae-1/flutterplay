@@ -11,6 +11,8 @@ crate-type = ["rlib"]
 
 [dependencies]
 araeplay_api = { path = "../araeplay-api", features = ["reqwest-transport"] }
+araeplay_lyrics = { path = "../araeplay-lyrics" }
+araeplay_offline = { path = "../araeplay-offline" }
 araeplay_platform = { path = "../araeplay-platform" }
 araeplay_playback = { path = "../araeplay-playback" }
 araeplay_queue = { path = "../araeplay-queue" }

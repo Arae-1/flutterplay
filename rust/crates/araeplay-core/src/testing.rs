@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! A transport for the unit tests: it records the requests and answers each one with a fixed body.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use araeplay_api::{BoxFuture, HttpRequest, HttpResponse, HttpTransport, TransportError};
+
+pub(crate) struct RecordingTransport {
+    requests: Mutex<Vec<(String, String)>>,
+    body: String,
+    /// The body for an endpoint. An endpoint without a route gets `body`.
+    routes: Mutex<HashMap<String, String>>,
+}
+
+impl RecordingTransport {
+    /// Answers each request with the status "ok" and no data.
+    pub(crate) fn ok() -> Arc<Self> {
+        Self::answering(r#"{"subsonic-response":{"status":"ok","version":"1.16.1"}}"#)
+    }
+
+    pub(crate) fn answering(body: &str) -> Arc<Self> {
+        Arc::new(Self {
+            requests: Mutex::new(Vec::new()),
+            body: body.to_owned(),
+            routes: Mutex::default(),
+        })
+    }
+
+    /// Answer the requests of an endpoint with a body.
+    pub(crate) fn route(&self, endpoint: &str, body: &str) {
+        self.routes
+            .lock()
+            .expect("lock")
+            .insert(endpoint.to_owned(), body.to_owned());
+    }
+
+    /// The arguments (the query and the body) of each request of an endpoint, in the order of the requests.
+    pub(crate) fn queries_of(&self, endpoint: &str) -> Vec<String> {
+        self.requests
+            .lock()
+            .expect("lock")
+            .iter()
+            .filter(|(name, _)| name == endpoint)
+            .map(|(_, arguments)| arguments.clone())
+            .collect()
+    }
+}
+
+impl HttpTransport for RecordingTransport {
+    fn send(&self, request: HttpRequest) -> BoxFuture<Result<HttpResponse, TransportError>> {
+        let endpoint = request
+            .url
+            .path_segments()
+            .and_then(|mut segments| segments.next_back())
+            .unwrap_or_default()
+            .to_owned();
+        let arguments = format!(
+            "{}&{}",
+            request.url.query().unwrap_or_default(),
+            String::from_utf8_lossy(&request.body)
+        );
+        self.requests
+            .lock()
+            .expect("lock")
+            .push((endpoint.clone(), arguments));
+        let body = self
+            .routes
+            .lock()
+            .expect("lock")
+            .get(&endpoint)
+            .unwrap_or(&self.body)
+            .clone()
+            .into_bytes();
+        Box::pin(async move {
+            Ok(HttpResponse {
+                status: 200,
+                reason: "OK".to_owned(),
+                url: request.url,
+                headers: Vec::new(),
+                body,
+            })
+        })
+    }
+}

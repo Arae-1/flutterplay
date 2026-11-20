@@ -4,33 +4,52 @@
 //! and the actor drops a result of an old run (`m_connectRun` and `m_run` of the C++ code).
 
 use std::collections::HashMap;
+use std::future::Future;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use araeplay_api::{ApiTransport, NativeClient, ReqwestTransport, SubsonicClient};
+use araeplay_offline::{
+    AsyncRuntime, OfflineMode, OfflineModeEvent, TokioRuntime, WriteQueue, WriteQueueEvent,
+};
 use araeplay_platform::{
     AudioPlayer, EngineState, EqSettings, LoadRequest, PlayerCaps, PlayerEvents, PositionSample,
     SecretError, SecretStore,
 };
 use araeplay_playback::{
-    AudioPlayerDeck, ControllerEvent, DeckId, EngineEvent, PlaybackController,
+    AudioPlayerDeck, ControllerEvent, DeckId, EngineEvent, PlaybackController, SystemTrackerClock,
 };
-use araeplay_queue::PlayQueue;
-use araeplay_store::{LibraryStore, ProfileStore};
-use araeplay_types::{ApiResult, ServerInfo, ServerProfile, Song};
+use araeplay_queue::{
+    PlayQueue, PlayQueueSync, PlayQueueSyncTiming, QueueDiff, SavePayload, SyncOutput, SyncTimer,
+    TimerCommand,
+};
+use araeplay_store::{
+    LibraryStore, PlayQueueCopy, PlayQueueCopyStore, ProfileStore, ScrobbleStore,
+};
+use araeplay_types::{
+    ApiError, ApiResult, ErrorKind, ItemKind, ServerInfo, ServerPlayQueue, ServerProfile, Song,
+};
 use tokio::runtime::{Builder, Handle, Runtime};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
 use crate::library::LibraryDb;
 use crate::listdiff::ListDiff;
-use crate::sync::{LibrarySync, STATE_SYNCED_AT, SyncEvent};
+use crate::lyrics::LyricsState;
+use crate::queue_sync::SyncTimers;
+use crate::scrobble::{ScrobbleAction, ScrobbleTarget, Scrobbler};
+use crate::sync::{LibrarySync, STATE_SYNCED_AT, SyncEvent, now_iso_utc};
 use crate::types::{
-    Command, CoreConfig, CoreError, ErrorCode, Notice, NoticeCode, Platform, PlayerState,
-    SessionPhase, SessionState, SyncPhase, Update,
+    Command, CoreConfig, CoreError, ErrorCode, MarkChange, MarkFailure, Notice, NoticeCode,
+    Platform, PlayerState, ScrobbleState, SessionPhase, SessionState, SyncPhase, Update,
 };
+
+/// The seconds between two writes of the queue to the server while a song plays, if the user sets none.
+const DEFAULT_QUEUE_WRITE_INTERVAL: i32 = 15;
+/// The values that the user can set for the seconds between two writes of the queue.
+const QUEUE_WRITE_INTERVALS: [i32; 5] = [5, 10, 15, 30, 60];
 
 /// The shortest time between two player updates: at most 20 a second.
 const PLAYER_UPDATE_INTERVAL: Duration = Duration::from_millis(50);
@@ -86,6 +105,8 @@ impl UpdateStream {
 pub(crate) struct ServerHandles {
     pub subsonic: Arc<SubsonicClient>,
     pub library: Arc<LibraryDb>,
+    pub offline: Option<Arc<OfflineMode>>,
+    pub lyrics: LyricsState,
 }
 
 #[derive(Default)]
@@ -154,6 +175,18 @@ impl Core {
                 .map(|transport| ApiTransport::new(Arc::new(transport)))
                 .map_err(CoreError::from),
         };
+        let async_runtime: Arc<dyn AsyncRuntime> = Arc::new(TokioRuntime::new(handle.clone()));
+        let offline = transport.as_ref().ok().map(|transport| {
+            let offline = OfflineMode::new(Arc::clone(transport), Arc::clone(&async_runtime));
+            let sender = commands.clone();
+            offline.add_listener(Arc::new(move |event| {
+                if event == OfflineModeEvent::WentOnline {
+                    let _ = sender.send(Msg::WentOnline);
+                }
+            }));
+            offline
+        });
+        let scrobbler = Scrobbler::new(SystemTrackerClock::new(), controller.engine_speed());
         let mut actor = Actor {
             commands: commands.clone(),
             updates,
@@ -182,6 +215,17 @@ impl Core {
             player_sent: None,
             player_sent_at: None,
             player_pending: false,
+            offline,
+            async_runtime,
+            scrobbler,
+            scrobble_timer: None,
+            scrobble_error: None,
+            scrobble_sent: None,
+            queue_sync: None,
+            sync_timers: SyncTimers::default(),
+            restore_queue: true,
+            queue_write_interval: DEFAULT_QUEUE_WRITE_INTERVAL,
+            restoring: false,
         };
         runtime.spawn(async move {
             actor.start();
@@ -224,6 +268,8 @@ struct Server {
     subsonic: Arc<SubsonicClient>,
     native: Arc<NativeClient>,
     library: Option<Arc<LibraryDb>>,
+    /// The write queue and the plays of the server. They exist after `install`.
+    scrobble: Option<Arc<ScrobbleTarget>>,
 }
 
 enum Msg {
@@ -254,6 +300,56 @@ enum Msg {
         run: u64,
         event: SyncEvent,
     },
+    /// The check timer of the play tracker ticks.
+    ScrobbleTick,
+    /// The offline mode found the server again.
+    WentOnline,
+    Write {
+        epoch: u64,
+        event: WriteQueueEvent,
+    },
+    /// The library cache changed in a background task.
+    LibraryTouched {
+        epoch: u64,
+    },
+    /// The write queue stored plays that an older version kept in `app.sqlite`. The rows can go.
+    OldPlaysStored {
+        epoch: u64,
+        ids: Vec<i64>,
+    },
+    PlaysNotSaved {
+        epoch: u64,
+        detail: String,
+    },
+    SyncTimer {
+        epoch: u64,
+        timer: SyncTimer,
+        generation: u64,
+    },
+    QueueRead {
+        epoch: u64,
+        result: ApiResult<ServerPlayQueue>,
+    },
+    LocalQueueRead {
+        epoch: u64,
+        queue: ServerPlayQueue,
+    },
+    QueueSaved {
+        epoch: u64,
+        result: ApiResult<()>,
+    },
+    /// A mark was refused. `previous` is the value from before.
+    MarkFailed {
+        epoch: u64,
+        failure: MarkFailure,
+        previous: Mark,
+    },
+}
+
+/// The value of a mark: a time stamp text for a star, a number for a rating.
+enum Mark {
+    Star(String),
+    Rating(i32),
 }
 
 /// Gives the events of the player to the actor.
@@ -363,6 +459,23 @@ struct Actor {
     player_sent: Option<PlayerState>,
     player_sent_at: Option<Instant>,
     player_pending: bool,
+
+    /// `None` when the transport cannot start. Then no server can be set up.
+    offline: Option<Arc<OfflineMode>>,
+    async_runtime: Arc<dyn AsyncRuntime>,
+    scrobbler: Scrobbler<SystemTrackerClock>,
+    scrobble_timer: Option<JoinHandle<()>>,
+    scrobble_error: Option<CoreError>,
+    scrobble_sent: Option<ScrobbleState>,
+
+    /// The sync of the play queue with the server. It exists while a server is set up.
+    queue_sync: Option<PlayQueueSync>,
+    sync_timers: SyncTimers,
+    restore_queue: bool,
+    /// The seconds between two writes of the queue while a song plays.
+    queue_write_interval: i32,
+    /// True while the restored queue goes into the controller. Its changes are no edits of the user.
+    restoring: bool,
 }
 
 impl Actor {
@@ -390,25 +503,9 @@ impl Actor {
 
     /// Send the state values that have changed. A player update waits when the last one is younger than the interval.
     fn publish(&mut self) {
-        for event in self.controller.take_events() {
-            match event {
-                ControllerEvent::QueueDiff(diff) => {
-                    if let Some(diff) = ListDiff::from_queue(diff) {
-                        self.send(Update::Queue(diff));
-                    }
-                }
-                ControllerEvent::ErrorOccurred(detail) => {
-                    self.notice(NoticeCode::PlayerError, detail);
-                }
-                ControllerEvent::SongsSkipped(count) => {
-                    self.notice(NoticeCode::SongsSkipped, count.to_string());
-                }
-                ControllerEvent::NoSongCanPlay => {
-                    self.notice(NoticeCode::NoSongCanPlay, String::new());
-                }
-                _ => {}
-            }
-        }
+        self.drain_controller_events();
+        self.run_sync_outputs();
+        self.run_scrobble_actions();
         if self.session_sent.as_ref() != Some(&self.session) {
             self.session_sent = Some(self.session.clone());
             self.send(Update::Session(self.session.clone()));
@@ -426,6 +523,136 @@ impl Actor {
             self.send(Update::Player(state));
         } else {
             self.player_pending = true;
+        }
+        self.publish_scrobble_state();
+    }
+
+    /// Handle the events of the controller until it has no more. The handling can make new events.
+    fn drain_controller_events(&mut self) {
+        loop {
+            let events = self.controller.take_events();
+            if events.is_empty() {
+                return;
+            }
+            for event in events {
+                self.on_controller_event(event);
+            }
+        }
+    }
+
+    fn on_controller_event(&mut self, event: ControllerEvent) {
+        match event {
+            ControllerEvent::QueueDiff(diff) => {
+                // A change of the rows is an edit of the queue. A flag or a changed entry is not.
+                let edit = !matches!(
+                    diff,
+                    QueueDiff::EntryChanged { .. } | QueueDiff::CurrentFlagChanged { .. }
+                );
+                if edit
+                    && !self.restoring
+                    && let Some(sync) = &mut self.queue_sync
+                {
+                    sync.on_content_changed();
+                }
+                if let Some(diff) = ListDiff::from_queue(diff) {
+                    self.send(Update::Queue(diff));
+                }
+            }
+            ControllerEvent::CurrentSongChanged => {
+                if !self.restoring
+                    && let Some(sync) = &mut self.queue_sync
+                {
+                    sync.on_current_song_changed();
+                }
+            }
+            ControllerEvent::PositionChanged(position_ms) => {
+                if let Some(sync) = &mut self.queue_sync {
+                    sync.set_position_ms(position_ms);
+                }
+            }
+            ControllerEvent::ErrorOccurred(detail) => {
+                self.notice(NoticeCode::PlayerError, detail);
+            }
+            ControllerEvent::SongsSkipped(count) => {
+                self.notice(NoticeCode::SongsSkipped, count.to_string());
+            }
+            ControllerEvent::NoSongCanPlay => {
+                self.notice(NoticeCode::NoSongCanPlay, String::new());
+            }
+            ControllerEvent::PlayBegan(song) => self.scrobbler.begin(song),
+            ControllerEvent::PlayEnded => self.scrobbler.end(),
+            ControllerEvent::PlayingChanged(playing) => {
+                self.scrobbler.set_playing(playing);
+                if let Some(sync) = &mut self.queue_sync {
+                    sync.set_playing(playing, self.controller.queue());
+                }
+            }
+            ControllerEvent::LoadingChanged(loading) => self.scrobbler.set_loading(loading),
+            ControllerEvent::EngineSpeedChanged(speed) => self.scrobbler.set_speed(speed),
+            _ => {}
+        }
+    }
+
+    fn scrobble_target(&self) -> Option<Arc<ScrobbleTarget>> {
+        self.server
+            .as_ref()
+            .and_then(|server| server.scrobble.clone())
+    }
+
+    fn run_scrobble_actions(&mut self) {
+        for action in self.scrobbler.take_actions() {
+            match action {
+                ScrobbleAction::NowPlaying {
+                    song,
+                    started_at_ms,
+                } => {
+                    if let Some(target) = self.scrobble_target() {
+                        target.now_playing(&song, started_at_ms);
+                    }
+                }
+                ScrobbleAction::Record {
+                    song,
+                    started_at_ms,
+                } => {
+                    if let Some(target) = self.scrobble_target() {
+                        target.record(&song, started_at_ms);
+                    }
+                }
+                ScrobbleAction::StartTimer { interval_ms } => {
+                    let commands = self.commands.clone();
+                    let interval = Duration::from_millis(interval_ms);
+                    if let Some(old) = self.scrobble_timer.replace(self.handle.spawn(async move {
+                        let mut ticks = tokio::time::interval(interval);
+                        ticks.tick().await;
+                        loop {
+                            ticks.tick().await;
+                            let _ = commands.send(Msg::ScrobbleTick);
+                        }
+                    })) {
+                        old.abort();
+                    }
+                }
+                ScrobbleAction::StopTimer => {
+                    if let Some(timer) = self.scrobble_timer.take() {
+                        timer.abort();
+                    }
+                }
+            }
+        }
+    }
+
+    fn publish_scrobble_state(&mut self) {
+        let state = ScrobbleState {
+            enabled: self.scrobbler.enabled(),
+            private_mode: self.scrobbler.private_mode(),
+            pending_count: self
+                .scrobble_target()
+                .map_or(0, |target| target.writes.pending_scrobble_count()),
+            error: self.scrobble_error.clone(),
+        };
+        if self.scrobble_sent.as_ref() != Some(&state) {
+            self.scrobble_sent = Some(state.clone());
+            self.send(Update::Scrobble(state));
         }
     }
 
@@ -511,6 +738,51 @@ impl Actor {
                 self.session.last_sync = Some(synced_at).filter(|text| !text.is_empty());
             }
             Msg::Sync { run, event } if run == self.sync_run => self.sync_event(event),
+            Msg::ScrobbleTick => self.scrobbler.check(),
+            Msg::WentOnline => {
+                // The stored queue could not be read at the start. The queue that the user made in the meantime wins.
+                if self.restore_queue
+                    && let Some(sync) = self.queue_sync.as_mut().filter(|sync| !sync.is_enabled())
+                {
+                    sync.restore();
+                }
+                self.server_reachable();
+            }
+            Msg::Write { epoch, event } if epoch == self.epoch => self.write_event(event),
+            Msg::LibraryTouched { epoch } if epoch == self.epoch => self.library_changed(),
+            Msg::OldPlaysStored { epoch, ids } if epoch == self.epoch => self.remove_old_plays(ids),
+            Msg::SyncTimer {
+                epoch,
+                timer,
+                generation,
+            } if epoch == self.epoch && self.sync_timers.is_current(timer, generation) => {
+                if let Some(sync) = &mut self.queue_sync {
+                    sync.on_timer(timer, self.controller.queue());
+                }
+            }
+            Msg::QueueRead { epoch, result } if epoch == self.epoch => {
+                if let Some(sync) = &mut self.queue_sync {
+                    sync.on_restore_result(result);
+                }
+            }
+            Msg::LocalQueueRead { epoch, queue } if epoch == self.epoch => {
+                if let Some(sync) = &mut self.queue_sync {
+                    sync.use_local_copy(queue);
+                }
+            }
+            Msg::MarkFailed {
+                epoch,
+                failure,
+                previous,
+            } if epoch == self.epoch => self.undo_mark(failure, &previous),
+            Msg::QueueSaved { epoch, result } if epoch == self.epoch => {
+                if let Some(sync) = &mut self.queue_sync {
+                    sync.on_save_finished(result, self.controller.queue());
+                }
+            }
+            Msg::PlaysNotSaved { epoch, detail } if epoch == self.epoch => {
+                self.scrobble_error = Some(CoreError::new(ErrorCode::PlaysNotSaved, detail));
+            }
             // A result of an old run, or a result without an effect.
             _ => {}
         }
@@ -589,6 +861,13 @@ impl Actor {
                 }
             }),
             Command::QueueClear => self.controller.mutate_queue(PlayQueue::clear),
+            Command::SetScrobbleEnabled(enabled) => self.scrobbler.set_enabled(enabled),
+            Command::SetPrivateMode(private_mode) => self.scrobbler.set_private_mode(private_mode),
+            Command::Star { kind, id } => self.set_starred(kind, id, true),
+            Command::Unstar { kind, id } => self.set_starred(kind, id, false),
+            Command::SetRating { song_id, rating } => self.set_rating(song_id, rating),
+            Command::SetRestoreQueue(restore) => self.restore_queue = restore,
+            Command::SetQueueWriteInterval(seconds) => self.set_queue_write_interval(seconds),
         }
     }
 
@@ -604,7 +883,7 @@ impl Actor {
             return (Vec::new(), 0);
         };
         let requested = ids.to_vec();
-        let Ok(found) = library.run_now(|store| store.songs_by_ids(&requested)) else {
+        let Ok(found) = library.run_now(move |store| store.songs_by_ids(&requested)) else {
             return (Vec::new(), 0);
         };
         let mut by_id: HashMap<String, Song> = found
@@ -691,6 +970,7 @@ impl Actor {
             )),
             native: Arc::new(NativeClient::new(profile.clone(), password, transport)),
             library: None,
+            scrobble: None,
         })
     }
 
@@ -829,28 +1109,411 @@ impl Actor {
         self.discard_server();
         let library = Arc::new(library);
         server.library = Some(Arc::clone(&library));
+        self.epoch += 1;
+        self.bind_writes(&mut server, &library);
         self.shared.set(Some(Arc::new(ServerHandles {
             subsonic: Arc::clone(&server.subsonic),
             library: Arc::clone(&library),
+            offline: self.offline.clone(),
+            lyrics: LyricsState::new(),
         })));
         self.set_form(server.profile.clone());
         self.server = Some(server);
-        self.epoch += 1;
         let (epoch, commands) = (self.epoch, self.commands.clone());
         self.handle.spawn(async move {
             if let Ok(synced_at) = library.run(|store| store.sync_state(STATE_SYNCED_AT)).await {
                 let _ = commands.send(Msg::LastSync { epoch, synced_at });
             }
         });
+        self.start_queue_sync();
         self.library_changed();
         self.session.phase = SessionPhase::Ready;
         // The offline mode plugs in here: it checks the server first, and the sync starts when the server answers.
         self.server_reachable();
     }
 
-    /// The server answers: sync the library. (The writes that wait for the server go out here after the offline milestone.)
+    /// The server answers: sync the library, and send the writes that wait for it.
     fn server_reachable(&mut self) {
         self.refresh(false);
+        if let Some(target) = self.scrobble_target() {
+            target.writes.flush();
+        }
+    }
+
+    /// Set up the offline mode and the write queue of the server. The write queue shares the connection of the library.
+    fn bind_writes(&mut self, server: &mut Server, library: &Arc<LibraryDb>) {
+        self.scrobble_error = None;
+        let Some(offline) = self.offline.clone() else {
+            return;
+        };
+        offline.set_client(Some(Arc::clone(&server.subsonic)));
+        let writes = WriteQueue::new(
+            library.handle(),
+            Arc::clone(&server.subsonic),
+            Arc::clone(&offline),
+            Arc::clone(&self.async_runtime),
+        );
+        let (epoch, commands) = (self.epoch, self.commands.clone());
+        let sender = commands.clone();
+        writes.add_listener(Arc::new(move |event| {
+            let _ = sender.send(Msg::Write { epoch, event });
+        }));
+        // The write queue changes the cache for a mark. The lists that read the cache show the mark when the cache has changed.
+        let sender = commands.clone();
+        library.handle().set_change_listener(Some(Arc::new(move || {
+            let _ = sender.send(Msg::LibraryTouched { epoch });
+        })));
+        let sender = commands.clone();
+        server.scrobble = Some(Arc::new(ScrobbleTarget {
+            subsonic: Arc::clone(&server.subsonic),
+            offline,
+            writes: Arc::clone(&writes),
+            library: Arc::clone(library),
+            handle: self.handle.clone(),
+            touched: Arc::new(move || {
+                let _ = sender.send(Msg::LibraryTouched { epoch });
+            }),
+        }));
+        self.import_old_plays(writes, server.profile.id.clone());
+    }
+
+    /// A mark takes effect at once: the copies in the play queue change. The write queue changes the library cache and sends the
+    /// call, or keeps it for the server (offline, or no connection). When the server refuses the call, the earlier value comes back.
+    fn set_starred(&mut self, kind: ItemKind, id: String, starred: bool) {
+        let Some(target) = self.scrobble_target().filter(|_| !id.is_empty()) else {
+            return;
+        };
+        // The text is a time stamp like the one of the server. The cache only needs it to be not empty.
+        let starred_at = if starred {
+            now_iso_utc()
+        } else {
+            String::new()
+        };
+        self.apply_star(kind, &id, &starred_at);
+        let (commands, epoch) = (self.commands.clone(), self.epoch);
+        let change = if starred {
+            MarkChange::Star
+        } else {
+            MarkChange::Unstar
+        };
+        let item_id = id.clone();
+        target
+            .writes
+            .set_starred(kind, id, starred, starred_at, move |previous, result| {
+                if let Err(error) = result {
+                    let _ = commands.send(Msg::MarkFailed {
+                        epoch,
+                        failure: MarkFailure {
+                            change,
+                            kind,
+                            item_id,
+                            error: error.into(),
+                        },
+                        previous: Mark::Star(previous),
+                    });
+                }
+            });
+    }
+
+    fn set_rating(&mut self, song_id: String, rating: i32) {
+        let Some(target) = self.scrobble_target().filter(|_| !song_id.is_empty()) else {
+            return;
+        };
+        let rating = rating.clamp(0, 5);
+        self.apply_rating(&song_id, rating);
+        let (commands, epoch) = (self.commands.clone(), self.epoch);
+        let item_id = song_id.clone();
+        target
+            .writes
+            .set_rating(song_id, rating, move |previous, result| {
+                if let Err(error) = result {
+                    let _ = commands.send(Msg::MarkFailed {
+                        epoch,
+                        failure: MarkFailure {
+                            change: MarkChange::Rating,
+                            kind: ItemKind::Song,
+                            item_id,
+                            error: error.into(),
+                        },
+                        previous: Mark::Rating(previous),
+                    });
+                }
+            });
+    }
+
+    /// Change the copies of an item in the play queue. The library cache is not part of this.
+    fn apply_star(&mut self, kind: ItemKind, id: &str, starred_at: &str) {
+        if kind == ItemKind::Song {
+            self.controller.mutate_queue(|queue| {
+                queue.update_song(id, |song| song.starred_at = starred_at.to_owned());
+            });
+        }
+    }
+
+    fn apply_rating(&mut self, id: &str, rating: i32) {
+        self.controller
+            .mutate_queue(|queue| queue.update_song(id, |song| song.rating = rating));
+    }
+
+    /// Put the earlier value back into the copies in the queue and into the library cache, and tell the UI.
+    fn undo_mark(&mut self, failure: MarkFailure, previous: &Mark) {
+        let Some(library) = self
+            .server
+            .as_ref()
+            .and_then(|server| server.library.clone())
+        else {
+            return;
+        };
+        let (kind, id) = (failure.kind, failure.item_id.clone());
+        match previous {
+            Mark::Star(starred_at) => {
+                self.apply_star(kind, &id, starred_at);
+                let starred_at = starred_at.clone();
+                self.touch_library(async move {
+                    let _ = library
+                        .run(move |store| store.set_starred_at(kind, &id, &starred_at))
+                        .await;
+                });
+            }
+            Mark::Rating(rating) => {
+                self.apply_rating(&id, *rating);
+                let rating = *rating;
+                self.touch_library(async move {
+                    let _ = library
+                        .run(move |store| store.set_song_rating(&id, rating))
+                        .await;
+                });
+            }
+        }
+        self.send(Update::MarkFailed(failure));
+    }
+
+    /// Run a write to the library cache in the background, and then tell the UI to read its pages again.
+    fn touch_library(&self, write: impl Future<Output = ()> + Send + 'static) {
+        let (commands, epoch) = (self.commands.clone(), self.epoch);
+        self.handle.spawn(async move {
+            write.await;
+            let _ = commands.send(Msg::LibraryTouched { epoch });
+        });
+    }
+
+    fn set_queue_write_interval(&mut self, seconds: i32) {
+        if seconds == self.queue_write_interval || !QUEUE_WRITE_INTERVALS.contains(&seconds) {
+            return;
+        }
+        self.queue_write_interval = seconds;
+        if let Some(sync) = &mut self.queue_sync {
+            sync.set_position_interval_ms(seconds * 1000);
+        }
+    }
+
+    /// Start the sync of the play queue for the server that is set up. The queue comes back from the server, or from the local copy.
+    fn start_queue_sync(&mut self) {
+        let mut sync = PlayQueueSync::new(PlayQueueSyncTiming {
+            position_interval_ms: self.queue_write_interval * 1000,
+            ..PlayQueueSyncTiming::default()
+        });
+        if self.restore_queue {
+            sync.restore();
+        } else {
+            sync.skip_restore();
+        }
+        self.queue_sync = Some(sync);
+    }
+
+    /// Do what the sync of the play queue asks: timers, reads, and writes.
+    fn run_sync_outputs(&mut self) {
+        let Some(outputs) = self.queue_sync.as_mut().map(PlayQueueSync::take_output) else {
+            return;
+        };
+        for output in outputs {
+            match output {
+                SyncOutput::Timer(TimerCommand::Start {
+                    timer,
+                    interval_ms,
+                    single_shot,
+                }) => {
+                    let (commands, epoch) = (self.commands.clone(), self.epoch);
+                    self.sync_timers.start(
+                        &self.handle,
+                        timer,
+                        Duration::from_millis(interval_ms),
+                        single_shot,
+                        move |generation| {
+                            let _ = commands.send(Msg::SyncTimer {
+                                epoch,
+                                timer,
+                                generation,
+                            });
+                        },
+                    );
+                }
+                SyncOutput::Timer(TimerCommand::Stop(timer)) => self.sync_timers.stop(timer),
+                SyncOutput::RestoreQueue => self.read_server_queue(),
+                SyncOutput::Restored(stored) => self.apply_restored_queue(stored),
+                SyncOutput::RestoreFailed(_) => self.read_local_queue(),
+                SyncOutput::SaveLocal(payload) => self.save_local_queue(payload),
+                SyncOutput::SaveRemote(payload) => self.save_server_queue(payload),
+                // The user sees no sign of a failed write: the write queue keeps the last queue for the server.
+                SyncOutput::SaveFailed(_) | SyncOutput::SaveFinished => {}
+            }
+        }
+    }
+
+    fn read_server_queue(&self) {
+        let Some(server) = &self.server else {
+            return;
+        };
+        let (subsonic, commands, epoch) = (
+            Arc::clone(&server.subsonic),
+            self.commands.clone(),
+            self.epoch,
+        );
+        self.handle.spawn(async move {
+            subsonic.detect_capabilities().await;
+            let result = subsonic.get_play_queue().await;
+            let _ = commands.send(Msg::QueueRead { epoch, result });
+        });
+    }
+
+    /// The server wins when it answers. When it cannot be read, the queue comes from the local copy.
+    fn read_local_queue(&self) {
+        let Some(library) = self
+            .server
+            .as_ref()
+            .and_then(|server| server.library.clone())
+        else {
+            return;
+        };
+        let (commands, epoch) = (self.commands.clone(), self.epoch);
+        self.handle.spawn(async move {
+            let read = library
+                .run(|store| {
+                    let copy = PlayQueueCopyStore::new(store).load()?;
+                    let songs = store.songs_by_ids(&copy.song_ids)?;
+                    Ok(PlayQueueCopyStore::to_queue(&copy, &songs))
+                })
+                .await;
+            if let Ok(queue) = read {
+                let _ = commands.send(Msg::LocalQueueRead { epoch, queue });
+            }
+        });
+    }
+
+    /// Put the restored queue into the controller. It does not start the playback. Its changes are no edits of the user.
+    fn apply_restored_queue(&mut self, stored: ServerPlayQueue) {
+        self.restoring = true;
+        let row = usize::try_from(stored.current_index).unwrap_or(0);
+        self.controller
+            .restore(stored.songs, row, stored.position_ms);
+        self.drain_controller_events();
+        self.restoring = false;
+    }
+
+    /// The local copy of the queue goes to the library cache of the profile.
+    fn save_local_queue(&self, payload: SavePayload) {
+        let Some(library) = self
+            .server
+            .as_ref()
+            .and_then(|server| server.library.clone())
+        else {
+            return;
+        };
+        let copy = PlayQueueCopy {
+            song_ids: payload.song_ids,
+            current_index: payload.current_index,
+            position_ms: payload.position_ms,
+            saved_at_ms: araeplay_offline::system_now_ms(),
+        };
+        self.handle.spawn(async move {
+            let _ = library
+                .run(move |store| PlayQueueCopyStore::new(store).save(&copy))
+                .await;
+        });
+    }
+
+    /// The write queue sends the queue at once when online, and keeps the last queue for the server in offline mode.
+    fn save_server_queue(&self, payload: SavePayload) {
+        let (commands, epoch) = (self.commands.clone(), self.epoch);
+        let Some(target) = self.scrobble_target() else {
+            let _ = commands.send(Msg::QueueSaved {
+                epoch,
+                result: Err(ApiError::new(ErrorKind::Storage, "There is no server.", 0)),
+            });
+            return;
+        };
+        target.writes.save_play_queue(
+            payload.song_ids,
+            payload.current_index,
+            payload.position_ms,
+            move |result| {
+                let _ = commands.send(Msg::QueueSaved { epoch, result });
+            },
+        );
+    }
+
+    fn app_database(&self) -> std::path::PathBuf {
+        Path::new(&self.data_dir).join("app.sqlite")
+    }
+
+    /// Move the plays that an older version stored in `app.sqlite` into the write queue. A play stays in the old store until the
+    /// queue has it. A stop between the two steps gives the play twice to the queue at the next start, and the queue keeps one play
+    /// for a song and a time.
+    fn import_old_plays(&self, writes: Arc<WriteQueue>, profile_id: String) {
+        let (path, commands, epoch) = (self.app_database(), self.commands.clone(), self.epoch);
+        self.handle.spawn_blocking(move || {
+            let mut store = ScrobbleStore::new();
+            if let Err(error) = store.open(&path) {
+                let _ = commands.send(Msg::PlaysNotSaved {
+                    epoch,
+                    detail: error.to_string(),
+                });
+                return;
+            }
+            let old = store.pending(&profile_id, 100_000).unwrap_or_default();
+            if old.is_empty() {
+                return;
+            }
+            let ids = old.iter().map(|play| play.id).collect();
+            let plays = old
+                .into_iter()
+                .map(|play| araeplay_offline::Play {
+                    song_id: play.song_id,
+                    played_at_ms: play.played_at_ms,
+                })
+                .collect();
+            writes.adopt_scrobbles(plays, move |stored| {
+                if stored {
+                    let _ = commands.send(Msg::OldPlaysStored { epoch, ids });
+                }
+            });
+        });
+    }
+
+    fn remove_old_plays(&self, ids: Vec<i64>) {
+        let path = self.app_database();
+        self.handle.spawn_blocking(move || {
+            let mut store = ScrobbleStore::new();
+            if store.open(&path).is_ok() {
+                for id in ids {
+                    let _ = store.remove(id);
+                }
+            }
+        });
+    }
+
+    fn write_event(&mut self, event: WriteQueueEvent) {
+        match event {
+            WriteQueueEvent::ScrobbleSubmitted { song_id, .. } => {
+                if let Some(target) = self.scrobble_target() {
+                    target.count_in_cache(song_id);
+                }
+            }
+            WriteQueueEvent::StorageFailed(detail) => {
+                self.scrobble_error = Some(CoreError::new(ErrorCode::PlaysNotSaved, detail));
+            }
+            _ => {}
+        }
     }
 
     fn refresh(&mut self, force: bool) {
@@ -925,6 +1588,14 @@ impl Actor {
         self.end_sync();
         self.shared.set(None);
         self.server = None;
+        // The songs of the old server mean nothing to the new server.
+        self.queue_sync = None;
+        self.sync_timers.stop_all();
+        self.controller.stop();
+        self.controller.mutate_queue(PlayQueue::clear);
+        if let Some(offline) = &self.offline {
+            offline.set_client(None);
+        }
         self.epoch += 1;
         self.session.last_sync = None;
         self.session.sync_error = None;

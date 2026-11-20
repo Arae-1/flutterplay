@@ -6,15 +6,24 @@
 //! The core has no Qt type, no KDE type, no fixed file path, and no text for the user: it sends codes and values.
 
 mod core;
+#[cfg(test)]
+mod core_tests;
 mod library;
 mod listdiff;
+mod lyrics;
 mod queries;
+mod queue_sync;
+mod scrobble;
 mod sync;
+#[cfg(test)]
+mod testing;
 mod types;
 
 pub use core::{Core, UpdateStream, is_plain_http};
 pub use listdiff::ListDiff;
+pub use lyrics::{Lyrics, LyricsRequest, LyricsResult, LyricsSource, current_line_index};
 pub use types::{
-    Command, CoreConfig, CoreError, ErrorCode, Notice, NoticeCode, PageRequest, Platform,
-    PlayerFactory, PlayerState, SessionPhase, SessionState, SyncPhase, Update,
+    Command, CoreConfig, CoreError, ErrorCode, MarkChange, MarkFailure, Notice, NoticeCode,
+    PageRequest, Platform, PlayerFactory, PlayerState, ScrobbleState, SessionPhase, SessionState,
+    SyncPhase, Update,
 };

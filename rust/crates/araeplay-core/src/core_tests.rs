@@ -1,0 +1,442 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Tests of the actor with a transport that records the requests and a player that records the calls. No server runs.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use araeplay_platform::{
+    AudioPlayer, BoxFuture, EngineState, EqSettings, LoadRequest, Paths, PlayerCaps, PlayerEvents,
+    SecretError, SecretStore,
+};
+use araeplay_queue::QueueEntry;
+
+use crate::testing::RecordingTransport;
+use araeplay_types::{ErrorKind, ItemKind};
+
+use crate::{
+    Command, Core, CoreConfig, MarkChange, MarkFailure, Platform, PlayerState, SessionPhase,
+    SessionState, Update, UpdateStream,
+};
+
+const WAIT: Duration = Duration::from_secs(10);
+
+struct MemorySecrets(Mutex<HashMap<String, String>>);
+
+impl SecretStore for MemorySecrets {
+    fn get(&self, key: &str) -> BoxFuture<Result<Option<String>, SecretError>> {
+        let value = self.0.lock().expect("lock").get(key).cloned();
+        Box::pin(async move { Ok(value) })
+    }
+
+    fn put(&self, key: &str, secret: &str) -> BoxFuture<Result<(), SecretError>> {
+        self.0
+            .lock()
+            .expect("lock")
+            .insert(key.to_owned(), secret.to_owned());
+        Box::pin(async { Ok(()) })
+    }
+
+    fn delete(&self, key: &str) -> BoxFuture<Result<(), SecretError>> {
+        self.0.lock().expect("lock").remove(key);
+        Box::pin(async { Ok(()) })
+    }
+}
+
+struct TempPaths(std::path::PathBuf);
+
+impl Paths for TempPaths {
+    fn data_dir(&self) -> String {
+        self.0.join("data").display().to_string()
+    }
+    fn cache_dir(&self) -> String {
+        self.0.join("cache").display().to_string()
+    }
+    fn config_dir(&self) -> String {
+        self.0.join("config").display().to_string()
+    }
+    fn download_dir(&self) -> String {
+        self.0.join("downloads").display().to_string()
+    }
+}
+
+struct SilentPlayer(Arc<dyn PlayerEvents>);
+
+impl AudioPlayer for SilentPlayer {
+    fn capabilities(&self) -> PlayerCaps {
+        PlayerCaps::default()
+    }
+    fn load(&self, req: LoadRequest) {
+        if !req.url.is_empty() {
+            self.0.state(EngineState::Loading);
+        }
+    }
+    fn set_paused(&self, _: bool) {}
+    fn seek(&self, _: u64) {}
+    fn set_speed(&self, _: f64) {}
+    fn set_volume(&self, _: f32) {}
+    fn set_equalizer(&self, _: Option<EqSettings>) {}
+}
+
+/// A core with a mock transport. It reads the updates and keeps the state that they build.
+struct Harness {
+    core: Core,
+    updates: UpdateStream,
+    transport: Arc<RecordingTransport>,
+    session: SessionState,
+    player: PlayerState,
+    failures: Vec<MarkFailure>,
+    first_update: bool,
+    queue: Vec<QueueEntry>,
+    _paths: tempfile::TempDir,
+}
+
+impl Harness {
+    /// The core connects to a server that answers each request with "ok", except the routes that the caller made.
+    fn connected(transport: Arc<RecordingTransport>) -> Self {
+        Self::connected_with(transport, &[])
+    }
+
+    /// The commands go to the core before the connect.
+    fn connected_with(transport: Arc<RecordingTransport>, commands: &[Command]) -> Self {
+        let directory = tempfile::tempdir().expect("temporary directory");
+        let paths = Arc::new(TempPaths(directory.path().to_path_buf()));
+        let platform = Platform {
+            paths,
+            secrets: Arc::new(MemorySecrets(Mutex::default())),
+            player: Box::new(|events| Arc::new(SilentPlayer(events))),
+            transport: Some(transport.clone()),
+        };
+        let (core, updates) = Core::start(CoreConfig::default(), platform);
+        let mut harness = Self {
+            core,
+            updates,
+            transport,
+            session: SessionState::default(),
+            player: PlayerState::default(),
+            failures: Vec::new(),
+            first_update: false,
+            queue: Vec::new(),
+            _paths: directory,
+        };
+        harness.until("the setup form", |h| {
+            h.session.phase == SessionPhase::NoServer
+        });
+        for command in commands {
+            harness.core.send(command.clone());
+        }
+        harness.core.send(Command::Connect {
+            name: "Test".to_owned(),
+            url: "http://music.example".to_owned(),
+            user_name: "user".to_owned(),
+            password: "password".to_owned(),
+        });
+        harness.until("the question", |h| h.session.awaiting_plain_http);
+        harness.core.send(Command::ConfirmPlainHttp);
+        harness.until("the session", |h| h.session.phase == SessionPhase::Ready);
+        harness
+    }
+
+    fn until(&mut self, what: &str, done: impl Fn(&Harness) -> bool) {
+        let end = Instant::now() + WAIT;
+        while !done(self) {
+            assert!(
+                Instant::now() < end,
+                "timeout while waiting for: {what}; session: {:?}",
+                self.session
+            );
+            match self.updates.try_recv() {
+                Some(Update::Session(state)) => {
+                    self.session = state;
+                    self.first_update = true;
+                }
+                Some(Update::Player(state)) => self.player = state,
+                Some(Update::MarkFailed(failure)) => self.failures.push(failure),
+                Some(Update::Queue(diff)) => diff.apply(&mut self.queue),
+                Some(_) => {}
+                None => std::thread::sleep(Duration::from_millis(10)),
+            }
+        }
+    }
+
+    /// Wait until the server got `count` requests of an endpoint.
+    fn until_requests(&mut self, endpoint: &str, count: usize) -> Vec<String> {
+        let transport = Arc::clone(&self.transport);
+        let name = endpoint.to_owned();
+        self.until(endpoint, move |_| {
+            transport.queries_of(&name).len() >= count
+        });
+        self.transport.queries_of(endpoint)
+    }
+}
+
+fn play_queue_answer(ids: &[&str], current: &str, position_ms: i64) -> String {
+    let entries: Vec<String> = ids
+        .iter()
+        .map(|id| format!(r#"{{"id":"{id}","title":"Title {id}","duration":200}}"#))
+        .collect();
+    format!(
+        r#"{{"subsonic-response":{{"status":"ok","version":"1.16.1","playQueue":{{"current":"{current}","position":{position_ms},"entry":[{}]}}}}}}"#,
+        entries.join(",")
+    )
+}
+
+#[test]
+fn the_queue_of_the_server_comes_back_at_the_start_and_an_edit_goes_out() {
+    let transport = RecordingTransport::ok();
+    transport.route(
+        "getPlayQueue",
+        &play_queue_answer(&["s1", "s2", "s3"], "s2", 1500),
+    );
+    let mut harness = Harness::connected(transport);
+    harness.until("the restored queue", |h| h.queue.len() == 3);
+    let ids: Vec<&str> = harness
+        .queue
+        .iter()
+        .map(|entry| entry.song.id.as_str())
+        .collect();
+    assert_eq!(ids, ["s1", "s2", "s3"]);
+    harness.until("the current song", |h| h.player.queue_index == Some(1));
+    assert_eq!(harness.player.position_ms, 1500);
+    assert!(!harness.player.playing);
+    // The restore is no edit: nothing goes back to the server.
+    std::thread::sleep(Duration::from_millis(2_500));
+    assert!(harness.transport.queries_of("savePlayQueue").is_empty());
+
+    // An edit of the user goes out after the delay, with the current song and the position of the restore.
+    let first = harness.queue[0].id;
+    harness.core.send(Command::QueueRemove {
+        entry_ids: vec![first],
+    });
+    let saves = harness.until_requests("savePlayQueue", 1);
+    assert!(
+        saves[0].contains("id=s2") && saves[0].contains("id=s3"),
+        "{}",
+        saves[0]
+    );
+    assert!(!saves[0].contains("id=s1"), "{}", saves[0]);
+    assert!(saves[0].contains("position=1500"), "{}", saves[0]);
+}
+
+#[test]
+fn with_the_restore_off_the_server_queue_is_not_read() {
+    let transport = RecordingTransport::ok();
+    transport.route("getPlayQueue", &play_queue_answer(&["s1"], "s1", 0));
+    let mut harness = Harness::connected_with(transport, &[Command::SetRestoreQueue(false)]);
+    std::thread::sleep(Duration::from_millis(300));
+    harness.until("the idle state", |h| h.queue.is_empty());
+    assert!(harness.transport.queries_of("getPlayQueue").is_empty());
+}
+
+const SERVER_REFUSAL: &str = r#"{"subsonic-response":{"status":"failed","version":"1.16.1","error":{"code":70,"message":"Data not found"}}}"#;
+
+fn queue_of_two() -> Arc<RecordingTransport> {
+    let transport = RecordingTransport::ok();
+    transport.route("getPlayQueue", &play_queue_answer(&["s1", "s2"], "s1", 0));
+    transport
+}
+
+fn song_of_row(harness: &Harness, row: usize) -> araeplay_types::Song {
+    harness.queue[row].song.clone()
+}
+
+#[test]
+fn a_star_shows_at_once_goes_to_the_server_and_a_star_is_taken_away() {
+    let mut harness = Harness::connected(queue_of_two());
+    harness.until("the restored queue", |h| h.queue.len() == 2);
+    harness.core.send(Command::Star {
+        kind: ItemKind::Song,
+        id: "s2".to_owned(),
+    });
+    harness.until("the star in the queue", |h| {
+        !song_of_row(h, 1).starred_at.is_empty()
+    });
+    let calls = harness.until_requests("star", 1);
+    assert!(calls[0].contains("id=s2"), "{}", calls[0]);
+    harness.core.send(Command::Unstar {
+        kind: ItemKind::Song,
+        id: "s2".to_owned(),
+    });
+    harness.until("the star away", |h| song_of_row(h, 1).starred_at.is_empty());
+    let calls = harness.until_requests("unstar", 1);
+    assert!(calls[0].contains("id=s2"), "{}", calls[0]);
+    assert!(harness.failures.is_empty());
+}
+
+#[test]
+fn an_album_and_an_artist_use_their_own_arguments() {
+    let mut harness = Harness::connected(RecordingTransport::ok());
+    harness.core.send(Command::Star {
+        kind: ItemKind::Album,
+        id: "al1".to_owned(),
+    });
+    harness.core.send(Command::Star {
+        kind: ItemKind::Artist,
+        id: "ar1".to_owned(),
+    });
+    let calls = harness.until_requests("star", 2);
+    // The two writes run as tasks, so the requests can arrive in any order.
+    assert!(
+        calls.iter().any(|call| call.contains("albumId=al1")),
+        "{calls:?}"
+    );
+    assert!(
+        calls.iter().any(|call| call.contains("artistId=ar1")),
+        "{calls:?}"
+    );
+}
+
+#[test]
+fn a_rating_goes_to_the_server_in_the_range_of_0_to_5() {
+    let mut harness = Harness::connected(queue_of_two());
+    harness.until("the restored queue", |h| h.queue.len() == 2);
+    harness.core.send(Command::SetRating {
+        song_id: "s1".to_owned(),
+        rating: 9,
+    });
+    harness.until("the rating in the queue", |h| song_of_row(h, 0).rating == 5);
+    let calls = harness.until_requests("setRating", 1);
+    assert!(
+        calls[0].contains("id=s1") && calls[0].contains("rating=5"),
+        "{}",
+        calls[0]
+    );
+}
+
+#[test]
+fn a_refused_star_puts_the_earlier_value_back_and_tells_the_ui() {
+    let transport = queue_of_two();
+    transport.route("star", SERVER_REFUSAL);
+    let mut harness = Harness::connected(transport);
+    harness.until("the restored queue", |h| h.queue.len() == 2);
+    harness.core.send(Command::Star {
+        kind: ItemKind::Song,
+        id: "s2".to_owned(),
+    });
+    harness.until("the refusal", |h| !h.failures.is_empty());
+    let failure = &harness.failures[0];
+    assert_eq!(
+        (failure.change, failure.kind, failure.item_id.as_str()),
+        (MarkChange::Star, ItemKind::Song, "s2")
+    );
+    assert_eq!(failure.error.code, crate::ErrorCode::Api(ErrorKind::Server));
+    harness.until("the earlier value", |h| {
+        song_of_row(h, 1).starred_at.is_empty()
+    });
+}
+
+#[test]
+fn a_refused_rating_puts_the_earlier_value_back() {
+    let transport = queue_of_two();
+    transport.route("setRating", SERVER_REFUSAL);
+    let mut harness = Harness::connected(transport);
+    harness.until("the restored queue", |h| h.queue.len() == 2);
+    harness.core.send(Command::SetRating {
+        song_id: "s1".to_owned(),
+        rating: 3,
+    });
+    harness.until("the refusal", |h| !h.failures.is_empty());
+    assert_eq!(harness.failures[0].change, MarkChange::Rating);
+    harness.until("the earlier value", |h| song_of_row(h, 0).rating == 0);
+}
+
+const EXTENSIONS: &str = r#"{"subsonic-response":{"status":"ok","version":"1.16.1","openSubsonicExtensions":[{"name":"songLyrics","versions":[1]}]}}"#;
+const SYNCED_LYRICS: &str = r#"{"subsonic-response":{"status":"ok","version":"1.16.1","lyricsList":{"structuredLyrics":[{"synced":true,"lang":"en","offset":0,"line":[{"start":1000,"value":"one"},{"start":2000,"value":"two"}]}]}}}"#;
+const NO_LYRICS: &str =
+    r#"{"subsonic-response":{"status":"ok","version":"1.16.1","lyricsList":{}}}"#;
+
+fn lyrics_request(song_id: &str) -> crate::LyricsRequest {
+    crate::LyricsRequest {
+        song_id: song_id.to_owned(),
+        artist: "Some Artist".to_owned(),
+        title: "Some Title".to_owned(),
+    }
+}
+
+fn find_lyrics(harness: &Harness, song_id: &str) -> crate::LyricsResult {
+    tokio::runtime::Runtime::new()
+        .expect("runtime")
+        .block_on(harness.core.lyrics(lyrics_request(song_id)))
+        .expect("answer")
+}
+
+#[test]
+fn lyrics_come_from_the_structured_call_and_the_cache_keeps_them() {
+    let transport = RecordingTransport::ok();
+    transport.route("getOpenSubsonicExtensions", EXTENSIONS);
+    transport.route("getLyricsBySongId", SYNCED_LYRICS);
+    let harness = Harness::connected(transport);
+    let crate::LyricsResult::Found(lyrics) = find_lyrics(&harness, "s1") else {
+        panic!("the lyrics are found");
+    };
+    assert!(lyrics.synced);
+    assert_eq!(lyrics.source, crate::LyricsSource::Server);
+    assert_eq!(lyrics.lines.len(), 2);
+    assert_eq!(lyrics.lines[1].start_ms, 2000);
+    assert_eq!(
+        find_lyrics(&harness, "s1"),
+        crate::LyricsResult::Found(lyrics)
+    );
+    let calls = harness.transport.queries_of("getLyricsBySongId");
+    assert_eq!(calls.len(), 1);
+    assert!(calls[0].contains("id=s1"), "{}", calls[0]);
+}
+
+#[test]
+fn a_server_without_the_extension_gets_the_old_call_with_artist_and_title() {
+    let transport = RecordingTransport::ok();
+    transport.route(
+        "getLyrics",
+        r#"{"subsonic-response":{"status":"ok","version":"1.16.1","lyrics":{"value":"[00:01.00]hello"}}}"#,
+    );
+    let harness = Harness::connected(transport);
+    let crate::LyricsResult::Found(lyrics) = find_lyrics(&harness, "s1") else {
+        panic!("the lyrics are found");
+    };
+    assert!(lyrics.synced);
+    assert_eq!(lyrics.lines[0].text, "hello");
+    assert!(harness.transport.queries_of("getLyricsBySongId").is_empty());
+    let calls = harness.transport.queries_of("getLyrics");
+    assert!(
+        calls[0].contains("artist=Some+Artist") || calls[0].contains("artist=Some%20Artist"),
+        "{}",
+        calls[0]
+    );
+}
+
+#[test]
+fn a_song_without_lyrics_is_kept_and_a_failure_is_not() {
+    let transport = RecordingTransport::ok();
+    transport.route("getOpenSubsonicExtensions", EXTENSIONS);
+    transport.route("getLyricsBySongId", NO_LYRICS);
+    let harness = Harness::connected(Arc::clone(&transport));
+    assert_eq!(find_lyrics(&harness, "s1"), crate::LyricsResult::NotFound);
+    assert_eq!(find_lyrics(&harness, "s1"), crate::LyricsResult::NotFound);
+    assert_eq!(transport.queries_of("getLyricsBySongId").len(), 1);
+
+    transport.route("getLyricsBySongId", SERVER_REFUSAL);
+    assert_eq!(find_lyrics(&harness, "s2"), crate::LyricsResult::Failed);
+    transport.route("getLyricsBySongId", SYNCED_LYRICS);
+    assert!(matches!(
+        find_lyrics(&harness, "s2"),
+        crate::LyricsResult::Found(_)
+    ));
+}
+
+#[test]
+fn no_server_gives_a_failed_lookup() {
+    let transport = RecordingTransport::ok();
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let platform = Platform {
+        paths: Arc::new(TempPaths(directory.path().to_path_buf())),
+        secrets: Arc::new(MemorySecrets(Mutex::default())),
+        player: Box::new(|events| Arc::new(SilentPlayer(events))),
+        transport: Some(transport),
+    };
+    let (core, _updates) = Core::start(CoreConfig::default(), platform);
+    let result = tokio::runtime::Runtime::new()
+        .expect("runtime")
+        .block_on(core.lyrics(lyrics_request("s1")))
+        .expect("answer");
+    assert_eq!(result, crate::LyricsResult::Failed);
+}

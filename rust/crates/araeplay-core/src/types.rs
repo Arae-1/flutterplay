@@ -8,7 +8,7 @@ use std::sync::Arc;
 use araeplay_api::HttpTransport;
 use araeplay_platform::{AudioPlayer, Paths, PlayerEvents, SecretStore};
 use araeplay_queue::{QueueEntry, RepeatMode};
-use araeplay_types::{ApiError, ErrorKind, Song};
+use araeplay_types::{ApiError, ErrorKind, ItemKind, Song};
 
 use crate::listdiff::ListDiff;
 
@@ -58,6 +58,8 @@ pub enum ErrorCode {
     LibraryOpenFailed,
     /// The background task of a query ended before it gave an answer.
     TaskFailed,
+    /// Plays cannot be saved for the server. The detail is the reason.
+    PlaysNotSaved,
 }
 
 /// An error with a code, the English detail of the lower layer, and the number of an API error or HTTP status.
@@ -150,6 +152,19 @@ pub struct SessionState {
     pub last_sync: Option<String>,
 }
 
+/// The state of scrobbling.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ScrobbleState {
+    /// Scrobble plays. On by default.
+    pub enabled: bool,
+    /// No scrobbles while this is on.
+    pub private_mode: bool,
+    /// The plays that wait for the server.
+    pub pending_count: i32,
+    /// The reason that plays cannot be stored. The write queue and the old store of plays give it.
+    pub error: Option<CoreError>,
+}
+
 /// The state of the player. It is a full value, sent at most 20 times a second.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct PlayerState {
@@ -187,11 +202,30 @@ pub struct Notice {
     pub detail: String,
 }
 
+/// The kind of mark that a write could not set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MarkChange {
+    Star,
+    Unstar,
+    Rating,
+}
+
+/// The server refused a mark. The core has put the earlier value back. The UI shows the reason with the name of the item.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MarkFailure {
+    pub change: MarkChange,
+    pub kind: ItemKind,
+    pub item_id: String,
+    pub error: CoreError,
+}
+
 /// What the core pushes to the UI.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Update {
     Session(SessionState),
     Player(PlayerState),
+    Scrobble(ScrobbleState),
+    MarkFailed(MarkFailure),
     Queue(ListDiff<QueueEntry>),
     /// The library cache changed. The UI pulls its pages again.
     LibraryChanged {
@@ -254,6 +288,29 @@ pub enum Command {
         to: usize,
     },
     QueueClear,
+    /// Turn the scrobbling of plays on or off.
+    SetScrobbleEnabled(bool),
+    /// With the private mode on, the core sends no "now playing" and stores no play.
+    SetPrivateMode(bool),
+    /// Read the play queue of the server at the start of a session, and put it into the queue.
+    SetRestoreQueue(bool),
+    /// The seconds between two writes of the queue to the server while a song plays: 5, 10, 15, 30, or 60.
+    /// Another value does nothing.
+    SetQueueWriteInterval(i32),
+    /// Star a song, an album, or an artist. The mark shows at once. The write waits for the server when the core is offline.
+    Star {
+        kind: ItemKind,
+        id: String,
+    },
+    Unstar {
+        kind: ItemKind,
+        id: String,
+    },
+    /// Set the rating of a song from 1 to 5. A rating of 0 takes the rating away. Another value is cut to this range.
+    SetRating {
+        song_id: String,
+        rating: i32,
+    },
 }
 
 /// A range of rows of a list.
