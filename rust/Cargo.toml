@@ -23,3 +23,13 @@ cxx = "=1.0.205"
 cxx-qt = "=0.10.0"
 cxx-qt-build = "=0.10.0"
 cxx-qt-lib = "=0.10.0"
+url = "=2.5.8"
+getrandom = "=0.4.3"
+md-5 = "=0.11.0"
+regex = "=1.13.2"
+serde_json = "=1.0.154"
+reqwest = { version = "=0.13.5", default-features = false, features = ["rustls"] }
+rustls = { version = "=0.23.46", default-features = false, features = ["std"] }
+tokio = { version = "=1.54.1", default-features = false, features = ["rt", "time"] }
+tokio-rustls = { version = "=0.26.6", default-features = false, features = ["aws-lc-rs", "tls12"] }
+rustls-pki-types = "=1.16.0"
