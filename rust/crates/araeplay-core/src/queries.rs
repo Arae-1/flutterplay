@@ -16,6 +16,17 @@ const RESULTS_PER_KIND: i32 = 30;
 type Fetch<T> = fn(&LibraryStore, &LibraryQuery, i32, i32) -> StoreResult<Vec<T>>;
 
 impl Core {
+    /// The pins of the offline files, sorted by name. Empty when no server is set up.
+    pub async fn pins(&self) -> Vec<araeplay_offline::OfflinePin> {
+        match self
+            .current_server()
+            .and_then(|server| server.downloads.clone())
+        {
+            Some(downloads) => downloads.pins_async().await,
+            None => Vec::new(),
+        }
+    }
+
     pub async fn albums(
         &self,
         query: LibraryQuery,

@@ -19,11 +19,13 @@ mod sync;
 mod testing;
 mod types;
 
+pub use araeplay_offline::OfflinePin;
 pub use core::{Core, UpdateStream, is_plain_http};
 pub use listdiff::ListDiff;
 pub use lyrics::{Lyrics, LyricsRequest, LyricsResult, LyricsSource, current_line_index};
 pub use types::{
-    Command, CoreConfig, CoreError, ErrorCode, MarkChange, MarkFailure, Notice, NoticeCode,
-    PageRequest, Platform, PlayerFactory, PlayerState, ScrobbleState, SessionPhase, SessionState,
-    SyncPhase, Update,
+    Command, CoreConfig, CoreError, DownloadsState, ErrorCode, FileProgress, MarkChange,
+    MarkFailure, Notice, NoticeCode, OfflineKind, OfflineState, Overview, PageRequest, PinError,
+    PinFailure, PinKind, Platform, PlayerFactory, PlayerState, ScrobbleState, SessionPhase,
+    SessionState, StopReason, SyncPhase, Update,
 };

@@ -1,6 +1,6 @@
 [package]
 name = "araeplay_lyrics"
-description = "LRC and enhanced LRC (word-level) lyrics parser. Plain data in, plain structs out."
+description = "The cxx bridge of the LRC parser for C++. Only the C++ build links this crate. The parser is in araeplay_lrc."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,6 +10,7 @@ publish.workspace = true
 crate-type = ["staticlib", "rlib"]
 
 [dependencies]
+araeplay_lrc = { path = "../araeplay-lrc" }
 cxx.workspace = true
 
 [build-dependencies]

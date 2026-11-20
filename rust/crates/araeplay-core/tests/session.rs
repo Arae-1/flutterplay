@@ -141,6 +141,7 @@ impl Client {
                     Update::Queue(diff) => diff.apply(&mut self.queue),
                     Update::LibraryChanged { revision } => self.revision = revision,
                     Update::Notice(notice) => self.notices.push(notice.code),
+                    Update::Offline(_) | Update::Downloads(_) | Update::PinFailed(_) => {}
                 }
             }
         })

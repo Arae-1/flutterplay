@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Ports of the cases of `src/core/lyrics/autotests/tst_lrcparser.cpp`, then extra cases.
 
-use araeplay_lyrics::{
+use araeplay_lrc::{
     LrcTag, LyricCue, LyricLine, parse_lrc, parse_lrc_document, split_plain_lyrics,
 };
 
