@@ -1,0 +1,10 @@
+//! The desktop UI of araeplay: the cxx-qt objects that the QML pages use.
+//!
+//! The C++ app links this crate while the cutover to Rust is in progress. The QML types of this crate register in the QML module of the
+//! C++ app (`local.arae.araeplay.app`) through `QML_FOREIGN` in `src/ui/qmltypes.h`. The crate has no QML module of its own.
+
+// Links the crate that gives all cxx bridges the same build of cxx. See its Cargo.toml.
+use araeplay_cxx_unify as _;
+
+mod play_history_model;
+mod song_fields;

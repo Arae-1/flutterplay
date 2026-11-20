@@ -4,6 +4,8 @@
 // Registers the C++ types of the libraries for QML.
 // The libraries do not use QML macros, so the macros are here, with the foreign type mechanism.
 
+// The header that cxx-qt writes for the Rust object PlayHistoryModel (crate araeplay_desktop).
+#include "araeplay_desktop/src/play_history_model.cxxqt.h"
 #include "core/library/librarymodel.h"
 #include "core/library/libraryservice.h"
 #include "ui/glue/annotations.h"
@@ -24,7 +26,6 @@
 #include "ui/glue/offlinecontroller.h"
 #include "ui/glue/offlinepinsmodel.h"
 #include "ui/glue/playback.h"
-#include "ui/glue/playhistorymodel.h"
 #include "ui/glue/playlists.h"
 #include "ui/glue/radiostations.h"
 #include "ui/glue/scrobbler.h"
@@ -78,7 +79,7 @@ struct ArtistInfoSourceForeign {
     QML_NAMED_ELEMENT(ArtistInfoSource)
 };
 
-/// The list of the plays for the page "History". The page makes the object and gives it the session.
+/// The list of the plays for the page "History". The page makes the object and gives it the session. The class is a Rust object.
 struct PlayHistoryModelForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::PlayHistoryModel)

@@ -21,7 +21,7 @@ inline QJsonObject dumpContract(const QMetaObject &type)
         const QMetaProperty property = type.property(i);
         properties.append(QJsonObject{
             {QStringLiteral("name"), QString::fromLatin1(property.name())},
-            {QStringLiteral("type"), QString::fromLatin1(property.typeName())},
+            {QStringLiteral("type"), QString::fromLatin1(property.metaType().name())},
             {QStringLiteral("writable"), property.isWritable()},
             {QStringLiteral("notify"), property.hasNotifySignal() ? QString::fromLatin1(property.notifySignal().methodSignature()) : QString()},
         });
@@ -33,9 +33,15 @@ inline QJsonObject dumpContract(const QMetaObject &type)
         if (method.access() != QMetaMethod::Public) {
             continue;
         }
+        // The names of the types come from the meta types, so that "int", "std::int32_t", and "::std::int32_t" are one type.
+        QStringList parameters;
+        for (int parameter = 0; parameter < method.parameterCount(); ++parameter) {
+            parameters.append(QString::fromLatin1(method.parameterMetaType(parameter).name()));
+        }
+        const char *returnName = method.returnMetaType().name();
         QJsonObject entry{
-            {QStringLiteral("signature"), QString::fromLatin1(method.methodSignature())},
-            {QStringLiteral("returns"), QString::fromLatin1(method.typeName())},
+            {QStringLiteral("signature"), QString(QString::fromLatin1(method.name()) + QLatin1Char('(') + parameters.join(QLatin1Char(',')) + QLatin1Char(')'))},
+            {QStringLiteral("returns"), returnName ? QString::fromLatin1(returnName) : QStringLiteral("void")},
         };
         (method.methodType() == QMetaMethod::Signal ? signalList : methods).append(entry);
     }

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // These tests use the fake server only. No test talks to a real server.
+#include "araeplay_desktop/src/play_history_model.cxxqt.h"
 #include "core/library/playhistorystore.h"
 #include "testing/fakenavidrome.h"
 #include "testing/memorycredentialstore.h"
 #include "ui/glue/listeningstats.h"
-#include "ui/glue/playhistorymodel.h"
 #include "ui/glue/session.h"
 
 #include <KLocalizedString>
@@ -180,7 +180,7 @@ private Q_SLOTS:
 
         PlayHistoryModel historyModel;
         historyModel.setSession(&session);
-        QTRY_COMPARE(historyModel.count(), 1);
+        QTRY_COMPARE(historyModel.getCount(), 1);
         historyModel.clear();
         QTRY_COMPARE(stats.totalPlays(), 0);
 

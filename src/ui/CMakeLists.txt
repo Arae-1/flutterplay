@@ -126,7 +126,9 @@ ecm_target_qml_sources(araeplay_appqml SOURCES
     ${dir}/qml/VisualiserSettingsPage.qml
     ${dir}/qml/VisualiserStrip.qml)
 
+# The model of the history page is a Rust object (crate araeplay_desktop). qmltypes.h registers it in this module.
 target_link_libraries(araeplay_appqml PUBLIC
+    araeplay_desktop
     Araeplay::uiglue
     Qt6::Quick
     Qt6::Qml
