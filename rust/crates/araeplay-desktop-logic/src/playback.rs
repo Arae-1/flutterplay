@@ -112,6 +112,8 @@ pub enum NoticeAction {
     NoSongCanPlay,
     /// The server has no similar song.
     NoSimilarSongs,
+    /// The action needs the server, and the device is in offline mode.
+    NotAvailableOffline,
 }
 
 /// The action for a notice, or None for a notice that this object does not show.
@@ -122,6 +124,7 @@ pub fn notice_action(notice: &Notice) -> Option<NoticeAction> {
         )),
         NoticeCode::NoSongCanPlay => Some(NoticeAction::NoSongCanPlay),
         NoticeCode::NoSimilarSongs => Some(NoticeAction::NoSimilarSongs),
+        NoticeCode::OfflineNotPossible => Some(NoticeAction::NotAvailableOffline),
         _ => None,
     }
 }
@@ -358,6 +361,14 @@ mod tests {
             detail: String::new(),
         };
         assert_eq!(notice_action(&similar), Some(NoticeAction::NoSimilarSongs));
+        let offline = Notice {
+            code: NoticeCode::OfflineNotPossible,
+            detail: String::new(),
+        };
+        assert_eq!(
+            notice_action(&offline),
+            Some(NoticeAction::NotAvailableOffline)
+        );
         let other = Notice {
             code: NoticeCode::BookmarkSaved,
             detail: String::new(),

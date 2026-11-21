@@ -235,8 +235,6 @@ pub struct PlaybackRust {
     /// The group is not ported yet (S23). It stays null, as the C++ class has it before the group starts.
     group: *mut GroupPlayback,
     modes: *mut PlaybackModes,
-    /// True while a server is set up (the session is Ready).
-    has_server: bool,
     /// True in offline mode (the offline state of the core).
     offline: bool,
     max_stream_bit_rate: i32,
@@ -258,7 +256,6 @@ impl Default for PlaybackRust {
             queue: std::ptr::null_mut(),
             group: std::ptr::null_mut(),
             modes: std::ptr::null_mut(),
-            has_server: false,
             offline: false,
             max_stream_bit_rate: 0,
             restore_queue: true,
@@ -289,8 +286,6 @@ pub struct PlaybackDelta(Vec<PlaybackFeed>);
 
 #[derive(Debug, Clone, PartialEq)]
 enum PlaybackFeed {
-    /// A server is set up (`true`) or not.
-    Server(bool),
     Offline(bool),
     /// The player state: the error of the player, or no error.
     Player(Option<PlayerError>),
@@ -306,9 +301,6 @@ impl Delta for PlaybackDelta {
 
 fn playback_delta(update: &Update) -> Option<PlaybackDelta> {
     let feed = match update {
-        Update::Session(state) => {
-            PlaybackFeed::Server(state.phase == araeplay_core::SessionPhase::Ready)
-        }
         Update::Offline(state) => PlaybackFeed::Offline(state.is_offline()),
         Update::Player(state) => PlaybackFeed::Player(state.error.clone()),
         Update::Notice(notice) => {
@@ -324,9 +316,6 @@ fn playback_delta(update: &Update) -> Option<PlaybackDelta> {
 fn apply_feeds(mut object: Pin<&mut Playback>, delta: PlaybackDelta) {
     for feed in delta.0 {
         match feed {
-            PlaybackFeed::Server(has_server) => {
-                CxxQtType::rust_mut(object.as_mut()).get_mut().has_server = has_server;
-            }
             PlaybackFeed::Offline(offline) => {
                 CxxQtType::rust_mut(object.as_mut()).get_mut().offline = offline;
             }
@@ -348,6 +337,10 @@ fn apply_feeds(mut object: Pin<&mut Playback>, delta: PlaybackDelta) {
                 }
                 Some(NoticeAction::NoSimilarSongs) => {
                     let text = no_similar_songs_text();
+                    object.as_mut().message(&text);
+                }
+                Some(NoticeAction::NotAvailableOffline) => {
+                    let text = not_available_offline_text();
                     object.as_mut().message(&text);
                 }
                 None => {}
@@ -739,26 +732,16 @@ impl Playback {
         }
     }
 
-    /// Play the songs that are like the song of `id`. A seed song comes first. Without a server the call does nothing. In offline mode
-    /// the call tells it and asks nothing (C++ `playSimilar`).
-    fn similar(mut self: Pin<&mut Self>, id: &QString, seed: Option<&QVariant>) {
-        let id = String::from(id);
-        let (has_server, offline) = {
-            let state = self.rust();
-            (state.has_server, state.offline)
-        };
-        if id.is_empty() || !has_server {
-            return;
-        }
-        if offline {
-            let text = not_available_offline_text();
-            self.as_mut().message(&text);
-            return;
-        }
+    /// Play the songs that are like the song of `id`. A seed song comes first. The core decides: without a server it does nothing,
+    /// and in offline mode it sends a notice that this object shows as a message (C++ `playSimilar`).
+    fn similar(self: Pin<&mut Self>, id: &QString, seed: Option<&QVariant>) {
         let seed = seed
             .filter(|value| ffi::is_song(value))
             .map(|value| Box::new(song_of(value)));
-        send(Command::PlaySimilar { id, seed });
+        send(Command::PlaySimilar {
+            id: String::from(id),
+            seed,
+        });
     }
 
     fn play_similar(self: Pin<&mut Self>, id: &QString) {

@@ -586,9 +586,11 @@ private Q_SLOTS:
         QSignalSpy messages(f.playback.get(), &Rust::Playback::message);
 
         f.playback->playSimilar(QStringLiteral("s0-0-1"), QVariant::fromValue(seedSong(QStringLiteral("s0-0-1"))));
-        QCOMPARE(messages.size(), 1);
+        // The core sends the notice, and the object shows it as the message.
+        QTRY_COMPARE_WITH_TIMEOUT(messages.size(), 1, 10'000);
         QCOMPARE(messages.first().first().toString(), QStringLiteral("Not available in offline mode"));
         QTest::qWait(300);
+        QCOMPARE(messages.size(), 1);
         QVERIFY(server.similarSongsCalls.isEmpty());
         QCOMPARE(queueOf(f).property("count").toInt(), 0);
     }
