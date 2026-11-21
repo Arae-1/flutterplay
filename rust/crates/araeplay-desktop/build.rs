@@ -10,6 +10,7 @@ fn main() {
         .qt_module("Sql")
         .qt_module("Gui")
         .qt_module("Quick")
+        .file("src/annotations.rs")
         .file("src/app_entry.rs")
         .file("src/app_shortcuts.rs")
         .file("src/backend.rs")

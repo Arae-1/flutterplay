@@ -148,6 +148,10 @@ mod ffi {
         fn library_star_song(song_id: &str) -> bool;
         /// The song of the library cache as a Song value. Invalid when the library has no such song.
         fn library_song(song_id: &str) -> QVariant;
+        /// The star text of an item of the library cache (0 song, 1 album, 2 artist). Empty when it is not starred.
+        fn library_starred_at(kind: i32, id: &str) -> String;
+        /// The rating of a song in the library cache. 0 when there is none.
+        fn library_rating(song_id: &str) -> i32;
     }
 }
 
@@ -756,6 +760,25 @@ fn library_song(song_id: &str) -> QVariant {
         .ok()
         .and_then(|songs| songs.into_iter().next())
         .map_or_else(QVariant::default, |song| song_variant_of(&song))
+}
+
+/// The star text of an item of the library cache. Empty when the cache cannot be read or the item is not starred.
+fn library_starred_at(kind: i32, id: &str) -> String {
+    let kind = match kind {
+        1 => araeplay_types::ItemKind::Album,
+        2 => araeplay_types::ItemKind::Artist,
+        _ => araeplay_types::ItemKind::Song,
+    };
+    open_library()
+        .and_then(|store| store.starred_at(kind, id).ok())
+        .unwrap_or_default()
+}
+
+/// The rating of a song of the library cache. 0 when the cache cannot be read.
+fn library_rating(song_id: &str) -> i32 {
+    open_library()
+        .and_then(|store| store.song_rating(song_id).ok())
+        .unwrap_or(0)
 }
 
 /// Star a song through the core command Star. The core writes the star and raises LibraryChanged.

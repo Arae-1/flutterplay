@@ -425,13 +425,22 @@ pub enum MarkChange {
     Rating,
 }
 
+/// The value of a mark: a time stamp text for a star, a number for a rating.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Mark {
+    Star(String),
+    Rating(i32),
+}
+
 /// The server refused a mark. The core has put the earlier value back. The UI shows the reason with the name of the item.
+/// `previous` is the value that the core put back. The UI puts the same value in its copies of the item.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MarkFailure {
     pub change: MarkChange,
     pub kind: ItemKind,
     pub item_id: String,
     pub error: CoreError,
+    pub previous: Mark,
 }
 
 /// A song of a group. The text comes from the device that put the song in the queue.

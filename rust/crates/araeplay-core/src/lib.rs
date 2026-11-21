@@ -35,14 +35,15 @@ pub use lyrics::{Lyrics, LyricsRequest, LyricsResult, LyricsSource, current_line
 pub use queries::{
     ARTIST_INFO_LIFETIME_MS, ARTIST_INFO_SIMILAR_COUNT, HOME_LIST_SIZE, home_list_lifetime_ms,
 };
+pub use sync::now_iso_utc;
 pub use types::{
     ArtistInfoView, Command, CoreConfig, CoreError, DownloadsState, EqSettings, EqualizerPreset,
     EqualizerState, ErrorCode, FileProgress, FoundGroup, FoundGroupStatus, GroupClock,
     GroupCommandResult, GroupError, GroupEvent, GroupMember, GroupMemberAction, GroupMode,
     GroupPlatform, GroupQueueItem, GroupRole, GroupSong, GroupState, GroupSuggestion, HomeAlbums,
-    MarkChange, MarkFailure, MoveProgress, Notice, NoticeCode, OfflineKind, OfflineState, Overview,
-    PageRequest, PinError, PinFailure, PinKind, PinRequest, Platform, PlayerError, PlayerErrorCode,
-    PlayerFactory, PlayerState, ReplayGainSettings, RootProblem, ScrobbleState, SessionPhase,
-    SessionState, SleepTimerMode, SleepTimerState, SongDetails, StopReason, StorageMoveError,
-    StoredOfflineSettings, SuggestionEnd, SyncPhase, Update,
+    Mark, MarkChange, MarkFailure, MoveProgress, Notice, NoticeCode, OfflineKind, OfflineState,
+    Overview, PageRequest, PinError, PinFailure, PinKind, PinRequest, Platform, PlayerError,
+    PlayerErrorCode, PlayerFactory, PlayerState, ReplayGainSettings, RootProblem, ScrobbleState,
+    SessionPhase, SessionState, SleepTimerMode, SleepTimerState, SongDetails, StopReason,
+    StorageMoveError, StoredOfflineSettings, SuggestionEnd, SyncPhase, Update,
 };

@@ -17,6 +17,7 @@
 //! - `search`: when a search of the library changes its results (the server changed),
 //! - `song_query`: the query of the songs of a list.
 
+pub mod annotations;
 pub mod app_shortcuts;
 pub mod backend;
 pub mod dispatcher;

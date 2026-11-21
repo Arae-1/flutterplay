@@ -63,7 +63,7 @@ use crate::sync::{LibrarySync, STATE_SYNCED_AT, SyncEvent, now_iso_utc};
 use crate::types::{
     Command, CoreConfig, CoreError, DownloadsState, EqualizerState, ErrorCode, FoundGroup,
     FoundGroupStatus, GroupClock, GroupEvent, GroupMember, GroupQueueItem, GroupRole, GroupSong,
-    GroupState, GroupSuggestion, MarkChange, MarkFailure, Notice, NoticeCode, OfflineKind,
+    GroupState, GroupSuggestion, Mark, MarkChange, MarkFailure, Notice, NoticeCode, OfflineKind,
     OfflineState, PinError, PinFailure, PinKind, PinRequest, Platform, PlayerError,
     PlayerErrorCode, PlayerState, ReplayGainSettings, ScrobbleState, SessionPhase, SessionState,
     SleepTimerState, SongDetails, StoredOfflineSettings, SyncPhase, Update,
@@ -708,11 +708,10 @@ enum Msg {
         epoch: u64,
         result: ApiResult<()>,
     },
-    /// A mark was refused. `previous` is the value from before.
+    /// A mark was refused. The failure holds the value from before.
     MarkFailed {
         epoch: u64,
         failure: MarkFailure,
-        previous: Mark,
     },
 }
 
@@ -721,12 +720,6 @@ enum RadioChange {
     Created,
     Updated(String),
     Deleted(String),
-}
-
-/// The value of a mark: a time stamp text for a star, a number for a rating.
-enum Mark {
-    Star(String),
-    Rating(i32),
 }
 
 /// Gives the events of one deck of the player to the actor.
@@ -2305,11 +2298,7 @@ impl Actor {
                     sync.use_local_copy(queue);
                 }
             }
-            Msg::MarkFailed {
-                epoch,
-                failure,
-                previous,
-            } if epoch == self.epoch => self.undo_mark(failure, &previous),
+            Msg::MarkFailed { epoch, failure } if epoch == self.epoch => self.undo_mark(failure),
             Msg::QueueSaved { epoch, result } if epoch == self.epoch => {
                 if let Some(sync) = &mut self.queue_sync {
                     sync.on_save_finished(result, self.controller.lock().queue());
@@ -3196,8 +3185,8 @@ impl Actor {
                             kind,
                             item_id,
                             error: error.into(),
+                            previous: Mark::Star(previous),
                         },
-                        previous: Mark::Star(previous),
                     });
                 }
             });
@@ -3222,8 +3211,8 @@ impl Actor {
                             kind: ItemKind::Song,
                             item_id,
                             error: error.into(),
+                            previous: Mark::Rating(previous),
                         },
-                        previous: Mark::Rating(previous),
                     });
                 }
             });
@@ -3245,7 +3234,7 @@ impl Actor {
     }
 
     /// Put the earlier value back into the copies in the queue and into the library cache, and tell the UI.
-    fn undo_mark(&mut self, failure: MarkFailure, previous: &Mark) {
+    fn undo_mark(&mut self, failure: MarkFailure) {
         let Some(library) = self
             .server
             .as_ref()
@@ -3254,10 +3243,9 @@ impl Actor {
             return;
         };
         let (kind, id) = (failure.kind, failure.item_id.clone());
-        match previous {
+        match failure.previous.clone() {
             Mark::Star(starred_at) => {
-                self.apply_star(kind, &id, starred_at);
-                let starred_at = starred_at.clone();
+                self.apply_star(kind, &id, &starred_at);
                 self.touch_library(async move {
                     let _ = library
                         .run(move |store| store.set_starred_at(kind, &id, &starred_at))
@@ -3265,8 +3253,7 @@ impl Actor {
                 });
             }
             Mark::Rating(rating) => {
-                self.apply_rating(&id, *rating);
-                let rating = *rating;
+                self.apply_rating(&id, rating);
                 self.touch_library(async move {
                     let _ = library
                         .run(move |store| store.set_song_rating(&id, rating))

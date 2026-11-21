@@ -6,6 +6,7 @@
 // Links the crate that gives all cxx bridges the same build of cxx. See its Cargo.toml.
 use araeplay_cxx_unify as _;
 
+pub mod annotations;
 pub mod app_entry;
 mod app_shortcuts;
 pub mod artist_info_source;

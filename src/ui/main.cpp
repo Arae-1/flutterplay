@@ -127,6 +127,11 @@ int main(int argc, char *argv[])
 
     Araeplay::Annotations annotations(&session, &playback, &search);
     AnnotationsForeign::instance = &annotations;
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_ANNOTATIONS)
+    // S15: the Rust annotations object is the QML singleton "Annotations". The C++ object above stays for the C++ glue.
+    Araeplay::Rust::Annotations rustAnnotations;
+    AnnotationsRustForeign::instance = &rustAnnotations;
+#endif
 
     Araeplay::Playlists playlists(&session, &playback);
     PlaylistsForeign::instance = &playlists;

@@ -12,6 +12,7 @@
 use std::pin::Pin;
 
 use araeplay_core::{CoreError, ErrorCode};
+use araeplay_desktop_logic::annotations::{MarkApplied, apply_to_results};
 use araeplay_desktop_logic::backend::message_of;
 use araeplay_desktop_logic::dispatcher::Registration;
 use araeplay_desktop_logic::search::server_changed;
@@ -23,6 +24,7 @@ use cxx_qt_lib::{QList, QString, QVariant};
 use crate::backend::translate;
 use crate::library_model::{album_gadget, artist_gadget, song_gadget};
 use crate::qt_support::dispatcher::subscribe;
+use crate::qt_support::marks::{self, MarkRegistration};
 use crate::qt_support::session_watch::{Observed, SessionWatch, observe};
 use crate::runtime;
 use crate::sort_spec::SortSpec;
@@ -114,12 +116,21 @@ pub struct SearchRust {
     epoch: Option<u64>,
     watch: SessionWatch,
     registration: Option<Registration>,
+    /// The marks of the items that the user sets (stars and ratings). The results follow them at once.
+    marks: Option<MarkRegistration>,
 }
 
 impl cxx_qt::Initialize for Search {
     fn initialize(mut self: Pin<&mut Self>) {
         let registration = subscribe(self.qt_thread(), observe, Self::apply_observed);
-        self.as_mut().rust_mut().get_mut().registration = Some(registration);
+        let thread = self.qt_thread();
+        let marks = marks::subscribe(move |mark| {
+            let mark = mark.clone();
+            let _ = thread.queue(move |object| object.apply_mark(mark));
+        });
+        let state = self.as_mut().rust_mut().get_mut();
+        state.registration = Some(registration);
+        state.marks = Some(marks);
     }
 }
 
@@ -141,6 +152,14 @@ impl Search {
         self.as_mut().rust_mut().get_mut().epoch = Some(epoch);
         if changed {
             self.clear();
+        }
+    }
+
+    /// A mark of an item changes the copy in the results. The change signal goes out once for a change.
+    fn apply_mark(mut self: Pin<&mut Self>, mark: MarkApplied) {
+        let changed = apply_to_results(&mut self.as_mut().rust_mut().get_mut().results, &mark);
+        if changed {
+            self.as_mut().results_changed();
         }
     }
 

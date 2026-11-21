@@ -596,6 +596,8 @@ fn a_refused_star_puts_the_earlier_value_back_and_tells_the_ui() {
         (MarkChange::Star, ItemKind::Song, "s2")
     );
     assert_eq!(failure.error.code, crate::ErrorCode::Api(ErrorKind::Server));
+    // The failure carries the value that the core put back: the star was empty before.
+    assert_eq!(failure.previous, crate::Mark::Star(String::new()));
     harness.until("the earlier value", |h| {
         song_of_row(h, 1).starred_at.is_empty()
     });
@@ -613,6 +615,7 @@ fn a_refused_rating_puts_the_earlier_value_back() {
     });
     harness.until("the refusal", |h| !h.failures.is_empty());
     assert_eq!(harness.failures[0].change, MarkChange::Rating);
+    assert_eq!(harness.failures[0].previous, crate::Mark::Rating(0));
     harness.until("the earlier value", |h| song_of_row(h, 0).rating == 0);
 }
 
