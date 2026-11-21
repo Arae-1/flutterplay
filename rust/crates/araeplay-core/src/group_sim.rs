@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use araeplay_group_sync::Clock;
 use araeplay_platform::{
     AudioPlayer, DiscoveredService, DiscoveryBrowser, DiscoveryEvent, EngineState, EqSettings,
-    LoadRequest, PlayerCaps, PlayerEvents, PositionSample,
+    LoadRequest, NextTrack, PlayerCaps, PlayerEvents, PositionSample,
 };
 
 /// A clock that counts from its start. All cores of a test share one clock.
@@ -46,6 +46,9 @@ struct Inner {
     speed: f64,
     last_tick: Instant,
     loads: Vec<String>,
+    /// The length of each song. `None` means that a song never ends.
+    song_length_us: Option<i64>,
+    next: Option<NextTrack>,
 }
 
 /// A player that plays songs of any length. It reports its position every 10 milliseconds.
@@ -67,6 +70,8 @@ impl SimPlayer {
             speed: 1.0,
             last_tick: Instant::now(),
             loads: Vec::new(),
+            song_length_us: None,
+            next: None,
         }));
         let weak: Weak<Mutex<Inner>> = Arc::downgrade(&inner);
         std::thread::spawn(move || {
@@ -81,6 +86,8 @@ impl SimPlayer {
 
     fn tick(inner: &Arc<Mutex<Inner>>) {
         let mut ready = false;
+        let mut changed_to = None;
+        let mut ended = false;
         let (events, sample) = {
             let mut guard = inner.lock().expect("lock");
             let now = Instant::now();
@@ -101,6 +108,19 @@ impl SimPlayer {
             } else if guard.state == SimState::Playing {
                 let delta = elapsed.as_secs_f64() * 1_000_000.0 * guard.speed;
                 guard.position_us += delta as i64;
+                if guard
+                    .song_length_us
+                    .is_some_and(|length| guard.position_us >= length)
+                {
+                    // The song ends: the next song starts without a gap, or the player stops.
+                    if let Some(next) = guard.next.take() {
+                        guard.position_us = 0;
+                        changed_to = Some(next.token);
+                    } else {
+                        guard.state = SimState::Stopped;
+                        ended = true;
+                    }
+                }
             }
             if std::mem::take(&mut guard.restarted) {
                 ready = true;
@@ -112,12 +132,24 @@ impl SimPlayer {
             });
             (Arc::clone(&guard.events), sample)
         };
+        if let Some(token) = changed_to {
+            events.track_changed(token);
+        }
+        if ended {
+            events.state(EngineState::Ended);
+        }
         if ready {
             events.state(EngineState::Ready);
         }
         if let Some(sample) = sample {
             events.position(sample);
         }
+    }
+
+    /// Let each song end after the length. The player then starts the next song, or reports the end.
+    pub(crate) fn set_song_length(&self, length: Duration) {
+        self.inner.lock().expect("lock").song_length_us =
+            Some(i64::try_from(length.as_micros()).unwrap_or(i64::MAX));
     }
 
     pub(crate) fn state(&self) -> SimState {
@@ -150,6 +182,7 @@ impl AudioPlayer for SimPlayer {
     fn load(&self, req: LoadRequest) {
         let mut guard = self.inner.lock().expect("lock");
         guard.loads.push(req.url.clone());
+        guard.next = req.next;
         if req.url.is_empty() {
             guard.state = SimState::Stopped;
             guard.loading_since = None;
@@ -179,6 +212,10 @@ impl AudioPlayer for SimPlayer {
         guard.position_us = i64::try_from(position_ms).unwrap_or(0) * 1000;
         guard.last_tick = Instant::now();
         guard.restarted = matches!(guard.state, SimState::Playing | SimState::Paused);
+    }
+
+    fn set_next(&self, next: Option<NextTrack>) {
+        self.inner.lock().expect("lock").next = next;
     }
 
     fn set_speed(&self, speed: f64) {

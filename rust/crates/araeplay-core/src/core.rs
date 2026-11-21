@@ -27,8 +27,7 @@ use araeplay_platform::{
 };
 use araeplay_playback::{
     AudioPlayerDeck, ControllerEvent, ControllerTimerCommand, DeckId, EngineEvent, EqualizerPreset,
-    PlaybackController, SleepTimer, SleepTimerOutput, SystemTrackerClock,
-    built_in_equalizer_presets, equalizer,
+    PlaybackController, SleepTimer, SleepTimerOutput, built_in_equalizer_presets, equalizer,
 };
 use araeplay_queue::{
     PlayQueue, PlayQueueSync, PlayQueueSyncTiming, QueueDiff, RepeatMode, SavePayload, SyncOutput,
@@ -53,7 +52,9 @@ use crate::lrclib::LrclibClient;
 use crate::lyrics::{LyricsState, OfflineLyricsFetcher};
 use crate::queue_sync::SyncTimers;
 use crate::quit::{QUIT_WAIT, QuitStep, QuitWait};
-use crate::scrobble::{ScrobbleAction, ScrobbleTarget, Scrobbler};
+#[cfg(any(test, feature = "test-support"))]
+use crate::scrobble::ScaledTrackerClock;
+use crate::scrobble::{CoreTrackerClock, ScrobbleAction, ScrobbleTarget, Scrobbler};
 use crate::stream_urls::{STREAM_BIT_RATES, normalized_http_url};
 use crate::sync::{LibrarySync, STATE_SYNCED_AT, SyncEvent, now_iso_utc};
 use crate::types::{
@@ -185,6 +186,28 @@ impl Core {
     /// # Panics
     /// Panics when the operating system cannot start the threads of the runtime.
     pub fn start(config: CoreConfig, platform: Platform) -> (Core, UpdateStream) {
+        Self::start_with_clock(config, platform, CoreTrackerClock::default())
+    }
+
+    /// Like `start`, with a play tracker that counts the song time `factor` times faster than the real time. A song counts as
+    /// a play after a short real time then. The function exists only in the tests and with the cargo feature `test-support` (off by default).
+    ///
+    /// # Panics
+    /// Panics when the operating system cannot start the threads of the runtime.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn start_with_fast_tracker(
+        config: CoreConfig,
+        platform: Platform,
+        factor: u32,
+    ) -> (Core, UpdateStream) {
+        Self::start_with_clock(config, platform, ScaledTrackerClock::new(factor))
+    }
+
+    fn start_with_clock(
+        config: CoreConfig,
+        platform: Platform,
+        tracker_clock: CoreTrackerClock,
+    ) -> (Core, UpdateStream) {
         let runtime = Builder::new_multi_thread()
             .worker_threads(config.worker_threads.max(1))
             .thread_name("araeplay-core")
@@ -332,7 +355,7 @@ impl Core {
             manager.start();
             Some(manager)
         });
-        let scrobbler = Scrobbler::new(SystemTrackerClock::new(), controller.engine_speed());
+        let scrobbler = Scrobbler::new(tracker_clock, controller.engine_speed());
         let controller = SharedController::new(controller);
         let wake_sender = commands.clone();
         let group_control = GroupControl::new(
@@ -945,7 +968,7 @@ struct Actor {
     move_progress: MoveProgress,
     async_runtime: Arc<dyn AsyncRuntime>,
     lrclib: Option<Arc<LrclibClient>>,
-    scrobbler: Scrobbler<SystemTrackerClock>,
+    scrobbler: Scrobbler<CoreTrackerClock>,
     scrobble_timer: Option<JoinHandle<()>>,
     scrobble_error: Option<CoreError>,
     scrobble_sent: Option<ScrobbleState>,
