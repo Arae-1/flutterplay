@@ -32,11 +32,32 @@ use crate::listdiff::ListDiff;
 pub struct CoreConfig {
     /// The number of threads of the runtime that the core owns.
     pub worker_threads: usize,
+    /// The timings of the write queue of the server (the scrobbles and the other writes). The product uses the defaults.
+    pub write_timings: WriteTimings,
 }
 
 impl Default for CoreConfig {
     fn default() -> Self {
-        Self { worker_threads: 2 }
+        Self {
+            worker_threads: 2,
+            write_timings: WriteTimings::default(),
+        }
+    }
+}
+
+/// The timings of the write queue: the wait after a connection failure, and the pause between two sent writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WriteTimings {
+    pub retry_delay_ms: u64,
+    pub gap_ms: u64,
+}
+
+impl Default for WriteTimings {
+    fn default() -> Self {
+        Self {
+            retry_delay_ms: araeplay_offline::WriteQueue::RETRY_DELAY_MS,
+            gap_ms: araeplay_offline::WriteQueue::GAP_MS,
+        }
     }
 }
 

@@ -16,7 +16,7 @@ use araeplay_desktop_logic::scrobbler::is_recording;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 
-use ffi::scrobble_storage_text;
+use ffi::{process_events_briefly, scrobble_storage_text};
 
 use crate::backend::translate;
 use crate::qt_support::dispatcher::subscribe;
@@ -35,6 +35,8 @@ mod ffi {
         include!("ui/shim/scrobbler.h");
         #[rust_name = "scrobble_storage_text"]
         fn scrobbleStorageText(reason: &QString) -> QString;
+        #[rust_name = "process_events_briefly"]
+        fn processEventsBriefly();
     }
 
     #[auto_cxx_name]
@@ -68,6 +70,13 @@ mod ffi {
         /// No scrobbles while this is on. The change goes to the core.
         #[cxx_name = "setPrivateMode"]
         fn set_private_mode(self: Pin<&mut Scrobbler>, private_mode: bool);
+    }
+
+    unsafe extern "RustQt" {
+        /// The end of the program: stop the sends of the queue, and wait for the answers of the plays in flight, at most 2 seconds.
+        /// The call blocks. The core keeps running. It is a C++ method only, not an invokable: the C++ class has no invokable
+        /// shutdown either, so the contract stays the same.
+        fn shutdown(self: Pin<&mut Scrobbler>);
     }
 
     impl cxx_qt::Threading for Scrobbler {}
@@ -179,6 +188,25 @@ impl Scrobbler {
         if self.rust().error_message != text {
             self.as_mut().rust_mut().get_mut().error_message = text;
             self.as_mut().error_changed();
+        }
+    }
+
+    /// The end of the program. The core waits for the plays in flight, as the C++ class does before it quits. The wait runs on
+    /// its own thread, and this thread runs the event loop meanwhile: the answers of a test server come on this thread.
+    fn shutdown(self: Pin<&mut Self>) {
+        let Some(core) = runtime::core() else {
+            return;
+        };
+        let (finished, done) = std::sync::mpsc::channel::<()>();
+        std::thread::spawn(move || {
+            match tokio::runtime::Builder::new_current_thread().build() {
+                Ok(runtime) => runtime.block_on(core.wait_for_scrobbles()),
+                Err(error) => eprintln!("araeplay: cannot wait for the scrobbles: {error}"),
+            }
+            let _ = finished.send(());
+        });
+        while matches!(done.try_recv(), Err(std::sync::mpsc::TryRecvError::Empty)) {
+            process_events_briefly();
         }
     }
 

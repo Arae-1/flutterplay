@@ -39,6 +39,7 @@ pub use queries::{
 };
 pub use stream_urls::normalized_http_url;
 pub use sync::now_iso_utc;
+pub use types::WriteTimings;
 pub use types::{
     ArtistInfoView, Command, CoreConfig, CoreError, DownloadsState, EqSettings, EqualizerPreset,
     EqualizerState, ErrorCode, FileProgress, FoundGroup, FoundGroupStatus, GroupClock,

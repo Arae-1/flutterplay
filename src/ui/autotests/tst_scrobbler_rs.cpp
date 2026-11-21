@@ -8,8 +8,8 @@
 // DIFFERENCES FROM tst_scrobbler.cpp (see the report of the slice):
 //  - The Rust objects change when the core answers, so the checks wait (QTRY) for the value where the C++ test waits.
 //  - The history and the play count are read with the test hooks history_rows and song_play_count, not with the C++ store.
-//  - Scrobbler::shutdown is not a method of the Rust object. The two quit cases are QSKIP (see their reasons).
-//  - The write queue has no timing hook in the Rust core. The cases that set the timings of the queue are QSKIP.
+//  - The timings of the write queue come from the test platform (write_queue_timings), which the core takes at its start.
+//  - The end of the program is the method shutdown of the Rust object (the core waits for the plays in flight).
 //  - The cases that seek into a new stream (HTTP timeOffset) are QSKIP: the scripted player does not open streams.
 //  - The settings case stops at the step that needs AppSettings. That step is QSKIP.
 #include "araeplay_desktop/src/backend.cxxqt.h"
@@ -26,6 +26,7 @@
 #include <KLocalizedString>
 
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -191,12 +192,14 @@ private Q_SLOTS:
         QDir(m_data.path()).removeRecursively();
         QDir(m_cache.path()).removeRecursively();
         scrobble_clock_fake(false);
+        write_queue_timings(0, 0);
     }
 
     void cleanup()
     {
         stop_test_app();
         scrobble_clock_fake(false);
+        write_queue_timings(0, 0);
     }
 
     void theSettingsStartOnAndPublicAndAreRemembered()
@@ -357,7 +360,21 @@ private Q_SLOTS:
 
     void aServerThatDoesNotAnswerKeepsThePlayInTheHistoryToo()
     {
-        QSKIP("needs a timing hook of the write queue: the Rust core has no test hook that sets the retry delay of the queue of writes");
+        FakeNavidrome server(1, 1, 5);
+        QVERIFY(server.start());
+        write_queue_timings(50, 1);
+        Fixture f;
+        makeFixture(server, f);
+
+        play(f, 3);
+        playing(f, 500);
+        // The server goes away while the song plays. The play for the server waits in the queue, and the history has it at once.
+        server.offline = true;
+        scrobble_clock_advance(halfMs);
+        QTRY_COMPARE_WITH_TIMEOUT(f.scrobbler->property("pendingCount").toInt(), 1, waitMs);
+        QTRY_COMPARE_WITH_TIMEOUT(history().size(), 1, waitMs);
+        QCOMPARE(history().first().songId, QStringLiteral("s0-0-3"));
+        QVERIFY(submissions(server).isEmpty());
     }
 
     void aSeekDoesNotCountAsPlayTime()
@@ -389,7 +406,29 @@ private Q_SLOTS:
 
     void aPauseDoesNotCountAsPlayTime()
     {
-        QSKIP("needs a paused state of the scripted engine: the engine has no pause report, so the controller keeps playing after pause()");
+        FakeNavidrome server(1, 1, 5);
+        QVERIFY(server.start());
+        Fixture f;
+        makeFixture(server, f);
+
+        play(f, 0);
+        QTRY_COMPARE_WITH_TIMEOUT(nowPlaying(server).size(), 1, waitMs);
+        scrobble_clock_advance(60'000);
+        controllerOf(f).pause();
+        QTRY_VERIFY_WITH_TIMEOUT(!controllerOf(f).property("playing").toBool(), waitMs);
+        scrobble_clock_advance(3'600'000);
+        QTest::qWait(1300);
+        QVERIFY(submissions(server).isEmpty());
+        controllerOf(f).play();
+        QTRY_VERIFY_WITH_TIMEOUT(controllerOf(f).property("playing").toBool(), waitMs);
+        scrobble_clock_advance(30'000); // 90 seconds in all.
+        QTest::qWait(1300);
+        QVERIFY(submissions(server).isEmpty());
+        // The half of the song is 100 220 ms. The 90 seconds above are not enough.
+        scrobble_clock_advance(halfMs - 90'000);
+        QTRY_COMPARE_WITH_TIMEOUT(submissions(server).size(), 1, waitMs);
+        // Pause and play are one play: there is one "now playing" call.
+        QCOMPARE(nowPlaying(server).size(), 1);
     }
 
         void stoppingBeforeTheThresholdSendsNoSubmissionAndTheNextStartIsANewPlay()
@@ -548,22 +587,101 @@ private Q_SLOTS:
 
     void anOfflineServerKeepsThePlayAndTheQueueSendsItLater()
     {
-        QSKIP("needs a timing hook of the write queue: the Rust core has no test hook that sets the retry delay of the queue of writes");
+        FakeNavidrome server(1, 1, 5);
+        QVERIFY(server.start());
+        write_queue_timings(50, 1);
+        Fixture f;
+        makeFixture(server, f);
+
+        play(f, 3);
+        playing(f, 500);
+        // The server goes away while the song plays. The play waits in the queue of the writes.
+        server.offline = true;
+        scrobble_clock_advance(halfMs);
+        QTRY_COMPARE_WITH_TIMEOUT(f.scrobbler->property("pendingCount").toInt(), 1, waitMs);
+        QTRY_VERIFY_WITH_TIMEOUT(server.hits(QStringLiteral("/rest/scrobble")) >= 3, waitMs);
+        QVERIFY(submissions(server).isEmpty());
+
+        server.offline = false;
+        QTRY_COMPARE_WITH_TIMEOUT(submissions(server).size(), 1, waitMs);
+        QCOMPARE(submissions(server).first().songId, QStringLiteral("s0-0-3"));
+        // The time is the time of the start and not the time of the late send.
+        QCOMPARE(submissions(server).first().playedAtMs, baseEpoch);
+        QTRY_COMPARE_WITH_TIMEOUT(f.scrobbler->property("pendingCount").toInt(), 0, waitMs);
+        QTRY_COMPARE_WITH_TIMEOUT(cachedPlayCount(QStringLiteral("s0-0-3")), qint64(1), waitMs);
     }
 
     void quitWaitsForTheAnswerOfAPlayInFlight()
     {
-        QSKIP("needs the quit wait of the scrobbler: Scrobbler::shutdown is not a method of the Rust object. The wait is in the core quit path (quit.rs)");
+        FakeNavidrome server(1, 1, 5);
+        QVERIFY(server.start());
+        Fixture f;
+        makeFixture(server, f);
+
+        play(f, 4);
+        playing(f, 500);
+        server.latencyMs = 700;
+        scrobble_clock_advance(halfMs);
+        QTRY_VERIFY_WITH_TIMEOUT(server.hits(QStringLiteral("/rest/scrobble")) >= 2, waitMs);
+        QElapsedTimer timer;
+        timer.start();
+        f.scrobbler->shutdown();
+        QVERIFY(timer.elapsed() < 2000); // The wait of the core is at most 2 seconds.
+        QCOMPARE(submissions(server).size(), 1);
+        QCOMPARE(f.scrobbler->property("pendingCount").toInt(), 0);
     }
 
     void quitWaitsOnlyAShortTimeForAnAnswer()
     {
-        QSKIP("needs the quit wait of the scrobbler: Scrobbler::shutdown is not a method of the Rust object. The wait is in the core quit path (quit.rs)");
+        FakeNavidrome server(1, 1, 5);
+        QVERIFY(server.start());
+        Fixture f;
+        makeFixture(server, f);
+
+        play(f, 4);
+        playing(f, 500);
+        server.latencyMs = 6000;
+        scrobble_clock_advance(halfMs);
+        QTRY_VERIFY_WITH_TIMEOUT(server.hits(QStringLiteral("/rest/scrobble")) >= 2, waitMs);
+        QElapsedTimer timer;
+        timer.start();
+        f.scrobbler->shutdown();
+        // The wait ends after about 2 seconds, and the answer that comes later is not waited for.
+        QVERIFY(timer.elapsed() >= 2000 - 500); // The timer of Qt can fire a little early.
+        QVERIFY(timer.elapsed() < 2000 + 1500);
     }
 
     void aPlayThatWaitsGoesOutAtTheNextStart()
     {
-        QSKIP("needs a timing hook of the write queue (a retry delay of 60 s) and a restart of the core with the same folders");
+        FakeNavidrome server(1, 1, 5);
+        QVERIFY(server.start());
+        write_queue_timings(60'000, 1);
+        {
+            Fixture f;
+            makeFixture(server, f);
+            play(f, 4);
+            playing(f, 500);
+            QTRY_COMPARE_WITH_TIMEOUT(nowPlaying(server).size(), 1, waitMs);
+            server.offline = true;
+            scrobble_clock_advance(halfMs);
+            QTRY_COMPARE_WITH_TIMEOUT(f.scrobbler->property("pendingCount").toInt(), 1, waitMs);
+            // The first send must end with the answer "offline" before the program stops. A request that is still on its way
+            // would reach the server after it is online again and the play would count twice.
+            QTRY_COMPARE_WITH_TIMEOUT(server.hits(QStringLiteral("/rest/scrobble")), 2, waitMs);
+        }
+        QVERIFY(submissions(server).isEmpty());
+
+        // The program starts again with the same folders. The clock goes on: the play keeps its time of the start.
+        server.offline = false;
+        Fixture f;
+        makeFixture(server, f, false);
+        QTRY_COMPARE_WITH_TIMEOUT(submissions(server).size(), 1, waitMs);
+        QCOMPARE(submissions(server).first().songId, QStringLiteral("s0-0-4"));
+        QCOMPARE(submissions(server).first().playedAtMs, baseEpoch);
+        QTRY_COMPARE_WITH_TIMEOUT(f.scrobbler->property("pendingCount").toInt(), 0, waitMs);
+        // The play went out once.
+        QTest::qWait(300);
+        QCOMPARE(submissions(server).size(), 1);
     }
 
     void aRadioStreamNeverSendsNowPlayingOrScrobbleOrHistory()

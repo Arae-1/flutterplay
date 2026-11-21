@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use araeplay_core::{
     Command, CoreConfig, ListDiff, PageRequest, Platform, PlayerFactory, PlayerState, TrackerClock,
-    TrackerClockHandle, Update,
+    TrackerClockHandle, Update, WriteTimings,
 };
 use araeplay_platform::{BoxFuture, Paths, SecretError, SecretStore};
 use araeplay_queue::{QueueEntry, RepeatMode, ShuffleStyle};
@@ -142,6 +142,9 @@ mod ffi {
         fn volume_log() -> Vec<f64>;
         /// Clear the output volume log.
         fn volume_log_clear();
+        /// The timings of the write queue of the server for the next start of the test application: the retry delay after a
+        /// connection failure, and the pause between two writes, in milliseconds. A value of 0 or less keeps the product value.
+        fn write_queue_timings(retry_delay_ms: i64, gap_ms: i64);
         /// The plays of the history, the oldest first. Each row is "songId|playedAtMs|title|artistName|albumName|durationMs".
         fn history_rows() -> Vec<String>;
         /// The play count of a song of the library cache. -1 when the cache has no such song.
@@ -518,7 +521,10 @@ fn prepare_with_player(
 ) {
     *lock(&DATA_DIR) = Some(PathBuf::from(data_dir));
     runtime::prepare(
-        CoreConfig::default(),
+        CoreConfig {
+            write_timings: write_timings_for_test(),
+            ..CoreConfig::default()
+        },
         Platform {
             tracker_clock: scrobble_test_clock(),
             sleep_clock: scrobble_test_clock(),
@@ -877,6 +883,23 @@ fn scrobble_clock_fake(on: bool) {
         FAKE_EPOCH_MS.store(FAKE_START_EPOCH_MS, Ordering::SeqCst);
     }
     FAKE_CLOCK_ON.store(on, Ordering::SeqCst);
+}
+
+/// The write queue timings that the next start uses. None keeps the product values.
+static WRITE_TIMINGS: Mutex<Option<WriteTimings>> = Mutex::new(None);
+
+/// Set the write queue timings of the next start. A value of 0 or less keeps the product value.
+fn write_queue_timings(retry_delay_ms: i64, gap_ms: i64) {
+    let defaults = WriteTimings::default();
+    let positive = |value: i64| u64::try_from(value).ok().filter(|value| *value > 0);
+    *lock(&WRITE_TIMINGS) = Some(WriteTimings {
+        retry_delay_ms: positive(retry_delay_ms).unwrap_or(defaults.retry_delay_ms),
+        gap_ms: positive(gap_ms).unwrap_or(defaults.gap_ms),
+    });
+}
+
+fn write_timings_for_test() -> WriteTimings {
+    lock(&WRITE_TIMINGS).unwrap_or_default()
 }
 
 fn volume_log() -> Vec<f64> {

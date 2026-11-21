@@ -83,6 +83,15 @@ impl QuitWait {
         }
     }
 
+    /// A wait for the plays in flight only. The queue of the play is not written (`Core::wait_for_scrobbles`).
+    pub(crate) fn for_scrobbles(done: oneshot::Sender<()>) -> Self {
+        Self {
+            stage: QuitStage::Scrobbles,
+            timer_started: false,
+            waiters: vec![done],
+        }
+    }
+
     /// Tell all callers that the end is ready.
     pub(crate) fn finish(self) {
         for waiter in self.waiters {
@@ -98,6 +107,21 @@ mod tests {
     fn wait() -> (QuitWait, oneshot::Receiver<()>) {
         let (sender, receiver) = oneshot::channel();
         (QuitWait::new(sender), receiver)
+    }
+
+    #[test]
+    fn a_wait_for_the_scrobbles_starts_at_the_scrobbles_stage() {
+        let (sender, mut done) = oneshot::channel();
+        let mut quit = QuitWait::for_scrobbles(sender);
+        assert_eq!(quit.stage(), QuitStage::Scrobbles);
+        // The queue of the play is not waited for, even while it saves.
+        assert_eq!(
+            quit.step(true, 1, false),
+            QuitStep::Wait { start_timer: true }
+        );
+        assert_eq!(quit.step(true, 0, false), QuitStep::Done);
+        quit.finish();
+        assert_eq!(done.try_recv(), Ok(()));
     }
 
     #[test]

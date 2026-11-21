@@ -69,6 +69,7 @@ use crate::types::{
     OfflineState, PinError, PinFailure, PinKind, PinRequest, Platform, PlayerError,
     PlayerErrorCode, PlayerState, ReplayGainSettings, ScrobbleState, SessionPhase, SessionState,
     SleepTimerState, SongDetails, StoredOfflineSettings, SyncPhase, TrackerClockHandle, Update,
+    WriteTimings,
 };
 use crate::types::{PlaylistEvent, PlaylistExport, PlaylistExportError};
 
@@ -195,6 +196,7 @@ impl Core {
     /// # Panics
     /// Panics when the operating system cannot start the threads of the runtime.
     pub fn start(config: CoreConfig, platform: Platform) -> (Core, UpdateStream) {
+        let write_timings = config.write_timings;
         let runtime = Builder::new_multi_thread()
             .worker_threads(config.worker_threads.max(1))
             .thread_name("araeplay-core")
@@ -450,6 +452,7 @@ impl Core {
             sleep: SleepTimer::new(),
             sleep_sent: None,
             sleep_clock: platform.sleep_clock.clone(),
+            write_timings,
             stop_flag_seen: false,
             sleep_tick: None,
             sleep_tick_run: 0,
@@ -512,6 +515,21 @@ impl Core {
         Self::start(config, platform)
     }
 
+    /// Stop the sends of the write queue, and wait for the plays that are in flight. The wait ends after 2 seconds at most. The core
+    /// keeps running, and the queue of the play is not written (`Scrobbler::shutdown` of the C++ class). Wait for the answer.
+    pub async fn wait_for_scrobbles(&self) {
+        let (done, finished) = oneshot::channel();
+        if self
+            .inner
+            .commands
+            .send(Msg::ScrobblesShutdown(done))
+            .is_ok()
+        {
+            // A dropped sender means that the actor has ended. Then nothing is left to wait for.
+            let _ = finished.await;
+        }
+    }
+
     /// Prepare the end of the program. The core writes the play queue at once, stops the retries of the write queue, and waits for the
     /// plays that are in flight. Each wait ends after 2 seconds. Call this before the core goes away, and wait for the answer.
     pub async fn shutdown(&self) {
@@ -557,6 +575,8 @@ enum Msg {
     Command(Command),
     /// The program ends. The sender gets a value when the core is ready for it.
     Shutdown(oneshot::Sender<()>),
+    /// The end of the scrobbles only (`Core::wait_for_scrobbles`).
+    ScrobblesShutdown(oneshot::Sender<()>),
     /// The time limit of a wait of the end of the program has passed. The number tells which wait.
     QuitTimeout(u64),
     Engine(DeckId, EngineEvent),
@@ -1024,6 +1044,8 @@ struct Actor {
     sleep_sent: Option<SleepTimerState>,
     /// The clock of the sleep timer. The platform gives it (`Platform::sleep_clock`).
     sleep_clock: TrackerClockHandle,
+    /// The timings of each write queue of a server (`CoreConfig::write_timings`).
+    write_timings: WriteTimings,
     /// The value of the flag "stop after the current song" that the actor knows. A change that it did not make came from outside.
     stop_flag_seen: bool,
     /// The step timer of the sleep timer, and the timer that restores the volume after the pause. Each has a number of the run:
@@ -1983,6 +2005,7 @@ impl Actor {
     fn handle(&mut self, message: Msg) {
         match message {
             Msg::Shutdown(done) => self.begin_quit(done),
+            Msg::ScrobblesShutdown(done) => self.begin_scrobbles_quit(done),
             Msg::QuitTimeout(run) if run == self.quit_run => self.advance_quit(true),
             message => {
                 self.handle_message(message);
@@ -2006,6 +2029,19 @@ impl Actor {
         }
         self.run_sync_outputs();
         self.quit = Some(QuitWait::new(done));
+        self.advance_quit(false);
+    }
+
+    /// Stop the sends of the write queue and wait for the plays in flight. The play queue is not written.
+    fn begin_scrobbles_quit(&mut self, done: oneshot::Sender<()>) {
+        if let Some(wait) = &mut self.quit {
+            wait.add_waiter(done);
+            return;
+        }
+        if let Some(target) = self.scrobble_target() {
+            target.writes.close_for_quit();
+        }
+        self.quit = Some(QuitWait::for_scrobbles(done));
         self.advance_quit(false);
     }
 
@@ -3189,6 +3225,7 @@ impl Actor {
             Arc::clone(&offline),
             Arc::clone(&self.async_runtime),
         );
+        writes.set_timings(self.write_timings.retry_delay_ms, self.write_timings.gap_ms);
         let (epoch, commands) = (self.epoch, self.commands.clone());
         let sender = commands.clone();
         writes.add_listener(Arc::new(move |event| {
