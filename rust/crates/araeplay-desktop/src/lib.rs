@@ -24,6 +24,7 @@ pub mod playback_modes;
 pub mod probe;
 pub mod qt_support;
 pub mod runtime;
+mod scripted_player;
 pub mod search;
 mod silent_player;
 pub mod sort_options;

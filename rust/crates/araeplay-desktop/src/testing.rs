@@ -5,7 +5,9 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use araeplay_core::{Command, CoreConfig, ListDiff, PageRequest, Platform, PlayerState, Update};
+use araeplay_core::{
+    Command, CoreConfig, ListDiff, PageRequest, Platform, PlayerFactory, PlayerState, Update,
+};
 use araeplay_platform::{BoxFuture, Paths, SecretError, SecretStore};
 use araeplay_queue::{QueueEntry, RepeatMode};
 use araeplay_store::{HomeListStore, LibraryQuery, LibraryStore, PlayHistoryStore};
@@ -16,6 +18,7 @@ use std::path::PathBuf;
 use crate::play_history_model::song_variant_of;
 use crate::qt_support::dispatcher::global;
 use crate::runtime;
+use crate::scripted_player;
 use crate::silent_player::SilentPlayer;
 
 #[cxx_qt::bridge]
@@ -48,6 +51,19 @@ mod ffi {
         /// Keep the platform of a test application: the directories, the wallet, and a silent player.
         /// `Backend::start` starts the core with it.
         fn prepare_test_app(data_dir: &str, cache_dir: &str, wallet: &TestWallet);
+        /// Like `prepare_test_app`, with the scripted audio player instead of the silent one. The test plays the part of the engine with
+        /// the functions `scripted_*`.
+        fn prepare_test_app_scripted(data_dir: &str, cache_dir: &str, wallet: &TestWallet);
+        /// The engine finishes the song that plays. With a next file set, the next file starts (gapless).
+        fn scripted_finish_song();
+        /// The engine fails the song that plays, with a text.
+        fn scripted_fail_song(text: &str);
+        /// The engine reports the position of the song that plays, in milliseconds.
+        fn scripted_set_position(position_ms: i64);
+        /// The engine reports the duration of the song that plays, in milliseconds.
+        fn scripted_set_duration(duration_ms: i64);
+        /// The URL of the file that plays now. Empty when nothing plays.
+        fn scripted_current_url() -> String;
         /// Stop the core of the test application and wait for it.
         fn stop_test_app();
         /// The number of songs in the library cache of the test application. -1 when the cache cannot be read.
@@ -407,6 +423,44 @@ impl Paths for TestPaths {
 }
 
 fn prepare_test_app(data_dir: &str, cache_dir: &str, wallet: &TestWallet) {
+    prepare_with_player(
+        data_dir,
+        cache_dir,
+        wallet,
+        Box::new(|_events| Arc::new(SilentPlayer)),
+    );
+}
+
+fn prepare_test_app_scripted(data_dir: &str, cache_dir: &str, wallet: &TestWallet) {
+    prepare_with_player(data_dir, cache_dir, wallet, scripted_player::factory());
+}
+
+fn scripted_finish_song() {
+    scripted_player::finish_song();
+}
+
+fn scripted_fail_song(text: &str) {
+    scripted_player::fail_song(text);
+}
+
+fn scripted_set_position(position_ms: i64) {
+    scripted_player::set_position(position_ms.max(0) as u64);
+}
+
+fn scripted_set_duration(duration_ms: i64) {
+    scripted_player::set_duration(duration_ms);
+}
+
+fn scripted_current_url() -> String {
+    scripted_player::current_url()
+}
+
+fn prepare_with_player(
+    data_dir: &str,
+    cache_dir: &str,
+    wallet: &TestWallet,
+    player: PlayerFactory,
+) {
     *lock(&DATA_DIR) = Some(PathBuf::from(data_dir));
     runtime::prepare(
         CoreConfig::default(),
@@ -416,7 +470,7 @@ fn prepare_test_app(data_dir: &str, cache_dir: &str, wallet: &TestWallet) {
                 cache: cache_dir.to_owned(),
             }),
             secrets: Arc::new(WalletStore(Arc::clone(&wallet.state))),
-            player: Box::new(|_events| Arc::new(SilentPlayer)),
+            player,
             secondary_player: None,
             transport: None,
             group: None,
