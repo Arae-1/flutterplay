@@ -215,3 +215,7 @@ target_compile_definitions(tst_grouptext_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMA
 # The list model of the groups on the network (crate araeplay_desktop, module group_browser). The feed of the test is the hook in testing.rs.
 araeplay_add_ui_test(tst_groupbrowser_rs)
 target_compile_definitions(tst_groupbrowser_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
+
+# The port of tst_groupnotifier to the Rust object GroupNotifier (crate araeplay_desktop, module group_notifier). The events come from the hooks in testing.rs.
+araeplay_add_ui_test(tst_groupnotifier_rs)
+target_compile_definitions(tst_groupnotifier_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")

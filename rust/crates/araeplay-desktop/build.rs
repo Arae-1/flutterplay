@@ -18,6 +18,7 @@ fn main() {
         .file("src/lyrics.rs")
         .file("src/dynamic_theme.rs")
         .file("src/group_browser.rs")
+        .file("src/group_notifier.rs")
         .file("src/group_text.rs")
         .file("src/sleep_timer.rs")
         .file("src/app_entry.rs")

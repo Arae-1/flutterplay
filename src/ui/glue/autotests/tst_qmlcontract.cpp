@@ -91,6 +91,12 @@ using AppShortcutsRegistration = AppShortcutsRustForeign;
 using AppShortcutsRegistration = AppShortcutsForeign;
 #endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GROUPNOTIFIER)
+using GroupNotifierRegistration = GroupNotifierRustForeign;
+#else
+using GroupNotifierRegistration = GroupNotifierForeign;
+#endif
+
 /// The types that a Rust class implements in this build. PlayHistoryModel is a Rust class in both modes.
 QSet<QString> rustTypes()
 {
@@ -300,7 +306,7 @@ private:
         ENTRY(SortOptions, SortOptionsForeign),
         ENTRY(GroupPlayback, GroupPlaybackForeign),
         ENTRY(GroupBrowser, GroupBrowserForeign),
-        ENTRY(GroupNotifier, GroupNotifierForeign),
+        ENTRY(GroupNotifier, GroupNotifierRegistration),
         ENTRY(GroupText, GroupTextForeign),
         // The value type of the group mode: the class itself holds the registration.
         {QStringLiteral("GroupModeValues"), &GroupModeValues::staticMetaObject, &GroupModeValues::staticMetaObject, nullptr},

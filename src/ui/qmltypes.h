@@ -44,6 +44,7 @@
 #define ARAEPLAY_RUST_QUEUESHARING
 #define ARAEPLAY_RUST_GROUPTEXT
 #define ARAEPLAY_RUST_GROUPBROWSER
+#define ARAEPLAY_RUST_GROUPNOTIFIER
 
 // The headers that cxx-qt writes for the Rust objects (crate araeplay_desktop).
 #include "araeplay_desktop/src/backend.cxxqt.h"
@@ -55,6 +56,7 @@
 #include "araeplay_desktop/src/search.cxxqt.h"
 #include "araeplay_desktop/src/group_text.cxxqt.h"
 #include "araeplay_desktop/src/group_browser.cxxqt.h"
+#include "araeplay_desktop/src/group_notifier.cxxqt.h"
 #include "araeplay_desktop/src/listening_stats.cxxqt.h"
 #include "araeplay_desktop/src/play_history_core.cxxqt.h"
 #include "araeplay_desktop/src/equalizer.cxxqt.h"
@@ -1117,7 +1119,27 @@ public:
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GROUPNOTIFIER)
-// S24: the Rust class of GroupNotifier replaces the C++ class here.
+/// The notifier of the group events. The Rust object is the QML singleton "GroupNotifier"; the application makes it and sets it here.
+struct GroupNotifierRustForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::GroupNotifier)
+    QML_NAMED_ELEMENT(GroupNotifier)
+    QML_SINGLETON
+
+public:
+    inline static Araeplay::Rust::GroupNotifier *instance = nullptr;
+
+    static Araeplay::Rust::GroupNotifier *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+/// The C++ class stays for the C++ glue. This struct has no registration: QML sees the Rust object only.
+struct GroupNotifierForeign {
+    inline static Araeplay::GroupNotifier *instance = nullptr;
+};
 #else
 struct GroupNotifierForeign {
     Q_GADGET

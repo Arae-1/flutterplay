@@ -203,7 +203,112 @@ mod ffi {
         /// Send the list of the groups on the network, as the core does. Each row is
         /// "key|name|hostName|address;address|port|memberCount|status|version" (status: 0 joinable, 1 version mismatch, 2 locked).
         fn group_feed_found(rows: Vec<String>);
+        /// Send the state of the group, as the core does: the role (0 none, 1 host, 2 member), whether the device is in a group, and the
+        /// mode (1 everyone controls, 2 the host controls).
+        fn group_feed_state(role: i32, in_group: bool, mode: i32);
+        /// Send an event of the group, as the core does. `kind` names the event. `first` and `second` are the texts, `number` is the
+        /// number of the enum or the count. The kinds: "memberJoined" (first: name), "memberLeft" (first), "suggestionAdded" (first: member,
+        /// second: title), "suggestionResolved" (first: member, second: title, number: 1 accepted, 2 rejected, 3 withdrawn), "notice"
+        /// (first: member, number: action 1 to 6), "songSkipped" (first: id, second: title), "commandRefused" (first: winner name, number:
+        /// result), "unavailable", "suggested" (number: count), "reconnected", "sessionEnded" (number: reason), "joinFailed" (number: reason).
+        /// Returns false for an unknown kind.
+        fn group_feed_event(kind: &str, first: &str, second: &str, number: i32) -> bool;
     }
+}
+
+fn group_role_of(number: i32) -> araeplay_core::GroupRole {
+    match number {
+        1 => araeplay_core::GroupRole::Host,
+        2 => araeplay_core::GroupRole::Member,
+        _ => araeplay_core::GroupRole::None,
+    }
+}
+
+fn group_mode_of(number: i32) -> araeplay_core::GroupMode {
+    araeplay_core::GroupMode::from_u8(u8::try_from(number).unwrap_or(0)).unwrap_or_default()
+}
+
+fn group_error_of(number: i32) -> araeplay_core::GroupError {
+    use araeplay_core::GroupError as E;
+    [
+        E::None,
+        E::WrongKey,
+        E::HostFull,
+        E::Kicked,
+        E::SessionEnded,
+        E::ConnectionLost,
+        E::HandshakeTimeout,
+        E::VersionMismatch,
+        E::HostBusy,
+        E::JoinClosed,
+        E::HandshakeFailed,
+        E::HostUnreachable,
+    ]
+    .get(usize::try_from(number).unwrap_or(usize::MAX))
+    .copied()
+    .unwrap_or(E::None)
+}
+
+fn group_feed_state(role: i32, in_group: bool, mode: i32) {
+    global().dispatch(&Update::Group(araeplay_core::GroupState {
+        role: group_role_of(role),
+        in_group,
+        mode: group_mode_of(mode),
+        ..araeplay_core::GroupState::default()
+    }));
+}
+
+fn group_feed_event(kind: &str, first: &str, second: &str, number: i32) -> bool {
+    use araeplay_core::{
+        GroupCommandResult, GroupEvent, GroupMemberAction, GroupSong, GroupSuggestion,
+        SuggestionEnd,
+    };
+    let suggestion = || GroupSuggestion {
+        suggestion_id: 1,
+        member_id: 1,
+        member_name: first.to_owned(),
+        song: GroupSong {
+            song_id: "s1".to_owned(),
+            title: second.to_owned(),
+            ..GroupSong::default()
+        },
+    };
+    let event = match kind {
+        "memberJoined" => GroupEvent::MemberJoined(first.to_owned()),
+        "memberLeft" => GroupEvent::MemberLeft(first.to_owned()),
+        "suggestionAdded" => GroupEvent::SuggestionAdded(suggestion()),
+        "suggestionResolved" => GroupEvent::SuggestionResolved {
+            suggestion: suggestion(),
+            end: match number {
+                1 => SuggestionEnd::Accepted,
+                3 => SuggestionEnd::Withdrawn,
+                _ => SuggestionEnd::Rejected,
+            },
+        },
+        "notice" => GroupEvent::MemberAction {
+            member_name: first.to_owned(),
+            action: GroupMemberAction::from_u8(u8::try_from(number).unwrap_or(0))
+                .unwrap_or_default(),
+        },
+        "songSkipped" => GroupEvent::SongSkippedLocally {
+            song_id: first.to_owned(),
+            title: second.to_owned(),
+            reason: String::new(),
+        },
+        "commandRefused" => GroupEvent::CommandRefused {
+            reason: GroupCommandResult::from_u8(u8::try_from(number).unwrap_or(0))
+                .unwrap_or_default(),
+            winner_name: first.to_owned(),
+        },
+        "unavailable" => GroupEvent::Unavailable,
+        "suggested" => GroupEvent::Suggested(usize::try_from(number).unwrap_or(0)),
+        "reconnected" => GroupEvent::Reconnected,
+        "sessionEnded" => GroupEvent::SessionEnded(group_error_of(number)),
+        "joinFailed" => GroupEvent::JoinFailed(group_error_of(number)),
+        _ => return false,
+    };
+    global().dispatch(&Update::GroupEvent(event));
+    true
 }
 
 /// The groups of the rows of `group_feed_found`. A row that is not complete is dropped.
