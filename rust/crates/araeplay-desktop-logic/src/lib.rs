@@ -20,6 +20,7 @@
 pub mod app_shortcuts;
 pub mod backend;
 pub mod dispatcher;
+pub mod equalizer;
 pub mod fields;
 pub mod history;
 pub mod home_album_list;
@@ -27,6 +28,7 @@ pub mod library_model;
 pub mod listening_stats;
 pub mod play_queue;
 pub mod playback_controller;
+pub mod replay_gain;
 pub mod rows;
 pub mod runtime;
 pub mod search;

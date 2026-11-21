@@ -119,6 +119,20 @@ mod ffi {
         fn library_star_song(song_id: &str) -> bool;
         /// The song of the library cache as a Song value. Invalid when the library has no such song.
         fn library_song(song_id: &str) -> QVariant;
+        /// True when the last state that the core sent for the equalizer has these values.
+        fn equalizer_core_is(
+            enabled: bool,
+            auto_headroom: bool,
+            preamp_db: f64,
+            gains_db: &[f64],
+        ) -> bool;
+        /// True when the last state that the core sent for ReplayGain has these values (the mode number 0 to 3).
+        fn replay_gain_core_is(
+            mode: i32,
+            preamp_db: f64,
+            fallback_db: f64,
+            prevent_clipping: bool,
+        ) -> bool;
     }
 }
 
@@ -400,6 +414,8 @@ impl Paths for TestPaths {
 }
 
 fn prepare_test_app(data_dir: &str, cache_dir: &str, wallet: &TestWallet) {
+    crate::equalizer::forget_last_core();
+    crate::replay_gain::forget_last_core();
     *lock(&DATA_DIR) = Some(PathBuf::from(data_dir));
     runtime::prepare(
         CoreConfig::default(),
@@ -660,4 +676,30 @@ fn library_star_song(song_id: &str) -> bool {
         id: song_id.to_string(),
     });
     true
+}
+
+fn equalizer_core_is(enabled: bool, auto_headroom: bool, preamp_db: f64, gains_db: &[f64]) -> bool {
+    let Some(settings) = crate::equalizer::last_core_settings() else {
+        return false;
+    };
+    settings.enabled == enabled
+        && settings.auto_headroom == auto_headroom
+        && settings.preamp_db == preamp_db
+        && settings.gains_db.len() == gains_db.len()
+        && settings.gains_db.iter().zip(gains_db).all(|(a, b)| a == b)
+}
+
+fn replay_gain_core_is(
+    mode: i32,
+    preamp_db: f64,
+    fallback_db: f64,
+    prevent_clipping: bool,
+) -> bool {
+    let Some(settings) = crate::replay_gain::last_core_settings() else {
+        return false;
+    };
+    araeplay_desktop_logic::replay_gain::mode_number(settings.mode) == mode
+        && settings.preamp_db == preamp_db
+        && settings.fallback_db == fallback_db
+        && settings.prevent_clipping == prevent_clipping
 }

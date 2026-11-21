@@ -20,6 +20,7 @@ araeplay_add_module(shim
         shortcuts.cpp
         shortcutfile.cpp
         liststats.cpp
+        equalizertexts.cpp
     PUBLIC_LIBS
         Qt6::Core
         Qt6::Gui
