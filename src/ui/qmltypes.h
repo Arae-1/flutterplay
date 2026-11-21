@@ -24,6 +24,7 @@
 #define ARAEPLAY_RUST_HOMEALBUMLIST
 #define ARAEPLAY_RUST_ARTISTINFOSOURCE
 #define ARAEPLAY_RUST_SEARCH
+#define ARAEPLAY_RUST_LISTENINGSTATS
 
 // The headers that cxx-qt writes for the Rust objects (crate araeplay_desktop).
 #include "araeplay_desktop/src/backend.cxxqt.h"
@@ -32,6 +33,7 @@
 #include "araeplay_desktop/src/home_album_list.cxxqt.h"
 #include "araeplay_desktop/src/artist_info_source.cxxqt.h"
 #include "araeplay_desktop/src/search.cxxqt.h"
+#include "araeplay_desktop/src/listening_stats.cxxqt.h"
 #include "araeplay_desktop/src/stream_format.cxxqt.h"
 #include "ui/shim/sortoptions.h"
 // The enum names that QML sees for the Rust objects.
@@ -434,7 +436,24 @@ public:
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_LISTENINGSTATS)
-// S10: the Rust class of ListeningStats replaces the C++ class here.
+/// The listening statistics of the user. The class is a Rust object; the engine makes it, as the C++ class.
+struct ListeningStatsForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::ListeningStats)
+    QML_NAMED_ELEMENT(ListeningStats)
+    QML_SINGLETON
+    QML_EXTENDED(Araeplay::ListeningStatsEnums)
+
+public:
+    /// The application makes the statistics and sets it here before it loads the QML.
+    inline static Araeplay::Rust::ListeningStats *instance = nullptr;
+
+    static Araeplay::Rust::ListeningStats *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
 #else
 struct ListeningStatsForeign {
     Q_GADGET

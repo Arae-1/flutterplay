@@ -12,6 +12,7 @@ pub mod backend;
 pub mod home_album_list;
 mod library_handle;
 pub mod library_model;
+pub mod listening_stats;
 mod offline_mode;
 mod play_history_model;
 pub mod probe;

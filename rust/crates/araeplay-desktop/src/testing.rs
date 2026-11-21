@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use araeplay_core::{Command, CoreConfig, PageRequest, Platform};
 use araeplay_platform::{BoxFuture, Paths, SecretError, SecretStore};
-use araeplay_store::{HomeListStore, LibraryQuery, LibraryStore};
+use araeplay_store::{HomeListStore, LibraryQuery, LibraryStore, PlayHistoryStore};
 use araeplay_types::{Album, Playlist, Song};
 use std::path::PathBuf;
 
@@ -62,6 +62,21 @@ mod ffi {
         fn home_list_count(kind: &str) -> i32;
         /// Set the time of the cached information about an artist. The information stays the same.
         fn artist_info_age(artist_id: &str, fetched_at_ms: i64) -> bool;
+        /// Use this time (milliseconds since 1 January 1970) for the period of the listening statistics. A negative value clears it.
+        fn listening_clock_set(now_ms: i64);
+        /// Write one play of a song into the history of the library file (the second connection). Returns false when the write fails.
+        fn history_add_play(
+            song_id: &str,
+            title: &str,
+            artist_id: &str,
+            artist_name: &str,
+            album_id: &str,
+            album_name: &str,
+            duration_ms: i64,
+            played_at_ms: i64,
+        ) -> bool;
+        /// Send the command Refresh to the core, which reads the library again and raises LibraryChanged when the rows change.
+        fn library_refresh() -> bool;
     }
 }
 
@@ -389,4 +404,45 @@ fn artist_info_age(artist_id: &str, fetched_at_ms: i64) -> bool {
             (fetched_at_ms, artist_id),
         )
         .is_ok()
+}
+
+fn listening_clock_set(now_ms: i64) {
+    crate::listening_stats::set_test_clock(if now_ms < 0 { None } else { Some(now_ms) });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn history_add_play(
+    song_id: &str,
+    title: &str,
+    artist_id: &str,
+    artist_name: &str,
+    album_id: &str,
+    album_name: &str,
+    duration_ms: i64,
+    played_at_ms: i64,
+) -> bool {
+    let Some(store) = open_library() else {
+        return false;
+    };
+    let song = Song {
+        id: song_id.to_string(),
+        title: title.to_string(),
+        artist_id: artist_id.to_string(),
+        artist_name: artist_name.to_string(),
+        album_id: album_id.to_string(),
+        album_name: album_name.to_string(),
+        duration_ms,
+        ..Song::default()
+    };
+    PlayHistoryStore::new(&store)
+        .add(&song, played_at_ms)
+        .is_ok()
+}
+
+fn library_refresh() -> bool {
+    let Some(core) = runtime::core() else {
+        return false;
+    };
+    core.send(Command::Refresh { force: false });
+    true
 }

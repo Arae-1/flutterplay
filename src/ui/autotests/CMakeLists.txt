@@ -41,6 +41,8 @@ araeplay_add_ui_test(tst_artistinfosource_rs)
 target_compile_definitions(tst_artistinfosource_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
 araeplay_add_ui_test(tst_search_rs)
 target_compile_definitions(tst_search_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
+araeplay_add_ui_test(tst_listeningstats_rs)
+target_compile_definitions(tst_listeningstats_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
 araeplay_add_ui_test(tst_sortoptions_rs)
 target_compile_definitions(tst_sortoptions_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
 

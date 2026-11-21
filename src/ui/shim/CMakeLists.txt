@@ -3,6 +3,7 @@
 #  - texts.cpp: the translated texts (KLocalizedString) for the Rust objects.
 #  - listtexts.cpp: the translated texts of the sort menus and of the stream texts.
 #  - records.{h,cpp}: the makers of the record gadgets (Album, Artist, Song, Genre, Playlist) from their fields.
+#  - liststats.{h,cpp}: the local start of a period, the duration text, and the makers of the statistics gadgets.
 #  - sortoptions.{h,cpp}: the QObject SortOptions. A thin shim: the crate araeplay_desktop compiles it (build.rs), because it calls the Rust functions.
 #  - sortspec.h: the C++ value type sortSpec (data only, see the header).
 #  - streamformat.h: the field getters of Song and StreamInfo for the Rust object StreamFormat (header only).
@@ -13,6 +14,8 @@ araeplay_add_module(shim
         texts.cpp
         listtexts.cpp
         records.cpp
+        liststats.cpp
     PUBLIC_LIBS
         Qt6::Core
+        Qt6::Sql
         KF6::I18n)

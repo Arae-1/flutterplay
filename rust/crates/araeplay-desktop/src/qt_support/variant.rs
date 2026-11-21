@@ -20,7 +20,8 @@ pub fn field_variant(value: FieldValue<'_>) -> QVariant {
     }
 }
 
-fn map_of(fields: Vec<(&'static str, FieldValue<'_>)>) -> VariantMap {
+/// The fields of a record as a `QVariantMap` with the names of the fields.
+pub fn map_of(fields: Vec<(&'static str, FieldValue<'_>)>) -> VariantMap {
     let mut map = VariantMap::default();
     for (name, value) in fields {
         map.insert(QString::from(name), field_variant(value));

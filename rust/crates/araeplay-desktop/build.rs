@@ -15,6 +15,7 @@ fn main() {
         .file("src/home_album_list.rs")
         .file("src/artist_info_source.rs")
         .file("src/search.rs")
+        .file("src/listening_stats.rs")
         .file("src/sort_options.rs")
         .file("src/stream_format.rs")
         .file("src/probe.rs")

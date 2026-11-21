@@ -6,6 +6,7 @@
 // name (Backend.State, OfflineMode.State). A small QObject class holds the enum with the bare name. The registration of the Rust type
 // names the class with QML_EXTENDED. The static_asserts tie the values of the class to the values of the Rust enum.
 #include "araeplay_desktop/src/backend.cxxqt.h"
+#include "araeplay_desktop/src/listening_stats.cxxqt.h"
 #include "araeplay_desktop/src/search.cxxqt.h"
 
 #include <QObject>
@@ -80,4 +81,28 @@ static_assert(int(SearchEnums::Idle) == int(Rust::Search::SearchState::Idle));
 static_assert(int(SearchEnums::Searching) == int(Rust::Search::SearchState::Searching));
 static_assert(int(SearchEnums::Done) == int(Rust::Search::SearchState::Done));
 static_assert(int(SearchEnums::Failed) == int(Rust::Search::SearchState::Failed));
+/// The enums of ListeningStats as QML sees them.
+class ListeningStatsEnums : public QObject
+{
+    Q_OBJECT
+
+public:
+    enum Period {
+        AllTime,
+        Last7Days,
+        Last30Days,
+        Last365Days,
+    };
+    Q_ENUM(Period)
+
+    explicit ListeningStatsEnums(QObject *parent = nullptr)
+        : QObject(parent)
+    {
+    }
+};
+
+static_assert(int(ListeningStatsEnums::AllTime) == int(Rust::ListeningStats::ListeningStatsPeriod::AllTime));
+static_assert(int(ListeningStatsEnums::Last7Days) == int(Rust::ListeningStats::ListeningStatsPeriod::Last7Days));
+static_assert(int(ListeningStatsEnums::Last30Days) == int(Rust::ListeningStats::ListeningStatsPeriod::Last30Days));
+static_assert(int(ListeningStatsEnums::Last365Days) == int(Rust::ListeningStats::ListeningStatsPeriod::Last365Days));
 } // namespace Araeplay
