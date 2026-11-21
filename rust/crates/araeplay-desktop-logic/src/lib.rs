@@ -26,6 +26,7 @@ pub mod home_album_list;
 pub mod library_model;
 pub mod listening_stats;
 pub mod play_queue;
+pub mod playback;
 pub mod playback_controller;
 pub mod rows;
 pub mod runtime;
