@@ -2761,6 +2761,60 @@ fn the_search_updates_a_group_in_place_and_removes_it_when_it_leaves_or_stops() 
 }
 
 #[test]
+fn a_device_in_a_group_cannot_start_a_second_group() {
+    let mut pair = GroupPair::joined(crate::GroupMode::Equal);
+    pair.host.core.send(Command::GroupHost {
+        group_name: "Other".to_owned(),
+        display_name: "Host".to_owned(),
+        mode: crate::GroupMode::Equal,
+        port: 0,
+    });
+    pair.host.until("the refusal of the host", |h| {
+        h.group_events.contains(&crate::GroupEvent::HostFailed)
+    });
+    assert_eq!(pair.host.group.group_name, "Group");
+    assert!(pair.host.group.in_group);
+}
+
+#[test]
+fn a_join_to_a_port_without_a_host_gives_a_failed_join() {
+    let port = {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a free port");
+        listener.local_addr().expect("the address").port()
+    };
+    let clock = TestClock::new();
+    let (mut member, _player) = Harness::connected_group(RecordingTransport::ok(), &clock);
+    member.core.send(Command::GroupJoin {
+        address: "127.0.0.1".to_owned(),
+        port,
+        key: "any".to_owned(),
+        name: "Member".to_owned(),
+    });
+    member.until("the failed join", |h| {
+        h.group_events.contains(&crate::GroupEvent::JoinFailed(
+            crate::GroupError::HostUnreachable,
+        ))
+    });
+    assert!(!member.group.in_group);
+    assert!(!member.group.joining);
+}
+
+#[test]
+fn the_end_of_the_group_by_the_host_ends_the_session_of_the_members() {
+    let mut pair = GroupPair::joined(crate::GroupMode::Equal);
+    pair.host.core.send(Command::GroupLeave);
+    pair.host.until("the host out", |h| !h.group.in_group);
+    pair.member.until("the end of the session", |h| {
+        h.group_events
+            .iter()
+            .any(|event| matches!(event, crate::GroupEvent::SessionEnded(_)))
+    });
+    pair.member.until("the member out", |h| !h.group.in_group);
+    assert_eq!(pair.member.group.role, crate::GroupRole::None);
+    assert!(!pair.member.group.joining);
+}
+
+#[test]
 fn a_core_without_a_group_platform_answers_a_group_command_with_unavailable() {
     let mut harness = Harness::connected(RecordingTransport::ok());
     harness.core.send(Command::GroupHost {
