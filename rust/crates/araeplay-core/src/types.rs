@@ -7,8 +7,10 @@ use std::sync::Arc;
 
 use araeplay_api::HttpTransport;
 use araeplay_group_sync::Clock;
+pub use araeplay_platform::StreamInfo;
 use araeplay_platform::{
-    AudioPlayer, DiscoveryBrowser, DiscoveryPublisher, Paths, PlayerEvents, SecretStore,
+    AnalysisFrame, AudioPlayer, DiscoveryBrowser, DiscoveryPublisher, Paths, PlayerEvents,
+    SecretStore,
 };
 use araeplay_queue::{QueueEntry, RepeatMode};
 use araeplay_types::{ApiError, ErrorKind, ItemKind, Song};
@@ -578,6 +580,10 @@ pub enum GroupEvent {
 pub enum Update {
     Session(SessionState),
     Player(PlayerState),
+    /// The stream information of the file that plays changed. A new load sends an empty value first.
+    StreamInfo(StreamInfo),
+    /// The newest levels of the audio, after `Command::RequestAnalysis`.
+    Levels(AnalysisFrame),
     Scrobble(ScrobbleState),
     /// The ReplayGain settings after the limits. The core sends them at the start and after each change.
     ReplayGain(ReplayGainSettings),
@@ -661,6 +667,11 @@ pub enum Command {
     SetRepeat(RepeatMode),
     /// Set the flag "stop after the current song". The flag ends when the playback stops.
     SetStopAfterCurrent(bool),
+    /// Switch the measurement of the audio levels on or off (the visualiser).
+    SetAnalysisEnabled(bool),
+    /// Ask for the newest levels. The answer comes with `Update::Levels`. A request while the last request has no answer is
+    /// ignored.
+    RequestAnalysis,
     QueueAppend {
         song_ids: Vec<String>,
     },

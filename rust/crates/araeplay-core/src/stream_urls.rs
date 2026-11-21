@@ -45,6 +45,26 @@ impl Shared {
         String::new()
     }
 
+    /// True when the song can play now. In offline mode only a song with a file in the index of the local files plays, and a
+    /// radio station does not play. The function reads the index in memory only. Without a server all songs can play.
+    pub(crate) fn is_playable(&self, song: &Song) -> bool {
+        let Some(server) = self.get() else {
+            return true;
+        };
+        let offline = server
+            .offline
+            .as_ref()
+            .is_some_and(|mode| mode.is_offline());
+        if song.is_radio() {
+            return !offline;
+        }
+        !offline
+            || server
+                .downloads
+                .as_ref()
+                .is_some_and(|downloads| downloads.local_files().has_song(&song.id))
+    }
+
     /// The address of the stream of a song or of a radio station. It is empty in offline mode, because the player opens no
     /// address then.
     pub(crate) fn stream_url(&self, song: &Song) -> String {

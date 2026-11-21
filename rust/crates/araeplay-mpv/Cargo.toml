@@ -16,4 +16,6 @@ libc.workspace = true
 libmpv2-sys = "=4.0.1"
 
 [dev-dependencies]
+araeplay_queue = { path = "../araeplay-queue" }
+araeplay_types = { path = "../araeplay-types" }
 tempfile.workspace = true

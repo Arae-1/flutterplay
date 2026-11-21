@@ -15,4 +15,4 @@ mod player;
 
 pub use audio_player::MpvAudioPlayer;
 pub use ffi::client_api_version;
-pub use player::{MpvPlayer, Options, PlayerEvent};
+pub use player::{MpvPlayer, Options, PlayerEvent, SeekState};

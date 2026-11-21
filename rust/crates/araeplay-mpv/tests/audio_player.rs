@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use araeplay_mpv::{MpvAudioPlayer, Options};
 use araeplay_platform::{
     AnalysisFrame, AudioPlayer, EngineState, LoadRequest, NextTrack, PlayerEvents, PositionSample,
+    StreamInfo,
 };
 use common::write_click_track;
 
@@ -19,6 +20,8 @@ enum Seen {
     State(EngineState),
     Track(u64),
     Levels,
+    Duration(Option<i64>),
+    Info(StreamInfo),
 }
 
 #[derive(Default)]
@@ -67,6 +70,12 @@ impl PlayerEvents for Recorder {
     }
     fn levels(&self, _frame: AnalysisFrame) {
         self.push(Seen::Levels);
+    }
+    fn duration(&self, duration_ms: Option<i64>) {
+        self.push(Seen::Duration(duration_ms));
+    }
+    fn stream_info(&self, info: StreamInfo) {
+        self.push(Seen::Info(info));
     }
 }
 
@@ -186,4 +195,180 @@ fn analysis_gives_levels() {
         std::thread::sleep(Duration::from_millis(33));
     }
     assert!(recorder.seen.lock().unwrap().contains(&Seen::Levels));
+}
+
+/// The number of `Ready` states after the first `mark` states.
+fn ready_in(seen: &[Seen], mark: usize) -> usize {
+    seen.iter()
+        .filter_map(|item| match item {
+            Seen::State(state) => Some(state),
+            _ => None,
+        })
+        .skip(mark)
+        .filter(|state| **state == EngineState::Ready)
+        .count()
+}
+
+#[test]
+fn one_load_and_one_seek_give_one_ready_each() {
+    let dir = tempfile::tempdir().unwrap();
+    let track = dir.path().join("long.wav");
+    write_click_track(&track, 20);
+    let recorder = Arc::new(Recorder::default());
+    let engine = player(&recorder);
+    engine.load(LoadRequest {
+        start_paused: true,
+        ..request(1, track.to_str().unwrap())
+    });
+    assert!(recorder.wait(|seen| ready_in(seen, 0) >= 1));
+    // A second restart of the same load would come soon after the first.
+    std::thread::sleep(Duration::from_millis(700));
+    assert_eq!(ready_in(&recorder.seen.lock().unwrap(), 0), 1);
+    let mark = recorder.states().len();
+    engine.seek(5_000);
+    assert!(recorder.wait(|seen| ready_in(seen, mark) >= 1));
+    std::thread::sleep(Duration::from_millis(700));
+    assert_eq!(ready_in(&recorder.seen.lock().unwrap(), mark), 1);
+}
+
+#[test]
+fn a_next_track_set_after_the_load_gives_track_changed() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = dir.path().join("first.wav");
+    let second = dir.path().join("second.wav");
+    write_click_track(&first, 3);
+    write_click_track(&second, 2);
+    let recorder = Arc::new(Recorder::default());
+    let engine = player(&recorder);
+    engine.load(request(1, first.to_str().unwrap()));
+    assert!(recorder.wait(|seen| ready_in(seen, 0) >= 1));
+    engine.set_next(Some(NextTrack {
+        token: 7,
+        url: second.to_str().unwrap().to_owned(),
+        replaygain_db: None,
+    }));
+    assert!(recorder.wait(|seen| seen.contains(&Seen::Track(7))));
+    assert!(recorder.wait(|seen| {
+        seen.iter()
+            .any(|s| matches!(s, Seen::State(EngineState::Ended)))
+    }));
+    let states = recorder.states();
+    let ended = states
+        .iter()
+        .filter(|state| **state == EngineState::Ended)
+        .count();
+    assert_eq!(ended, 1, "no state change between the two files");
+}
+
+#[test]
+fn a_next_track_removed_after_the_load_ends_the_playback() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = dir.path().join("first.wav");
+    let second = dir.path().join("second.wav");
+    write_click_track(&first, 2);
+    write_click_track(&second, 2);
+    let recorder = Arc::new(Recorder::default());
+    let engine = player(&recorder);
+    engine.load(LoadRequest {
+        next: Some(NextTrack {
+            token: 7,
+            url: second.to_str().unwrap().to_owned(),
+            replaygain_db: None,
+        }),
+        ..request(1, first.to_str().unwrap())
+    });
+    assert!(recorder.wait(|seen| ready_in(seen, 0) >= 1));
+    engine.set_next(None);
+    assert!(recorder.wait(|seen| {
+        seen.iter()
+            .any(|s| matches!(s, Seen::State(EngineState::Ended)))
+    }));
+    assert!(!recorder.seen.lock().unwrap().contains(&Seen::Track(7)));
+}
+
+#[test]
+fn the_duration_and_the_stream_information_come_as_events() {
+    let dir = tempfile::tempdir().unwrap();
+    let track = dir.path().join("long.wav");
+    write_click_track(&track, 4);
+    let recorder = Arc::new(Recorder::default());
+    let engine = player(&recorder);
+    engine.load(request(1, track.to_str().unwrap()));
+    assert!(recorder.wait(|seen| {
+        seen.iter()
+            .any(|s| matches!(s, Seen::Duration(Some(ms)) if (3_900..=4_100).contains(ms)))
+    }));
+    assert!(recorder.wait(|seen| {
+        seen.iter()
+            .any(|s| matches!(s, Seen::Info(info) if info.channels > 0 && info.sample_rate > 0 && !info.codec.is_empty()))
+    }));
+}
+
+#[test]
+fn stop_gives_idle() {
+    let dir = tempfile::tempdir().unwrap();
+    let track = dir.path().join("long.wav");
+    write_click_track(&track, 10);
+    let recorder = Arc::new(Recorder::default());
+    let engine = player(&recorder);
+    engine.load(request(1, track.to_str().unwrap()));
+    assert!(recorder.wait(|seen| ready_in(seen, 0) >= 1));
+    engine.stop();
+    assert!(recorder.wait(|seen| seen.contains(&Seen::State(EngineState::Idle))));
+}
+
+/// Serve the file once as a stream that cannot seek: no length and no range requests. Return the address.
+fn serve_stream_without_seek(path: &std::path::Path) -> String {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let data = std::fs::read(path).unwrap();
+    std::thread::spawn(move || {
+        // mpv can open the address more than once to probe it.
+        while let Ok((mut socket, _)) = listener.accept() {
+            let mut request = [0u8; 2048];
+            let _ = socket.read(&mut request);
+            let head = "HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nConnection: close\r\n\r\n";
+            if socket.write_all(head.as_bytes()).is_err() || socket.write_all(&data).is_err() {
+                continue;
+            }
+        }
+    });
+    format!("http://{address}/stream.wav")
+}
+
+#[test]
+fn can_seek_to_follows_the_seek_state_of_mpv_without_a_wait() {
+    let dir = tempfile::tempdir().unwrap();
+    let track = dir.path().join("long.wav");
+    write_click_track(&track, 20);
+    let recorder = Arc::new(Recorder::default());
+    let engine = player(&recorder);
+    // No file: no seek works, as in mpv.
+    assert!(!engine.can_seek_to(1_000));
+
+    // A file that mpv can seek in.
+    engine.load(request(1, track.to_str().unwrap()));
+    // The load gives "no" at once, before the file is loaded.
+    assert!(!engine.can_seek_to(1_000));
+    assert!(recorder.wait(|seen| ready_in(seen, 0) >= 1));
+    assert!(engine.can_seek_to(1_000));
+    assert!(engine.can_seek_to(19_000));
+
+    // A stream that cannot seek: only the part that mpv has read.
+    let url = serve_stream_without_seek(&track);
+    let mark = recorder.states().len();
+    engine.load(request(2, &url));
+    assert!(!engine.can_seek_to(1_000));
+    assert!(recorder.wait(|seen| ready_in(seen, mark) >= 1));
+    let end = Instant::now() + Duration::from_secs(10);
+    while !engine.can_seek_to(1_000) && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(engine.can_seek_to(1_000), "inside the cache");
+    assert!(!engine.can_seek_to(3_600_000), "behind the cache");
+
+    // The empty address stops the player and gives "no" at once.
+    engine.stop();
+    assert!(!engine.can_seek_to(1_000));
 }

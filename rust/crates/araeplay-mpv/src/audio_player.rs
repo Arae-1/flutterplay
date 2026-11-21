@@ -7,38 +7,59 @@
 //!
 //! Mapping of the events:
 //! - `Loading` of the player gives `EngineState::Loading`.
-//! - The end of the load (`FileLoaded`) and each restart of the playback give `EngineState::Ready`.
+//! - Each restart of the playback gives `EngineState::Ready`: once after a load and once after a seek. The end of the
+//!   load (`FileLoaded`) gives no state: the controller reads the first `Ready` after a load as the end of the load and as
+//!   the restart, as C++ sends `fileLoaded` and `playbackRestarted` once each per load.
 //! - The end of a file without a next file gives `Ended` (end of file), `Error`, or `Idle` (stop).
 //! - The end of a file with a next file gives `track_changed` with the token of the next file.
 //! - A change of the time position gives `position` with the audio position and a reading of
 //!   `CLOCK_MONOTONIC_RAW`.
 //! - `AnalysisReady` gives `levels`.
+//! - A change of the duration gives `duration` in milliseconds. A change of the stream information gives `stream_info`.
 
 #![forbid(unsafe_code)]
 
-use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use araeplay_platform::{
-    AudioPlayer, EngineState, EqSettings, LoadRequest, PlayerCaps, PlayerEvents, PositionSample,
+    AudioPlayer, EngineState, EqSettings, LoadRequest, NextTrack, PlayerCaps, PlayerEvents,
+    PositionSample,
 };
 use araeplay_playback::{EndReason, PlaybackState};
 
 use crate::ffi::monotonic_raw_ns;
-use crate::player::{MpvPlayer, Options, PlayerEvent};
+use crate::player::{MpvPlayer, Options, PlayerEvent, SeekState};
+
+/// The time between two reads of the seek state while the position changes.
+const SEEK_STATE_INTERVAL: Duration = Duration::from_millis(500);
+
+/// What the thread of the engine tells the calling threads. `can_seek_to` must answer at once, and the player of mpv
+/// is in the thread of the engine, so the thread publishes the seek state here.
+#[derive(Default)]
+struct Published {
+    /// The number of loads that the calls have made. A load gives the default seek state at once: a later publication of
+    /// an older load is dropped.
+    generation: u64,
+    seek: SeekState,
+}
+
+type SharedState = Arc<Mutex<Published>>;
 
 enum Command {
     /// mpv has new events.
     Wake,
-    Load(LoadRequest),
+    /// The load and its generation (see [`Published`]).
+    Load(LoadRequest, u64),
     SetPaused(bool),
     Seek(u64),
     SetSpeed(f64),
     SetVolume(f32),
     SetEqualizer(Option<EqSettings>),
     SetGain(f64),
+    SetNext(Option<NextTrack>),
     SetAnalysisEnabled(bool),
     RequestAnalysis,
     Quit,
@@ -54,6 +75,11 @@ struct Worker {
     pending_start_ms: u64,
     /// The text of the newest error of the player. The end of a file with an error uses it.
     last_error: String,
+    shared: SharedState,
+    /// The generation of the newest load that the thread has run.
+    generation: u64,
+    /// The time of the last read of the seek state.
+    seek_read: Option<Instant>,
 }
 
 impl Worker {
@@ -87,7 +113,10 @@ impl Worker {
     fn apply(&mut self, command: Command) -> bool {
         match command {
             Command::Wake => {}
-            Command::Load(request) => self.load(request),
+            Command::Load(request, generation) => {
+                self.generation = generation;
+                self.load(request);
+            }
             Command::SetPaused(paused) => self.player.set_paused(paused),
             Command::Seek(position_ms) => self.player.seek(position_ms as f64 / 1000.0),
             Command::SetSpeed(speed) => self.player.set_speed(speed),
@@ -96,6 +125,7 @@ impl Worker {
                 self.player.set_equalizer(&settings.unwrap_or_default());
             }
             Command::SetGain(gain_db) => self.player.set_gain(gain_db),
+            Command::SetNext(next) => self.set_next(next),
             Command::SetAnalysisEnabled(enabled) => self.player.set_analysis_enabled(enabled),
             Command::RequestAnalysis => self.player.request_analysis(),
             Command::Quit => return false,
@@ -118,13 +148,27 @@ impl Worker {
             request.start_paused,
             request.replaygain_db.unwrap_or(0.0),
         );
-        match request.next {
+        self.set_next(request.next);
+    }
+
+    fn set_next(&mut self, next: Option<NextTrack>) {
+        match next {
             Some(next) => self.player.set_next(
                 &next.url,
                 &next.token.to_string(),
                 next.replaygain_db.unwrap_or(0.0),
             ),
             None => self.player.set_next("", "", 0.0),
+        }
+    }
+
+    /// Read the seek state from mpv and publish it, when no newer load is waiting.
+    fn publish_seek_state(&mut self) {
+        let seek = self.player.seek_state();
+        self.seek_read = Some(Instant::now());
+        let mut published = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+        if published.generation == self.generation {
+            published.seek = seek;
         }
     }
 
@@ -136,15 +180,26 @@ impl Worker {
                     self.events.state(EngineState::Loading);
                 }
                 PlayerEvent::FileLoaded => {
-                    self.events.state(EngineState::Ready);
+                    self.publish_seek_state();
                     // The file is ready, so a seek to the start position works.
                     let start_ms = std::mem::take(&mut self.pending_start_ms);
                     if start_ms > 0 {
                         self.player.seek(start_ms as f64 / 1000.0);
                     }
                 }
-                PlayerEvent::PlaybackRestarted => self.events.state(EngineState::Ready),
+                PlayerEvent::PlaybackRestarted => {
+                    // The state comes first, so that the core sees the seek state of the file when it sees Ready.
+                    self.publish_seek_state();
+                    self.events.state(EngineState::Ready);
+                }
                 PlayerEvent::PositionChanged(seconds) => {
+                    // The ranges of the demuxer cache of a stream grow while the stream plays.
+                    if self
+                        .seek_read
+                        .is_none_or(|read| read.elapsed() >= SEEK_STATE_INTERVAL)
+                    {
+                        self.publish_seek_state();
+                    }
                     let media_seconds = self.player.audio_pts().unwrap_or(seconds);
                     self.events.position(PositionSample {
                         media_us: (media_seconds * 1e6) as i64,
@@ -159,10 +214,12 @@ impl Worker {
                 } => self.file_ended(reason, continues, &next_id),
                 PlayerEvent::AnalysisReady(frame) => self.events.levels(frame),
                 PlayerEvent::Warning(text) => eprintln!("araeplay.player: {text}"),
-                PlayerEvent::StateChanged(_)
-                | PlayerEvent::DurationChanged(_)
-                | PlayerEvent::StreamInfoChanged(_)
-                | PlayerEvent::EqualizerUpdated { .. } => {}
+                PlayerEvent::DurationChanged(seconds) => {
+                    self.events
+                        .duration(seconds.map(|seconds| (seconds * 1000.0).round() as i64));
+                }
+                PlayerEvent::StreamInfoChanged(info) => self.events.stream_info(info),
+                PlayerEvent::StateChanged(_) | PlayerEvent::EqualizerUpdated { .. } => {}
             }
         }
     }
@@ -188,6 +245,7 @@ impl Worker {
 /// The desktop audio engine: libmpv in a thread of its own.
 pub struct MpvAudioPlayer {
     sender: Sender<Command>,
+    shared: SharedState,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -204,12 +262,16 @@ impl MpvAudioPlayer {
             // The thread of the engine ends first when the receiver is gone. The error is then not important.
             let _ = wake.send(Command::Wake);
         })?;
+        let shared = SharedState::default();
         let worker = Worker {
             player,
             events,
             current_token: 0,
             pending_start_ms: 0,
             last_error: String::new(),
+            shared: Arc::clone(&shared),
+            generation: 0,
+            seek_read: None,
         };
         let thread = std::thread::Builder::new()
             .name("araeplay-mpv".to_owned())
@@ -217,20 +279,9 @@ impl MpvAudioPlayer {
             .map_err(|error| error.to_string())?;
         Ok(Self {
             sender,
+            shared,
             thread: Some(thread),
         })
-    }
-
-    /// Add the measurement filter of the visualiser to the filter chain, or take it out. The levels
-    /// come with [`PlayerEvents::levels`] after [`Self::request_analysis`].
-    pub fn set_analysis_enabled(&self, enabled: bool) {
-        self.send(Command::SetAnalysisEnabled(enabled));
-    }
-
-    /// Ask for the newest levels of the measurement filter. A request while the last request has
-    /// no answer is ignored.
-    pub fn request_analysis(&self) {
-        self.send(Command::RequestAnalysis);
     }
 
     fn send(&self, command: Command) {
@@ -262,7 +313,13 @@ impl AudioPlayer for MpvAudioPlayer {
     }
 
     fn load(&self, req: LoadRequest) {
-        self.send(Command::Load(req));
+        let generation = {
+            let mut published = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+            published.generation += 1;
+            published.seek = SeekState::default();
+            published.generation
+        };
+        self.send(Command::Load(req, generation));
     }
 
     fn set_paused(&self, paused: bool) {
@@ -287,5 +344,29 @@ impl AudioPlayer for MpvAudioPlayer {
 
     fn set_gain(&self, gain_db: f64) {
         self.send(Command::SetGain(gain_db));
+    }
+
+    fn set_next(&self, next: Option<NextTrack>) {
+        self.send(Command::SetNext(next));
+    }
+
+    fn set_analysis_enabled(&self, enabled: bool) {
+        self.send(Command::SetAnalysisEnabled(enabled));
+    }
+
+    fn request_analysis(&self) {
+        self.send(Command::RequestAnalysis);
+    }
+
+    /// Answer from the seek state that the thread of the engine published at the last events of the file: at the end of
+    /// the load, at each restart of the playback, and at most every 500 ms while the position changes. This is not a read
+    /// of mpv at the time of the call (C++ reads mpv then). The call does not wait for mpv. A load gives "no" until the
+    /// file is loaded, as mpv does.
+    fn can_seek_to(&self, position_ms: u64) -> bool {
+        self.shared
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .seek
+            .allows(position_ms as f64 / 1000.0)
     }
 }

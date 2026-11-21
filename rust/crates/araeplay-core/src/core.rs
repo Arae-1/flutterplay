@@ -22,8 +22,8 @@ use araeplay_offline::{
     ReqwestDownloader, RootProblem, StorageMoveError, TokioRuntime, WriteQueue, WriteQueueEvent,
 };
 use araeplay_platform::{
-    AudioPlayer, EngineState, EqSettings, LoadRequest, PlayerCaps, PlayerEvents, PositionSample,
-    SecretError, SecretStore,
+    AudioPlayer, EngineState, EqSettings, LoadRequest, NextTrack, PlayerCaps, PlayerEvents,
+    PositionSample, SecretError, SecretStore, StreamInfo,
 };
 use araeplay_playback::{
     AudioPlayerDeck, ControllerEvent, ControllerTimerCommand, DeckId, EngineEvent, EqualizerPreset,
@@ -218,6 +218,11 @@ impl Core {
         controller.set_seek_url_provider(Some(Box::new(move |song, offset_seconds| {
             provider.seek_url(song, offset_seconds)
         })));
+        // The queue keeps all songs. The songs that cannot play now are skipped.
+        let provider = Arc::clone(&shared);
+        controller.mutate_queue(|queue| {
+            queue.set_playable_filter(Some(Box::new(move |song| provider.is_playable(song))));
+        });
 
         let raw_transport: Result<Arc<dyn HttpTransport>, CoreError> = match platform.transport {
             Some(transport) => Ok(transport),
@@ -303,6 +308,12 @@ impl Core {
                 };
                 let _ = sender.send(message);
             }));
+            let sender = commands.clone();
+            manager
+                .local_files()
+                .set_listener(Some(Arc::new(move |ids| {
+                    let _ = sender.send(Msg::LocalFilesChanged(ids));
+                })));
             let sender = commands.clone();
             manager.downloader().add_listener(Arc::new(move |event| {
                 if matches!(event, OfflineDownloaderEvent::PlayableFilesChanged) {
@@ -570,6 +581,8 @@ enum Msg {
     DownloadsChanged,
     /// The set of the songs that can play offline changed. In offline mode the lists of the library read again (throttled).
     PlayableChanged,
+    /// The index of the local files changed for these song ids.
+    LocalFilesChanged(Vec<String>),
     /// The wait after a notice of the library ends.
     LibraryNotifyTimer(u64),
     PinFinished {
@@ -677,6 +690,18 @@ impl PlayerEvents for EventSink {
     fn levels(&self, frame: araeplay_platform::AnalysisFrame) {
         let _ = self.0.send(Msg::Engine(self.1, EngineEvent::Levels(frame)));
     }
+
+    fn duration(&self, duration_ms: Option<i64>) {
+        let _ = self
+            .0
+            .send(Msg::Engine(self.1, EngineEvent::Duration(duration_ms)));
+    }
+
+    fn stream_info(&self, info: StreamInfo) {
+        let _ = self
+            .0
+            .send(Msg::Engine(self.1, EngineEvent::StreamInfo(info)));
+    }
 }
 
 /// A deck of the controller and the last pause request of its player. The deck adapter needs the request to read the engine state.
@@ -704,6 +729,8 @@ impl DeckRecorder {
                 .deck
                 .record_engine_state(state, self.paused.load(Ordering::Relaxed)),
             EngineEvent::Position(sample) => self.deck.record_position(*sample),
+            EngineEvent::Duration(duration_ms) => self.deck.record_duration(*duration_ms),
+            EngineEvent::StreamInfo(info) => self.deck.record_stream_info(info),
             _ => {}
         }
     }
@@ -752,6 +779,22 @@ impl AudioPlayer for SharedPlayer {
 
     fn can_seek_to(&self, position_ms: u64) -> bool {
         self.inner.can_seek_to(position_ms)
+    }
+
+    fn stop(&self) {
+        self.inner.stop();
+    }
+
+    fn set_next(&self, next: Option<NextTrack>) {
+        self.inner.set_next(next);
+    }
+
+    fn set_analysis_enabled(&self, enabled: bool) {
+        self.inner.set_analysis_enabled(enabled);
+    }
+
+    fn request_analysis(&self) {
+        self.inner.request_analysis();
     }
 }
 
@@ -1586,6 +1629,8 @@ impl Actor {
                 }
             }
             ControllerEvent::LoadingChanged(loading) => self.scrobbler.set_loading(loading),
+            ControllerEvent::StreamInfoChanged(info) => self.send(Update::StreamInfo(info)),
+            ControllerEvent::AnalysisLevels(frame) => self.send(Update::Levels(frame)),
             ControllerEvent::EngineSpeedChanged(speed) => self.scrobbler.set_speed(speed),
             ControllerEvent::CrossfadeTimer(command) => self.crossfade_timer_command(command),
             _ => {}
@@ -1972,7 +2017,12 @@ impl Actor {
                 if let (Some(group), Some(offline)) = (&self.group, &self.offline) {
                     group.set_available(offline.group_available());
                 }
+                // The songs that can play depend on the offline state.
+                self.controller
+                    .lock()
+                    .mutate_queue(PlayQueue::refresh_playable);
             }
+            Msg::LocalFilesChanged(ids) => self.local_files_changed(&ids),
             Msg::DownloadsChanged => {}
             Msg::PlayableChanged => self.request_library_notify(),
             Msg::LibraryNotifyTimer(run) if run == self.notify_run => {
@@ -2175,6 +2225,10 @@ impl Actor {
                 .controller
                 .lock()
                 .mutate_queue(|queue| queue.set_stop_after_current(stop)),
+            Command::SetAnalysisEnabled(enabled) => {
+                self.controller.lock().set_analysis_enabled(enabled);
+            }
+            Command::RequestAnalysis => self.controller.lock().request_analysis(),
             Command::QueueAppend { song_ids } => {
                 let (songs, _) = self.resolve(&song_ids, 0);
                 if self.in_group() {
@@ -3166,6 +3220,28 @@ impl Actor {
         controller.play_songs(vec![song], 0);
         if position_ms > 0 {
             controller.seek(position_ms);
+        }
+    }
+
+    /// The index of the local files changed. The song after the current song and the current song can change their address.
+    fn local_files_changed(&mut self, ids: &[String]) {
+        let mut controller = self.controller.lock();
+        controller.mutate_queue(PlayQueue::refresh_playable);
+        if !controller.is_active() {
+            return;
+        }
+        let queue = controller.queue();
+        let next_id = queue
+            .next_index()
+            .and_then(|row| queue.song_at(row))
+            .map(|song| song.id.clone());
+        let current_id = queue.current_song().map(|song| song.id.clone());
+        if [next_id, current_id]
+            .into_iter()
+            .flatten()
+            .any(|id| ids.contains(&id))
+        {
+            controller.refresh_next();
         }
     }
 
