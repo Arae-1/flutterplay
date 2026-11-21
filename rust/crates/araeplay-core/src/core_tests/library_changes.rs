@@ -34,8 +34,7 @@ fn a_change_of_the_playable_songs_in_online_mode_sends_no_notice() {
     harness.core.send(Command::RedownloadAll);
     harness.until("a notice about the redownload", |h| {
         h.notices
-            .iter()
-            .any(|code| *code == crate::NoticeCode::RedownloadNothingToDo)
+            .contains(&crate::NoticeCode::RedownloadNothingToDo)
     });
     std::thread::sleep(Duration::from_millis(300));
     harness.until("no notice", |h| h.revision == before);
