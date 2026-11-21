@@ -3000,23 +3000,42 @@ fn two_songs_and_a_file_for_the_second() -> (Harness, Arc<Mutex<PlayerCalls>>, G
     harness.until("the folder", |h| h.downloads.storage_chosen);
     let server = harness.core.current_server().expect("a server");
     let downloads = server.downloads.clone().expect("the downloads");
-    // The function gives the song the index entry and the file on the disk.
+    let library = Arc::clone(&server.library);
+    // The function gives the song a file on the disk and a record in the library. The downloads read the index of the local
+    // files from the library at any time, so a record in the index alone does not last. The downloader removes the files that
+    // the library does not know, so the function waits until the downloader has no work.
     let give_file = Arc::new(move |id: &str| {
+        let end = Instant::now() + WAIT;
+        while !downloads.downloader().is_idle() {
+            assert!(Instant::now() < end, "the downloader has no work");
+            std::thread::sleep(Duration::from_millis(5));
+        }
         let relative = araeplay_offline::OfflineStorage::relative_song_path(id, "mp3");
-        downloads
-            .local_files()
-            .set_files(std::collections::HashMap::from([(id.to_owned(), relative)]));
-        let path = downloads.local_files().song_path(id);
+        let path = downloads.downloader().storage().absolute_path(&relative);
         std::fs::create_dir_all(std::path::Path::new(&path).parent().expect("folder"))
             .expect("dir");
         std::fs::write(&path, b"audio").expect("file");
-        // The index lists the file again after it exists.
-        downloads
-            .local_files()
-            .set_files(std::collections::HashMap::from([(
-                id.to_owned(),
-                araeplay_offline::OfflineStorage::relative_song_path(id, "mp3"),
-            )]));
+        let (song_id, finished_path) = (id.to_owned(), relative);
+        library
+            .run_now(move |store| {
+                let offline = araeplay_offline::OfflineStore::new(store);
+                offline.pin_song(&song_id, "Song", "")?;
+                offline
+                    .record_finished(&araeplay_offline::FinishedFile {
+                        song_id,
+                        path: finished_path,
+                        ..araeplay_offline::FinishedFile::default()
+                    })
+                    .map(|_| ())
+            })
+            .expect("the record of the file");
+        // The read starts after the record. A read that was in flight before runs again.
+        downloads.reload_local_state();
+        let end = Instant::now() + WAIT;
+        while !downloads.local_files().has_song(id) {
+            assert!(Instant::now() < end, "the index lists the file of {id}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
     });
     (harness, calls, give_file)
 }
