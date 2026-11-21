@@ -12,6 +12,8 @@ fn main() {
         .file("src/backend.rs")
         .file("src/play_history_model.rs")
         .file("src/library_model.rs")
+        .file("src/home_album_list.rs")
+        .file("src/artist_info_source.rs")
         .file("src/sort_options.rs")
         .file("src/stream_format.rs")
         .file("src/probe.rs")

@@ -1,0 +1,386 @@
+//! `HomeAlbumList`, the list of albums of one kind on the Home page. It is the Rust port of the C++ class `HomeAlbumList`
+//! (`src/ui/glue/homealbumlist.h`). The rules that need no Qt are in `araeplay_desktop_logic::home_album_list`.
+//!
+//! The model shows the list that the core holds, then asks the server when the list is old, or when `refresh` runs. The core reads the
+//! lists and sends the requests; the model only decides when to ask. The model reads again when the server changes (a new
+//! `server_epoch`), when the library becomes ready, and when the offline mode changes. An answer of an older read is dropped.
+//!
+//! NAMES. The C++ class `HomeAlbumList` is still in the program until the cutover ends, so this class is in the namespace `Araeplay::Rust`.
+//! The `session` property names the Rust `Backend`, which takes the place of the C++ `Session` in the contract (`Session.json`).
+
+use std::pin::Pin;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use araeplay_core::{CoreError, HomeAlbums};
+use araeplay_desktop_logic::dispatcher::Registration;
+use araeplay_desktop_logic::home_album_list::is_current;
+use araeplay_desktop_logic::library_model::{Entity, Record};
+use araeplay_types::Album;
+use cxx_qt::{CxxQtType, Threading};
+use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
+
+use crate::qt_support::dispatcher::subscribe;
+use crate::qt_support::session_watch::{Observed, SessionWatch, observe};
+use crate::qt_support::variant::field_variant;
+use crate::runtime;
+
+#[cxx_qt::bridge]
+mod ffi {
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/qstring.h");
+        type QString = cxx_qt_lib::QString;
+        include!("cxx-qt-lib/qvariant.h");
+        type QVariant = cxx_qt_lib::QVariant;
+        include!("cxx-qt-lib/qmodelindex.h");
+        type QModelIndex = cxx_qt_lib::QModelIndex;
+        include!("cxx-qt-lib/qbytearray.h");
+        type QByteArray = cxx_qt_lib::QByteArray;
+        include!("cxx-qt-lib/qhash_i32_QByteArray.h");
+        type QHash_i32_QByteArray = cxx_qt_lib::QHash<cxx_qt_lib::QHashPair_i32_QByteArray>;
+        include!("cxx-qt-lib/core/qlist/qlist_i32.h");
+        type QList_i32 = cxx_qt_lib::QList<i32>;
+        include!(<QtCore/QAbstractListModel>);
+        type QAbstractListModel;
+    }
+
+    // The session of the QML pages. It is the Rust object of the backend (its C++ name is Araeplay::Backend).
+    unsafe extern "C++" {
+        include!("araeplay_desktop/src/backend.cxxqt.h");
+        #[namespace = "Araeplay"]
+        type Backend;
+    }
+
+    #[auto_cxx_name]
+    unsafe extern "RustQt" {
+        #[qobject]
+        #[base = QAbstractListModel]
+        #[namespace = "Araeplay::Rust"]
+        #[qproperty(*mut Backend, session, READ, WRITE = set_session, NOTIFY = session_changed)]
+        #[qproperty(QString, kind, READ, WRITE = set_kind, NOTIFY = kind_changed)]
+        #[qproperty(bool, loading, READ, NOTIFY = loading_changed)]
+        #[qproperty(i32, count, READ, NOTIFY = count_changed)]
+        #[qproperty(bool, loaded, READ, NOTIFY = loaded_changed)]
+        type HomeAlbumList = super::HomeAlbumListRust;
+
+        #[qsignal]
+        fn session_changed(self: Pin<&mut HomeAlbumList>);
+        #[qsignal]
+        fn kind_changed(self: Pin<&mut HomeAlbumList>);
+        #[qsignal]
+        fn loading_changed(self: Pin<&mut HomeAlbumList>);
+        #[qsignal]
+        fn count_changed(self: Pin<&mut HomeAlbumList>);
+        #[qsignal]
+        fn loaded_changed(self: Pin<&mut HomeAlbumList>);
+
+        /// Set the session of the page. A null session shows nothing.
+        unsafe fn set_session(self: Pin<&mut HomeAlbumList>, session: *mut Backend);
+        /// Set the kind ("recent", "frequent", "newest", or "random") and show its list.
+        fn set_kind(self: Pin<&mut HomeAlbumList>, kind: &QString);
+        /// Ask the server for the list now, also when the cached list is current. Nothing happens in offline mode.
+        #[qinvokable]
+        fn refresh(self: Pin<&mut HomeAlbumList>);
+        /// The album in a row as an Album value. Invalid for a wrong row.
+        #[qinvokable]
+        fn item(self: &HomeAlbumList, row: i32) -> QVariant;
+
+        #[cxx_override]
+        fn data(self: &HomeAlbumList, index: &QModelIndex, role: i32) -> QVariant;
+        #[cxx_override]
+        fn row_count(self: &HomeAlbumList, parent: &QModelIndex) -> i32;
+        #[cxx_override]
+        fn role_names(self: &HomeAlbumList) -> QHash_i32_QByteArray;
+    }
+
+    #[auto_cxx_name]
+    unsafe extern "RustQt" {
+        #[inherit]
+        fn begin_reset_model(self: Pin<&mut HomeAlbumList>);
+        #[inherit]
+        fn end_reset_model(self: Pin<&mut HomeAlbumList>);
+        #[inherit]
+        fn index(self: &HomeAlbumList, row: i32, column: i32, parent: &QModelIndex) -> QModelIndex;
+        #[inherit]
+        #[qsignal]
+        fn data_changed(
+            self: Pin<&mut HomeAlbumList>,
+            top_left: &QModelIndex,
+            bottom_right: &QModelIndex,
+            roles: &QList_i32,
+        );
+    }
+
+    impl cxx_qt::Threading for HomeAlbumList {}
+}
+
+pub use ffi::HomeAlbumList;
+
+/// The state of the model.
+pub struct HomeAlbumListRust {
+    session: *mut ffi::Backend,
+    kind: QString,
+    loading: bool,
+    loaded: bool,
+    count: i32,
+    /// The time of the list that the cache holds, in milliseconds since 1 January 1970. 0 when it holds none.
+    fetched_at_ms: i64,
+    rows: Vec<Record>,
+    /// Changes with each read and each request. The answer of an older one is dropped.
+    generation: u64,
+    /// The server number, the library state, and the offline mode that the model saw last.
+    watch: SessionWatch,
+    /// The subscription to the core. It exists once a session is set.
+    registration: Option<Registration>,
+}
+
+impl Default for HomeAlbumListRust {
+    fn default() -> Self {
+        Self {
+            session: std::ptr::null_mut(),
+            kind: QString::default(),
+            loading: false,
+            loaded: false,
+            count: 0,
+            fetched_at_ms: 0,
+            rows: Vec::new(),
+            generation: 0,
+            watch: SessionWatch::default(),
+            registration: None,
+        }
+    }
+}
+
+/// The time now in milliseconds since 1 January 1970.
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| {
+            i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX)
+        })
+}
+
+/// Run one call of the core and wait for it. The model calls this on a thread of its own.
+fn block_on<T>(
+    future: impl std::future::Future<Output = Result<T, CoreError>>,
+) -> Result<T, String> {
+    let waiter = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .map_err(|error| error.to_string())?;
+    waiter.block_on(future).map_err(|error| error.to_string())
+}
+
+impl HomeAlbumList {
+    unsafe fn set_session(mut self: Pin<&mut Self>, session: *mut ffi::Backend) {
+        if self.rust().session == session {
+            return;
+        }
+        self.as_mut().rust_mut().get_mut().session = session;
+        if !session.is_null() && self.rust().registration.is_none() {
+            self.as_mut().subscribe_to_core();
+        }
+        self.as_mut().session_changed();
+        self.reload();
+    }
+
+    /// Reload when the server changes, when the library becomes ready, or when the offline mode changes.
+    fn subscribe_to_core(mut self: Pin<&mut Self>) {
+        let registration = subscribe(self.qt_thread(), observe, Self::apply_observed);
+        self.as_mut().rust_mut().get_mut().registration = Some(registration);
+    }
+
+    fn apply_observed(mut self: Pin<&mut Self>, observed: Observed) {
+        if self
+            .as_mut()
+            .rust_mut()
+            .get_mut()
+            .watch
+            .changed_by(&observed)
+        {
+            self.reload();
+        }
+    }
+
+    fn set_kind(mut self: Pin<&mut Self>, kind: &QString) {
+        if self.rust().kind == *kind {
+            return;
+        }
+        self.as_mut().rust_mut().get_mut().kind = kind.clone();
+        self.as_mut().kind_changed();
+        self.reload();
+    }
+
+    fn set_loading(mut self: Pin<&mut Self>, loading: bool) {
+        if self.rust().loading != loading {
+            self.as_mut().rust_mut().get_mut().loading = loading;
+            self.as_mut().loading_changed();
+        }
+    }
+
+    fn set_loaded(mut self: Pin<&mut Self>, loaded: bool) {
+        if self.rust().loaded != loaded {
+            self.as_mut().rust_mut().get_mut().loaded = loaded;
+            self.as_mut().loaded_changed();
+        }
+    }
+
+    /// Show the albums of a list. The rows are replaced.
+    fn set_albums(mut self: Pin<&mut Self>, albums: Vec<Album>) {
+        let before = self.rust().count;
+        self.as_mut().begin_reset_model();
+        self.as_mut().rust_mut().get_mut().rows = albums.into_iter().map(Record::Album).collect();
+        self.as_mut().end_reset_model();
+        let after = self.rust().rows.len() as i32;
+        if before != after {
+            self.as_mut().rust_mut().get_mut().count = after;
+            self.as_mut().count_changed();
+        }
+    }
+
+    /// Show the cached list, then ask the server when the list is old. The page has no list without a session and a kind.
+    fn reload(mut self: Pin<&mut Self>) {
+        let (generation, kind) = {
+            let state = self.as_mut().rust_mut().get_mut();
+            state.generation += 1;
+            (state.generation, state.kind.to_string())
+        };
+        self.as_mut().set_loading(false);
+        if self.rust().session.is_null() || kind.is_empty() {
+            self.as_mut().rust_mut().get_mut().fetched_at_ms = 0;
+            self.as_mut().set_albums(Vec::new());
+            self.as_mut().set_loaded(false);
+            return;
+        }
+        let thread = self.qt_thread();
+        std::thread::spawn(move || {
+            let result = match runtime::core() {
+                Some(core) => block_on(core.home_albums(kind)),
+                None => Err("no core is running".to_string()),
+            };
+            let _ = thread.queue(move |list| list.finish_read(generation, result));
+        });
+    }
+
+    fn finish_read(mut self: Pin<&mut Self>, generation: u64, result: Result<HomeAlbums, String>) {
+        if generation != self.rust().generation {
+            return;
+        }
+        match result {
+            Ok(list) => {
+                self.as_mut().rust_mut().get_mut().fetched_at_ms = list.fetched_at_ms;
+                self.as_mut().set_albums(list.albums);
+                self.as_mut().set_loaded(true);
+                self.fetch(false);
+            }
+            Err(error) => {
+                // A page without a server has no list. The list stays empty and not loaded.
+                eprintln!("araeplay_desktop: the album list cannot be read: {error}");
+                self.as_mut().rust_mut().get_mut().fetched_at_ms = 0;
+                self.as_mut().set_albums(Vec::new());
+                self.as_mut().set_loaded(false);
+            }
+        }
+    }
+
+    /// Ask the server for the list. Without `force` the request goes out only when the list is not current, and never in offline mode.
+    /// A request that runs makes the model loading until its answer comes.
+    fn fetch(mut self: Pin<&mut Self>, force: bool) {
+        let kind = self.rust().kind.to_string();
+        if self.rust().session.is_null()
+            || kind.is_empty()
+            || self.rust().loading
+            || self.rust().watch.is_offline()
+        {
+            return;
+        }
+        if !force && is_current(self.rust().fetched_at_ms, now_ms(), &kind) {
+            return;
+        }
+        let generation = {
+            let state = self.as_mut().rust_mut().get_mut();
+            state.generation += 1;
+            state.generation
+        };
+        self.as_mut().set_loading(true);
+        let thread = self.qt_thread();
+        std::thread::spawn(move || {
+            let result = match runtime::core() {
+                Some(core) => block_on(core.refresh_home_albums(kind, force)),
+                None => Err("no core is running".to_string()),
+            };
+            let _ = thread.queue(move |list| list.finish_fetch(generation, result));
+        });
+    }
+
+    fn finish_fetch(
+        mut self: Pin<&mut Self>,
+        generation: u64,
+        result: Result<Option<HomeAlbums>, String>,
+    ) {
+        if generation != self.rust().generation {
+            return;
+        }
+        self.as_mut().set_loading(false);
+        match result {
+            Ok(Some(list)) => {
+                self.as_mut().rust_mut().get_mut().fetched_at_ms = list.fetched_at_ms;
+                self.as_mut().set_albums(list.albums);
+            }
+            // The core needs no request, or the request failed. The rows stay as they are.
+            Ok(None) => {}
+            Err(error) => eprintln!("araeplay_desktop: the album list request failed: {error}"),
+        }
+    }
+
+    fn refresh(self: Pin<&mut Self>) {
+        self.fetch(true);
+    }
+
+    fn item(&self, row: i32) -> QVariant {
+        match usize::try_from(row)
+            .ok()
+            .and_then(|index| self.rust().rows.get(index))
+        {
+            Some(Record::Album(album)) => crate::library_model::album_gadget(album),
+            _ => QVariant::default(),
+        }
+    }
+
+    fn row_count(&self, parent: &QModelIndex) -> i32 {
+        if parent.is_valid() {
+            0
+        } else {
+            self.rust().rows.len() as i32
+        }
+    }
+
+    fn data(&self, index: &QModelIndex, role: i32) -> QVariant {
+        if !index.is_valid() || index.parent().is_valid() {
+            return QVariant::default();
+        }
+        let state = self.rust();
+        let (Some(record), Some(name)) = (
+            usize::try_from(index.row())
+                .ok()
+                .and_then(|row| state.rows.get(row)),
+            Entity::Album.role_name(role),
+        ) else {
+            return QVariant::default();
+        };
+        match record.value(name) {
+            Some(value) => field_variant(value),
+            None => QVariant::default(),
+        }
+    }
+
+    fn role_names(&self) -> QHash<QHashPair_i32_QByteArray> {
+        let mut names = QHash::<QHashPair_i32_QByteArray>::default();
+        for (index, name) in Entity::Album.roles().iter().enumerate() {
+            names.insert(
+                araeplay_desktop_logic::fields::FIRST_ROLE + index as i32,
+                QByteArray::from(*name),
+            );
+        }
+        names
+    }
+}

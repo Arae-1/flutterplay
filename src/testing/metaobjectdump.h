@@ -33,6 +33,9 @@ inline QString contractTypeName(const QMetaType &type)
     // A Rust object that has a C++ class of the same name until the cutover ends is in the namespace Araeplay::Rust (for example
     // Araeplay::Rust::OfflineMode). The contract names it as the C++ class: Araeplay::OfflineMode.
     name.replace(QLatin1String("Araeplay::Rust::"), QLatin1String("Araeplay::"));
+    // The Rust Backend takes the place of the C++ Session. A page gives its object the session, so a property of the type of the session
+    // has the type Araeplay::Backend in rust mode. The contract (Session.json) names it as the session.
+    name.replace(QLatin1String("Araeplay::Backend*"), QLatin1String("Araeplay::Session*"));
     // Rust gives 64-bit numbers as std::int64_t (Qt name "long" on this platform). C++ gives qint64 ("qlonglong"). It is the same type.
     if (name == QLatin1String("long")) {
         name = QStringLiteral("qlonglong");

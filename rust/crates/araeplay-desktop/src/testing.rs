@@ -7,8 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use araeplay_core::{Command, CoreConfig, PageRequest, Platform};
 use araeplay_platform::{BoxFuture, Paths, SecretError, SecretStore};
-use araeplay_store::LibraryQuery;
-use araeplay_store::LibraryStore;
+use araeplay_store::{HomeListStore, LibraryQuery, LibraryStore};
 use araeplay_types::{Album, Playlist, Song};
 use std::path::PathBuf;
 
@@ -57,6 +56,12 @@ mod ffi {
         /// Send `Update::LibraryChanged` the way a sync does: the test calls it after it changed the library file.
         /// The command ClearPlays runs its write, then the core raises LibraryChanged even when the write fails.
         fn library_notify() -> bool;
+        /// Write the cached album list of `kind` again with the time `fetched_at_ms`: the list looks old or current to the model.
+        fn home_list_age(kind: &str, fetched_at_ms: i64) -> bool;
+        /// The number of albums that the cache holds for `kind`. -1 when the cache cannot be read.
+        fn home_list_count(kind: &str) -> i32;
+        /// Set the time of the cached information about an artist. The information stays the same.
+        fn artist_info_age(artist_id: &str, fetched_at_ms: i64) -> bool;
     }
 }
 
@@ -346,4 +351,42 @@ fn test_song_count() -> i32 {
         },
     ));
     page.map_or(-1, |page| page.total_count)
+}
+
+/// Write the album list of `kind` in the cache again, with the time `fetched_at_ms`. The albums stay the same.
+fn home_list_age(kind: &str, fetched_at_ms: i64) -> bool {
+    let Some(store) = open_library() else {
+        return false;
+    };
+    let Ok(list) = HomeListStore::new(&store).load(kind) else {
+        return false;
+    };
+    HomeListStore::new(&store)
+        .save(kind, &list.albums, fetched_at_ms)
+        .is_ok()
+}
+
+fn home_list_count(kind: &str) -> i32 {
+    let Some(store) = open_library() else {
+        return -1;
+    };
+    HomeListStore::new(&store)
+        .load(kind)
+        .map_or(-1, |list| list.albums.len() as i32)
+}
+
+/// Set the time of the cached information about an artist. Only the time changes: the row keeps its text and its similar artists.
+fn artist_info_age(artist_id: &str, fetched_at_ms: i64) -> bool {
+    let Some(store) = open_library() else {
+        return false;
+    };
+    let Ok(connection) = store.connection() else {
+        return false;
+    };
+    connection
+        .execute(
+            "UPDATE artist_info SET fetched_at = ?1 WHERE artist_id = ?2",
+            (fetched_at_ms, artist_id),
+        )
+        .is_ok()
 }
