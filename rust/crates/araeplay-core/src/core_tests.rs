@@ -2867,6 +2867,46 @@ fn the_queue_of_a_group_is_not_stored_on_the_server_and_the_sync_goes_on_after_t
 }
 
 #[test]
+fn a_member_keeps_its_own_queue_out_of_the_server_while_in_a_group() {
+    let clock = TestClock::new();
+    let (mut host, _host_player) = Harness::connected_group(RecordingTransport::ok(), &clock);
+    host.core.send(Command::GroupHost {
+        group_name: "Group".to_owned(),
+        display_name: "Host".to_owned(),
+        mode: crate::GroupMode::Equal,
+        port: 0,
+    });
+    host.until("the group", |h| h.group.in_group && h.group.port != 0);
+    let (mut member, _member_player) = Harness::connected_group(queue_of_two(), &clock);
+    member.until("the own queue of the member", |h| h.queue.len() == 2);
+    member.core.send(Command::GroupJoin {
+        address: "127.0.0.1".to_owned(),
+        port: host.group.port,
+        key: host.group.join_key.clone(),
+        name: "Member".to_owned(),
+    });
+    member.until("the member in the group", |h| h.group.in_group);
+    // The queue of the member is the queue of the group now, and the server gets no save for it.
+    fill_library(&member, &["l1"]);
+    member.core.send(Command::QueueAppend {
+        song_ids: vec!["l1".to_owned()],
+    });
+    member.until("the song in the group", |h| h.group.queue.len() == 1);
+    std::thread::sleep(Duration::from_millis(3_000));
+    assert!(member.transport.queries_of("savePlayQueue").is_empty());
+
+    member.core.send(Command::GroupLeave);
+    member.until("the own queue", |h| h.queue.len() == 2 && !h.group.in_group);
+    let first = member.queue[0].id;
+    member.core.send(Command::QueueRemove {
+        entry_ids: vec![first],
+    });
+    let saves = member.until_requests("savePlayQueue", 1);
+    assert!(saves[0].contains("id=s2"), "{}", saves[0]);
+    assert!(!saves[0].contains("id=l1"), "{}", saves[0]);
+}
+
+#[test]
 fn a_group_refuses_the_manual_offline_mode_and_the_offline_mode_ends_the_availability() {
     let clock = TestClock::new();
     let (mut host, _player) = Harness::connected_group(RecordingTransport::ok(), &clock);
