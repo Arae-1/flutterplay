@@ -903,6 +903,36 @@ fn a_pin_of_a_song_is_stored_and_unpin_takes_it_away() {
     panic!("the pin is still there");
 }
 
+#[test]
+fn the_offline_snapshot_has_the_pin_and_its_needed_song_in_one_read() {
+    let transport = RecordingTransport::ok();
+    transport.route("getSong", SONG_ANSWER);
+    let mut harness = Harness::connected(Arc::clone(&transport));
+    harness.core.send(Command::SetOfflineSettings {
+        storage_directory: String::new(),
+        quality_key: "original".to_owned(),
+        storage_chosen: true,
+    });
+    harness.until("the folder", |h| h.downloads.storage_chosen);
+    harness.core.send(Command::Pin {
+        kind: crate::PinKind::Song,
+        item_id: "s1".to_owned(),
+    });
+    let end = Instant::now() + WAIT;
+    loop {
+        let snapshot = block_on(harness.core.offline_snapshot());
+        if !snapshot.pins.is_empty() {
+            assert_eq!(snapshot.pins.len(), 1);
+            assert_eq!(snapshot.pins[0].item_id, "s1");
+            assert!(snapshot.songs.contains_key("s1"));
+            assert!(!snapshot.songs["s1"].has_file);
+            return;
+        }
+        assert!(Instant::now() < end, "the pin does not show");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 const TRANSCODE_EXTENSIONS: &str = r#"{"subsonic-response":{"status":"ok","version":"1.16.1","openSubsonicExtensions":[{"name":"transcodeOffset","versions":[1]}]}}"#;
 
 /// A queue of one song with a bit rate. The server says that the song is at `position_ms`.

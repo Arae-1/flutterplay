@@ -23,8 +23,17 @@ use crate::runtime::{AsyncRuntime, BoxFuture, LibraryHandle, oneshot};
 
 const NOT_FOUND_CODE: i32 = 70;
 
+/// The pins and the needed songs of one read of the library.
+#[derive(Debug, Clone, Default)]
+pub struct OfflineSnapshot {
+    pub pins: Vec<OfflinePin>,
+    /// The state of each needed song, keyed by song id.
+    pub songs: std::collections::HashMap<String, crate::offline_store::NeededSong>,
+}
+
 /// Outcome of [`OfflineManager::sync`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+
 pub enum OfflineSyncOutcome {
     #[default]
     Done,
@@ -1116,6 +1125,27 @@ impl OfflineManager {
     pub async fn pins_async(&self) -> Vec<OfflinePin> {
         let (tx, rx) = oneshot();
         self.pins(move |list| tx.send(list));
+        rx.await.unwrap_or_default()
+    }
+
+    /// Query the pins and the needed songs in one read of the library, so both come from the same state.
+    pub async fn snapshot_async(&self) -> OfflineSnapshot {
+        let library = self
+            .inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .library
+            .clone();
+        let Some(library) = library else {
+            return OfflineSnapshot::default();
+        };
+        let rx = library.run(|lib| {
+            let store = OfflineStore::new(lib);
+            OfflineSnapshot {
+                pins: store.pins().unwrap_or_default(),
+                songs: store.needed_songs().unwrap_or_default(),
+            }
+        });
         rx.await.unwrap_or_default()
     }
 
