@@ -1,0 +1,126 @@
+{
+    "enums": [
+        {
+            "flag": false,
+            "keys": {
+                "EndOfAlbum": 3,
+                "EndOfQueue": 4,
+                "EndOfSong": 2,
+                "Off": 0,
+                "Time": 1
+            },
+            "name": "Mode",
+            "scoped": false
+        }
+    ],
+    "methods": [
+        {
+            "returns": "void",
+            "signature": "cancel()"
+        },
+        {
+            "returns": "void",
+            "signature": "startAtEnd(Mode)"
+        },
+        {
+            "returns": "void",
+            "signature": "startMinutes(int)"
+        },
+        {
+            "returns": "void",
+            "signature": "toggle()"
+        }
+    ],
+    "properties": [
+        {
+            "name": "mode",
+            "notify": "modeChanged()",
+            "type": "Mode",
+            "writable": false
+        },
+        {
+            "name": "active",
+            "notify": "modeChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "remainingSeconds",
+            "notify": "remainingChanged()",
+            "type": "int",
+            "writable": false
+        },
+        {
+            "name": "remainingText",
+            "notify": "remainingChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "badgeText",
+            "notify": "remainingChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "statusText",
+            "notify": "remainingChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "fading",
+            "notify": "fadingChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "timeAvailable",
+            "notify": "availabilityChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "endAvailable",
+            "notify": "availabilityChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "lastMinutes",
+            "notify": "lastMinutesChanged()",
+            "type": "int",
+            "writable": false
+        }
+    ],
+    "qml": {
+        "QML.Element": "SleepTimer",
+        "QML.Singleton": "true"
+    },
+    "signals": [
+        {
+            "returns": "void",
+            "signature": "availabilityChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "fadingChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "finished()"
+        },
+        {
+            "returns": "void",
+            "signature": "lastMinutesChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "modeChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "remainingChanged()"
+        }
+    ]
+}

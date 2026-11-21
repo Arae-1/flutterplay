@@ -1,0 +1,134 @@
+{
+    "enums": [
+    ],
+    "methods": [
+        {
+            "returns": "void",
+            "signature": "bookmarkCurrent()"
+        },
+        {
+            "returns": "void",
+            "signature": "bookmarkCurrent(QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "createBookmark(QString,qlonglong)"
+        },
+        {
+            "returns": "void",
+            "signature": "createBookmark(QString,qlonglong,QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "deleteBookmark(QString)"
+        },
+        {
+            "returns": "QVariant",
+            "signature": "item(int)"
+        },
+        {
+            "returns": "void",
+            "signature": "playBookmark(int)"
+        },
+        {
+            "returns": "void",
+            "signature": "refresh()"
+        }
+    ],
+    "properties": [
+        {
+            "name": "count",
+            "notify": "countChanged()",
+            "type": "int",
+            "writable": false
+        },
+        {
+            "name": "loading",
+            "notify": "loadingChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "loaded",
+            "notify": "loadedChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "errorMessage",
+            "notify": "errorChanged()",
+            "type": "QString",
+            "writable": false
+        }
+    ],
+    "qml": {
+        "QML.Element": "Bookmarks",
+        "QML.Singleton": "true"
+    },
+    "roles": {
+        "albumId": 258,
+        "albumName": 259,
+        "artistId": 260,
+        "artistName": 261,
+        "bitRate": 268,
+        "changedAt": 285,
+        "comment": 282,
+        "coverArtId": 271,
+        "coverArtKey": 276,
+        "createdAt": 284,
+        "discNumber": 263,
+        "durationMs": 264,
+        "entry": 280,
+        "genre": 266,
+        "id": 256,
+        "path": 270,
+        "playCount": 275,
+        "positionMs": 281,
+        "radio": 279,
+        "rating": 274,
+        "size": 269,
+        "starred": 273,
+        "starredAt": 272,
+        "streamUrl": 278,
+        "suffix": 267,
+        "title": 257,
+        "trackNumber": 262,
+        "updatedAt": 277,
+        "username": 283,
+        "year": 265
+    },
+    "signals": [
+        {
+            "returns": "void",
+            "signature": "bookmarkCreated(QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "bookmarkDeleted(QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "countChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "errorChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "errorOccurred(QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "loadedChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "loadingChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "message(QString)"
+        }
+    ]
+}

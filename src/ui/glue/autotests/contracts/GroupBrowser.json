@@ -1,0 +1,41 @@
+{
+    "enums": [
+        {
+            "flag": false,
+            "keys": {
+                "Joinable": 0,
+                "Locked": 2,
+                "VersionMismatch": 1
+            },
+            "name": "Availability",
+            "scoped": true
+        }
+    ],
+    "methods": [
+    ],
+    "properties": [
+    ],
+    "qml": {
+        "QML.Creatable": "false",
+        "QML.Element": "GroupBrowser",
+        "QML.UncreatableReason": "The browser belongs to the group object."
+    },
+    "roles": {
+        "addresses": 259,
+        "availability": 263,
+        "decoration": 1,
+        "display": 0,
+        "edit": 2,
+        "groupName": 257,
+        "hostName": 258,
+        "joinable": 264,
+        "memberCount": 261,
+        "port": 260,
+        "protocolVersion": 262,
+        "statusTip": 4,
+        "toolTip": 3,
+        "whatsThis": 5
+    },
+    "signals": [
+    ]
+}

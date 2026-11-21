@@ -1,0 +1,28 @@
+{
+    "enums": [
+    ],
+    "methods": [
+    ],
+    "properties": [
+        {
+            "name": "joinDialogOpen",
+            "notify": "joinDialogOpenChanged()",
+            "type": "bool",
+            "writable": true
+        }
+    ],
+    "qml": {
+        "QML.Element": "GroupNotifier",
+        "QML.Singleton": "true"
+    },
+    "signals": [
+        {
+            "returns": "void",
+            "signature": "joinDialogOpenChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "message(QString)"
+        }
+    ]
+}

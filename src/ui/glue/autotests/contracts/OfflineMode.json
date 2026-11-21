@@ -1,0 +1,91 @@
+{
+    "enums": [
+        {
+            "flag": false,
+            "keys": {
+                "OfflineAutomatic": 2,
+                "OfflineManual": 1,
+                "Online": 0
+            },
+            "name": "State",
+            "scoped": false
+        }
+    ],
+    "methods": [
+        {
+            "returns": "void",
+            "signature": "goOnline()"
+        },
+        {
+            "returns": "bool",
+            "signature": "setManualOffline(bool)"
+        }
+    ],
+    "properties": [
+        {
+            "name": "state",
+            "notify": "stateChanged()",
+            "type": "State",
+            "writable": false
+        },
+        {
+            "name": "offline",
+            "notify": "stateChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "manualOffline",
+            "notify": "stateChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "groupAvailable",
+            "notify": "stateChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "probing",
+            "notify": "probingChanged()",
+            "type": "bool",
+            "writable": false
+        }
+    ],
+    "qml": {
+        "QML.Creatable": "false",
+        "QML.Element": "OfflineMode",
+        "QML.UncreatableReason": "The offline mode belongs to the session."
+    },
+    "signals": [
+        {
+            "returns": "void",
+            "signature": "goOnlineFailed(Araeplay::ApiError)"
+        },
+        {
+            "returns": "void",
+            "signature": "manualOfflineChanged(bool)"
+        },
+        {
+            "returns": "void",
+            "signature": "probingChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "startedOffline()"
+        },
+        {
+            "returns": "void",
+            "signature": "stateChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "wentOffline()"
+        },
+        {
+            "returns": "void",
+            "signature": "wentOnline()"
+        }
+    ]
+}

@@ -1,0 +1,18 @@
+{
+    "enums": [
+    ],
+    "methods": [
+    ],
+    "properties": [
+    ],
+    "qml": {
+    },
+    "roles": {
+        "isHost": 259,
+        "isSelf": 260,
+        "memberId": 257,
+        "name": 258
+    },
+    "signals": [
+    ]
+}

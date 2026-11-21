@@ -1,0 +1,29 @@
+{
+    "enums": [
+    ],
+    "methods": [
+    ],
+    "properties": [
+    ],
+    "qml": {
+        "QML.Element": "anonymous"
+    },
+    "roles": {
+        "bytes": 267,
+        "changedCount": 266,
+        "coverArtId": 260,
+        "detail": 270,
+        "failedCount": 264,
+        "itemId": 258,
+        "itemState": 269,
+        "kind": 257,
+        "missingCount": 265,
+        "name": 259,
+        "pendingCount": 263,
+        "playableCount": 262,
+        "sizeText": 268,
+        "songCount": 261
+    },
+    "signals": [
+    ]
+}

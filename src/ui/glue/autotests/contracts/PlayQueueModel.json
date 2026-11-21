@@ -1,0 +1,134 @@
+{
+    "enums": [
+        {
+            "flag": false,
+            "keys": {
+                "RepeatAll": 1,
+                "RepeatOff": 0,
+                "RepeatOne": 2
+            },
+            "name": "RepeatMode",
+            "scoped": false
+        }
+    ],
+    "methods": [
+        {
+            "returns": "void",
+            "signature": "clear()"
+        },
+        {
+            "returns": "QVariant",
+            "signature": "item(int)"
+        },
+        {
+            "returns": "bool",
+            "signature": "move(int,int)"
+        },
+        {
+            "returns": "bool",
+            "signature": "removeAt(int)"
+        },
+        {
+            "returns": "bool",
+            "signature": "setCurrentIndex(int)"
+        }
+    ],
+    "properties": [
+        {
+            "name": "count",
+            "notify": "countChanged()",
+            "type": "int",
+            "writable": false
+        },
+        {
+            "name": "currentIndex",
+            "notify": "currentIndexChanged()",
+            "type": "int",
+            "writable": false
+        },
+        {
+            "name": "shuffle",
+            "notify": "shuffleChanged()",
+            "type": "bool",
+            "writable": true
+        },
+        {
+            "name": "repeat",
+            "notify": "repeatChanged()",
+            "type": "RepeatMode",
+            "writable": true
+        },
+        {
+            "name": "modes",
+            "notify": "",
+            "type": "Araeplay::PlaybackModes*",
+            "writable": false
+        }
+    ],
+    "qml": {
+        "QML.Creatable": "false",
+        "QML.Element": "PlayQueue",
+        "QML.UncreatableReason": "The play queue belongs to the playback object."
+    },
+    "roles": {
+        "albumId": 258,
+        "albumName": 259,
+        "artistId": 260,
+        "artistName": 261,
+        "bitRate": 268,
+        "coverArtId": 271,
+        "coverArtKey": 276,
+        "discNumber": 263,
+        "durationMs": 264,
+        "genre": 266,
+        "id": 256,
+        "isCurrent": 280,
+        "path": 270,
+        "playCount": 275,
+        "radio": 279,
+        "rating": 274,
+        "size": 269,
+        "starred": 273,
+        "starredAt": 272,
+        "streamUrl": 278,
+        "suffix": 267,
+        "title": 257,
+        "trackNumber": 262,
+        "updatedAt": 277,
+        "year": 265
+    },
+    "signals": [
+        {
+            "returns": "void",
+            "signature": "contentChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "countChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "currentIndexChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "currentSongChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "currentSongDataChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "playableChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "repeatChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "shuffleChanged()"
+        }
+    ]
+}

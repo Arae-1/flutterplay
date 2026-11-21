@@ -1,0 +1,55 @@
+{
+    "enums": [
+    ],
+    "methods": [
+        {
+            "returns": "void",
+            "signature": "resetAll()"
+        },
+        {
+            "returns": "QString",
+            "signature": "sequence(QString)"
+        },
+        {
+            "returns": "bool",
+            "signature": "setGlobalShortcut(QString,QString)"
+        }
+    ],
+    "properties": [
+        {
+            "name": "available",
+            "notify": "",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "entries",
+            "notify": "entriesChanged()",
+            "type": "QVariantList",
+            "writable": false
+        }
+    ],
+    "qml": {
+        "QML.Element": "Shortcuts",
+        "QML.Singleton": "true"
+    },
+    "roles": {
+        "id": 257,
+        "label": 258,
+        "sequence": 259
+    },
+    "signals": [
+        {
+            "returns": "void",
+            "signature": "entriesChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "miniPlayerRequested()"
+        },
+        {
+            "returns": "void",
+            "signature": "sleepTimerRequested()"
+        }
+    ]
+}

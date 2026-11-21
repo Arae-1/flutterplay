@@ -1,0 +1,36 @@
+{
+    "enums": [
+    ],
+    "methods": [
+    ],
+    "properties": [
+        {
+            "name": "available",
+            "notify": "availableChanged()",
+            "type": "bool",
+            "writable": false
+        }
+    ],
+    "qml": {
+        "QML.Element": "Tray",
+        "QML.Singleton": "true"
+    },
+    "signals": [
+        {
+            "returns": "void",
+            "signature": "availableChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "miniPlayerRequested()"
+        },
+        {
+            "returns": "void",
+            "signature": "quitRequested()"
+        },
+        {
+            "returns": "void",
+            "signature": "settingsRequested()"
+        }
+    ]
+}

@@ -1,0 +1,220 @@
+{
+    "enums": [
+    ],
+    "methods": [
+        {
+            "returns": "QVariant",
+            "signature": "item(int)"
+        }
+    ],
+    "properties": [
+        {
+            "name": "library",
+            "notify": "libraryServiceChanged()",
+            "type": "Araeplay::LibraryService*",
+            "writable": true
+        },
+        {
+            "name": "entity",
+            "notify": "entityChanged()",
+            "type": "QString",
+            "writable": true
+        },
+        {
+            "name": "sort",
+            "notify": "sortChanged()",
+            "type": "Araeplay::SortSpec",
+            "writable": true
+        },
+        {
+            "name": "albumId",
+            "notify": "albumIdChanged()",
+            "type": "QString",
+            "writable": true
+        },
+        {
+            "name": "artistId",
+            "notify": "artistIdChanged()",
+            "type": "QString",
+            "writable": true
+        },
+        {
+            "name": "genre",
+            "notify": "genreChanged()",
+            "type": "QString",
+            "writable": true
+        },
+        {
+            "name": "playlistId",
+            "notify": "playlistIdChanged()",
+            "type": "QString",
+            "writable": true
+        },
+        {
+            "name": "playlistOwner",
+            "notify": "filterChanged()",
+            "type": "QString",
+            "writable": true
+        },
+        {
+            "name": "sharedPlaylistsOnly",
+            "notify": "filterChanged()",
+            "type": "bool",
+            "writable": true
+        },
+        {
+            "name": "starredOnly",
+            "notify": "starredOnlyChanged()",
+            "type": "bool",
+            "writable": true
+        },
+        {
+            "name": "playableOnly",
+            "notify": "playableOnlyChanged()",
+            "type": "bool",
+            "writable": true
+        },
+        {
+            "name": "totalCount",
+            "notify": "totalCountChanged()",
+            "type": "int",
+            "writable": false
+        },
+        {
+            "name": "loading",
+            "notify": "loadingChanged()",
+            "type": "bool",
+            "writable": false
+        }
+    ],
+    "qml": {
+        "QML.Element": "LibraryModel"
+    },
+    "rolesBy": {
+        "album": {
+            "artistId": 259,
+            "artistName": 260,
+            "coverArtId": 265,
+            "createdAt": 266,
+            "durationMs": 264,
+            "genre": 262,
+            "id": 256,
+            "name": 257,
+            "rating": 269,
+            "songCount": 263,
+            "sortName": 258,
+            "starred": 268,
+            "starredAt": 267,
+            "year": 261
+        },
+        "artist": {
+            "albumCount": 259,
+            "coverArtId": 260,
+            "id": 256,
+            "name": 257,
+            "rating": 263,
+            "sortName": 258,
+            "starred": 262,
+            "starredAt": 261
+        },
+        "genre": {
+            "albumCount": 258,
+            "name": 256,
+            "songCount": 257
+        },
+        "playlist": {
+            "coverArtId": 263,
+            "durationMs": 261,
+            "id": 256,
+            "isPublic": 259,
+            "name": 257,
+            "owner": 258,
+            "songCount": 260,
+            "updatedAt": 262
+        },
+        "song": {
+            "albumId": 258,
+            "albumName": 259,
+            "artistId": 260,
+            "artistName": 261,
+            "bitRate": 268,
+            "coverArtId": 271,
+            "coverArtKey": 276,
+            "discNumber": 263,
+            "durationMs": 264,
+            "genre": 266,
+            "id": 256,
+            "path": 270,
+            "playCount": 275,
+            "radio": 279,
+            "rating": 274,
+            "size": 269,
+            "starred": 273,
+            "starredAt": 272,
+            "streamUrl": 278,
+            "suffix": 267,
+            "title": 257,
+            "trackNumber": 262,
+            "updatedAt": 277,
+            "year": 265
+        }
+    },
+    "signals": [
+        {
+            "returns": "void",
+            "signature": "albumIdChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "artistIdChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "entityChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "filterChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "genreChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "libraryServiceChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "loadingChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "playableOnlyChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "playlistIdChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "playlistOwnerChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "sharedPlaylistsOnlyChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "sortChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "starredOnlyChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "totalCountChanged()"
+        }
+    ]
+}

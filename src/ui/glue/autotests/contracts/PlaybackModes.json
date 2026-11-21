@@ -1,0 +1,65 @@
+{
+    "enums": [
+        {
+            "flag": false,
+            "keys": {
+                "ShuffleByAlbum": 1,
+                "ShuffleRandom": 0,
+                "ShuffleWeighted": 2
+            },
+            "name": "ShuffleStyle",
+            "scoped": false
+        }
+    ],
+    "methods": [
+    ],
+    "properties": [
+        {
+            "name": "stopAfterCurrent",
+            "notify": "stopAfterCurrentChanged()",
+            "type": "bool",
+            "writable": true
+        },
+        {
+            "name": "shuffleStyle",
+            "notify": "shuffleStyleChanged()",
+            "type": "ShuffleStyle",
+            "writable": true
+        },
+        {
+            "name": "autoContinue",
+            "notify": "autoContinueChanged()",
+            "type": "bool",
+            "writable": true
+        },
+        {
+            "name": "repeatCount",
+            "notify": "repeatCountChanged()",
+            "type": "int",
+            "writable": true
+        }
+    ],
+    "qml": {
+        "QML.Creatable": "false",
+        "QML.Element": "PlaybackModes",
+        "QML.UncreatableReason": "The play modes belong to the play queue."
+    },
+    "signals": [
+        {
+            "returns": "void",
+            "signature": "autoContinueChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "repeatCountChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "shuffleStyleChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "stopAfterCurrentChanged()"
+        }
+    ]
+}

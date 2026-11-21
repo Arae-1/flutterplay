@@ -1,0 +1,50 @@
+{
+    "enums": [
+    ],
+    "methods": [
+        {
+            "returns": "QString",
+            "signature": "albumIdOf(QString)"
+        },
+        {
+            "returns": "QString",
+            "signature": "artistIdOf(QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "request(QString)"
+        }
+    ],
+    "properties": [
+        {
+            "name": "artistId",
+            "notify": "changed()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "albumId",
+            "notify": "changed()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "revision",
+            "notify": "revisionChanged()",
+            "type": "int",
+            "writable": false
+        }
+    ],
+    "qml": {
+    },
+    "signals": [
+        {
+            "returns": "void",
+            "signature": "changed()"
+        },
+        {
+            "returns": "void",
+            "signature": "revisionChanged()"
+        }
+    ]
+}

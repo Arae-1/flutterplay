@@ -1,0 +1,27 @@
+{
+    "enums": [
+    ],
+    "methods": [
+    ],
+    "properties": [
+        {
+            "name": "field",
+            "notify": "",
+            "type": "QString",
+            "writable": true
+        },
+        {
+            "name": "descending",
+            "notify": "",
+            "type": "bool",
+            "writable": true
+        }
+    ],
+    "qml": {
+        "QML.Creatable": "true",
+        "QML.CreationMethod": "structured",
+        "QML.Element": "sortSpec"
+    },
+    "signals": [
+    ]
+}

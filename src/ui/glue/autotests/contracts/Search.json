@@ -1,0 +1,91 @@
+{
+    "enums": [
+        {
+            "flag": false,
+            "keys": {
+                "Done": 2,
+                "Failed": 3,
+                "Idle": 0,
+                "Searching": 1
+            },
+            "name": "State",
+            "scoped": false
+        }
+    ],
+    "methods": [
+        {
+            "returns": "void",
+            "signature": "clear()"
+        },
+        {
+            "returns": "void",
+            "signature": "search(QString)"
+        }
+    ],
+    "properties": [
+        {
+            "name": "query",
+            "notify": "queryChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "state",
+            "notify": "stateChanged()",
+            "type": "State",
+            "writable": false
+        },
+        {
+            "name": "errorMessage",
+            "notify": "stateChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "artists",
+            "notify": "resultsChanged()",
+            "type": "QVariantList",
+            "writable": false
+        },
+        {
+            "name": "albums",
+            "notify": "resultsChanged()",
+            "type": "QVariantList",
+            "writable": false
+        },
+        {
+            "name": "songs",
+            "notify": "resultsChanged()",
+            "type": "QVariantList",
+            "writable": false
+        },
+        {
+            "name": "songSort",
+            "notify": "songSortChanged()",
+            "type": "Araeplay::SortSpec",
+            "writable": true
+        }
+    ],
+    "qml": {
+        "QML.Element": "Search",
+        "QML.Singleton": "true"
+    },
+    "signals": [
+        {
+            "returns": "void",
+            "signature": "queryChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "resultsChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "songSortChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "stateChanged()"
+        }
+    ]
+}

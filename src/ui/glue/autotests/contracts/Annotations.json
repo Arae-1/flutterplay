@@ -1,0 +1,36 @@
+{
+    "enums": [
+    ],
+    "methods": [
+        {
+            "returns": "void",
+            "signature": "dismissError()"
+        },
+        {
+            "returns": "void",
+            "signature": "setRating(QVariant,int)"
+        },
+        {
+            "returns": "void",
+            "signature": "setStarred(QVariant,bool)"
+        }
+    ],
+    "properties": [
+        {
+            "name": "errorMessage",
+            "notify": "errorChanged()",
+            "type": "QString",
+            "writable": false
+        }
+    ],
+    "qml": {
+        "QML.Element": "Annotations",
+        "QML.Singleton": "true"
+    },
+    "signals": [
+        {
+            "returns": "void",
+            "signature": "errorChanged()"
+        }
+    ]
+}

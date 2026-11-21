@@ -1,0 +1,21 @@
+{
+    "enums": [
+    ],
+    "methods": [
+    ],
+    "properties": [
+    ],
+    "qml": {
+    },
+    "roles": {
+        "album": 262,
+        "artist": 261,
+        "isOwn": 263,
+        "memberName": 258,
+        "songId": 259,
+        "suggestionId": 257,
+        "title": 260
+    },
+    "signals": [
+    ]
+}

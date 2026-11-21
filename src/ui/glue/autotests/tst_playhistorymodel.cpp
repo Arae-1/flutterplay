@@ -4,15 +4,12 @@
 #include "core/library/playhistorystore.h"
 #include "testing/fakenavidrome.h"
 #include "testing/memorycredentialstore.h"
-#include "testing/metaobjectdump.h"
 #include "ui/glue/session.h"
 
 #include <KLocalizedString>
 
 #include <QDate>
 #include <QDateTime>
-#include <QFile>
-#include <QJsonDocument>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -324,24 +321,6 @@ private Q_SLOTS:
         // The songs of all rows are the same values.
         QCOMPARE(model.songs().size(), 1);
         QCOMPARE(model.songs().first().value<Song>().id, expected.id);
-    }
-
-    void theQmlContractStaysTheSame()
-    {
-        // The golden file holds what QML sees of the type: the properties, the signals, the methods, and the roles of the rows.
-        QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/playhistorymodel.json"));
-        QVERIFY2(file.open(QIODevice::ReadOnly), qPrintable(file.fileName()));
-        const QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
-        PlayHistoryModel model;
-        QJsonObject actual = dumpContract(PlayHistoryModel::staticMetaObject);
-        actual.insert(QStringLiteral("roles"), dumpRoles(model));
-        if (qEnvironmentVariableIsSet("ARAEPLAY_WRITE_CONTRACT")) {
-            file.close();
-            QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
-            file.write(QJsonDocument(actual).toJson());
-            return;
-        }
-        QCOMPARE(QJsonDocument(actual).toJson(), QJsonDocument(golden).toJson());
     }
 
     void dayLabelsAreTodayYesterdayAndTheDate()
