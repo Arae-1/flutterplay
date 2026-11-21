@@ -16,6 +16,13 @@
 #include <clocale>
 
 using namespace Araeplay;
+using Testing::child;
+using Testing::invoke;
+using Testing::invokeR;
+using Testing::prop;
+using Testing::propOr;
+using Testing::setProp;
+using Testing::waitForProp;
 
 class TestUiHome : public QObject
 {
@@ -173,8 +180,9 @@ private Q_SLOTS:
         QTRY_VERIFY(shows(frequent = row(fixture.window, QStringLiteral("frequent"))));
         click(fixture.window, itemNamed(frequent, QStringLiteral("homeRowHeader")));
         QTRY_COMPARE(sectionOf(fixture.window), QStringLiteral("AlbumsPage"));
-        QCOMPARE(fixture.settings.albumsSort().field, QStringLiteral("plays"));
-        QVERIFY(fixture.settings.albumsSort().descending);
+        const SortSpec sort = prop<SortSpec>(fixture.settingsObject(), "albumsSort");
+        QCOMPARE(sort.field, QStringLiteral("plays"));
+        QVERIFY(sort.descending);
 
         // The row of the last played albums has no matching order, so its title is no button. The Discover row is no button either.
         QVERIFY(QMetaObject::invokeMethod(fixture.window, "goHome"));
@@ -219,7 +227,7 @@ private Q_SLOTS:
         QTRY_VERIFY(shows(row(fixture.window, QStringLiteral("random"))));
 
         const int calls = fixture.server.albumListCalls.size();
-        QVERIFY(fixture.session.offlineMode()->setManualOffline(true));
+        QVERIFY(invokeR<bool>(child(fixture.sessionObject(), "offlineMode"), "setManualOffline", true));
         // No album is pinned, so no album is ready offline. The page says it, and the rows are gone.
         QTRY_VERIFY(!shows(row(fixture.window, QStringLiteral("recent"))));
         QTRY_VERIFY(!shows(row(fixture.window, QStringLiteral("random"))));

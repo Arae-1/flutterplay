@@ -17,6 +17,13 @@
 #include <clocale>
 
 using namespace Araeplay;
+using Testing::child;
+using Testing::invoke;
+using Testing::invokeR;
+using Testing::prop;
+using Testing::propOr;
+using Testing::setProp;
+using Testing::waitForProp;
 
 class TestUiArtistInfo : public QObject
 {
@@ -98,11 +105,11 @@ private Q_SLOTS:
         QVERIFY(fixture.load());
         fixture.window->resize(1400, 900);
         QVERIFY(fixture.connectToServer());
-        QVERIFY(!fixture.settings.artistInfo());
+        QVERIFY(!prop<bool>(fixture.settingsObject(), "artistInfo"));
         QVERIFY(openArtist(fixture.window, QStringLiteral("ar1")));
         QTRY_COMPARE(pageStack(fixture.window)->property("depth").toInt(), 2);
         // The images are a separate option: turning them on does not turn the info on.
-        fixture.settings.setArtistImages(true);
+        setProp(fixture.settingsObject(), "artistImages", true);
         QTest::qWait(500);
         QCOMPARE(infoCalls(fixture), 0);
         QVERIFY(!shows(itemNamed(currentPage(fixture.window), QStringLiteral("artistInfoSection"))));
@@ -113,7 +120,7 @@ private Q_SLOTS:
         UiFixture fixture(configFile("biography"));
         QVERIFY(fixture.load());
         fixture.window->resize(1400, 900);
-        fixture.settings.setArtistInfo(true);
+        setProp(fixture.settingsObject(), "artistInfo", true);
         QVERIFY(fixture.connectToServer());
         QVERIFY(openArtist(fixture.window, QStringLiteral("ar1")));
         QQuickItem *section = nullptr;
@@ -159,7 +166,7 @@ private Q_SLOTS:
         UiFixture fixture(configFile("links"));
         QVERIFY(fixture.load());
         fixture.window->resize(1400, 900);
-        fixture.settings.setArtistInfo(true);
+        setProp(fixture.settingsObject(), "artistInfo", true);
         QVERIFY(fixture.connectToServer());
         QVERIFY(openArtist(fixture.window, QStringLiteral("ar2")));
         QQuickItem *section = nullptr;
@@ -179,7 +186,7 @@ private Q_SLOTS:
         UiFixture fixture(configFile("similar"));
         QVERIFY(fixture.load());
         fixture.window->resize(1400, 900);
-        fixture.settings.setArtistInfo(true);
+        setProp(fixture.settingsObject(), "artistInfo", true);
         QVERIFY(fixture.connectToServer());
         QVERIFY(openArtist(fixture.window, QStringLiteral("ar1")));
         QQuickItem *list = nullptr;
@@ -204,7 +211,7 @@ private Q_SLOTS:
         QVERIFY(fixture.load());
         fixture.window->resize(1400, 900);
         fixture.server.artistInfoAvailable = false;
-        fixture.settings.setArtistInfo(true);
+        setProp(fixture.settingsObject(), "artistInfo", true);
         QVERIFY(fixture.connectToServer());
         QVERIFY(openArtist(fixture.window, QStringLiteral("ar1")));
         QTRY_COMPARE(infoCalls(fixture), 1);
@@ -217,12 +224,12 @@ private Q_SLOTS:
         UiFixture fixture(configFile("switch"));
         QVERIFY(fixture.load());
         fixture.window->resize(1400, 900);
-        fixture.settings.setArtistInfo(true);
+        setProp(fixture.settingsObject(), "artistInfo", true);
         QVERIFY(fixture.connectToServer());
         QVERIFY(openArtist(fixture.window, QStringLiteral("ar1")));
         QQuickItem *section = nullptr;
         QTRY_VERIFY(shows(section = itemNamed(currentPage(fixture.window), QStringLiteral("artistInfoSection"))));
-        fixture.settings.setArtistInfo(false);
+        setProp(fixture.settingsObject(), "artistInfo", false);
         QTRY_VERIFY(!shows(section));
         QCOMPARE(infoCalls(fixture), 1);
     }
@@ -232,7 +239,7 @@ private Q_SLOTS:
         UiFixture fixture(configFile("offline"));
         QVERIFY(fixture.load());
         fixture.window->resize(1400, 900);
-        fixture.settings.setArtistInfo(true);
+        setProp(fixture.settingsObject(), "artistInfo", true);
         QVERIFY(fixture.connectToServer());
         QVERIFY(openArtist(fixture.window, QStringLiteral("ar1")));
         QQuickItem *section = nullptr;
@@ -241,7 +248,7 @@ private Q_SLOTS:
         QCOMPARE(infoCalls(fixture), 1);
 
         // Offline: the biography stays, no album is ready, so no similar artist is there.
-        QVERIFY(fixture.session.offlineMode()->setManualOffline(true));
+        QVERIFY(invokeR<bool>(child(fixture.sessionObject(), "offlineMode"), "setManualOffline", true));
         QTRY_VERIFY(!shows(itemNamed(section, QStringLiteral("similarArtistsList"))));
         QVERIFY(shows(section));
         QVERIFY(shows(itemNamed(section, QStringLiteral("artistBiography"))));

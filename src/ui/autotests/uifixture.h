@@ -34,6 +34,7 @@
 #include "ui/glue/autotests/fakeshortcutregistry.h"
 #include "ui/glue/autotests/faketrayitem.h"
 #include "ui/qmltypes.h"
+#include "qmlaccess.h"
 
 #include <KLocalizedQmlContext>
 
@@ -198,6 +199,41 @@ public:
         session.start();
         return window != nullptr;
     }
+
+    // The accessors of the glue objects. Each one gives the object as a QObject *, as QML sees it. A test reads the properties, calls the
+    // invokable methods, and spies on the signals of the object, and it does not call the C++ members. Then the same test can run with an
+    // object that is not a C++ class. The name of an accessor is the name of the object and "Object". The accessors of the scrobbler, the
+    // annotations, and the other objects that load() makes give null before load().
+    QObject *sessionObject() { return &session; }
+    QObject *playbackObject() { return &playback; }
+    QObject *searchObject() { return &search; }
+    QObject *settingsObject() { return &settings; }
+    QObject *appShortcutsObject() { return &appShortcuts; }
+    QObject *scrobblerObject() { return scrobbler.get(); }
+    QObject *annotationsObject() { return annotations.get(); }
+    QObject *playlistsObject() { return playlists.get(); }
+    QObject *bookmarksObject() { return bookmarks.get(); }
+    QObject *radioStationsObject() { return radioStations.get(); }
+    QObject *listeningStatsObject() { return listeningStats.get(); }
+    QObject *lyricsObject() { return lyrics.get(); }
+    QObject *offlineControllerObject() { return offlineController.get(); }
+    QObject *dynamicThemeObject() { return dynamicTheme.get(); }
+    QObject *discordObject() { return discord.get(); }
+    QObject *visualiserObject() { return visualiser.get(); }
+    QObject *sleepTimerObject() { return sleepTimer.get(); }
+    QObject *trayObject() { return tray.get(); }
+    QObject *shortcutsObject() { return shortcuts.get(); }
+    QObject *groupNotifierObject() { return groupNotifier.get(); }
+    // The parts of the playback object. QML reaches them with the properties of the same name.
+    QObject *controllerObject() { return Testing::child(&playback, "controller"); }
+    QObject *queueObject() { return Testing::child(&playback, "queue"); }
+    QObject *equalizerObject() { return Testing::child(&playback, "equalizer"); }
+    QObject *replayGainObject() { return Testing::child(&playback, "replayGain"); }
+
+    // The cpp-only accessors. A test that needs a C++ only member (not a property, not an invokable, not a signal) uses these. The name has
+    // "cppOnly" in it, so a search finds each such use. A Rust object has no such member: the test needs another way for the Rust build.
+    Session &cppOnlySession() { return session; }
+    Playback &cppOnlyPlayback() { return playback; }
 
     /// Sign in to the fake server and wait until the library is there.
     bool connectToServer()

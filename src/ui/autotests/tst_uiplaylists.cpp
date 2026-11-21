@@ -22,6 +22,13 @@
 #include <clocale>
 
 using namespace Araeplay;
+using Testing::child;
+using Testing::invoke;
+using Testing::invokeR;
+using Testing::prop;
+using Testing::propOr;
+using Testing::setProp;
+using Testing::waitForProp;
 
 namespace
 {
@@ -186,7 +193,7 @@ private Q_SLOTS:
         click(window, createButton);
 
         QTRY_COMPARE(myModel->rowCount(), 3);
-        QTRY_COMPARE(fixture.playlists->ownedCount(), 3);
+        QTRY_COMPARE(prop<int>(fixture.playlistsObject(), "ownedCount"), 3);
     }
 
     void songMenuAddsSongToExistingAndNewPlaylist()
@@ -212,7 +219,7 @@ private Q_SLOTS:
         QObject *addToP1 = nullptr;
         QTRY_VERIFY((addToP1 = menuItemNamed(fixture.engine, menu, QStringLiteral("addToPlaylist_p1"))) != nullptr);
         QVERIFY(QMetaObject::invokeMethod(addToP1, "triggered"));
-        QTRY_COMPARE(fixture.playlists->playlist(QStringLiteral("p1")).value<Playlist>().songCount, 3);
+        QTRY_COMPARE(invokeR<QVariant>(fixture.playlistsObject(), "playlist", QStringLiteral("p1")).value<Playlist>().songCount, 3);
 
         // Create a new playlist with the song from the menu.
         QObject *addToNew = menuItemNamed(fixture.engine, menu, QStringLiteral("addToNewPlaylistItem"));
@@ -224,7 +231,7 @@ private Q_SLOTS:
         nameField->setProperty("text", QStringLiteral("Single song list"));
         QVERIFY(QMetaObject::invokeMethod(nameField, "accepted"));
 
-        QTRY_COMPARE(fixture.playlists->ownedCount(), 3);
+        QTRY_COMPARE(prop<int>(fixture.playlistsObject(), "ownedCount"), 3);
     }
 
     void ownedPlaylistSupportsReorderingAndRemovalAndSharedPlaylistDoesNot()
@@ -308,7 +315,7 @@ private Q_SLOTS:
         QQuickWindow *window = fixture.window;
 
         QGuiApplication::clipboard()->clear();
-        fixture.playlists->copyCode(QStringLiteral("p1"));
+        invoke(fixture.playlistsObject(), "copyCode", QStringLiteral("p1"));
         QTRY_VERIFY(QGuiApplication::clipboard()->text().startsWith(QLatin1String("araeplay-playlist:1:")));
         const QString code = QGuiApplication::clipboard()->text();
         const QueueCode::Decoded decoded = QueueCode::decode(code);
@@ -343,7 +350,7 @@ private Q_SLOTS:
         nameField->setProperty("text", QStringLiteral("Imported mix"));
         QVERIFY(QMetaObject::invokeMethod(nameField, "accepted"));
 
-        QTRY_COMPARE(fixture.playlists->ownedCount(), 3);
+        QTRY_COMPARE(prop<int>(fixture.playlistsObject(), "ownedCount"), 3);
     }
 };
 
