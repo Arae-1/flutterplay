@@ -1,6 +1,6 @@
 [package]
 name = "araeplay_platform_linux"
-description = "Linux adapters for the platform traits: the Secret Service secret store (compatible with QtKeychain items), the XDG paths, MPRIS, and the desktop notifier."
+description = "Linux adapters for the platform traits: the Secret Service secret store (compatible with QtKeychain items), the XDG paths, MPRIS, the desktop notifier, the tray, and the portal shortcuts."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -13,10 +13,11 @@ crate-type = ["rlib"]
 araeplay_platform = { path = "../araeplay-platform" }
 base64.workspace = true
 oo7.workspace = true
-tokio = { workspace = true, features = ["sync", "macros", "rt"] }
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 futures-util.workspace = true
-zbus = { workspace = true, features = ["tokio", "service"] }
+zbus = { workspace = true, features = ["tokio", "service", "proxy"] }
 url.workspace = true
+thiserror.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -31,8 +31,8 @@ pub use network::{NetworkState, NetworkStatus};
 pub use notify::{Notification, NotificationKind, Notifier};
 pub use paths::Paths;
 pub use secrets::{BoxFuture, SecretError, SecretStore};
-pub use shortcuts::{ShortcutBinding, Shortcuts};
-pub use tray::{Tray, TrayEvent};
+pub use shortcuts::{GLOBAL_ACTIONS, ShortcutActivation, ShortcutBinding, Shortcuts};
+pub use tray::{Tray, TrayEvent, TrayMenuEntry, TrayMenuItem};
 
 #[cfg(test)]
 mod tests {
