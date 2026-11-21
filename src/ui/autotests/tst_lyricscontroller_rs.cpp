@@ -86,11 +86,12 @@ class TestLyricsControllerRs : public QObject
     Q_OBJECT
 
 private:
-    QTemporaryDir m_data;
-    QTemporaryDir m_cache;
     ::rust::Box<TestWallet> m_wallet = new_test_wallet();
 
+    /// The objects of one case. Each case has its own folders, so a saved queue or a library of an earlier case is not read.
     struct Fixture {
+        QTemporaryDir data;
+        QTemporaryDir cache;
         std::unique_ptr<Backend> session;
         std::unique_ptr<Rust::Playback> playback;
         std::unique_ptr<Rust::LyricsController> lyrics;
@@ -100,8 +101,10 @@ private:
     void makeFixture(FakeNavidrome &server, Fixture &f)
     {
         stop_test_app();
-        const std::string data = m_data.path().toStdString();
-        const std::string cache = m_cache.path().toStdString();
+        QVERIFY(f.data.isValid());
+        QVERIFY(f.cache.isValid());
+        const std::string data = f.data.path().toStdString();
+        const std::string cache = f.cache.path().toStdString();
         prepare_test_app_scripted(::rust::Str(data), ::rust::Str(cache), *m_wallet);
         f.session = std::make_unique<Backend>();
         f.session->start();
@@ -111,6 +114,8 @@ private:
         f.session->confirmPlainHttp();
         QTRY_COMPARE_WITH_TIMEOUT(f.session->getState(), Backend::BackendState::Ready, waitMs);
         QTRY_VERIFY_WITH_TIMEOUT(!f.session->getSyncing(), 30'000);
+        // The first sync fills the library cache. A play of a song before that finds no song.
+        QTRY_VERIFY_WITH_TIMEOUT(test_song_count() > 0, waitMs);
     }
 
     static Rust::PlaybackController &controllerOf(Fixture &f)
@@ -161,8 +166,6 @@ private Q_SLOTS:
     void initTestCase()
     {
         KLocalizedString::setApplicationDomain("araeplay");
-        QVERIFY(m_data.isValid());
-        QVERIFY(m_cache.isValid());
     }
 
     void cleanup()
@@ -294,12 +297,14 @@ private Q_SLOTS:
         FakeNavidrome server(1, 1, 5);
         QVERIFY(server.start());
         addLyrics(server);
-        server.lyricsDelayMs = 60'000;
+        // A short delay: the lookup ends before the case ends, so no request stays in flight for the next case.
+        server.lyricsDelayMs = 2'000;
         Fixture f;
         makeFixture(server, f);
         openModule(f);
         startPaused(f, 0);
         QTRY_VERIFY(f.lyrics->property("loading").toBool());
+        QTRY_VERIFY_WITH_TIMEOUT(!f.lyrics->property("loading").toBool(), waitMs);
         QSKIP("The busy indicator is a window item: it needs the Rust fixture of the window (slice S29).");
     }
 
