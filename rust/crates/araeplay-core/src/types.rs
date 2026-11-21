@@ -656,6 +656,10 @@ pub struct FoundGroup {
     pub port: u16,
     pub member_count: i32,
     pub status: FoundGroupStatus,
+    /// The host name of the device that announces the group. The browser shows it when the group has no name.
+    pub host_name: String,
+    /// The version of the record of the group on the network.
+    pub protocol_version: i32,
 }
 
 /// An event of the group for the user. The UI translates it. Names and song data are data, not text of the UI.

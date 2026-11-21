@@ -1202,6 +1202,8 @@ impl Actor {
                         addresses: entry.service.addresses.clone(),
                         port: entry.service.port,
                         member_count: entry.record.member_count,
+                        host_name: entry.service.host_name.clone(),
+                        protocol_version: entry.record.version,
                         status: match entry.availability() {
                             Availability::Joinable => FoundGroupStatus::Joinable,
                             Availability::VersionMismatch => FoundGroupStatus::VersionMismatch,
