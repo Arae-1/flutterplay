@@ -20,8 +20,6 @@
 #include <functional>
 #include <memory>
 
-class QQuickItem;
-
 namespace Araeplay
 {
 class DiscoveryBrowserBackend;
@@ -226,7 +224,7 @@ public:
 
     /// The bar of the user interface got the new song. This is a step of the trace of the start (see StartTrace). It does nothing when the trace is off.
     /// The bar gives the item whose window shows the first frame after the update.
-    Q_INVOKABLE void traceBarUpdated(QQuickItem *bar);
+    Q_INVOKABLE void traceBarUpdated(const QVariant &bar);
     /// The cover image of the bar is loaded. This is a step of the trace of the start.
     Q_INVOKABLE void traceCoverShown();
 

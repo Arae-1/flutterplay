@@ -103,6 +103,8 @@ pub(crate) mod ffi {
         unsafe fn set_modes(self: Pin<&mut PlayQueueModel>, modes: *mut PlaybackModes);
         /// Take the updates of the core from now on. A second call does nothing.
         fn follow_updates(self: Pin<&mut PlayQueueModel>);
+        /// Send the commands of the calls to the core, through the forwarder of the playback object.
+        fn set_command_forwarder(self: Pin<&mut PlayQueueModel>);
 
         /// Ask the core to play the song of a row. Returns false for a row outside the queue.
         #[qinvokable]
@@ -277,7 +279,7 @@ impl PlayQueueModel {
         self.rust().state.current_index
     }
 
-    fn shuffle_value(&self) -> bool {
+    pub(crate) fn shuffle_value(&self) -> bool {
         self.rust().state.shuffle
     }
 
@@ -293,11 +295,17 @@ impl PlayQueueModel {
         self.send_command(Command::SetRepeat(to_queue_mode(repeat)));
     }
 
-    unsafe fn set_modes(mut self: Pin<&mut Self>, modes: *mut ffi::PlaybackModes) {
+    pub(crate) unsafe fn set_modes(mut self: Pin<&mut Self>, modes: *mut ffi::PlaybackModes) {
         self.as_mut().rust_mut().get_mut().modes = modes;
     }
 
-    fn follow_updates(mut self: Pin<&mut Self>) {
+    fn set_command_forwarder(self: Pin<&mut Self>) {
+        CxxQtType::rust_mut(self)
+            .get_mut()
+            .set_command_sender(crate::playback::command_forwarder());
+    }
+
+    pub(crate) fn follow_updates(mut self: Pin<&mut Self>) {
         if self.rust().registration.is_some() {
             return;
         }

@@ -1,0 +1,818 @@
+//! `Playback`, the playback object of the QML pages (QML name `Player`). It is the Rust port of the C++ class `Playback`
+//! (`src/ui/glue/playback.h`) for the members that QML uses. The rules are in `araeplay_desktop_logic::playback`.
+//!
+//! The object makes its children: the playback controller and the play queue (both with the modes), as the C++ class does. It sends the
+//! commands of the core: the list actions read the library first (the songs of the list, through `Core::songs`), then send the command of
+//! the queue with the song ids. The core takes the ids from its library cache, so an id that the cache does not have is dropped.
+//!
+//! The commands of the children (the views) go through one channel and one thread that forwards them to the core. The commands of this
+//! object go to the core at once, on the thread of the QML calls. The list actions run on one worker thread, so they keep their order.
+//!
+//! NAMES. The C++ class `Playback` is still in the program until the cutover ends, so this class is in the namespace `Araeplay::Rust`.
+
+use std::pin::Pin;
+use std::sync::mpsc::{self, Sender};
+
+use std::hash::{BuildHasher, Hasher};
+use std::sync::OnceLock;
+
+use araeplay_core::{Command, Core, CoreError, Notice, PageRequest, PlayerError, Update};
+use araeplay_desktop_logic::backend::message_of;
+use araeplay_desktop_logic::dispatcher::{Delta, Registration};
+use araeplay_desktop_logic::playback::{
+    FieldIn, MAX_CROSSFADE_SECONDS, MAX_LIST_SONGS, NoticeAction, QUEUE_WRITE_INTERVALS,
+    STREAM_BIT_RATES, ShufflePlan, clamp_crossfade_seconds, error_detail, is_queue_write_interval,
+    is_stream_bit_rate, list_window, notice_action, shuffle_plan, song_from_fields,
+    song_list_window, start_index,
+};
+use araeplay_desktop_logic::song_query::{ListKeys, SortValue, song_query_from_list};
+use araeplay_queue::ShuffleStyle;
+use araeplay_store::SortSpec;
+use araeplay_types::Song;
+use cxx_qt::{CxxQtType, Threading};
+use cxx_qt_lib::{QList, QMetaTypeType, QString, QVariant};
+use rand::SeedableRng;
+use rand::rngs::StdRng;
+
+use crate::backend::translate;
+use crate::qt_support::dispatcher::subscribe;
+use crate::qt_support::variant::VariantMap;
+use crate::runtime;
+use crate::search::block_on_core;
+use ffi::{
+    GroupPlayback, PlayQueueModel, PlaybackController, PlaybackModes, cannot_play_text,
+    make_play_queue_model, make_playback_controller, make_playback_modes, no_similar_songs_text,
+    no_song_can_play_text, not_available_offline_text, offline_skipped_text,
+    similar_songs_failed_text,
+};
+
+#[cxx_qt::bridge]
+pub(crate) mod ffi {
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/qstring.h");
+        type QString = cxx_qt_lib::QString;
+        include!("cxx-qt-lib/qvariant.h");
+        type QVariant = cxx_qt_lib::QVariant;
+        include!("cxx-qt-lib/core/qmap/qmap_QString_QVariant.h");
+        type QMap_QString_QVariant = cxx_qt_lib::QMap<cxx_qt_lib::QMapPair_QString_QVariant>;
+        include!("cxx-qt-lib/core/qlist/qlist_i32.h");
+        type QList_i32 = cxx_qt_lib::QList<i32>;
+        include!("cxx-qt-lib/core/qlist/qlist_QVariant.h");
+        type QList_QVariant = cxx_qt_lib::QList<cxx_qt_lib::QVariant>;
+    }
+
+    // The children and the group are C++ types of the other Rust objects (the group is not ported yet, S23).
+    unsafe extern "C++" {
+        include!("araeplay_desktop/src/playback_controller.cxxqt.h");
+        #[namespace = "Araeplay::Rust"]
+        type PlaybackController;
+        include!("araeplay_desktop/src/play_queue_model.cxxqt.h");
+        #[namespace = "Araeplay::Rust"]
+        type PlayQueueModel;
+        include!("araeplay_desktop/src/playback_modes.cxxqt.h");
+        #[namespace = "Araeplay::Rust"]
+        type PlaybackModes;
+        include!("ui/shim/playback.h");
+        #[namespace = "Araeplay"]
+        type GroupPlayback;
+    }
+
+    // The functions of the C++ shim (ui/shim/playback.h): the makers of the children, the texts, and the song values.
+    #[namespace = "Araeplay::Shim"]
+    unsafe extern "C++" {
+        include!("ui/shim/playback.h");
+        #[rust_name = "make_playback_controller"]
+        unsafe fn makePlaybackController(parent: *mut Playback) -> *mut PlaybackController;
+        #[rust_name = "make_play_queue_model"]
+        unsafe fn makePlayQueueModel(
+            parent: *mut Playback,
+            modes: *mut PlaybackModes,
+        ) -> *mut PlayQueueModel;
+        #[rust_name = "make_playback_modes"]
+        unsafe fn makePlaybackModes(parent: *mut Playback) -> *mut PlaybackModes;
+
+        /// The shuffle switch of the queue. False for a null queue.
+        #[rust_name = "queue_shuffles"]
+        unsafe fn queueShuffles(queue: *const PlayQueueModel) -> bool;
+        /// The shuffle style of the modes as the number of the enum (0 random, 1 by album, 2 weighted). 0 for a null object.
+        #[rust_name = "shuffle_style_of"]
+        unsafe fn shuffleStyleOf(modes: *const PlaybackModes) -> i32;
+
+        #[rust_name = "is_song"]
+        fn isSong(value: &QVariant) -> bool;
+        #[rust_name = "song_id"]
+        fn songId(value: &QVariant) -> QString;
+        #[rust_name = "song_fields_of"]
+        fn songFieldsOf(value: &QVariant, fields: &mut QMap_QString_QVariant);
+        #[rust_name = "list_keys_of"]
+        fn listKeysOf(list: &QMap_QString_QVariant, keys: &mut QMap_QString_QVariant);
+
+        #[rust_name = "cannot_play_text"]
+        fn cannotPlayText(detail: &QString) -> QString;
+        #[rust_name = "offline_skipped_text"]
+        fn offlineSkippedText(count: i32) -> QString;
+        #[rust_name = "no_song_can_play_text"]
+        fn noSongCanPlayText() -> QString;
+        #[rust_name = "no_similar_songs_text"]
+        fn noSimilarSongsText() -> QString;
+        #[rust_name = "not_available_offline_text"]
+        fn notAvailableOfflineText() -> QString;
+        #[rust_name = "similar_songs_failed_text"]
+        fn similarSongsFailedText(detail: &QString) -> QString;
+
+        #[rust_name = "trace_bar_updated"]
+        fn traceBarUpdated(bar: &QVariant);
+        #[rust_name = "trace_cover_shown"]
+        fn traceCoverShown();
+        #[rust_name = "quit_application"]
+        fn quitApplication();
+    }
+
+    #[auto_cxx_name]
+    unsafe extern "RustQt" {
+        #[qobject]
+        #[namespace = "Araeplay::Rust"]
+        #[qproperty(*mut PlaybackController, controller, READ)]
+        #[qproperty(*mut PlayQueueModel, queue, READ)]
+        #[qproperty(*mut GroupPlayback, group, READ)]
+        #[qproperty(i32, max_stream_bit_rate, READ = max_stream_bit_rate_value, WRITE = set_max_stream_bit_rate, NOTIFY = max_stream_bit_rate_changed)]
+        #[qproperty(QList_i32, stream_bit_rates, READ = stream_bit_rates_value, CONSTANT)]
+        #[qproperty(bool, restore_queue, READ = restore_queue_value, WRITE = set_restore_queue, NOTIFY = restore_queue_changed)]
+        #[qproperty(i32, queue_write_interval, READ = queue_write_interval_value, WRITE = set_queue_write_interval, NOTIFY = queue_write_interval_changed)]
+        #[qproperty(QList_i32, queue_write_intervals, READ = queue_write_intervals_value, CONSTANT)]
+        #[qproperty(i32, crossfade_seconds, READ = crossfade_seconds_value, WRITE = set_crossfade_seconds, NOTIFY = crossfade_seconds_changed)]
+        #[qproperty(i32, max_crossfade_seconds, READ = max_crossfade_seconds_value, CONSTANT)]
+        #[qproperty(QString, error_message, READ = error_message_value, NOTIFY = error_changed)]
+        type Playback = super::PlaybackRust;
+
+        #[qsignal]
+        fn offline_notice(self: Pin<&mut Playback>, text: &QString);
+        #[qsignal]
+        fn message(self: Pin<&mut Playback>, text: &QString);
+        #[qsignal]
+        fn error_changed(self: Pin<&mut Playback>);
+        /// Emitted when a group of this device needs a confirmation of the quit. A group is not ported yet (S23), so it is not emitted.
+        #[qsignal]
+        fn quit_confirmation_requested(self: Pin<&mut Playback>);
+        #[qsignal]
+        fn max_stream_bit_rate_changed(self: Pin<&mut Playback>);
+        #[qsignal]
+        fn restore_queue_changed(self: Pin<&mut Playback>);
+        #[qsignal]
+        fn queue_write_interval_changed(self: Pin<&mut Playback>);
+        #[qsignal]
+        fn crossfade_seconds_changed(self: Pin<&mut Playback>);
+
+        fn max_stream_bit_rate_value(self: &Playback) -> i32;
+        fn stream_bit_rates_value(self: &Playback) -> QList_i32;
+        fn restore_queue_value(self: &Playback) -> bool;
+        fn queue_write_interval_value(self: &Playback) -> i32;
+        fn queue_write_intervals_value(self: &Playback) -> QList_i32;
+        fn crossfade_seconds_value(self: &Playback) -> i32;
+        fn max_crossfade_seconds_value(self: &Playback) -> i32;
+        fn error_message_value(self: &Playback) -> QString;
+
+        fn set_max_stream_bit_rate(self: Pin<&mut Playback>, kbps: i32);
+        fn set_restore_queue(self: Pin<&mut Playback>, restore: bool);
+        fn set_queue_write_interval(self: Pin<&mut Playback>, seconds: i32);
+        fn set_crossfade_seconds(self: Pin<&mut Playback>, seconds: i32);
+
+        /// Replace the queue with a list and play from its first song.
+        #[qinvokable]
+        #[cxx_name = "play"]
+        fn play_list(self: Pin<&mut Playback>, list: &QMap_QString_QVariant);
+        /// Replace the queue with a list and play from the song in `row`.
+        #[qinvokable]
+        #[cxx_name = "play"]
+        fn play_list_at(self: Pin<&mut Playback>, list: &QMap_QString_QVariant, row: i32);
+        #[qinvokable]
+        fn shuffle_play(self: Pin<&mut Playback>, list: &QMap_QString_QVariant);
+        #[qinvokable]
+        fn play_next(self: Pin<&mut Playback>, list: &QMap_QString_QVariant);
+        #[qinvokable]
+        fn add_to_queue(self: Pin<&mut Playback>, list: &QMap_QString_QVariant);
+        /// Replace the queue with songs (Song values) and play from the first one.
+        #[qinvokable]
+        #[cxx_name = "playSongList"]
+        fn play_song_list(self: Pin<&mut Playback>, songs: &QList_QVariant);
+        /// Replace the queue with songs (Song values) and play from the song in `row`.
+        #[qinvokable]
+        #[cxx_name = "playSongList"]
+        fn play_song_list_at(self: Pin<&mut Playback>, songs: &QList_QVariant, row: i32);
+        /// Play the songs that are like the song of `id`, with or without a seed song.
+        #[qinvokable]
+        #[cxx_name = "playSimilar"]
+        fn play_similar(self: Pin<&mut Playback>, id: &QString);
+        #[qinvokable]
+        #[cxx_name = "playSimilar"]
+        fn play_similar_seeded(self: Pin<&mut Playback>, id: &QString, seed: &QVariant);
+        #[qinvokable]
+        fn play_song(self: Pin<&mut Playback>, song: &QVariant);
+        #[qinvokable]
+        fn play_song_next(self: Pin<&mut Playback>, song: &QVariant);
+        #[qinvokable]
+        fn add_song_to_queue(self: Pin<&mut Playback>, song: &QVariant);
+        #[qinvokable]
+        fn dismiss_error(self: Pin<&mut Playback>);
+        #[qinvokable]
+        fn trace_bar_updated(self: Pin<&mut Playback>, bar: &QVariant);
+        #[qinvokable]
+        fn trace_cover_shown(self: Pin<&mut Playback>);
+        #[qinvokable]
+        fn request_quit(self: Pin<&mut Playback>);
+    }
+
+    impl cxx_qt::Initialize for Playback {}
+    impl cxx_qt::Threading for Playback {}
+}
+
+pub use ffi::Playback;
+
+/// The state of the object. The children are owned by the object (they are its Qt children).
+pub struct PlaybackRust {
+    controller: *mut PlaybackController,
+    queue: *mut PlayQueueModel,
+    /// The group is not ported yet (S23). It stays null, as the C++ class has it before the group starts.
+    group: *mut GroupPlayback,
+    modes: *mut PlaybackModes,
+    /// True while a server is set up (the session is Ready).
+    has_server: bool,
+    /// True in offline mode (the offline state of the core).
+    offline: bool,
+    max_stream_bit_rate: i32,
+    restore_queue: bool,
+    queue_write_interval: i32,
+    crossfade_seconds: i32,
+    error_message: QString,
+    /// The list actions run on this thread, in the order of the calls.
+    lists: Option<Sender<ListJob>>,
+    registration: Option<Registration>,
+}
+
+impl Default for PlaybackRust {
+    fn default() -> Self {
+        // The values start as the C++ class starts (playback.h): the queue is restored, the queue is written every 15 seconds,
+        // the stream has no bit rate limit, and the crossfade is off.
+        Self {
+            controller: std::ptr::null_mut(),
+            queue: std::ptr::null_mut(),
+            group: std::ptr::null_mut(),
+            modes: std::ptr::null_mut(),
+            has_server: false,
+            offline: false,
+            max_stream_bit_rate: 0,
+            restore_queue: true,
+            queue_write_interval: 15,
+            crossfade_seconds: 0,
+            error_message: QString::default(),
+            lists: None,
+            registration: None,
+        }
+    }
+}
+
+/// One job of the list worker: it reads the library and sends the command.
+type ListJob = Box<dyn FnOnce() + Send>;
+
+/// The actions of a list (C++ `Playback::Mode`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ListMode {
+    Play,
+    ShufflePlay,
+    PlayNext,
+    Append,
+}
+
+/// The updates that this object takes. The deltas keep their order: each one is a feed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlaybackDelta(Vec<PlaybackFeed>);
+
+#[derive(Debug, Clone, PartialEq)]
+enum PlaybackFeed {
+    /// A server is set up (`true`) or not.
+    Server(bool),
+    Offline(bool),
+    /// The player state: the error of the player, or no error.
+    Player(Option<PlayerError>),
+    Notice(Notice),
+    SimilarFailed(CoreError),
+}
+
+impl Delta for PlaybackDelta {
+    fn merge(&mut self, newer: Self) {
+        self.0.extend(newer.0);
+    }
+}
+
+fn playback_delta(update: &Update) -> Option<PlaybackDelta> {
+    let feed = match update {
+        Update::Session(state) => {
+            PlaybackFeed::Server(state.phase == araeplay_core::SessionPhase::Ready)
+        }
+        Update::Offline(state) => PlaybackFeed::Offline(state.is_offline()),
+        Update::Player(state) => PlaybackFeed::Player(state.error.clone()),
+        Update::Notice(notice) => {
+            notice_action(notice)?;
+            PlaybackFeed::Notice(notice.clone())
+        }
+        Update::SimilarSongsFailed(error) => PlaybackFeed::SimilarFailed(error.clone()),
+        _ => return None,
+    };
+    Some(PlaybackDelta(vec![feed]))
+}
+
+fn apply_feeds(mut object: Pin<&mut Playback>, delta: PlaybackDelta) {
+    for feed in delta.0 {
+        match feed {
+            PlaybackFeed::Server(has_server) => {
+                CxxQtType::rust_mut(object.as_mut()).get_mut().has_server = has_server;
+            }
+            PlaybackFeed::Offline(offline) => {
+                CxxQtType::rust_mut(object.as_mut()).get_mut().offline = offline;
+            }
+            PlaybackFeed::Player(error) => {
+                let text = match error {
+                    Some(error) => cannot_play_text(&QString::from(error_detail(&error))),
+                    None => QString::default(),
+                };
+                set_error_text(object.as_mut(), text);
+            }
+            PlaybackFeed::Notice(notice) => match notice_action(&notice) {
+                Some(NoticeAction::SongsSkipped(count)) => {
+                    let text = offline_skipped_text(count);
+                    object.as_mut().offline_notice(&text);
+                }
+                Some(NoticeAction::NoSongCanPlay) => {
+                    let text = no_song_can_play_text();
+                    object.as_mut().offline_notice(&text);
+                }
+                Some(NoticeAction::NoSimilarSongs) => {
+                    let text = no_similar_songs_text();
+                    object.as_mut().message(&text);
+                }
+                None => {}
+            },
+            PlaybackFeed::SimilarFailed(error) => {
+                let detail = message_of(&error);
+                let text = similar_songs_failed_text(&translate(
+                    detail.text,
+                    &detail.detail,
+                    detail.number,
+                ));
+                object.as_mut().message(&text);
+            }
+        }
+    }
+}
+
+fn set_error_text(mut object: Pin<&mut Playback>, text: QString) {
+    if object.rust().error_message == text {
+        return;
+    }
+    CxxQtType::rust_mut(object.as_mut()).get_mut().error_message = text;
+    object.as_mut().error_changed();
+}
+
+/// Send a command to the core. Nothing happens before the core starts.
+fn send(command: Command) {
+    if let Some(core) = runtime::core() {
+        core.send(command);
+    }
+}
+
+/// The sender of the commands of the views. The views get it when they are made (see `set_command_forwarder`). The thread that
+/// forwards the commands to the core starts with the first call.
+static COMMAND_FORWARDER: OnceLock<Sender<Command>> = OnceLock::new();
+
+/// The sender of the commands of the views. The first call starts the thread that forwards them to the core.
+pub(crate) fn command_forwarder() -> Sender<Command> {
+    COMMAND_FORWARDER
+        .get_or_init(|| {
+            let (sender, receiver) = mpsc::channel::<Command>();
+            std::thread::spawn(move || {
+                while let Ok(command) = receiver.recv() {
+                    send(command);
+                }
+            });
+            sender
+        })
+        .clone()
+}
+
+/// The thread of the list actions. It runs one job after the other, so the commands of the lists keep the order of the calls.
+fn spawn_list_worker() -> Sender<ListJob> {
+    let (sender, receiver) = mpsc::channel::<ListJob>();
+    std::thread::spawn(move || {
+        while let Ok(job) = receiver.recv() {
+            job();
+        }
+    });
+    sender
+}
+
+fn text_of(map: &VariantMap, name: &str) -> String {
+    map.get(&QString::from(name))
+        .and_then(|value| value.value::<QString>())
+        .map(|text| String::from(&text))
+        .unwrap_or_default()
+}
+
+fn flag_of(map: &VariantMap, name: &str) -> bool {
+    map.get(&QString::from(name))
+        .and_then(|value| value.value::<bool>())
+        .unwrap_or(false)
+}
+
+/// The keys of a list, as the library query takes them (C++ `songQueryFromList`). A shuffle play reads the songs in random order.
+fn list_keys_of(list: &VariantMap, shuffle: bool) -> ListKeys {
+    let mut keys = VariantMap::default();
+    ffi::list_keys_of(list, &mut keys);
+    let sort = if shuffle {
+        SortValue::Spec(SortSpec::new("random", false))
+    } else if flag_of(&keys, "sortIsSpec") {
+        SortValue::Spec(SortSpec::new(
+            text_of(&keys, "sortField"),
+            flag_of(&keys, "sortDescending"),
+        ))
+    } else {
+        SortValue::Text(text_of(&keys, "sortField"))
+    };
+    ListKeys {
+        album_id: text_of(&keys, "albumId"),
+        artist_id: text_of(&keys, "artistId"),
+        genre: text_of(&keys, "genre"),
+        playlist_id: text_of(&keys, "playlistId"),
+        starred_only: flag_of(&keys, "starredOnly"),
+        sort: Some(sort),
+    }
+}
+
+/// The value of a field of a song gadget, with the type that the gadget gives it.
+fn field_in(fields: &VariantMap, name: &str) -> Option<FieldIn> {
+    let value = fields.get(&QString::from(name))?;
+    match value.type_id() {
+        QMetaTypeType::Bool => value.value::<bool>().map(FieldIn::Bool),
+        QMetaTypeType::Int => value.value::<i32>().map(FieldIn::Int),
+        QMetaTypeType::LongLong => value.value::<i64>().map(FieldIn::Long),
+        QMetaTypeType::Double => value.value::<f64>().map(FieldIn::Real),
+        QMetaTypeType::QString => value
+            .value::<QString>()
+            .map(|text| FieldIn::Text(String::from(&text))),
+        _ => None,
+    }
+}
+
+/// The song of a Song value (the gadget of the library). The caller checks it with `is_song` first.
+fn song_of(value: &QVariant) -> Song {
+    let mut fields = VariantMap::default();
+    ffi::song_fields_of(value, &mut fields);
+    song_from_fields(|name| field_in(&fields, name))
+}
+
+fn ids_of(songs: &[Song]) -> Vec<String> {
+    songs.iter().map(|song| song.id.clone()).collect()
+}
+
+/// The count and the songs of a list: the count first (C++ `count`), then the songs from the first row of the window (C++ `fetch`).
+/// Returns None when the core cannot read the library (no server, or an error).
+fn read_list(core: &Core, keys: &ListKeys, offline: bool, row: i32) -> Option<(Vec<Song>, i32)> {
+    let query = song_query_from_list(keys, offline);
+    let counted = block_on_core(core.songs(
+        query.clone(),
+        PageRequest {
+            offset: 0,
+            limit: 1,
+        },
+    ))
+    .ok()?;
+    let (first, start) = list_window(counted.total_count, row);
+    let page = block_on_core(core.songs(
+        query,
+        PageRequest {
+            offset: first,
+            limit: MAX_LIST_SONGS,
+        },
+    ))
+    .ok()?;
+    Some((page.items, start))
+}
+
+/// Send the command of a list action with the songs that the library gave (C++ `applySongs`).
+fn deliver(songs: &[Song], start: i32, mode: ListMode, queue_shuffles: bool, style: ShuffleStyle) {
+    if songs.is_empty() {
+        return;
+    }
+    match mode {
+        ListMode::Play => send(Command::Play {
+            song_ids: ids_of(songs),
+            start: start_index(start),
+        }),
+        ListMode::ShufflePlay => {
+            let mut rng = shuffle_rng();
+            match shuffle_plan(songs, queue_shuffles, style, &mut rng) {
+                ShufflePlan::QueueShuffles { start } => send(Command::Play {
+                    song_ids: ids_of(songs),
+                    start,
+                }),
+                ShufflePlan::Reordered(order) => {
+                    let shuffled: Vec<Song> =
+                        order.iter().map(|&index| songs[index].clone()).collect();
+                    send(Command::Play {
+                        song_ids: ids_of(&shuffled),
+                        start: 0,
+                    });
+                }
+            }
+        }
+        ListMode::PlayNext => send(Command::QueuePlayNext {
+            song_ids: ids_of(songs),
+        }),
+        ListMode::Append => send(Command::QueueAppend {
+            song_ids: ids_of(songs),
+        }),
+    }
+}
+
+/// The shuffle style of the number of the enum of the modes (see `ffi::shuffle_style_of`).
+fn style_of_number(number: i32) -> ShuffleStyle {
+    match number {
+        1 => ShuffleStyle::ByAlbum,
+        2 => ShuffleStyle::Weighted,
+        _ => ShuffleStyle::Random,
+    }
+}
+
+fn song_gadget_ids(values: &[QVariant]) -> Vec<bool> {
+    values.iter().map(ffi::is_song).collect()
+}
+
+/// A generator of the shuffle, seeded from the hash state of the process (the queue seeds its generator the same way).
+fn shuffle_rng() -> StdRng {
+    StdRng::seed_from_u64(std::hash::RandomState::new().build_hasher().finish())
+}
+
+fn stream_bit_rates() -> QList<i32> {
+    let mut list = QList::<i32>::default();
+    for rate in STREAM_BIT_RATES {
+        list.append(rate);
+    }
+    list
+}
+
+fn queue_write_intervals() -> QList<i32> {
+    let mut list = QList::<i32>::default();
+    for seconds in QUEUE_WRITE_INTERVALS {
+        list.append(seconds);
+    }
+    list
+}
+
+impl Playback {
+    fn max_stream_bit_rate_value(&self) -> i32 {
+        self.rust().max_stream_bit_rate
+    }
+
+    fn stream_bit_rates_value(&self) -> QList<i32> {
+        stream_bit_rates()
+    }
+
+    fn restore_queue_value(&self) -> bool {
+        self.rust().restore_queue
+    }
+
+    fn queue_write_interval_value(&self) -> i32 {
+        self.rust().queue_write_interval
+    }
+
+    fn queue_write_intervals_value(&self) -> QList<i32> {
+        queue_write_intervals()
+    }
+
+    fn crossfade_seconds_value(&self) -> i32 {
+        self.rust().crossfade_seconds
+    }
+
+    fn max_crossfade_seconds_value(&self) -> i32 {
+        MAX_CROSSFADE_SECONDS
+    }
+
+    fn error_message_value(&self) -> QString {
+        self.rust().error_message.clone()
+    }
+
+    /// A value that is not in `streamBitRates` does nothing. The core applies the new limit to the next file.
+    fn set_max_stream_bit_rate(mut self: Pin<&mut Self>, kbps: i32) {
+        if kbps == self.rust().max_stream_bit_rate || !is_stream_bit_rate(kbps) {
+            return;
+        }
+        CxxQtType::rust_mut(self.as_mut())
+            .get_mut()
+            .max_stream_bit_rate = kbps;
+        send(Command::SetMaxStreamBitRate(kbps));
+        self.as_mut().max_stream_bit_rate_changed();
+    }
+
+    fn set_restore_queue(mut self: Pin<&mut Self>, restore: bool) {
+        if restore == self.rust().restore_queue {
+            return;
+        }
+        CxxQtType::rust_mut(self.as_mut()).get_mut().restore_queue = restore;
+        send(Command::SetRestoreQueue(restore));
+        self.as_mut().restore_queue_changed();
+    }
+
+    /// A value that is not in `queueWriteIntervals` does nothing.
+    fn set_queue_write_interval(mut self: Pin<&mut Self>, seconds: i32) {
+        if seconds == self.rust().queue_write_interval || !is_queue_write_interval(seconds) {
+            return;
+        }
+        CxxQtType::rust_mut(self.as_mut())
+            .get_mut()
+            .queue_write_interval = seconds;
+        send(Command::SetQueueWriteInterval(seconds));
+        self.as_mut().queue_write_interval_changed();
+    }
+
+    fn set_crossfade_seconds(mut self: Pin<&mut Self>, seconds: i32) {
+        let seconds = clamp_crossfade_seconds(seconds);
+        if seconds == self.rust().crossfade_seconds {
+            return;
+        }
+        CxxQtType::rust_mut(self.as_mut())
+            .get_mut()
+            .crossfade_seconds = seconds;
+        send(Command::SetCrossfadeSeconds(seconds));
+        self.as_mut().crossfade_seconds_changed();
+    }
+
+    /// Start a list action. The count and the songs are read on the list thread; the command follows them.
+    fn start_list(&self, list: &VariantMap, row: i32, mode: ListMode) {
+        let state = self.rust();
+        let Some(lists) = state.lists.clone() else {
+            return;
+        };
+        let shuffle = mode == ListMode::ShufflePlay;
+        let keys = list_keys_of(list, shuffle);
+        let offline = state.offline;
+        // The queue and the modes are the objects of this playback, so the switch and the style are read here, at the call.
+        // SAFETY: the queue and the modes are the children of this object. They live as long as it does.
+        let (queue_shuffles, style) = unsafe {
+            (
+                ffi::queue_shuffles(state.queue),
+                style_of_number(ffi::shuffle_style_of(state.modes)),
+            )
+        };
+        let job: ListJob = Box::new(move || {
+            let Some(core) = runtime::core() else {
+                return;
+            };
+            if let Some((songs, start)) = read_list(&core, &keys, offline, row) {
+                deliver(&songs, start, mode, queue_shuffles, style);
+            }
+        });
+        let _ = lists.send(job);
+    }
+
+    fn play_list(self: Pin<&mut Self>, list: &VariantMap) {
+        self.start_list(list, 0, ListMode::Play);
+    }
+
+    fn play_list_at(self: Pin<&mut Self>, list: &VariantMap, row: i32) {
+        self.start_list(list, row, ListMode::Play);
+    }
+
+    fn shuffle_play(self: Pin<&mut Self>, list: &VariantMap) {
+        self.start_list(list, 0, ListMode::ShufflePlay);
+    }
+
+    fn play_next(self: Pin<&mut Self>, list: &VariantMap) {
+        self.start_list(list, 0, ListMode::PlayNext);
+    }
+
+    fn add_to_queue(self: Pin<&mut Self>, list: &VariantMap) {
+        self.start_list(list, 0, ListMode::Append);
+    }
+
+    /// The songs of a list of Song values. A value that is not a song is not in the queue; the row counts the songs (C++ `playSongList`).
+    fn play_song_list_at(self: Pin<&mut Self>, songs: &QList<QVariant>, row: i32) {
+        let values: Vec<QVariant> = songs.iter().cloned().collect();
+        let (indexes, start) = song_list_window(&song_gadget_ids(&values), row);
+        let ids: Vec<String> = indexes
+            .iter()
+            .map(|&index| String::from(&ffi::song_id(&values[index])))
+            .collect();
+        if ids.is_empty() {
+            return;
+        }
+        send(Command::Play {
+            song_ids: ids,
+            start,
+        });
+    }
+
+    fn play_song_list(self: Pin<&mut Self>, songs: &QList<QVariant>) {
+        self.play_song_list_at(songs, 0);
+    }
+
+    fn play_song(self: Pin<&mut Self>, song: &QVariant) {
+        if ffi::is_song(song) {
+            send(Command::Play {
+                song_ids: vec![String::from(&ffi::song_id(song))],
+                start: 0,
+            });
+        }
+    }
+
+    fn play_song_next(self: Pin<&mut Self>, song: &QVariant) {
+        if ffi::is_song(song) {
+            send(Command::QueuePlayNext {
+                song_ids: vec![String::from(&ffi::song_id(song))],
+            });
+        }
+    }
+
+    fn add_song_to_queue(self: Pin<&mut Self>, song: &QVariant) {
+        if ffi::is_song(song) {
+            send(Command::QueueAppend {
+                song_ids: vec![String::from(&ffi::song_id(song))],
+            });
+        }
+    }
+
+    /// Play the songs that are like the song of `id`. A seed song comes first. Without a server the call does nothing. In offline mode
+    /// the call tells it and asks nothing (C++ `playSimilar`).
+    fn similar(mut self: Pin<&mut Self>, id: &QString, seed: Option<&QVariant>) {
+        let id = String::from(id);
+        let (has_server, offline) = {
+            let state = self.rust();
+            (state.has_server, state.offline)
+        };
+        if id.is_empty() || !has_server {
+            return;
+        }
+        if offline {
+            let text = not_available_offline_text();
+            self.as_mut().message(&text);
+            return;
+        }
+        let seed = seed
+            .filter(|value| ffi::is_song(value))
+            .map(|value| Box::new(song_of(value)));
+        send(Command::PlaySimilar { id, seed });
+    }
+
+    fn play_similar(self: Pin<&mut Self>, id: &QString) {
+        self.similar(id, None);
+    }
+
+    fn play_similar_seeded(self: Pin<&mut Self>, id: &QString, seed: &QVariant) {
+        self.similar(id, Some(seed));
+    }
+
+    /// Clear the error at once. The core clears its own error too (`DismissPlayerError`).
+    fn dismiss_error(mut self: Pin<&mut Self>) {
+        set_error_text(self.as_mut(), QString::default());
+        send(Command::DismissPlayerError);
+    }
+
+    fn trace_bar_updated(self: Pin<&mut Self>, bar: &QVariant) {
+        ffi::trace_bar_updated(bar);
+    }
+
+    fn trace_cover_shown(self: Pin<&mut Self>) {
+        ffi::trace_cover_shown();
+    }
+
+    /// The quit. The group that ends with the quit is not ported yet (S23), so the quit always runs. The core writes its state when the
+    /// application ends (`AppEntry::shutdown`).
+    fn request_quit(self: Pin<&mut Self>) {
+        ffi::quit_application();
+    }
+}
+
+impl cxx_qt::Initialize for Playback {
+    fn initialize(mut self: Pin<&mut Self>) {
+        let this: *mut Playback = {
+            // SAFETY: the pointer is only used as the parent of the children. The object does not move.
+            unsafe { self.as_mut().get_unchecked_mut() as *mut Playback }
+        };
+        // SAFETY: `this` is the object in its constructor. The children are made as its children, as the C++ class makes its objects.
+        // The modes first: the queue holds them. Each child sets its command forwarder and takes the updates of the core (C++ makers).
+        let (controller, queue, modes) = unsafe {
+            let modes = make_playback_modes(this);
+            (
+                make_playback_controller(this),
+                make_play_queue_model(this, modes),
+                modes,
+            )
+        };
+        let registration = subscribe(self.qt_thread(), playback_delta, apply_feeds);
+        let lists = spawn_list_worker();
+        let state = CxxQtType::rust_mut(self.as_mut()).get_mut();
+        state.controller = controller;
+        state.queue = queue;
+        state.modes = modes;
+        state.lists = Some(lists);
+        state.registration = Some(registration);
+    }
+}

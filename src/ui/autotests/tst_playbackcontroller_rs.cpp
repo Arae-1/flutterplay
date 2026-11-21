@@ -36,9 +36,11 @@ void flush()
 }
 
 /// The player state as the core sends it. An empty song id is no song.
-void feed(bool playing, const char *songId, qint64 positionMs, qint64 durationMs, int volume, double speed, bool hasNext)
+void feed(bool playing, const char *songId, qint64 positionMs, qint64 durationMs, int volume, double speed, bool hasNext,
+          bool speedLocked = false, bool pitchCorrection = true)
 {
-    Araeplay::Testing::playback_feed_state(playing, ::rust::Str(songId), positionMs, durationMs, volume, speed, hasNext);
+    Araeplay::Testing::playback_feed_state(playing, ::rust::Str(songId), positionMs, durationMs, volume, speed, hasNext, speedLocked,
+                                           pitchCorrection);
     flush();
 }
 } // namespace
@@ -165,6 +167,31 @@ private Q_SLOTS:
         QCOMPARE(commands(), QString());
     }
 
+    /// The group owns the speed while it plays: the user cannot change the speed or the pitch correction. When the group lets go, the
+    /// speed of the user is back. The core sends the lock and the values; the view sends no command while the speed is locked.
+    void theGroupOwnsTheSpeedAndTheUserSpeedReturns()
+    {
+        Rust::PlaybackController controller;
+        controller.followUpdates();
+        controller.recordCommands();
+        feed(true, "a", 0, 180000, 100, 2.0, false, false, false);
+        QCOMPARE(controller.property("speedLocked").toBool(), false);
+
+        feed(true, "a", 0, 180000, 100, 2.0, false, true, false);
+        QCOMPARE(controller.property("speedLocked").toBool(), true);
+        controller.setProperty("speed", 3.0);
+        controller.setProperty("pitchCorrection", true);
+        QCOMPARE(commands(), QString());
+        QCOMPARE(controller.property("speed").toDouble(), 2.0);
+        QCOMPARE(controller.property("pitchCorrection").toBool(), false);
+
+        // The lock ends: the speed of the user is back, and the view sends the speed of the user again on a change.
+        feed(true, "a", 0, 180000, 100, 2.0, false, false, false);
+        QCOMPARE(controller.property("speedLocked").toBool(), false);
+        controller.setProperty("speed", 3.0);
+        QCOMPARE(commands(), QStringLiteral("SetSpeed(3.0)"));
+    }
+
     void setRepeatSendsTheModeOfTheQueue()
     {
         Rust::PlaybackController controller;
@@ -175,62 +202,30 @@ private Q_SLOTS:
         QCOMPARE(commands(), QStringLiteral("SetRepeat(All) | SetRepeat(Off)"));
     }
 
-    /// The contract of the view is the contract of the C++ class (PlaybackController.json), without the members that the Rust view
-    /// omits (PlaybackController.rust-omit.json). The omit file gives each member a reason.
+    /// The contract of the view is the contract of the C++ class (PlaybackController.json), with the members of the omit and add file
+    /// (PlaybackController.rust-omit.json). Each entry of the file has a reason; checkRustDelta gives the first broken rule.
     void theContractOfPlaybackControllerStaysTheSame()
     {
         Rust::PlaybackController controller;
         QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/PlaybackController.json"));
         QVERIFY2(file.open(QIODevice::ReadOnly), "PlaybackController.json");
-        QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
-        golden.remove(QStringLiteral("qml"));
+        const QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
 
         QFile omitFile(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/PlaybackController.rust-omit.json"));
         QVERIFY2(omitFile.open(QIODevice::ReadOnly), "PlaybackController.rust-omit.json");
-        const QJsonArray omitted = QJsonDocument::fromJson(omitFile.readAll()).object().value(QStringLiteral("members")).toArray();
-        for (const QJsonValue &entry : omitted) {
-            const QJsonObject member = entry.toObject();
-            QVERIFY2(!member.value(QStringLiteral("reason")).toString().isEmpty(), qPrintable(member.value(QStringLiteral("name")).toString()));
-        }
+        const QJsonObject delta = QJsonDocument::fromJson(omitFile.readAll()).object();
 
-        QJsonObject actual = Testing::dumpContract(Rust::PlaybackController::staticMetaObject);
-        // Remove the omitted members from the golden contract. Each omitted name must be in the golden contract, and not in the Rust one.
-        for (const QJsonValue &entry : omitted) {
-            const QString name = entry.toObject().value(QStringLiteral("name")).toString();
-            const QString kind = entry.toObject().value(QStringLiteral("kind")).toString();
-            const QString key = kind == QLatin1String("property") ? QStringLiteral("properties") : QStringLiteral("signals");
-            QJsonArray kept;
-            bool found = false;
-            for (const QJsonValue &item : golden.value(key).toArray()) {
-                const QString itemName = item.toObject().value(kind == QLatin1String("property") ? QStringLiteral("name") : QStringLiteral("signature")).toString().section(QLatin1Char('('), 0, 0);
-                if (itemName == name) {
-                    found = true;
-                    continue;
-                }
-                kept.append(item);
-            }
-            QVERIFY2(found, qPrintable(QStringLiteral("omitted member missing from the golden contract: ") + name));
-            golden.insert(key, kept);
-            QJsonArray actualItems;
-            for (const QJsonValue &item : actual.value(key).toArray()) {
-                const QString itemName = item.toObject().value(kind == QLatin1String("property") ? QStringLiteral("name") : QStringLiteral("signature")).toString().section(QLatin1Char('('), 0, 0);
-                QVERIFY2(itemName != name, qPrintable(QStringLiteral("omitted member present in the Rust object: ") + name));
-            }
-        }
+        const QJsonObject actual = Testing::dumpContract(Rust::PlaybackController::staticMetaObject);
+        QJsonObject cppPart;
+        QJsonObject rustPart;
+        const QString problem = Testing::checkRustDelta(golden, actual, delta, &cppPart, &rustPart);
+        QVERIFY2(problem.isEmpty(), qPrintable(problem));
 
-        // The enums are compared on their own below. Everything else must be the same.
-        const QJsonArray goldenEnums = golden.value(QStringLiteral("enums")).toArray();
-        const QJsonArray actualEnums = actual.value(QStringLiteral("enums")).toArray();
-        golden.remove(QStringLiteral("enums"));
-        actual.remove(QStringLiteral("enums"));
-        const QByteArray goldenText = QJsonDocument(golden).toJson();
-        const QByteArray actualText = QJsonDocument(actual).toJson();
-        QCOMPARE(QString::fromUtf8(actualText).split(QLatin1Char('\n')), QString::fromUtf8(goldenText).split(QLatin1Char('\n')));
-
-        // Known difference: the Rust view takes RepeatMode in setRepeat. cxx-qt 0.10 cannot take the enum of the queue object, so the
-        // Rust PlaybackController declares its own RepeatMode, and its contract has one enum more than the C++ class. Decision pending.
-        QEXPECT_FAIL("", "Known: the Rust PlaybackController declares RepeatMode for setRepeat; the C++ class has no enum.", Continue);
-        QCOMPARE(actualEnums.size(), goldenEnums.size());
+        // The registration (the "qml" key) is not a member of the view. It is compared in tst_qmlcontract.
+        cppPart.remove(QStringLiteral("qml"));
+        rustPart.remove(QStringLiteral("qml"));
+        QCOMPARE(QString::fromUtf8(QJsonDocument(rustPart).toJson()).split(QLatin1Char('\n')),
+                 QString::fromUtf8(QJsonDocument(cppPart).toJson()).split(QLatin1Char('\n')));
     }
 };
 

@@ -10,6 +10,9 @@
 
 use std::pin::Pin;
 
+use std::sync::mpsc::Sender;
+
+use araeplay_core::Command;
 use araeplay_queue::{PlaybackModes as Modes, ShuffleStyle};
 use cxx_qt::CxxQtType;
 
@@ -52,15 +55,34 @@ mod ffi {
         fn set_auto_continue(self: Pin<&mut PlaybackModes>, auto_continue: bool);
         /// The count is limited to the range from 1 to 10.
         fn set_repeat_count(self: Pin<&mut PlaybackModes>, count: i32);
+
+        /// Send the changes to the core, through the forwarder of the playback object.
+        fn set_command_forwarder(self: Pin<&mut PlaybackModes>);
     }
 }
 
 pub use ffi::PlaybackModes;
 
-/// The state of the object: the values of the play modes.
+/// The state of the object: the values of the play modes. A change also goes to the core as a command, once the sender is set
+/// (the playback object sets it at its start).
 #[derive(Default)]
 pub struct PlaybackModesRust {
     modes: Modes,
+    command_sender: Option<Sender<Command>>,
+}
+
+impl PlaybackModesRust {
+    /// Set the sender of the commands. The playback object calls it through the Rust side; the QML pages never do.
+    pub fn set_command_sender(&mut self, sender: Sender<Command>) {
+        self.command_sender = Some(sender);
+    }
+
+    fn send_command(&self, command: Command) {
+        if let Some(sender) = &self.command_sender {
+            // A closed receiver means the core is gone. Nothing to do then.
+            let _ = sender.send(command);
+        }
+    }
 }
 
 fn to_rules(style: ffi::PlaybackModesShuffleStyle) -> ShuffleStyle {
@@ -97,50 +119,42 @@ impl PlaybackModes {
         self.rust().modes.repeat_count()
     }
 
-    fn set_stop_after_current(mut self: Pin<&mut Self>, stop: bool) {
-        if self
-            .as_mut()
-            .rust_mut()
+    fn set_command_forwarder(self: Pin<&mut Self>) {
+        CxxQtType::rust_mut(self)
             .get_mut()
-            .modes
-            .set_stop_after_current(stop)
-        {
+            .set_command_sender(crate::playback::command_forwarder());
+    }
+
+    fn set_stop_after_current(mut self: Pin<&mut Self>, stop: bool) {
+        let state = self.as_mut().rust_mut().get_mut();
+        if state.modes.set_stop_after_current(stop) {
+            state.send_command(Command::SetStopAfterCurrent(stop));
             self.as_mut().stop_after_current_changed();
         }
     }
 
     fn set_shuffle_style(mut self: Pin<&mut Self>, style: ffi::PlaybackModesShuffleStyle) {
-        if self
-            .as_mut()
-            .rust_mut()
-            .get_mut()
-            .modes
-            .set_shuffle_style(to_rules(style))
-        {
+        let style = to_rules(style);
+        let state = self.as_mut().rust_mut().get_mut();
+        if state.modes.set_shuffle_style(style) {
+            state.send_command(Command::SetShuffleStyle(style));
             self.as_mut().shuffle_style_changed();
         }
     }
 
     fn set_auto_continue(mut self: Pin<&mut Self>, auto_continue: bool) {
-        if self
-            .as_mut()
-            .rust_mut()
-            .get_mut()
-            .modes
-            .set_auto_continue(auto_continue)
-        {
+        let state = self.as_mut().rust_mut().get_mut();
+        if state.modes.set_auto_continue(auto_continue) {
+            state.send_command(Command::SetAutoContinue(auto_continue));
             self.as_mut().auto_continue_changed();
         }
     }
 
     fn set_repeat_count(mut self: Pin<&mut Self>, count: i32) {
-        if self
-            .as_mut()
-            .rust_mut()
-            .get_mut()
-            .modes
-            .set_repeat_count(count)
-        {
+        let state = self.as_mut().rust_mut().get_mut();
+        if state.modes.set_repeat_count(count) {
+            // The count that the rules keep (the range from 1 to 10) goes to the core.
+            state.send_command(Command::SetRepeatCount(state.modes.repeat_count()));
             self.as_mut().repeat_count_changed();
         }
     }

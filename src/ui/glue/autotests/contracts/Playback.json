@@ -60,7 +60,7 @@
         },
         {
             "returns": "void",
-            "signature": "traceBarUpdated()"
+            "signature": "traceBarUpdated(QVariant)"
         },
         {
             "returns": "void",

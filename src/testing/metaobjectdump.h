@@ -190,4 +190,114 @@ inline QJsonObject dumpRoles(const QAbstractItemModel &model)
     }
     return roles;
 }
+/// The rules of a Rust contract file (`<Type>.rust-omit.json`). The file has two lists. "omit" holds the members that the C++ contract
+/// has and the Rust object does not have. "add" holds the members that the Rust object has and the C++ contract does not have. Each entry
+/// has a kind ("property", "signal", "method", or "enum"), a name, and a reason. An entry that breaks a rule is an error:
+/// an omitted member that the Rust object has, an added member that the Rust object does not have, a member that is in neither
+/// contract, an unknown kind, or an entry without a reason.
+
+/// The list of a contract that holds the members of a kind. Empty for an unknown kind.
+inline QString contractListOf(const QString &kind)
+{
+    if (kind == QLatin1String("property")) {
+        return QStringLiteral("properties");
+    }
+    if (kind == QLatin1String("signal")) {
+        return QStringLiteral("signals");
+    }
+    if (kind == QLatin1String("method")) {
+        return QStringLiteral("methods");
+    }
+    if (kind == QLatin1String("enum")) {
+        return QStringLiteral("enums");
+    }
+    return {};
+}
+
+/// The name of a member of a contract. A signal and a method are named by their signature without the arguments.
+inline QString contractMemberName(const QJsonObject &item, const QString &kind)
+{
+    if (kind == QLatin1String("property") || kind == QLatin1String("enum")) {
+        return item.value(QStringLiteral("name")).toString();
+    }
+    return item.value(QStringLiteral("signature")).toString().section(QLatin1Char('('), 0, 0);
+}
+
+/// True when the contract has a member of the kind and the name.
+inline bool hasContractMember(const QJsonObject &contract, const QString &kind, const QString &name)
+{
+    for (const QJsonValue &item : contract.value(contractListOf(kind)).toArray()) {
+        if (contractMemberName(item.toObject(), kind) == name) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// The contract without the members of the kind and the name.
+inline QJsonObject withoutContractMember(const QJsonObject &contract, const QString &kind, const QString &name)
+{
+    QJsonObject result = contract;
+    QJsonArray kept;
+    for (const QJsonValue &item : contract.value(contractListOf(kind)).toArray()) {
+        if (contractMemberName(item.toObject(), kind) != name) {
+            kept.append(item);
+        }
+    }
+    result.insert(contractListOf(kind), kept);
+    return result;
+}
+
+/// Check the rules of the omit and add lists against the C++ contract and the Rust contract. Returns the first problem as text, or an empty
+/// text when the rules hold. On success, "cppOut" is the C++ contract without the omitted members, and "rustOut" is the Rust contract
+/// without the added members. The two outputs are the contracts that a test compares.
+inline QString checkRustDelta(const QJsonObject &cpp, const QJsonObject &rust, const QJsonObject &delta, QJsonObject *cppOut, QJsonObject *rustOut)
+{
+    QJsonObject cppResult = cpp;
+    QJsonObject rustResult = rust;
+    const auto entries = [&delta](const QString &list) {
+        return delta.value(list).toArray();
+    };
+    for (const QString list : {QStringLiteral("omit"), QStringLiteral("add")}) {
+        for (const QJsonValue &value : entries(list)) {
+            const QJsonObject entry = value.toObject();
+            const QString kind = entry.value(QStringLiteral("kind")).toString();
+            const QString name = entry.value(QStringLiteral("name")).toString();
+            const QString where = list + QLatin1String(": ") + kind + QLatin1Char(' ') + name;
+            if (contractListOf(kind).isEmpty()) {
+                return where + QStringLiteral(": unknown kind");
+            }
+            if (name.isEmpty()) {
+                return where + QStringLiteral(": no name");
+            }
+            if (entry.value(QStringLiteral("reason")).toString().trimmed().isEmpty()) {
+                return where + QStringLiteral(": no reason");
+            }
+            if (list == QLatin1String("omit")) {
+                if (!hasContractMember(cpp, kind, name)) {
+                    return where + QStringLiteral(": not in the C++ contract (missing from both)");
+                }
+                if (hasContractMember(rust, kind, name)) {
+                    return where + QStringLiteral(": the Rust object has it");
+                }
+                cppResult = withoutContractMember(cppResult, kind, name);
+            } else {
+                if (!hasContractMember(rust, kind, name)) {
+                    return where + QStringLiteral(": the Rust object does not have it (missing from both)");
+                }
+                if (hasContractMember(cpp, kind, name)) {
+                    return where + QStringLiteral(": the C++ contract has it");
+                }
+                rustResult = withoutContractMember(rustResult, kind, name);
+            }
+        }
+    }
+    if (cppOut) {
+        *cppOut = cppResult;
+    }
+    if (rustOut) {
+        *rustOut = rustResult;
+    }
+    return {};
+}
 } // namespace Araeplay::Testing

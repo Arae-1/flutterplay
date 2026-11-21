@@ -201,7 +201,63 @@ def run_test(build):
     return result.returncode
 
 
-def compare_dumps(a, b, lines):
+# The contract files of the types (the same folder as tst_qmlcontract reads).
+CONTRACT_DIR = Path(__file__).resolve().parents[1] / "ui/glue/autotests/contracts"
+
+# The kinds of a member and the list of a contract that holds them.
+MEMBER_LISTS = {"property": "properties", "signal": "signals", "method": "methods", "enum": "enums"}
+
+
+def member_name(item, kind):
+    """A property and an enum are named by "name". A signal and a method are named by their signature without the arguments."""
+    if kind in ("property", "enum"):
+        return item.get("name", "")
+    return item.get("signature", "").split("(", 1)[0]
+
+
+def without_member(contract, kind, name):
+    result = dict(contract)
+    result[MEMBER_LISTS[kind]] = [item for item in contract.get(MEMBER_LISTS[kind], []) if member_name(item, kind) != name]
+    return result
+
+
+def has_member(contract, kind, name):
+    return any(member_name(item, kind) == name for item in contract.get(MEMBER_LISTS[kind], []))
+
+
+def check_delta(cpp, rust, delta):
+    """The rules of checkRustDelta in src/testing/metaobjectdump.h. Returns (problems, cpp without omit, rust without add)."""
+    problems = []
+    cpp_out, rust_out = dict(cpp), dict(rust)
+    for list_name in ("omit", "add"):
+        for entry in delta.get(list_name, []):
+            kind, name, reason = entry.get("kind", ""), entry.get("name", ""), entry.get("reason", "").strip()
+            where = f"{list_name}: {kind} {name}"
+            if kind not in MEMBER_LISTS:
+                problems.append(f"{where}: unknown kind")
+            elif not name:
+                problems.append(f"{where}: no name")
+            elif not reason:
+                problems.append(f"{where}: no reason")
+            elif list_name == "omit":
+                if not has_member(cpp, kind, name):
+                    problems.append(f"{where}: not in the C++ contract (missing from both)")
+                elif has_member(rust, kind, name):
+                    problems.append(f"{where}: the Rust object has it")
+                else:
+                    cpp_out = without_member(cpp_out, kind, name)
+            else:
+                if not has_member(rust, kind, name):
+                    problems.append(f"{where}: the Rust object does not have it (missing from both)")
+                elif has_member(cpp, kind, name):
+                    problems.append(f"{where}: the C++ contract has it")
+                else:
+                    rust_out = without_member(rust_out, kind, name)
+    return problems, cpp_out, rust_out
+
+
+def compare_dumps(a, b, lines, rust=None):
+    """Compare the dumps of two builds. With rust "a" or "b", the dump of that build is the Rust object: its omit and add file applies."""
     dump_a, dump_b = a / DUMP_DIR, b / DUMP_DIR
     for directory in (dump_a, dump_b):
         if not directory.is_dir():
@@ -214,9 +270,22 @@ def compare_dumps(a, b, lines):
             lines.append(f"dump {name}: only in {'A' if name in names_a else 'B'}")
             count += 1
             continue
-        first = flatten(json.loads((dump_a / name).read_text()))
-        second = flatten(json.loads((dump_b / name).read_text()))
-        count += report_maps(name, first, second, lines)
+        first_dump = json.loads((dump_a / name).read_text())
+        second_dump = json.loads((dump_b / name).read_text())
+        delta_file = CONTRACT_DIR / name.replace(".json", ".rust-omit.json")
+        if rust and delta_file.exists():
+            delta = json.loads(delta_file.read_text())
+            if rust == "a":
+                # The C++ dump is the second one, the Rust dump the first one.
+                problems, cpp_part, rust_part = check_delta(second_dump, first_dump, delta)
+                first_dump, second_dump = rust_part, cpp_part
+            else:
+                problems, cpp_part, rust_part = check_delta(first_dump, second_dump, delta)
+                first_dump, second_dump = cpp_part, rust_part
+            for problem in problems:
+                lines.append(f"{name} ({delta_file.name}): {problem}")
+                count += 1
+        count += report_maps(name, flatten(first_dump), flatten(second_dump), lines)
     return count
 
 
@@ -225,6 +294,7 @@ def main():
     parser.add_argument("build_a", type=Path)
     parser.add_argument("build_b", type=Path)
     parser.add_argument("--no-run", action="store_true", help="do not run tst_qmlcontract; use the dumps that are there")
+    parser.add_argument("--rust", choices=["a", "b"], help="the build whose objects are Rust: its omit and add files apply to its dumps")
     arguments = parser.parse_args()
 
     lines = []
@@ -232,7 +302,7 @@ def main():
     if not arguments.no_run:
         for build in (arguments.build_a, arguments.build_b):
             run_test(build)
-    count += compare_dumps(arguments.build_a, arguments.build_b, lines)
+    count += compare_dumps(arguments.build_a, arguments.build_b, lines, arguments.rust)
 
     print("\n".join(lines))
     print(f"{count} difference(s) between {arguments.build_a} and {arguments.build_b}")
