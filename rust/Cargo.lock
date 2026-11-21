@@ -288,9 +288,15 @@ version = "0.1.0"
 name = "araeplay_platform_linux"
 version = "0.1.0"
 dependencies = [
+ "araeplay_core",
+ "araeplay_group_discovery",
+ "araeplay_group_sync",
  "araeplay_platform",
+ "araeplay_store",
  "base64",
  "futures-util",
+ "libc",
+ "mdns-sd",
  "oo7",
  "tempfile",
  "thiserror 2.0.21",
