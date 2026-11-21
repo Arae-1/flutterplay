@@ -34,6 +34,7 @@
 #define ARAEPLAY_RUST_PLAYLISTS
 #define ARAEPLAY_RUST_BOOKMARKS
 #define ARAEPLAY_RUST_RADIO
+#define ARAEPLAY_RUST_SCROBBLER
 
 // The headers that cxx-qt writes for the Rust objects (crate araeplay_desktop).
 #include "araeplay_desktop/src/backend.cxxqt.h"
@@ -53,6 +54,7 @@
 #include "araeplay_desktop/src/playlists.cxxqt.h"
 #include "araeplay_desktop/src/bookmarks.cxxqt.h"
 #include "araeplay_desktop/src/radio.cxxqt.h"
+#include "araeplay_desktop/src/scrobbler.cxxqt.h"
 #include "ui/shim/sortoptions.h"
 // The enum names that QML sees for the Rust objects.
 #include "ui/shim/enums.h"
@@ -621,7 +623,28 @@ public:
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SCROBBLER)
-// S16: the Rust class of Scrobbler replaces the C++ class here.
+/// The scrobbling switch and the private mode. The class is a Rust QObject; the engine makes it, as the C++ class.
+struct ScrobblerRustForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::Scrobbler)
+    QML_NAMED_ELEMENT(Scrobbler)
+    QML_SINGLETON
+
+public:
+    /// The application makes the Rust scrobbler and sets it here before it loads the QML.
+    inline static Araeplay::Rust::Scrobbler *instance = nullptr;
+
+    static Araeplay::Rust::Scrobbler *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+/// The C++ class stays for the C++ glue and the fixture of the tests. This struct has no registration: QML sees the Rust object only.
+struct ScrobblerForeign {
+    inline static Araeplay::Scrobbler *instance = nullptr;
+};
 #else
 struct ScrobblerForeign {
     Q_GADGET

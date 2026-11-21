@@ -162,6 +162,11 @@ int main(int argc, char *argv[])
 
     Araeplay::Scrobbler scrobbler(&session, &playback);
     ScrobblerForeign::instance = &scrobbler;
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SCROBBLER)
+    // S16: the Rust scrobbler is the QML singleton "Scrobbler". The C++ object above stays for the C++ glue.
+    Araeplay::Rust::Scrobbler rustScrobbler;
+    ScrobblerRustForeign::instance = &rustScrobbler;
+#endif
     // After the playback: its shutdown can end a play that counts.
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &scrobbler, &Araeplay::Scrobbler::shutdown);
 
