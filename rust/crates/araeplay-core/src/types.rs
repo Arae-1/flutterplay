@@ -37,6 +37,8 @@ pub struct CoreConfig {
     /// The address of lrclib.net. `None` is the service on the internet. A test sets a local address with plain http. The product
     /// keeps `None`.
     pub lrclib_address: Option<String>,
+    /// Test hooks of the offline downloads. The product keeps the defaults.
+    pub offline_hooks: OfflineHooks,
 }
 
 impl Default for CoreConfig {
@@ -45,9 +47,51 @@ impl Default for CoreConfig {
             worker_threads: 2,
             write_timings: WriteTimings::default(),
             lrclib_address: None,
+            offline_hooks: OfflineHooks::default(),
         }
     }
 }
+
+/// Test hooks of the offline downloads: the wait between two retries, the interval of the server probe, and the free space of the
+/// folder. `None` keeps the value of the product.
+#[derive(Clone, Default)]
+pub struct OfflineHooks {
+    pub retry_delays_ms: Option<Vec<i32>>,
+    pub probe_interval_ms: Option<u64>,
+    pub free_bytes: Option<araeplay_offline::FreeSpaceFn>,
+    /// Counts the syncs that start. A test reads it.
+    pub sync_starts: Option<std::sync::Arc<std::sync::atomic::AtomicUsize>>,
+}
+
+impl std::fmt::Debug for OfflineHooks {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OfflineHooks")
+            .field("retry_delays_ms", &self.retry_delays_ms)
+            .field("probe_interval_ms", &self.probe_interval_ms)
+            .field("free_bytes", &self.free_bytes.is_some())
+            .field("sync_starts", &self.sync_starts.is_some())
+            .finish()
+    }
+}
+
+impl PartialEq for OfflineHooks {
+    fn eq(&self, other: &Self) -> bool {
+        self.retry_delays_ms == other.retry_delays_ms
+            && self.probe_interval_ms == other.probe_interval_ms
+            && match (&self.free_bytes, &other.free_bytes) {
+                (Some(a), Some(b)) => std::sync::Arc::ptr_eq(a, b),
+                (None, None) => true,
+                _ => false,
+            }
+            && match (&self.sync_starts, &other.sync_starts) {
+                (Some(a), Some(b)) => std::sync::Arc::ptr_eq(a, b),
+                (None, None) => true,
+                _ => false,
+            }
+    }
+}
+
+impl Eq for OfflineHooks {}
 
 /// The timings of the write queue: the wait after a connection failure, and the pause between two sent writes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -288,6 +332,11 @@ pub struct DownloadsState {
     pub move_progress: MoveProgress,
     /// The pin that waits for the choice of the folder. The core starts it after `Command::ConfirmFolder`.
     pub pending_pin: Option<PinRequest>,
+    /// Counts the changes of the pins and of the sync: the pin list changed, a pin was removed, or a sync ended. A change that
+    /// moves no count (a removed pin whose songs another pin needs) still makes a new state, so the UI reads the pins again.
+    pub revision: u64,
+    /// The quality of the next downloads, as the key of the settings (`original` or `mp3@192`).
+    pub quality_key: String,
 }
 
 /// A request to make an item available offline.

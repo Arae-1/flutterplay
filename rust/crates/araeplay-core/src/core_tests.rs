@@ -3281,3 +3281,29 @@ fn a_file_for_the_next_song_changes_the_address_of_the_next_file() {
             .is_some_and(|next| next.url.ends_with(".mp3"))
     });
 }
+
+#[test]
+fn a_removed_pin_raises_the_revision_of_the_downloads_even_when_no_count_changes() {
+    let transport = RecordingTransport::ok();
+    transport.route("getSong", SONG_ANSWER);
+    let mut harness = Harness::connected(Arc::clone(&transport));
+    harness.core.send(Command::SetOfflineSettings {
+        storage_directory: String::new(),
+        quality_key: "original".to_owned(),
+        storage_chosen: true,
+    });
+    harness.until("the folder", |h| h.downloads.storage_chosen);
+    harness.core.send(Command::Pin {
+        kind: crate::PinKind::Song,
+        item_id: "s1".to_owned(),
+    });
+    harness.until("the pin", |h| h.downloads.revision > 0);
+    let before = harness.downloads.revision;
+    harness.core.send(Command::Unpin {
+        kind: crate::PinKind::Song,
+        item_id: "s1".to_owned(),
+    });
+    harness.until("the revision after the unpin", |h| {
+        h.downloads.revision > before
+    });
+}

@@ -36,6 +36,8 @@ pub mod home_album_list;
 pub mod library_model;
 pub mod listening_stats;
 pub mod lyrics;
+pub mod offline;
+pub mod offline_pins;
 pub mod offline_text;
 pub mod play_queue;
 pub mod playback;
