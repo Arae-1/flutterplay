@@ -3,6 +3,7 @@
 // rules are the setters (a signal only on a change, the repeat count limited to 1 to 10) and the enum values of the contract.
 // The cases run in both modes: the object is made in C++, the registration is in qmltypes.h and tst_qmlcontract.
 #include "araeplay_desktop/src/playback_modes.cxxqt.h"
+#include "araeplay_desktop/src/testing.cxx.h"
 
 #include "testing/metaobjectdump.h"
 #include "ui/shim/enums.h"
@@ -115,6 +116,42 @@ private Q_SLOTS:
     }
 
     /// The Rust object has the contract of the C++ class (the file of the type). The registration is in qmltypes.h and tst_qmlcontract.
+    void followsTheValuesOfTheCoreAndSendsASignalOnlyOnAChange()
+    {
+        Rust::PlaybackModes modes;
+        modes.followUpdates();
+        QSignalSpy stopSpy(&modes, SIGNAL(stopAfterCurrentChanged()));
+        QSignalSpy styleSpy(&modes, SIGNAL(shuffleStyleChanged()));
+        QSignalSpy autoSpy(&modes, SIGNAL(autoContinueChanged()));
+        QSignalSpy countSpy(&modes, SIGNAL(repeatCountChanged()));
+
+        Araeplay::Testing::playback_feed_modes(true, 1, true, 4);
+        QTRY_COMPARE_WITH_TIMEOUT(modes.property("repeatCount").toInt(), 4, 5000);
+        QCOMPARE(modes.property("stopAfterCurrent").toBool(), true);
+        QCOMPARE(modes.property("shuffleStyle").toInt(), static_cast<int>(PlaybackModesEnums::ShuffleByAlbum));
+        QCOMPARE(modes.property("autoContinue").toBool(), true);
+        QCOMPARE(stopSpy.count(), 1);
+        QCOMPARE(styleSpy.count(), 1);
+        QCOMPARE(autoSpy.count(), 1);
+        QCOMPARE(countSpy.count(), 1);
+
+        // The same values again send no signal.
+        Araeplay::Testing::playback_feed_modes(true, 1, true, 4);
+        QTest::qWait(100);
+        QCOMPARE(stopSpy.count(), 1);
+        QCOMPARE(styleSpy.count(), 1);
+        QCOMPARE(autoSpy.count(), 1);
+        QCOMPARE(countSpy.count(), 1);
+
+        // Other values come back as the core sends them.
+        Araeplay::Testing::playback_feed_modes(false, 0, false, 1);
+        QTRY_COMPARE_WITH_TIMEOUT(modes.property("repeatCount").toInt(), 1, 5000);
+        QCOMPARE(modes.property("stopAfterCurrent").toBool(), false);
+        QCOMPARE(modes.property("shuffleStyle").toInt(), static_cast<int>(PlaybackModesEnums::ShuffleRandom));
+        QCOMPARE(modes.property("autoContinue").toBool(), false);
+        QCOMPARE(countSpy.count(), 2);
+    }
+
     void theContractOfPlaybackModesStaysTheSame()
     {
         QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/PlaybackModes.json"));

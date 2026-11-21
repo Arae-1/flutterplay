@@ -9,7 +9,7 @@ use araeplay_core::{
     Command, CoreConfig, ListDiff, PageRequest, Platform, PlayerFactory, PlayerState, Update,
 };
 use araeplay_platform::{BoxFuture, Paths, SecretError, SecretStore};
-use araeplay_queue::{QueueEntry, RepeatMode};
+use araeplay_queue::{QueueEntry, RepeatMode, ShuffleStyle};
 use araeplay_store::{HomeListStore, LibraryQuery, LibraryStore, PlayHistoryStore};
 use araeplay_types::{Album, ItemKind, Playlist, Song};
 use cxx_qt_lib::QVariant;
@@ -118,6 +118,14 @@ mod ffi {
         );
         /// The commands that the controller sent since the last call, in order, as their Debug text ("SetVolume(100)"), joined by " | ".
         fn playback_commands() -> String;
+        /// Send the play modes of the player state: the stop after the current song, the shuffle style (0 random, 1 by album, 2 weighted),
+        /// the auto-continue switch, and the repeat count.
+        fn playback_feed_modes(
+            stop_after_current: bool,
+            shuffle_style: i32,
+            auto_continue: bool,
+            repeat_count: i32,
+        );
         /// Send the stream information of the file that plays.
         fn playback_feed_stream(codec: &str, bit_rate: i32, sample_rate: i32, channels: i32);
         /// Use this time (milliseconds since 1 January 1970) for the period of the listening statistics. A negative value clears it.
@@ -264,6 +272,26 @@ fn playback_commands() -> String {
         .map(|command| format!("{command:?}"))
         .collect::<Vec<_>>()
         .join(" | ")
+}
+
+fn playback_feed_modes(
+    stop_after_current: bool,
+    shuffle_style: i32,
+    auto_continue: bool,
+    repeat_count: i32,
+) {
+    let shuffle_style = match shuffle_style {
+        1 => ShuffleStyle::ByAlbum,
+        2 => ShuffleStyle::Weighted,
+        _ => ShuffleStyle::Random,
+    };
+    global().dispatch(&Update::Player(PlayerState {
+        stop_after_current,
+        shuffle_style,
+        auto_continue,
+        repeat_count,
+        ..PlayerState::default()
+    }));
 }
 
 fn playback_feed_stream(codec: &str, bit_rate: i32, sample_rate: i32, channels: i32) {

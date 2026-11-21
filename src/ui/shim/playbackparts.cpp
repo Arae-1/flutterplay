@@ -15,6 +15,7 @@ Rust::PlaybackModes *makePlaybackModes(Rust::Playback *parent)
     auto *part = new Rust::PlaybackModes();
     part->setParent(parent);
     part->setCommandForwarder();
+    part->followUpdates();
     return part;
 }
 
