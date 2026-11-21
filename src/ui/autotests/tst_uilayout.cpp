@@ -19,6 +19,13 @@
 #include <clocale>
 
 using namespace Araeplay;
+using Testing::EnumArg;
+using Testing::child;
+using Testing::invoke;
+using Testing::invokeEnum;
+using Testing::invokeR;
+using Testing::prop;
+using Testing::setProp;
 
 /// Opens every page at different window widths, with the sidebar and the side panel open. No visible item may reach
 /// beyond the window. With ARAEPLAY_SHOT_DIR set, the test also saves an image of each page.
@@ -66,7 +73,7 @@ private:
     static bool prepareOffline(UiFixture &fixture)
     {
         fixture.server.serveSongFiles = true;
-        fixture.offline.downloader()->setFreeSpaceFunction([](const QString &) {
+        fixture.cppOnlyOffline().downloader()->setFreeSpaceFunction([](const QString &) {
             return 100LL * 1024 * 1024 * 1024;
         });
         return fixture.load() && fixture.connectToServer() && fixture.activate();
@@ -74,18 +81,18 @@ private:
 
     static bool pinAndWait(UiFixture &fixture, OfflineController::Kind kind, const QString &id)
     {
-        OfflineController *controller = fixture.offlineController.get();
-        if (!controller->storageChosen()) {
-            controller->confirmFolder(fixture.data.filePath(QStringLiteral("offline-files")));
-            if (!QTest::qWaitFor([controller]() { return controller->storageChosen(); }, 5'000)) {
+        QObject *controller = fixture.offlineControllerObject();
+        if (!prop<bool>(controller, "storageChosen")) {
+            invoke(controller, "confirmFolder", fixture.data.filePath(QStringLiteral("offline-files")));
+            if (!QTest::qWaitFor([controller]() { return prop<bool>(controller, "storageChosen"); }, 5'000)) {
                 return false;
             }
         }
-        controller->setPinned(kind, id, id, true);
+        invoke(controller, "setPinned", EnumArg{"Kind", kind}, id, id, true);
         return QTest::qWaitFor(
             [controller, kind, id]() {
-                return controller->isPinned(kind, id) && controller->waitingCount() == 0
-                    && (kind == OfflineController::Album ? controller->albumState(id) : controller->playlistState(id)) == OfflineController::Ready;
+                const auto state = invokeEnum<OfflineController::ItemState>(controller, kind == OfflineController::Album ? "albumState" : "playlistState", "ItemState", id);
+                return invokeR<bool>(controller, "isPinned", EnumArg{"Kind", kind}, id) && prop<int>(controller, "waitingCount") == 0 && state == OfflineController::Ready;
             },
             30'000);
     }
@@ -114,10 +121,10 @@ private Q_SLOTS:
                                              QStringLiteral("https://radio.example.com/very/long/stream/path"),
                                              QStringLiteral("https://radio.example.com/home"),
                                              {}});
-        fixture.radioStations->refresh();
-        QTRY_VERIFY_WITH_TIMEOUT(fixture.radioStations->count() == 1, 15'000);
-        fixture.playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 1);
-        QTRY_VERIFY_WITH_TIMEOUT(fixture.playback.controller()->positionMs() > 600, 15'000);
+        invoke(fixture.radioStationsObject(), "refresh");
+        QTRY_VERIFY_WITH_TIMEOUT(prop<int>(fixture.radioStationsObject(), "count") == 1, 15'000);
+        invoke(fixture.playbackObject(), "play", QVariantMap{{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 1);
+        QTRY_VERIFY_WITH_TIMEOUT(prop<qint64>(fixture.controllerObject(), "positionMs") > 600, 15'000);
 
         const QStringList pages{QStringLiteral("HomePage"),
                                 QStringLiteral("AlbumsPage"),
@@ -135,8 +142,8 @@ private Q_SLOTS:
         // An empty name stands for a closed side panel.
         const QStringList modules = qEnvironmentVariable("ARAEPLAY_LAYOUT_MODULES", QStringLiteral("none,queue,nowplaying,equalizer,group")).split(QLatin1Char(','));
         for (const QString &module : modules) {
-            fixture.settings.setSidePanelModule(module == QLatin1String("none") ? QString() : module);
-            fixture.settings.setSidePanelVisible(module != QLatin1String("none"));
+            setProp(fixture.settingsObject(), "sidePanelModule", module == QLatin1String("none") ? QString() : module);
+            setProp(fixture.settingsObject(), "sidePanelVisible", module != QLatin1String("none"));
             for (const int width : widths) {
                 window->resize(width, 700);
                 for (const QString &page : pages) {
@@ -217,8 +224,8 @@ private Q_SLOTS:
 
         // A download runs: the popup shows the label and the bar of the run.
         fixture.server.latencyMs = 1'000;
-        fixture.offlineController->setPinned(OfflineController::Album, QStringLiteral("al0-1"), QStringLiteral("al0-1"), true);
-        QTRY_VERIFY_WITH_TIMEOUT(fixture.offlineController->isDownloading(), 30'000);
+        invoke(fixture.offlineControllerObject(), "setPinned", EnumArg{"Kind", OfflineController::Album}, QStringLiteral("al0-1"), QStringLiteral("al0-1"), true);
+        QTRY_VERIFY_WITH_TIMEOUT(prop<bool>(fixture.offlineControllerObject(), "downloading"), 30'000);
         for (const int width : {window->minimumWidth(), 800, 1400}) {
             window->resize(width, 700);
             QVERIFY(QMetaObject::invokeMethod(button, "clicked"));
@@ -229,7 +236,7 @@ private Q_SLOTS:
             QTRY_VERIFY(!popup->property("visible").toBool());
         }
         fixture.server.latencyMs = 0;
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.offlineController->waitingCount(), 0, 60'000);
+        QTRY_COMPARE_WITH_TIMEOUT(prop<int>(fixture.offlineControllerObject(), "waitingCount"), 0, 60'000);
     }
 
     /// The dialog of the first folder choice, also with the message about a folder that cannot be used.
@@ -270,7 +277,7 @@ private Q_SLOTS:
         QQuickWindow *window = fixture.window;
         QQuickItem *bar = itemNamed(window->contentItem(), QStringLiteral("offlineBar"));
         QVERIFY(bar);
-        QVERIFY(fixture.session.offlineMode()->setManualOffline(true));
+        QVERIFY(invokeR<bool>(child(fixture.sessionObject(), "offlineMode"), "setManualOffline", true));
         QTRY_VERIFY(bar->isVisible());
         for (const int width : {window->minimumWidth(), 800, 1400}) {
             window->resize(width, 700);
@@ -280,8 +287,8 @@ private Q_SLOTS:
         Song song;
         song.id = QStringLiteral("s0-0-1");
         song.title = QStringLiteral("First");
-        fixture.annotations->setStarred(QVariant::fromValue(song), true);
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.session.writeQueue()->pendingCount(), 1, 15'000);
+        invoke(fixture.annotationsObject(), "setStarred", QVariant::fromValue(song), true);
+        QTRY_COMPARE_WITH_TIMEOUT(prop<int>(child(fixture.sessionObject(), "writeQueue"), "pendingCount"), 1, 15'000);
         QTRY_VERIFY(bar->property("text").toString().contains(QStringLiteral("waits")));
         for (const int width : {window->minimumWidth(), 800, 1400}) {
             window->resize(width, 700);
@@ -309,7 +316,7 @@ private Q_SLOTS:
             check(settings, QStringLiteral("layout-offline-settings-%1").arg(width));
         }
         // The page in the manual offline mode.
-        QVERIFY(fixture.session.offlineMode()->setManualOffline(true));
+        QVERIFY(invokeR<bool>(child(fixture.sessionObject(), "offlineMode"), "setManualOffline", true));
         for (const int width : {settings->minimumWidth(), 1400}) {
             settings->resize(width, 700);
             check(settings, QStringLiteral("layout-offline-settings-offline-%1").arg(width));

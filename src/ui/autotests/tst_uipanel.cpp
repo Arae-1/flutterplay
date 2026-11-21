@@ -16,6 +16,10 @@
 #include <clocale>
 
 using namespace Araeplay;
+using Testing::invoke;
+using Testing::invokeR;
+using Testing::prop;
+using Testing::setProp;
 
 class TestUiPanel : public QObject
 {
@@ -117,8 +121,8 @@ private:
 
     void openPanel(UiFixture &fixture)
     {
-        fixture.settings.setSidePanelModule(QStringLiteral("queue"));
-        fixture.settings.setSidePanelVisible(true);
+        setProp(fixture.settingsObject(), "sidePanelModule", QStringLiteral("queue"));
+        setProp(fixture.settingsObject(), "sidePanelVisible", true);
         QTest::qWait(700);
     }
 
@@ -144,14 +148,14 @@ private Q_SLOTS:
         QCOMPARE(QByteArray(area->metaObject()->className()).contains("MouseArea"), true);
         QCOMPARE(area->cursor().shape(), Qt::SplitHCursor);
         QCOMPARE(panelWidth(window), standard);
-        QCOMPARE(fixture.settings.columnWidth(QStringLiteral("SidePanel")), 0);
+        QCOMPARE(invokeR<int>(fixture.settingsObject(), "columnWidth", QStringLiteral("SidePanel")), 0);
         QVERIFY(stable(window, QStringLiteral("start")));
         shot(window, QStringLiteral("1400-default"));
 
         // A drag to the left makes the panel wider, and the setting keeps the width.
         drag(window, -100);
         QCOMPARE(panelWidth(window), standard + 100);
-        QCOMPARE(fixture.settings.columnWidth(QStringLiteral("SidePanel")), standard + 100);
+        QCOMPARE(invokeR<int>(fixture.settingsObject(), "columnWidth", QStringLiteral("SidePanel")), standard + 100);
         QVERIFY(stable(window, QStringLiteral("drag")));
 
         // The limits: half of the window at most, the minimum at least.
@@ -171,7 +175,7 @@ private Q_SLOTS:
         window->resize(600, 700);
         QVERIFY(stable(window, QStringLiteral("shrink")));
         QCOMPARE(panelWidth(window), 300);
-        QCOMPARE(fixture.settings.columnWidth(QStringLiteral("SidePanel")), chosen);
+        QCOMPARE(invokeR<int>(fixture.settingsObject(), "columnWidth", QStringLiteral("SidePanel")), chosen);
         window->resize(1400, 700);
         QVERIFY(stable(window, QStringLiteral("grow")));
         QCOMPARE(panelWidth(window), chosen);
@@ -180,13 +184,13 @@ private Q_SLOTS:
         QTest::mouseDClick(window, Qt::LeftButton, Qt::NoModifier, handleCenter(window));
         QTest::qWait(100);
         QCOMPARE(panelWidth(window), standard);
-        QCOMPARE(fixture.settings.columnWidth(QStringLiteral("SidePanel")), 0);
+        QCOMPARE(invokeR<int>(fixture.settingsObject(), "columnWidth", QStringLiteral("SidePanel")), 0);
         QVERIFY(stable(window, QStringLiteral("reset")));
 
         // A click without a move changes nothing.
         QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, handleCenter(window));
         QCOMPARE(panelWidth(window), standard);
-        QCOMPARE(fixture.settings.columnWidth(QStringLiteral("SidePanel")), 0);
+        QCOMPARE(invokeR<int>(fixture.settingsObject(), "columnWidth", QStringLiteral("SidePanel")), 0);
     }
 
     void keysChangeTheWidth()
@@ -208,7 +212,7 @@ private Q_SLOTS:
         QVERIFY(step > 0);
         QTest::keyClick(window, Qt::Key_Left);
         QCOMPARE(panelWidth(window), standard + step);
-        QCOMPARE(fixture.settings.columnWidth(QStringLiteral("SidePanel")), standard + step);
+        QCOMPARE(invokeR<int>(fixture.settingsObject(), "columnWidth", QStringLiteral("SidePanel")), standard + step);
         QTest::keyClick(window, Qt::Key_Right);
         QTest::keyClick(window, Qt::Key_Right);
         QCOMPARE(panelWidth(window), standard - step);
@@ -224,7 +228,7 @@ private Q_SLOTS:
         const QString file = m_config.filePath(QStringLiteral("restore"));
         {
             UiFixture fixture(file);
-            fixture.settings.setColumnWidth(QStringLiteral("SidePanel"), 500);
+            invoke(fixture.settingsObject(), "setColumnWidth", QStringLiteral("SidePanel"), 500);
             QVERIFY(fixture.load());
             fixture.window->resize(1400, 700);
             QVERIFY(fixture.connectToServer());
@@ -234,17 +238,17 @@ private Q_SLOTS:
         {
             // A saved width that is too large is clamped, and the setting stays as it is.
             UiFixture fixture(file);
-            fixture.settings.setColumnWidth(QStringLiteral("SidePanel"), 2000);
+            invoke(fixture.settingsObject(), "setColumnWidth", QStringLiteral("SidePanel"), 2000);
             QVERIFY(fixture.load());
             fixture.window->resize(1000, 700);
             QVERIFY(fixture.connectToServer());
             openPanel(fixture);
             QCOMPARE(panelWidth(fixture.window), 500);
-            QCOMPARE(fixture.settings.columnWidth(QStringLiteral("SidePanel")), 2000);
+            QCOMPARE(invokeR<int>(fixture.settingsObject(), "columnWidth", QStringLiteral("SidePanel")), 2000);
             fixture.window->resize(1400, 700);
             QVERIFY(stable(fixture.window, QStringLiteral("restore")));
             QCOMPARE(panelWidth(fixture.window), 700);
-            QCOMPARE(fixture.settings.columnWidth(QStringLiteral("SidePanel")), 2000);
+            QCOMPARE(invokeR<int>(fixture.settingsObject(), "columnWidth", QStringLiteral("SidePanel")), 2000);
         }
     }
 
@@ -324,10 +328,10 @@ private Q_SLOTS:
         QQuickWindow *window = fixture.window;
         window->resize(1400, 700);
         QVERIFY(fixture.connectToServer());
-        fixture.playback.play({{QStringLiteral("albumId"), QStringLiteral("al1-0")}}, 2);
-        QTRY_VERIFY_WITH_TIMEOUT(fixture.playback.controller()->isPlaying(), 15'000);
-        fixture.settings.setSidePanelModule(QStringLiteral("nowplaying"));
-        fixture.settings.setSidePanelVisible(true);
+        invoke(fixture.playbackObject(), "play", QVariantMap{{QStringLiteral("albumId"), QStringLiteral("al1-0")}}, 2);
+        QTRY_VERIFY_WITH_TIMEOUT(prop<bool>(fixture.controllerObject(), "playing"), 15'000);
+        setProp(fixture.settingsObject(), "sidePanelModule", QStringLiteral("nowplaying"));
+        setProp(fixture.settingsObject(), "sidePanelVisible", true);
         QTest::qWait(700);
         QQuickItem *column = nullptr;
         QTRY_VERIFY((column = find(window->contentItem(), QStringLiteral("nowPlayingColumn"))) != nullptr);

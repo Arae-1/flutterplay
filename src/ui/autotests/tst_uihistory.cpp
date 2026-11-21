@@ -21,6 +21,10 @@
 #include <clocale>
 
 using namespace Araeplay;
+using Testing::child;
+using Testing::invoke;
+using Testing::invokeR;
+using Testing::prop;
 
 class TestUiHistory : public QObject
 {
@@ -111,11 +115,11 @@ private:
         return song;
     }
 
-    /// Write plays to the history of the fixture and tell the models.
+    /// Write plays to the history of the fixture and tell the models. This is a C++ only helper: it uses the library store of the session.
     static void addPlays(UiFixture &fixture, const QList<QPair<Song, qint64>> &plays)
     {
         bool done = false;
-        fixture.session.library()->run<bool>(
+        fixture.cppOnlySession().library()->run<bool>(
             [plays](LibraryStore &store) {
                 bool ok = true;
                 for (const auto &play : plays) {
@@ -123,8 +127,8 @@ private:
                 }
                 return ok;
             },
-            &fixture.session,
-            [&done, library = fixture.session.library()](bool) {
+            &fixture.cppOnlySession(),
+            [&done, library = fixture.cppOnlySession().library()](bool) {
                 library->notifyChanged();
                 done = true;
             });
@@ -259,13 +263,13 @@ private Q_SLOTS:
         // The first field is the time, and the order is the newest first. The box lists the time and the fields of a song.
         QCOMPARE(box->property("currentText").toString(), QStringLiteral("Time"));
         QCOMPARE(box->property("count").toInt(), 6);
-        QVERIFY(fixture.settings.historySort().isEmpty());
+        QVERIFY(prop<SortSpec>(fixture.settingsObject(), "historySort").isEmpty());
 
         // Down: the field "title". The direction stays: the newest first was the descending order, so the titles come from Z to A.
         // The rows lose their day groups.
         box->forceActiveFocus();
         QTest::keyClick(fixture.window, Qt::Key_Down);
-        QTRY_COMPARE(fixture.settings.historySort(), (SortSpec{SortField::Title, true}));
+        QTRY_COMPARE(prop<SortSpec>(fixture.settingsObject(), "historySort"), (SortSpec{SortField::Title, true}));
         QTRY_COMPARE(idsOf(list), (QStringList{QStringLiteral("s0-0-2"), QStringLiteral("s0-0-1"), QStringLiteral("s0-0-0")}));
         QVERIFY(!modelOf(list)->property("grouped").toBool());
         QTRY_VERIFY(visibleTexts(list, {QStringLiteral("Today")}).isEmpty());
@@ -278,7 +282,7 @@ private Q_SLOTS:
         QQuickItem *direction = itemNamed(currentPage(fixture.window), QStringLiteral("sortDirectionButton"));
         QVERIFY(direction);
         click(fixture.window, direction);
-        QTRY_COMPARE(fixture.settings.historySort(), (SortSpec{SortField::Title, false}));
+        QTRY_COMPARE(prop<SortSpec>(fixture.settingsObject(), "historySort"), (SortSpec{SortField::Title, false}));
         QTRY_COMPARE(idsOf(list), (QStringList{QStringLiteral("s0-0-0"), QStringLiteral("s0-0-1"), QStringLiteral("s0-0-2")}));
     }
 
@@ -304,18 +308,18 @@ private Q_SLOTS:
         // One click selects. A double click plays: the queue is the list in the order of the rows, and the song of the row plays.
         click(fixture.window, row);
         QTest::qWait(400);
-        QCOMPARE(fixture.playback.queue()->count(), 0);
+        QCOMPARE(prop<int>(fixture.queueObject(), "count"), 0);
         QTest::mouseDClick(fixture.window, Qt::LeftButton, Qt::NoModifier, row->mapToScene(QPointF(row->width() / 2, row->height() / 2)).toPoint());
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.playback.queue()->count(), 3, 5'000);
-        QCOMPARE(fixture.playback.queue()->currentSong().id, QStringLiteral("s0-0-1"));
-        QCOMPARE(fixture.playback.queue()->songs().first().id, QStringLiteral("s0-0-2"));
-        QCOMPARE(fixture.playback.queue()->songs().last().id, QStringLiteral("s0-0-0"));
+        QTRY_COMPARE_WITH_TIMEOUT(prop<int>(fixture.queueObject(), "count"), 3, 5'000);
+        QCOMPARE(prop<Song>(fixture.controllerObject(), "currentSong").id, QStringLiteral("s0-0-1"));
+        QCOMPARE(invokeR<QVariant>(fixture.queueObject(), "item", 0).value<Song>().id, QStringLiteral("s0-0-2"));
+        QCOMPARE(invokeR<QVariant>(fixture.queueObject(), "item", prop<int>(fixture.queueObject(), "count") - 1).value<Song>().id, QStringLiteral("s0-0-0"));
 
         // The action "Play" of the page plays from the first row.
-        fixture.playback.queue()->clear();
+        invoke(fixture.queueObject(), "clear");
         QVERIFY(QMetaObject::invokeMethod(actionNamed(currentPage(fixture.window), QStringLiteral("playHistoryAction")), "trigger"));
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.playback.queue()->count(), 3, 5'000);
-        QCOMPARE(fixture.playback.queue()->currentSong().id, QStringLiteral("s0-0-2"));
+        QTRY_COMPARE_WITH_TIMEOUT(prop<int>(fixture.queueObject(), "count"), 3, 5'000);
+        QCOMPARE(prop<Song>(fixture.controllerObject(), "currentSong").id, QStringLiteral("s0-0-2"));
     }
 
     void aSongThatTheServerRemovedStaysInTheList()
@@ -388,7 +392,7 @@ private Q_SLOTS:
         QTRY_VERIFY((row = rowOf(list, 0)) != nullptr);
         QCOMPARE(row->opacity(), 1.0);
 
-        QVERIFY(fixture.session.offlineMode()->setManualOffline(true));
+        QVERIFY(invokeR<bool>(child(fixture.sessionObject(), "offlineMode"), "setManualOffline", true));
         // The row stays, and it is dim: no pin holds the song.
         QTRY_COMPARE(row->opacity(), 0.5);
         QCOMPARE(modelOf(list)->property("count").toInt(), 1);

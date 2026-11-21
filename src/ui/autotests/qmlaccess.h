@@ -57,13 +57,38 @@ inline void setProp(QObject *object, const char *name, const QVariant &value)
     }
 }
 
+/// An enum argument or result with the name of its type as the method declares it, for example EnumArg{"Kind", Kind::Album}. A method matches the
+/// name of the declared type, which is the bare name of the enum, and not the name with the class in front.
+template<typename E>
+struct EnumArg
+{
+    const char *typeName;
+    E value;
+};
+template<typename E>
+EnumArg(const char *, E) -> EnumArg<E>;
+
+namespace detail
+{
+template<typename T>
+QArgument<T> makeArgument(const T &value)
+{
+    return QArgument<T>(QMetaType::fromType<T>().name(), value);
+}
+template<typename E>
+QArgument<E> makeArgument(const EnumArg<E> &argument)
+{
+    return QArgument<E>(argument.typeName, argument.value);
+}
+} // namespace detail
+
 /// Call the invokable method "method" of "object" with the arguments. The type of an argument must be the type of the parameter,
 /// for example QString, int, bool, QVariant, or QVariantMap. The call returns false and fails the test when the method does not exist.
 template<typename... Args>
 bool invoke(QObject *object, const char *method, const Args &...args)
 {
     const bool ok = object
-        && QMetaObject::invokeMethod(object, method, Qt::DirectConnection, QArgument<Args>(QMetaType::fromType<Args>().name(), args)...);
+        && QMetaObject::invokeMethod(object, method, Qt::DirectConnection, detail::makeArgument(args)...);
     if (!ok) {
         QTest::qFail(qPrintable(QStringLiteral("The method \"%1\" cannot be called").arg(QLatin1String(method))), __FILE__, __LINE__);
     }
@@ -80,7 +105,20 @@ R invokeR(QObject *object, const char *method, const Args &...args)
                                      method,
                                      Qt::DirectConnection,
                                      QReturnArgument<R>(QMetaType::fromType<R>().name(), result),
-                                     QArgument<Args>(QMetaType::fromType<Args>().name(), args)...);
+                                     detail::makeArgument(args)...);
+    if (!ok) {
+        QTest::qFail(qPrintable(QStringLiteral("The method \"%1\" cannot be called").arg(QLatin1String(method))), __FILE__, __LINE__);
+    }
+    return result;
+}
+
+/// Call the invokable method "method" of "object" and give its enum result as an "E". "typeName" is the declared name of the enum type.
+template<typename E, typename... Args>
+E invokeEnum(QObject *object, const char *method, const char *typeName, const Args &...args)
+{
+    E result{};
+    const bool ok = object
+        && QMetaObject::invokeMethod(object, method, Qt::DirectConnection, QReturnArgument<E>(typeName, result), detail::makeArgument(args)...);
     if (!ok) {
         QTest::qFail(qPrintable(QStringLiteral("The method \"%1\" cannot be called").arg(QLatin1String(method))), __FILE__, __LINE__);
     }
