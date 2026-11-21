@@ -41,6 +41,6 @@ pub use types::{
     MarkChange, MarkFailure, MoveProgress, Notice, NoticeCode, OfflineKind, OfflineState, Overview,
     PageRequest, PinError, PinFailure, PinKind, PinRequest, Platform, PlayerFactory, PlayerState,
     ReplayGainSettings, RootProblem, ScrobbleState, SessionPhase, SessionState, SleepTimerMode,
-    SleepTimerState, StopReason, StorageMoveError, StoredOfflineSettings, SuggestionEnd, SyncPhase,
-    Update,
+    SleepTimerState, SongDetails, StopReason, StorageMoveError, StoredOfflineSettings,
+    SuggestionEnd, SyncPhase, Update,
 };

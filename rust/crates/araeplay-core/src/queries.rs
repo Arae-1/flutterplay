@@ -4,6 +4,8 @@
 use std::future::Future;
 use std::sync::Arc;
 
+use futures_util::StreamExt;
+
 use araeplay_store::{
     ArtistInfoStore, HomeListStore, LibraryEntity, LibraryQuery, LibraryStore,
     ListeningStatsReport, ListeningStatsStore, PlayHistoryEntry, PlayHistoryStore, SortSpec,
@@ -14,7 +16,7 @@ use araeplay_types::{
 };
 
 use crate::core::{Core, ServerHandles};
-use crate::types::{ArtistInfoView, CoreError, ErrorCode, HomeAlbums, PageRequest};
+use crate::types::{ArtistInfoView, CoreError, ErrorCode, HomeAlbums, PageRequest, SongDetails};
 
 /// The number of albums in a list of the Home page.
 pub const HOME_LIST_SIZE: i32 = 20;
@@ -24,6 +26,9 @@ pub const ARTIST_INFO_SIMILAR_COUNT: i32 = 20;
 
 /// How long the information about an artist stays current: 7 days.
 pub const ARTIST_INFO_LIFETIME_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+
+/// The most calls of `getSong` that run at the same time.
+const MAX_PARALLEL_SONG_REQUESTS: usize = 4;
 
 /// The most results of each kind that a search asks for.
 const RESULTS_PER_KIND: i32 = 30;
@@ -253,15 +258,109 @@ impl Core {
         .await
     }
 
-    /// Search the server for artists, albums, and songs. An empty text gives an empty result.
-    pub async fn search(&self, text: String) -> Result<SearchResults, CoreError> {
-        let server = self.server()?;
+    /// The songs with the ids, for the places that have bare ids (a shared queue, a link). The cache answers first. The server answers
+    /// for the ids that the cache lacks, at most 4 calls at the same time. Empty and double ids are left out. Without a server every id
+    /// is missing. The memory of the missing ids belongs to the caller.
+    pub async fn song_details(&self, ids: Vec<String>) -> Result<SongDetails, CoreError> {
+        let mut wanted: Vec<String> = Vec::new();
+        for id in ids {
+            if !id.is_empty() && !wanted.contains(&id) {
+                wanted.push(id);
+            }
+        }
+        let Some(server) = self.current_server() else {
+            return Ok(SongDetails {
+                found: Vec::new(),
+                missing: wanted,
+            });
+        };
         self.on_runtime(async move {
-            let text = text.trim();
+            let request = wanted.clone();
+            let mut known: std::collections::HashMap<String, Song> = server
+                .library
+                .run(move |store| store.songs_by_ids(&request))
+                .await?
+                .into_iter()
+                .map(|song| (song.id.clone(), song))
+                .collect();
+            let asked: Vec<String> = wanted
+                .iter()
+                .filter(|id| !known.contains_key(*id))
+                .cloned()
+                .collect();
+            let answers: Vec<(String, Option<Song>)> = futures_util::stream::iter(asked)
+                .map(|id| {
+                    let call = server.subsonic.get_song(&id);
+                    async move { (id, call.await.ok()) }
+                })
+                .buffer_unordered(MAX_PARALLEL_SONG_REQUESTS)
+                .collect()
+                .await;
+            for (id, song) in answers {
+                if let Some(song) = song {
+                    known.insert(id, song);
+                }
+            }
+            let mut details = SongDetails::default();
+            for id in wanted {
+                match known.remove(&id) {
+                    Some(song) => details.found.push(song),
+                    None => details.missing.push(id),
+                }
+            }
+            Ok(details)
+        })
+        .await
+    }
+
+    /// Search for artists, albums, and songs, at most 30 of each kind. An empty text gives an empty result.
+    /// Online the server answers, and the songs keep the order of the server: the caller sorts them with `araeplay_store::sort_songs`
+    /// when the sort changes, without a new request. In offline mode the library cache answers, with only the items that are ready
+    /// offline, and `song_sort` decides which 30 songs come first.
+    pub async fn search(
+        &self,
+        text: String,
+        song_sort: SortSpec,
+    ) -> Result<SearchResults, CoreError> {
+        let server = self.server()?;
+        let offline = is_offline(&server);
+        self.on_runtime(async move {
+            let text = text.trim().to_owned();
             if text.is_empty() {
                 return Ok(SearchResults::default());
             }
-            Ok(server.subsonic.search(text, RESULTS_PER_KIND).await?)
+            if !offline {
+                return Ok(server.subsonic.search(&text, RESULTS_PER_KIND).await?);
+            }
+            server
+                .library
+                .run(move |store| {
+                    let filter = |entity, sort| LibraryQuery {
+                        entity,
+                        sort,
+                        playable_only: true,
+                        text: text.clone(),
+                        ..LibraryQuery::default()
+                    };
+                    Ok(SearchResults {
+                        artists: store.fetch_artists(
+                            &filter(LibraryEntity::Artist, SortSpec::default()),
+                            0,
+                            RESULTS_PER_KIND,
+                        )?,
+                        albums: store.fetch_albums(
+                            &filter(LibraryEntity::Album, SortSpec::default()),
+                            0,
+                            RESULTS_PER_KIND,
+                        )?,
+                        songs: store.fetch_songs(
+                            &filter(LibraryEntity::Song, song_sort),
+                            0,
+                            RESULTS_PER_KIND,
+                        )?,
+                    })
+                })
+                .await
         })
         .await
     }

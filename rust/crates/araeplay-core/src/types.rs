@@ -918,3 +918,12 @@ pub struct ArtistInfoView {
     /// The similar artists that the library has, in the order of the information. The artist itself is left out.
     pub similar_artists: Vec<araeplay_types::Artist>,
 }
+
+/// The answer of `Core::song_details`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SongDetails {
+    /// The songs that the cache or the server gave, in the order of the request. A double id gives one song.
+    pub found: Vec<araeplay_types::Song>,
+    /// The ids that neither the cache nor the server had, in the order of the request.
+    pub missing: Vec<String>,
+}

@@ -305,3 +305,154 @@ fn an_old_artist_answer_is_asked_again_and_offline_mode_asks_nothing() {
     assert_eq!(offline.similar_artists.len(), 1);
     assert_eq!(transport.queries_of("getArtistInfo2").len(), 1);
 }
+
+// The details of songs.
+
+#[test]
+fn song_details_use_the_cache_first_and_ask_the_server_for_the_rest() {
+    let transport = RecordingTransport::ok();
+    transport.route(
+        "getSong",
+        r#"{"subsonic-response":{"status":"ok","version":"1.16.1","song":{"id":"far","title":"From the server"}}}"#,
+    );
+    let harness = Harness::connected(Arc::clone(&transport));
+    seed(&harness, |store| {
+        store.upsert_songs(&[group_song("near")], 1)
+    });
+    let ids = ["near", "far", "near", "", "far"]
+        .map(str::to_owned)
+        .to_vec();
+    let details = block_on(harness.core.song_details(ids)).expect("the details");
+    let found: Vec<&str> = details.found.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(found, ["near", "far"]);
+    assert!(details.missing.is_empty());
+    // One call, for the id that the cache lacks.
+    assert_eq!(transport.queries_of("getSong").len(), 1);
+}
+
+#[test]
+fn song_details_name_the_ids_that_nobody_has() {
+    let transport = RecordingTransport::ok();
+    transport.route(
+        "getSong",
+        r#"{"subsonic-response":{"status":"failed","version":"1.16.1","error":{"code":70,"message":"Data not found"}}}"#,
+    );
+    let harness = Harness::connected(transport);
+    let details = block_on(
+        harness
+            .core
+            .song_details(vec!["x".to_owned(), "y".to_owned()]),
+    )
+    .expect("the details");
+    assert!(details.found.is_empty());
+    assert_eq!(details.missing, ["x", "y"]);
+}
+
+// The search.
+
+const SEARCH_ANSWER: &str = r#"{"subsonic-response":{"status":"ok","version":"1.16.1","searchResult3":{"artist":[{"id":"ar1","name":"Hit Artist"}],"album":[{"id":"al1","name":"Hit Album"}],"song":[{"id":"s1","title":"Hit One"}]}}}"#;
+
+#[test]
+fn an_online_search_asks_the_server_and_an_empty_text_asks_nothing() {
+    let transport = RecordingTransport::ok();
+    transport.route("search3", SEARCH_ANSWER);
+    let harness = Harness::connected(Arc::clone(&transport));
+    let found = block_on(harness.core.search("  hit ".to_owned(), Default::default()))
+        .expect("the results");
+    assert_eq!(
+        found.artists.len() + found.albums.len() + found.songs.len(),
+        3
+    );
+    let queries = transport.queries_of("search3");
+    assert_eq!(queries.len(), 1);
+    assert!(queries[0].contains("query=hit") && queries[0].contains("songCount=30"));
+    let none =
+        block_on(harness.core.search("   ".to_owned(), Default::default())).expect("the results");
+    assert!(none.songs.is_empty());
+    assert_eq!(transport.queries_of("search3").len(), 1);
+}
+
+#[test]
+fn an_offline_search_reads_the_cache_with_the_ready_items_and_the_song_sort() {
+    let mut harness = Harness::connected(RecordingTransport::ok());
+    seed(&harness, |store| {
+        store.upsert_artists(&[artist("ar1")], 1)?;
+        store.upsert_albums(&[album("al1"), album("al2")], 1)?;
+        let song = |id: &str, title: &str, album_id: &str| Song {
+            title: title.to_owned(),
+            ..song_of(id, album_id)
+        };
+        store.upsert_songs(
+            &[
+                song("s1", "Hit B", "al1"),
+                song("s2", "Hit A", "al1"),
+                song("s3", "Hit C", "al2"),
+                song("s4", "Other", "al1"),
+            ],
+            1,
+        )?;
+        make_ready(store, "s1")?;
+        make_ready(store, "s2")?;
+        make_ready(store, "s4")
+    });
+    go_offline(&mut harness);
+    let sort = araeplay_store::SortSpec::new(araeplay_store::sort_field::TITLE, false);
+    let found = block_on(harness.core.search("hit".to_owned(), sort)).expect("the results");
+    let titles: Vec<&str> = found.songs.iter().map(|s| s.title.as_str()).collect();
+    assert_eq!(titles, ["Hit A", "Hit B"]);
+    // The album name has "Album" in it, not "hit": no album matches. The text filter works on names.
+    assert!(found.albums.is_empty());
+    let albums =
+        block_on(harness.core.search("album".to_owned(), Default::default())).expect("the results");
+    let ids: Vec<&str> = albums.albums.iter().map(|a| a.id.as_str()).collect();
+    assert_eq!(ids, ["al1"]);
+    assert_eq!(harness.transport.queries_of("search3").len(), 0);
+}
+
+// The pages with the filters and the sort of `LibraryQuery`.
+
+#[test]
+fn the_pages_pass_the_sort_and_the_filters_of_the_query_to_the_store() {
+    let harness = Harness::connected(RecordingTransport::ok());
+    seed(&harness, |store| {
+        let starred = Album {
+            starred_at: "2026-01-01T00:00:00Z".to_owned(),
+            ..album("al2")
+        };
+        store.upsert_albums(&[album("al1"), starred, album("al3")], 1)?;
+        store.upsert_songs(&[song_of("s1", "al3")], 1)?;
+        make_ready(store, "s1")
+    });
+    let page = crate::PageRequest {
+        offset: 0,
+        limit: 2,
+    };
+    let query = |starred_only, playable_only, descending| araeplay_store::LibraryQuery {
+        sort: araeplay_store::SortSpec::new(araeplay_store::sort_field::NAME, descending),
+        starred_only,
+        playable_only,
+        ..Default::default()
+    };
+    let ids = |page: araeplay_types::Page<Album>| -> Vec<String> {
+        page.items.into_iter().map(|a| a.id).collect()
+    };
+    let all = block_on(harness.core.albums(query(false, false, true), page)).expect("page");
+    assert_eq!(
+        (all.total_count, ids(all)),
+        (3, vec!["al3".to_owned(), "al2".to_owned()])
+    );
+    let starred = block_on(harness.core.albums(query(true, false, false), page)).expect("page");
+    assert_eq!(
+        (starred.total_count, ids(starred)),
+        (1, vec!["al2".to_owned()])
+    );
+    let ready = block_on(harness.core.albums(query(false, true, false), page)).expect("page");
+    assert_eq!((ready.total_count, ids(ready)), (1, vec!["al3".to_owned()]));
+    let songs = araeplay_store::LibraryQuery {
+        album_id: "al3".to_owned(),
+        playable_only: true,
+        ..Default::default()
+    };
+    let songs = block_on(harness.core.songs(songs, page)).expect("page");
+    assert_eq!(songs.total_count, 1);
+}
