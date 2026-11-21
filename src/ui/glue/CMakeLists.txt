@@ -66,6 +66,7 @@ araeplay_add_module(uiglue
         Araeplay::lyrics
         Araeplay::theme
         Araeplay::discord
+        Araeplay::shim
         Qt6::Core
         Qt6::DBus
         Qt6::Network

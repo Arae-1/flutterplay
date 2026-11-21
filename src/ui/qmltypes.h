@@ -29,6 +29,7 @@
 #define ARAEPLAY_RUST_SEARCH
 #define ARAEPLAY_RUST_LISTENINGSTATS
 #define ARAEPLAY_RUST_PLAYHISTORYMODEL
+#define ARAEPLAY_RUST_PLAYBACK
 
 // The headers that cxx-qt writes for the Rust objects (crate araeplay_desktop).
 #include "araeplay_desktop/src/backend.cxxqt.h"
@@ -43,6 +44,7 @@
 #include "araeplay_desktop/src/stream_format.cxxqt.h"
 #include "araeplay_desktop/src/playback_modes.cxxqt.h"
 #include "araeplay_desktop/src/play_queue_model.cxxqt.h"
+#include "araeplay_desktop/src/playback.cxxqt.h"
 #include "ui/shim/sortoptions.h"
 // The enum names that QML sees for the Rust objects.
 #include "ui/shim/enums.h"
@@ -206,7 +208,28 @@ struct LibraryServiceForeign {
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_PLAYBACK)
-// S13: the Rust class of Playback replaces the C++ class here.
+/// The playback object is the Rust object. QML sees it as the singleton "Player".
+struct PlaybackRustForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::Playback)
+    QML_NAMED_ELEMENT(Player)
+    QML_SINGLETON
+
+public:
+    /// The application makes the Rust playback object and sets it here before it loads the QML.
+    inline static Araeplay::Rust::Playback *instance = nullptr;
+
+    static Araeplay::Rust::Playback *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+/// The C++ playback object stays for the C++ glue that is not ported yet. It is not in QML.
+struct PlaybackForeign {
+    inline static Araeplay::Playback *instance = nullptr;
+};
 #else
 struct PlaybackForeign {
     Q_GADGET

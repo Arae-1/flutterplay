@@ -116,6 +116,11 @@ int main(int argc, char *argv[])
     }
     PlaybackForeign::instance = &playback;
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &playback, &Araeplay::Playback::shutdown);
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_PLAYBACK)
+    // S13 part 3a: the Rust playback object is the QML singleton "Player". The C++ playback object above stays for the C++ glue.
+    Araeplay::Rust::Playback rustPlayback;
+    PlaybackRustForeign::instance = &rustPlayback;
+#endif
 
     Araeplay::Search search(&session);
     SearchForeign::instance = &search;

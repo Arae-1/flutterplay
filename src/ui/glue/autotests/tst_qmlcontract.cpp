@@ -73,6 +73,12 @@ using PlayQueueModelRegistration = PlayQueueModelRustForeign;
 using PlayQueueModelRegistration = PlayQueueModelForeign;
 #endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_PLAYBACK)
+using PlaybackRegistration = PlaybackRustForeign;
+#else
+using PlaybackRegistration = PlaybackForeign;
+#endif
+
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_PLAYBACKMODES)
 using PlaybackModesRegistration = PlaybackModesRustForeign;
 #else
@@ -260,7 +266,7 @@ private:
         ENTRY(ArtistInfoSource, ArtistInfoSourceForeign),
         ENTRY(PlayHistoryModel, PlayHistoryModelForeign),
         ENTRY(LibraryService, LibraryServiceForeign),
-        ENTRY(Playback, PlaybackForeign),
+        ENTRY(Playback, PlaybackRegistration),
         ENTRY(PlaybackController, PlaybackControllerForeign),
         ENTRY(Equalizer, EqualizerForeign),
         ENTRY(ReplayGain, ReplayGainForeign),

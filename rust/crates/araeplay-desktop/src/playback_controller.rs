@@ -132,6 +132,8 @@ mod ffi {
 
         /// Take the updates of the core from now on. A second call does nothing.
         fn follow_updates(self: Pin<&mut PlaybackController>);
+        /// Send the commands of the calls to the core, through the forwarder of the playback object.
+        fn set_command_forwarder(self: Pin<&mut PlaybackController>);
         /// Test only: the commands of the calls go to a list that `playback_commands` reads. The product never calls it.
         fn record_commands(self: Pin<&mut PlaybackController>);
 
@@ -389,7 +391,13 @@ impl PlaybackController {
         self.send_command(command);
     }
 
-    fn follow_updates(mut self: Pin<&mut Self>) {
+    fn set_command_forwarder(self: Pin<&mut Self>) {
+        CxxQtType::rust_mut(self)
+            .get_mut()
+            .set_command_sender(crate::playback::command_forwarder());
+    }
+
+    pub(crate) fn follow_updates(mut self: Pin<&mut Self>) {
         if self.rust().registration.is_some() {
             return;
         }

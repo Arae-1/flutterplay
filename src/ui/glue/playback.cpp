@@ -5,9 +5,9 @@
 #include "core/library/playqueuecopystore.h"
 #include "core/offline/offlinemanager.h"
 #include "core/queue/shuffle.h"
-#include "core/queue/starttrace.h"
 #include "group/kdnssdbackend.h"
 #include "ui/glue/session.h"
+#include "ui/shim/playback.h"
 
 #include <KLocalizedString>
 
@@ -15,8 +15,6 @@
 #include <QDateTime>
 #include <QEventLoop>
 #include <QFileInfo>
-#include <QQuickItem>
-#include <QQuickWindow>
 #include <QRandomGenerator>
 #include <QSet>
 #include <QTimer>
@@ -348,27 +346,14 @@ void Playback::setError(const QString &message)
     }
 }
 
-void Playback::traceBarUpdated(QQuickItem *bar)
+void Playback::traceBarUpdated(const QVariant &bar)
 {
-    if (!StartTrace::enabled() || !StartTrace::step(StartTrace::Step::BarUpdated)) {
-        return;
-    }
-    if (bar && bar->window()) {
-        // The signal can come from the render thread. The context object makes the call run in this thread.
-        connect(
-            bar->window(),
-            &QQuickWindow::frameSwapped,
-            this,
-            []() {
-                StartTrace::step(StartTrace::Step::FirstFrame);
-            },
-            Qt::SingleShotConnection);
-    }
+    Shim::traceBarUpdated(bar);
 }
 
 void Playback::traceCoverShown()
 {
-    StartTrace::step(StartTrace::Step::CoverShown);
+    Shim::traceCoverShown();
 }
 
 void Playback::dismissError()
