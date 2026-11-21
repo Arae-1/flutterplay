@@ -12,7 +12,7 @@ use araeplay_platform::{
     AnalysisFrame, AudioPlayer, DiscoveryBrowser, DiscoveryPublisher, Paths, PlayerEvents,
     SecretStore,
 };
-use araeplay_queue::{QueueEntry, RepeatMode};
+use araeplay_queue::{QueueEntry, RepeatMode, ShuffleStyle};
 use araeplay_types::{ApiError, ErrorKind, ItemKind, Song};
 
 pub use araeplay_group::{
@@ -339,6 +339,12 @@ pub struct PlayerState {
     /// The playback stops after the current song ends. The sleep timer and the user set the flag. The controller clears it
     /// when it stops.
     pub stop_after_current: bool,
+    /// The way that the shuffle puts the songs in order.
+    pub shuffle_style: ShuffleStyle,
+    /// When the queue ends, the core adds similar songs and goes on.
+    pub auto_continue: bool,
+    /// How many times the repeat mode "one" plays the current song again. The value is from 1 to 10.
+    pub repeat_count: i32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -665,6 +671,12 @@ pub enum Command {
     SetSpeed(f64),
     SetShuffle(bool),
     SetRepeat(RepeatMode),
+    /// Set the way that the shuffle puts the songs in order. The play order changes at once when the shuffle is on.
+    SetShuffleStyle(ShuffleStyle),
+    /// Set the flag "auto-continue". When the queue ends, the core adds similar songs and goes on.
+    SetAutoContinue(bool),
+    /// Set how many times the repeat mode "one" plays the current song. The value is limited to the range from 1 to 10.
+    SetRepeatCount(i32),
     /// Set the flag "stop after the current song". The flag ends when the playback stops.
     SetStopAfterCurrent(bool),
     /// Switch the measurement of the audio levels on or off (the visualiser).

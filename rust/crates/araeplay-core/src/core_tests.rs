@@ -24,6 +24,7 @@ use crate::{
 mod history;
 mod library_changes;
 mod library_queries;
+mod playback_modes;
 mod session_state;
 
 const WAIT: Duration = Duration::from_secs(10);
