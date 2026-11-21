@@ -2,6 +2,10 @@
 araeplay_add_test(tst_session SOURCE tst_session.cpp LIBS Araeplay::uiglue Araeplay::testing)
 araeplay_add_test(tst_appsettings SOURCE tst_appsettings.cpp LIBS Araeplay::uiglue Araeplay::testing)
 araeplay_add_test(tst_appshortcuts SOURCE tst_appshortcuts.cpp LIBS Araeplay::uiglue)
+# The cross test reads and writes the golden files of the Rust crate araeplay_settings.
+araeplay_add_test(tst_settingsgolden SOURCE tst_settingsgolden.cpp LIBS Araeplay::uiglue Araeplay::testing)
+target_compile_definitions(tst_settingsgolden PRIVATE
+    "ARAEPLAY_SETTINGS_GOLDEN_DIR=\"${PROJECT_SOURCE_DIR}/rust/crates/araeplay-settings/tests/golden\"")
 set_tests_properties(tst_appshortcuts PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 araeplay_add_test(tst_dynamictheme SOURCE tst_dynamictheme.cpp LIBS Araeplay::uiglue Araeplay::testing Qt6::Gui Qt6::Widgets)
 araeplay_add_test(tst_playback SOURCE tst_playback.cpp LIBS Araeplay::uiglue Araeplay::testing)

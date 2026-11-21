@@ -85,11 +85,48 @@ fn a_hand_edited_file_is_read_like_kconfig_reads_it() {
 }
 
 #[test]
-fn a_change_touches_only_its_own_line() {
+fn a_change_writes_the_file_like_kconfig_does() {
+    // KConfig writes the whole file after a change: no comment, no blank line inside a group,
+    // one blank line before each group, and no group without keys.
     let mut file = SettingsFile::parse(HAND);
     file.set_i32(&["Playback"], "Volume", 60);
-    let expected = HAND.replace("Volume = 55", "Volume=60");
-    assert_eq!(file.to_text(), expected);
+    assert_eq!(
+        file.to_text(),
+        "Orphan=top level\n\n[Playback]\nVolume=60\nSpeed=1.5\nUnknownKey=keep\\nme\nSpeed[$i]=2\nFlag=YES\nOff=0\nBad=abc\n\n[Playback]\nShuffle=false\n\n[Weird\\x5bName]\nKey\\x3dName=a\\tb\\x41\n\n[Playback][$i]\nLocked=1\n"
+    );
+}
+
+#[test]
+fn a_change_of_a_comment_free_file_keeps_its_other_lines() {
+    let mut file = SettingsFile::parse("[A]\nx=1\ny=2\n");
+    file.set_i32(&["A"], "x", 5);
+    assert_eq!(file.to_text(), "[A]\nx=5\ny=2\n");
+}
+
+#[test]
+fn a_file_with_comments_and_no_change_keeps_them() {
+    let text = "# top\n\n[A]\n; note\nk = same\n";
+    let mut file = SettingsFile::parse(text);
+    file.set_string(&["A"], "k", "same");
+    file.delete_key(&["A"], "missing");
+    assert_eq!(file.to_text(), text);
+}
+
+#[test]
+fn a_group_without_keys_is_not_written_after_a_change() {
+    let mut file = SettingsFile::parse("[A]\nx=1\n\n[B]\ny=2\n");
+    file.delete_key(&["B"], "y");
+    file.set_i32(&["C"], "z", 3);
+    assert_eq!(file.to_text(), "[A]\nx=1\n\n[C]\nz=3\n");
+}
+
+#[test]
+fn keys_and_values_are_trimmed_of_ascii_white_space_only() {
+    let file = SettingsFile::parse("[A]\nv=val\t\nw=\u{b}val\r\nn=val\u{a0}\nk \t=x\n");
+    assert_eq!(file.get_string(&["A"], "v").as_deref(), Some("val"));
+    assert_eq!(file.get_string(&["A"], "w").as_deref(), Some("val"));
+    assert_eq!(file.get_string(&["A"], "n").as_deref(), Some("val\u{a0}"));
+    assert_eq!(file.get_string(&["A"], "k").as_deref(), Some("x"));
 }
 
 #[test]
@@ -114,7 +151,7 @@ fn a_new_key_goes_to_the_end_of_its_group_and_anew_group_to_the_end_of_the_file(
 fn the_top_level_key_goes_before_the_first_group() {
     let mut file = SettingsFile::parse("[A]\nx=1\n");
     file.set_i32(&[], "top", 1);
-    assert_eq!(file.to_text(), "top=1\n[A]\nx=1\n");
+    assert_eq!(file.to_text(), "top=1\n\n[A]\nx=1\n");
 }
 
 #[test]
@@ -173,20 +210,39 @@ fn write_and_read_use_the_path_of_the_caller() {
 }
 
 #[test]
-fn doubles_use_twelve_significant_digits_like_qt() {
+fn doubles_are_written_like_kconfig_writes_them() {
+    // The table is the output of KConfig 6.32 (writeEntry of a double). KConfig uses the shortest digits.
     let mut file = SettingsFile::new();
     for (value, text) in [
         (1.0, "1"),
+        (10.0, "10"),
+        (10000.0, "10000"),
+        (1e5, "1e+05"),
         (1.25, "1.25"),
         (-1.5, "-1.5"),
         (0.1, "0.1"),
         (0.0, "0"),
-        (1.0 / 3.0, "0.333333333333"),
+        (-0.0, "0"),
+        (1.0 / 3.0, "0.3333333333333333"),
         (100.0, "100"),
         (1e-5, "1e-05"),
+        (1e-4, "1e-04"),
+        (0.001, "0.001"),
+        (0.000125, "0.000125"),
         (1.5e20, "1.5e+20"),
-        (123456789012.0, "123456789012"),
-        (1234567890123.0, "1.23456789012e+12"),
+        (1e12, "1e+12"),
+        (1.5e10, "1.5e+10"),
+        (1234567.5, "1234567.5"),
+        (-1234567.5, "-1234567.5"),
+        (99999999999.5, "99999999999.5"),
+        (1234567890123.5, "1234567890123.5"),
+        (123456789012345678.0, "123456789012345680"),
+        (0.30000000000000004, "0.30000000000000004"),
+        (2.5e-3, "0.0025"),
+        (5e-324, "5e-324"),
+        (1.7976931348623157e308, "1.7976931348623157e+308"),
+        (f64::INFINITY, "inf"),
+        (f64::NEG_INFINITY, "-inf"),
     ] {
         file.set_f64(&["G"], "k", value);
         assert_eq!(
@@ -244,11 +300,36 @@ fn string_lists_keep_commas_backslashes_and_the_empty_cases() {
 
 #[test]
 fn keys_and_group_names_with_syntax_characters_are_escaped() {
+    // The escapes are the ones of KConfig 6.32 (see the keys of the cross test).
     let mut file = SettingsFile::new();
     file.set_i32(&["a]b", "c"], "k=1", 7);
     assert_eq!(file.to_text(), "[a\\x5db][c]\nk\\x3d1=7\n");
     let reread = SettingsFile::parse(&file.to_text());
     assert_eq!(reread.get_i32(&["a]b", "c"], "k=1"), Some(7));
+
+    let mut file = SettingsFile::new();
+    file.set_i32(&["Eq/Odd", "P=1"], " lead", 1);
+    file.set_i32(&["Eq/Odd", "P=1"], "trail ", 2);
+    file.set_i32(&["Eq/Odd", "P=1"], "tab\tkey", 3);
+    file.set_i32(&["Eq/Odd", "P=1"], "back\\slash", 4);
+    assert_eq!(
+        file.to_text(),
+        "[Eq/Odd][P=1]\n\\slead=1\ntrail\\s=2\ntab\\tkey=3\nback\\\\slash=4\n"
+    );
+    let reread = SettingsFile::parse(&file.to_text());
+    assert_eq!(reread.get_i32(&["Eq/Odd", "P=1"], " lead"), Some(1));
+    assert_eq!(reread.get_i32(&["Eq/Odd", "P=1"], "back\\slash"), Some(4));
+}
+
+#[test]
+fn group_names_keep_spaces_and_escape_brackets_only() {
+    let mut file = SettingsFile::new();
+    file.set_i32(&[" lead", "x]y", "a[b"], "k", 5);
+    file.set_i32(&["k=v", "t\\tab"], "k", 6);
+    assert_eq!(
+        file.to_text(),
+        "[ lead][x\\x5dy][a\\x5bb]\nk=5\n\n[k=v][t\\\\tab]\nk=6\n"
+    );
 }
 
 #[test]
