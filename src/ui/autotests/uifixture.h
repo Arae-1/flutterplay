@@ -234,6 +234,10 @@ public:
     // "cppOnly" in it, so a search finds each such use. A Rust object has no such member: the test needs another way for the Rust build.
     Session &cppOnlySession() { return session; }
     Playback &cppOnlyPlayback() { return playback; }
+    OfflineManager &cppOnlyOffline() { return offline; }
+    GlobalShortcuts &cppOnlyGlobalShortcuts() { return *shortcuts; }
+    /// The fake registry of the global shortcuts. Null before load(). A test uses it to act as the desktop service.
+    Testing::FakeShortcutRegistry &cppOnlyShortcutRegistry() { return *shortcutRegistry; }
 
     /// Sign in to the fake server and wait until the library is there.
     bool connectToServer()

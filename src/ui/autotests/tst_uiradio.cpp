@@ -150,7 +150,7 @@ private Q_SLOTS:
         QVERIFY(page);
         QTRY_VERIFY(itemNamed(page, QStringLiteral("radioStationsList")) != nullptr);
         QTRY_VERIFY(itemNamed(page, QStringLiteral("radioPlaceholder")) != nullptr);
-        QCOMPARE(fixture.radioStations->count(), 0);
+        QCOMPARE(prop<int>(fixture.radioStationsObject(), "count"), 0);
     }
 
     void addEditAndDeleteStationThroughDialogs()
@@ -194,7 +194,7 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(saveAction, "trigger"));
         QTRY_VERIFY(!dialog->property("visible").toBool());
 
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.radioStations->count(), 1, 15'000);
+        QTRY_COMPARE_WITH_TIMEOUT(prop<int>(fixture.radioStationsObject(), "count"), 1, 15'000);
         QQuickItem *list = itemNamed(page, QStringLiteral("radioStationsList"));
         QVERIFY(list);
         QQuickItem *row = nullptr;
@@ -224,7 +224,7 @@ private Q_SLOTS:
         QQuickItem *deleteButton = itemNamed(rowOf(list, 0), QStringLiteral("radioDeleteButton"));
         QVERIFY(deleteButton);
         click(fixture.window, deleteButton);
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.radioStations->count(), 0, 15'000);
+        QTRY_COMPARE_WITH_TIMEOUT(prop<int>(fixture.radioStationsObject(), "count"), 0, 15'000);
         QTRY_VERIFY(itemNamed(page, QStringLiteral("radioPlaceholder")) != nullptr);
     }
 
@@ -261,7 +261,7 @@ private Q_SLOTS:
         QQuickItem *page = currentPage(fixture.window);
         QQuickItem *list = nullptr;
         QTRY_VERIFY((list = itemNamed(page, QStringLiteral("radioStationsList"))) != nullptr);
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.radioStations->count(), 1, 15'000);
+        QTRY_COMPARE_WITH_TIMEOUT(prop<int>(fixture.radioStationsObject(), "count"), 1, 15'000);
         QQuickItem *row = nullptr;
         QTRY_VERIFY((row = rowOf(list, 0)) != nullptr);
 
@@ -269,9 +269,9 @@ private Q_SLOTS:
         QQuickItem *playButton = itemNamed(row, QStringLiteral("radioPlayButton"));
         QVERIFY(playButton);
         click(fixture.window, playButton);
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.playback.queue()->currentSong().id, QStringLiteral("r1"), 15'000);
-        QVERIFY(fixture.playback.queue()->currentSong().isRadio());
-        QTRY_VERIFY_WITH_TIMEOUT(fixture.playback.controller()->isPlaying(), 15'000);
+        QTRY_COMPARE_WITH_TIMEOUT(prop<Song>(fixture.controllerObject(), "currentSong").id, QStringLiteral("r1"), 15'000);
+        QVERIFY(prop<Song>(fixture.controllerObject(), "currentSong").isRadio());
+        QTRY_VERIFY_WITH_TIMEOUT(prop<bool>(fixture.controllerObject(), "playing"), 15'000);
         QTRY_VERIFY_WITH_TIMEOUT(!radioServer.requests().isEmpty(), 15'000);
         QCOMPARE(fixture.server.hits(QStringLiteral("/rest/stream")), 0);
 
@@ -301,13 +301,13 @@ private Q_SLOTS:
         QVERIFY(!bookmarkPos->property("enabled").toBool());
 
         // Check SongMenu guards in the queue panel.
-        fixture.settings.setSidePanelModule(QStringLiteral("queue"));
-        fixture.settings.setSidePanelVisible(true);
+        setProp(fixture.settingsObject(), "sidePanelModule", QStringLiteral("queue"));
+        setProp(fixture.settingsObject(), "sidePanelVisible", true);
         QQuickItem *queueList = nullptr;
         QTRY_VERIFY((queueList = itemNamed(fixture.window->contentItem(), QStringLiteral("queueList"))) != nullptr);
         auto *songMenu = queueList->findChild<QObject *>(QStringLiteral("songMenu"));
         QVERIFY(songMenu);
-        QVERIFY(QMetaObject::invokeMethod(songMenu, "openFor", Q_ARG(QVariant, fixture.playback.queue()->item(0)), Q_ARG(int, 0)));
+        QVERIFY(QMetaObject::invokeMethod(songMenu, "openFor", Q_ARG(QVariant, invokeR<QVariant>(fixture.queueObject(), "item", 0)), Q_ARG(int, 0)));
         QObject *menuSimilar = findMenuItem(fixture.engine, songMenu, QStringLiteral("playSimilarItem"));
         QObject *menuPlaylist = findMenuItem(fixture.engine, songMenu, QStringLiteral("addToPlaylistMenu"));
         QObject *menuFavorite = findMenuItem(fixture.engine, songMenu, QStringLiteral("favoriteMenuItem"));
@@ -322,14 +322,14 @@ private Q_SLOTS:
         QTest::keyClick(fixture.window, Qt::Key_Escape);
 
         // Stop playback and start again with Return on the list row.
-        fixture.playback.controller()->stop();
-        QTRY_VERIFY_WITH_TIMEOUT(!fixture.playback.controller()->isPlaying(), 15'000);
+        invoke(fixture.controllerObject(), "stop");
+        QTRY_VERIFY_WITH_TIMEOUT(!prop<bool>(fixture.controllerObject(), "playing"), 15'000);
         list->setProperty("currentIndex", 0);
         QTRY_VERIFY((row = rowOf(list, 0)) != nullptr);
         row->forceActiveFocus();
         QTRY_VERIFY(row->hasActiveFocus());
         QTest::keyClick(fixture.window, Qt::Key_Return);
-        QTRY_VERIFY_WITH_TIMEOUT(fixture.playback.controller()->isPlaying(), 15'000);
+        QTRY_VERIFY_WITH_TIMEOUT(prop<bool>(fixture.controllerObject(), "playing"), 15'000);
     }
 
     void offlineModeAndGroupDisableControlsWithTooltips()
@@ -344,11 +344,11 @@ private Q_SLOTS:
         QQuickItem *page = currentPage(fixture.window);
         QQuickItem *list = nullptr;
         QTRY_VERIFY((list = itemNamed(page, QStringLiteral("radioStationsList"))) != nullptr);
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.radioStations->count(), 1, 15'000);
+        QTRY_COMPARE_WITH_TIMEOUT(prop<int>(fixture.radioStationsObject(), "count"), 1, 15'000);
         QQuickItem *row = nullptr;
         QTRY_VERIFY((row = rowOf(list, 0)) != nullptr);
 
-        QVERIFY(fixture.session.offlineMode()->setManualOffline(true));
+        QVERIFY(invokeR<bool>(child(fixture.sessionObject(), "offlineMode"), "setManualOffline", true));
 
         auto *addAction = page->findChild<QObject *>(QStringLiteral("addRadioStationAction"));
         QVERIFY(addAction);
@@ -363,10 +363,10 @@ private Q_SLOTS:
         }
 
         // Go online and start a group: play is disabled with group tooltip.
-        fixture.session.offlineMode()->goOnline();
-        QTRY_VERIFY(!fixture.session.offlineMode()->isOffline());
-        QVERIFY(fixture.playback.group()->host(QStringLiteral("Room"), QStringLiteral("Host"), GroupMode::Equal, 0));
-        QTRY_VERIFY_WITH_TIMEOUT(fixture.playback.group()->inGroup(), 15'000);
+        invoke(child(fixture.sessionObject(), "offlineMode"), "goOnline");
+        QTRY_VERIFY(!prop<bool>(child(fixture.sessionObject(), "offlineMode"), "offline"));
+        QVERIFY(invokeR<bool>(child(fixture.playbackObject(), "group"), "host", QStringLiteral("Room"), QStringLiteral("Host"), EnumArg{"Araeplay::GroupMode", GroupMode::Equal}, quint16(0)));
+        QTRY_VERIFY_WITH_TIMEOUT(prop<bool>(child(fixture.playbackObject(), "group"), "inGroup"), 15'000);
 
         QTRY_VERIFY((row = rowOf(list, 0)) != nullptr);
         QQuickItem *playButton = itemNamed(row, QStringLiteral("radioPlayButton"));

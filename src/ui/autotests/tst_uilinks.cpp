@@ -16,6 +16,11 @@
 #include <clocale>
 
 using namespace Araeplay;
+using Testing::child;
+using Testing::invoke;
+using Testing::invokeR;
+using Testing::prop;
+using Testing::setProp;
 
 class TestUiLinks : public QObject
 {
@@ -313,7 +318,7 @@ private Q_SLOTS:
         fixture.window->resize(1400, 800);
         QVERIFY(fixture.connectToServer());
         QQuickWindow *window = fixture.window;
-        fixture.search.search(QStringLiteral("0003"));
+        invoke(fixture.searchObject(), "search", QStringLiteral("0003"));
         QVERIFY(openPage(window, QStringLiteral("SearchPage")));
         QQuickItem *artist = nullptr;
         QTRY_VERIFY((artist = itemNamed(window, QStringLiteral("searchAlbumArtistLink"))) != nullptr);
@@ -375,9 +380,9 @@ private Q_SLOTS:
         QVERIFY(fixture.connectToServer());
         QVERIFY(fixture.activate());
         QQuickWindow *window = fixture.window;
-        fixture.playback.play({{QStringLiteral("albumId"), QStringLiteral("al1-0")}});
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.playback.queue()->count(), 5, 10'000);
-        const QString title = fixture.playback.queue()->currentSong().title;
+        invoke(fixture.playbackObject(), "play", QVariantMap{{QStringLiteral("albumId"), QStringLiteral("al1-0")}});
+        QTRY_COMPARE_WITH_TIMEOUT(prop<int>(fixture.queueObject(), "count"), 5, 10'000);
+        const QString title = prop<Song>(fixture.controllerObject(), "currentSong").title;
         QQuickItem *barTitle = nullptr;
         QTRY_VERIFY((barTitle = nameWithText(window, title)) != nullptr);
 
@@ -386,13 +391,13 @@ private Q_SLOTS:
         QCOMPARE(currentPage(window)->property("albumId").toString(), QStringLiteral("al1-0"));
         QQuickItem *list = nullptr;
         QTRY_VERIFY((list = songListOfPage(window)) != nullptr);
-        QTRY_COMPARE_WITH_TIMEOUT(list->property("markedSongId").toString(), fixture.playback.queue()->currentSong().id, 10'000);
+        QTRY_COMPARE_WITH_TIMEOUT(list->property("markedSongId").toString(), prop<Song>(fixture.controllerObject(), "currentSong").id, 10'000);
         goBack(window);
         QTRY_COMPARE(depth(window), 1);
 
         // The module of the side panel has the same links.
-        fixture.settings.setSidePanelModule(QStringLiteral("nowplaying"));
-        fixture.settings.setSidePanelVisible(true);
+        setProp(fixture.settingsObject(), "sidePanelModule", QStringLiteral("nowplaying"));
+        setProp(fixture.settingsObject(), "sidePanelVisible", true);
         QObject *panel = window->property("contextDrawer").value<QObject *>();
         QTRY_COMPARE(panel->property("position").toDouble(), 1.0);
         QQuickItem *moduleArtist = nullptr;
@@ -411,10 +416,10 @@ private Q_SLOTS:
         fixture.window->resize(1400, 800);
         QVERIFY(fixture.connectToServer());
         QQuickWindow *window = fixture.window;
-        fixture.playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-1")}});
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.playback.queue()->count(), 5, 10'000);
-        fixture.settings.setSidePanelModule(QStringLiteral("queue"));
-        fixture.settings.setSidePanelVisible(true);
+        invoke(fixture.playbackObject(), "play", QVariantMap{{QStringLiteral("albumId"), QStringLiteral("al0-1")}});
+        QTRY_COMPARE_WITH_TIMEOUT(prop<int>(fixture.queueObject(), "count"), 5, 10'000);
+        setProp(fixture.settingsObject(), "sidePanelModule", QStringLiteral("queue"));
+        setProp(fixture.settingsObject(), "sidePanelVisible", true);
         QObject *panel = window->property("contextDrawer").value<QObject *>();
         QTRY_COMPARE(panel->property("position").toDouble(), 1.0);
 
@@ -441,10 +446,10 @@ private Q_SLOTS:
         QVERIFY(fixture.connectToServer());
         QVERIFY(fixture.activate());
         QQuickWindow *window = fixture.window;
-        fixture.playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}});
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.playback.queue()->count(), 5, 10'000);
-        QVERIFY(fixture.session.offlineMode()->setManualOffline(true));
-        const QString title = fixture.playback.queue()->currentSong().title;
+        invoke(fixture.playbackObject(), "play", QVariantMap{{QStringLiteral("albumId"), QStringLiteral("al0-0")}});
+        QTRY_COMPARE_WITH_TIMEOUT(prop<int>(fixture.queueObject(), "count"), 5, 10'000);
+        QVERIFY(invokeR<bool>(child(fixture.sessionObject(), "offlineMode"), "setManualOffline", true));
+        const QString title = prop<Song>(fixture.controllerObject(), "currentSong").title;
         QQuickItem *barTitle = nullptr;
         QTRY_VERIFY((barTitle = nameWithText(window, title)) != nullptr);
 

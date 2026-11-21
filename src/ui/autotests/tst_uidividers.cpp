@@ -16,6 +16,10 @@
 #include <clocale>
 
 using namespace Araeplay;
+using Testing::invoke;
+using Testing::invokeR;
+using Testing::prop;
+using Testing::setProp;
 
 /// The dividers between the columns of the application: the sidebars, the side panel, and the pages of the page stack.
 /// The test drags each divider, and it checks the width, the saved width, the reset, and the keys. At the limits of every
@@ -187,13 +191,13 @@ private Q_SLOTS:
         const int standard = width(drawer);
         const int minimum = qRound(find(window->contentItem(), name)->property("minimumWidth").toDouble());
         QVERIFY(minimum > 0);
-        QCOMPARE(fixture.settings.columnWidth(QStringLiteral("Sidebar")), 0);
+        QCOMPARE(invokeR<int>(fixture.settingsObject(), "columnWidth", QStringLiteral("Sidebar")), 0);
         QCOMPARE(find(window->contentItem(), name)->childItems().last()->cursor().shape(), Qt::SplitHCursor);
 
         // A drag to the right makes the sidebar wider, and the setting keeps the width.
         dragBy(window, name, 60);
         QTRY_COMPARE(width(drawer), standard + 60);
-        QCOMPARE(fixture.settings.columnWidth(QStringLiteral("Sidebar")), standard + 60);
+        QCOMPARE(invokeR<int>(fixture.settingsObject(), "columnWidth", QStringLiteral("Sidebar")), standard + 60);
         QVERIFY(stable(window, QStringLiteral("sidebar drag")));
 
         // The limits: the sidebar leaves the page its minimum width at most, and it has its minimum width at least.
@@ -213,14 +217,14 @@ private Q_SLOTS:
         const int step = handle->property("keyStep").toInt();
         QTest::keyClick(window, Qt::Key_Right);
         QTRY_COMPARE(width(drawer), minimum + step);
-        QCOMPARE(fixture.settings.columnWidth(QStringLiteral("Sidebar")), minimum + step);
+        QCOMPARE(invokeR<int>(fixture.settingsObject(), "columnWidth", QStringLiteral("Sidebar")), minimum + step);
         QTest::keyClick(window, Qt::Key_Left);
         QTRY_COMPARE(width(drawer), minimum);
 
         // A double click sets the default width again.
         doubleClick(window, name);
         QTRY_COMPARE(width(drawer), standard);
-        QCOMPARE(fixture.settings.columnWidth(QStringLiteral("Sidebar")), 0);
+        QCOMPARE(invokeR<int>(fixture.settingsObject(), "columnWidth", QStringLiteral("Sidebar")), 0);
         QVERIFY(stable(window, QStringLiteral("sidebar reset")));
 
         // A narrow window collapses the sidebar, and the handle goes away with it.
@@ -244,20 +248,20 @@ private Q_SLOTS:
             openPage(fixture.window, QStringLiteral("HomePage"));
             openAlbumPage(fixture.window);
             dragBy(fixture.window, QStringLiteral("resizeHandle_PageHomePage"), 70);
-            QVERIFY(fixture.settings.columnWidth(QStringLiteral("Sidebar")) > 0);
-            QVERIFY(fixture.settings.columnWidth(QStringLiteral("PageHomePage")) > 0);
+            QVERIFY(invokeR<int>(fixture.settingsObject(), "columnWidth", QStringLiteral("Sidebar")) > 0);
+            QVERIFY(invokeR<int>(fixture.settingsObject(), "columnWidth", QStringLiteral("PageHomePage")) > 0);
         }
         UiFixture fixture(file);
         QVERIFY(fixture.load());
         fixture.window->resize(1400, 700);
         QVERIFY(fixture.connectToServer());
         QTest::qWait(700);
-        QCOMPARE(width(sidebar(fixture.window)), fixture.settings.columnWidth(QStringLiteral("Sidebar")));
+        QCOMPARE(width(sidebar(fixture.window)), invokeR<int>(fixture.settingsObject(), "columnWidth", QStringLiteral("Sidebar")));
         openPage(fixture.window, QStringLiteral("HomePage"));
         openAlbumPage(fixture.window);
         QQuickItem *handle = find(fixture.window->contentItem(), QStringLiteral("resizeHandle_PageHomePage"));
         QVERIFY(handle);
-        QCOMPARE(width(handle->parentItem()), fixture.settings.columnWidth(QStringLiteral("PageHomePage")));
+        QCOMPARE(width(handle->parentItem()), invokeR<int>(fixture.settingsObject(), "columnWidth", QStringLiteral("PageHomePage")));
     }
 
     void pageDividerResizes()
@@ -292,7 +296,7 @@ private Q_SLOTS:
         // A drag changes the width of the first page. The last page keeps the rest of the row.
         dragBy(window, name, 80);
         QTRY_COMPARE(width(home), column + 80);
-        QCOMPARE(fixture.settings.columnWidth(QStringLiteral("PageHomePage")), column + 80);
+        QCOMPARE(invokeR<int>(fixture.settingsObject(), "columnWidth", QStringLiteral("PageHomePage")), column + 80);
         QCOMPARE(qRound(album->width()), qRound(row->width()) - column - 80);
         QVERIFY(stable(window, QStringLiteral("page drag")));
 
@@ -330,7 +334,7 @@ private Q_SLOTS:
         // A double click sets the default width again.
         doubleClick(window, name);
         QTRY_COMPARE(width(home), column);
-        QCOMPARE(fixture.settings.columnWidth(QStringLiteral("PageHomePage")), 0);
+        QCOMPARE(invokeR<int>(fixture.settingsObject(), "columnWidth", QStringLiteral("PageHomePage")), 0);
 
         // A window that is too narrow for two columns shows one page, without a divider.
         window->resize(window->minimumWidth(), 700);
@@ -347,9 +351,9 @@ private Q_SLOTS:
         QVERIFY(fixture.load());
         QQuickWindow *window = fixture.window;
         QVERIFY(fixture.connectToServer());
-        fixture.playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 1);
-        fixture.settings.setSidePanelModule(QStringLiteral("queue"));
-        fixture.settings.setSidePanelVisible(true);
+        invoke(fixture.playbackObject(), "play", QVariantMap{{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 1);
+        setProp(fixture.settingsObject(), "sidePanelModule", QStringLiteral("queue"));
+        setProp(fixture.settingsObject(), "sidePanelVisible", true);
         const QStringList pages{QStringLiteral("HomePage"),
                                 QStringLiteral("AlbumsPage"),
                                 QStringLiteral("ArtistsPage"),
@@ -402,14 +406,14 @@ private Q_SLOTS:
         QTest::qWait(700);
         QObject *drawer = sidebar(settings);
         const int standard = width(drawer);
-        QCOMPARE(fixture.settings.columnWidth(QStringLiteral("SettingsSidebar")), 0);
+        QCOMPARE(invokeR<int>(fixture.settingsObject(), "columnWidth", QStringLiteral("SettingsSidebar")), 0);
 
         dragBy(settings, name, 40);
         QTRY_COMPARE(width(drawer), standard + 40);
-        QCOMPARE(fixture.settings.columnWidth(QStringLiteral("SettingsSidebar")), standard + 40);
+        QCOMPARE(invokeR<int>(fixture.settingsObject(), "columnWidth", QStringLiteral("SettingsSidebar")), standard + 40);
         doubleClick(settings, name);
         QTRY_COMPARE(width(drawer), standard);
-        QCOMPARE(fixture.settings.columnWidth(QStringLiteral("SettingsSidebar")), 0);
+        QCOMPARE(invokeR<int>(fixture.settingsObject(), "columnWidth", QStringLiteral("SettingsSidebar")), 0);
 
         const QStringList categories{QStringLiteral("general"),
                                      QStringLiteral("playback"),
@@ -442,8 +446,8 @@ private Q_SLOTS:
         QVERIFY(fixture.activate());
         QQuickWindow *window = fixture.window;
         window->resize(window->minimumWidth(), window->minimumHeight());
-        fixture.playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 1);
-        QTRY_VERIFY_WITH_TIMEOUT(fixture.playback.controller()->positionMs() > 300, 15'000);
+        invoke(fixture.playbackObject(), "play", QVariantMap{{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 1);
+        QTRY_VERIFY_WITH_TIMEOUT(prop<qint64>(fixture.controllerObject(), "positionMs") > 300, 15'000);
 
         auto *mini = window->findChild<QQuickWindow *>(QStringLiteral("miniPlayerWindow"));
         QVERIFY(mini);

@@ -24,6 +24,9 @@
 #include <clocale>
 
 using namespace Araeplay;
+using Testing::invoke;
+using Testing::prop;
+using Testing::setProp;
 
 namespace
 {
@@ -32,6 +35,8 @@ constexpr int kTickMs = 10;
 /// Records when things happen after a start, and the longest time in which the event loop did not run.
 class Timeline : public QObject
 {
+    Q_OBJECT
+
 public:
     explicit Timeline(QObject *parent = nullptr)
         : QObject(parent)
@@ -63,6 +68,15 @@ public:
     void end()
     {
         m_tick.stop();
+    }
+
+    /// Mark "name" each time "object" emits "signal" (the signal in the form of the macro SIGNAL). The object is any QObject, as QML sees it.
+    void markOn(QObject *object, const char *signal, const QString &name)
+    {
+        const int index = object->metaObject()->indexOfSignal(QMetaObject::normalizedSignature(signal + 1).constData());
+        QVERIFY(index >= 0);
+        m_signalNames.insert({object, index}, name);
+        QVERIFY(connect(object, signal, this, SLOT(onSignal())));
     }
 
     void mark(const QString &name)
@@ -119,7 +133,14 @@ public:
         qInfo().noquote() << lines.join(QLatin1Char('\n'));
     }
 
+private Q_SLOTS:
+    void onSignal()
+    {
+        mark(m_signalNames.value({sender(), senderSignalIndex()}));
+    }
+
 private:
+    QHash<QPair<const QObject *, int>, QString> m_signalNames;
     QElapsedTimer m_clock;
     QTimer m_tick;
     qint64 m_lastTick = 0;
@@ -146,14 +167,14 @@ private:
     /// Connect the timeline to the signals of the playback, from the queue to the first audio.
     void watch(UiFixture &fixture, Timeline &timeline)
     {
-        PlaybackController *controller = fixture.playback.controller();
-        PlayQueueModel *queue = fixture.playback.queue();
-        connect(queue, &QAbstractItemModel::modelReset, &timeline, [&timeline]() { timeline.mark(QStringLiteral("queue reset")); });
-        connect(queue, &QAbstractItemModel::rowsInserted, &timeline, [&timeline]() { timeline.mark(QStringLiteral("queue rows inserted")); });
-        connect(queue, &PlayQueueModel::currentSongChanged, &timeline, [&timeline]() { timeline.mark(QStringLiteral("current song changed")); });
-        connect(controller, &PlaybackController::playBegan, &timeline, [&timeline]() { timeline.mark(QStringLiteral("play began (load sent)")); });
-        connect(controller, &PlaybackController::fileLoaded, &timeline, [&timeline]() { timeline.mark(QStringLiteral("file loaded")); });
-        connect(controller, &PlaybackController::playbackRestarted, &timeline, [&timeline]() { timeline.mark(QStringLiteral("first audio")); });
+        QObject *controller = fixture.controllerObject();
+        QObject *queue = fixture.queueObject();
+        timeline.markOn(queue, SIGNAL(modelReset()), QStringLiteral("queue reset"));
+        timeline.markOn(queue, SIGNAL(rowsInserted(QModelIndex, int, int)), QStringLiteral("queue rows inserted"));
+        timeline.markOn(queue, SIGNAL(currentSongChanged()), QStringLiteral("current song changed"));
+        timeline.markOn(controller, SIGNAL(playBegan(Araeplay::Song)), QStringLiteral("play began (load sent)"));
+        timeline.markOn(controller, SIGNAL(fileLoaded()), QStringLiteral("file loaded"));
+        timeline.markOn(controller, SIGNAL(playbackRestarted()), QStringLiteral("first audio"));
         connect(fixture.window, &QQuickWindow::frameSwapped, &timeline, [&timeline]() { timeline.mark(QStringLiteral("first frame")); });
     }
 
@@ -170,8 +191,8 @@ private:
         fixture.window->resize(1100, 700);
         QMetaObject::invokeMethod(fixture.window, "openPage", Q_ARG(QString, QStringLiteral("AlbumsPage")));
         if (environmentInt("ARAEPLAY_BENCH_PANEL", 1) != 0) {
-            fixture.settings.setSidePanelModule(QStringLiteral("queue"));
-            fixture.settings.setSidePanelVisible(true);
+            setProp(fixture.settingsObject(), "sidePanelModule", QStringLiteral("queue"));
+            setProp(fixture.settingsObject(), "sidePanelVisible", true);
         }
         QTest::qWait(800);
         fixture.server.latencyMs = environmentInt("ARAEPLAY_BENCH_LATENCY_MS", 0);
@@ -180,14 +201,14 @@ private:
 
     static bool audioRuns(UiFixture &fixture)
     {
-        return fixture.playback.controller()->isPlaying() && !fixture.playback.controller()->isLoading();
+        return prop<bool>(fixture.controllerObject(), "playing") && !prop<bool>(fixture.controllerObject(), "loading");
     }
 
     void startAlbum(UiFixture &fixture, const QString &albumId, Timeline &timeline)
     {
         // The call is the one that the QML action "PlayAction" makes.
         timeline.begin();
-        fixture.playback.play({{QStringLiteral("albumId"), albumId}});
+        invoke(fixture.playbackObject(), "play", QVariantMap{{QStringLiteral("albumId"), albumId}});
         timeline.mark(QStringLiteral("play() returned"));
     }
 
@@ -208,8 +229,8 @@ private Q_SLOTS:
 
         StackSampler sampler(qgetenv("ARAEPLAY_BENCH_PROFILE"));
         sampler.start(1000);
-        QSignalSpy resets(fixture.playback.queue(), &QAbstractItemModel::modelReset);
-        QSignalSpy inserts(fixture.playback.queue(), &QAbstractItemModel::rowsInserted);
+        QSignalSpy resets(fixture.queueObject(), SIGNAL(modelReset()));
+        QSignalSpy inserts(fixture.queueObject(), SIGNAL(rowsInserted(QModelIndex, int, int)));
         sampler.setEnabled(true);
         startAlbum(fixture, QStringLiteral("al0-0"), timeline);
         QVERIFY(QTest::qWaitFor([&]() { return timeline.at(QStringLiteral("first audio")) >= 0; }, 20'000));
@@ -217,7 +238,7 @@ private Q_SLOTS:
         timeline.end();
         timeline.print(QStringLiteral("start of an album with %1 songs").arg(songs));
 
-        QCOMPARE(fixture.playback.queue()->count(), songs);
+        QCOMPARE(prop<int>(fixture.queueObject(), "count"), songs);
         // One change of the model brings the whole album into the queue.
         QCOMPARE(resets.size() + inserts.size(), 1);
         QVERIFY(audioRuns(fixture));
@@ -227,7 +248,7 @@ private Q_SLOTS:
         QVERIFY2(timeline.longestGapMs() < 3000, qPrintable(QStringLiteral("The event loop stood still for %1 ms.").arg(timeline.longestGapMs())));
 
         for (int turn = 0; turn < environmentInt("ARAEPLAY_BENCH_REPEAT", 0); ++turn) {
-            fixture.playback.play({{QStringLiteral("albumId"), turn % 2 == 0 ? QStringLiteral("al0-1") : QStringLiteral("al0-0")}});
+            invoke(fixture.playbackObject(), "play", QVariantMap{{QStringLiteral("albumId"), turn % 2 == 0 ? QStringLiteral("al0-1") : QStringLiteral("al0-0")}});
             QTest::qWait(400);
         }
         sampler.setEnabled(false);
@@ -246,16 +267,16 @@ private Q_SLOTS:
         sampler.start(1000);
         sampler.setEnabled(true);
         timeline.begin();
-        fixture.session.refresh(true);
-        QVERIFY(QTest::qWaitFor([&]() { return fixture.session.isSyncing(); }, 5'000));
+        invoke(fixture.sessionObject(), "refresh", true);
+        QVERIFY(QTest::qWaitFor([&]() { return prop<bool>(fixture.sessionObject(), "syncing"); }, 5'000));
         timeline.mark(QStringLiteral("sync running"));
         QTest::qWait(300);
         const qint64 playAt = timeline.at(QStringLiteral("sync running")) + 300;
-        fixture.playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}});
+        invoke(fixture.playbackObject(), "play", QVariantMap{{QStringLiteral("albumId"), QStringLiteral("al0-0")}});
         timeline.mark(QStringLiteral("play() returned"));
         QVERIFY(QTest::qWaitFor([&]() { return timeline.at(QStringLiteral("first audio")) >= 0; }, 60'000));
         const qint64 audioAt = timeline.at(QStringLiteral("first audio"));
-        QVERIFY(QTest::qWaitFor([&]() { return !fixture.session.isSyncing(); }, 120'000));
+        QVERIFY(QTest::qWaitFor([&]() { return !prop<bool>(fixture.sessionObject(), "syncing"); }, 120'000));
         timeline.mark(QStringLiteral("sync done"));
         timeline.end();
         sampler.setEnabled(false);
@@ -277,13 +298,13 @@ private Q_SLOTS:
         Timeline timeline;
         watch(fixture, timeline);
         timeline.begin();
-        fixture.playback.controller()->next();
+        invoke(fixture.controllerObject(), "next");
         timeline.mark(QStringLiteral("next() returned"));
         QVERIFY(QTest::qWaitFor([&]() { return timeline.at(QStringLiteral("first audio")) >= 0; }, 20'000));
         QTest::qWait(1000);
         timeline.end();
         timeline.print(QStringLiteral("next song in an album with %1 songs").arg(songs));
-        QCOMPARE(fixture.playback.queue()->currentIndex(), 1);
+        QCOMPARE(prop<int>(fixture.queueObject(), "currentIndex"), 1);
     }
 
     void skipToAFarSong()
@@ -300,13 +321,13 @@ private Q_SLOTS:
         Timeline timeline;
         watch(fixture, timeline);
         timeline.begin();
-        fixture.playback.controller()->playIndex(songs - 1);
+        invoke(fixture.controllerObject(), "playIndex", songs - 1);
         timeline.mark(QStringLiteral("playIndex() returned"));
         QVERIFY(QTest::qWaitFor([&]() { return timeline.at(QStringLiteral("first audio")) >= 0; }, 20'000));
         QTest::qWait(1000);
         timeline.end();
         timeline.print(QStringLiteral("jump to the last song of %1").arg(songs));
-        QCOMPARE(fixture.playback.queue()->currentIndex(), songs - 1);
+        QCOMPARE(prop<int>(fixture.queueObject(), "currentIndex"), songs - 1);
     }
 };
 

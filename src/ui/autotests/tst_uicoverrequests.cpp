@@ -17,6 +17,11 @@
 #include <clocale>
 
 using namespace Araeplay;
+using Testing::EnumArg;
+using Testing::child;
+using Testing::invoke;
+using Testing::prop;
+using Testing::setProp;
 
 namespace
 {
@@ -110,6 +115,12 @@ class TestUiCoverRequests : public QObject
 private:
     QTemporaryDir m_config;
 
+    /// The rows of the model of the pins. The model is an item model for QML.
+    static int pinRows(QObject *controller)
+    {
+        return qobject_cast<QAbstractItemModel *>(child(controller, "pins"))->rowCount();
+    }
+
 private Q_SLOTS:
     void initTestCase()
     {
@@ -120,7 +131,7 @@ private Q_SLOTS:
     void layoutChangesDoNotRequestAgain()
     {
         UiFixture fixture(m_config.filePath(QStringLiteral("araeplayrc")));
-        auto *provider = new CountingProvider(&fixture.session);
+        auto *provider = new CountingProvider(&fixture.cppOnlySession());
         QVERIFY(fixture.load(provider));
         QVERIFY(fixture.connectToServer());
         QQuickWindow *window = fixture.window;
@@ -145,9 +156,9 @@ private Q_SLOTS:
             window->resize(width, 700);
             QTest::qWait(150);
         }
-        fixture.settings.setSidePanelVisible(true);
+        setProp(fixture.settingsObject(), "sidePanelVisible", true);
         QTest::qWait(500);
-        fixture.settings.setSidePanelVisible(false);
+        setProp(fixture.settingsObject(), "sidePanelVisible", false);
         QTest::qWait(500);
         QCOMPARE(provider->requests().size(), first.size());
     }
@@ -156,10 +167,10 @@ private Q_SLOTS:
     void artistImagesAreNotRequestedWhileTheSettingIsOff()
     {
         UiFixture fixture(m_config.filePath(QStringLiteral("araeplayrc-artists-off")));
-        auto *provider = new CountingProvider(&fixture.session);
+        auto *provider = new CountingProvider(&fixture.cppOnlySession());
         QVERIFY(fixture.load(provider));
         QVERIFY(fixture.connectToServer());
-        QVERIFY(!fixture.settings.artistImages());
+        QVERIFY(!prop<bool>(fixture.settingsObject(), "artistImages"));
         fixture.window->resize(1000, 700);
         QVERIFY(QMetaObject::invokeMethod(fixture.window, "openPage", Q_ARG(QString, QStringLiteral("ArtistsPage"))));
 
@@ -177,10 +188,10 @@ private Q_SLOTS:
     {
         UiFixture fixture(m_config.filePath(QStringLiteral("araeplayrc-artists-on")));
         fixture.server.artistsWithoutImage.insert(2);
-        auto *provider = new CountingProvider(&fixture.session);
+        auto *provider = new CountingProvider(&fixture.cppOnlySession());
         QVERIFY(fixture.load(provider));
         QVERIFY(fixture.connectToServer());
-        fixture.settings.setArtistImages(true);
+        setProp(fixture.settingsObject(), "artistImages", true);
         fixture.window->resize(1000, 700);
         QVERIFY(QMetaObject::invokeMethod(fixture.window, "openPage", Q_ARG(QString, QStringLiteral("ArtistsPage"))));
 
@@ -201,7 +212,7 @@ private Q_SLOTS:
 
         // The setting turns the images off again: the next page of artist items has the initials, and the server gets no new request.
         const int before = fixture.server.hits(QStringLiteral("/rest/getCoverArt"));
-        fixture.settings.setArtistImages(false);
+        setProp(fixture.settingsObject(), "artistImages", false);
         QTRY_VERIFY(!withImage->property("imageReady").toBool());
         QCOMPARE(placeholderText(withImage), QStringLiteral("A0"));
         QCOMPARE(fixture.server.hits(QStringLiteral("/rest/getCoverArt")), before);
@@ -211,7 +222,7 @@ private Q_SLOTS:
     void theArtistPageShowsTheImageInItsHead()
     {
         UiFixture fixture(m_config.filePath(QStringLiteral("araeplayrc-artist-page")));
-        auto *provider = new CountingProvider(&fixture.session);
+        auto *provider = new CountingProvider(&fixture.cppOnlySession());
         QVERIFY(fixture.load(provider));
         QVERIFY(fixture.connectToServer());
         fixture.window->resize(1000, 700);
@@ -223,7 +234,7 @@ private Q_SLOTS:
         QTest::qWait(500);
         QCOMPARE(artistRequests(provider->requests()), 0);
 
-        fixture.settings.setArtistImages(true);
+        setProp(fixture.settingsObject(), "artistImages", true);
         QTRY_VERIFY_WITH_TIMEOUT(head->property("imageReady").toBool(), 15'000);
         QVERIFY(placeholderText(head).isEmpty());
         QCOMPARE(head->property("coverArtId").toString(), QStringLiteral("ar-ar3"));
@@ -235,15 +246,15 @@ private Q_SLOTS:
     {
         UiFixture fixture(m_config.filePath(QStringLiteral("araeplayrc-popup")));
         fixture.server.serveSongFiles = true;
-        fixture.offline.downloader()->setFreeSpaceFunction([](const QString &) {
+        fixture.cppOnlyOffline().downloader()->setFreeSpaceFunction([](const QString &) {
             return 100LL * 1024 * 1024 * 1024;
         });
-        auto *provider = new CountingProvider(&fixture.session);
+        auto *provider = new CountingProvider(&fixture.cppOnlySession());
         QVERIFY(fixture.load(provider));
         QVERIFY(fixture.connectToServer());
-        OfflineController *controller = fixture.offlineController.get();
-        controller->confirmFolder(fixture.data.filePath(QStringLiteral("offline-files")));
-        QTRY_VERIFY(controller->storageChosen());
+        QObject *controller = fixture.offlineControllerObject();
+        invoke(controller, "confirmFolder", fixture.data.filePath(QStringLiteral("offline-files")));
+        QTRY_VERIFY(prop<bool>(controller, "storageChosen"));
         QQuickWindow *window = fixture.window;
         window->resize(1000, 700);
         QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("AlbumsPage"))));
@@ -251,14 +262,14 @@ private Q_SLOTS:
 
         // Pins change while the popup is closed. The pins model has rows, but no cover is requested for them.
         const QString album = QStringLiteral("al0-0");
-        controller->setPinned(OfflineController::Album, album, album, true);
-        QTRY_VERIFY_WITH_TIMEOUT(controller->hasPins() && controller->waitingCount() == 0, 30'000);
-        QTRY_COMPARE(controller->pins()->rowCount(), 1);
+        invoke(controller, "setPinned", EnumArg{"Kind", OfflineController::Album}, album, album, true);
+        QTRY_VERIFY_WITH_TIMEOUT(prop<bool>(controller, "hasPins") && prop<int>(controller, "waitingCount") == 0, 30'000);
+        QTRY_COMPARE(pinRows(controller), 1);
         QTest::qWait(800);
         const auto closed = provider->requests();
-        controller->setPinned(OfflineController::Playlist, QStringLiteral("p1"), QStringLiteral("p1"), true);
-        QTRY_COMPARE_WITH_TIMEOUT(controller->pins()->rowCount(), 2, 30'000);
-        QTRY_VERIFY_WITH_TIMEOUT(controller->waitingCount() == 0, 30'000);
+        invoke(controller, "setPinned", EnumArg{"Kind", OfflineController::Playlist}, QStringLiteral("p1"), QStringLiteral("p1"), true);
+        QTRY_COMPARE_WITH_TIMEOUT(pinRows(controller), 2, 30'000);
+        QTRY_VERIFY_WITH_TIMEOUT(prop<int>(controller, "waitingCount") == 0, 30'000);
         QTest::qWait(800);
         // The playlist and the new covers of the album pins are not requested by the closed popup.
         QCOMPARE(provider->requests().size(), closed.size());
