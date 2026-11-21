@@ -2,15 +2,17 @@
 //! wallet or the real directories: the test gives the directories, and the wallet is in memory.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use araeplay_core::{Command, CoreConfig, PageRequest, Platform};
+use araeplay_core::{Command, CoreConfig, ListDiff, PageRequest, Platform, PlayerState, Update};
 use araeplay_platform::{BoxFuture, Paths, SecretError, SecretStore};
+use araeplay_queue::{QueueEntry, RepeatMode};
 use araeplay_store::{HomeListStore, LibraryQuery, LibraryStore};
 use araeplay_types::{Album, Playlist, Song};
 use std::path::PathBuf;
 
+use crate::qt_support::dispatcher::global;
 use crate::runtime;
 use crate::silent_player::SilentPlayer;
 
@@ -62,7 +64,113 @@ mod ffi {
         fn home_list_count(kind: &str) -> i32;
         /// Set the time of the cached information about an artist. The information stays the same.
         fn artist_info_age(artist_id: &str, fetched_at_ms: i64) -> bool;
+
+        /// Send a replace of the queue to the views, as the core does. `spec` is a list of song ids, comma-separated ("a,b,c").
+        fn play_queue_feed_reset(spec: &str);
+        /// Send an insert of songs at a row.
+        fn play_queue_feed_insert(at: i32, spec: &str);
+        /// Send the removal of rows.
+        fn play_queue_feed_remove(at: i32, count: i32);
+        /// Send a move of rows. The rule is the one of `ListDiff::Move`.
+        fn play_queue_feed_move(from: i32, to: i32, count: i32);
+        /// Send a change of the entry at a row: the rating and the starred time of its song.
+        fn play_queue_feed_change(at: i32, rating: i32, starred_at: &str);
+        /// Send the player state: the current row (-1 for none), the shuffle switch, and the repeat mode (0 off, 1 all, 2 one).
+        fn play_queue_feed_player(index: i32, shuffle: bool, repeat: i32);
     }
+}
+
+/// The queue as the views know it, kept here so that the test hooks can give the right entry ids to the player state.
+static QUEUE_MIRROR: Mutex<Vec<QueueEntry>> = Mutex::new(Vec::new());
+static NEXT_ENTRY_ID: AtomicU64 = AtomicU64::new(1);
+
+fn entries_of(spec: &str) -> Vec<QueueEntry> {
+    spec.split(',')
+        .filter(|id| !id.is_empty())
+        .map(|id| QueueEntry {
+            id: NEXT_ENTRY_ID.fetch_add(1, Ordering::Relaxed),
+            song: Song {
+                id: id.to_owned(),
+                title: format!("Title {id}"),
+                ..Song::default()
+            },
+        })
+        .collect()
+}
+
+/// Send a diff to the views, and keep the mirror of the queue in step with it.
+fn send_queue_diff(diff: ListDiff<QueueEntry>) {
+    let mut mirror = lock(&QUEUE_MIRROR);
+    diff.clone().apply(&mut mirror);
+    drop(mirror);
+    global().dispatch(&Update::Queue(diff));
+}
+
+fn play_queue_feed_reset(spec: &str) {
+    send_queue_diff(ListDiff::Reset(entries_of(spec)));
+}
+
+fn play_queue_feed_insert(at: i32, spec: &str) {
+    let items = entries_of(spec);
+    if at >= 0 && !items.is_empty() {
+        send_queue_diff(ListDiff::Insert {
+            at: at as usize,
+            items,
+        });
+    }
+}
+
+fn play_queue_feed_remove(at: i32, count: i32) {
+    if at >= 0 && count > 0 {
+        send_queue_diff(ListDiff::Remove {
+            at: at as usize,
+            count: count as usize,
+        });
+    }
+}
+
+fn play_queue_feed_move(from: i32, to: i32, count: i32) {
+    if from >= 0 && to >= 0 && count > 0 {
+        send_queue_diff(ListDiff::Move {
+            from: from as usize,
+            to: to as usize,
+            count: count as usize,
+        });
+    }
+}
+
+fn play_queue_feed_change(at: i32, rating: i32, starred_at: &str) {
+    let current = lock(&QUEUE_MIRROR).get(at.max(0) as usize).cloned();
+    let Some(mut entry) = current.filter(|_| at >= 0) else {
+        return;
+    };
+    entry.song.rating = rating;
+    entry.song.starred_at = starred_at.to_owned();
+    send_queue_diff(ListDiff::Change {
+        at: at as usize,
+        item: entry,
+    });
+}
+
+fn play_queue_feed_player(index: i32, shuffle: bool, repeat: i32) {
+    let mirror = lock(&QUEUE_MIRROR);
+    let queue_index = usize::try_from(index)
+        .ok()
+        .filter(|row| *row < mirror.len());
+    let current_entry_id = queue_index.map_or(0, |row| mirror[row].id);
+    let repeat = match repeat {
+        1 => RepeatMode::All,
+        2 => RepeatMode::One,
+        _ => RepeatMode::Off,
+    };
+    drop(mirror);
+    global().dispatch(&Update::Player(PlayerState {
+        queue_index,
+        current_entry_id,
+        shuffle,
+        repeat,
+        ..PlayerState::default()
+    }));
 }
 
 #[derive(Default)]

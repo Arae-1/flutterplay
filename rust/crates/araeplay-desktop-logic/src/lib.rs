@@ -22,6 +22,7 @@ pub mod fields;
 pub mod history;
 pub mod home_album_list;
 pub mod library_model;
+pub mod play_queue;
 pub mod rows;
 pub mod runtime;
 pub mod song_query;

@@ -18,6 +18,7 @@ fn main() {
         .file("src/sort_options.rs")
         .file("src/stream_format.rs")
         .file("src/playback_modes.rs")
+        .file("src/play_queue_model.rs")
         .file("src/probe.rs")
         .file("src/testing.rs")
         .cpp_file(source_root.join("ui/shim/backendparts.cpp"))

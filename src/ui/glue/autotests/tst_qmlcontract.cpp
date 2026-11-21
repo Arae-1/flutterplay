@@ -67,6 +67,12 @@ using SessionRegistration = BackendForeign;
 using SessionRegistration = SessionForeign;
 #endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_PLAYQUEUEMODEL)
+using PlayQueueModelRegistration = PlayQueueModelRustForeign;
+#else
+using PlayQueueModelRegistration = PlayQueueModelForeign;
+#endif
+
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_PLAYBACKMODES)
 using PlaybackModesRegistration = PlaybackModesRustForeign;
 #else
@@ -258,7 +264,7 @@ private:
         ENTRY(PlaybackController, PlaybackControllerForeign),
         ENTRY(Equalizer, EqualizerForeign),
         ENTRY(ReplayGain, ReplayGainForeign),
-        ENTRY(PlayQueueModel, PlayQueueModelForeign),
+        ENTRY(PlayQueueModel, PlayQueueModelRegistration),
         ENTRY(QueueSchedule, QueueScheduleForeign),
         ENTRY(QueueSharing, QueueSharingForeign),
         ENTRY(PlaybackModes, PlaybackModesRegistration),

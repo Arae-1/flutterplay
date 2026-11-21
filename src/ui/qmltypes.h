@@ -25,6 +25,7 @@
 #define ARAEPLAY_RUST_HOMEALBUMLIST
 #define ARAEPLAY_RUST_ARTISTINFOSOURCE
 #define ARAEPLAY_RUST_PLAYBACKMODES
+#define ARAEPLAY_RUST_PLAYQUEUEMODEL
 
 // The headers that cxx-qt writes for the Rust objects (crate araeplay_desktop).
 #include "araeplay_desktop/src/backend.cxxqt.h"
@@ -35,6 +36,7 @@
 #include "araeplay_desktop/src/app_shortcuts.cxxqt.h"
 #include "araeplay_desktop/src/stream_format.cxxqt.h"
 #include "araeplay_desktop/src/playback_modes.cxxqt.h"
+#include "araeplay_desktop/src/play_queue_model.cxxqt.h"
 #include "ui/shim/sortoptions.h"
 // The enum names that QML sees for the Rust objects.
 #include "ui/shim/enums.h"
@@ -239,7 +241,14 @@ struct ReplayGainForeign {
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_PLAYQUEUEMODEL)
-// S13: the Rust class of PlayQueueModel replaces the C++ class here.
+/// The queue is not made in QML. The class is a Rust object. QML sees the enum "RepeatMode" through the shim PlayQueueModelEnums.
+struct PlayQueueModelRustForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::PlayQueueModel)
+    QML_NAMED_ELEMENT(PlayQueue)
+    QML_UNCREATABLE("The play queue belongs to the playback object.")
+    QML_EXTENDED(Araeplay::PlayQueueModelEnums)
+};
 #else
 /// The queue is not made in QML. The name gives QML the enum of the repeat modes.
 struct PlayQueueModelForeign {

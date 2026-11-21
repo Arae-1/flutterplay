@@ -15,6 +15,7 @@ mod library_handle;
 pub mod library_model;
 mod offline_mode;
 mod play_history_model;
+pub mod play_queue_model;
 pub mod playback_modes;
 pub mod probe;
 pub mod qt_support;
