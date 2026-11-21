@@ -307,6 +307,16 @@ fn read_page(
     page.map_err(|error| error.to_string())
 }
 
+/// An album as an Album gadget in a QVariant. The Home page lists use it too. The bridge of this module declares the maker once.
+pub(crate) fn album_gadget(album: &araeplay_types::Album) -> QVariant {
+    ffi::record_album(&album_map(album))
+}
+
+/// An artist as an Artist gadget in a QVariant. The artist page uses it too.
+pub(crate) fn artist_gadget(artist: &araeplay_types::Artist) -> QVariant {
+    ffi::record_artist(&artist_map(artist))
+}
+
 /// The record of a row as a gadget in a QVariant.
 fn record_variant(record: &Record) -> QVariant {
     match record {

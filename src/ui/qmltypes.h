@@ -21,11 +21,15 @@
 #define ARAEPLAY_RUST_STREAMFORMAT
 #define ARAEPLAY_RUST_SORTOPTIONS
 #define ARAEPLAY_RUST_LIBRARYMODEL
+#define ARAEPLAY_RUST_HOMEALBUMLIST
+#define ARAEPLAY_RUST_ARTISTINFOSOURCE
 
 // The headers that cxx-qt writes for the Rust objects (crate araeplay_desktop).
 #include "araeplay_desktop/src/backend.cxxqt.h"
 #include "araeplay_desktop/src/play_history_model.cxxqt.h"
 #include "araeplay_desktop/src/library_model.cxxqt.h"
+#include "araeplay_desktop/src/home_album_list.cxxqt.h"
+#include "araeplay_desktop/src/artist_info_source.cxxqt.h"
 #include "araeplay_desktop/src/stream_format.cxxqt.h"
 #include "ui/shim/sortoptions.h"
 // The enum names that QML sees for the Rust objects.
@@ -126,7 +130,12 @@ struct LibraryModelForeign {
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_HOMEALBUMLIST)
-// S10: the Rust class of HomeAlbumList replaces the C++ class here.
+/// One row of albums of the Home page. The page makes one object for each list and gives it the session. The class is a Rust object.
+struct HomeAlbumListForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::HomeAlbumList)
+    QML_NAMED_ELEMENT(HomeAlbumList)
+};
 #else
 /// One row of albums of the Home page. The page makes one object for each list and gives it the session.
 struct HomeAlbumListForeign {
@@ -137,7 +146,12 @@ struct HomeAlbumListForeign {
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_ARTISTINFOSOURCE)
-// S10: the Rust class of ArtistInfoSource replaces the C++ class here.
+/// The information about one artist for its page. The page makes the object and gives it the session. The class is a Rust object.
+struct ArtistInfoSourceForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::ArtistInfoSource)
+    QML_NAMED_ELEMENT(ArtistInfoSource)
+};
 #else
 /// The information about one artist for its page. The page makes the object and gives it the session.
 struct ArtistInfoSourceForeign {

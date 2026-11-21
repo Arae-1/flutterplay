@@ -2,8 +2,10 @@
 //!
 //! - `dispatcher`: the registration of a QObject for the updates of the core, through its `CxxQtThread`,
 //! - `rows`: the `RowsHost` of a cxx-qt list model, made by a macro,
+//! - `session_watch`: the server number, the library state, and the offline mode that the list objects watch,
 //! - `variant`: the conversion of a song, an album, and an artist to a `QVariantMap`.
 
 pub mod dispatcher;
 pub mod rows;
+pub mod session_watch;
 pub mod variant;

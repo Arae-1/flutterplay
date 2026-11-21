@@ -7,7 +7,9 @@
 use araeplay_cxx_unify as _;
 
 pub mod app_entry;
+pub mod artist_info_source;
 pub mod backend;
+pub mod home_album_list;
 mod library_handle;
 pub mod library_model;
 mod offline_mode;
