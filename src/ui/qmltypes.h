@@ -36,6 +36,7 @@
 #define ARAEPLAY_RUST_RADIO
 #define ARAEPLAY_RUST_SCROBBLER
 #define ARAEPLAY_RUST_SLEEPTIMER
+#define ARAEPLAY_RUST_LYRICS
 
 // The headers that cxx-qt writes for the Rust objects (crate araeplay_desktop).
 #include "araeplay_desktop/src/backend.cxxqt.h"
@@ -57,6 +58,7 @@
 #include "araeplay_desktop/src/radio.cxxqt.h"
 #include "araeplay_desktop/src/scrobbler.cxxqt.h"
 #include "araeplay_desktop/src/sleep_timer.cxxqt.h"
+#include "araeplay_desktop/src/lyrics.cxxqt.h"
 #include "ui/shim/sortoptions.h"
 // The enum names that QML sees for the Rust objects.
 #include "ui/shim/enums.h"
@@ -708,7 +710,27 @@ public:
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_LYRICS)
-// S17: the Rust class of Lyrics replaces the C++ class here.
+/// The lyrics of the song that plays. The class is a Rust QObject; the application makes it and sets it here before it loads the QML.
+struct LyricsRustForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::LyricsController)
+    QML_NAMED_ELEMENT(Lyrics)
+    QML_SINGLETON
+
+public:
+    inline static Araeplay::Rust::LyricsController *instance = nullptr;
+
+    static Araeplay::Rust::LyricsController *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+/// The C++ class stays for the C++ glue and the settings. This struct has no registration: QML sees the Rust object only.
+struct LyricsForeign {
+    inline static Araeplay::LyricsController *instance = nullptr;
+};
 #else
 struct LyricsForeign {
     Q_GADGET

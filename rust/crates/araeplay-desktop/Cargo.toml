@@ -25,7 +25,7 @@ araeplay_store = { path = "../araeplay-store" }
 araeplay_types = { path = "../araeplay-types" }
 cxx.workspace = true
 cxx-qt.workspace = true
-cxx-qt-lib.workspace = true
+cxx-qt-lib = { workspace = true, features = ["qt_gui"] }
 rand.workspace = true
 tokio.workspace = true
 

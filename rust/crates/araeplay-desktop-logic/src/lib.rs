@@ -14,6 +14,7 @@
 //! - `sort_options`: the fields, the texts, and the orders of the sort menus,
 //! - `stream_format`: the texts about the audio stream,
 //! - `listening_stats`: the periods of the statistics and the fields of their rows,
+//! - `lyrics`: the state of the lyrics module: the lookups, the current line, the seek, and the rich text of a line,
 //! - `radio`: the roles of a station, and the checks of the input of a station,
 //! - `scrobbler`: when plays are recorded (the function is on and the private mode is off),
 //! - `sleep_timer`: the texts and the kinds of the sleep timer, from its state,
@@ -30,6 +31,7 @@ pub mod history;
 pub mod home_album_list;
 pub mod library_model;
 pub mod listening_stats;
+pub mod lyrics;
 pub mod play_queue;
 pub mod playback;
 pub mod playback_controller;

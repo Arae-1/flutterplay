@@ -145,6 +145,9 @@ mod ffi {
         /// The timings of the write queue of the server for the next start of the test application: the retry delay after a
         /// connection failure, and the pause between two writes, in milliseconds. A value of 0 or less keeps the product value.
         fn write_queue_timings(retry_delay_ms: i64, gap_ms: i64);
+        /// The address of lrclib.net for the next start of the test application (a local test server with plain http). An empty text
+        /// keeps the closed port: a test never reaches the real service.
+        fn lyrics_lrclib_address(address: &str);
         /// The plays of the history, the oldest first. Each row is "songId|playedAtMs|title|artistName|albumName|durationMs".
         fn history_rows() -> Vec<String>;
         /// The play count of a song of the library cache. -1 when the cache has no such song.
@@ -523,6 +526,7 @@ fn prepare_with_player(
     runtime::prepare(
         CoreConfig {
             write_timings: write_timings_for_test(),
+            lrclib_address: lrclib_address_for_test(),
             ..CoreConfig::default()
         },
         Platform {
@@ -896,6 +900,24 @@ fn write_queue_timings(retry_delay_ms: i64, gap_ms: i64) {
         retry_delay_ms: positive(retry_delay_ms).unwrap_or(defaults.retry_delay_ms),
         gap_ms: positive(gap_ms).unwrap_or(defaults.gap_ms),
     });
+}
+
+/// The address of lrclib.net for the next start. None keeps the closed port (see `lrclib_address_for_test`).
+static LRCLIB_ADDRESS: Mutex<Option<String>> = Mutex::new(None);
+
+/// Set the address of lrclib.net for the next start of the test application. An empty text keeps the closed port.
+fn lyrics_lrclib_address(address: &str) {
+    *lock(&LRCLIB_ADDRESS) = (!address.is_empty()).then(|| address.to_owned());
+}
+
+/// The address of lrclib.net for the test application. The closed port has no service, so a lookup of a test fails and never
+/// reaches the internet.
+fn lrclib_address_for_test() -> Option<String> {
+    Some(
+        lock(&LRCLIB_ADDRESS)
+            .clone()
+            .unwrap_or_else(|| "http://127.0.0.1:9".to_owned()),
+    )
 }
 
 fn write_timings_for_test() -> WriteTimings {

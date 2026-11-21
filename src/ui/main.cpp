@@ -172,6 +172,11 @@ int main(int argc, char *argv[])
 
     Araeplay::LyricsController lyrics(&session, &playback);
     LyricsForeign::instance = &lyrics;
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_LYRICS)
+    // S17: the Rust lyrics object is the QML singleton "Lyrics". The C++ object above stays for the settings and the offline files.
+    Araeplay::Rust::LyricsController rustLyrics;
+    LyricsRustForeign::instance = &rustLyrics;
+#endif
 
     Araeplay::AppSettings settings(KSharedConfig::openConfig());
     AppSettingsForeign::instance = &settings;

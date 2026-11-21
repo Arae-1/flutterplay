@@ -17,6 +17,7 @@ pub mod home_album_list;
 mod library_handle;
 pub mod library_model;
 pub mod listening_stats;
+pub mod lyrics;
 mod offline_mode;
 pub mod play_history_core;
 mod play_history_model;
