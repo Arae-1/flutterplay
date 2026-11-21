@@ -40,10 +40,10 @@ use crate::qt_support::variant::VariantMap;
 use crate::runtime;
 use crate::search::block_on_core;
 use ffi::{
-    GroupPlayback, PlayQueueModel, PlaybackController, PlaybackModes, cannot_play_text,
-    make_play_queue_model, make_playback_controller, make_playback_modes, no_similar_songs_text,
-    no_song_can_play_text, not_available_offline_text, offline_skipped_text,
-    similar_songs_failed_text,
+    Equalizer, GroupPlayback, PlayQueueModel, PlaybackController, PlaybackModes, ReplayGain,
+    cannot_play_text, make_equalizer, make_play_queue_model, make_playback_controller,
+    make_playback_modes, make_replay_gain, no_similar_songs_text, no_song_can_play_text,
+    not_available_offline_text, offline_skipped_text, similar_songs_failed_text,
 };
 
 #[cxx_qt::bridge]
@@ -72,6 +72,12 @@ pub(crate) mod ffi {
         include!("araeplay_desktop/src/playback_modes.cxxqt.h");
         #[namespace = "Araeplay::Rust"]
         type PlaybackModes;
+        include!("araeplay_desktop/src/equalizer.cxxqt.h");
+        #[namespace = "Araeplay::Rust"]
+        type Equalizer;
+        include!("araeplay_desktop/src/replay_gain.cxxqt.h");
+        #[namespace = "Araeplay::Rust"]
+        type ReplayGain;
         include!("ui/shim/playback.h");
         #[namespace = "Araeplay"]
         type GroupPlayback;
@@ -90,6 +96,10 @@ pub(crate) mod ffi {
         ) -> *mut PlayQueueModel;
         #[rust_name = "make_playback_modes"]
         unsafe fn makePlaybackModes(parent: *mut Playback) -> *mut PlaybackModes;
+        #[rust_name = "make_equalizer"]
+        unsafe fn makeEqualizer(parent: *mut Playback) -> *mut Equalizer;
+        #[rust_name = "make_replay_gain"]
+        unsafe fn makeReplayGain(parent: *mut Playback) -> *mut ReplayGain;
 
         /// The shuffle switch of the queue. False for a null queue.
         #[rust_name = "queue_shuffles"]
@@ -134,6 +144,8 @@ pub(crate) mod ffi {
         #[namespace = "Araeplay::Rust"]
         #[qproperty(*mut PlaybackController, controller, READ)]
         #[qproperty(*mut PlayQueueModel, queue, READ)]
+        #[qproperty(*mut Equalizer, equalizer, READ)]
+        #[qproperty(*mut ReplayGain, replay_gain, READ)]
         #[qproperty(*mut GroupPlayback, group, READ)]
         #[qproperty(i32, max_stream_bit_rate, READ = max_stream_bit_rate_value, WRITE = set_max_stream_bit_rate, NOTIFY = max_stream_bit_rate_changed)]
         #[qproperty(QList_i32, stream_bit_rates, READ = stream_bit_rates_value, CONSTANT)]
@@ -235,6 +247,9 @@ pub struct PlaybackRust {
     /// The group is not ported yet (S23). It stays null, as the C++ class has it before the group starts.
     group: *mut GroupPlayback,
     modes: *mut PlaybackModes,
+    /// The equalizer and the ReplayGain options of the player: children that the application shows on its settings page.
+    equalizer: *mut Equalizer,
+    replay_gain: *mut ReplayGain,
     /// True while a server is set up (the session is Ready).
     has_server: bool,
     /// True in offline mode (the offline state of the core).
@@ -258,6 +273,8 @@ impl Default for PlaybackRust {
             queue: std::ptr::null_mut(),
             group: std::ptr::null_mut(),
             modes: std::ptr::null_mut(),
+            equalizer: std::ptr::null_mut(),
+            replay_gain: std::ptr::null_mut(),
             has_server: false,
             offline: false,
             max_stream_bit_rate: 0,
@@ -798,12 +815,14 @@ impl cxx_qt::Initialize for Playback {
         };
         // SAFETY: `this` is the object in its constructor. The children are made as its children, as the C++ class makes its objects.
         // The modes first: the queue holds them. Each child sets its command forwarder and takes the updates of the core (C++ makers).
-        let (controller, queue, modes) = unsafe {
+        let (controller, queue, modes, equalizer, replay_gain) = unsafe {
             let modes = make_playback_modes(this);
             (
                 make_playback_controller(this),
                 make_play_queue_model(this, modes),
                 modes,
+                make_equalizer(this),
+                make_replay_gain(this),
             )
         };
         let registration = subscribe(self.qt_thread(), playback_delta, apply_feeds);
@@ -812,6 +831,8 @@ impl cxx_qt::Initialize for Playback {
         state.controller = controller;
         state.queue = queue;
         state.modes = modes;
+        state.equalizer = equalizer;
+        state.replay_gain = replay_gain;
         state.lists = Some(lists);
         state.registration = Some(registration);
     }

@@ -54,6 +54,8 @@ mod ffi {
         /// Like `prepare_test_app`, with the scripted audio player instead of the silent one. The test plays the part of the engine with
         /// the functions `scripted_*`.
         fn prepare_test_app_scripted(data_dir: &str, cache_dir: &str, wallet: &TestWallet);
+        /// True when the secondary player (the crossfade deck) got these equalizer settings last.
+        fn secondary_equalizer_is(enabled: bool, preamp_db: f64, gains_db: &[f64]) -> bool;
         /// The engine finishes the song that plays. With a next file set, the next file starts (gapless).
         fn scripted_finish_song();
         /// The engine fails the song that plays, with a text.
@@ -442,11 +444,18 @@ fn prepare_test_app(data_dir: &str, cache_dir: &str, wallet: &TestWallet) {
         cache_dir,
         wallet,
         Box::new(|_events| Arc::new(SilentPlayer)),
+        None,
     );
 }
 
 fn prepare_test_app_scripted(data_dir: &str, cache_dir: &str, wallet: &TestWallet) {
-    prepare_with_player(data_dir, cache_dir, wallet, scripted_player::factory());
+    prepare_with_player(
+        data_dir,
+        cache_dir,
+        wallet,
+        scripted_player::factory(),
+        Some(scripted_player::secondary_factory()),
+    );
 }
 
 fn scripted_finish_song() {
@@ -474,6 +483,7 @@ fn prepare_with_player(
     cache_dir: &str,
     wallet: &TestWallet,
     player: PlayerFactory,
+    secondary: Option<PlayerFactory>,
 ) {
     crate::equalizer::forget_last_core();
     crate::replay_gain::forget_last_core();
@@ -487,7 +497,7 @@ fn prepare_with_player(
             }),
             secrets: Arc::new(WalletStore(Arc::clone(&wallet.state))),
             player,
-            secondary_player: None,
+            secondary_player: secondary,
             transport: None,
             group: None,
         },
@@ -763,4 +773,8 @@ fn replay_gain_core_is(
         && settings.preamp_db == preamp_db
         && settings.fallback_db == fallback_db
         && settings.prevent_clipping == prevent_clipping
+}
+
+fn secondary_equalizer_is(enabled: bool, preamp_db: f64, gains_db: &[f64]) -> bool {
+    crate::scripted_player::secondary_equalizer_is(enabled, preamp_db, gains_db)
 }

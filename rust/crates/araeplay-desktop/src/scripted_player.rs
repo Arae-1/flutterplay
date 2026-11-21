@@ -35,6 +35,9 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// The equalizer that the secondary player got last: `None` before any call, else the value of the call.
+static SECONDARY_EQUALIZER: Mutex<Option<Option<EqSettings>>> = Mutex::new(None);
+
 /// The factory of the scripted player. The core calls it once, when it starts.
 pub fn factory() -> PlayerFactory {
     Box::new(|events: Arc<dyn PlayerEvents>| {
@@ -43,8 +46,40 @@ pub fn factory() -> PlayerFactory {
             ..Script::default()
         }));
         *lock(&CURRENT) = Some(Arc::clone(&script));
-        Arc::new(ScriptedPlayer { script })
+        Arc::new(ScriptedPlayer {
+            script,
+            secondary: false,
+        })
     })
+}
+
+/// The factory of the secondary player (the second deck for the crossfade). It has no script of its own. It records the equalizer
+/// that it gets (`secondary_equalizer_is`).
+pub fn secondary_factory() -> PlayerFactory {
+    Box::new(|events: Arc<dyn PlayerEvents>| {
+        let script = Arc::new(Mutex::new(Script {
+            events: Some(events),
+            ..Script::default()
+        }));
+        Arc::new(ScriptedPlayer {
+            script,
+            secondary: true,
+        })
+    })
+}
+
+/// True when the secondary player got these settings last. `None` for the gains means the equalizer was switched off by a call without
+/// settings. The call compares the values (a player that got no call answers false).
+pub fn secondary_equalizer_is(enabled: bool, preamp_db: f64, gains_db: &[f64]) -> bool {
+    match *lock(&SECONDARY_EQUALIZER) {
+        Some(Some(settings)) => {
+            settings.enabled == enabled
+                && settings.preamp_db == preamp_db
+                && settings.gains_db.len() == gains_db.len()
+                && settings.gains_db.iter().zip(gains_db).all(|(a, b)| a == b)
+        }
+        _ => false,
+    }
 }
 
 /// The script of the last player, or None when no scripted player was made.
@@ -55,6 +90,8 @@ fn script() -> Option<Arc<Mutex<Script>>> {
 /// The player. It keeps no state of its own: the script has the state.
 pub struct ScriptedPlayer {
     script: Arc<Mutex<Script>>,
+    /// True for the secondary player: it records the equalizer and has no script of the primary.
+    secondary: bool,
 }
 
 impl ScriptedPlayer {
@@ -65,9 +102,11 @@ impl ScriptedPlayer {
 
 impl AudioPlayer for ScriptedPlayer {
     fn capabilities(&self) -> PlayerCaps {
+        // The equalizer is on, as in the engine. The primary player ignores the settings; the secondary player records them.
         PlayerCaps {
             gapless: true,
             exact_position: true,
+            equalizer: true,
             ..PlayerCaps::default()
         }
     }
@@ -113,7 +152,11 @@ impl AudioPlayer for ScriptedPlayer {
 
     fn set_volume(&self, _volume: f32) {}
 
-    fn set_equalizer(&self, _eq: Option<EqSettings>) {}
+    fn set_equalizer(&self, eq: Option<EqSettings>) {
+        if self.secondary {
+            *lock(&SECONDARY_EQUALIZER) = Some(eq);
+        }
+    }
 
     fn stop(&self) {
         lock(&self.script).current = None;

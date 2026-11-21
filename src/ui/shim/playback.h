@@ -24,6 +24,8 @@ class Playback;
 class PlaybackController;
 class PlayQueueModel;
 class PlaybackModes;
+class Equalizer;
+class ReplayGain;
 } // namespace Rust
 
 namespace Shim
@@ -33,6 +35,9 @@ namespace Shim
 Rust::PlaybackModes *makePlaybackModes(Rust::Playback *parent);
 Rust::PlayQueueModel *makePlayQueueModel(Rust::Playback *parent, Rust::PlaybackModes *modes);
 Rust::PlaybackController *makePlaybackController(Rust::Playback *parent);
+/// The equalizer and the ReplayGain options of the player (their own forwarders; they take no updates from the playback object).
+Rust::Equalizer *makeEqualizer(Rust::Playback *parent);
+Rust::ReplayGain *makeReplayGain(Rust::Playback *parent);
 
 /// The shuffle switch of the queue. False for a null queue.
 bool queueShuffles(const Rust::PlayQueueModel *queue);

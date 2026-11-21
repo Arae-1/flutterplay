@@ -5,6 +5,8 @@
 #include "araeplay_desktop/src/playback_controller.cxxqt.h"
 #include "araeplay_desktop/src/play_queue_model.cxxqt.h"
 #include "araeplay_desktop/src/playback_modes.cxxqt.h"
+#include "araeplay_desktop/src/equalizer.cxxqt.h"
+#include "araeplay_desktop/src/replay_gain.cxxqt.h"
 
 // A cxx-qt object with Initialize has no constructor with a parent, so the parent is set after the make. Each maker also gives the object
 // the forwarder of its commands (the Rust side of the playback object) and, where the object takes updates, starts to take them.
@@ -34,6 +36,20 @@ Rust::PlaybackController *makePlaybackController(Rust::Playback *parent)
     part->setParent(parent);
     part->setCommandForwarder();
     part->followUpdates();
+    return part;
+}
+
+Rust::Equalizer *makeEqualizer(Rust::Playback *parent)
+{
+    auto *part = new Rust::Equalizer();
+    part->setParent(parent);
+    return part;
+}
+
+Rust::ReplayGain *makeReplayGain(Rust::Playback *parent)
+{
+    auto *part = new Rust::ReplayGain();
+    part->setParent(parent);
     return part;
 }
 

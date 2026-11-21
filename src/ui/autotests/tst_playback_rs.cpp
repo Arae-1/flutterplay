@@ -9,15 +9,18 @@
 //  - shutdown() is the stop of the test application: it ends the core, and the core writes the queue first (AppEntry::shutdown).
 //  - The Song values of a list action reach the core as song ids. The core takes the songs from its library cache.
 //
-// NOT PORTED HERE (blocked, see the report): the cases of a group (S23), the links of a song (S14), the star of a song (S15), the
-// replace of the queue with the Song values of a group, and the equalizer of the secondary player (S14). The crossfade case keeps its name
-// and checks the clamp and the signal; the secondary player check waits for S14.
+// NOT PORTED HERE (blocked, see the report): the cases of a group (S23), the links of a song (S14), the star of a song (S15), and the
+// replace of the queue with the Song values of a group. The crossfade case checks the clamp, the signal, and the equalizer of the
+// secondary player.
 #include "araeplay_desktop/src/backend.cxxqt.h"
+#include "araeplay_desktop/src/equalizer.cxxqt.h"
 #include "araeplay_desktop/src/play_queue_model.cxxqt.h"
 #include "araeplay_desktop/src/playback.cxxqt.h"
 #include "araeplay_desktop/src/playback_controller.cxxqt.h"
 #include "araeplay_desktop/src/testing.cxx.h"
 #include "testing/fakenavidrome.h"
+
+#include <array>
 #include "testing/metaobjectdump.h"
 #include "ui/shim/enums.h"
 
@@ -804,6 +807,14 @@ private Q_SLOTS:
         f.playback->setProperty("crossfadeSeconds", 99);
         QCOMPARE(f.playback->property("crossfadeSeconds").toInt(), f.playback->property("maxCrossfadeSeconds").toInt());
         QCOMPARE(spy.count(), 2);
+
+        // The equalizer of the player reaches the secondary player (the crossfade deck).
+        Rust::Equalizer *equalizer = f.playback->getEqualizer();
+        QVERIFY(equalizer);
+        equalizer->setEnabled(true);
+        equalizer->setGain(0, 4.5);
+        const std::array<double, 10> gains{4.5, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+        QTRY_VERIFY(secondary_equalizer_is(true, 0.0, ::rust::Slice<const double>(gains.data(), gains.size())));
     }
 
     /// The contract of the object is the contract of the C++ class (Playback.json), with the members of the omit file (Playback.rust-omit.json).
