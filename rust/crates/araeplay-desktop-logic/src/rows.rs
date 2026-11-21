@@ -9,7 +9,7 @@ use araeplay_core::ListDiff;
 /// The rows of a model.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RowsModel<T> {
-    items: Vec<T>,
+    pub(crate) items: Vec<T>,
 }
 
 impl<T> Default for RowsModel<T> {

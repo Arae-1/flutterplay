@@ -6,6 +6,8 @@
 // name (Backend.State, OfflineMode.State). A small QObject class holds the enum with the bare name. The registration of the Rust type
 // names the class with QML_EXTENDED. The static_asserts tie the values of the class to the values of the Rust enum.
 #include "araeplay_desktop/src/backend.cxxqt.h"
+#include "araeplay_desktop/src/playback_modes.cxxqt.h"
+#include "araeplay_desktop/src/play_queue_model.cxxqt.h"
 #include "araeplay_desktop/src/listening_stats.cxxqt.h"
 #include "araeplay_desktop/src/search.cxxqt.h"
 
@@ -51,13 +53,57 @@ public:
     }
 };
 
+/// The enums of PlaybackModes as QML sees them.
+class PlaybackModesEnums : public QObject
+{
+    Q_OBJECT
+
+public:
+    enum ShuffleStyle {
+        ShuffleRandom,
+        ShuffleByAlbum,
+        ShuffleWeighted,
+    };
+    Q_ENUM(ShuffleStyle)
+
+    explicit PlaybackModesEnums(QObject *parent = nullptr)
+        : QObject(parent)
+    {
+    }
+};
+
 static_assert(int(BackendEnums::NoServer) == int(Backend::BackendState::NoServer));
 static_assert(int(BackendEnums::Connecting) == int(Backend::BackendState::Connecting));
 static_assert(int(BackendEnums::Ready) == int(Backend::BackendState::Ready));
 static_assert(int(OfflineModeEnums::Online) == int(Rust::OfflineMode::OfflineModeState::Online));
 static_assert(int(OfflineModeEnums::OfflineManual) == int(Rust::OfflineMode::OfflineModeState::OfflineManual));
 static_assert(int(OfflineModeEnums::OfflineAutomatic) == int(Rust::OfflineMode::OfflineModeState::OfflineAutomatic));
-/// The enums of Search as QML sees them.
+/// The enums of PlayQueueModel as QML sees them.
+class PlayQueueModelEnums : public QObject
+{
+    Q_OBJECT
+
+public:
+    enum RepeatMode {
+        RepeatOff,
+        RepeatAll,
+        RepeatOne,
+    };
+    Q_ENUM(RepeatMode)
+
+    explicit PlayQueueModelEnums(QObject *parent = nullptr)
+        : QObject(parent)
+    {
+    }
+};
+
+static_assert(int(PlayQueueModelEnums::RepeatOff) == int(Rust::PlayQueueModel::PlayQueueModelRepeatMode::RepeatOff));
+static_assert(int(PlayQueueModelEnums::RepeatAll) == int(Rust::PlayQueueModel::PlayQueueModelRepeatMode::RepeatAll));
+static_assert(int(PlayQueueModelEnums::RepeatOne) == int(Rust::PlayQueueModel::PlayQueueModelRepeatMode::RepeatOne));
+
+static_assert(int(PlaybackModesEnums::ShuffleRandom) == int(Rust::PlaybackModes::PlaybackModesShuffleStyle::ShuffleRandom));
+static_assert(int(PlaybackModesEnums::ShuffleByAlbum) == int(Rust::PlaybackModes::PlaybackModesShuffleStyle::ShuffleByAlbum));
+static_assert(int(PlaybackModesEnums::ShuffleWeighted) == int(Rust::PlaybackModes::PlaybackModesShuffleStyle::ShuffleWeighted));
 class SearchEnums : public QObject
 {
     Q_OBJECT

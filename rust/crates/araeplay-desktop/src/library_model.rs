@@ -312,7 +312,7 @@ pub(crate) fn album_gadget(album: &araeplay_types::Album) -> QVariant {
     ffi::record_album(&album_map(album))
 }
 
-/// A song as a Song gadget in a QVariant. The search results use it too.
+/// A song as a Song gadget in a QVariant. The play queue and the search results use it too.
 pub(crate) fn song_gadget(song: &araeplay_types::Song) -> QVariant {
     ffi::record_song(&song_map(song))
 }

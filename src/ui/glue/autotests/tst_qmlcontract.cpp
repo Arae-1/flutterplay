@@ -67,6 +67,18 @@ using SessionRegistration = BackendForeign;
 using SessionRegistration = SessionForeign;
 #endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_PLAYQUEUEMODEL)
+using PlayQueueModelRegistration = PlayQueueModelRustForeign;
+#else
+using PlayQueueModelRegistration = PlayQueueModelForeign;
+#endif
+
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_PLAYBACKMODES)
+using PlaybackModesRegistration = PlaybackModesRustForeign;
+#else
+using PlaybackModesRegistration = PlaybackModesForeign;
+#endif
+
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_APPSHORTCUTS)
 using AppShortcutsRegistration = AppShortcutsRustForeign;
 #else
@@ -252,10 +264,10 @@ private:
         ENTRY(PlaybackController, PlaybackControllerForeign),
         ENTRY(Equalizer, EqualizerForeign),
         ENTRY(ReplayGain, ReplayGainForeign),
-        ENTRY(PlayQueueModel, PlayQueueModelForeign),
+        ENTRY(PlayQueueModel, PlayQueueModelRegistration),
         ENTRY(QueueSchedule, QueueScheduleForeign),
         ENTRY(QueueSharing, QueueSharingForeign),
-        ENTRY(PlaybackModes, PlaybackModesForeign),
+        ENTRY(PlaybackModes, PlaybackModesRegistration),
         ENTRY(Annotations, AnnotationsForeign),
         ENTRY(OfflineController, OfflineForeign),
         ENTRY(OfflinePinsModel, OfflinePinsModelForeign),
@@ -421,7 +433,9 @@ private Q_SLOTS:
         const QStringList files = QDir(contractDir()).entryList({QStringLiteral("*.json")});
         QVERIFY(!files.isEmpty());
         for (const QString &file : files) {
-            QVERIFY2(names.contains(file), qPrintable(file + QStringLiteral(" has no type in this test")));
+            // The omit files (<Type>.rust-omit.json) belong to a type too: they name the members that a Rust object leaves out.
+            const QString type = file.endsWith(QLatin1String(".rust-omit.json")) ? file.chopped(QStringLiteral(".rust-omit.json").size()) + QLatin1String(".json") : file;
+            QVERIFY2(names.contains(type), qPrintable(file + QStringLiteral(" has no type in this test")));
         }
     }
 };

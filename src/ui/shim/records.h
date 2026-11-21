@@ -14,4 +14,5 @@ QVariant recordArtist(const QMap<QString, QVariant> &fields);
 QVariant recordSong(const QMap<QString, QVariant> &fields);
 QVariant recordGenre(const QMap<QString, QVariant> &fields);
 QVariant recordPlaylist(const QMap<QString, QVariant> &fields);
+QVariant recordStreamInfo(const QMap<QString, QVariant> &fields);
 } // namespace Araeplay::Shim
