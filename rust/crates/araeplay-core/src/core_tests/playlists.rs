@@ -186,3 +186,96 @@ fn a_move_with_rows_that_do_not_exist_sends_no_call() {
         }
     );
 }
+
+#[test]
+fn an_export_gives_the_code_and_a_playlist_without_songs_gives_an_error() {
+    let transport = RecordingTransport::ok();
+    playlist_answer(&transport, PLAYLIST_CREATED);
+    let mut harness = Harness::connected(Arc::clone(&transport));
+    harness.core.send(Command::PlaylistCreate {
+        name: "Mix".to_owned(),
+        public: false,
+        song_ids: vec!["s1".to_owned(), "s2".to_owned()],
+    });
+    harness.until("the event", |h| !h.playlist_events.is_empty());
+    harness.core.send(Command::PlaylistExport {
+        id: "p9".to_owned(),
+        file: None,
+    });
+    harness.until("the code", |h| !h.playlist_exports.is_empty());
+    match &harness.playlist_exports[0] {
+        crate::PlaylistExport::Copied { name, code } => {
+            assert_eq!(name, "Mix");
+            assert!(code.starts_with("araeplay-playlist:1:"), "{code}");
+        }
+        other => panic!("unexpected export {other:?}"),
+    }
+    // The canned answer gives the same id, so this create replaces the songs of "p9" with none.
+    harness.core.send(Command::PlaylistCreate {
+        name: "Empty".to_owned(),
+        public: false,
+        song_ids: Vec::new(),
+    });
+    harness.until("the second event", |h| h.playlist_events.len() == 2);
+    harness.core.send(Command::PlaylistExport {
+        id: "p9".to_owned(),
+        file: None,
+    });
+    harness.until("the error", |h| h.playlist_exports.len() == 2);
+    assert_eq!(
+        harness.playlist_exports[1],
+        crate::PlaylistExport::Failed(crate::PlaylistExportError::Code(
+            araeplay_queue::QueueCodeError::NoSongs
+        ))
+    );
+}
+
+#[test]
+fn an_export_to_a_file_that_cannot_be_written_gives_a_file_error() {
+    let transport = RecordingTransport::ok();
+    playlist_answer(&transport, PLAYLIST_CREATED);
+    let mut harness = Harness::connected(Arc::clone(&transport));
+    harness.core.send(Command::PlaylistCreate {
+        name: "Mix".to_owned(),
+        public: false,
+        song_ids: vec!["s1".to_owned()],
+    });
+    harness.until("the event", |h| !h.playlist_events.is_empty());
+    let missing_dir = std::env::temp_dir()
+        .join("araeplay-core-no-such-dir")
+        .join("fav.araeplay-playlist");
+    harness.core.send(Command::PlaylistExport {
+        id: "p9".to_owned(),
+        file: Some(missing_dir.to_string_lossy().into_owned()),
+    });
+    harness.until("the file error", |h| !h.playlist_exports.is_empty());
+    assert_eq!(
+        harness.playlist_exports[0],
+        crate::PlaylistExport::Failed(crate::PlaylistExportError::FileWrite)
+    );
+}
+
+#[test]
+fn a_playlist_of_the_queue_takes_the_songs_of_the_queue() {
+    let transport = queue_of_two();
+    playlist_answer(&transport, PLAYLIST_CREATED);
+    let mut harness = Harness::connected(Arc::clone(&transport));
+    harness.until("the restored queue", |h| h.queue.len() == 2);
+    harness.core.send(Command::PlaylistCreateFromQueue {
+        name: "From queue".to_owned(),
+        public: false,
+    });
+    harness.until("the event", |h| !h.playlist_events.is_empty());
+    let calls = transport.queries_of("createPlaylist");
+    assert_eq!(calls.len(), 1);
+    assert!(
+        calls[0].contains("name=From+queue") || calls[0].contains("name=From%20queue"),
+        "{}",
+        calls[0]
+    );
+    assert!(
+        calls[0].contains("songId=s1") && calls[0].contains("songId=s2"),
+        "{}",
+        calls[0]
+    );
+}

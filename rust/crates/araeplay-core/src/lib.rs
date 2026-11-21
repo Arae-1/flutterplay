@@ -37,7 +37,6 @@ pub use queries::{
     ARTIST_INFO_LIFETIME_MS, ARTIST_INFO_SIMILAR_COUNT, HOME_LIST_SIZE, home_list_lifetime_ms,
 };
 pub use sync::now_iso_utc;
-pub use types::PlaylistEvent;
 pub use types::{
     ArtistInfoView, Command, CoreConfig, CoreError, DownloadsState, EqSettings, EqualizerPreset,
     EqualizerState, ErrorCode, FileProgress, FoundGroup, FoundGroupStatus, GroupClock,
@@ -49,3 +48,4 @@ pub use types::{
     SessionPhase, SessionState, SleepTimerMode, SleepTimerState, SongDetails, StopReason,
     StorageMoveError, StoredOfflineSettings, SuggestionEnd, SyncPhase, Update,
 };
+pub use types::{PlaylistEvent, PlaylistExport, PlaylistExportError};

@@ -154,6 +154,8 @@ mod ffi {
         fn library_rating(song_id: &str) -> i32;
         /// Send `DeleteBookmark` to the core. In offline mode the core sends `OfflineNotPossible`, which the playback object must not show.
         fn delete_bookmark_for_test(song_id: &str) -> bool;
+        /// The ids of the songs of a playlist in the library cache, in order, separated by new lines.
+        fn library_playlist_songs(playlist_id: &str) -> String;
     }
 }
 
@@ -774,6 +776,14 @@ fn library_starred_at(kind: i32, id: &str) -> String {
     open_library()
         .and_then(|store| store.starred_at(kind, id).ok())
         .unwrap_or_default()
+}
+
+/// The ids of the songs of a playlist in the library cache, in order, separated by new lines. Empty when there are none.
+fn library_playlist_songs(playlist_id: &str) -> String {
+    open_library()
+        .and_then(|store| store.playlist_song_ids(playlist_id).ok())
+        .unwrap_or_default()
+        .join("\n")
 }
 
 /// Send `DeleteBookmark` to the core. Returns false without a running core.

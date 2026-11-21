@@ -414,7 +414,7 @@ fn flag_of(map: &VariantMap, name: &str) -> bool {
 }
 
 /// The keys of a list, as the library query takes them (C++ `songQueryFromList`). A shuffle play reads the songs in random order.
-fn list_keys_of(list: &VariantMap, shuffle: bool) -> ListKeys {
+pub(crate) fn list_keys_of(list: &VariantMap, shuffle: bool) -> ListKeys {
     let mut keys = VariantMap::default();
     ffi::list_keys_of(list, &mut keys);
     let sort = if shuffle {

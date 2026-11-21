@@ -135,6 +135,11 @@ int main(int argc, char *argv[])
 
     Araeplay::Playlists playlists(&session, &playback);
     PlaylistsForeign::instance = &playlists;
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_PLAYLISTS)
+    // S15: the Rust playlists object is the QML singleton "Playlists". The C++ object above stays for the C++ glue.
+    Araeplay::Rust::Playlists rustPlaylists;
+    PlaylistsRustForeign::instance = &rustPlaylists;
+#endif
 
     Araeplay::Bookmarks bookmarks(&session, &playback);
     BookmarksForeign::instance = &bookmarks;

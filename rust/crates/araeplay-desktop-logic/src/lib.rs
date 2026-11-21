@@ -30,6 +30,7 @@ pub mod play_queue;
 pub mod playback;
 pub mod playback_controller;
 pub mod playback_modes;
+pub mod playlists;
 pub mod rows;
 pub mod runtime;
 pub mod search;

@@ -23,6 +23,7 @@ pub mod play_queue_model;
 pub mod playback;
 pub mod playback_controller;
 pub mod playback_modes;
+pub mod playlists;
 pub mod probe;
 pub mod qt_support;
 pub mod runtime;

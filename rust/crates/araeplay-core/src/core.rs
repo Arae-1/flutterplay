@@ -61,7 +61,6 @@ use crate::scrobble::{CoreTrackerClock, ScrobbleAction, ScrobbleTarget, Scrobble
 use crate::similar::{SIMILAR_SONG_COUNT, similar_queue};
 use crate::stream_urls::{STREAM_BIT_RATES, normalized_http_url};
 use crate::sync::{LibrarySync, STATE_SYNCED_AT, SyncEvent, now_iso_utc};
-use crate::types::PlaylistEvent;
 use crate::types::{
     Command, CoreConfig, CoreError, DownloadsState, EqualizerState, ErrorCode, FoundGroup,
     FoundGroupStatus, GroupClock, GroupEvent, GroupMember, GroupQueueItem, GroupRole, GroupSong,
@@ -70,6 +69,7 @@ use crate::types::{
     PlayerErrorCode, PlayerState, ReplayGainSettings, ScrobbleState, SessionPhase, SessionState,
     SleepTimerState, SongDetails, StoredOfflineSettings, SyncPhase, Update,
 };
+use crate::types::{PlaylistEvent, PlaylistExport, PlaylistExportError};
 
 /// The seconds between two writes of the queue to the server while a song plays, if the user sets none.
 const DEFAULT_QUEUE_WRITE_INTERVAL: i32 = 15;
@@ -714,6 +714,11 @@ enum Msg {
     PlaylistDone {
         epoch: u64,
         answer: PlaylistAnswer,
+    },
+    /// The answer of `Command::PlaylistExport`.
+    PlaylistExported {
+        epoch: u64,
+        export: PlaylistExport,
     },
     /// A mark was refused. The failure holds the value from before.
     MarkFailed {
@@ -2175,6 +2180,9 @@ impl Actor {
                 }
                 Err(error) => self.send(Update::RadioStationFailed(error.into())),
             },
+            Msg::PlaylistExported { epoch, export } if epoch == self.epoch => {
+                self.send(Update::PlaylistExport(export));
+            }
             Msg::PlaylistDone { epoch, answer } if epoch == self.epoch => {
                 if answer.touched {
                     self.library_changed();
@@ -2636,6 +2644,19 @@ impl Actor {
             Command::PlaylistRemoveAt { id, row } => self.playlist_remove_at(id, row),
             Command::PlaylistMove { id, from, to } => self.playlist_move(id, from, to),
             Command::PlaylistDelete { id } => self.playlist_delete(id),
+            Command::PlaylistCreateFromQueue { name, public } => {
+                let song_ids = self
+                    .controller
+                    .lock()
+                    .queue()
+                    .songs()
+                    .into_iter()
+                    .map(|song| song.id)
+                    .filter(|id| !id.is_empty())
+                    .collect();
+                self.playlist_create(&name, public, song_ids);
+            }
+            Command::PlaylistExport { id, file } => self.playlist_export(id, file),
             Command::DeleteRadioStation { id } => self.delete_radio_station(id),
             Command::PlayBookmark { song, position_ms } => self.play_bookmark(*song, position_ms),
             Command::PlaySimilar { id, seed } => self.play_similar(id, seed),
@@ -3501,6 +3522,51 @@ impl Actor {
             return;
         };
         self.playlist_spawn(playlist_writes::move_song(writer, id, from, to));
+    }
+
+    /// Encode the playlist in the cache. The code goes to the file, or to the UI for the clipboard.
+    fn playlist_export(&self, id: String, file: Option<String>) {
+        if id.is_empty() {
+            return;
+        }
+        let Some(library) = self
+            .server
+            .as_ref()
+            .and_then(|server| server.library.clone())
+        else {
+            return;
+        };
+        let (commands, epoch) = (self.commands.clone(), self.epoch);
+        self.handle.spawn(async move {
+            let stored = library
+                .run(move |store| {
+                    let name = store
+                        .playlist_by_id(&id)?
+                        .map(|row| row.name)
+                        .unwrap_or_default();
+                    Ok((name, store.playlist_song_ids(&id)?))
+                })
+                .await;
+            let Ok((name, ids)) = stored else {
+                return;
+            };
+            let export = match araeplay_queue::QueueCode::encode_playlist(&name, &ids) {
+                Err(error) => PlaylistExport::Failed(PlaylistExportError::Code(error)),
+                Ok(code) => match file {
+                    None => PlaylistExport::Copied { name, code },
+                    Some(path) => {
+                        match araeplay_queue::QueueCode::write_file(
+                            std::path::Path::new(&path),
+                            &code,
+                        ) {
+                            Ok(()) => PlaylistExport::Saved { path },
+                            Err(_) => PlaylistExport::Failed(PlaylistExportError::FileWrite),
+                        }
+                    }
+                },
+            };
+            let _ = commands.send(Msg::PlaylistExported { epoch, export });
+        });
     }
 
     fn playlist_delete(&self, id: String) {

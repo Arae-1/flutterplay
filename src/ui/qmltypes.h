@@ -31,6 +31,7 @@
 #define ARAEPLAY_RUST_PLAYHISTORYMODEL
 #define ARAEPLAY_RUST_PLAYBACK
 #define ARAEPLAY_RUST_ANNOTATIONS
+#define ARAEPLAY_RUST_PLAYLISTS
 
 // The headers that cxx-qt writes for the Rust objects (crate araeplay_desktop).
 #include "araeplay_desktop/src/backend.cxxqt.h"
@@ -47,6 +48,7 @@
 #include "araeplay_desktop/src/play_queue_model.cxxqt.h"
 #include "araeplay_desktop/src/playback.cxxqt.h"
 #include "araeplay_desktop/src/annotations.cxxqt.h"
+#include "araeplay_desktop/src/playlists.cxxqt.h"
 #include "ui/shim/sortoptions.h"
 // The enum names that QML sees for the Rust objects.
 #include "ui/shim/enums.h"
@@ -451,7 +453,28 @@ struct WriteQueueForeign {
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_PLAYLISTS)
-// S15: the Rust class of Playlists replaces the C++ class here.
+/// The playlists of the server. The class is a Rust object; the engine makes it, as the C++ class.
+struct PlaylistsRustForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::Playlists)
+    QML_NAMED_ELEMENT(Playlists)
+    QML_SINGLETON
+
+public:
+    /// The application makes the Rust playlists object and sets it here before it loads the QML.
+    inline static Araeplay::Rust::Playlists *instance = nullptr;
+
+    static Araeplay::Rust::Playlists *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+/// The C++ class stays for the C++ glue and the fixture of the tests. This struct has no registration: QML sees the Rust object only.
+struct PlaylistsForeign {
+    inline static Araeplay::Playlists *instance = nullptr;
+};
 #else
 struct PlaylistsForeign {
     Q_GADGET

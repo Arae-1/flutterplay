@@ -158,6 +158,7 @@ impl Client {
                     | Update::RadioStationFailed(_)
                     | Update::PlaylistDone(_)
                     | Update::PlaylistFailed(_)
+                    | Update::PlaylistExport(_)
                     | Update::SimilarSongsFailed(_)
                     | Update::Group(_)
                     | Update::GroupEvent(_)

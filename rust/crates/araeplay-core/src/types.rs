@@ -425,6 +425,28 @@ pub enum MarkChange {
     Rating,
 }
 
+/// The answer of `Command::PlaylistExport`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlaylistExport {
+    /// The code of the playlist, for the clipboard. The name is the stored name.
+    Copied {
+        name: String,
+        code: String,
+    },
+    /// The code is in the file at this path.
+    Saved {
+        path: String,
+    },
+    Failed(PlaylistExportError),
+}
+
+/// Why a playlist export failed: the code cannot be made, or the file cannot be written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlaylistExportError {
+    Code(araeplay_queue::QueueCodeError),
+    FileWrite,
+}
+
 /// What a playlist write changed. The UI shows the text of the event and emits its signal. The names are the stored names (empty when
 /// the cache has none); the UI uses its own name then.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -673,6 +695,8 @@ pub enum Update {
     PlaylistDone(PlaylistEvent),
     /// The server refused a playlist write, or a write of the cache failed. The playlist did not change on the server.
     PlaylistFailed(CoreError),
+    /// The answer of `Command::PlaylistExport`.
+    PlaylistExport(PlaylistExport),
     /// The server refused the request for similar songs. The queue stays as it is.
     SimilarSongsFailed(CoreError),
     Offline(OfflineState),
@@ -975,6 +999,16 @@ pub enum Command {
     /// Delete a playlist on the server and in the cache.
     PlaylistDelete {
         id: String,
+    },
+    /// Create a playlist with the songs of the play queue, as `PlaylistCreate` does.
+    PlaylistCreateFromQueue {
+        name: String,
+        public: bool,
+    },
+    /// Encode a playlist of the cache as a code. `file` is the path to write the code to, or None to give the code to the UI.
+    PlaylistExport {
+        id: String,
+        file: Option<String>,
     },
     /// Start a group. The port 0 selects a free port. The group name is the label of the group. The display name is the name
     /// of the host in the member list and in the queue. A start that does not work gives `GroupEvent::HostFailed`. In offline mode
