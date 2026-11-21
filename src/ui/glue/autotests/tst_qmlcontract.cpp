@@ -433,7 +433,9 @@ private Q_SLOTS:
         const QStringList files = QDir(contractDir()).entryList({QStringLiteral("*.json")});
         QVERIFY(!files.isEmpty());
         for (const QString &file : files) {
-            QVERIFY2(names.contains(file), qPrintable(file + QStringLiteral(" has no type in this test")));
+            // The omit files (<Type>.rust-omit.json) belong to a type too: they name the members that a Rust object leaves out.
+            const QString type = file.endsWith(QLatin1String(".rust-omit.json")) ? file.chopped(QStringLiteral(".rust-omit.json").size()) + QLatin1String(".json") : file;
+            QVERIFY2(names.contains(type), qPrintable(file + QStringLiteral(" has no type in this test")));
         }
     }
 };

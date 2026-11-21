@@ -7,8 +7,7 @@
 //! The members that QML does not use stay out of the Rust object. They are listed in `PlaybackController.rust-omit.json` with their reasons.
 //!
 //! The view takes the updates of the core (`Update::Player`, `Update::StreamInfo`) through the dispatcher once `follow_updates` ran. The
-//! calls of the QML pages send commands to the core through the command sender. The values change only when the update comes back, except
-//! the user setting of the pitch correction, which the view keeps until the core has the command (see the notes in the logic crate).
+//! calls of the QML pages send commands to the core through the command sender. The values change only when the update comes back.
 //!
 //! NAMES. The C++ class `PlaybackController` is still in the program until the cutover ends, so this class is in the namespace
 //! `Araeplay::Rust`.
@@ -20,7 +19,7 @@ use araeplay_core::Command;
 use araeplay_desktop_logic::dispatcher::Registration;
 use araeplay_desktop_logic::playback_controller::{
     ControllerDelta, ControllerHost, ControllerState, MAX_SPEED, MIN_SPEED, SPEED_STEP,
-    apply_feeds, controller_delta, crossfade_command, repeat_command, speed_command,
+    apply_feeds, controller_delta, crossfade_command, pitch_command, repeat_command, speed_command,
     step_speed_command, step_volume_command, volume_command,
 };
 use araeplay_queue::RepeatMode;
@@ -251,6 +250,14 @@ impl ControllerHost for ControllerRows<'_> {
     fn speed_changed(&mut self) {
         self.0.as_mut().speed_changed();
     }
+
+    fn pitch_correction_changed(&mut self) {
+        self.0.as_mut().pitch_correction_changed();
+    }
+
+    fn speed_locked_changed(&mut self) {
+        self.0.as_mut().speed_locked_changed();
+    }
 }
 
 fn to_queue_mode(repeat: ffi::PlaybackControllerRepeatMode) -> RepeatMode {
@@ -265,10 +272,22 @@ fn to_queue_mode(repeat: ffi::PlaybackControllerRepeatMode) -> RepeatMode {
 /// The stream information as a StreamInfo gadget in a QVariant.
 fn stream_info_variant(info: &araeplay_platform::StreamInfo) -> QVariant {
     let mut map = VariantMap::default();
-    map.insert(QString::from("codec"), field_variant(FieldValue::Text(&info.codec)));
-    map.insert(QString::from("bitRate"), field_variant(FieldValue::Int(info.bit_rate)));
-    map.insert(QString::from("sampleRate"), field_variant(FieldValue::Int(info.sample_rate)));
-    map.insert(QString::from("channels"), field_variant(FieldValue::Int(info.channels)));
+    map.insert(
+        QString::from("codec"),
+        field_variant(FieldValue::Text(&info.codec)),
+    );
+    map.insert(
+        QString::from("bitRate"),
+        field_variant(FieldValue::Int(info.bit_rate)),
+    );
+    map.insert(
+        QString::from("sampleRate"),
+        field_variant(FieldValue::Int(info.sample_rate)),
+    );
+    map.insert(
+        QString::from("channels"),
+        field_variant(FieldValue::Int(info.channels)),
+    );
     ffi::stream_info_gadget(&map)
 }
 
@@ -363,12 +382,10 @@ impl PlaybackController {
         self.send_command(command);
     }
 
-    /// The pitch correction of the user. The core does not have the command yet: the view keeps the value of the user.
-    fn set_pitch_correction(mut self: Pin<&mut Self>, enabled: bool) {
-        if self.rust().state.pitch_correction != enabled {
-            CxxQtType::rust_mut(self.as_mut()).get_mut().state.pitch_correction = enabled;
-            self.as_mut().pitch_correction_changed();
-        }
+    /// The pitch correction of the user. The core applies it and sends the new state.
+    fn set_pitch_correction(self: Pin<&mut Self>, enabled: bool) {
+        let current = self.rust().state.pitch_correction;
+        self.send_command(pitch_command(current, enabled));
     }
 
     fn follow_updates(mut self: Pin<&mut Self>) {
@@ -376,16 +393,22 @@ impl PlaybackController {
             return;
         }
         let thread = self.qt_thread();
-        let registration = subscribe(thread, controller_delta, |object, delta: ControllerDelta| {
-            apply_feeds(&mut ControllerRows(object), delta.0);
-        });
+        let registration = subscribe(
+            thread,
+            controller_delta,
+            |object, delta: ControllerDelta| {
+                apply_feeds(&mut ControllerRows(object), delta.0);
+            },
+        );
         CxxQtType::rust_mut(self.as_mut()).get_mut().registration = Some(registration);
     }
 
     fn record_commands(mut self: Pin<&mut Self>) {
         let (sender, receiver) = std::sync::mpsc::channel();
         CxxQtType::rust_mut(self.as_mut()).get_mut().command_sender = Some(sender);
-        *crate::testing::recorded_commands_receiver().lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(receiver);
+        *crate::testing::recorded_commands_receiver()
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(receiver);
     }
 
     fn play(self: Pin<&mut Self>) {
@@ -440,5 +463,4 @@ impl PlaybackController {
         let current = self.rust().state.volume;
         self.send_command(step_volume_command(current, steps));
     }
-
 }

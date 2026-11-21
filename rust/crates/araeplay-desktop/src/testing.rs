@@ -219,9 +219,11 @@ fn playback_feed_state(
     }));
 }
 
-        /// The receiver of the commands of a test controller (see `PlaybackController::record_commands`).
-pub(crate) fn recorded_commands_receiver() -> &'static Mutex<Option<std::sync::mpsc::Receiver<araeplay_core::Command>>> {
-    static RECEIVER: Mutex<Option<std::sync::mpsc::Receiver<araeplay_core::Command>>> = Mutex::new(None);
+/// The receiver of the commands of a test controller (see `PlaybackController::record_commands`).
+pub(crate) fn recorded_commands_receiver()
+-> &'static Mutex<Option<std::sync::mpsc::Receiver<araeplay_core::Command>>> {
+    static RECEIVER: Mutex<Option<std::sync::mpsc::Receiver<araeplay_core::Command>>> =
+        Mutex::new(None);
     &RECEIVER
 }
 

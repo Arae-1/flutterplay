@@ -4,8 +4,8 @@
 //! order and tells Qt what changed. The commands of the QML calls go to the core. A setter that the QML calls keeps the values of the
 //! C++ class: a value outside its limits goes to the nearest limit, and a value that does not change sends nothing.
 
-use araeplay_platform::StreamInfo;
 use araeplay_core::{Command, PlayerState, Update};
+use araeplay_platform::StreamInfo;
 use araeplay_queue::RepeatMode;
 use araeplay_types::Song;
 
@@ -25,7 +25,7 @@ pub const MAX_CROSSFADE_SECONDS: i32 = 12;
 /// One update of the core for the playback view.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ControllerFeed {
-    Player(PlayerState),
+    Player(Box<PlayerState>),
     StreamInfo(StreamInfo),
 }
 
@@ -42,8 +42,12 @@ impl Delta for ControllerDelta {
 /// The filter of the dispatcher: the player and the stream updates.
 pub fn controller_delta(update: &Update) -> Option<ControllerDelta> {
     match update {
-        Update::Player(state) => Some(ControllerDelta(vec![ControllerFeed::Player(state.clone())])),
-        Update::StreamInfo(info) => Some(ControllerDelta(vec![ControllerFeed::StreamInfo(info.clone())])),
+        Update::Player(state) => Some(ControllerDelta(vec![ControllerFeed::Player(Box::new(
+            state.clone(),
+        ))])),
+        Update::StreamInfo(info) => Some(ControllerDelta(vec![ControllerFeed::StreamInfo(
+            info.clone(),
+        )])),
         _ => None,
     }
 }
@@ -61,9 +65,9 @@ pub struct ControllerState {
     pub volume: i32,
     pub crossfade_seconds: i32,
     pub speed: f64,
-    /// The pitch correction of the speed. Until the core sends it, the view keeps the value that the user set.
+    /// The pitch correction of the speed.
     pub pitch_correction: bool,
-    /// The speed is locked by the group. Until the core sends it, the view keeps it off.
+    /// The speed is locked by the group.
     pub speed_locked: bool,
 }
 
@@ -82,6 +86,8 @@ pub trait ControllerHost {
     fn volume_changed(&mut self);
     fn crossfade_seconds_changed(&mut self);
     fn speed_changed(&mut self);
+    fn pitch_correction_changed(&mut self);
+    fn speed_locked_changed(&mut self);
 }
 
 /// Apply the updates of the core, in their order.
@@ -113,6 +119,8 @@ fn apply_player<H: ControllerHost>(host: &mut H, state: &PlayerState) {
         view.volume = state.volume;
         view.crossfade_seconds = state.crossfade_seconds;
         view.speed = state.speed;
+        view.pitch_correction = state.pitch_correction;
+        view.speed_locked = state.speed_locked;
     }
     if before.playing != state.playing {
         host.playing_changed();
@@ -144,6 +152,12 @@ fn apply_player<H: ControllerHost>(host: &mut H, state: &PlayerState) {
     if before.speed != state.speed {
         host.speed_changed();
     }
+    if before.pitch_correction != state.pitch_correction {
+        host.pitch_correction_changed();
+    }
+    if before.speed_locked != state.speed_locked {
+        host.speed_locked_changed();
+    }
 }
 
 /// True when two songs hold the same values. The ReplayGain values are NaN for a song that has none, and NaN is not equal to NaN: they
@@ -165,7 +179,11 @@ fn same_optional_song(left: &Option<Song>, right: &Option<Song>) -> bool {
                 ]
             };
             let (ga, gb) = (gains(&a), gains(&b));
-            if ga.iter().zip(gb.iter()).any(|(x, y)| x.to_bits() != y.to_bits()) {
+            if ga
+                .iter()
+                .zip(gb.iter())
+                .any(|(x, y)| x.to_bits() != y.to_bits())
+            {
                 return false;
             }
             for song in [&mut a, &mut b] {
@@ -223,6 +241,11 @@ pub fn crossfade_command(current: i32, seconds: i32) -> Option<Command> {
     (value != current).then_some(Command::SetCrossfadeSeconds(value))
 }
 
+/// The command for the pitch correction, or nothing when it does not change.
+pub fn pitch_command(current: bool, enabled: bool) -> Option<Command> {
+    (current != enabled).then_some(Command::SetPitchCorrection(enabled))
+}
+
 /// The command for a repeat mode. The mode is set on the queue by the core.
 pub fn repeat_command(repeat: RepeatMode) -> Command {
     Command::SetRepeat(repeat)
@@ -230,6 +253,15 @@ pub fn repeat_command(repeat: RepeatMode) -> Command {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_pitch_change_sends_the_command_only_on_a_change() {
+        assert_eq!(
+            pitch_command(true, false),
+            Some(Command::SetPitchCorrection(false))
+        );
+        assert_eq!(pitch_command(true, true), None);
+    }
+
     use super::*;
 
     /// A host that writes each Qt call to a log.
@@ -279,6 +311,12 @@ mod tests {
         fn speed_changed(&mut self) {
             self.log.push("speed");
         }
+        fn pitch_correction_changed(&mut self) {
+            self.log.push("pitch");
+        }
+        fn speed_locked_changed(&mut self) {
+            self.log.push("locked");
+        }
     }
 
     fn song(id: &str) -> Song {
@@ -296,10 +334,13 @@ mod tests {
             playing: true,
             ..PlayerState::default()
         };
-        apply_feeds(&mut host, vec![ControllerFeed::Player(state.clone())]);
+        apply_feeds(
+            &mut host,
+            vec![ControllerFeed::Player(Box::new(state.clone()))],
+        );
         assert_eq!(host.log, vec!["playing", "song", "song info"]);
         host.log.clear();
-        apply_feeds(&mut host, vec![ControllerFeed::Player(state)]);
+        apply_feeds(&mut host, vec![ControllerFeed::Player(Box::new(state))]);
         assert!(host.log.is_empty());
     }
 
@@ -342,15 +383,27 @@ mod tests {
 
     #[test]
     fn a_speed_step_is_five_hundredths() {
-        assert_eq!(step_speed_command(1.0, false, 1), Some(Command::SetSpeed(1.05)));
-        assert_eq!(step_speed_command(1.0, false, -1), Some(Command::SetSpeed(0.95)));
+        assert_eq!(
+            step_speed_command(1.0, false, 1),
+            Some(Command::SetSpeed(1.05))
+        );
+        assert_eq!(
+            step_speed_command(1.0, false, -1),
+            Some(Command::SetSpeed(0.95))
+        );
     }
 
     #[test]
     fn the_crossfade_stays_in_range() {
-        assert_eq!(crossfade_command(0, 20), Some(Command::SetCrossfadeSeconds(12)));
+        assert_eq!(
+            crossfade_command(0, 20),
+            Some(Command::SetCrossfadeSeconds(12))
+        );
         assert_eq!(crossfade_command(12, 12), None);
-        assert_eq!(crossfade_command(3, -2), Some(Command::SetCrossfadeSeconds(0)));
+        assert_eq!(
+            crossfade_command(3, -2),
+            Some(Command::SetCrossfadeSeconds(0))
+        );
     }
 
     #[test]
@@ -358,10 +411,10 @@ mod tests {
         let mut host = Recorder::default();
         apply_feeds(
             &mut host,
-            vec![ControllerFeed::Player(PlayerState {
+            vec![ControllerFeed::Player(Box::new(PlayerState {
                 position_ms: 4_000,
                 ..PlayerState::default()
-            })],
+            }))],
         );
         assert_eq!(host.log, vec!["position"]);
     }
