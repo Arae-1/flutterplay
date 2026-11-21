@@ -2,13 +2,14 @@
 //! wallet or the real directories: the test gives the directories, and the wallet is in memory.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use araeplay_core::{
-    Command, CoreConfig, ListDiff, PageRequest, Platform, PlayerFactory, PlayerState, TrackerClock,
-    TrackerClockHandle, Update, WriteTimings,
+    Command, CoreConfig, ListDiff, OfflineHooks, PageRequest, Platform, PlayerFactory, PlayerState,
+    TrackerClock, TrackerClockHandle, Update, WriteTimings,
 };
+use araeplay_offline::{OfflineStorage, OfflineStore};
 use araeplay_platform::{BoxFuture, Paths, SecretError, SecretStore};
 use araeplay_queue::{QueueEntry, RepeatMode, ShuffleStyle};
 use araeplay_store::{
@@ -152,6 +153,15 @@ mod ffi {
         /// The address of lrclib.net for the next start of the test application (a local test server with plain http). An empty text
         /// keeps the closed port: a test never reaches the real service.
         fn lyrics_lrclib_address(address: &str);
+
+        /// The offline hooks of the next test application: fast retries (0 ms) and the probe interval (0 keeps the product value).
+        fn offline_test_hooks(fast_retry: bool, probe_interval_ms: i64);
+        /// The free space of the folder for the next downloads. A negative value is the real free space.
+        fn offline_test_free_bytes(bytes: i64);
+        /// The number of syncs that started since the test application started.
+        fn offline_sync_starts() -> i32;
+        /// The number of pinned songs whose file is on the disk. -1 when the library cannot be read.
+        fn offline_ready_files() -> i32;
         /// The path of the cache file of a cover for a size (where a cover of the cache is written). Empty without a server.
         fn cover_cache_path(cover_art_id: &str, size: i32) -> String;
         /// The plays of the history, the oldest first. Each row is "songId|playedAtMs|title|artistName|albumName|durationMs".
@@ -577,6 +587,7 @@ fn prepare_with_player(
         CoreConfig {
             write_timings: write_timings_for_test(),
             lrclib_address: lrclib_address_for_test(),
+            offline_hooks: offline_hooks_for_test(),
             ..CoreConfig::default()
         },
         Platform {
@@ -1009,6 +1020,59 @@ fn lrclib_address_for_test() -> Option<String> {
 
 fn write_timings_for_test() -> WriteTimings {
     lock(&WRITE_TIMINGS).unwrap_or_default()
+}
+
+static OFFLINE_FAST_RETRY: AtomicBool = AtomicBool::new(false);
+static OFFLINE_PROBE_MS: AtomicU64 = AtomicU64::new(0);
+static OFFLINE_FREE_BYTES: AtomicI64 = AtomicI64::new(-1);
+static OFFLINE_SYNC_STARTS: Mutex<Option<Arc<AtomicUsize>>> = Mutex::new(None);
+
+fn offline_test_hooks(fast_retry: bool, probe_interval_ms: i64) {
+    OFFLINE_FAST_RETRY.store(fast_retry, Ordering::SeqCst);
+    OFFLINE_PROBE_MS.store(probe_interval_ms.max(0) as u64, Ordering::SeqCst);
+}
+
+fn offline_test_free_bytes(bytes: i64) {
+    OFFLINE_FREE_BYTES.store(bytes, Ordering::SeqCst);
+}
+
+fn offline_sync_starts() -> i32 {
+    lock(&OFFLINE_SYNC_STARTS)
+        .as_ref()
+        .map_or(0, |counter| counter.load(Ordering::SeqCst) as i32)
+}
+
+fn offline_ready_files() -> i32 {
+    let Some(library) = open_library() else {
+        return -1;
+    };
+    OfflineStore::new(&library)
+        .needed_songs()
+        .map_or(-1, |songs| {
+            songs.values().filter(|song| song.has_file).count() as i32
+        })
+}
+
+/// The offline hooks of one test application. Each application gets a new counter of the syncs.
+fn offline_hooks_for_test() -> OfflineHooks {
+    let counter = Arc::new(AtomicUsize::new(0));
+    *lock(&OFFLINE_SYNC_STARTS) = Some(Arc::clone(&counter));
+    let probe = OFFLINE_PROBE_MS.load(Ordering::SeqCst);
+    OfflineHooks {
+        retry_delays_ms: OFFLINE_FAST_RETRY
+            .load(Ordering::SeqCst)
+            .then(|| vec![0, 0, 0]),
+        probe_interval_ms: (probe > 0).then_some(probe),
+        free_bytes: Some(Arc::new(|root: &str| {
+            let bytes = OFFLINE_FREE_BYTES.load(Ordering::SeqCst);
+            if bytes >= 0 {
+                bytes
+            } else {
+                OfflineStorage::free_bytes(root)
+            }
+        })),
+        sync_starts: Some(counter),
+    }
 }
 
 fn volume_log() -> Vec<f64> {

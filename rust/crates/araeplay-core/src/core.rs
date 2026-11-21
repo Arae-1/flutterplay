@@ -198,6 +198,7 @@ impl Core {
     pub fn start(config: CoreConfig, platform: Platform) -> (Core, UpdateStream) {
         let write_timings = config.write_timings;
         let lrclib_address = config.lrclib_address.clone();
+        let offline_hooks = config.offline_hooks.clone();
         let runtime = Builder::new_multi_thread()
             .worker_threads(config.worker_threads.max(1))
             .thread_name("araeplay-core")
@@ -254,6 +255,9 @@ impl Core {
         let async_runtime: Arc<dyn AsyncRuntime> = Arc::new(TokioRuntime::new(handle.clone()));
         let offline = transport.as_ref().ok().map(|transport| {
             let offline = OfflineMode::new(Arc::clone(transport), Arc::clone(&async_runtime));
+            if let Some(ms) = offline_hooks.probe_interval_ms {
+                offline.set_probe_interval_ms(ms);
+            }
             let sender = commands.clone();
             offline.add_listener(Arc::new(move |event| {
                 let message = match event {
@@ -280,6 +284,15 @@ impl Core {
                 Arc::clone(&platform.paths),
                 Arc::clone(&async_runtime),
             );
+            if let Some(delays) = &offline_hooks.retry_delays_ms {
+                manager.downloader().set_retry_delays(delays.clone());
+            }
+            let sync_starts = offline_hooks.sync_starts.clone();
+            if let Some(free_bytes) = &offline_hooks.free_bytes {
+                manager
+                    .downloader()
+                    .set_free_space_function(Arc::clone(free_bytes));
+            }
             let sender = commands.clone();
             manager.add_listener(Arc::new(move |event| {
                 // A pin, a removed pin, a lost file, and a new quality change the set of the songs that can play offline.
@@ -316,10 +329,15 @@ impl Core {
                         error,
                     },
                     OfflineManagerEvent::RedownloadQueued(count) => Msg::RedownloadQueued(count),
+                    OfflineManagerEvent::SyncStarted => {
+                        if let Some(counter) = &sync_starts {
+                            counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        }
+                        return;
+                    }
                     OfflineManagerEvent::SyncFinished(_)
                     | OfflineManagerEvent::PinsChanged
-                    | OfflineManagerEvent::UnpinFinished { .. } => Msg::DownloadsChanged,
-                    _ => return,
+                    | OfflineManagerEvent::UnpinFinished { .. } => Msg::DownloadsRevision,
                 };
                 let _ = sender.send(message);
             }));
@@ -440,6 +458,7 @@ impl Core {
             offline_sent: None,
             downloads,
             downloads_sent: None,
+            downloads_revision: 0,
             pending_pin: None,
             move_progress: MoveProgress::default(),
             async_runtime,
@@ -672,6 +691,8 @@ enum Msg {
     OfflineChanged,
     /// The pins or the downloads changed.
     DownloadsChanged,
+    /// A pin, a removed pin, or a sync ended: the pin list may have changed.
+    DownloadsRevision,
     /// The set of the songs that can play offline changed. In offline mode the lists of the library read again (throttled).
     PlayableChanged,
     /// The index of the local files changed for these song ids.
@@ -1036,6 +1057,7 @@ struct Actor {
     /// The manager of the offline files and its downloader. It lives as long as the core, and it serves the set-up server.
     downloads: Option<Arc<OfflineManager>>,
     downloads_sent: Option<DownloadsState>,
+    downloads_revision: u64,
     /// The last pin that the user asked for while no folder was chosen. Only the last request is kept.
     pending_pin: Option<PinRequest>,
     move_progress: MoveProgress,
@@ -1531,6 +1553,8 @@ impl Actor {
             moving: downloads.is_moving_storage(),
             move_progress: self.move_progress,
             pending_pin: self.pending_pin.clone(),
+            revision: self.downloads_revision,
+            quality_key: downloader.quality().key(),
         };
         if self.downloads_sent.as_ref() != Some(&state) {
             self.downloads_sent = Some(state.clone());
@@ -2310,6 +2334,7 @@ impl Actor {
             }
             Msg::LocalFilesChanged(ids) => self.local_files_changed(&ids),
             Msg::DownloadsChanged => {}
+            Msg::DownloadsRevision => self.downloads_revision += 1,
             Msg::PlayableChanged => self.request_library_notify(),
             Msg::LibraryNotifyTimer(run) if run == self.notify_run => {
                 self.notify_timer = None;

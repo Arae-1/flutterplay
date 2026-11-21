@@ -29,6 +29,7 @@ araeplay_add_module(uiglue
         offlinecontroller.cpp
         offlineerrortext.cpp
         offlinepinsmodel.cpp
+        offlinesettingsstore.cpp
         notifier.cpp
         playback.cpp
         playhistorylink.cpp
