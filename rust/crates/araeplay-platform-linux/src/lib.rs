@@ -5,7 +5,9 @@
 //! name, so the crate has no fixed names.
 
 pub mod paths;
+pub mod portal_shortcuts;
 pub mod secret;
+pub mod tray;
 
 pub use paths::{PathsError, XdgPaths};
 pub use secret::SecretServiceStore;

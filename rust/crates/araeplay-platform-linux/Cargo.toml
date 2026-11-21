@@ -13,8 +13,10 @@ crate-type = ["rlib"]
 araeplay_platform = { path = "../araeplay-platform" }
 base64.workspace = true
 oo7.workspace = true
-tokio = { workspace = true, features = ["sync"] }
-zbus = { workspace = true, features = ["tokio"] }
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
+zbus = { workspace = true, features = ["tokio", "service", "proxy"] }
+futures-util.workspace = true
+thiserror.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

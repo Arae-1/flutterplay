@@ -279,8 +279,10 @@ version = "0.1.0"
 dependencies = [
  "araeplay_platform",
  "base64",
+ "futures-util",
  "oo7",
  "tempfile",
+ "thiserror 2.0.21",
  "tokio",
  "zbus",
 ]
