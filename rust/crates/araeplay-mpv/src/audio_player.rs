@@ -7,7 +7,9 @@
 //!
 //! Mapping of the events:
 //! - `Loading` of the player gives `EngineState::Loading`.
-//! - The end of the load (`FileLoaded`) and each restart of the playback give `EngineState::Ready`.
+//! - Each restart of the playback gives `EngineState::Ready`: once after a load and once after a seek. The end of the
+//!   load (`FileLoaded`) gives no state: the controller reads the first `Ready` after a load as the end of the load and as
+//!   the restart, as C++ sends `fileLoaded` and `playbackRestarted` once each per load.
 //! - The end of a file without a next file gives `Ended` (end of file), `Error`, or `Idle` (stop).
 //! - The end of a file with a next file gives `track_changed` with the token of the next file.
 //! - A change of the time position gives `position` with the audio position and a reading of
@@ -136,7 +138,6 @@ impl Worker {
                     self.events.state(EngineState::Loading);
                 }
                 PlayerEvent::FileLoaded => {
-                    self.events.state(EngineState::Ready);
                     // The file is ready, so a seek to the start position works.
                     let start_ms = std::mem::take(&mut self.pending_start_ms);
                     if start_ms > 0 {

@@ -187,3 +187,37 @@ fn analysis_gives_levels() {
     }
     assert!(recorder.seen.lock().unwrap().contains(&Seen::Levels));
 }
+
+/// The number of `Ready` states after the first `mark` states.
+fn ready_in(seen: &[Seen], mark: usize) -> usize {
+    seen.iter()
+        .filter_map(|item| match item {
+            Seen::State(state) => Some(state),
+            _ => None,
+        })
+        .skip(mark)
+        .filter(|state| **state == EngineState::Ready)
+        .count()
+}
+
+#[test]
+fn one_load_and_one_seek_give_one_ready_each() {
+    let dir = tempfile::tempdir().unwrap();
+    let track = dir.path().join("long.wav");
+    write_click_track(&track, 20);
+    let recorder = Arc::new(Recorder::default());
+    let engine = player(&recorder);
+    engine.load(LoadRequest {
+        start_paused: true,
+        ..request(1, track.to_str().unwrap())
+    });
+    assert!(recorder.wait(|seen| ready_in(seen, 0) >= 1));
+    // A second restart of the same load would come soon after the first.
+    std::thread::sleep(Duration::from_millis(700));
+    assert_eq!(ready_in(&recorder.seen.lock().unwrap(), 0), 1);
+    let mark = recorder.states().len();
+    engine.seek(5_000);
+    assert!(recorder.wait(|seen| ready_in(seen, mark) >= 1));
+    std::thread::sleep(Duration::from_millis(700));
+    assert_eq!(ready_in(&recorder.seen.lock().unwrap(), mark), 1);
+}
