@@ -21,6 +21,7 @@ pub mod library_model;
 pub mod listening_stats;
 pub mod lyrics;
 mod offline_mode;
+pub mod offline_text;
 pub mod play_history_core;
 mod play_history_model;
 pub mod play_queue_model;
