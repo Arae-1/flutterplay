@@ -15,5 +15,7 @@ pub mod probe;
 pub mod qt_support;
 pub mod runtime;
 mod silent_player;
+mod sort_spec;
+mod stream_format;
 pub mod testing;
 mod write_queue;

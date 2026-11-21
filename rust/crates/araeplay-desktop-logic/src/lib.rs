@@ -8,7 +8,9 @@
 //! - `dispatcher`: who gets which update, and the mailbox that keeps the latest value,
 //! - `rows`: how a `ListDiff` changes the rows of a model, and in which order the model tells Qt,
 //! - `fields`: the names and values of the fields of a song, an album, and an artist,
-//! - `history`: the rules of the model of the play history.
+//! - `history`: the rules of the model of the play history,
+//! - `sort_options`: the fields, the texts, and the orders of the sort menus,
+//! - `stream_format`: the texts about the audio stream.
 
 pub mod backend;
 pub mod dispatcher;
@@ -16,3 +18,5 @@ pub mod fields;
 pub mod history;
 pub mod rows;
 pub mod runtime;
+pub mod sort_options;
+pub mod stream_format;

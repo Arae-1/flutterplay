@@ -31,6 +31,10 @@ target_compile_definitions(tst_qmlcontract PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAK
 araeplay_add_ui_test(tst_backend_rs)
 target_compile_definitions(tst_backend_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
 
+# The port of the StreamFormat test to the Rust object StreamFormat (crate araeplay_desktop, module stream_format).
+araeplay_add_ui_test(tst_streamformat_rs)
+target_compile_definitions(tst_streamformat_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
+
 # Renders every page of the application offscreen. With ARAEPLAY_SHOT_DIR set, the test also saves the images.
 araeplay_add_ui_test(tst_uirender)
 
