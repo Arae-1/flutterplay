@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+
+// The enums of the Rust objects as QML sees them. The method is described in rust/crates/araeplay-desktop/src/qt_support/mod.rs and used
+// in src/ui/autotests/probe/probetypes.h: a Rust "qenum" has a name that is unique in all of C++ (BackendState), and QML shall see the bare
+// name (Backend.State, OfflineMode.State). A small QObject class holds the enum with the bare name. The registration of the Rust type
+// names the class with QML_EXTENDED. The static_asserts tie the values of the class to the values of the Rust enum.
+#include "araeplay_desktop/src/backend.cxxqt.h"
+
+#include <QObject>
+
+namespace Araeplay
+{
+/// The enums of Backend as QML sees them.
+class BackendEnums : public QObject
+{
+    Q_OBJECT
+
+public:
+    enum State {
+        NoServer,
+        Connecting,
+        Ready,
+    };
+    Q_ENUM(State)
+
+    explicit BackendEnums(QObject *parent = nullptr)
+        : QObject(parent)
+    {
+    }
+};
+
+/// The enums of OfflineMode as QML sees them.
+class OfflineModeEnums : public QObject
+{
+    Q_OBJECT
+
+public:
+    enum State {
+        Online,
+        OfflineManual,
+        OfflineAutomatic,
+    };
+    Q_ENUM(State)
+
+    explicit OfflineModeEnums(QObject *parent = nullptr)
+        : QObject(parent)
+    {
+    }
+};
+
+static_assert(int(BackendEnums::NoServer) == int(Backend::BackendState::NoServer));
+static_assert(int(BackendEnums::Connecting) == int(Backend::BackendState::Connecting));
+static_assert(int(BackendEnums::Ready) == int(Backend::BackendState::Ready));
+static_assert(int(OfflineModeEnums::Online) == int(Rust::OfflineMode::OfflineModeState::Online));
+static_assert(int(OfflineModeEnums::OfflineManual) == int(Rust::OfflineMode::OfflineModeState::OfflineManual));
+static_assert(int(OfflineModeEnums::OfflineAutomatic) == int(Rust::OfflineMode::OfflineModeState::OfflineAutomatic));
+} // namespace Araeplay

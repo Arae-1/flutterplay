@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+add_subdirectory(shim)
 add_subdirectory(glue)
 
 # The QML module of the application. One static library holds the module. The executable and all tests of the UI link this library,
@@ -11,7 +12,8 @@ ecm_add_qml_module(araeplay_appqml
 add_library(Araeplay::appqml ALIAS araeplay_appqml)
 
 set(dir ${CMAKE_CURRENT_SOURCE_DIR})
-target_sources(araeplay_appqml PRIVATE ${dir}/qmltypes.h)
+# shim/enums.h has Q_OBJECT classes (the enum names of the Rust objects). moc runs on it as part of this target.
+target_sources(araeplay_appqml PRIVATE ${dir}/qmltypes.h ${dir}/shim/enums.h)
 target_include_directories(araeplay_appqml PRIVATE ${dir})
 
 set_source_files_properties(${dir}/qml/Hearts.qml ${dir}/qml/ScrollPositions.qml ${dir}/qml/Navigation.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)

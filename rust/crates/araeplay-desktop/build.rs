@@ -8,8 +8,13 @@ fn main() {
     let mut builder = CxxQtBuilder::new()
         .qt_module("Network")
         .qt_module("Sql")
+        .file("src/app_entry.rs")
+        .file("src/backend.rs")
         .file("src/play_history_model.rs")
-        .file("src/probe.rs");
+        .file("src/probe.rs")
+        .file("src/testing.rs")
+        .cpp_file(source_root.join("ui/shim/backendparts.cpp"));
+    println!("cargo:rerun-if-changed=../../../src/ui/shim");
     // SAFETY: the closure only adds an include directory to the compiler call.
     builder = unsafe {
         builder.cc_builder(move |cc| {

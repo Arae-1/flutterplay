@@ -1,6 +1,9 @@
 //! The core of the program: one `AppRuntime` that starts at the start of the program and ends at the quit.
 //!
 //! The objects do not need the runtime to exist. They register at `qt_support::dispatcher::global()`. The updates come when the runtime runs.
+//!
+//! The platform waits in `prepare` until `Backend::start` calls `start_pending`. So all objects register before the core sends its first
+//! state: the order of the start does not matter for them.
 
 use std::sync::Mutex;
 
@@ -10,11 +13,30 @@ use araeplay_desktop_logic::runtime::AppRuntime;
 use crate::qt_support::dispatcher;
 
 static RUNTIME: Mutex<Option<AppRuntime>> = Mutex::new(None);
+static PENDING: Mutex<Option<(CoreConfig, Platform)>> = Mutex::new(None);
 
 fn runtime() -> std::sync::MutexGuard<'static, Option<AppRuntime>> {
     RUNTIME
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn pending() -> std::sync::MutexGuard<'static, Option<(CoreConfig, Platform)>> {
+    PENDING
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Keep the platform for the start. A second call replaces the platform that did not start yet.
+pub fn prepare(config: CoreConfig, platform: Platform) {
+    *pending() = Some((config, platform));
+}
+
+/// Start the core with the platform of `prepare`. Nothing happens without a platform, or when the core runs already.
+pub fn start_pending() {
+    if let Some((config, platform)) = pending().take() {
+        start(config, platform);
+    }
 }
 
 /// Start the core and the pump. A second call does nothing. The updates go to the global dispatcher.

@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "integration/credentialstore.h"
+#if ARAEPLAY_UI_RUST
+#include "araeplay_desktop/src/app_entry.cxx.h"
+#endif
 #include "ui/glue/annotations.h"
 #include "ui/glue/appshortcuts.h"
 #include "ui/glue/appsettings.h"
@@ -48,6 +51,7 @@
 #include <clocale>
 #include <cstdio>
 #include <memory>
+#include <string>
 
 namespace
 {
@@ -83,6 +87,21 @@ int main(int argc, char *argv[])
                               QStandardPaths::writableLocation(QStandardPaths::CacheLocation),
                               &credentials);
     SessionForeign::instance = &session;
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SESSION)
+    // S8: the Rust Backend is the QML singleton "Backend". The platform of the Rust core waits until backend.start(). The C++ session stays
+    // for the C++ glue that is not ported yet. It does not start: the Rust core opens the databases of the application.
+    const rust::String entryError = Araeplay::AppEntry::prepare();
+    if (!entryError.empty()) {
+        std::fprintf(stderr, "%s\n", std::string(entryError).c_str());
+        return 1;
+    }
+    Araeplay::Backend backend;
+    BackendForeign::instance = &backend;
+    // The core writes the play queue and the plays that wait before the program ends.
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, []() {
+        Araeplay::AppEntry::shutdown();
+    });
+#endif
 
     // mpv needs the numeric locale "C". Qt sets the locale of the environment when the application starts.
     std::setlocale(LC_NUMERIC, "C");
@@ -219,6 +238,10 @@ int main(int argc, char *argv[])
     }
     QObject::connect(&tray, &Araeplay::TrayIcon::quitRequested, &playback, &Araeplay::Playback::requestQuit);
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SESSION)
+    backend.start();
+#else
     session.start();
+#endif
     return app.exec();
 }

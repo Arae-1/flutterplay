@@ -30,6 +30,15 @@ inline QString bareEnumName(const QString &name, const QString &owner)
 inline QString contractTypeName(const QMetaType &type)
 {
     QString name = QString::fromLatin1(type.name());
+    // A Rust object that has a C++ class of the same name until the cutover ends is in the namespace Araeplay::Rust (for example
+    // Araeplay::Rust::OfflineMode). The contract names it as the C++ class: Araeplay::OfflineMode.
+    name.replace(QLatin1String("Araeplay::Rust::"), QLatin1String("Araeplay::"));
+    // Rust gives 64-bit numbers as std::int64_t (Qt name "long" on this platform). C++ gives qint64 ("qlonglong"). It is the same type.
+    if (name == QLatin1String("long")) {
+        name = QStringLiteral("qlonglong");
+    } else if (name == QLatin1String("unsigned long")) {
+        name = QStringLiteral("qulonglong");
+    }
     if (type.flags().testFlag(QMetaType::IsEnumeration)) {
         const qsizetype scope = name.lastIndexOf(QLatin1String("::"));
         if (scope >= 0) {
@@ -106,8 +115,9 @@ inline QJsonObject dumpRegistration(const QMetaObject &registration)
     for (int i = registration.classInfoOffset(); i < registration.classInfoCount(); ++i) {
         const QMetaClassInfo entry = registration.classInfo(i);
         const QString name = QString::fromLatin1(entry.name());
-        // The foreign class is the C++ class behind the name. It is not part of what QML sees.
-        if (name.startsWith(QLatin1String("QML.")) && name != QLatin1String("QML.Foreign")) {
+        // The foreign class is the C++ class behind the name. It is not part of what QML sees. The extension class is the shim that gives
+        // QML the bare name of an enum of a Rust object (src/ui/shim/enums.h). The enums of the shim are part of the contract (dumpEnums).
+        if (name.startsWith(QLatin1String("QML.")) && name != QLatin1String("QML.Foreign") && name != QLatin1String("QML.Extended")) {
             info.insert(name, QString::fromLatin1(entry.value()));
         }
     }

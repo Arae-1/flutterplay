@@ -13,8 +13,17 @@
 #define ARAEPLAY_UI_RUST 0
 #endif
 
-// The header that cxx-qt writes for the Rust object PlayHistoryModel (crate araeplay_desktop).
+// The ported types (see the rule above). One line for each type that a Rust class replaces in `rust` mode.
+#define ARAEPLAY_RUST_SESSION
+#define ARAEPLAY_RUST_LIBRARYSERVICE
+#define ARAEPLAY_RUST_OFFLINEMODE
+#define ARAEPLAY_RUST_WRITEQUEUE
+
+// The headers that cxx-qt writes for the Rust objects (crate araeplay_desktop).
+#include "araeplay_desktop/src/backend.cxxqt.h"
 #include "araeplay_desktop/src/play_history_model.cxxqt.h"
+// The enum names that QML sees for the Rust objects.
+#include "ui/shim/enums.h"
 #include "core/library/librarymodel.h"
 #include "core/library/libraryservice.h"
 #include "ui/glue/annotations.h"
@@ -52,7 +61,30 @@
 #include <QtQml/qqmlregistration.h>
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SESSION)
-// S8: the Rust class of Session replaces the C++ class here.
+/// The connection to the server. The class is a Rust object. QML sees the enum "State" through the shim BackendEnums.
+struct BackendForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Backend)
+    QML_NAMED_ELEMENT(Backend)
+    QML_SINGLETON
+    QML_EXTENDED(Araeplay::BackendEnums)
+
+public:
+    /// The application makes the backend and sets it here before it loads the QML.
+    inline static Araeplay::Backend *instance = nullptr;
+
+    static Araeplay::Backend *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+/// Until the other glue classes are ported (S29), main.cpp and the fixture of the tests still make the C++ session and set it here.
+/// This struct has no registration: QML sees the Rust backend only.
+struct SessionForeign {
+    inline static Araeplay::Session *instance = nullptr;
+};
 #else
 struct SessionForeign {
     Q_GADGET
@@ -112,7 +144,12 @@ struct PlayHistoryModelForeign {
 };
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_LIBRARYSERVICE)
-// S8: the Rust class of LibraryService replaces the C++ class here.
+/// The cache of the library. The class is a Rust object. It only tells the models that the cache changed.
+struct LibraryServiceForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::LibraryService)
+    QML_ANONYMOUS
+};
 #else
 struct LibraryServiceForeign {
     Q_GADGET
@@ -272,7 +309,14 @@ struct OfflinePinsModelForeign {
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_OFFLINEMODE)
-// S8: the Rust class of OfflineMode replaces the C++ class here.
+/// The offline mode belongs to the backend. QML sees the enum "State" through the shim OfflineModeEnums.
+struct OfflineModeForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::OfflineMode)
+    QML_NAMED_ELEMENT(OfflineMode)
+    QML_UNCREATABLE("The offline mode belongs to the session.")
+    QML_EXTENDED(Araeplay::OfflineModeEnums)
+};
 #else
 /// The offline mode belongs to the session. The name gives QML the enum of the states.
 struct OfflineModeForeign {
@@ -284,7 +328,12 @@ struct OfflineModeForeign {
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_WRITEQUEUE)
-// S8: the Rust class of WriteQueue replaces the C++ class here.
+/// The queue of the writes belongs to the backend. QML reads the number of writes that wait.
+struct WriteQueueForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::WriteQueue)
+    QML_ANONYMOUS
+};
 #else
 /// The queue of the writes belongs to the session. QML reads the number of writes that wait.
 struct WriteQueueForeign {

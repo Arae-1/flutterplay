@@ -45,8 +45,8 @@ if(ARAEPLAY_SQLITE3_LIB_DIR)
     target_link_directories(araeplay_desktop-static INTERFACE ${ARAEPLAY_SQLITE3_LIB_DIR})
 endif()
 
-# The desktop crate calls the C++ glue (src/ui/glue). The dependency goes one way: the glue does not use the crate.
-target_link_libraries(araeplay_desktop-static INTERFACE Araeplay::uiglue)
+# The desktop crate calls the C++ glue (src/ui/glue) and the shim (src/ui/shim: the translated texts). The dependency goes one way: they do not use the crate.
+target_link_libraries(araeplay_desktop-static INTERFACE Araeplay::uiglue Araeplay::shim)
 
 if(NOT BUILD_TESTING)
     return()

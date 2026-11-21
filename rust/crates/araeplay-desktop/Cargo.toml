@@ -17,12 +17,16 @@ doctest = false
 araeplay_cxx_unify = { path = "../araeplay-cxx-unify" }
 araeplay_core = { path = "../araeplay-core" }
 araeplay_desktop_logic = { path = "../araeplay-desktop-logic" }
+araeplay_mpv = { path = "../araeplay-mpv" }
+araeplay_platform = { path = "../araeplay-platform" }
+araeplay_platform_linux = { path = "../araeplay-platform-linux" }
 araeplay_queue = { path = "../araeplay-queue" }
 araeplay_store = { path = "../araeplay-store" }
 araeplay_types = { path = "../araeplay-types" }
 cxx.workspace = true
 cxx-qt.workspace = true
 cxx-qt-lib.workspace = true
+tokio.workspace = true
 
 [build-dependencies]
 cxx-qt-build.workspace = true

@@ -18,4 +18,4 @@ publish.workspace = true
 crate-type = ["rlib"]
 
 [build-dependencies]
-syn = { version = "=3.0.10", features = ["extra-traits", "fold", "visit"] }
+syn = { version = "=3.0.10", features = ["extra-traits", "fold", "visit", "visit-mut"] }
