@@ -17,6 +17,7 @@ mod listdiff;
 mod lrclib;
 mod lyrics;
 mod queries;
+mod queue_filler;
 mod queue_sync;
 mod quit;
 mod scrobble;

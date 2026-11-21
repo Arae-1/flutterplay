@@ -21,6 +21,7 @@ use crate::{
     Platform, PlayerState, SessionPhase, SessionState, Update, UpdateStream,
 };
 
+mod bare_songs;
 mod history;
 mod library_changes;
 mod library_queries;

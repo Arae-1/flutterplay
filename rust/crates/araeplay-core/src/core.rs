@@ -50,6 +50,7 @@ use crate::library::LibraryDb;
 use crate::listdiff::ListDiff;
 use crate::lrclib::LrclibClient;
 use crate::lyrics::{LyricsState, OfflineLyricsFetcher};
+use crate::queue_filler::{QueueFiller, bare_song_ids, filled, is_bare, lookup_songs};
 use crate::queue_sync::SyncTimers;
 use crate::quit::{QUIT_WAIT, QuitStep, QuitWait};
 #[cfg(test)]
@@ -63,7 +64,7 @@ use crate::types::{
     FoundGroupStatus, GroupClock, GroupEvent, GroupMember, GroupQueueItem, GroupRole, GroupSong,
     GroupState, GroupSuggestion, MarkChange, MarkFailure, Notice, NoticeCode, OfflineKind,
     OfflineState, PinError, PinFailure, PinKind, PinRequest, Platform, PlayerState,
-    ReplayGainSettings, ScrobbleState, SessionPhase, SessionState, SleepTimerState,
+    ReplayGainSettings, ScrobbleState, SessionPhase, SessionState, SleepTimerState, SongDetails,
     StoredOfflineSettings, SyncPhase, Update,
 };
 
@@ -478,6 +479,7 @@ impl Core {
             notify_pending: false,
             notify_run: 0,
             similar_run: 0,
+            queue_filler: QueueFiller::default(),
         };
         runtime.spawn(async move {
             actor.start();
@@ -596,6 +598,12 @@ enum Msg {
         run: u64,
         seed: Option<Box<Song>>,
         result: ApiResult<Vec<Song>>,
+    },
+    /// The lookup of the bare songs of the queue ended. `requested` are the ids that the lookup asked for.
+    BareSongsLooked {
+        epoch: u64,
+        requested: Vec<String>,
+        details: SongDetails,
     },
     /// The step timer of the sleep timer ticks.
     SleepTick(u64),
@@ -1016,6 +1024,8 @@ struct Actor {
     notify_run: u64,
     /// Changes with each request of similar songs. The answer of an older request is dropped.
     similar_run: u64,
+    /// The lookups of the songs that the queue lacks the data of (see `queue_filler`).
+    queue_filler: QueueFiller,
 }
 
 impl Actor {
@@ -1626,6 +1636,9 @@ impl Actor {
                 {
                     sync.on_content_changed();
                 }
+                if edit {
+                    self.request_bare_songs();
+                }
                 self.sleep.on_queue_changed(self.controller.lock().queue());
                 if let Some(diff) = ListDiff::from_queue(diff) {
                     self.send(Update::Queue(diff));
@@ -2023,6 +2036,11 @@ impl Actor {
                 }
                 Err(error) => self.send(Update::RadioStationFailed(error.into())),
             },
+            Msg::BareSongsLooked {
+                epoch,
+                requested,
+                details,
+            } if epoch == self.epoch => self.apply_bare_songs(&requested, details),
             Msg::SimilarDone {
                 epoch,
                 run,
@@ -2803,6 +2821,7 @@ impl Actor {
         let library = Arc::new(library);
         server.library = Some(Arc::clone(&library));
         self.epoch += 1;
+        self.queue_filler.reset();
         self.bind_writes(&mut server, &library);
         self.shared.set(Some(Arc::new(ServerHandles {
             subsonic: Arc::clone(&server.subsonic),
@@ -3237,6 +3256,50 @@ impl Actor {
             ..Song::default()
         };
         self.controller.lock().play_songs(vec![song], 0);
+    }
+
+    /// The bare songs of the queue get their data (`queue_filler`). Called after each change of the rows, as the queue does
+    /// its `contentChanged`. Without a server every song is missing.
+    fn request_bare_songs(&mut self) {
+        let ids = bare_song_ids(self.controller.lock().queue());
+        let requested = self.queue_filler.begin(ids);
+        if requested.is_empty() {
+            return;
+        }
+        let Some(server) = &self.server else {
+            self.queue_filler.end(
+                &requested,
+                &SongDetails {
+                    found: Vec::new(),
+                    missing: requested.clone(),
+                },
+            );
+            return;
+        };
+        let (library, subsonic) = (server.library.clone(), Arc::clone(&server.subsonic));
+        let (commands, epoch) = (self.commands.clone(), self.epoch);
+        self.handle.spawn(async move {
+            let details = lookup_songs(library, subsonic, requested.clone()).await;
+            let _ = commands.send(Msg::BareSongsLooked {
+                epoch,
+                requested,
+                details,
+            });
+        });
+    }
+
+    /// Write the data of the found songs into the bare entries of the queue. An entry that has its data already stays as it is.
+    fn apply_bare_songs(&mut self, requested: &[String], details: SongDetails) {
+        self.queue_filler.end(requested, &details);
+        for known in &details.found {
+            self.controller.lock().mutate_queue(|queue| {
+                queue.update_song(&known.id, |song| {
+                    if is_bare(song) {
+                        *song = filled(&song.clone(), known);
+                    }
+                });
+            });
+        }
     }
 
     /// "Play similar": ask the server for the songs that are like `id`. The answer replaces the queue (see `similar_queue`).
@@ -3676,6 +3739,7 @@ impl Actor {
         self.pending_pin = None;
         self.session.awaiting_server = false;
         self.epoch += 1;
+        self.queue_filler.reset();
         self.session.last_sync = None;
         self.session.sync_error = None;
         self.library_changed();
