@@ -17,6 +17,7 @@ mod play_history_model;
 pub mod probe;
 pub mod qt_support;
 pub mod runtime;
+pub mod search;
 mod silent_player;
 pub mod sort_options;
 mod sort_spec;

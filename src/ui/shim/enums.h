@@ -6,6 +6,7 @@
 // name (Backend.State, OfflineMode.State). A small QObject class holds the enum with the bare name. The registration of the Rust type
 // names the class with QML_EXTENDED. The static_asserts tie the values of the class to the values of the Rust enum.
 #include "araeplay_desktop/src/backend.cxxqt.h"
+#include "araeplay_desktop/src/search.cxxqt.h"
 
 #include <QObject>
 
@@ -55,4 +56,28 @@ static_assert(int(BackendEnums::Ready) == int(Backend::BackendState::Ready));
 static_assert(int(OfflineModeEnums::Online) == int(Rust::OfflineMode::OfflineModeState::Online));
 static_assert(int(OfflineModeEnums::OfflineManual) == int(Rust::OfflineMode::OfflineModeState::OfflineManual));
 static_assert(int(OfflineModeEnums::OfflineAutomatic) == int(Rust::OfflineMode::OfflineModeState::OfflineAutomatic));
+/// The enums of Search as QML sees them.
+class SearchEnums : public QObject
+{
+    Q_OBJECT
+
+public:
+    enum State {
+        Idle,
+        Searching,
+        Done,
+        Failed,
+    };
+    Q_ENUM(State)
+
+    explicit SearchEnums(QObject *parent = nullptr)
+        : QObject(parent)
+    {
+    }
+};
+
+static_assert(int(SearchEnums::Idle) == int(Rust::Search::SearchState::Idle));
+static_assert(int(SearchEnums::Searching) == int(Rust::Search::SearchState::Searching));
+static_assert(int(SearchEnums::Done) == int(Rust::Search::SearchState::Done));
+static_assert(int(SearchEnums::Failed) == int(Rust::Search::SearchState::Failed));
 } // namespace Araeplay

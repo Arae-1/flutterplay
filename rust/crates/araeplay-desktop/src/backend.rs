@@ -349,7 +349,7 @@ impl Default for BackendRust {
     }
 }
 
-fn translate(text: Text, detail: &str, number: i32) -> QString {
+pub(crate) fn translate(text: Text, detail: &str, number: i32) -> QString {
     ffi::translated_text(text as u8, &QString::from(detail), number)
 }
 

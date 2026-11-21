@@ -13,6 +13,7 @@
 //! - `home_album_list`: when an album list of the Home page is current,
 //! - `sort_options`: the fields, the texts, and the orders of the sort menus,
 //! - `stream_format`: the texts about the audio stream,
+//! - `search`: when a search of the library changes its results (the server changed),
 //! - `song_query`: the query of the songs of a list.
 
 pub mod app_shortcuts;
@@ -23,6 +24,7 @@ pub mod history;
 pub mod home_album_list;
 pub mod library_model;
 pub mod rows;
+pub mod search;
 pub mod runtime;
 pub mod song_query;
 pub mod sort_options;

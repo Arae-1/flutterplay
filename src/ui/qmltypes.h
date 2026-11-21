@@ -23,6 +23,7 @@
 #define ARAEPLAY_RUST_LIBRARYMODEL
 #define ARAEPLAY_RUST_HOMEALBUMLIST
 #define ARAEPLAY_RUST_ARTISTINFOSOURCE
+#define ARAEPLAY_RUST_SEARCH
 
 // The headers that cxx-qt writes for the Rust objects (crate araeplay_desktop).
 #include "araeplay_desktop/src/backend.cxxqt.h"
@@ -30,6 +31,7 @@
 #include "araeplay_desktop/src/library_model.cxxqt.h"
 #include "araeplay_desktop/src/home_album_list.cxxqt.h"
 #include "araeplay_desktop/src/artist_info_source.cxxqt.h"
+#include "araeplay_desktop/src/search.cxxqt.h"
 #include "araeplay_desktop/src/stream_format.cxxqt.h"
 #include "ui/shim/sortoptions.h"
 // The enum names that QML sees for the Rust objects.
@@ -579,7 +581,24 @@ public:
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SEARCH)
-// S10: the Rust class of Search replaces the C++ class here.
+/// The search of the library. The class is a Rust object; the engine makes it, as the C++ class.
+struct SearchForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::Search)
+    QML_NAMED_ELEMENT(Search)
+    QML_SINGLETON
+    QML_EXTENDED(Araeplay::SearchEnums)
+
+public:
+    /// The application makes the search and sets it here before it loads the QML.
+    inline static Araeplay::Rust::Search *instance = nullptr;
+
+    static Araeplay::Rust::Search *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
 #else
 struct SearchForeign {
     Q_GADGET
