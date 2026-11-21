@@ -444,9 +444,7 @@ impl AudioPlayer for FakePlayer {
     fn set_equalizer(&self, eq: Option<EqSettings>) {
         self.inner.lock().expect("lock").equalizer = eq;
     }
-}
 
-impl DeckPlayer for FakePlayer {
     fn stop(&self) {
         {
             let mut inner = self.inner.lock().expect("lock");
@@ -463,7 +461,9 @@ impl DeckPlayer for FakePlayer {
     fn set_next(&self, next: Option<NextTrack>) {
         self.inner.lock().expect("lock").next = next;
     }
+}
 
+impl DeckPlayer for FakePlayer {
     fn set_muted(&self, muted: bool) {
         self.inner.lock().expect("lock").muted = muted;
     }

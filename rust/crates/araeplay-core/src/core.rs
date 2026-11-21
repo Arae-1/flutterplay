@@ -22,8 +22,8 @@ use araeplay_offline::{
     ReqwestDownloader, RootProblem, StorageMoveError, TokioRuntime, WriteQueue, WriteQueueEvent,
 };
 use araeplay_platform::{
-    AudioPlayer, EngineState, EqSettings, LoadRequest, PlayerCaps, PlayerEvents, PositionSample,
-    SecretError, SecretStore,
+    AudioPlayer, EngineState, EqSettings, LoadRequest, NextTrack, PlayerCaps, PlayerEvents,
+    PositionSample, SecretError, SecretStore, StreamInfo,
 };
 use araeplay_playback::{
     AudioPlayerDeck, ControllerEvent, ControllerTimerCommand, DeckId, EngineEvent, EqualizerPreset,
@@ -677,6 +677,18 @@ impl PlayerEvents for EventSink {
     fn levels(&self, frame: araeplay_platform::AnalysisFrame) {
         let _ = self.0.send(Msg::Engine(self.1, EngineEvent::Levels(frame)));
     }
+
+    fn duration(&self, duration_ms: Option<i64>) {
+        let _ = self
+            .0
+            .send(Msg::Engine(self.1, EngineEvent::Duration(duration_ms)));
+    }
+
+    fn stream_info(&self, info: StreamInfo) {
+        let _ = self
+            .0
+            .send(Msg::Engine(self.1, EngineEvent::StreamInfo(info)));
+    }
 }
 
 /// A deck of the controller and the last pause request of its player. The deck adapter needs the request to read the engine state.
@@ -704,6 +716,8 @@ impl DeckRecorder {
                 .deck
                 .record_engine_state(state, self.paused.load(Ordering::Relaxed)),
             EngineEvent::Position(sample) => self.deck.record_position(*sample),
+            EngineEvent::Duration(duration_ms) => self.deck.record_duration(*duration_ms),
+            EngineEvent::StreamInfo(info) => self.deck.record_stream_info(info),
             _ => {}
         }
     }
@@ -752,6 +766,22 @@ impl AudioPlayer for SharedPlayer {
 
     fn can_seek_to(&self, position_ms: u64) -> bool {
         self.inner.can_seek_to(position_ms)
+    }
+
+    fn stop(&self) {
+        self.inner.stop();
+    }
+
+    fn set_next(&self, next: Option<NextTrack>) {
+        self.inner.set_next(next);
+    }
+
+    fn set_analysis_enabled(&self, enabled: bool) {
+        self.inner.set_analysis_enabled(enabled);
+    }
+
+    fn request_analysis(&self) {
+        self.inner.request_analysis();
     }
 }
 
@@ -1586,6 +1616,8 @@ impl Actor {
                 }
             }
             ControllerEvent::LoadingChanged(loading) => self.scrobbler.set_loading(loading),
+            ControllerEvent::StreamInfoChanged(info) => self.send(Update::StreamInfo(info)),
+            ControllerEvent::AnalysisLevels(frame) => self.send(Update::Levels(frame)),
             ControllerEvent::EngineSpeedChanged(speed) => self.scrobbler.set_speed(speed),
             ControllerEvent::CrossfadeTimer(command) => self.crossfade_timer_command(command),
             _ => {}
@@ -2175,6 +2207,10 @@ impl Actor {
                 .controller
                 .lock()
                 .mutate_queue(|queue| queue.set_stop_after_current(stop)),
+            Command::SetAnalysisEnabled(enabled) => {
+                self.controller.lock().set_analysis_enabled(enabled);
+            }
+            Command::RequestAnalysis => self.controller.lock().request_analysis(),
             Command::QueueAppend { song_ids } => {
                 let (songs, _) = self.resolve(&song_ids, 0);
                 if self.in_group() {

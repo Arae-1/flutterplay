@@ -18,7 +18,7 @@ pub mod tray;
 
 pub use audio::{
     AnalysisFrame, AudioPlayer, EngineState, EqSettings, LoadRequest, NextTrack, PlayerCaps,
-    PlayerEvents, PositionSample,
+    PlayerEvents, PositionSample, StreamInfo,
 };
 pub use discovery::{DiscoveredService, DiscoveryBrowser, DiscoveryEvent, DiscoveryPublisher};
 pub use downloads::{

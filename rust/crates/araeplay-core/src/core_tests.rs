@@ -94,6 +94,8 @@ struct PlayerCalls {
     equalizers: Vec<Option<EqSettings>>,
     volumes: Vec<f32>,
     gains: Vec<f64>,
+    analysis: Vec<bool>,
+    analysis_requests: usize,
 }
 
 /// A player that records its calls. The tests choose the capabilities.
@@ -124,6 +126,12 @@ impl AudioPlayer for RecordingPlayer {
     }
     fn set_gain(&self, gain_db: f64) {
         self.calls.lock().expect("lock").gains.push(gain_db);
+    }
+    fn set_analysis_enabled(&self, enabled: bool) {
+        self.calls.lock().expect("lock").analysis.push(enabled);
+    }
+    fn request_analysis(&self) {
+        self.calls.lock().expect("lock").analysis_requests += 1;
     }
 }
 
@@ -156,6 +164,8 @@ struct Harness {
     group_events: Vec<crate::GroupEvent>,
     found: Vec<crate::FoundGroup>,
     revision: u64,
+    stream_info: Option<araeplay_platform::StreamInfo>,
+    levels: usize,
     _paths: tempfile::TempDir,
 }
 
@@ -317,6 +327,8 @@ impl Harness {
             group_events: Vec::new(),
             found: Vec::new(),
             revision: 0,
+            stream_info: None,
+            levels: 0,
             _paths: directory,
         };
         harness.until("the setup form", |h| {
@@ -378,6 +390,8 @@ impl Harness {
                 Some(Update::GroupsFound(found)) => self.found = found,
                 Some(Update::ReplayGain(settings)) => self.replay_gain = Some(settings),
                 Some(Update::LibraryChanged { revision }) => self.revision = revision,
+                Some(Update::StreamInfo(info)) => self.stream_info = Some(info),
+                Some(Update::Levels(_)) => self.levels += 1,
                 Some(_) => {}
                 None => std::thread::sleep(Duration::from_millis(10)),
             }
@@ -2830,4 +2844,45 @@ fn the_probe_of_a_member_whose_server_lacks_the_songs_suspects_another_server() 
             })
     );
     member.until("the suspicion", |h| h.group.other_server_suspected);
+}
+
+#[test]
+fn the_duration_the_stream_information_and_the_levels_of_the_player_reach_the_ui() {
+    let transport = RecordingTransport::ok();
+    // The song has no duration on the server, so the duration of the player counts.
+    transport.route(
+        "getPlayQueue",
+        r#"{"subsonic-response":{"status":"ok","version":"1.16.1","playQueue":{"current":"s1","position":0,"entry":[{"id":"s1","title":"One"}]}}}"#,
+    );
+    let (mut harness, calls) = Harness::connected_recording(transport, &[], PlayerCaps::default());
+    harness.until("the queue", |h| h.queue.len() == 1);
+    harness.core.send(Command::PlayIndex(0));
+    harness.until("the load", |_| !last_load_url(&calls).is_empty());
+    let events = engine_events(&calls);
+    events.state(EngineState::Ready);
+    harness.until("playing", |h| h.player.playing);
+
+    events.duration(Some(183_000));
+    harness.until("the duration", |h| h.player.duration_ms == 183_000);
+    let info = araeplay_platform::StreamInfo {
+        codec: "flac".to_owned(),
+        bit_rate: 900_000,
+        sample_rate: 44_100,
+        channels: 2,
+    };
+    events.stream_info(info.clone());
+    harness.until("the stream information", |h| {
+        h.stream_info.as_ref() == Some(&info)
+    });
+
+    harness.core.send(Command::SetAnalysisEnabled(true));
+    harness.until("the analysis", |_| {
+        calls.lock().expect("lock").analysis.last() == Some(&true)
+    });
+    harness.core.send(Command::RequestAnalysis);
+    harness.until("the request", |_| {
+        calls.lock().expect("lock").analysis_requests == 1
+    });
+    events.levels(araeplay_platform::AnalysisFrame::silent());
+    harness.until("the levels", |h| h.levels == 1);
 }

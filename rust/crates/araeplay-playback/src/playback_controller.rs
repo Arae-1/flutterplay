@@ -52,6 +52,9 @@ pub enum EngineEvent {
     State(EngineState),
     TrackChanged(u64),
     Levels(AnalysisFrame),
+    /// The duration of the file that plays, in milliseconds. `None` means not known.
+    Duration(Option<i64>),
+    StreamInfo(StreamInfo),
 }
 
 /// Output event emitted by [`PlaybackController`].
@@ -112,11 +115,9 @@ pub trait TransportDelegate: Send + Sync {
 
 /// Extended deck control interface used by [`PlaybackController`].
 ///
-/// Extends [`AudioPlayer`] with operations for stopping, live next-track updates, mute, pitch correction, and state inspection.
+/// Extends [`AudioPlayer`] with operations for mute, pitch correction, and state inspection.
 /// The live ReplayGain update (`set_gain`) and the seekability check (`can_seek_to`) are methods of [`AudioPlayer`].
 pub trait DeckPlayer: AudioPlayer {
-    fn stop(&self);
-    fn set_next(&self, next: Option<NextTrack>);
     fn set_muted(&self, muted: bool);
     fn set_pitch_correction(&self, enabled: bool);
     fn audio_pts_ms(&self) -> Option<i64>;
@@ -135,6 +136,7 @@ struct AdapterState {
     has_next: bool,
     last_position_ms: Option<i64>,
     stream_info: StreamInfo,
+    duration_ms: Option<i64>,
 }
 
 /// Adapter that exposes any [`AudioPlayer`] as a [`DeckPlayer`].
@@ -178,6 +180,16 @@ impl<P: AudioPlayer> AudioPlayerDeck<P> {
         };
     }
 
+    /// Update the tracked duration from a duration event of the engine.
+    pub fn record_duration(&self, duration_ms: Option<i64>) {
+        self.state.lock().expect("deck state lock").duration_ms = duration_ms;
+    }
+
+    /// Update the tracked stream information from a stream information event of the engine.
+    pub fn record_stream_info(&self, info: &StreamInfo) {
+        self.state.lock().expect("deck state lock").stream_info = info.clone();
+    }
+
     /// Update tracked position from a [`PositionSample`] event.
     pub fn record_position(&self, sample: PositionSample) {
         let mut guard = self.state.lock().expect("deck state lock");
@@ -201,6 +213,7 @@ impl<P: AudioPlayer> AudioPlayer for AudioPlayerDeck<P> {
             guard.has_next = req.next.is_some();
             guard.last_position_ms = Some(req.start_position_ms as i64);
             guard.stream_info = StreamInfo::default();
+            guard.duration_ms = None;
         }
         self.inner.load(req);
     }
@@ -249,9 +262,7 @@ impl<P: AudioPlayer> AudioPlayer for AudioPlayerDeck<P> {
     fn can_seek_to(&self, position_ms: u64) -> bool {
         self.inner.can_seek_to(position_ms)
     }
-}
 
-impl<P: AudioPlayer> DeckPlayer for AudioPlayerDeck<P> {
     fn stop(&self) {
         {
             let mut guard = self.state.lock().expect("deck state lock");
@@ -259,23 +270,27 @@ impl<P: AudioPlayer> DeckPlayer for AudioPlayerDeck<P> {
             guard.has_next = false;
             guard.last_position_ms = None;
             guard.stream_info = StreamInfo::default();
+            guard.duration_ms = None;
         }
         self.inner.set_paused(true);
-        self.inner.load(LoadRequest {
-            token: 0,
-            url: String::new(),
-            start_paused: true,
-            start_position_ms: 0,
-            replaygain_db: None,
-            next: None,
-        });
+        self.inner.stop();
     }
 
     fn set_next(&self, next: Option<NextTrack>) {
-        let mut guard = self.state.lock().expect("deck state lock");
-        guard.has_next = next.is_some();
+        self.state.lock().expect("deck state lock").has_next = next.is_some();
+        self.inner.set_next(next);
     }
 
+    fn set_analysis_enabled(&self, enabled: bool) {
+        self.inner.set_analysis_enabled(enabled);
+    }
+
+    fn request_analysis(&self) {
+        self.inner.request_analysis();
+    }
+}
+
+impl<P: AudioPlayer> DeckPlayer for AudioPlayerDeck<P> {
     fn set_muted(&self, muted: bool) {
         let effective = {
             let mut guard = self.state.lock().expect("deck state lock");
@@ -293,7 +308,7 @@ impl<P: AudioPlayer> DeckPlayer for AudioPlayerDeck<P> {
     }
 
     fn duration_ms(&self) -> Option<i64> {
-        None
+        self.state.lock().expect("deck state lock").duration_ms
     }
 
     fn stream_info(&self) -> StreamInfo {
@@ -407,6 +422,7 @@ pub struct PlaybackController {
     engine_pitch_correction: bool,
 
     equalizer: Option<EqSettings>,
+    analysis_enabled: bool,
     has_next: bool,
     was_loading: bool,
     replay_gain: ReplayGainSettings,
@@ -495,6 +511,7 @@ impl PlaybackController {
             engine_speed: 1.0,
             engine_pitch_correction: true,
             equalizer: None,
+            analysis_enabled: false,
             has_next: false,
             was_loading: false,
             replay_gain: ReplayGainSettings::default(),
@@ -568,6 +585,7 @@ impl PlaybackController {
         if self.secondary.is_some() && self.active_deck == DeckId::Secondary {
             self.halt();
             self.active_deck = DeckId::Primary;
+            self.apply_analysis();
             self.events
                 .push(ControllerEvent::ActivePlayerChanged(self.active_deck));
             self.events.push(ControllerEvent::StreamInfoChanged(
@@ -680,6 +698,28 @@ impl PlaybackController {
 
     pub fn equalizer(&self) -> Option<EqSettings> {
         self.equalizer
+    }
+
+    /// Switch the measurement of the audio levels on the active deck on or off. The standby deck stays off. The
+    /// levels come with [`ControllerEvent::AnalysisLevels`] after [`Self::request_analysis`].
+    pub fn set_analysis_enabled(&mut self, enabled: bool) {
+        self.analysis_enabled = enabled;
+        self.apply_analysis();
+    }
+
+    /// Ask the active deck for the newest levels.
+    pub fn request_analysis(&self) {
+        self.active_deck().request_analysis();
+    }
+
+    /// Give the measurement to the active deck and take it from the other deck.
+    fn apply_analysis(&self) {
+        let (active, standby) = (self.active_deck, self.standby_deck_id());
+        self.deck(active)
+            .set_analysis_enabled(self.analysis_enabled);
+        if let Some(standby) = standby {
+            self.deck(standby).set_analysis_enabled(false);
+        }
     }
 
     pub fn is_playing(&self) -> bool {
@@ -1181,6 +1221,8 @@ impl PlaybackController {
                     self.events.push(ControllerEvent::AnalysisLevels(frame));
                 }
             }
+            EngineEvent::Duration(duration_ms) => self.on_duration_ms(deck, duration_ms),
+            EngineEvent::StreamInfo(info) => self.on_stream_info(deck, info),
         }
     }
 
@@ -2122,6 +2164,7 @@ impl PlaybackController {
         }
         self.prefetch_locked = was_locked;
 
+        self.apply_analysis();
         self.events
             .push(ControllerEvent::ActivePlayerChanged(self.active_deck));
         self.update_loading();

@@ -15,6 +15,7 @@
 //! - A change of the time position gives `position` with the audio position and a reading of
 //!   `CLOCK_MONOTONIC_RAW`.
 //! - `AnalysisReady` gives `levels`.
+//! - A change of the duration gives `duration` in milliseconds. A change of the stream information gives `stream_info`.
 
 #![forbid(unsafe_code)]
 
@@ -24,7 +25,8 @@ use std::thread::JoinHandle;
 use std::time::Instant;
 
 use araeplay_platform::{
-    AudioPlayer, EngineState, EqSettings, LoadRequest, PlayerCaps, PlayerEvents, PositionSample,
+    AudioPlayer, EngineState, EqSettings, LoadRequest, NextTrack, PlayerCaps, PlayerEvents,
+    PositionSample,
 };
 use araeplay_playback::{EndReason, PlaybackState};
 
@@ -41,6 +43,7 @@ enum Command {
     SetVolume(f32),
     SetEqualizer(Option<EqSettings>),
     SetGain(f64),
+    SetNext(Option<NextTrack>),
     SetAnalysisEnabled(bool),
     RequestAnalysis,
     Quit,
@@ -98,6 +101,7 @@ impl Worker {
                 self.player.set_equalizer(&settings.unwrap_or_default());
             }
             Command::SetGain(gain_db) => self.player.set_gain(gain_db),
+            Command::SetNext(next) => self.set_next(next),
             Command::SetAnalysisEnabled(enabled) => self.player.set_analysis_enabled(enabled),
             Command::RequestAnalysis => self.player.request_analysis(),
             Command::Quit => return false,
@@ -120,7 +124,11 @@ impl Worker {
             request.start_paused,
             request.replaygain_db.unwrap_or(0.0),
         );
-        match request.next {
+        self.set_next(request.next);
+    }
+
+    fn set_next(&mut self, next: Option<NextTrack>) {
+        match next {
             Some(next) => self.player.set_next(
                 &next.url,
                 &next.token.to_string(),
@@ -160,10 +168,12 @@ impl Worker {
                 } => self.file_ended(reason, continues, &next_id),
                 PlayerEvent::AnalysisReady(frame) => self.events.levels(frame),
                 PlayerEvent::Warning(text) => eprintln!("araeplay.player: {text}"),
-                PlayerEvent::StateChanged(_)
-                | PlayerEvent::DurationChanged(_)
-                | PlayerEvent::StreamInfoChanged(_)
-                | PlayerEvent::EqualizerUpdated { .. } => {}
+                PlayerEvent::DurationChanged(seconds) => {
+                    self.events
+                        .duration(seconds.map(|seconds| (seconds * 1000.0).round() as i64));
+                }
+                PlayerEvent::StreamInfoChanged(info) => self.events.stream_info(info),
+                PlayerEvent::StateChanged(_) | PlayerEvent::EqualizerUpdated { .. } => {}
             }
         }
     }
@@ -222,18 +232,6 @@ impl MpvAudioPlayer {
         })
     }
 
-    /// Add the measurement filter of the visualiser to the filter chain, or take it out. The levels
-    /// come with [`PlayerEvents::levels`] after [`Self::request_analysis`].
-    pub fn set_analysis_enabled(&self, enabled: bool) {
-        self.send(Command::SetAnalysisEnabled(enabled));
-    }
-
-    /// Ask for the newest levels of the measurement filter. A request while the last request has
-    /// no answer is ignored.
-    pub fn request_analysis(&self) {
-        self.send(Command::RequestAnalysis);
-    }
-
     fn send(&self, command: Command) {
         // The send fails only when the thread has ended. A call after that has no effect.
         let _ = self.sender.send(command);
@@ -288,5 +286,17 @@ impl AudioPlayer for MpvAudioPlayer {
 
     fn set_gain(&self, gain_db: f64) {
         self.send(Command::SetGain(gain_db));
+    }
+
+    fn set_next(&self, next: Option<NextTrack>) {
+        self.send(Command::SetNext(next));
+    }
+
+    fn set_analysis_enabled(&self, enabled: bool) {
+        self.send(Command::SetAnalysisEnabled(enabled));
+    }
+
+    fn request_analysis(&self) {
+        self.send(Command::RequestAnalysis);
     }
 }

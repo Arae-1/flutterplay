@@ -149,6 +149,8 @@ impl Client {
                     | Update::StorageMoveFinished { .. }
                     | Update::ReplayGain(_)
                     | Update::Equalizer(_)
+                    | Update::StreamInfo(_)
+                    | Update::Levels(_)
                     | Update::SleepTimer(_)
                     | Update::BookmarksChanged
                     | Update::BookmarkFailed(_)

@@ -122,6 +122,35 @@ impl Default for EqSettings {
     }
 }
 
+/// What the player knows about the audio stream that plays now.
+///
+/// A value of `0` or an empty string means "not known".
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct StreamInfo {
+    /// Short name of the audio codec, for example `"opus"`, `"flac"`, or `"mp3"`.
+    pub codec: String,
+    /// Bit rate of the audio packets in bits per second.
+    pub bit_rate: i32,
+    /// Sample rate in hertz.
+    pub sample_rate: i32,
+    /// Number of audio channels.
+    pub channels: i32,
+}
+
+impl StreamInfo {
+    /// Return `true` when all fields have their unknown default value.
+    pub fn is_empty(&self) -> bool {
+        self.codec.is_empty() && self.bit_rate == 0 && self.sample_rate == 0 && self.channels == 0
+    }
+
+    /// Return the bit rate in kilobits per second, rounded.
+    ///
+    /// Return `0` when the bit rate is not known.
+    pub fn bit_rate_kbps(&self) -> i32 {
+        (self.bit_rate + 500) / 1000
+    }
+}
+
 /// Platform audio playback engine.
 pub trait AudioPlayer: Send + Sync {
     fn capabilities(&self) -> PlayerCaps;
@@ -138,6 +167,28 @@ pub trait AudioPlayer: Send + Sync {
     /// next load.
     fn set_gain(&self, _gain_db: f64) {}
 
+    /// Stop the playback and drop the file and the next file. The player then reports `EngineState::Idle`. The default loads an
+    /// empty address, which stops a player that follows the rule of `load`.
+    fn stop(&self) {
+        self.load(LoadRequest {
+            start_paused: true,
+            ..LoadRequest::default()
+        });
+    }
+
+    /// Set the file that plays without a gap after the file that plays now, or remove it with `None`. The call replaces an
+    /// earlier next file. A load with `LoadRequest::next` sets the next file as well. The player reports the start of the
+    /// next file with `PlayerEvents::track_changed`. A player that cannot play without a gap keeps the default, which does
+    /// nothing.
+    fn set_next(&self, _next: Option<NextTrack>) {}
+
+    /// Add the measurement filter of the analysis to the filter chain, or take it out. The levels come with
+    /// `PlayerEvents::levels` after `request_analysis`. The default does nothing.
+    fn set_analysis_enabled(&self, _enabled: bool) {}
+
+    /// Ask for the newest levels. A request while the last request has no answer is ignored. The default does nothing.
+    fn request_analysis(&self) {}
+
     /// True when the player can seek to the position now, without a new load. A stream that cannot seek gives false: the core
     /// then loads a stream that starts at the position (a transcoded stream). The default is true.
     fn can_seek_to(&self, _position_ms: u64) -> bool {
@@ -151,4 +202,10 @@ pub trait PlayerEvents: Send + Sync {
     fn state(&self, state: EngineState);
     fn track_changed(&self, token: u64);
     fn levels(&self, frame: AnalysisFrame);
+
+    /// The duration of the file that plays changed. `None` means that the duration is not known. The default does nothing.
+    fn duration(&self, _duration_ms: Option<i64>) {}
+
+    /// A value of the stream information changed. The default does nothing.
+    fn stream_info(&self, _info: StreamInfo) {}
 }
