@@ -441,7 +441,9 @@ impl OfflineManager {
         }
     }
 
-    fn reload_local_state(self: &Arc<Self>) {
+    /// Read the index of the local files and the lyrics records from the library again. A read that is in flight runs once more
+    /// after it ends.
+    pub fn reload_local_state(self: &Arc<Self>) {
         let (library, generation) = {
             let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             let Some(library) = inner.library.clone() else {
