@@ -1228,7 +1228,7 @@ async fn the_own_queue_waits_aside_and_the_server_queue_is_not_written() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn each_device_counts_its_own_plays() {
+async fn each_device_begins_the_next_song_without_a_gap_when_a_song_ends() {
     let _serial = SERIAL.lock().await;
     let clock = RealClock::new();
     let host = default_device(&clock, Vec::new());
@@ -1241,8 +1241,8 @@ async fn each_device_counts_its_own_plays() {
     host.group.play();
     wait_until(|| host.playing("a") && one.playing("a")).await;
 
-    // The Rust controller has no play tracker yet (it belongs to the player core). Each device must begin song a,
-    // then begin song b without a gap, when song a ends.
+    // The count of the plays is in the test of the core, `each_device_counts_its_own_plays`. Here each device must begin
+    // song a, then begin song b without a gap, when song a ends.
     wait_until(|| host.player.began() == vec!["a", "b"] && one.player.began() == vec!["a", "b"])
         .await;
 }

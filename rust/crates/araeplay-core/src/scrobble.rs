@@ -15,12 +15,59 @@ use std::sync::Arc;
 
 use araeplay_api::SubsonicClient;
 use araeplay_offline::{OfflineMode, WriteQueue};
+#[cfg(test)]
+use araeplay_playback::SystemTrackerClock as RealTrackerClock;
 use araeplay_playback::{PlayTracker, PlayTrackerEvent, TrackerClock};
 use araeplay_store::PlayHistoryStore;
 use araeplay_types::Song;
 use tokio::runtime::Handle;
 
 use crate::library::LibraryDb;
+
+/// The clock of the play tracker of the core: the system clock.
+#[cfg(not(test))]
+pub(crate) type CoreTrackerClock = araeplay_playback::SystemTrackerClock;
+
+/// The clock of the play tracker of the core: a system clock that runs `factor` times faster (for the tests).
+#[cfg(test)]
+pub(crate) type CoreTrackerClock = ScaledTrackerClock;
+
+/// The system clock with a monotonic time that runs `factor` times faster. The wall-clock time stays real. It exists only
+/// for the tests (`cfg(test)`), so the product core has no such clock.
+#[cfg(test)]
+#[derive(Debug, Clone)]
+pub(crate) struct ScaledTrackerClock {
+    real: RealTrackerClock,
+    factor: i64,
+}
+
+#[cfg(test)]
+impl ScaledTrackerClock {
+    pub(crate) fn new(factor: u32) -> Self {
+        Self {
+            real: RealTrackerClock::new(),
+            factor: i64::from(factor.max(1)),
+        }
+    }
+}
+
+#[cfg(test)]
+impl Default for ScaledTrackerClock {
+    fn default() -> Self {
+        Self::new(1)
+    }
+}
+
+#[cfg(test)]
+impl TrackerClock for ScaledTrackerClock {
+    fn monotonic_ms(&self) -> i64 {
+        self.real.monotonic_ms().saturating_mul(self.factor)
+    }
+
+    fn epoch_ms(&self) -> i64 {
+        self.real.epoch_ms()
+    }
+}
 
 /// What the actor has to do for the rule.
 #[derive(Debug, Clone, PartialEq)]

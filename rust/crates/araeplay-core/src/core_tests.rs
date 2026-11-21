@@ -230,9 +230,19 @@ impl Harness {
         clock: &TestClock,
         browser: Option<Arc<dyn araeplay_platform::DiscoveryBrowser>>,
     ) -> (Self, SimPlayer) {
+        Self::connected_group_timed(transport, clock, browser, 1)
+    }
+
+    /// Like `connected_group_with`, with a play tracker that runs `tracker_factor` times faster than the real time.
+    fn connected_group_timed(
+        transport: Arc<RecordingTransport>,
+        clock: &TestClock,
+        browser: Option<Arc<dyn araeplay_platform::DiscoveryBrowser>>,
+        tracker_factor: u32,
+    ) -> (Self, SimPlayer) {
         let slot: Arc<Mutex<Option<SimPlayer>>> = Arc::default();
         let (recorded, player_clock) = (Arc::clone(&slot), clock.clone());
-        let harness = Self::connected_with_decks(
+        let harness = Self::connected_with_tracker(
             transport,
             &[],
             Box::new(move |events| {
@@ -246,6 +256,7 @@ impl Harness {
                 publisher: None,
                 browser,
             }),
+            tracker_factor,
         );
         let player = slot
             .lock()
@@ -292,6 +303,17 @@ impl Harness {
         secondary_player: Option<crate::PlayerFactory>,
         group: Option<crate::GroupPlatform>,
     ) -> Self {
+        Self::connected_with_tracker(transport, commands, player, secondary_player, group, 1)
+    }
+
+    fn connected_with_tracker(
+        transport: Arc<RecordingTransport>,
+        commands: &[Command],
+        player: crate::PlayerFactory,
+        secondary_player: Option<crate::PlayerFactory>,
+        group: Option<crate::GroupPlatform>,
+        tracker_factor: u32,
+    ) -> Self {
         let directory = tempfile::tempdir().expect("temporary directory");
         let paths = Arc::new(TempPaths(directory.path().to_path_buf()));
         let platform = Platform {
@@ -302,7 +324,8 @@ impl Harness {
             transport: Some(transport.clone()),
             group,
         };
-        let (core, updates) = Core::start(CoreConfig::default(), platform);
+        let (core, updates) =
+            Core::start_with_fast_tracker(CoreConfig::default(), platform, tracker_factor);
         let mut harness = Self {
             core,
             updates,
@@ -2229,10 +2252,16 @@ struct GroupPair {
 impl GroupPair {
     /// The host has a group with the name "Group" and the mode of the argument, and the member has joined it.
     fn joined(mode: crate::GroupMode) -> Self {
+        Self::joined_timed(mode, 1)
+    }
+
+    /// Like `joined`, with play trackers that run `tracker_factor` times faster than the real time.
+    fn joined_timed(mode: crate::GroupMode, tracker_factor: u32) -> Self {
         let clock = TestClock::new();
-        let (mut host, host_player) = Harness::connected_group(queue_of_two(), &clock);
+        let (mut host, host_player) =
+            Harness::connected_group_timed(queue_of_two(), &clock, None, tracker_factor);
         let (mut member, member_player) =
-            Harness::connected_group(RecordingTransport::ok(), &clock);
+            Harness::connected_group_timed(RecordingTransport::ok(), &clock, None, tracker_factor);
         host.core.send(Command::GroupHost {
             group_name: "Group".to_owned(),
             display_name: "Host".to_owned(),
@@ -2770,6 +2799,70 @@ fn in_a_group_a_song_without_a_bit_rate_can_start_at_an_offset() {
     host.core.send(Command::GroupLeave);
     host.until("out of the group", |h| !h.group.in_group);
     host.until("no offset", |_| shared.seek_url(&song, 30).is_empty());
+}
+
+/// The scrobble requests of a transport as pairs of the song id and the value of `submission`, in the order of the requests.
+fn scrobbles_of(transport: &RecordingTransport) -> Vec<(String, bool)> {
+    let value = |call: &str, name: &str| -> String {
+        call.split('&')
+            .find_map(|part| part.strip_prefix(name))
+            .unwrap_or_default()
+            .to_owned()
+    };
+    transport
+        .queries_of("scrobble")
+        .iter()
+        .map(|call| (value(call, "id="), value(call, "submission=") == "true"))
+        .collect()
+}
+
+#[test]
+fn each_device_counts_its_own_plays() {
+    // The tracker runs 20 times faster than the real time, so a song of 40 seconds counts after one second.
+    let mut pair = GroupPair::joined_timed(crate::GroupMode::Equal, 20);
+    for player in [&pair.host_player, &pair.member_player] {
+        player.set_song_length(Duration::from_secs(2));
+    }
+    let songs: Vec<araeplay_types::Song> = ["a", "b"]
+        .iter()
+        .map(|id| araeplay_types::Song {
+            duration_ms: 40_000,
+            ..group_song(id)
+        })
+        .collect();
+    let server = pair.host.core.current_server().expect("a set-up server");
+    server
+        .library
+        .run_now(move |store| store.upsert_songs(&songs, 1))
+        .expect("the songs are stored");
+    pair.host.core.send(Command::QueueAppend {
+        song_ids: vec!["a".to_owned(), "b".to_owned()],
+    });
+    pair.host
+        .until("the queue of the host", |h| h.group.queue.len() == 2);
+    pair.member
+        .until("the queue of the member", |h| h.group.queue.len() == 2);
+    pair.host.core.send(Command::PlayIndex(0));
+
+    // Song a plays to its end, and song b starts without a gap. Each device sends its own requests.
+    let expected = vec![
+        ("a".to_owned(), false),
+        ("a".to_owned(), true),
+        ("b".to_owned(), false),
+        ("b".to_owned(), true),
+    ];
+    let transports = [
+        Arc::clone(&pair.host.transport),
+        Arc::clone(&pair.member.transport),
+    ];
+    pair.member.until("the plays of both devices", |_| {
+        transports.iter().all(|t| scrobbles_of(t) == expected)
+    });
+    // No third request comes later.
+    std::thread::sleep(Duration::from_millis(1_500));
+    for transport in &transports {
+        assert_eq!(scrobbles_of(transport), expected);
+    }
 }
 
 /// Put songs with one title and one artist into the library cache of a core.
