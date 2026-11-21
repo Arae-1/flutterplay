@@ -10,6 +10,7 @@
 #include "araeplay_desktop/src/play_queue_model.cxxqt.h"
 #include "araeplay_desktop/src/listening_stats.cxxqt.h"
 #include "araeplay_desktop/src/search.cxxqt.h"
+#include "araeplay_desktop/src/sleep_timer.cxxqt.h"
 
 #include <QObject>
 
@@ -151,4 +152,31 @@ static_assert(int(ListeningStatsEnums::AllTime) == int(Rust::ListeningStats::Lis
 static_assert(int(ListeningStatsEnums::Last7Days) == int(Rust::ListeningStats::ListeningStatsPeriod::Last7Days));
 static_assert(int(ListeningStatsEnums::Last30Days) == int(Rust::ListeningStats::ListeningStatsPeriod::Last30Days));
 static_assert(int(ListeningStatsEnums::Last365Days) == int(Rust::ListeningStats::ListeningStatsPeriod::Last365Days));
+
+/// The enums of SleepTimer as QML sees them.
+class SleepTimerEnums : public QObject
+{
+    Q_OBJECT
+
+public:
+    enum Mode {
+        Off,
+        Time,
+        EndOfSong,
+        EndOfAlbum,
+        EndOfQueue,
+    };
+    Q_ENUM(Mode)
+
+    explicit SleepTimerEnums(QObject *parent = nullptr)
+        : QObject(parent)
+    {
+    }
+};
+
+static_assert(int(SleepTimerEnums::Off) == int(Rust::SleepTimer::SleepTimerMode::Off));
+static_assert(int(SleepTimerEnums::Time) == int(Rust::SleepTimer::SleepTimerMode::Time));
+static_assert(int(SleepTimerEnums::EndOfSong) == int(Rust::SleepTimer::SleepTimerMode::EndOfSong));
+static_assert(int(SleepTimerEnums::EndOfAlbum) == int(Rust::SleepTimer::SleepTimerMode::EndOfAlbum));
+static_assert(int(SleepTimerEnums::EndOfQueue) == int(Rust::SleepTimer::SleepTimerMode::EndOfQueue));
 } // namespace Araeplay

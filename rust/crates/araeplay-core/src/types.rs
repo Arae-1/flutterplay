@@ -71,6 +71,8 @@ pub struct Platform {
     pub group: Option<GroupPlatform>,
     /// The clock of the play time for scrobbling. The real clock is the default (`system_tracker_clock`).
     pub tracker_clock: TrackerClockHandle,
+    /// The clock of the sleep timer. Only `monotonic_ms` is used. The real clock is the default (`system_tracker_clock`).
+    pub sleep_clock: TrackerClockHandle,
 }
 
 /// The clock of the play tracker, shared by the core.
@@ -693,6 +695,8 @@ pub enum Update {
     ReplayGain(ReplayGainSettings),
     Equalizer(EqualizerState),
     SleepTimer(SleepTimerState),
+    /// The sleep timer ended on its own: its time is over, or its scope ended. A cancel does not send it.
+    SleepTimerFinished,
     /// The bookmarks on the server changed. The UI reads them again with `Core::bookmarks`.
     BookmarksChanged,
     /// The server refused to store or delete a bookmark.

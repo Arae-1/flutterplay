@@ -17,6 +17,7 @@
 #  - bookmarks.{h,cpp}: the texts of the Rust object Bookmarks (offline, saved, deleted).
 #  - radio.{h,cpp}: the texts of the Rust object RadioStations and the QVariant of a station.
 #  - scrobbler.{h,cpp}: the text of a storage failure of the Rust object Scrobbler.
+#  - sleeptimer.{h,cpp}: the texts of the Rust object SleepTimer (the badge, the status line).
 #  - playback.{h,cpp}: the texts, the song values, the trace and the quit of the Rust object Playback. playbackparts.cpp (the makers of its children) is compiled by the crate.
 araeplay_add_module(shim
     SOURCES
@@ -32,6 +33,7 @@ araeplay_add_module(shim
         bookmarks.cpp
         radio.cpp
         scrobbler.cpp
+        sleeptimer.cpp
     PUBLIC_LIBS
         Araeplay::queue
         Qt6::Core

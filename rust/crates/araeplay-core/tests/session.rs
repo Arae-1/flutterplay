@@ -152,6 +152,7 @@ impl Client {
                     | Update::StreamInfo(_)
                     | Update::Levels(_)
                     | Update::SleepTimer(_)
+                    | Update::SleepTimerFinished
                     | Update::BookmarksChanged
                     | Update::BookmarkFailed(_)
                     | Update::RadioStationsChanged
@@ -203,6 +204,7 @@ fn start(paths: Arc<TempPaths>, secrets: Arc<MemorySecrets>) -> Setup {
     let factory_slot = Arc::clone(&slot);
     let platform = Platform {
         tracker_clock: araeplay_core::system_tracker_clock(),
+        sleep_clock: araeplay_core::system_tracker_clock(),
         paths: paths.clone(),
         secrets,
         player: Box::new(move |events| {

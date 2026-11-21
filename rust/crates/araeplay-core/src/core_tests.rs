@@ -164,6 +164,7 @@ struct Harness {
     replay_gain: Option<crate::ReplayGainSettings>,
     equalizer: Option<crate::EqualizerState>,
     sleep: Option<crate::SleepTimerState>,
+    sleep_finished: usize,
     bookmark_changes: usize,
     radio_changes: usize,
     stored_settings: Vec<crate::StoredOfflineSettings>,
@@ -330,6 +331,7 @@ impl Harness {
         let paths = Arc::new(TempPaths(directory.path().to_path_buf()));
         let platform = Platform {
             tracker_clock: crate::system_tracker_clock(),
+            sleep_clock: crate::system_tracker_clock(),
             paths,
             secrets: Arc::new(MemorySecrets(Mutex::default())),
             player,
@@ -355,6 +357,7 @@ impl Harness {
             replay_gain: None,
             equalizer: None,
             sleep: None,
+            sleep_finished: 0,
             bookmark_changes: 0,
             radio_changes: 0,
             stored_settings: Vec::new(),
@@ -432,6 +435,7 @@ impl Harness {
                 Some(Update::BookmarkFailed(error)) => self.bookmark_failures.push(error),
                 Some(Update::SimilarSongsFailed(error)) => self.similar_failures.push(error),
                 Some(Update::SleepTimer(state)) => self.sleep = Some(state),
+                Some(Update::SleepTimerFinished) => self.sleep_finished += 1,
                 Some(Update::Equalizer(state)) => self.equalizer = Some(state),
                 Some(Update::Group(state)) => self.group = state,
                 Some(Update::GroupEvent(event)) => self.group_events.push(event),
@@ -721,6 +725,7 @@ fn no_server_gives_a_failed_lookup() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let platform = Platform {
         tracker_clock: crate::system_tracker_clock(),
+        sleep_clock: crate::system_tracker_clock(),
         paths: Arc::new(TempPaths(directory.path().to_path_buf())),
         secrets: Arc::new(MemorySecrets(Mutex::default())),
         player: Box::new(|events| Arc::new(SilentPlayer(events))),
@@ -1233,6 +1238,41 @@ fn a_sleep_timer_at_the_end_of_the_song_stops_the_playback_and_ends() {
 }
 
 #[test]
+fn a_sleep_timer_that_ends_sends_one_finished_update_and_a_cancel_does_not() {
+    use crate::SleepTimerMode;
+
+    let transport = RecordingTransport::ok();
+    transport.route("getPlayQueue", &play_queue_answer(&["s1", "s2"], "s1", 0));
+    let (mut harness, calls) = Harness::connected_recording(transport, &[], PlayerCaps::default());
+    harness.until("the restored queue", |h| h.queue.len() == 2);
+    harness.core.send(Command::PlayIndex(0));
+    harness.until("the first song", |_| !last_load_url(&calls).is_empty());
+    let events = engine_events(&calls);
+    events.state(EngineState::Ready);
+    harness.until("playing", |h| h.player.playing);
+    harness
+        .core
+        .send(Command::StartSleepTimerAtEnd(SleepTimerMode::EndOfSong));
+    harness.until("the mode", |h| {
+        sleep_mode(h) == Some(SleepTimerMode::EndOfSong)
+    });
+    events.state(EngineState::Ended);
+    harness.until("the finished update", |h| h.sleep_finished == 1);
+    assert_eq!(harness.sleep_finished, 1);
+    // The controller cleared the flag at the end, so the timer does not set it again.
+    harness.until("the flag is clear", |h| !h.player.stop_after_current);
+
+    // A timer that the user cancels ends without the finished update.
+    harness.core.send(Command::StartSleepTimer { minutes: 5 });
+    harness.until("the time timer", |h| {
+        sleep_mode(h) == Some(SleepTimerMode::Time)
+    });
+    harness.core.send(Command::CancelSleepTimer);
+    harness.until("cancelled", |h| sleep_mode(h) == Some(SleepTimerMode::Off));
+    assert_eq!(harness.sleep_finished, 1);
+}
+
+#[test]
 fn a_sleep_timer_at_the_end_of_the_queue_waits_for_the_last_song() {
     use crate::SleepTimerMode;
 
@@ -1710,6 +1750,7 @@ fn the_end_of_the_program_without_a_server_does_not_wait() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let platform = Platform {
         tracker_clock: crate::system_tracker_clock(),
+        sleep_clock: crate::system_tracker_clock(),
         paths: Arc::new(TempPaths(directory.path().to_path_buf())),
         secrets: Arc::new(MemorySecrets(Mutex::default())),
         player: Box::new(|events| Arc::new(SilentPlayer(events))),
@@ -1784,6 +1825,7 @@ fn a_cover_without_a_server_is_an_error() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let platform = Platform {
         tracker_clock: crate::system_tracker_clock(),
+        sleep_clock: crate::system_tracker_clock(),
         paths: Arc::new(TempPaths(directory.path().to_path_buf())),
         secrets: Arc::new(MemorySecrets(Mutex::default())),
         player: Box::new(|events| Arc::new(SilentPlayer(events))),

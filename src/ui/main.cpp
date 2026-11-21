@@ -228,7 +228,16 @@ int main(int argc, char *argv[])
     // Not stored: the timer ends with the application. The shortcut "Sleep Timer" cancels a timer or starts one.
     Araeplay::SleepTimer sleepTimer(&playback);
     SleepTimerForeign::instance = &sleepTimer;
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SLEEPTIMER)
+    // S16: the Rust sleep timer is the QML singleton "SleepTimer". The C++ timer above stays for the C++ glue and gets no shortcut.
+    Araeplay::Rust::SleepTimer rustSleepTimer;
+    SleepTimerRustForeign::instance = &rustSleepTimer;
+    QObject::connect(&shortcuts, &Araeplay::GlobalShortcuts::sleepTimerRequested, &rustSleepTimer, [&rustSleepTimer]() {
+        rustSleepTimer.toggle();
+    });
+#else
     QObject::connect(&shortcuts, &Araeplay::GlobalShortcuts::sleepTimerRequested, &sleepTimer, &Araeplay::SleepTimer::toggle);
+#endif
 
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("cover"), new Araeplay::CoverArtImageProvider(&session));

@@ -33,6 +33,7 @@ mod scripted_player;
 pub mod scrobbler;
 pub mod search;
 mod silent_player;
+pub mod sleep_timer;
 pub mod sort_options;
 mod sort_spec;
 mod stream_format;

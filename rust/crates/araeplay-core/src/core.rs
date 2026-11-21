@@ -68,7 +68,7 @@ use crate::types::{
     GroupState, GroupSuggestion, Mark, MarkChange, MarkFailure, Notice, NoticeCode, OfflineKind,
     OfflineState, PinError, PinFailure, PinKind, PinRequest, Platform, PlayerError,
     PlayerErrorCode, PlayerState, ReplayGainSettings, ScrobbleState, SessionPhase, SessionState,
-    SleepTimerState, SongDetails, StoredOfflineSettings, SyncPhase, Update,
+    SleepTimerState, SongDetails, StoredOfflineSettings, SyncPhase, TrackerClockHandle, Update,
 };
 use crate::types::{PlaylistEvent, PlaylistExport, PlaylistExportError};
 
@@ -449,7 +449,7 @@ impl Core {
             equalizer_sent: None,
             sleep: SleepTimer::new(),
             sleep_sent: None,
-            origin: Instant::now(),
+            sleep_clock: platform.sleep_clock.clone(),
             stop_flag_seen: false,
             sleep_tick: None,
             sleep_tick_run: 0,
@@ -1022,8 +1022,8 @@ struct Actor {
     equalizer_sent: Option<EqualizerState>,
     sleep: SleepTimer,
     sleep_sent: Option<SleepTimerState>,
-    /// The clock of the sleep timer. It counts from the start of the core.
-    origin: Instant,
+    /// The clock of the sleep timer. The platform gives it (`Platform::sleep_clock`).
+    sleep_clock: TrackerClockHandle,
     /// The value of the flag "stop after the current song" that the actor knows. A change that it did not make came from outside.
     stop_flag_seen: bool,
     /// The step timer of the sleep timer, and the timer that restores the volume after the pause. Each has a number of the run:
@@ -1535,6 +1535,10 @@ impl Actor {
                 continue;
             }
             for event in events {
+                // The controller can clear the flag "stop after the current song" and then change the queue (the index), with both
+                // changes in one batch. The timer must see the flag first, as it does when it is told at once. Else a queue change
+                // of the batch disarms it before the flag ends it.
+                self.check_stop_flag();
                 self.on_controller_event(event);
             }
         }
@@ -1548,10 +1552,6 @@ impl Actor {
             self.sleep
                 .on_stop_after_current_changed(flag, self.controller.lock().is_playing());
         }
-    }
-
-    fn now_ms(&self) -> i64 {
-        i64::try_from(self.origin.elapsed().as_millis()).unwrap_or(i64::MAX)
     }
 
     /// Do what the sleep timer asks. The result is true when it asked for something.
@@ -1603,8 +1603,8 @@ impl Actor {
                 | SleepTimerOutput::RemainingChanged(_)
                 | SleepTimerOutput::FadingChanged(_)
                 | SleepTimerOutput::AvailabilityChanged
-                | SleepTimerOutput::LastMinutesChanged(_)
-                | SleepTimerOutput::Finished => {}
+                | SleepTimerOutput::LastMinutesChanged(_) => {}
+                SleepTimerOutput::Finished => self.send(Update::SleepTimerFinished),
             }
         }
         any
@@ -2218,8 +2218,10 @@ impl Actor {
             },
             Msg::CrossfadeTick => self.controller.lock().on_crossfade_tick(),
             Msg::SleepTick(run) if run == self.sleep_tick_run => {
-                self.sleep
-                    .tick(self.now_ms(), self.controller.lock().is_playing());
+                self.sleep.tick(
+                    self.sleep_clock.monotonic_ms(),
+                    self.controller.lock().is_playing(),
+                );
             }
             Msg::SleepRestore(run) if run == self.sleep_restore_run => {
                 self.sleep.on_restore_timeout();
@@ -2663,7 +2665,7 @@ impl Actor {
             Command::StartSleepTimer { minutes } => {
                 self.sleep.start_minutes(
                     minutes,
-                    self.now_ms(),
+                    self.sleep_clock.monotonic_ms(),
                     self.controller.lock().is_playing(),
                 );
             }
@@ -2673,8 +2675,10 @@ impl Actor {
             }
             Command::CancelSleepTimer => self.sleep.cancel(),
             Command::ToggleSleepTimer => {
-                self.sleep
-                    .toggle(self.now_ms(), self.controller.lock().is_playing());
+                self.sleep.toggle(
+                    self.sleep_clock.monotonic_ms(),
+                    self.controller.lock().is_playing(),
+                );
             }
             Command::SetCrossfadeSeconds(seconds) => {
                 self.controller.lock().set_crossfade_seconds(seconds)

@@ -35,6 +35,7 @@
 #define ARAEPLAY_RUST_BOOKMARKS
 #define ARAEPLAY_RUST_RADIO
 #define ARAEPLAY_RUST_SCROBBLER
+#define ARAEPLAY_RUST_SLEEPTIMER
 
 // The headers that cxx-qt writes for the Rust objects (crate araeplay_desktop).
 #include "araeplay_desktop/src/backend.cxxqt.h"
@@ -55,6 +56,7 @@
 #include "araeplay_desktop/src/bookmarks.cxxqt.h"
 #include "araeplay_desktop/src/radio.cxxqt.h"
 #include "araeplay_desktop/src/scrobbler.cxxqt.h"
+#include "araeplay_desktop/src/sleep_timer.cxxqt.h"
 #include "ui/shim/sortoptions.h"
 // The enum names that QML sees for the Rust objects.
 #include "ui/shim/enums.h"
@@ -665,7 +667,27 @@ public:
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SLEEPTIMER)
-// S16: the Rust class of SleepTimer replaces the C++ class here.
+/// The sleep timer. The class is a Rust QObject; the application makes it and sets it here before it loads the QML.
+struct SleepTimerRustForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::SleepTimer)
+    QML_NAMED_ELEMENT(SleepTimer)
+    QML_SINGLETON
+
+public:
+    inline static Araeplay::Rust::SleepTimer *instance = nullptr;
+
+    static Araeplay::Rust::SleepTimer *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+/// The C++ class stays for the C++ glue. This struct has no registration: QML sees the Rust object only.
+struct SleepTimerForeign {
+    inline static Araeplay::SleepTimer *instance = nullptr;
+};
 #else
 /// The sleep timer. The application makes the object and sets it here before it loads the QML.
 struct SleepTimerForeign {

@@ -132,11 +132,16 @@ mod ffi {
         /// Send the stream information of the file that plays.
         fn playback_feed_stream(codec: &str, bit_rate: i32, sample_rate: i32, channels: i32);
         /// Use this time (milliseconds since 1 January 1970) for the period of the listening statistics. A negative value clears it.
-        /// Use the fake clock of the scrobbling tests (it starts at 1000 ms, and at 1700000000000 ms of the wall clock), or the
-        /// real clock again. The fake clock moves only with `scrobble_clock_advance`.
+        /// Use the fake clock of the test platform (it starts at 1000 ms, and at 1700000000000 ms of the wall clock), or the
+        /// real clock again. The play tracker and the sleep timer read this clock. The fake clock moves only with
+        /// `scrobble_clock_advance`.
         fn scrobble_clock_fake(on: bool);
         /// Move the fake clock by `ms`. Both the monotonic time and the wall-clock time move.
         fn scrobble_clock_advance(ms: i64);
+        /// The output volume of the player in percent, after each change since `volume_log_clear`. The sleep timer lowers it.
+        fn volume_log() -> Vec<f64>;
+        /// Clear the output volume log.
+        fn volume_log_clear();
         /// The plays of the history, the oldest first. Each row is "songId|playedAtMs|title|artistName|albumName|durationMs".
         fn history_rows() -> Vec<String>;
         /// The play count of a song of the library cache. -1 when the cache has no such song.
@@ -516,6 +521,7 @@ fn prepare_with_player(
         CoreConfig::default(),
         Platform {
             tracker_clock: scrobble_test_clock(),
+            sleep_clock: scrobble_test_clock(),
             paths: Arc::new(TestPaths {
                 data: data_dir.to_owned(),
                 cache: cache_dir.to_owned(),
@@ -871,6 +877,14 @@ fn scrobble_clock_fake(on: bool) {
         FAKE_EPOCH_MS.store(FAKE_START_EPOCH_MS, Ordering::SeqCst);
     }
     FAKE_CLOCK_ON.store(on, Ordering::SeqCst);
+}
+
+fn volume_log() -> Vec<f64> {
+    scripted_player::volume_log()
+}
+
+fn volume_log_clear() {
+    scripted_player::volume_log_clear();
 }
 
 fn scrobble_clock_advance(ms: i64) {

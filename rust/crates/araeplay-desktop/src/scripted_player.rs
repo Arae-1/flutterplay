@@ -29,6 +29,19 @@ struct Script {
 /// The script of the player that the application made last.
 static CURRENT: Mutex<Option<Arc<Mutex<Script>>>> = Mutex::new(None);
 
+/// The output volume that the core set on the player, in percent. The sleep timer tests read it (the volume sink of the tests).
+static VOLUME_LOG: Mutex<Vec<f64>> = Mutex::new(Vec::new());
+
+/// The output volume that the core set since the last clear, in percent.
+pub fn volume_log() -> Vec<f64> {
+    lock(&VOLUME_LOG).clone()
+}
+
+/// Clear the output volume log.
+pub fn volume_log_clear() {
+    lock(&VOLUME_LOG).clear();
+}
+
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
         .lock()
@@ -111,7 +124,9 @@ impl AudioPlayer for ScriptedPlayer {
 
     fn set_speed(&self, _speed: f64) {}
 
-    fn set_volume(&self, _volume: f32) {}
+    fn set_volume(&self, volume: f32) {
+        lock(&VOLUME_LOG).push(f64::from(volume) * 100.0);
+    }
 
     fn set_equalizer(&self, _eq: Option<EqSettings>) {}
 

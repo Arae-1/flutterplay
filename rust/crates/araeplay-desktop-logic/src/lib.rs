@@ -16,6 +16,7 @@
 //! - `listening_stats`: the periods of the statistics and the fields of their rows,
 //! - `radio`: the roles of a station, and the checks of the input of a station,
 //! - `scrobbler`: when plays are recorded (the function is on and the private mode is off),
+//! - `sleep_timer`: the texts and the kinds of the sleep timer, from its state,
 //! - `search`: when a search of the library changes its results (the server changed),
 //! - `song_query`: the query of the songs of a list.
 
@@ -39,6 +40,7 @@ pub mod rows;
 pub mod runtime;
 pub mod scrobbler;
 pub mod search;
+pub mod sleep_timer;
 pub mod song_query;
 pub mod sort_options;
 pub mod stream_format;
