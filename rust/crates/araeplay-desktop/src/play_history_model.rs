@@ -18,7 +18,6 @@ use araeplay_desktop_logic::history::{
 use araeplay_desktop_logic::rows::{RowsModel, apply_diff, refresh_all};
 use araeplay_store::{PlayHistoryEntry, SortSpec as StoreSortSpec, StoreResult, same_plays};
 use araeplay_types::Song;
-use cxx::{ExternType, type_id};
 use cxx_qt::casting::Upcast;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{
@@ -27,27 +26,7 @@ use cxx_qt_lib::{
 
 use crate::qt_support::rows::rows_host;
 use crate::qt_support::variant::{field_variant, song_map};
-
-/// The C++ struct `Araeplay::SortSpec` (see `sortspec.h`): the field name and the direction of an order.
-/// The layout is the layout of the C++ struct. A `static_assert` in `playhistorylink.h` checks the size.
-#[repr(C)]
-#[derive(Default)]
-pub struct SortSpec {
-    field: QString,
-    descending: bool,
-}
-
-// SAFETY: the C++ struct holds a QString and a bool, and C++ can move it by a copy of the bytes (QString is trivially relocatable).
-unsafe impl ExternType for SortSpec {
-    type Id = type_id!("Araeplay::SortSpec");
-    type Kind = cxx::kind::Trivial;
-}
-
-impl SortSpec {
-    fn to_store(&self) -> StoreSortSpec {
-        StoreSortSpec::new(self.field.to_string(), self.descending)
-    }
-}
+use crate::sort_spec::SortSpec;
 
 #[cxx_qt::bridge(namespace = "Araeplay")]
 mod ffi {
@@ -74,7 +53,7 @@ mod ffi {
     }
 
     unsafe extern "C++" {
-        include!("core/library/sortspec.h");
+        include!("ui/shim/sortspec.h");
         type SortSpec = super::SortSpec;
         include!("ui/glue/session.h");
         type Session;

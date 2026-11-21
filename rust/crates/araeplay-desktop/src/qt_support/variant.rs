@@ -1,7 +1,9 @@
 //! Songs, albums, and artists as `QVariantMap` and `QVariant`. The keys are the property names of the C++ gadgets (see `fields.rs`).
 
-use araeplay_desktop_logic::fields::{FieldValue, album_fields, artist_fields, song_fields};
-use araeplay_types::{Album, Artist, Song};
+use araeplay_desktop_logic::fields::{
+    FieldValue, album_fields, artist_fields, genre_fields, playlist_fields, song_fields,
+};
+use araeplay_types::{Album, Artist, Genre, Playlist, Song};
 use cxx_qt_lib::{QMap, QMapPair_QString_QVariant, QString, QVariant};
 
 /// A `QVariantMap`.
@@ -37,4 +39,12 @@ pub fn album_map(album: &Album) -> VariantMap {
 
 pub fn artist_map(artist: &Artist) -> VariantMap {
     map_of(artist_fields(artist))
+}
+
+pub fn genre_map(genre: &Genre) -> VariantMap {
+    map_of(genre_fields(genre))
+}
+
+pub fn playlist_map(playlist: &Playlist) -> VariantMap {
+    map_of(playlist_fields(playlist))
 }

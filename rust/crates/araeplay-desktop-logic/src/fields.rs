@@ -3,7 +3,7 @@
 //! The names are the property names of the C++ gadgets `Song`, `Album`, and `Artist` (`src/core/api/records.h`). The test of the C++ side
 //! (`tst_rustprobe`) compares the names with the meta objects of the gadgets.
 
-use araeplay_types::{Album, Artist, Song};
+use araeplay_types::{Album, Artist, Genre, Playlist, Song};
 
 /// The roles of a song row, in the order of the properties of the C++ class `Song` (see `records.h`).
 /// The number of a role is `Qt::UserRole + index`.
@@ -33,6 +33,92 @@ pub const SONG_ROLES: [&str; 24] = [
     "streamUrl",
     "radio",
 ];
+
+/// The first role number. The role of a property is `Qt::UserRole` plus the index of the property in the C++ gadget.
+pub const FIRST_ROLE: i32 = 256;
+
+/// The roles of an album row, in the order of the properties of the C++ class `Album` (see `records.h`).
+pub const ALBUM_ROLES: [&str; 14] = [
+    "id",
+    "name",
+    "sortName",
+    "artistId",
+    "artistName",
+    "year",
+    "genre",
+    "songCount",
+    "durationMs",
+    "coverArtId",
+    "createdAt",
+    "starredAt",
+    "starred",
+    "rating",
+];
+
+/// The roles of an artist row, in the order of the properties of the C++ class `Artist`.
+pub const ARTIST_ROLES: [&str; 8] = [
+    "id",
+    "name",
+    "sortName",
+    "albumCount",
+    "coverArtId",
+    "starredAt",
+    "starred",
+    "rating",
+];
+
+/// The roles of a genre row, in the order of the properties of the C++ class `Genre`.
+pub const GENRE_ROLES: [&str; 3] = ["name", "songCount", "albumCount"];
+
+/// The roles of a playlist row, in the order of the properties of the C++ class `Playlist`.
+pub const PLAYLIST_ROLES: [&str; 8] = [
+    "id",
+    "name",
+    "owner",
+    "isPublic",
+    "songCount",
+    "durationMs",
+    "updatedAt",
+    "coverArtId",
+];
+
+/// All fields of a genre under the names of the C++ class `Genre`.
+pub fn genre_fields(genre: &Genre) -> Vec<(&'static str, FieldValue<'_>)> {
+    use FieldValue::{Int, Text};
+    vec![
+        ("name", Text(&genre.name)),
+        ("songCount", Int(genre.song_count)),
+        ("albumCount", Int(genre.album_count)),
+    ]
+}
+
+/// All fields of a playlist under the names of the C++ class `Playlist`.
+pub fn playlist_fields(playlist: &Playlist) -> Vec<(&'static str, FieldValue<'_>)> {
+    use FieldValue::{Bool, Int, Long, Text};
+    vec![
+        ("id", Text(&playlist.id)),
+        ("name", Text(&playlist.name)),
+        ("owner", Text(&playlist.owner)),
+        ("isPublic", Bool(playlist.is_public)),
+        ("songCount", Int(playlist.song_count)),
+        ("durationMs", Long(playlist.duration_ms)),
+        ("updatedAt", Text(&playlist.updated_at)),
+        ("coverArtId", Text(&playlist.cover_art_id)),
+    ]
+}
+
+/// The roles of a row of each entity of the library model, by the entity name of the page ("album", "artist", "song", "genre",
+/// "playlist"). The numbers are `FIRST_ROLE` plus the index in the list.
+pub fn roles_of(entity: &str) -> Option<&'static [&'static str]> {
+    Some(match entity {
+        "album" => &ALBUM_ROLES,
+        "artist" => &ARTIST_ROLES,
+        "song" => &SONG_ROLES,
+        "genre" => &GENRE_ROLES,
+        "playlist" => &PLAYLIST_ROLES,
+        _ => return None,
+    })
+}
 
 /// The value of a field of a song.
 #[derive(Debug, Clone, PartialEq)]
@@ -181,5 +267,40 @@ mod tests {
             .collect();
         assert_eq!(artist.len(), 8);
         assert!(artist.contains(&"albumCount") && artist.contains(&"sortName"));
+    }
+}
+
+#[cfg(test)]
+mod role_table_tests {
+    use super::*;
+
+    /// The contract of the library model (the C++ class) has the role numbers of each entity. The Rust tables must have the same.
+    #[test]
+    fn the_role_tables_have_the_names_and_numbers_of_the_contract_file() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../src/ui/glue/autotests/contracts/LibraryModel.json"
+        );
+        let text = std::fs::read_to_string(path).expect("the contract file of LibraryModel");
+        let contract: serde_json::Value = serde_json::from_str(&text).expect("valid JSON");
+        let by_entity = contract["rolesBy"].as_object().expect("rolesBy");
+        assert_eq!(by_entity.len(), 5);
+        for (entity, expected) in by_entity {
+            let roles = roles_of(entity).unwrap_or_else(|| panic!("no table for {entity}"));
+            let expected = expected.as_object().expect("roles of an entity");
+            assert_eq!(
+                expected.len(),
+                roles.len(),
+                "the number of roles of {entity}"
+            );
+            for (index, name) in roles.iter().enumerate() {
+                let number = FIRST_ROLE + index as i32;
+                assert_eq!(
+                    expected.get(*name).and_then(|value| value.as_i64()),
+                    Some(i64::from(number)),
+                    "the role {name} of {entity}"
+                );
+            }
+        }
     }
 }

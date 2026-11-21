@@ -176,9 +176,6 @@ QSet<QString> rustTypes()
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_STREAMFORMAT)
     names.insert(QStringLiteral("StreamFormat"));
 #endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SORTSPEC)
-    names.insert(QStringLiteral("SortSpec"));
-#endif
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SORTOPTIONS)
     names.insert(QStringLiteral("SortOptions"));
 #endif

@@ -18,10 +18,16 @@
 #define ARAEPLAY_RUST_LIBRARYSERVICE
 #define ARAEPLAY_RUST_OFFLINEMODE
 #define ARAEPLAY_RUST_WRITEQUEUE
+#define ARAEPLAY_RUST_STREAMFORMAT
+#define ARAEPLAY_RUST_SORTOPTIONS
+#define ARAEPLAY_RUST_LIBRARYMODEL
 
 // The headers that cxx-qt writes for the Rust objects (crate araeplay_desktop).
 #include "araeplay_desktop/src/backend.cxxqt.h"
 #include "araeplay_desktop/src/play_history_model.cxxqt.h"
+#include "araeplay_desktop/src/library_model.cxxqt.h"
+#include "araeplay_desktop/src/stream_format.cxxqt.h"
+#include "ui/shim/sortoptions.h"
 // The enum names that QML sees for the Rust objects.
 #include "ui/shim/enums.h"
 #include "core/library/librarymodel.h"
@@ -105,7 +111,12 @@ public:
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_LIBRARYMODEL)
-// S9: the Rust class of LibraryModel replaces the C++ class here.
+/// The list of library items. The class is a Rust object.
+struct LibraryModelForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::LibraryModel)
+    QML_NAMED_ELEMENT(LibraryModel)
+};
 #else
 struct LibraryModelForeign {
     Q_GADGET
@@ -669,7 +680,13 @@ public:
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_STREAMFORMAT)
-// S9: the Rust class of StreamFormat replaces the C++ class here.
+/// The texts about audio streams. The class is a Rust object. The engine makes it.
+struct StreamFormatForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::StreamFormat)
+    QML_NAMED_ELEMENT(StreamFormat)
+    QML_SINGLETON
+};
 #else
 /// The texts about audio streams. The engine makes the object.
 struct StreamFormatForeign {
@@ -680,20 +697,23 @@ struct StreamFormatForeign {
 };
 #endif
 
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SORTSPEC)
-// S9: the Rust class of SortSpec replaces the C++ class here.
-#else
 /// The sort order of a list. A page sets it from a JavaScript object: `sort: ({field: "name", descending: false})`.
+/// The value type stays C++ in both modes (src/ui/shim/sortspec.h).
 struct SortSpecForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::SortSpec)
     QML_VALUE_TYPE(sortSpec)
     QML_STRUCTURED_VALUE
 };
-#endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SORTOPTIONS)
-// S9: the Rust class of SortOptions replaces the C++ class here.
+/// The fields, texts, and rules of the sort orders. The class is a thin shim (src/ui/shim/sortoptions.h) over the Rust rules.
+struct SortOptionsForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::SortOptions)
+    QML_NAMED_ELEMENT(SortOptions)
+    QML_SINGLETON
+};
 #else
 /// The fields, texts, and rules of the sort orders. The engine makes the object.
 struct SortOptionsForeign {
