@@ -29,7 +29,16 @@ pub struct MediaMetadata {
     pub artist: String,
     pub album: String,
     pub duration_ms: u64,
+    /// Path of a cover file on disk. The platform shows the cover only when the file exists.
     pub cover_path: Option<String>,
+    /// Track number on the disc. Zero means unknown.
+    pub track_number: u32,
+    /// Disc number. Zero means unknown.
+    pub disc_number: u32,
+    /// Genre. An empty text means unknown.
+    pub genre: String,
+    /// Rating from 0 to 5. Zero means no rating.
+    pub rating: u8,
 }
 
 /// Snapshot of player state pushed to system media controls.
