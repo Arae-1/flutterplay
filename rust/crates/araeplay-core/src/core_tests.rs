@@ -29,6 +29,7 @@ mod playback_modes;
 mod player_errors;
 mod session_state;
 mod similar_songs;
+mod song_lookup;
 mod speed;
 mod star_notice;
 

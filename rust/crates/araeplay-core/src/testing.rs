@@ -25,6 +25,8 @@ pub(crate) struct RecordingTransport {
     statuses: Mutex<HashMap<String, u16>>,
     /// The address of the answer for an endpoint. An endpoint without an entry gets the address of the request.
     answer_urls: Mutex<HashMap<String, araeplay_api::Url>>,
+    /// The bodies for the requests of an endpoint whose arguments contain a text: (endpoint, text, body). They win over `routes`.
+    matching: Mutex<Vec<(String, String, String)>>,
 }
 
 impl RecordingTransport {
@@ -45,6 +47,7 @@ impl RecordingTransport {
             raw: Mutex::default(),
             statuses: Mutex::default(),
             answer_urls: Mutex::default(),
+            matching: Mutex::default(),
         })
     }
 
@@ -54,6 +57,15 @@ impl RecordingTransport {
             .lock()
             .expect("lock")
             .insert(endpoint.to_owned(), body.to_owned());
+    }
+
+    /// Answer the requests of an endpoint whose arguments contain `text` with a body. Such a route wins over `route`.
+    pub(crate) fn route_matching(&self, endpoint: &str, text: &str, body: &str) {
+        self.matching.lock().expect("lock").push((
+            endpoint.to_owned(),
+            text.to_owned(),
+            body.to_owned(),
+        ));
     }
 
     /// Answer the requests of an endpoint with a body and a content type.
@@ -144,7 +156,7 @@ impl HttpTransport for RecordingTransport {
         self.requests
             .lock()
             .expect("lock")
-            .push((endpoint.clone(), arguments));
+            .push((endpoint.clone(), arguments.clone()));
         self.raw
             .lock()
             .expect("lock")
@@ -177,13 +189,16 @@ impl HttpTransport for RecordingTransport {
             .expect("lock")
             .get(&endpoint)
             .cloned();
-        let body = self
-            .routes
+        let matched = self
+            .matching
             .lock()
             .expect("lock")
-            .get(&endpoint)
-            .unwrap_or(&self.body)
-            .clone()
+            .iter()
+            .find(|(name, text, _)| *name == endpoint && arguments.contains(text.as_str()))
+            .map(|(_, _, body)| body.clone());
+        let body = matched
+            .or_else(|| self.routes.lock().expect("lock").get(&endpoint).cloned())
+            .unwrap_or_else(|| self.body.clone())
             .into_bytes();
         let status = self
             .statuses

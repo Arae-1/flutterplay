@@ -3,7 +3,7 @@
 //! commands, events of the player, and results of background tasks. A result carries the run number of the attempt that started it,
 //! and the actor drops a result of an old run (`m_connectRun` and `m_run` of the C++ code).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
@@ -50,6 +50,7 @@ use crate::library::LibraryDb;
 use crate::listdiff::ListDiff;
 use crate::lrclib::LrclibClient;
 use crate::lyrics::{LyricsState, OfflineLyricsFetcher};
+use crate::queries::fetch_songs;
 use crate::queue_filler::{QueueFiller, bare_song_ids, filled, is_bare, lookup_songs};
 use crate::queue_sync::SyncTimers;
 use crate::quit::{QUIT_WAIT, QuitStep, QuitWait};
@@ -484,6 +485,9 @@ impl Core {
             similar_run: 0,
             queue_filler: QueueFiller::default(),
             player_error: None,
+            resolving: None,
+            resolve_run: 0,
+            deferred: VecDeque::new(),
         };
         runtime.spawn(async move {
             actor.start();
@@ -613,6 +617,15 @@ enum Msg {
         epoch: u64,
         requested: Vec<String>,
         details: SongDetails,
+    },
+    /// The lookup of the songs of a command ended. `found` has the cache answers in the order of `ids`. `answers` has the server answers.
+    SongsFetched {
+        epoch: u64,
+        run: u64,
+        action: SongsAction,
+        ids: Vec<String>,
+        found: Vec<Option<Song>>,
+        answers: Vec<(String, Option<Song>)>,
     },
     /// The step timer of the sleep timer ticks.
     SleepTick(u64),
@@ -1037,6 +1050,35 @@ struct Actor {
     queue_filler: QueueFiller,
     /// The last error of the player. It goes when the current song changes or the user dismisses it.
     player_error: Option<PlayerError>,
+    /// The lookup of the songs that a command gives by id, for the ids that the cache lacks. The commands wait while it runs.
+    resolving: Option<u64>,
+    resolve_run: u64,
+    /// The commands that came in during a lookup, in their order.
+    deferred: VecDeque<Command>,
+}
+
+/// The server answers fill the ids that the cache lacks. The result keeps the order of `ids`.
+fn fill_found(
+    ids: &[String],
+    found: Vec<Option<Song>>,
+    answers: Vec<(String, Option<Song>)>,
+) -> Vec<Option<Song>> {
+    let answered: HashMap<String, Song> = answers
+        .into_iter()
+        .filter_map(|(id, song)| song.map(|song| (id, song)))
+        .collect();
+    ids.iter()
+        .zip(found)
+        .map(|(id, song)| song.or_else(|| answered.get(id).cloned()))
+        .collect()
+}
+
+/// What a command does with the songs that it gives by id (see `start_songs`).
+#[derive(Clone, Copy)]
+enum SongsAction {
+    Play { start: usize },
+    Append,
+    PlayNext,
 }
 
 impl Actor {
@@ -2019,7 +2061,25 @@ impl Actor {
 
     fn handle_message(&mut self, message: Msg) {
         match message {
+            // A lookup of songs holds the later commands, so that they keep their order.
+            Msg::Command(command) if self.resolving.is_some() => self.deferred.push_back(command),
             Msg::Command(command) => self.command(command),
+            Msg::SongsFetched {
+                epoch,
+                run,
+                action,
+                ids,
+                found,
+                answers,
+            } if self.resolving == Some(run) => {
+                self.resolving = None;
+                // An answer of another server is dropped.
+                if epoch == self.epoch {
+                    let found = fill_found(&ids, found, answers);
+                    self.apply_songs(action, found);
+                }
+                self.run_deferred();
+            }
             Msg::GroupWake(Wake::Touched) => {}
             Msg::GroupWake(Wake::Transport(call)) => self.group_control.run_transport(call),
             Msg::Group(event) => self.on_group_event(event),
@@ -2339,10 +2399,7 @@ impl Actor {
             Command::ForgetServer => self.forget_server(),
             Command::ClearPlays => self.clear_plays(),
             Command::Play { song_ids, start } => {
-                let (songs, start) = self.resolve(&song_ids, start);
-                if !songs.is_empty() {
-                    self.controller.lock().play_songs(songs, start);
-                }
+                self.start_songs(SongsAction::Play { start }, song_ids);
             }
             Command::PlayIndex(row) => self.controller.lock().play_index(row),
             Command::DismissPlayerError => self.player_error = None,
@@ -2393,25 +2450,9 @@ impl Actor {
                 self.controller.lock().set_analysis_enabled(enabled);
             }
             Command::RequestAnalysis => self.controller.lock().request_analysis(),
-            Command::QueueAppend { song_ids } => {
-                let (songs, _) = self.resolve(&song_ids, 0);
-                if self.in_group() {
-                    self.with_group(|group| group.enqueue(&songs, Placement::End));
-                } else {
-                    self.controller
-                        .lock()
-                        .mutate_queue(|queue| queue.append(songs));
-                }
-            }
+            Command::QueueAppend { song_ids } => self.start_songs(SongsAction::Append, song_ids),
             Command::QueuePlayNext { song_ids } => {
-                let (songs, _) = self.resolve(&song_ids, 0);
-                if self.in_group() {
-                    self.with_group(|group| group.enqueue(&songs, Placement::AfterCurrent));
-                } else {
-                    self.controller
-                        .lock()
-                        .mutate_queue(|queue| queue.play_next(songs));
-                }
+                self.start_songs(SongsAction::PlayNext, song_ids);
             }
             // In a group the queue of the player mirrors the queue of the group: an edit goes to the group, and the mirror follows.
             Command::QueueRemove { entry_ids } if self.in_group() => {
@@ -2497,8 +2538,8 @@ impl Actor {
                 self.with_group(|group| group.set_latency_offset_ms(offset_ms));
             }
             Command::GroupSuggest { song_id } => {
-                let (songs, _) = self.resolve(&[song_id], 0);
-                if let Some(song) = songs.first() {
+                // Only the cache answers here. The lookup of `start_songs` does not run for this command.
+                if let Some(Some(song)) = self.cached_songs(&[song_id]).first() {
                     self.with_group(|group| group.suggest(song));
                 }
             }
@@ -2674,37 +2715,113 @@ impl Actor {
         }
     }
 
-    /// The songs of the library cache for the ids, in the order of the ids. An id without a song has no place in the list.
-    /// `start` is the row in the list of ids. The result gives the row in the list of songs.
-    /// The read is one indexed query. It runs here, so that the next command sees the queue that this one made.
-    fn resolve(&self, ids: &[String], start: usize) -> (Vec<Song>, usize) {
-        let Some(library) = self
+    /// The songs of the library cache for the ids. The result has one entry for each id, in the order of the ids. A cache that
+    /// cannot be read gives no songs. The read is one indexed query. It runs here.
+    fn cached_songs(&self, ids: &[String]) -> Vec<Option<Song>> {
+        let requested = ids.to_vec();
+        let found: HashMap<String, Song> = self
             .server
             .as_ref()
             .and_then(|server| server.library.clone())
-        else {
-            return (Vec::new(), 0);
-        };
-        let requested = ids.to_vec();
-        let Ok(found) = library.run_now(move |store| store.songs_by_ids(&requested)) else {
-            return (Vec::new(), 0);
-        };
-        let mut by_id: HashMap<String, Song> = found
+            .and_then(|library| {
+                library
+                    .run_now(move |store| store.songs_by_ids(&requested))
+                    .ok()
+            })
+            .unwrap_or_default()
             .into_iter()
             .map(|song| (song.id.clone(), song))
             .collect();
+        ids.iter().map(|id| found.get(id).cloned()).collect()
+    }
+
+    /// Start a command that gives its songs by id. The cache answers first. The ids that the cache lacks go to the server, at most 4
+    /// calls at the same time. Offline or without a server the ids that the cache lacks are dropped. A lookup holds the later commands
+    /// until it ends (see `handle_message`).
+    fn start_songs(&mut self, action: SongsAction, ids: Vec<String>) {
+        let found = self.cached_songs(&ids);
+        let mut seen = HashSet::new();
+        let missing: Vec<String> = ids
+            .iter()
+            .zip(&found)
+            .filter(|(_, song)| song.is_none())
+            .map(|(id, _)| id.clone())
+            .filter(|id| seen.insert(id.clone()))
+            .collect();
+        let offline = self
+            .offline
+            .as_ref()
+            .is_some_and(|offline| offline.is_offline());
+        let subsonic = match &self.server {
+            Some(server) if !missing.is_empty() && !offline => Arc::clone(&server.subsonic),
+            _ => {
+                self.apply_songs(action, found);
+                return;
+            }
+        };
+        self.resolve_run += 1;
+        self.resolving = Some(self.resolve_run);
+        let (commands, epoch, run) = (self.commands.clone(), self.epoch, self.resolve_run);
+        self.handle.spawn(async move {
+            let answers = fetch_songs(&subsonic, missing).await;
+            let _ = commands.send(Msg::SongsFetched {
+                epoch,
+                run,
+                action,
+                ids,
+                found,
+                answers,
+            });
+        });
+    }
+
+    /// Run the commands that waited for a lookup, in their order. A command that starts a lookup ends the run.
+    fn run_deferred(&mut self) {
+        while self.resolving.is_none() {
+            let Some(command) = self.deferred.pop_front() else {
+                break;
+            };
+            self.command(command);
+        }
+    }
+
+    /// Apply a command to its songs. An id without a song is left out, and the start row moves back by the songs that are left out
+    /// before it (the row counts the ids, the play counts the songs).
+    fn apply_songs(&mut self, action: SongsAction, found: Vec<Option<Song>>) {
         let mut songs = Vec::new();
         let mut new_start = 0;
-        for (row, id) in ids.iter().enumerate() {
-            let song = by_id.get(id).cloned().or_else(|| by_id.remove(id));
+        for (row, song) in found.into_iter().enumerate() {
             if let Some(song) = song {
-                if row < start {
+                if let SongsAction::Play { start } = action
+                    && row < start
+                {
                     new_start += 1;
                 }
                 songs.push(song);
             }
         }
-        (songs, new_start)
+        match action {
+            SongsAction::Play { .. } => {
+                if !songs.is_empty() {
+                    self.controller.lock().play_songs(songs, new_start);
+                }
+            }
+            // In a group the songs go to the group, and the queue of the player follows it.
+            SongsAction::Append if self.in_group() => {
+                self.with_group(|group| group.enqueue(&songs, Placement::End));
+            }
+            SongsAction::Append => self
+                .controller
+                .lock()
+                .mutate_queue(|queue| queue.append(songs)),
+            SongsAction::PlayNext if self.in_group() => {
+                self.with_group(|group| group.enqueue(&songs, Placement::AfterCurrent));
+            }
+            SongsAction::PlayNext => self
+                .controller
+                .lock()
+                .mutate_queue(|queue| queue.play_next(songs)),
+        }
     }
 
     fn set_form(&mut self, profile: ServerProfile) {

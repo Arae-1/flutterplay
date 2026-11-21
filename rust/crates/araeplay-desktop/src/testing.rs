@@ -74,6 +74,8 @@ mod ffi {
         fn library_seed_songs(first: i32, count: i32, album_id: &str, starred: bool) -> bool;
         /// Write one song (number n, the id "s%04d") with its album, its star, and its rating.
         fn library_seed_song(number: i32, album_id: &str, starred: bool, rating: i32) -> bool;
+        /// Set the bit rate (kilobits per second) of the cached song `song_id`. The other values of the song stay.
+        fn library_seed_song_bit_rate(song_id: &str, bit_rate: i32) -> bool;
         /// Write the album "a1" named "Blue".
         fn library_seed_album_blue() -> bool;
         /// Write the playlists "p1" (owner "ann") and "p2" (owner "bob").
@@ -549,6 +551,23 @@ fn library_seed_song(number: i32, album_id: &str, starred: bool, rating: i32) ->
     store
         .next_generation()
         .and_then(|generation| store.upsert_songs(&songs, generation))
+        .is_ok()
+}
+
+fn library_seed_song_bit_rate(song_id: &str, bit_rate: i32) -> bool {
+    let Some(mut store) = open_library() else {
+        return false;
+    };
+    let Ok(mut songs) = store.songs_by_ids(&[song_id.to_owned()]) else {
+        return false;
+    };
+    let Some(mut song) = songs.pop() else {
+        return false;
+    };
+    song.bit_rate = bit_rate;
+    store
+        .next_generation()
+        .and_then(|generation| store.upsert_songs(&[song], generation))
         .is_ok()
 }
 

@@ -438,17 +438,16 @@ private Q_SLOTS:
         song.id = QStringLiteral("s0-0-1");
         song.bitRate = 128;
         song.durationMs = 30'000;
+        // The commands carry song ids only, so the core takes the bit rate from the library cache. The cache has 900 for every song
+        // of the fake server; the test sets 128 for this song, as the Song value has it.
+        QVERIFY(library_seed_song_bit_rate("s0-0-1", 128));
         f.playback->playSong(QVariant::fromValue(song));
         QTRY_COMPARE_WITH_TIMEOUT(currentId(queueOf(f)), QStringLiteral("s0-0-1"), 10'000);
         reportPosition(f, 500);
         const QString before = currentUrl();
         controllerOf(f).seek(10'000);
         QTRY_VERIFY_WITH_TIMEOUT(controllerOf(f).property("positionMs").toLongLong() >= 9900, 15'000);
-        // GAP (XFAIL): the core takes the bit rate of a song from the library cache. The commands carry song ids only, so the
-        // bit rate 128 of the Song value does not reach the core, and the cache says 900 for this song (above the limit).
-        QEXPECT_FAIL("", "The core takes the bit rate from the library cache; the Song value's bit rate does not reach the core.", Continue);
         QCOMPARE(currentUrl(), before);
-        QEXPECT_FAIL("", "The core takes the bit rate from the library cache; the Song value's bit rate does not reach the core.", Continue);
         QVERIFY(!QUrlQuery(QUrl(currentUrl())).hasQueryItem(QStringLiteral("timeOffset")));
     }
 
