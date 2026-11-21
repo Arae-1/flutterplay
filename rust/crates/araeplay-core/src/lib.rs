@@ -17,9 +17,11 @@ mod listdiff;
 mod lrclib;
 mod lyrics;
 mod queries;
+mod queue_filler;
 mod queue_sync;
 mod quit;
 mod scrobble;
+mod similar;
 mod stream_urls;
 mod sync;
 #[cfg(test)]
@@ -39,8 +41,8 @@ pub use types::{
     GroupCommandResult, GroupError, GroupEvent, GroupMember, GroupMemberAction, GroupMode,
     GroupPlatform, GroupQueueItem, GroupRole, GroupSong, GroupState, GroupSuggestion, HomeAlbums,
     MarkChange, MarkFailure, MoveProgress, Notice, NoticeCode, OfflineKind, OfflineState, Overview,
-    PageRequest, PinError, PinFailure, PinKind, PinRequest, Platform, PlayerFactory, PlayerState,
-    ReplayGainSettings, RootProblem, ScrobbleState, SessionPhase, SessionState, SleepTimerMode,
-    SleepTimerState, SongDetails, StopReason, StorageMoveError, StoredOfflineSettings,
-    SuggestionEnd, SyncPhase, Update,
+    PageRequest, PinError, PinFailure, PinKind, PinRequest, Platform, PlayerError, PlayerErrorCode,
+    PlayerFactory, PlayerState, ReplayGainSettings, RootProblem, ScrobbleState, SessionPhase,
+    SessionState, SleepTimerMode, SleepTimerState, SongDetails, StopReason, StorageMoveError,
+    StoredOfflineSettings, SuggestionEnd, SyncPhase, Update,
 };

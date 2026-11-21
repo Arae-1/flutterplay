@@ -87,7 +87,10 @@ pub enum ControllerEvent {
         player_continues: bool,
     },
     Seeked(i64),
+    /// The audio engine reported an error for the song that plays. The text is redacted of the query of the addresses.
     ErrorOccurred(String),
+    /// No song at the current row has a stream address or a file, so the playback stops.
+    NoPlayableStream,
     PlayBegan(Song),
     PlayEnded,
     SongsSkipped(usize),
@@ -1615,16 +1618,14 @@ impl PlaybackController {
         }
         let Some(song) = self.queue.current_song().cloned() else {
             self.halt();
-            let reason = PlaybackError::NoPlayableStream.to_string();
-            self.events.push(ControllerEvent::ErrorOccurred(reason));
+            self.events.push(ControllerEvent::NoPlayableStream);
             return;
         };
         let start = self.stream_start_at(&song, self.pending_seek_ms);
         if start.url.is_empty() {
             self.halt();
             let reason = PlaybackError::NoPlayableStream.to_string();
-            self.events
-                .push(ControllerEvent::ErrorOccurred(reason.clone()));
+            self.events.push(ControllerEvent::NoPlayableStream);
             if self.external_sequencing && self.queue.current_index().is_some() {
                 self.events.push(ControllerEvent::SongFailed {
                     song,

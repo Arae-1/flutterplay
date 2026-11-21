@@ -156,6 +156,7 @@ impl Client {
                     | Update::BookmarkFailed(_)
                     | Update::RadioStationsChanged
                     | Update::RadioStationFailed(_)
+                    | Update::SimilarSongsFailed(_)
                     | Update::Group(_)
                     | Update::GroupEvent(_)
                     | Update::GroupsFound(_) => {}
