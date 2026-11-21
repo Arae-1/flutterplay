@@ -12,6 +12,7 @@ fn main() {
         .qt_module("Quick")
         .file("src/annotations.rs")
         .file("src/playlists.rs")
+        .file("src/bookmarks.rs")
         .file("src/app_entry.rs")
         .file("src/app_shortcuts.rs")
         .file("src/backend.rs")

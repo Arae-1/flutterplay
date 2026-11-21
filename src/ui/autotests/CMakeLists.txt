@@ -71,6 +71,8 @@ araeplay_add_ui_test(tst_annotations_rs)
 target_compile_definitions(tst_annotations_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
 araeplay_add_ui_test(tst_playlists_rs)
 target_compile_definitions(tst_playlists_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
+araeplay_add_ui_test(tst_bookmarks_rs)
+target_compile_definitions(tst_bookmarks_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
 target_compile_definitions(tst_playback_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
 
 # Renders every page of the application offscreen. With ARAEPLAY_SHOT_DIR set, the test also saves the images.

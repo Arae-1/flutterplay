@@ -14,6 +14,7 @@
 #  - backendparts.cpp: the make of the parts of Backend. The crate araeplay_desktop compiles it itself, because it needs the header that cxx-qt writes.
 #  - annotations.{h,cpp}: the item values of a QVariant and the texts of the errors of the Rust object Annotations.
 #  - playlists.{h,cpp}: the texts of the events of the Rust object Playlists, the clipboard, and the song id of a value.
+#  - bookmarks.{h,cpp}: the texts of the Rust object Bookmarks (offline, saved, deleted).
 #  - playback.{h,cpp}: the texts, the song values, the trace and the quit of the Rust object Playback. playbackparts.cpp (the makers of its children) is compiled by the crate.
 araeplay_add_module(shim
     SOURCES
@@ -26,6 +27,7 @@ araeplay_add_module(shim
         playback.cpp
         annotations.cpp
         playlists.cpp
+        bookmarks.cpp
     PUBLIC_LIBS
         Araeplay::queue
         Qt6::Core

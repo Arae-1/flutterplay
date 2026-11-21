@@ -32,6 +32,7 @@
 #define ARAEPLAY_RUST_PLAYBACK
 #define ARAEPLAY_RUST_ANNOTATIONS
 #define ARAEPLAY_RUST_PLAYLISTS
+#define ARAEPLAY_RUST_BOOKMARKS
 
 // The headers that cxx-qt writes for the Rust objects (crate araeplay_desktop).
 #include "araeplay_desktop/src/backend.cxxqt.h"
@@ -49,6 +50,7 @@
 #include "araeplay_desktop/src/playback.cxxqt.h"
 #include "araeplay_desktop/src/annotations.cxxqt.h"
 #include "araeplay_desktop/src/playlists.cxxqt.h"
+#include "araeplay_desktop/src/bookmarks.cxxqt.h"
 #include "ui/shim/sortoptions.h"
 // The enum names that QML sees for the Rust objects.
 #include "ui/shim/enums.h"
@@ -495,7 +497,28 @@ public:
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_BOOKMARKS)
-// S15: the Rust class of Bookmarks replaces the C++ class here.
+/// The bookmarks of the user. The class is a Rust list model; the engine makes it, as the C++ class.
+struct BookmarksRustForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::Bookmarks)
+    QML_NAMED_ELEMENT(Bookmarks)
+    QML_SINGLETON
+
+public:
+    /// The application makes the Rust bookmarks object and sets it here before it loads the QML.
+    inline static Araeplay::Rust::Bookmarks *instance = nullptr;
+
+    static Araeplay::Rust::Bookmarks *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+/// The C++ class stays for the C++ glue and the fixture of the tests. This struct has no registration: QML sees the Rust object only.
+struct BookmarksForeign {
+    inline static Araeplay::Bookmarks *instance = nullptr;
+};
 #else
 struct BookmarksForeign {
     Q_GADGET

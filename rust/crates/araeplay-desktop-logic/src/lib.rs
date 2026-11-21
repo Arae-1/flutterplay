@@ -20,6 +20,7 @@
 pub mod annotations;
 pub mod app_shortcuts;
 pub mod backend;
+pub mod bookmarks;
 pub mod dispatcher;
 pub mod fields;
 pub mod history;

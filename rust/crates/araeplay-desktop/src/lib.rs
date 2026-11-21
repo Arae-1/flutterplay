@@ -11,6 +11,7 @@ pub mod app_entry;
 mod app_shortcuts;
 pub mod artist_info_source;
 pub mod backend;
+pub mod bookmarks;
 pub mod cover;
 pub mod home_album_list;
 mod library_handle;

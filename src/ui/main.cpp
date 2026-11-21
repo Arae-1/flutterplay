@@ -143,6 +143,11 @@ int main(int argc, char *argv[])
 
     Araeplay::Bookmarks bookmarks(&session, &playback);
     BookmarksForeign::instance = &bookmarks;
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_BOOKMARKS)
+    // S15: the Rust bookmarks object is the QML singleton "Bookmarks". The C++ object above stays for the C++ glue.
+    Araeplay::Rust::Bookmarks rustBookmarks;
+    BookmarksRustForeign::instance = &rustBookmarks;
+#endif
 
     Araeplay::RadioStations radioStations(&session, &playback);
     RadioForeign::instance = &radioStations;
