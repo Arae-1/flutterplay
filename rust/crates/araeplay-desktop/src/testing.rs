@@ -8,16 +8,23 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use araeplay_core::{Command, CoreConfig, ListDiff, PageRequest, Platform, PlayerState, Update};
 use araeplay_platform::{BoxFuture, Paths, SecretError, SecretStore};
 use araeplay_queue::{QueueEntry, RepeatMode};
-use araeplay_store::{HomeListStore, LibraryQuery, LibraryStore};
+use araeplay_store::{HomeListStore, LibraryQuery, LibraryStore, PlayHistoryStore};
 use araeplay_types::{Album, Playlist, Song};
+use cxx_qt_lib::QVariant;
 use std::path::PathBuf;
 
+use crate::play_history_model::song_variant_of;
 use crate::qt_support::dispatcher::global;
 use crate::runtime;
 use crate::silent_player::SilentPlayer;
 
 #[cxx_qt::bridge]
 mod ffi {
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/qvariant.h");
+        type QVariant = cxx_qt_lib::QVariant;
+    }
+
     #[namespace = "Araeplay::Testing"]
     extern "Rust" {
         /// A wallet in memory, as `MemoryCredentialStore` of the C++ tests.
@@ -77,6 +84,24 @@ mod ffi {
         fn play_queue_feed_change(at: i32, rating: i32, starred_at: &str);
         /// Send the player state: the current row (-1 for none), the shuffle switch, and the repeat mode (0 off, 1 all, 2 one).
         fn play_queue_feed_player(index: i32, shuffle: bool, repeat: i32);
+        /// Use this time (milliseconds since 1 January 1970) for the period of the listening statistics. A negative value clears it.
+        fn listening_clock_set(now_ms: i64);
+        /// Write one play of a song into the history of the library file (the second connection). Returns false when the write fails.
+        #[allow(clippy::too_many_arguments)]
+        fn history_add_play(
+            song_id: &str,
+            title: &str,
+            artist_id: &str,
+            artist_name: &str,
+            album_id: &str,
+            album_name: &str,
+            duration_ms: i64,
+            played_at_ms: i64,
+        ) -> bool;
+        /// Send the command Refresh to the core, which reads the library again and raises LibraryChanged when the rows change.
+        fn library_refresh() -> bool;
+        /// The song of the library cache as a Song value. Invalid when the library has no such song.
+        fn library_song(song_id: &str) -> QVariant;
     }
 }
 
@@ -497,4 +522,57 @@ fn artist_info_age(artist_id: &str, fetched_at_ms: i64) -> bool {
             (fetched_at_ms, artist_id),
         )
         .is_ok()
+}
+
+fn listening_clock_set(now_ms: i64) {
+    crate::listening_stats::set_test_clock(if now_ms < 0 { None } else { Some(now_ms) });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn history_add_play(
+    song_id: &str,
+    title: &str,
+    artist_id: &str,
+    artist_name: &str,
+    album_id: &str,
+    album_name: &str,
+    duration_ms: i64,
+    played_at_ms: i64,
+) -> bool {
+    let Some(store) = open_library() else {
+        return false;
+    };
+    let song = Song {
+        id: song_id.to_string(),
+        title: title.to_string(),
+        artist_id: artist_id.to_string(),
+        artist_name: artist_name.to_string(),
+        album_id: album_id.to_string(),
+        album_name: album_name.to_string(),
+        duration_ms,
+        ..Song::default()
+    };
+    PlayHistoryStore::new(&store)
+        .add(&song, played_at_ms)
+        .is_ok()
+}
+
+fn library_refresh() -> bool {
+    let Some(core) = runtime::core() else {
+        return false;
+    };
+    core.send(Command::Refresh { force: false });
+    true
+}
+
+/// The song of the library cache, as the glue makes a Song value (with the ReplayGain values).
+fn library_song(song_id: &str) -> QVariant {
+    let Some(store) = open_library() else {
+        return QVariant::default();
+    };
+    store
+        .songs_by_ids(&[song_id.to_string()])
+        .ok()
+        .and_then(|songs| songs.into_iter().next())
+        .map_or_else(QVariant::default, |song| song_variant_of(&song))
 }

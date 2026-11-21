@@ -33,7 +33,7 @@ cxx_qt_import_crate(
     CRATES ${_araeplay_crates}
     LOCKED
     # Qt Network and Qt Sql: the C++ glue headers that the bridge of araeplay_desktop includes use them.
-    QT_MODULES Qt6::Core Qt6::Network Qt6::Sql)
+    QT_MODULES Qt6::Core Qt6::Gui Qt6::Network Qt6::Quick Qt6::Sql)
 
 # The desktop crate reads the library database with the SQLite of the system, the copy that the Qt SQL driver uses. One process shall hold
 # one copy of SQLite only (RUST_PLAN.md, section 6.2), so the crate does not use the bundled SQLite. The link needs libsqlite3.so, the file

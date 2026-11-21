@@ -1027,9 +1027,14 @@ fn without_a_stream_address_nothing_plays() {
     assert_eq!(
         rig.events
             .iter()
-            .filter(|e| matches!(e, ControllerEvent::ErrorOccurred(_)))
+            .filter(|e| matches!(e, ControllerEvent::NoPlayableStream))
             .count(),
         1
+    );
+    assert!(
+        !rig.events
+            .iter()
+            .any(|e| matches!(e, ControllerEvent::ErrorOccurred(_)))
     );
     assert!(!rig.controller.is_playing());
 }

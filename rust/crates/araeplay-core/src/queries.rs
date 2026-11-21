@@ -4,6 +4,7 @@
 use std::future::Future;
 use std::sync::Arc;
 
+use araeplay_api::SubsonicClient;
 use futures_util::StreamExt;
 
 use araeplay_store::{
@@ -288,14 +289,7 @@ impl Core {
                 .filter(|id| !known.contains_key(*id))
                 .cloned()
                 .collect();
-            let answers: Vec<(String, Option<Song>)> = futures_util::stream::iter(asked)
-                .map(|id| {
-                    let call = server.subsonic.get_song(&id);
-                    async move { (id, call.await.ok()) }
-                })
-                .buffer_unordered(MAX_PARALLEL_SONG_REQUESTS)
-                .collect()
-                .await;
+            let answers = fetch_songs(&server.subsonic, asked).await;
             for (id, song) in answers {
                 if let Some(song) = song {
                     known.insert(id, song);
@@ -431,6 +425,23 @@ impl Core {
         .flatten()
     }
 
+    /// The path of the offline file of a cover, when the offline cache holds one. `cover_art` reads that file first. `None` when there is
+    /// none. The call asks the disk.
+    pub async fn cover_art_offline_file(&self, cover_art_id: String) -> Option<String> {
+        let server = self.current_server()?;
+        self.on_runtime(async move {
+            let path =
+                tokio::task::spawn_blocking(move || server.covers.offline_file(&cover_art_id))
+                    .await
+                    .ok()
+                    .flatten();
+            Ok(path.map(|path| path.display().to_string()))
+        })
+        .await
+        .ok()
+        .flatten()
+    }
+
     async fn page<T: Send + 'static>(
         &self,
         entity: LibraryEntity,
@@ -544,4 +555,20 @@ fn read_artist_view(
         stored,
         similar_artists,
     })
+}
+
+/// Ask the server for each song id, at most `MAX_PARALLEL_SONG_REQUESTS` calls at the same time. Each id comes back with the song, or with
+/// `None` when the server gave no song for it.
+pub(crate) async fn fetch_songs(
+    subsonic: &SubsonicClient,
+    ids: Vec<String>,
+) -> Vec<(String, Option<Song>)> {
+    futures_util::stream::iter(ids)
+        .map(|id| {
+            let call = subsonic.get_song(&id);
+            async move { (id, call.await.ok()) }
+        })
+        .buffer_unordered(MAX_PARALLEL_SONG_REQUESTS)
+        .collect()
+        .await
 }

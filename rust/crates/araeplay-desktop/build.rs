@@ -8,6 +8,8 @@ fn main() {
     let mut builder = CxxQtBuilder::new()
         .qt_module("Network")
         .qt_module("Sql")
+        .qt_module("Gui")
+        .qt_module("Quick")
         .file("src/app_entry.rs")
         .file("src/app_shortcuts.rs")
         .file("src/backend.rs")
@@ -15,6 +17,10 @@ fn main() {
         .file("src/library_model.rs")
         .file("src/home_album_list.rs")
         .file("src/artist_info_source.rs")
+        .file("src/search.rs")
+        .file("src/listening_stats.rs")
+        .file("src/cover.rs")
+        .file("src/play_history_core.rs")
         .file("src/sort_options.rs")
         .file("src/stream_format.rs")
         .file("src/playback_modes.rs")
@@ -23,7 +29,9 @@ fn main() {
         .file("src/testing.rs")
         .cpp_file(source_root.join("ui/shim/backendparts.cpp"))
         .cpp_file(source_root.join("ui/shim/sortoptions.h"))
-        .cpp_file(source_root.join("ui/shim/sortoptions.cpp"));
+        .cpp_file(source_root.join("ui/shim/sortoptions.cpp"))
+        .cpp_file(source_root.join("ui/shim/coverprovider.h"))
+        .cpp_file(source_root.join("ui/shim/coverprovider.cpp"));
     println!("cargo:rerun-if-changed=../../../src/ui/shim");
     // SAFETY: the closure only adds an include directory to the compiler call.
     builder = unsafe {

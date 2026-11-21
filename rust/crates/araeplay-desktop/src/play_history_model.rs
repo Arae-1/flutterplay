@@ -390,3 +390,18 @@ impl PlayHistoryModel {
         names
     }
 }
+
+/// The day key of a time, from the glue (the same function the model of the glue uses). The core-fed model of `play_history_core` uses it.
+pub(crate) fn day_key_of(played_at_ms: i64) -> QString {
+    link_day_key(played_at_ms)
+}
+
+/// The text of a day heading, from the glue. The core-fed model uses it.
+pub(crate) fn day_label_of(day_key: &QString) -> QString {
+    link_day_label(day_key)
+}
+
+/// A song as a `Song` value in a QVariant. The core-fed model uses it.
+pub(crate) fn song_variant_of(song: &Song) -> QVariant {
+    song_variant(song)
+}

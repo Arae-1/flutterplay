@@ -12,7 +12,7 @@ use araeplay_platform::{
     AnalysisFrame, AudioPlayer, DiscoveryBrowser, DiscoveryPublisher, Paths, PlayerEvents,
     SecretStore,
 };
-use araeplay_queue::{QueueEntry, RepeatMode};
+use araeplay_queue::{QueueEntry, RepeatMode, ShuffleStyle};
 use araeplay_types::{ApiError, ErrorKind, ItemKind, Song};
 
 pub use araeplay_group::{
@@ -315,6 +315,22 @@ pub struct ScrobbleState {
     pub error: Option<CoreError>,
 }
 
+/// The reason that the song did not play. The UI builds the text from the code and the detail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlayerErrorCode {
+    /// The audio engine reported an error. The detail is its text, with the query of each address removed.
+    Engine,
+    /// No song at the current row has a stream address or a file. The detail is empty.
+    NoPlayableStream,
+}
+
+/// The error of the player. It stays until the current song changes or the user dismisses it (`Command::DismissPlayerError`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlayerError {
+    pub code: PlayerErrorCode,
+    pub detail: String,
+}
+
 /// The state of the player. It is a full value, sent at most 20 times a second.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct PlayerState {
@@ -339,16 +355,22 @@ pub struct PlayerState {
     /// The playback stops after the current song ends. The sleep timer and the user set the flag. The controller clears it
     /// when it stops.
     pub stop_after_current: bool,
+    /// The way that the shuffle puts the songs in order.
+    pub shuffle_style: ShuffleStyle,
+    /// When the queue ends, the core adds similar songs and goes on.
+    pub auto_continue: bool,
+    /// How many times the repeat mode "one" plays the current song again. The value is from 1 to 10.
+    pub repeat_count: i32,
+    /// The last song did not play. `None` when there is no such error.
+    pub error: Option<PlayerError>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoticeCode {
-    /// The player reported an error. The detail is its text.
-    PlayerError,
     /// The queue skipped songs that cannot play. The detail is the number.
     SongsSkipped,
     NoSongCanPlay,
-    /// A pin, a bookmark, or a radio station is not possible in offline mode.
+    /// A pin, a bookmark, a radio station, or a similar song is not possible in offline mode.
     OfflineNotPossible,
     /// The server stored a bookmark. The detail is the id of the song.
     BookmarkSaved,
@@ -378,6 +400,8 @@ pub enum NoticeCode {
     NotAvailableInGroup,
     /// The host controls the queue of the group, so this device cannot play the song.
     HostControlsGroup,
+    /// The server has no song that is like the song or the album of the request.
+    NoSimilarSongs,
 }
 
 /// An event for the user, with a code and the parameters. The UI translates it.
@@ -597,6 +621,8 @@ pub enum Update {
     RadioStationsChanged,
     /// The server refused to create, change, or delete a radio station.
     RadioStationFailed(CoreError),
+    /// The server refused the request for similar songs. The queue stays as it is.
+    SimilarSongsFailed(CoreError),
     Offline(OfflineState),
     Downloads(DownloadsState),
     PinFailed(PinFailure),
@@ -665,8 +691,16 @@ pub enum Command {
     SetSpeed(f64),
     SetShuffle(bool),
     SetRepeat(RepeatMode),
+    /// Set the way that the shuffle puts the songs in order. The play order changes at once when the shuffle is on.
+    SetShuffleStyle(ShuffleStyle),
+    /// Set the flag "auto-continue". When the queue ends, the core adds similar songs and goes on.
+    SetAutoContinue(bool),
+    /// Set how many times the repeat mode "one" plays the current song. The value is limited to the range from 1 to 10.
+    SetRepeatCount(i32),
     /// Set the flag "stop after the current song". The flag ends when the playback stops.
     SetStopAfterCurrent(bool),
+    /// Remove the error of the player (`PlayerState::error`). The error also goes when the current song changes.
+    DismissPlayerError,
     /// Switch the measurement of the audio levels on or off (the visualiser).
     SetAnalysisEnabled(bool),
     /// Ask for the newest levels. The answer comes with `Update::Levels`. A request while the last request has no answer is
@@ -781,6 +815,14 @@ pub enum Command {
     PlayBookmark {
         song: Box<Song>,
         position_ms: i64,
+    },
+    /// Replace the queue with songs that are like the song or the album of `id`, and play from the first one. The server gives
+    /// up to 50 songs. A `seed` (normally the song of `id`) comes first, and the server songs follow without it. The queue stays as
+    /// it is when the server has no similar song (`NoticeCode::NoSimilarSongs`) or refuses the request (`Update::SimilarSongsFailed`).
+    /// Not possible in offline mode. A newer command replaces an older one that waits for the server.
+    PlaySimilar {
+        id: String,
+        seed: Option<Box<Song>>,
     },
     /// Play an internet radio station: the queue gets this one item. The id of the item is the id of the station, or the
     /// address when the id is empty. Not possible in offline mode. A station with an address that is not http or https

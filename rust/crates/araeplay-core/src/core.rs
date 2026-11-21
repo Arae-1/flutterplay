@@ -3,7 +3,7 @@
 //! commands, events of the player, and results of background tasks. A result carries the run number of the attempt that started it,
 //! and the actor drops a result of an old run (`m_connectRun` and `m_run` of the C++ code).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
@@ -50,20 +50,22 @@ use crate::library::LibraryDb;
 use crate::listdiff::ListDiff;
 use crate::lrclib::LrclibClient;
 use crate::lyrics::{LyricsState, OfflineLyricsFetcher};
+use crate::queue_filler::{QueueFiller, bare_song_ids, filled, is_bare, lookup_songs};
 use crate::queue_sync::SyncTimers;
 use crate::quit::{QUIT_WAIT, QuitStep, QuitWait};
 #[cfg(test)]
 use crate::scrobble::ScaledTrackerClock;
 use crate::scrobble::{CoreTrackerClock, ScrobbleAction, ScrobbleTarget, Scrobbler};
+use crate::similar::{SIMILAR_SONG_COUNT, similar_queue};
 use crate::stream_urls::{STREAM_BIT_RATES, normalized_http_url};
 use crate::sync::{LibrarySync, STATE_SYNCED_AT, SyncEvent, now_iso_utc};
 use crate::types::{
     Command, CoreConfig, CoreError, DownloadsState, EqualizerState, ErrorCode, FoundGroup,
     FoundGroupStatus, GroupClock, GroupEvent, GroupMember, GroupQueueItem, GroupRole, GroupSong,
     GroupState, GroupSuggestion, MarkChange, MarkFailure, Notice, NoticeCode, OfflineKind,
-    OfflineState, PinError, PinFailure, PinKind, PinRequest, Platform, PlayerState,
-    ReplayGainSettings, ScrobbleState, SessionPhase, SessionState, SleepTimerState,
-    StoredOfflineSettings, SyncPhase, Update,
+    OfflineState, PinError, PinFailure, PinKind, PinRequest, Platform, PlayerError,
+    PlayerErrorCode, PlayerState, ReplayGainSettings, ScrobbleState, SessionPhase, SessionState,
+    SleepTimerState, SongDetails, StoredOfflineSettings, SyncPhase, Update,
 };
 
 /// The seconds between two writes of the queue to the server while a song plays, if the user sets none.
@@ -75,6 +77,9 @@ const QUEUE_WRITE_INTERVALS: [i32; 5] = [5, 10, 15, 30, 60];
 const PLAYER_UPDATE_INTERVAL: Duration = Duration::from_millis(50);
 /// The shortest time between two notices of a change of the playable songs.
 const LIBRARY_NOTIFY_DELAY: Duration = Duration::from_millis(1000);
+
+/// The number of songs that auto-continue asks the server for (`kAutoContinueSongs` of the C++ code).
+const AUTO_CONTINUE_SONGS: i32 = 50;
 
 /// The handle of the core. It is cheap to clone, and it is `Send` and `Sync`.
 #[derive(Clone)]
@@ -476,6 +481,9 @@ impl Core {
             notify_timer: None,
             notify_pending: false,
             notify_run: 0,
+            similar_run: 0,
+            queue_filler: QueueFiller::default(),
+            player_error: None,
         };
         runtime.spawn(async move {
             actor.start();
@@ -587,6 +595,24 @@ enum Msg {
         song_id: String,
         saved: bool,
         result: ApiResult<()>,
+    },
+    /// The server answered the request for songs of auto-continue. The list can be empty.
+    MoreSongs {
+        epoch: u64,
+        songs: Vec<Song>,
+    },
+    /// The server answered a request for similar songs. `run` tells which request.
+    SimilarDone {
+        epoch: u64,
+        run: u64,
+        seed: Option<Box<Song>>,
+        result: ApiResult<Vec<Song>>,
+    },
+    /// The lookup of the bare songs of the queue ended. `requested` are the ids that the lookup asked for.
+    BareSongsLooked {
+        epoch: u64,
+        requested: Vec<String>,
+        details: SongDetails,
     },
     /// The step timer of the sleep timer ticks.
     SleepTick(u64),
@@ -1005,6 +1031,12 @@ struct Actor {
     notify_timer: Option<JoinHandle<()>>,
     notify_pending: bool,
     notify_run: u64,
+    /// Changes with each request of similar songs. The answer of an older request is dropped.
+    similar_run: u64,
+    /// The lookups of the songs that the queue lacks the data of (see `queue_filler`).
+    queue_filler: QueueFiller,
+    /// The last error of the player. It goes when the current song changes or the user dismisses it.
+    player_error: Option<PlayerError>,
 }
 
 impl Actor {
@@ -1615,12 +1647,16 @@ impl Actor {
                 {
                     sync.on_content_changed();
                 }
+                if edit {
+                    self.request_bare_songs();
+                }
                 self.sleep.on_queue_changed(self.controller.lock().queue());
                 if let Some(diff) = ListDiff::from_queue(diff) {
                     self.send(Update::Queue(diff));
                 }
             }
             ControllerEvent::CurrentSongChanged => {
+                self.player_error = None;
                 self.sleep.on_queue_changed(self.controller.lock().queue());
                 if !self.restoring
                     && let Some(sync) = &mut self.queue_sync
@@ -1634,7 +1670,16 @@ impl Actor {
                 }
             }
             ControllerEvent::ErrorOccurred(detail) => {
-                self.notice(NoticeCode::PlayerError, detail);
+                self.player_error = Some(PlayerError {
+                    code: PlayerErrorCode::Engine,
+                    detail,
+                });
+            }
+            ControllerEvent::NoPlayableStream => {
+                self.player_error = Some(PlayerError {
+                    code: PlayerErrorCode::NoPlayableStream,
+                    detail: String::new(),
+                });
             }
             ControllerEvent::SongsSkipped(count) => {
                 self.notice(NoticeCode::SongsSkipped, count.to_string());
@@ -1656,8 +1701,59 @@ impl Actor {
             ControllerEvent::AnalysisLevels(frame) => self.send(Update::Levels(frame)),
             ControllerEvent::EngineSpeedChanged(speed) => self.scrobbler.set_speed(speed),
             ControllerEvent::CrossfadeTimer(command) => self.crossfade_timer_command(command),
+            ControllerEvent::MoreSongsNeeded(last) => self.find_more_songs(last),
             _ => {}
         }
+    }
+
+    /// Ask for the songs that auto-continue adds after `last`. Similar songs of the artist come first, then random songs.
+    /// Without a server, a radio station, or in offline mode, the queue gets no songs.
+    fn find_more_songs(&self, last: Song) {
+        let server = match &self.server {
+            Some(server)
+                if !last.is_radio() && !self.offline.as_ref().is_some_and(|o| o.is_offline()) =>
+            {
+                Arc::clone(&server.subsonic)
+            }
+            _ => {
+                self.controller.lock().continue_with(Vec::new());
+                return;
+            }
+        };
+        let (commands, epoch) = (self.commands.clone(), self.epoch);
+        self.handle.spawn(async move {
+            let mut songs = Vec::new();
+            if !last.artist_id.is_empty() {
+                songs = server
+                    .get_similar_songs(&last.artist_id, AUTO_CONTINUE_SONGS)
+                    .await
+                    .unwrap_or_default();
+            }
+            // Navidrome has no similar songs without an external source. Then the random songs are the answer.
+            if songs.is_empty() {
+                songs = server
+                    .get_random_songs(AUTO_CONTINUE_SONGS)
+                    .await
+                    .unwrap_or_default();
+            }
+            let _ = commands.send(Msg::MoreSongs { epoch, songs });
+        });
+    }
+
+    /// Add the songs of auto-continue that are not in the queue yet.
+    fn continue_queue(&self, songs: Vec<Song>) {
+        let mut controller = self.controller.lock();
+        let queued: HashSet<String> = controller
+            .queue()
+            .entries()
+            .iter()
+            .map(|entry| entry.song.id.clone())
+            .collect();
+        let fresh = songs
+            .into_iter()
+            .filter(|song| !queued.contains(&song.id))
+            .collect();
+        controller.continue_with(fresh);
     }
 
     fn crossfade_timer_command(&mut self, command: ControllerTimerCommand) {
@@ -1828,6 +1924,10 @@ impl Actor {
             repeat: queue.repeat(),
             crossfade_seconds: controller.crossfade_seconds(),
             stop_after_current: queue.modes().stop_after_current(),
+            shuffle_style: queue.modes().shuffle_style(),
+            auto_continue: queue.modes().auto_continue(),
+            repeat_count: queue.modes().repeat_count(),
+            error: self.player_error.clone(),
         }
     }
 
@@ -1979,6 +2079,7 @@ impl Actor {
             }
             Msg::Sync { run, event } if run == self.sync_run => self.sync_event(event),
             Msg::ScrobbleTick => self.scrobbler.check(),
+            Msg::MoreSongs { epoch, songs } if epoch == self.epoch => self.continue_queue(songs),
             Msg::BookmarkDone {
                 epoch,
                 song_id,
@@ -2011,6 +2112,23 @@ impl Actor {
                     self.send(Update::RadioStationsChanged);
                 }
                 Err(error) => self.send(Update::RadioStationFailed(error.into())),
+            },
+            Msg::BareSongsLooked {
+                epoch,
+                requested,
+                details,
+            } if epoch == self.epoch => self.apply_bare_songs(&requested, details),
+            Msg::SimilarDone {
+                epoch,
+                run,
+                seed,
+                result,
+            } if epoch == self.epoch && run == self.similar_run => match result {
+                Ok(answer) => match similar_queue(seed, answer) {
+                    Some(songs) => self.controller.lock().play_songs(songs, 0),
+                    None => self.notice(NoticeCode::NoSimilarSongs, String::new()),
+                },
+                Err(error) => self.send(Update::SimilarSongsFailed(error.into())),
             },
             Msg::CrossfadeTick => self.controller.lock().on_crossfade_tick(),
             Msg::SleepTick(run) if run == self.sleep_tick_run => {
@@ -2225,6 +2343,7 @@ impl Actor {
                 }
             }
             Command::PlayIndex(row) => self.controller.lock().play_index(row),
+            Command::DismissPlayerError => self.player_error = None,
             Command::Pause => self.controller.lock().pause(),
             Command::Resume => self.controller.lock().play(),
             Command::TogglePlayPause => self.controller.lock().toggle_play_pause(),
@@ -2241,6 +2360,23 @@ impl Actor {
             }
             Command::SetRepeat(repeat) => {
                 self.controller.lock().set_repeat(repeat);
+                self.sleep.on_queue_changed(self.controller.lock().queue());
+            }
+            // A new style rebuilds the play order when the shuffle is on, so the next song can change.
+            Command::SetShuffleStyle(style) => {
+                self.controller
+                    .lock()
+                    .mutate_queue(|queue| queue.set_shuffle_style(style));
+                self.sleep.on_queue_changed(self.controller.lock().queue());
+            }
+            Command::SetAutoContinue(auto_continue) => self
+                .controller
+                .lock()
+                .mutate_queue(|queue| queue.set_auto_continue(auto_continue)),
+            Command::SetRepeatCount(count) => {
+                self.controller
+                    .lock()
+                    .mutate_queue(|queue| queue.set_repeat_count(count));
                 self.sleep.on_queue_changed(self.controller.lock().queue());
             }
             // The actor does not set `stop_flag_seen` here: `check_stop_flag` tells the sleep timer about the change.
@@ -2433,6 +2569,7 @@ impl Actor {
             } => self.update_radio_station(id, &name, &stream_url, &home_page_url),
             Command::DeleteRadioStation { id } => self.delete_radio_station(id),
             Command::PlayBookmark { song, position_ms } => self.play_bookmark(*song, position_ms),
+            Command::PlaySimilar { id, seed } => self.play_similar(id, seed),
             Command::StartSleepTimer { minutes } => {
                 self.sleep.start_minutes(
                     minutes,
@@ -2779,6 +2916,7 @@ impl Actor {
         let library = Arc::new(library);
         server.library = Some(Arc::clone(&library));
         self.epoch += 1;
+        self.queue_filler.reset();
         self.bind_writes(&mut server, &library);
         self.shared.set(Some(Arc::new(ServerHandles {
             subsonic: Arc::clone(&server.subsonic),
@@ -3215,6 +3353,73 @@ impl Actor {
         self.controller.lock().play_songs(vec![song], 0);
     }
 
+    /// The bare songs of the queue get their data (`queue_filler`). Called after each change of the rows, as the queue does
+    /// its `contentChanged`. Without a server every song is missing.
+    fn request_bare_songs(&mut self) {
+        let ids = bare_song_ids(self.controller.lock().queue());
+        let requested = self.queue_filler.begin(ids);
+        if requested.is_empty() {
+            return;
+        }
+        let Some(server) = &self.server else {
+            self.queue_filler.end(
+                &requested,
+                &SongDetails {
+                    found: Vec::new(),
+                    missing: requested.clone(),
+                },
+            );
+            return;
+        };
+        let (library, subsonic) = (server.library.clone(), Arc::clone(&server.subsonic));
+        let (commands, epoch) = (self.commands.clone(), self.epoch);
+        self.handle.spawn(async move {
+            let details = lookup_songs(library, subsonic, requested.clone()).await;
+            let _ = commands.send(Msg::BareSongsLooked {
+                epoch,
+                requested,
+                details,
+            });
+        });
+    }
+
+    /// Write the data of the found songs into the bare entries of the queue. An entry that has its data already stays as it is.
+    fn apply_bare_songs(&mut self, requested: &[String], details: SongDetails) {
+        self.queue_filler.end(requested, &details);
+        for known in &details.found {
+            self.controller.lock().mutate_queue(|queue| {
+                queue.update_song(&known.id, |song| {
+                    if is_bare(song) {
+                        *song = filled(&song.clone(), known);
+                    }
+                });
+            });
+        }
+    }
+
+    /// "Play similar": ask the server for the songs that are like `id`. The answer replaces the queue (see `similar_queue`).
+    /// The check of the client and of the offline mode comes first, like the other requests that write to the server.
+    fn play_similar(&mut self, id: String, seed: Option<Box<Song>>) {
+        if id.is_empty() {
+            return;
+        }
+        let Some(client) = self.client_for_write() else {
+            return;
+        };
+        self.similar_run += 1;
+        let (commands, epoch, run) = (self.commands.clone(), self.epoch, self.similar_run);
+        let call = client.get_similar_songs(&id, SIMILAR_SONG_COUNT);
+        self.handle.spawn(async move {
+            let result = call.await;
+            let _ = commands.send(Msg::SimilarDone {
+                epoch,
+                run,
+                seed,
+                result,
+            });
+        });
+    }
+
     fn play_bookmark(&mut self, song: Song, position_ms: i64) {
         if self
             .group
@@ -3629,6 +3834,7 @@ impl Actor {
         self.pending_pin = None;
         self.session.awaiting_server = false;
         self.epoch += 1;
+        self.queue_filler.reset();
         self.session.last_sync = None;
         self.session.sync_error = None;
         self.library_changed();

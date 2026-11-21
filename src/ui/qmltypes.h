@@ -26,6 +26,9 @@
 #define ARAEPLAY_RUST_ARTISTINFOSOURCE
 #define ARAEPLAY_RUST_PLAYBACKMODES
 #define ARAEPLAY_RUST_PLAYQUEUEMODEL
+#define ARAEPLAY_RUST_SEARCH
+#define ARAEPLAY_RUST_LISTENINGSTATS
+#define ARAEPLAY_RUST_PLAYHISTORYMODEL
 
 // The headers that cxx-qt writes for the Rust objects (crate araeplay_desktop).
 #include "araeplay_desktop/src/backend.cxxqt.h"
@@ -34,6 +37,9 @@
 #include "araeplay_desktop/src/home_album_list.cxxqt.h"
 #include "araeplay_desktop/src/artist_info_source.cxxqt.h"
 #include "araeplay_desktop/src/app_shortcuts.cxxqt.h"
+#include "araeplay_desktop/src/search.cxxqt.h"
+#include "araeplay_desktop/src/listening_stats.cxxqt.h"
+#include "araeplay_desktop/src/play_history_core.cxxqt.h"
 #include "araeplay_desktop/src/stream_format.cxxqt.h"
 #include "araeplay_desktop/src/playback_modes.cxxqt.h"
 #include "araeplay_desktop/src/play_queue_model.cxxqt.h"
@@ -167,12 +173,22 @@ struct ArtistInfoSourceForeign {
 };
 #endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_PLAYHISTORYMODEL)
+/// The list of the plays for the page "History". The page makes the object and gives it the session. The class is a Rust object that
+/// reads through the core.
+struct PlayHistoryModelForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::PlayHistoryCoreModel)
+    QML_NAMED_ELEMENT(PlayHistoryModel)
+};
+#else
 /// The list of the plays for the page "History". The page makes the object and gives it the session. The class is a Rust object.
 struct PlayHistoryModelForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::PlayHistoryModel)
     QML_NAMED_ELEMENT(PlayHistoryModel)
 };
+#endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_LIBRARYSERVICE)
 /// The cache of the library. The class is a Rust object. It only tells the models that the cache changed.
@@ -452,7 +468,24 @@ public:
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_LISTENINGSTATS)
-// S10: the Rust class of ListeningStats replaces the C++ class here.
+/// The listening statistics of the user. The class is a Rust object; the engine makes it, as the C++ class.
+struct ListeningStatsForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::ListeningStats)
+    QML_NAMED_ELEMENT(ListeningStats)
+    QML_SINGLETON
+    QML_EXTENDED(Araeplay::ListeningStatsEnums)
+
+public:
+    /// The application makes the statistics and sets it here before it loads the QML.
+    inline static Araeplay::Rust::ListeningStats *instance = nullptr;
+
+    static Araeplay::Rust::ListeningStats *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
 #else
 struct ListeningStatsForeign {
     Q_GADGET
@@ -619,7 +652,24 @@ public:
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SEARCH)
-// S10: the Rust class of Search replaces the C++ class here.
+/// The search of the library. The class is a Rust object; the engine makes it, as the C++ class.
+struct SearchForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::Search)
+    QML_NAMED_ELEMENT(Search)
+    QML_SINGLETON
+    QML_EXTENDED(Araeplay::SearchEnums)
+
+public:
+    /// The application makes the search and sets it here before it loads the QML.
+    inline static Araeplay::Rust::Search *instance = nullptr;
+
+    static Araeplay::Rust::Search *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
 #else
 struct SearchForeign {
     Q_GADGET
