@@ -57,6 +57,8 @@ mod ffi {
         /// Like `prepare_test_app`, with the scripted audio player instead of the silent one. The test plays the part of the engine with
         /// the functions `scripted_*`.
         fn prepare_test_app_scripted(data_dir: &str, cache_dir: &str, wallet: &TestWallet);
+        /// True when the secondary player (the crossfade deck) got these equalizer settings last.
+        fn secondary_equalizer_is(enabled: bool, preamp_db: f64, gains_db: &[f64]) -> bool;
         /// The engine finishes the song that plays. With a next file set, the next file starts (gapless).
         fn scripted_finish_song();
         /// The engine fails the song that plays, with a text.
@@ -95,6 +97,8 @@ mod ffi {
 
         /// Send a replace of the queue to the views, as the core does. `spec` is a list of song ids, comma-separated ("a,b,c").
         fn play_queue_feed_reset(spec: &str);
+        /// The play order of the queue, as the rows of the queue in order (separated by commas).
+        fn play_queue_feed_order(rows: &str);
         /// Send an insert of songs at a row.
         fn play_queue_feed_insert(at: i32, spec: &str);
         /// Send the removal of rows.
@@ -171,6 +175,20 @@ mod ffi {
         fn library_star_song(song_id: &str) -> bool;
         /// The song of the library cache as a Song value. Invalid when the library has no such song.
         fn library_song(song_id: &str) -> QVariant;
+        /// True when the last state that the core sent for the equalizer has these values.
+        fn equalizer_core_is(
+            enabled: bool,
+            auto_headroom: bool,
+            preamp_db: f64,
+            gains_db: &[f64],
+        ) -> bool;
+        /// True when the last state that the core sent for ReplayGain has these values (the mode number 0 to 3).
+        fn replay_gain_core_is(
+            mode: i32,
+            preamp_db: f64,
+            fallback_db: f64,
+            prevent_clipping: bool,
+        ) -> bool;
         /// The star text of an item of the library cache (0 song, 1 album, 2 artist). Empty when it is not starred.
         fn library_starred_at(kind: i32, id: &str) -> String;
         /// The rating of a song in the library cache. 0 when there is none.
@@ -186,16 +204,24 @@ mod ffi {
 static QUEUE_MIRROR: Mutex<Vec<QueueEntry>> = Mutex::new(Vec::new());
 static NEXT_ENTRY_ID: AtomicU64 = AtomicU64::new(1);
 
+/// The entries of a spec: a list of song ids separated by commas. An id may have a length after a colon ("s1:200000"), in milliseconds.
 fn entries_of(spec: &str) -> Vec<QueueEntry> {
     spec.split(',')
-        .filter(|id| !id.is_empty())
-        .map(|id| QueueEntry {
-            id: NEXT_ENTRY_ID.fetch_add(1, Ordering::Relaxed),
-            song: Song {
-                id: id.to_owned(),
-                title: format!("Title {id}"),
-                ..Song::default()
-            },
+        .filter(|item| !item.is_empty())
+        .map(|item| {
+            let (id, duration_ms) = match item.split_once(':') {
+                Some((id, ms)) => (id, ms.parse().unwrap_or(0)),
+                None => (item, 0),
+            };
+            QueueEntry {
+                id: NEXT_ENTRY_ID.fetch_add(1, Ordering::Relaxed),
+                song: Song {
+                    id: id.to_owned(),
+                    title: format!("Title {id}"),
+                    duration_ms,
+                    ..Song::default()
+                },
+            }
         })
         .collect()
 }
@@ -239,6 +265,18 @@ fn play_queue_feed_move(from: i32, to: i32, count: i32) {
             count: count as usize,
         });
     }
+}
+
+/// The play order of the queue: the rows of the spec, in order, as the entry ids of the queue (see `Update::QueueOrder`).
+fn play_queue_feed_order(rows: &str) {
+    let ids: Vec<u64> = {
+        let mirror = lock(&QUEUE_MIRROR);
+        rows.split(',')
+            .filter_map(|row| row.parse::<usize>().ok())
+            .filter_map(|row| mirror.get(row).map(|entry| entry.id))
+            .collect()
+    };
+    global().dispatch(&Update::QueueOrder(ids));
 }
 
 fn play_queue_feed_change(at: i32, rating: i32, starred_at: &str) {
@@ -489,11 +527,18 @@ fn prepare_test_app(data_dir: &str, cache_dir: &str, wallet: &TestWallet) {
         cache_dir,
         wallet,
         Box::new(|_events| Arc::new(SilentPlayer)),
+        None,
     );
 }
 
 fn prepare_test_app_scripted(data_dir: &str, cache_dir: &str, wallet: &TestWallet) {
-    prepare_with_player(data_dir, cache_dir, wallet, scripted_player::factory());
+    prepare_with_player(
+        data_dir,
+        cache_dir,
+        wallet,
+        scripted_player::factory(),
+        Some(scripted_player::secondary_factory()),
+    );
 }
 
 fn scripted_finish_song() {
@@ -521,7 +566,10 @@ fn prepare_with_player(
     cache_dir: &str,
     wallet: &TestWallet,
     player: PlayerFactory,
+    secondary: Option<PlayerFactory>,
 ) {
+    crate::equalizer::forget_last_core();
+    crate::replay_gain::forget_last_core();
     *lock(&DATA_DIR) = Some(PathBuf::from(data_dir));
     runtime::prepare(
         CoreConfig {
@@ -538,7 +586,7 @@ fn prepare_with_player(
             }),
             secrets: Arc::new(WalletStore(Arc::clone(&wallet.state))),
             player,
-            secondary_player: None,
+            secondary_player: secondary,
             transport: None,
             group: None,
         },
@@ -843,6 +891,36 @@ fn library_star_song(song_id: &str) -> bool {
         id: song_id.to_string(),
     });
     true
+}
+
+fn equalizer_core_is(enabled: bool, auto_headroom: bool, preamp_db: f64, gains_db: &[f64]) -> bool {
+    let Some(settings) = crate::equalizer::last_core_settings() else {
+        return false;
+    };
+    settings.enabled == enabled
+        && settings.auto_headroom == auto_headroom
+        && settings.preamp_db == preamp_db
+        && settings.gains_db.len() == gains_db.len()
+        && settings.gains_db.iter().zip(gains_db).all(|(a, b)| a == b)
+}
+
+fn replay_gain_core_is(
+    mode: i32,
+    preamp_db: f64,
+    fallback_db: f64,
+    prevent_clipping: bool,
+) -> bool {
+    let Some(settings) = crate::replay_gain::last_core_settings() else {
+        return false;
+    };
+    araeplay_desktop_logic::replay_gain::mode_number(settings.mode) == mode
+        && settings.preamp_db == preamp_db
+        && settings.fallback_db == fallback_db
+        && settings.prevent_clipping == prevent_clipping
+}
+
+fn secondary_equalizer_is(enabled: bool, preamp_db: f64, gains_db: &[f64]) -> bool {
+    crate::scripted_player::secondary_equalizer_is(enabled, preamp_db, gains_db)
 }
 
 /// The clock of the scrobbling tests. It is the real clock until a test turns the fake clock on. The fake clock stands still until a

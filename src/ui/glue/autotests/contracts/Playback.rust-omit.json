@@ -1,30 +1,4 @@
 {
-    "omit": [
-        {
-            "name": "schedule",
-            "kind": "property",
-            "reason": "ported by S14; wired when S14 is merged. The lengths and the start times of the queue (QueueSchedule) are C++ objects until then."
-        },
-        {
-            "name": "sharing",
-            "kind": "property",
-            "reason": "ported by S14; wired when S14 is merged. The export and the import of the queue (QueueSharing) are C++ objects until then."
-        },
-        {
-            "name": "equalizer",
-            "kind": "property",
-            "reason": "ported by S14; wired when S14 is merged. The equalizer (Equalizer) is a C++ object until then."
-        },
-        {
-            "name": "replayGain",
-            "kind": "property",
-            "reason": "ported by S14; wired when S14 is merged. The ReplayGain object is a C++ object until then."
-        },
-        {
-            "name": "currentLinks",
-            "kind": "property",
-            "reason": "ported by S14; wired when S14 is merged. The links of the current song (SongLinks) are a C++ object until then."
-        }
-    ],
+    "omit": [],
     "add": []
 }

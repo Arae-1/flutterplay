@@ -348,6 +348,46 @@ fn song_details_name_the_ids_that_nobody_has() {
     assert_eq!(details.missing, ["x", "y"]);
 }
 
+// The share lookup of a queue code (`Core::share_lookup`).
+
+#[test]
+fn share_lookup_uses_the_cache_first_and_counts_the_answers() {
+    let transport = RecordingTransport::ok();
+    transport.route(
+        "getSong",
+        r#"{"subsonic-response":{"status":"ok","version":"1.16.1","song":{"id":"far","title":"From the server"}}}"#,
+    );
+    let harness = Harness::connected(Arc::clone(&transport));
+    seed(&harness, |store| {
+        store.upsert_songs(&[group_song("near")], 1)
+    });
+    let ids = ["near", "far"].map(str::to_owned).to_vec();
+    let lookup = block_on(harness.core.share_lookup(ids)).expect("the lookup");
+    let mut found: Vec<&str> = lookup.found.iter().map(|s| s.id.as_str()).collect();
+    found.sort_unstable();
+    assert_eq!(found, ["far", "near"]);
+    // The cache held one id and the server answered one request.
+    assert_eq!(lookup.resolved, 2);
+    assert_eq!(transport.queries_of("getSong").len(), 1);
+}
+
+#[test]
+fn share_lookup_stops_after_a_few_answers_that_say_not_found() {
+    let transport = RecordingTransport::ok();
+    transport.route(
+        "getSong",
+        r#"{"subsonic-response":{"status":"failed","version":"1.16.1","error":{"code":70,"message":"Data not found"}}}"#,
+    );
+    let harness = Harness::connected(Arc::clone(&transport));
+    let ids: Vec<String> = (0..40).map(|i| format!("x{i}")).collect();
+    let lookup = block_on(harness.core.share_lookup(ids)).expect("the lookup");
+    assert!(lookup.found.is_empty());
+    // Twenty answers in a row say not found. At most five requests were already on the way.
+    let requests = transport.queries_of("getSong").len();
+    assert!((20..26).contains(&requests), "requests: {requests}");
+    assert_eq!(lookup.resolved, requests);
+}
+
 // The search.
 
 const SEARCH_ANSWER: &str = r#"{"subsonic-response":{"status":"ok","version":"1.16.1","searchResult3":{"artist":[{"id":"ar1","name":"Hit Artist"}],"album":[{"id":"al1","name":"Hit Album"}],"song":[{"id":"s1","title":"Hit One"}]}}}"#;

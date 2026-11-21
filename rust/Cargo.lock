@@ -133,6 +133,7 @@ version = "0.1.0"
 dependencies = [
  "araeplay_core",
  "araeplay_platform",
+ "araeplay_playback",
  "araeplay_queue",
  "araeplay_store",
  "araeplay_types",

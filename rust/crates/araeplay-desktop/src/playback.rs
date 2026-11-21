@@ -40,8 +40,10 @@ use crate::qt_support::variant::VariantMap;
 use crate::runtime;
 use crate::search::block_on_core;
 use ffi::{
-    GroupPlayback, PlayQueueModel, PlaybackController, cannot_play_text, make_play_queue_model,
-    make_playback_controller, make_playback_modes, no_similar_songs_text, no_song_can_play_text,
+    Equalizer, GroupPlayback, PlayQueueModel, PlaybackController, QueueSchedule, QueueSharing,
+    ReplayGain, SongLinks, cannot_play_text, make_equalizer, make_play_queue_model,
+    make_playback_controller, make_playback_modes, make_queue_schedule, make_queue_sharing,
+    make_replay_gain, make_song_links, no_similar_songs_text, no_song_can_play_text,
     not_available_offline_text, offline_skipped_text, similar_songs_failed_text,
 };
 
@@ -71,6 +73,21 @@ pub(crate) mod ffi {
         include!("araeplay_desktop/src/playback_modes.cxxqt.h");
         #[namespace = "Araeplay::Rust"]
         type PlaybackModes;
+        include!("araeplay_desktop/src/equalizer.cxxqt.h");
+        #[namespace = "Araeplay::Rust"]
+        type Equalizer;
+        include!("araeplay_desktop/src/replay_gain.cxxqt.h");
+        #[namespace = "Araeplay::Rust"]
+        type ReplayGain;
+        include!("araeplay_desktop/src/song_links.cxxqt.h");
+        #[namespace = "Araeplay::Rust"]
+        type SongLinks;
+        include!("araeplay_desktop/src/queue_schedule.cxxqt.h");
+        #[namespace = "Araeplay::Rust"]
+        type QueueSchedule;
+        include!("araeplay_desktop/src/queue_sharing.cxxqt.h");
+        #[namespace = "Araeplay::Rust"]
+        type QueueSharing;
         include!("ui/shim/playback.h");
         #[namespace = "Araeplay"]
         type GroupPlayback;
@@ -89,6 +106,19 @@ pub(crate) mod ffi {
         ) -> *mut PlayQueueModel;
         #[rust_name = "make_playback_modes"]
         unsafe fn makePlaybackModes(parent: *mut Playback) -> *mut PlaybackModes;
+        #[rust_name = "make_equalizer"]
+        unsafe fn makeEqualizer(parent: *mut Playback) -> *mut Equalizer;
+        #[rust_name = "make_queue_schedule"]
+        unsafe fn makeQueueSchedule(parent: *mut Playback) -> *mut QueueSchedule;
+        #[rust_name = "make_queue_sharing"]
+        unsafe fn makeQueueSharing(parent: *mut Playback) -> *mut QueueSharing;
+        #[rust_name = "make_replay_gain"]
+        unsafe fn makeReplayGain(parent: *mut Playback) -> *mut ReplayGain;
+        #[rust_name = "make_song_links"]
+        unsafe fn makeSongLinks(
+            parent: *mut Playback,
+            controller: *mut PlaybackController,
+        ) -> *mut SongLinks;
 
         #[rust_name = "is_song"]
         fn isSong(value: &QVariant) -> bool;
@@ -126,6 +156,11 @@ pub(crate) mod ffi {
         #[namespace = "Araeplay::Rust"]
         #[qproperty(*mut PlaybackController, controller, READ)]
         #[qproperty(*mut PlayQueueModel, queue, READ)]
+        #[qproperty(*mut QueueSchedule, schedule, READ)]
+        #[qproperty(*mut QueueSharing, sharing, READ)]
+        #[qproperty(*mut Equalizer, equalizer, READ)]
+        #[qproperty(*mut ReplayGain, replay_gain, READ)]
+        #[qproperty(*mut SongLinks, current_links, READ)]
         #[qproperty(*mut GroupPlayback, group, READ)]
         #[qproperty(i32, max_stream_bit_rate, READ = max_stream_bit_rate_value, WRITE = set_max_stream_bit_rate, NOTIFY = max_stream_bit_rate_changed)]
         #[qproperty(QList_i32, stream_bit_rates, READ = stream_bit_rates_value, CONSTANT)]
@@ -226,6 +261,14 @@ pub struct PlaybackRust {
     queue: *mut PlayQueueModel,
     /// The group is not ported yet (S23). It stays null, as the C++ class has it before the group starts.
     group: *mut GroupPlayback,
+    /// The times of the queue and the sharing of the queue: children of the player.
+    schedule: *mut QueueSchedule,
+    sharing: *mut QueueSharing,
+    /// The equalizer and the ReplayGain options of the player: children that the application shows on its settings page.
+    equalizer: *mut Equalizer,
+    replay_gain: *mut ReplayGain,
+    /// The links of the current song (the artist and the album of the song for the links of the pages).
+    current_links: *mut SongLinks,
     /// True in offline mode (the offline state of the core).
     offline: bool,
     /// The latest player state of the core. The list actions read the shuffle switch and the style from it.
@@ -248,6 +291,11 @@ impl Default for PlaybackRust {
             controller: std::ptr::null_mut(),
             queue: std::ptr::null_mut(),
             group: std::ptr::null_mut(),
+            schedule: std::ptr::null_mut(),
+            sharing: std::ptr::null_mut(),
+            equalizer: std::ptr::null_mut(),
+            replay_gain: std::ptr::null_mut(),
+            current_links: std::ptr::null_mut(),
             offline: false,
             player: PlayerMirror::default(),
             max_stream_bit_rate: 0,
@@ -763,11 +811,17 @@ impl cxx_qt::Initialize for Playback {
         };
         // SAFETY: `this` is the object in its constructor. The children are made as its children, as the C++ class makes its objects.
         // The modes first: the queue holds them. Each child sets its command forwarder and takes the updates of the core (C++ makers).
-        let (controller, queue) = unsafe {
+        let (controller, queue, schedule, sharing, equalizer, replay_gain, current_links) = unsafe {
             let modes = make_playback_modes(this);
+            let controller = make_playback_controller(this);
             (
-                make_playback_controller(this),
+                controller,
                 make_play_queue_model(this, modes),
+                make_queue_schedule(this),
+                make_queue_sharing(this),
+                make_equalizer(this),
+                make_replay_gain(this),
+                make_song_links(this, controller),
             )
         };
         let registration = subscribe(self.qt_thread(), playback_delta, apply_feeds);
@@ -775,6 +829,11 @@ impl cxx_qt::Initialize for Playback {
         let state = CxxQtType::rust_mut(self.as_mut()).get_mut();
         state.controller = controller;
         state.queue = queue;
+        state.schedule = schedule;
+        state.sharing = sharing;
+        state.equalizer = equalizer;
+        state.replay_gain = replay_gain;
+        state.current_links = current_links;
         state.lists = Some(lists);
         state.registration = Some(registration);
     }

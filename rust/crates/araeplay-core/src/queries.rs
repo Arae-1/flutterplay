@@ -17,7 +17,9 @@ use araeplay_types::{
 };
 
 use crate::core::{Core, ServerHandles};
-use crate::types::{ArtistInfoView, CoreError, ErrorCode, HomeAlbums, PageRequest, SongDetails};
+use crate::types::{
+    ArtistInfoView, CoreError, ErrorCode, HomeAlbums, PageRequest, ShareLookup, SongDetails,
+};
 
 /// The number of albums in a list of the Home page.
 pub const HOME_LIST_SIZE: i32 = 20;
@@ -307,6 +309,75 @@ impl Core {
         .await
     }
 
+    /// Look up the ids of a shared queue or playlist (C++ `QueueSharing`). The cache answers first. The server answers for the ids that
+    /// the cache lacks: at most `SHARE_MAX_LOOKUPS` requests, `SHARE_MAX_PARALLEL` at the same time. A request that says "not found" counts
+    /// as a failure; after `SHARE_MAX_FAILURES_IN_ROW` of them in a row, and in offline mode, the lookup stops asking. The ids that were
+    /// not asked are not found. A failure of the connection ends the whole lookup with an error. Without a server the call fails.
+    pub async fn share_lookup(&self, ids: Vec<String>) -> Result<ShareLookup, CoreError> {
+        let mut wanted: Vec<String> = Vec::new();
+        for id in ids {
+            if !id.is_empty() && !wanted.contains(&id) {
+                wanted.push(id);
+            }
+        }
+        let Some(server) = self.current_server() else {
+            return Err(CoreError::new(ErrorCode::NoServer, "No server is set up."));
+        };
+        self.on_runtime(async move {
+            let request = wanted.clone();
+            let mut known: std::collections::HashMap<String, Song> = server
+                .library
+                .run(move |store| store.songs_by_ids(&request))
+                .await?
+                .into_iter()
+                .map(|song| (song.id.clone(), song))
+                .collect();
+            let mut resolved = known.len();
+            let pending: Vec<String> = wanted
+                .iter()
+                .filter(|id| !known.contains_key(*id))
+                .cloned()
+                .collect();
+            let mut limit = pending.len().min(SHARE_MAX_LOOKUPS);
+            let mut next = 0usize;
+            let mut failures_in_row = 0usize;
+            let mut running = futures_util::stream::FuturesUnordered::new();
+            loop {
+                while running.len() < SHARE_MAX_PARALLEL && next < limit {
+                    let id = pending[next].clone();
+                    next += 1;
+                    let call = server.subsonic.get_song(&id);
+                    running.push(async move { (id, call.await) });
+                }
+                let Some((id, answer)) = running.next().await else {
+                    break;
+                };
+                resolved += 1;
+                match answer {
+                    Ok(song) => {
+                        known.insert(id, song);
+                        failures_in_row = 0;
+                    }
+                    Err(error) if error.kind == araeplay_types::ErrorKind::Offline => {
+                        limit = next;
+                    }
+                    Err(error) if error.kind == araeplay_types::ErrorKind::Server => {
+                        failures_in_row += 1;
+                        if failures_in_row >= SHARE_MAX_FAILURES_IN_ROW {
+                            limit = next;
+                        }
+                    }
+                    Err(error) => {
+                        return Err(CoreError::new(ErrorCode::Api(error.kind), error.detail));
+                    }
+                }
+            }
+            let found = wanted.iter().filter_map(|id| known.remove(id)).collect();
+            Ok(ShareLookup { found, resolved })
+        })
+        .await
+    }
+
     /// Search for artists, albums, and songs, at most 30 of each kind. An empty text gives an empty result.
     /// Online the server answers, and the songs keep the order of the server: the caller sorts them with `araeplay_store::sort_songs`
     /// when the sort changes, without a new request. In offline mode the library cache answers, with only the items that are ready
@@ -556,6 +627,13 @@ fn read_artist_view(
         similar_artists,
     })
 }
+
+/// The most server requests of one share lookup (`Core::share_lookup`). The ids beyond this number are not asked.
+pub const SHARE_MAX_LOOKUPS: usize = 500;
+/// The most server requests of one share lookup that run at the same time.
+pub const SHARE_MAX_PARALLEL: usize = 6;
+/// The number of answers in a row that say "not found" (an API error) after which a share lookup stops asking.
+pub const SHARE_MAX_FAILURES_IN_ROW: usize = 20;
 
 /// Ask the server for each song id, at most `MAX_PARALLEL_SONG_REQUESTS` calls at the same time. Each id comes back with the song, or with
 /// `None` when the server gave no song for it.

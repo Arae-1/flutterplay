@@ -29,6 +29,8 @@
 #define ARAEPLAY_RUST_SEARCH
 #define ARAEPLAY_RUST_LISTENINGSTATS
 #define ARAEPLAY_RUST_PLAYHISTORYMODEL
+#define ARAEPLAY_RUST_EQUALIZER
+#define ARAEPLAY_RUST_REPLAYGAIN
 #define ARAEPLAY_RUST_PLAYBACK
 #define ARAEPLAY_RUST_ANNOTATIONS
 #define ARAEPLAY_RUST_PLAYLISTS
@@ -37,6 +39,8 @@
 #define ARAEPLAY_RUST_SCROBBLER
 #define ARAEPLAY_RUST_SLEEPTIMER
 #define ARAEPLAY_RUST_LYRICS
+#define ARAEPLAY_RUST_QUEUESCHEDULE
+#define ARAEPLAY_RUST_QUEUESHARING
 
 // The headers that cxx-qt writes for the Rust objects (crate araeplay_desktop).
 #include "araeplay_desktop/src/backend.cxxqt.h"
@@ -48,6 +52,10 @@
 #include "araeplay_desktop/src/search.cxxqt.h"
 #include "araeplay_desktop/src/listening_stats.cxxqt.h"
 #include "araeplay_desktop/src/play_history_core.cxxqt.h"
+#include "araeplay_desktop/src/equalizer.cxxqt.h"
+#include "araeplay_desktop/src/queue_schedule.cxxqt.h"
+#include "araeplay_desktop/src/queue_sharing.cxxqt.h"
+#include "araeplay_desktop/src/replay_gain.cxxqt.h"
 #include "araeplay_desktop/src/stream_format.cxxqt.h"
 #include "araeplay_desktop/src/playback_modes.cxxqt.h"
 #include "araeplay_desktop/src/play_queue_model.cxxqt.h"
@@ -274,7 +282,12 @@ struct PlaybackControllerForeign {
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_EQUALIZER)
-// S14: the Rust class of Equalizer replaces the C++ class here.
+/// The equalizer belongs to the playback object. The class is a Rust object.
+struct EqualizerForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::Equalizer)
+    QML_ANONYMOUS
+};
 #else
 struct EqualizerForeign {
     Q_GADGET
@@ -284,7 +297,12 @@ struct EqualizerForeign {
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_REPLAYGAIN)
-// S14: the Rust class of ReplayGain replaces the C++ class here.
+/// The ReplayGain options belong to the playback object. The class is a Rust object.
+struct ReplayGainForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::ReplayGain)
+    QML_ANONYMOUS
+};
 #else
 struct ReplayGainForeign {
     Q_GADGET
@@ -313,7 +331,12 @@ struct PlayQueueModelForeign {
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_QUEUESCHEDULE)
-// S14: the Rust class of QueueSchedule replaces the C++ class here.
+/// The times of the queue belong to the playback object. The class is a Rust object.
+struct QueueScheduleForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::QueueSchedule)
+    QML_ANONYMOUS
+};
 #else
 struct QueueScheduleForeign {
     Q_GADGET
@@ -323,7 +346,13 @@ struct QueueScheduleForeign {
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_QUEUESHARING)
-// S14: the Rust class of QueueSharing replaces the C++ class here.
+/// The queue sharing belongs to the playback object. The class is a Rust object; its enums come from the Rust class.
+struct QueueSharingForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::QueueSharing)
+    QML_NAMED_ELEMENT(QueueSharing)
+    QML_UNCREATABLE("The queue sharing belongs to the playback object.")
+};
 #else
 /// The enums of the state and the modes are used in QML.
 struct QueueSharingForeign {

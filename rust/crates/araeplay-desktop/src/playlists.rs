@@ -28,11 +28,14 @@ use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QList, QMap, QMapPair_QString_QVariant, QString, QUrl, QVariant};
 
 use ffi::{
-    copy_to_clipboard, file_cannot_be_written_text, local_path_of, playlist_code_copied_text,
+    copy_to_clipboard, file_cannot_be_written_text, playlist_code_copied_text,
     playlist_created_text, playlist_deleted_text, playlist_private_text, playlist_renamed_text,
-    playlist_saved_text, playlist_shared_text, playlist_song_id, queue_code_error_text,
-    song_removed_text, songs_added_text,
+    playlist_saved_text, playlist_shared_text, playlist_song_id, song_removed_text,
+    songs_added_text,
 };
+
+// The texts of a queue code and the path of a file URL are shared with the object QueueSharing. The C++ function has one bridge.
+pub(crate) use ffi::{local_path_of, queue_code_error_text};
 
 use crate::backend::translate;
 use crate::library_model::playlist_gadget;

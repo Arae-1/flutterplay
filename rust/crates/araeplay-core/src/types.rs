@@ -753,6 +753,9 @@ pub enum Update {
     },
     MarkFailed(MarkFailure),
     Queue(ListDiff<QueueEntry>),
+    /// The ids of the entries after the current song, in the order in which they play (the shuffle and the style of the queue give it).
+    /// The core sends it after a change of the queue, of the current song, or of the shuffle.
+    QueueOrder(Vec<u64>),
     /// The library cache changed. The UI pulls its pages again.
     LibraryChanged {
         revision: u64,
@@ -1135,6 +1138,15 @@ pub struct ArtistInfoView {
     pub stored: araeplay_store::StoredArtistInfo,
     /// The similar artists that the library has, in the order of the information. The artist itself is left out.
     pub similar_artists: Vec<araeplay_types::Artist>,
+}
+
+/// The answer of `Core::share_lookup`: the songs that the cache or the server gave, and the number of ids that are done.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ShareLookup {
+    /// One song for each id that was found, in no order.
+    pub found: Vec<araeplay_types::Song>,
+    /// The ids that the cache holds, and the ids that the server answered (found or not).
+    pub resolved: usize,
 }
 
 /// The answer of `Core::song_details`.

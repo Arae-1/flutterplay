@@ -24,6 +24,11 @@ class Playback;
 class PlaybackController;
 class PlayQueueModel;
 class PlaybackModes;
+class Equalizer;
+class ReplayGain;
+class SongLinks;
+class QueueSchedule;
+class QueueSharing;
 } // namespace Rust
 
 namespace Shim
@@ -33,6 +38,14 @@ namespace Shim
 Rust::PlaybackModes *makePlaybackModes(Rust::Playback *parent);
 Rust::PlayQueueModel *makePlayQueueModel(Rust::Playback *parent, Rust::PlaybackModes *modes);
 Rust::PlaybackController *makePlaybackController(Rust::Playback *parent);
+/// The equalizer and the ReplayGain options of the player (their own forwarders; they take no updates from the playback object).
+Rust::Equalizer *makeEqualizer(Rust::Playback *parent);
+Rust::ReplayGain *makeReplayGain(Rust::Playback *parent);
+/// The links of the current song. The object follows the song changes of the controller.
+Rust::SongLinks *makeSongLinks(Rust::Playback *parent, Rust::PlaybackController *controller);
+/// The times of the queue and the sharing of the queue. Both read the core updates themselves; the makers only set the parent.
+Rust::QueueSchedule *makeQueueSchedule(Rust::Playback *parent);
+Rust::QueueSharing *makeQueueSharing(Rust::Playback *parent);
 
 /// True when the value is a Song (a gadget of the library, or of a group).
 bool isSong(const QVariant &value);

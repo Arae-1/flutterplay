@@ -119,6 +119,7 @@ struct Client {
     player: PlayerState,
     scrobble: ScrobbleState,
     queue: Vec<QueueEntry>,
+    order: Vec<u64>,
     revision: u64,
     notices: Vec<NoticeCode>,
     mark_failures: Vec<MarkFailure>,
@@ -139,6 +140,7 @@ impl Client {
                     Update::Scrobble(state) => self.scrobble = state,
                     Update::MarkFailed(failure) => self.mark_failures.push(failure),
                     Update::Queue(diff) => diff.apply(&mut self.queue),
+                    Update::QueueOrder(order) => self.order = order,
                     Update::LibraryChanged { revision } => self.revision = revision,
                     Update::Notice(notice) => self.notices.push(notice.code),
                     Update::Offline(_)
@@ -228,6 +230,7 @@ fn start(paths: Arc<TempPaths>, secrets: Arc<MemorySecrets>) -> Setup {
         player: PlayerState::default(),
         scrobble: ScrobbleState::default(),
         queue: Vec::new(),
+        order: Vec::new(),
         revision: 0,
         notices: Vec::new(),
         mark_failures: Vec::new(),
