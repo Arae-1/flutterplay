@@ -152,6 +152,8 @@ mod ffi {
         /// The address of lrclib.net for the next start of the test application (a local test server with plain http). An empty text
         /// keeps the closed port: a test never reaches the real service.
         fn lyrics_lrclib_address(address: &str);
+        /// The path of the cache file of a cover for a size (where a cover of the cache is written). Empty without a server.
+        fn cover_cache_path(cover_art_id: &str, size: i32) -> String;
         /// The plays of the history, the oldest first. Each row is "songId|playedAtMs|title|artistName|albumName|durationMs".
         fn history_rows() -> Vec<String>;
         /// The play count of a song of the library cache. -1 when the cache has no such song.
@@ -978,6 +980,13 @@ fn write_queue_timings(retry_delay_ms: i64, gap_ms: i64) {
         retry_delay_ms: positive(retry_delay_ms).unwrap_or(defaults.retry_delay_ms),
         gap_ms: positive(gap_ms).unwrap_or(defaults.gap_ms),
     });
+}
+
+/// The path of the cache file of a cover for a size. Empty when no server is set up.
+fn cover_cache_path(cover_art_id: &str, size: i32) -> String {
+    runtime::core()
+        .and_then(|core| core.cover_cache_path(cover_art_id, size))
+        .unwrap_or_default()
 }
 
 /// The address of lrclib.net for the next start. None keeps the closed port (see `lrclib_address_for_test`).

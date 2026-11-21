@@ -13,6 +13,7 @@ pub mod artist_info_source;
 pub mod backend;
 pub mod bookmarks;
 pub mod cover;
+pub mod dynamic_theme;
 pub mod equalizer;
 pub mod home_album_list;
 mod library_handle;

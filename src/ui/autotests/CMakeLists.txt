@@ -90,6 +90,9 @@ target_compile_definitions(tst_sleeptimer_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CM
 # The Rust lyrics object (S17). The window cases stop at the window steps (slice S29).
 araeplay_add_ui_test(tst_lyricscontroller_rs)
 target_compile_definitions(tst_lyricscontroller_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
+# The Rust dynamic theme object (S17).
+araeplay_add_ui_test(tst_dynamictheme_rs)
+target_compile_definitions(tst_dynamictheme_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
 target_compile_definitions(tst_playback_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
 
 # Renders every page of the application offscreen. With ARAEPLAY_SHOT_DIR set, the test also saves the images.

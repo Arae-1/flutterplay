@@ -14,6 +14,7 @@
 //! - `sort_options`: the fields, the texts, and the orders of the sort menus,
 //! - `stream_format`: the texts about the audio stream,
 //! - `listening_stats`: the periods of the statistics and the fields of their rows,
+//! - `dynamic_theme`: the state of the dynamic colours: the covers, the palettes, and the scheme in use,
 //! - `lyrics`: the state of the lyrics module: the lookups, the current line, the seek, and the rich text of a line,
 //! - `radio`: the roles of a station, and the checks of the input of a station,
 //! - `scrobbler`: when plays are recorded (the function is on and the private mode is off),
@@ -26,6 +27,7 @@ pub mod app_shortcuts;
 pub mod backend;
 pub mod bookmarks;
 pub mod dispatcher;
+pub mod dynamic_theme;
 pub mod equalizer;
 pub mod fields;
 pub mod history;

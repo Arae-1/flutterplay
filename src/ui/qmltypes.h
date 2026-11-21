@@ -39,6 +39,7 @@
 #define ARAEPLAY_RUST_SCROBBLER
 #define ARAEPLAY_RUST_SLEEPTIMER
 #define ARAEPLAY_RUST_LYRICS
+#define ARAEPLAY_RUST_DYNAMICTHEME
 #define ARAEPLAY_RUST_QUEUESCHEDULE
 #define ARAEPLAY_RUST_QUEUESHARING
 
@@ -67,6 +68,7 @@
 #include "araeplay_desktop/src/scrobbler.cxxqt.h"
 #include "araeplay_desktop/src/sleep_timer.cxxqt.h"
 #include "araeplay_desktop/src/lyrics.cxxqt.h"
+#include "araeplay_desktop/src/dynamic_theme.cxxqt.h"
 #include "ui/shim/sortoptions.h"
 // The enum names that QML sees for the Rust objects.
 #include "ui/shim/enums.h"
@@ -953,7 +955,27 @@ struct VisualiserItemForeign {
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_DYNAMICTHEME)
-// S17: the Rust class of DynamicTheme replaces the C++ class here.
+/// The colours from the cover of the song. The class is a Rust QObject; the application makes it and sets it here before it loads the QML.
+struct DynamicThemeRustForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::DynamicTheme)
+    QML_NAMED_ELEMENT(DynamicTheme)
+    QML_SINGLETON
+
+public:
+    inline static Araeplay::Rust::DynamicTheme *instance = nullptr;
+
+    static Araeplay::Rust::DynamicTheme *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+/// The C++ class stays for the C++ glue and the tests. This struct has no registration: QML sees the Rust object only.
+struct DynamicThemeForeign {
+    inline static Araeplay::DynamicTheme *instance = nullptr;
+};
 #else
 struct DynamicThemeForeign {
     Q_GADGET

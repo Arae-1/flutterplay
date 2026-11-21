@@ -19,6 +19,7 @@
 #  - scrobbler.{h,cpp}: the text of a storage failure of the Rust object Scrobbler.
 #  - sleeptimer.{h,cpp}: the texts of the Rust object SleepTimer (the badge, the status line).
 #  - lyrics.h: the declarations of the makers of the Rust object LyricsController. lyricsparts.cpp is compiled by the crate.
+#  - dynamictheme.{h,cpp}: the Qt parts of the Rust object DynamicTheme (cover colour, scheme writer). Compiled by the crate.
 #  - queueschedule.{h,cpp}: the clock and the texts of the Rust object QueueSchedule.
 #  - queuesharing.{h,cpp}: the texts of the Rust object QueueSharing.
 #  - playback.{h,cpp}: the texts, the song values, the trace and the quit of the Rust object Playback. playbackparts.cpp (the makers of its children) is compiled by the crate.

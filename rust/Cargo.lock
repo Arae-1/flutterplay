@@ -136,6 +136,7 @@ dependencies = [
  "araeplay_playback",
  "araeplay_queue",
  "araeplay_store",
+ "araeplay_theme",
  "araeplay_types",
  "rand 0.9.5",
  "serde_json",

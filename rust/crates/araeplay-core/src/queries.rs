@@ -480,6 +480,18 @@ impl Core {
 
     /// The path of a file that has the cover now: the offline file, else the file of the cache for the size. `None` when there is
     /// none. The call asks the disk.
+    /// The path of the cache file of a cover for a size: the file that `cover_art_file` finds. `None` without a server.
+    pub fn cover_cache_path(&self, cover_art_id: &str, size: i32) -> Option<String> {
+        let server = self.current_server()?;
+        Some(
+            server
+                .covers
+                .cache_path(cover_art_id, size)
+                .display()
+                .to_string(),
+        )
+    }
+
     pub async fn cover_art_file(&self, cover_art_id: String, size: i32) -> Option<String> {
         let server = self.current_server()?;
         self.on_runtime(async move {

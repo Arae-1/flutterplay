@@ -190,6 +190,15 @@ int main(int argc, char *argv[])
     settings.bindLyrics(&lyrics);
     Araeplay::DynamicTheme dynamicTheme(&session, playback.controller(), &settings);
     DynamicThemeForeign::instance = &dynamicTheme;
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_DYNAMICTHEME)
+    // S17: the Rust dynamic theme is the QML singleton "DynamicTheme". The option comes from the C++ settings until AppSettings is ported.
+    Araeplay::Rust::DynamicTheme rustTheme;
+    DynamicThemeRustForeign::instance = &rustTheme;
+    rustTheme.setDynamicThemeOption(settings.dynamicTheme());
+    QObject::connect(&settings, &Araeplay::AppSettings::dynamicThemeChanged, &rustTheme, [&rustTheme, &settings]() {
+        rustTheme.setDynamicThemeOption(settings.dynamicTheme());
+    });
+#endif
     // Off by default: the object makes no connection to Discord until the user turns it on.
     Araeplay::DiscordController discord(playback.controller(), KSharedConfig::openConfig());
     discord.bindSession(&session);
