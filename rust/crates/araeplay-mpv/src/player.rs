@@ -109,6 +109,27 @@ pub enum PlayerEvent {
     Warning(String),
 }
 
+/// What decides whether a seek works: the `seekable` flag of mpv, and the ranges of the demuxer cache that mpv can seek in.
+/// The default is a player with no file: no seek works.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SeekState {
+    /// mpv can seek in the file by itself.
+    pub seekable: bool,
+    /// The seekable ranges of the demuxer cache in seconds (start, end). They count only when `seekable` is false.
+    pub ranges: Vec<(f64, f64)>,
+}
+
+impl SeekState {
+    /// Return true when a seek to `seconds` works.
+    pub fn allows(&self, seconds: f64) -> bool {
+        self.seekable
+            || self
+                .ranges
+                .iter()
+                .any(|&(start, end)| seconds >= start && seconds <= end)
+    }
+}
+
 /// A file after the current file, as the player knows it: the name that the user of the player gave,
 /// and the gain of the file.
 #[derive(Debug, Clone, Default)]
@@ -598,28 +619,37 @@ impl MpvPlayer {
     /// dropped seek. Such a stream can seek inside the part that mpv has read. The function waits
     /// for mpv.
     pub fn can_seek_to(&self, seconds: f64) -> bool {
+        self.seek_state().allows(seconds)
+    }
+
+    /// Read from mpv now what decides whether a seek works. The function waits for mpv. The result
+    /// answers [`SeekState::allows`] later without mpv.
+    pub fn seek_state(&self) -> SeekState {
         if self.handle.get_flag("seekable") == Some(true) {
-            return true;
+            return SeekState {
+                seekable: true,
+                ranges: Vec::new(),
+            };
         }
         // The stream cannot seek by itself. The demuxer cache can seek inside the ranges that it holds.
+        let mut ranges = Vec::new();
         let Some(Node::Map(state)) = self.handle.get_node("demuxer-cache-state") else {
-            return false;
+            return SeekState::default();
         };
-        let mut in_range = false;
-        for (key, ranges) in &state {
-            let Node::Array(ranges) = ranges else {
+        for (key, entries) in &state {
+            let Node::Array(entries) = entries else {
                 continue;
             };
             if key != "seekable-ranges" {
                 continue;
             }
-            for range in ranges {
-                let Node::Map(entries) = range else {
+            for range in entries {
+                let Node::Map(values) = range else {
                     continue;
                 };
                 let mut start = 0.0;
                 let mut end = -1.0;
-                for (name, value) in entries {
+                for (name, value) in values {
                     let Node::Double(value) = value else {
                         continue;
                     };
@@ -629,10 +659,13 @@ impl MpvPlayer {
                         _ => {}
                     }
                 }
-                in_range = in_range || (seconds >= start && seconds <= end);
+                ranges.push((start, end));
             }
         }
-        in_range
+        SeekState {
+            seekable: false,
+            ranges,
+        }
     }
 
     /// Return the time when the owner must call [`Self::process_events`] again, even when mpv sent

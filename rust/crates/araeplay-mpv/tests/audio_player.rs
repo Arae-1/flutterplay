@@ -316,3 +316,59 @@ fn stop_gives_idle() {
     engine.stop();
     assert!(recorder.wait(|seen| seen.contains(&Seen::State(EngineState::Idle))));
 }
+
+/// Serve the file once as a stream that cannot seek: no length and no range requests. Return the address.
+fn serve_stream_without_seek(path: &std::path::Path) -> String {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let data = std::fs::read(path).unwrap();
+    std::thread::spawn(move || {
+        // mpv can open the address more than once to probe it.
+        while let Ok((mut socket, _)) = listener.accept() {
+            let mut request = [0u8; 2048];
+            let _ = socket.read(&mut request);
+            let head = "HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nConnection: close\r\n\r\n";
+            if socket.write_all(head.as_bytes()).is_err() || socket.write_all(&data).is_err() {
+                continue;
+            }
+        }
+    });
+    format!("http://{address}/stream.wav")
+}
+
+#[test]
+fn can_seek_to_follows_the_seek_state_of_mpv_without_a_wait() {
+    let dir = tempfile::tempdir().unwrap();
+    let track = dir.path().join("long.wav");
+    write_click_track(&track, 20);
+    let recorder = Arc::new(Recorder::default());
+    let engine = player(&recorder);
+    // No file: no seek works, as in mpv.
+    assert!(!engine.can_seek_to(1_000));
+
+    // A file that mpv can seek in.
+    engine.load(request(1, track.to_str().unwrap()));
+    // The load gives "no" at once, before the file is loaded.
+    assert!(!engine.can_seek_to(1_000));
+    assert!(recorder.wait(|seen| ready_in(seen, 0) >= 1));
+    assert!(engine.can_seek_to(1_000));
+    assert!(engine.can_seek_to(19_000));
+
+    // A stream that cannot seek: only the part that mpv has read.
+    let url = serve_stream_without_seek(&track);
+    let mark = recorder.states().len();
+    engine.load(request(2, &url));
+    assert!(!engine.can_seek_to(1_000));
+    assert!(recorder.wait(|seen| ready_in(seen, mark) >= 1));
+    let end = Instant::now() + Duration::from_secs(10);
+    while !engine.can_seek_to(1_000) && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(engine.can_seek_to(1_000), "inside the cache");
+    assert!(!engine.can_seek_to(3_600_000), "behind the cache");
+
+    // The empty address stops the player and gives "no" at once.
+    engine.stop();
+    assert!(!engine.can_seek_to(1_000));
+}
