@@ -179,4 +179,40 @@ static_assert(int(SleepTimerEnums::Time) == int(Rust::SleepTimer::SleepTimerMode
 static_assert(int(SleepTimerEnums::EndOfSong) == int(Rust::SleepTimer::SleepTimerMode::EndOfSong));
 static_assert(int(SleepTimerEnums::EndOfAlbum) == int(Rust::SleepTimer::SleepTimerMode::EndOfAlbum));
 static_assert(int(SleepTimerEnums::EndOfQueue) == int(Rust::SleepTimer::SleepTimerMode::EndOfQueue));
+/// The enums of the Rust object Offline (the C++ class OfflineController) as QML sees them. The Rust enums have unique names
+/// (OfflinePinKind, OfflineItemState, OfflineProblem; section 58 of RUST_PLAN.md).
+class OfflineControllerEnums : public QObject
+{
+    Q_OBJECT
+
+public:
+    enum Kind {
+        Song,
+        Album,
+        Playlist,
+    };
+    Q_ENUM(Kind)
+
+    enum ItemState {
+        NotPinned,
+        Waiting,
+        Downloading,
+        Ready,
+        Failed,
+    };
+    Q_ENUM(ItemState)
+
+    enum Problem {
+        NoProblem,
+        FolderMissing,
+        DiskFull,
+        WriteError,
+    };
+    Q_ENUM(Problem)
+
+    explicit OfflineControllerEnums(QObject *parent = nullptr)
+        : QObject(parent)
+    {
+    }
+};
 } // namespace Araeplay

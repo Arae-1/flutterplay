@@ -2,6 +2,8 @@
 # Small C++ parts that the Rust UI objects need and that Rust cannot do. They hold no logic.
 #  - texts.cpp: the translated texts (KLocalizedString) for the Rust objects.
 #  - offlinetexts.{h,cpp}: the translated texts of the offline cache (the numbers come from the Rust rules in offline_text.rs).
+#  - offlinecontrollerparts.{h,cpp}: the format of sizes and the texts of the pin list and of the states of the Rust object Offline.
+#  - offlinesettingsstore.h: the interface of the stored offline settings (header only; the glue has the implementation).
 #  - listtexts.cpp: the translated texts of the sort menus and of the stream texts.
 #  - records.{h,cpp}: the makers of the record gadgets (Album, Artist, Song, Genre, Playlist) from their fields.
 #  - liststats.{h,cpp}: the local start of a period, the duration text, and the makers of the statistics gadgets.
@@ -43,6 +45,7 @@ araeplay_add_module(shim
         queueschedule.cpp
         queuesharing.cpp
         offlinetexts.cpp
+        offlinecontrollerparts.cpp
     PUBLIC_LIBS
         Araeplay::queue
         Qt6::Core
@@ -50,4 +53,5 @@ araeplay_add_module(shim
         Qt6::Quick
         Qt6::Sql
         KF6::ConfigCore
+        KF6::CoreAddons
         KF6::I18n)
