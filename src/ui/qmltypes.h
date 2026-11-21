@@ -43,6 +43,7 @@
 #define ARAEPLAY_RUST_QUEUESCHEDULE
 #define ARAEPLAY_RUST_QUEUESHARING
 #define ARAEPLAY_RUST_GROUPTEXT
+#define ARAEPLAY_RUST_GROUPBROWSER
 
 // The headers that cxx-qt writes for the Rust objects (crate araeplay_desktop).
 #include "araeplay_desktop/src/backend.cxxqt.h"
@@ -53,6 +54,7 @@
 #include "araeplay_desktop/src/app_shortcuts.cxxqt.h"
 #include "araeplay_desktop/src/search.cxxqt.h"
 #include "araeplay_desktop/src/group_text.cxxqt.h"
+#include "araeplay_desktop/src/group_browser.cxxqt.h"
 #include "araeplay_desktop/src/listening_stats.cxxqt.h"
 #include "araeplay_desktop/src/play_history_core.cxxqt.h"
 #include "araeplay_desktop/src/equalizer.cxxqt.h"
@@ -1076,7 +1078,15 @@ struct GroupPlaybackForeign {
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GROUPBROWSER)
-// S24: the Rust class of GroupBrowser replaces the C++ class here.
+/// The list of the groups on the network belongs to the group object. The class is a Rust list model. QML sees the enum "Availability"
+/// through the shim GroupBrowserEnums.
+struct GroupBrowserForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::GroupBrowser)
+    QML_NAMED_ELEMENT(GroupBrowser)
+    QML_EXTENDED(Araeplay::GroupBrowserEnums)
+    QML_UNCREATABLE("The browser belongs to the group object.")
+};
 #else
 /// The list of the groups on the network belongs to the group object. The name gives QML the enum of the availability.
 struct GroupBrowserForeign {

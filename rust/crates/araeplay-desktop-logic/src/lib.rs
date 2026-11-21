@@ -9,6 +9,7 @@
 //! - `dispatcher`: who gets which update, and the mailbox that keeps the latest value,
 //! - `rows`: how a `ListDiff` changes the rows of a model, and in which order the model tells Qt,
 //! - `fields`: the names and values of the fields of a song, an album, and an artist,
+//! - `group_browser`: the roles and the changes of the list of the groups on the network,
 //! - `history`: the rules of the model of the play history,
 //! - `home_album_list`: when an album list of the Home page is current,
 //! - `sort_options`: the fields, the texts, and the orders of the sort menus,
@@ -30,6 +31,7 @@ pub mod dispatcher;
 pub mod dynamic_theme;
 pub mod equalizer;
 pub mod fields;
+pub mod group_browser;
 pub mod history;
 pub mod home_album_list;
 pub mod library_model;

@@ -211,3 +211,7 @@ set_tests_properties(tst_rustprobe PROPERTIES
 # The port of the GroupText texts to the Rust object GroupText (crate araeplay_desktop, module group_text). The C++ class had no test.
 araeplay_add_ui_test(tst_grouptext_rs)
 target_compile_definitions(tst_grouptext_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
+
+# The list model of the groups on the network (crate araeplay_desktop, module group_browser). The feed of the test is the hook in testing.rs.
+araeplay_add_ui_test(tst_groupbrowser_rs)
+target_compile_definitions(tst_groupbrowser_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")

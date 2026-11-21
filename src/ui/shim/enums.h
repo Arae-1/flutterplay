@@ -6,6 +6,7 @@
 // name (Backend.State, OfflineMode.State). A small QObject class holds the enum with the bare name. The registration of the Rust type
 // names the class with QML_EXTENDED. The static_asserts tie the values of the class to the values of the Rust enum.
 #include "araeplay_desktop/src/backend.cxxqt.h"
+#include "araeplay_desktop/src/group_browser.cxxqt.h"
 #include "araeplay_desktop/src/playback_modes.cxxqt.h"
 #include "araeplay_desktop/src/play_queue_model.cxxqt.h"
 #include "araeplay_desktop/src/listening_stats.cxxqt.h"
@@ -179,4 +180,27 @@ static_assert(int(SleepTimerEnums::Time) == int(Rust::SleepTimer::SleepTimerMode
 static_assert(int(SleepTimerEnums::EndOfSong) == int(Rust::SleepTimer::SleepTimerMode::EndOfSong));
 static_assert(int(SleepTimerEnums::EndOfAlbum) == int(Rust::SleepTimer::SleepTimerMode::EndOfAlbum));
 static_assert(int(SleepTimerEnums::EndOfQueue) == int(Rust::SleepTimer::SleepTimerMode::EndOfQueue));
+
+/// The enums of GroupBrowser as QML sees them.
+class GroupBrowserEnums : public QObject
+{
+    Q_OBJECT
+
+public:
+    enum class Availability {
+        Joinable,
+        VersionMismatch,
+        Locked,
+    };
+    Q_ENUM(Availability)
+
+    explicit GroupBrowserEnums(QObject *parent = nullptr)
+        : QObject(parent)
+    {
+    }
+};
+
+static_assert(int(GroupBrowserEnums::Availability::Joinable) == int(Rust::GroupBrowser::GroupBrowserAvailability::Joinable));
+static_assert(int(GroupBrowserEnums::Availability::VersionMismatch) == int(Rust::GroupBrowser::GroupBrowserAvailability::VersionMismatch));
+static_assert(int(GroupBrowserEnums::Availability::Locked) == int(Rust::GroupBrowser::GroupBrowserAvailability::Locked));
 } // namespace Araeplay

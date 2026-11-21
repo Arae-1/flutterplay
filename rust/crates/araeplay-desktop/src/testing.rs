@@ -199,7 +199,54 @@ mod ffi {
         fn delete_bookmark_for_test(song_id: &str) -> bool;
         /// The ids of the songs of a playlist in the library cache, in order, separated by new lines.
         fn library_playlist_songs(playlist_id: &str) -> String;
+
+        /// Send the list of the groups on the network, as the core does. Each row is
+        /// "key|name|hostName|address;address|port|memberCount|status|version" (status: 0 joinable, 1 version mismatch, 2 locked).
+        fn group_feed_found(rows: Vec<String>);
     }
+}
+
+/// The groups of the rows of `group_feed_found`. A row that is not complete is dropped.
+fn found_groups_of(rows: &[String]) -> Vec<araeplay_core::FoundGroup> {
+    rows.iter()
+        .filter_map(|row| {
+            let part: Vec<&str> = row.split('|').collect();
+            let [
+                key,
+                name,
+                host_name,
+                addresses,
+                port,
+                count,
+                status,
+                version,
+            ] = part[..]
+            else {
+                return None;
+            };
+            Some(araeplay_core::FoundGroup {
+                key: key.to_owned(),
+                name: name.to_owned(),
+                host_name: host_name.to_owned(),
+                addresses: addresses
+                    .split(';')
+                    .filter_map(|address| address.parse().ok())
+                    .collect(),
+                port: port.parse().ok()?,
+                member_count: count.parse().ok()?,
+                status: match status {
+                    "1" => araeplay_core::FoundGroupStatus::VersionMismatch,
+                    "2" => araeplay_core::FoundGroupStatus::Locked,
+                    _ => araeplay_core::FoundGroupStatus::Joinable,
+                },
+                protocol_version: version.parse().ok()?,
+            })
+        })
+        .collect()
+}
+
+fn group_feed_found(rows: Vec<String>) {
+    global().dispatch(&Update::GroupsFound(found_groups_of(&rows)));
 }
 
 /// The queue as the views know it, kept here so that the test hooks can give the right entry ids to the player state.

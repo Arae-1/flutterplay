@@ -15,6 +15,7 @@ pub mod bookmarks;
 pub mod cover;
 pub mod dynamic_theme;
 pub mod equalizer;
+pub mod group_browser;
 pub mod group_text;
 pub mod home_album_list;
 mod library_handle;
