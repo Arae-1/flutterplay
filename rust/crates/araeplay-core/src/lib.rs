@@ -49,4 +49,6 @@ pub use types::{
     SessionPhase, SessionState, SleepTimerMode, SleepTimerState, SongDetails, StopReason,
     StorageMoveError, StoredOfflineSettings, SuggestionEnd, SyncPhase, Update,
 };
-pub use types::{PlaylistEvent, PlaylistExport, PlaylistExportError};
+pub use types::{
+    PlaylistEvent, PlaylistExport, PlaylistExportError, TrackerClockHandle, system_tracker_clock,
+};

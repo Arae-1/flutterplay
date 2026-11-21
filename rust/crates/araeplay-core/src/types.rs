@@ -69,6 +69,16 @@ pub struct Platform {
     pub transport: Option<Arc<dyn HttpTransport>>,
     /// The group. Without it the device cannot host a group and cannot join one.
     pub group: Option<GroupPlatform>,
+    /// The clock of the play time for scrobbling. The real clock is the default (`system_tracker_clock`).
+    pub tracker_clock: TrackerClockHandle,
+}
+
+/// The clock of the play tracker, shared by the core.
+pub type TrackerClockHandle = std::sync::Arc<dyn araeplay_playback::TrackerClock + Send + Sync>;
+
+/// The real clock of the play tracker.
+pub fn system_tracker_clock() -> TrackerClockHandle {
+    std::sync::Arc::new(araeplay_playback::SystemTrackerClock::new())
 }
 
 /// The reason for a failure.

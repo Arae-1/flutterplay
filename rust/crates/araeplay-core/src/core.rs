@@ -56,8 +56,9 @@ use crate::queue_filler::{QueueFiller, bare_song_ids, filled, is_bare, lookup_so
 use crate::queue_sync::SyncTimers;
 use crate::quit::{QUIT_WAIT, QuitStep, QuitWait};
 #[cfg(test)]
+#[cfg(test)]
 use crate::scrobble::ScaledTrackerClock;
-use crate::scrobble::{CoreTrackerClock, ScrobbleAction, ScrobbleTarget, Scrobbler};
+use crate::scrobble::{ScrobbleAction, ScrobbleTarget, Scrobbler, SharedTrackerClock};
 use crate::similar::{SIMILAR_SONG_COUNT, similar_queue};
 use crate::stream_urls::{STREAM_BIT_RATES, normalized_http_url};
 use crate::sync::{LibrarySync, STATE_SYNCED_AT, SyncEvent, now_iso_utc};
@@ -194,28 +195,6 @@ impl Core {
     /// # Panics
     /// Panics when the operating system cannot start the threads of the runtime.
     pub fn start(config: CoreConfig, platform: Platform) -> (Core, UpdateStream) {
-        Self::start_with_clock(config, platform, CoreTrackerClock::default())
-    }
-
-    /// Like `start`, with a play tracker that counts the song time `factor` times faster than the real time. A song counts as
-    /// a play after a short real time then. The function exists only in the tests.
-    ///
-    /// # Panics
-    /// Panics when the operating system cannot start the threads of the runtime.
-    #[cfg(test)]
-    pub fn start_with_fast_tracker(
-        config: CoreConfig,
-        platform: Platform,
-        factor: u32,
-    ) -> (Core, UpdateStream) {
-        Self::start_with_clock(config, platform, ScaledTrackerClock::new(factor))
-    }
-
-    fn start_with_clock(
-        config: CoreConfig,
-        platform: Platform,
-        tracker_clock: CoreTrackerClock,
-    ) -> (Core, UpdateStream) {
         let runtime = Builder::new_multi_thread()
             .worker_threads(config.worker_threads.max(1))
             .thread_name("araeplay-core")
@@ -363,7 +342,10 @@ impl Core {
             manager.start();
             Some(manager)
         });
-        let scrobbler = Scrobbler::new(tracker_clock, controller.engine_speed());
+        let scrobbler = Scrobbler::new(
+            SharedTrackerClock(platform.tracker_clock.clone()),
+            controller.engine_speed(),
+        );
         let controller = SharedController::new(controller);
         let wake_sender = commands.clone();
         let group_control = GroupControl::new(
@@ -510,6 +492,24 @@ impl Core {
                 receiver: update_receiver,
             },
         )
+    }
+
+    /// Like `start`, with a play tracker that counts the song time `factor` times faster than the real time. A song counts as
+    /// a play after a short real time then. The function exists only in the tests.
+    ///
+    /// # Panics
+    /// Panics when the operating system cannot start the threads of the runtime.
+    #[cfg(test)]
+    pub fn start_with_fast_tracker(
+        config: CoreConfig,
+        platform: Platform,
+        factor: u32,
+    ) -> (Core, UpdateStream) {
+        let platform = Platform {
+            tracker_clock: Arc::new(ScaledTrackerClock::new(factor)),
+            ..platform
+        };
+        Self::start(config, platform)
     }
 
     /// Prepare the end of the program. The core writes the play queue at once, stops the retries of the write queue, and waits for the
@@ -1012,7 +1012,7 @@ struct Actor {
     move_progress: MoveProgress,
     async_runtime: Arc<dyn AsyncRuntime>,
     lrclib: Option<Arc<LrclibClient>>,
-    scrobbler: Scrobbler<CoreTrackerClock>,
+    scrobbler: Scrobbler<SharedTrackerClock>,
     scrobble_timer: Option<JoinHandle<()>>,
     scrobble_error: Option<CoreError>,
     scrobble_sent: Option<ScrobbleState>,

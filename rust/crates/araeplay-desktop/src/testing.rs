@@ -503,6 +503,7 @@ fn prepare_with_player(
     runtime::prepare(
         CoreConfig::default(),
         Platform {
+            tracker_clock: araeplay_core::system_tracker_clock(),
             paths: Arc::new(TestPaths {
                 data: data_dir.to_owned(),
                 cache: cache_dir.to_owned(),

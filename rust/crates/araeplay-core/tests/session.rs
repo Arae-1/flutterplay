@@ -202,6 +202,7 @@ fn start(paths: Arc<TempPaths>, secrets: Arc<MemorySecrets>) -> Setup {
     let slot: Arc<OnceLock<Arc<FakePlayer>>> = Arc::new(OnceLock::new());
     let factory_slot = Arc::clone(&slot);
     let platform = Platform {
+        tracker_clock: araeplay_core::system_tracker_clock(),
         paths: paths.clone(),
         secrets,
         player: Box::new(move |events| {

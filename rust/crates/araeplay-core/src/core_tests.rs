@@ -329,6 +329,7 @@ impl Harness {
         let directory = tempfile::tempdir().expect("temporary directory");
         let paths = Arc::new(TempPaths(directory.path().to_path_buf()));
         let platform = Platform {
+            tracker_clock: crate::system_tracker_clock(),
             paths,
             secrets: Arc::new(MemorySecrets(Mutex::default())),
             player,
@@ -719,6 +720,7 @@ fn no_server_gives_a_failed_lookup() {
     let transport = RecordingTransport::ok();
     let directory = tempfile::tempdir().expect("temporary directory");
     let platform = Platform {
+        tracker_clock: crate::system_tracker_clock(),
         paths: Arc::new(TempPaths(directory.path().to_path_buf())),
         secrets: Arc::new(MemorySecrets(Mutex::default())),
         player: Box::new(|events| Arc::new(SilentPlayer(events))),
@@ -1707,6 +1709,7 @@ fn the_end_of_the_program_waits_only_two_seconds_for_the_write() {
 fn the_end_of_the_program_without_a_server_does_not_wait() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let platform = Platform {
+        tracker_clock: crate::system_tracker_clock(),
         paths: Arc::new(TempPaths(directory.path().to_path_buf())),
         secrets: Arc::new(MemorySecrets(Mutex::default())),
         player: Box::new(|events| Arc::new(SilentPlayer(events))),
@@ -1780,6 +1783,7 @@ fn a_cover_comes_from_the_server_once_and_then_from_the_cache_directory() {
 fn a_cover_without_a_server_is_an_error() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let platform = Platform {
+        tracker_clock: crate::system_tracker_clock(),
         paths: Arc::new(TempPaths(directory.path().to_path_buf())),
         secrets: Arc::new(MemorySecrets(Mutex::default())),
         player: Box::new(|events| Arc::new(SilentPlayer(events))),
