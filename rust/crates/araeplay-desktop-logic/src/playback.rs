@@ -4,7 +4,7 @@
 //!
 //! The Qt object is `araeplay_desktop/src/playback.rs`. It calls these functions and sends the commands of the core.
 
-use araeplay_core::{Notice, NoticeCode, PlayerError, PlayerErrorCode};
+use araeplay_core::{Notice, NoticeCode, PlayerError, PlayerErrorCode, PlayerState};
 use araeplay_queue::{ShuffleStyle, shuffled_order};
 use araeplay_types::Song;
 use rand::Rng;
@@ -101,6 +101,30 @@ pub fn song_list_window(is_song: &[bool], row: i32) -> (Vec<usize>, usize) {
         return (rest, 0);
     }
     (kept, start)
+}
+
+/// The latest player state of the core, as the object `Playback` holds it. The list actions read the shuffle switch and the shuffle style
+/// from it when they start, so they follow the core without a read of the Qt objects.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PlayerMirror {
+    state: PlayerState,
+}
+
+impl PlayerMirror {
+    /// Keep the state of an update of the core. The newest state replaces the older one.
+    pub fn update(&mut self, state: PlayerState) {
+        self.state = state;
+    }
+
+    /// The shuffle switch of the queue.
+    pub fn shuffle(&self) -> bool {
+        self.state.shuffle
+    }
+
+    /// The shuffle style of the queue.
+    pub fn shuffle_style(&self) -> ShuffleStyle {
+        self.state.shuffle_style
+    }
 }
 
 /// What the object shows for a notice of the core.
@@ -374,6 +398,23 @@ mod tests {
             detail: String::new(),
         };
         assert_eq!(notice_action(&other), None);
+    }
+
+    #[test]
+    fn the_mirror_gives_the_shuffle_of_the_latest_state_at_once() {
+        let mut mirror = PlayerMirror::default();
+        assert!(!mirror.shuffle());
+        assert_eq!(mirror.shuffle_style(), ShuffleStyle::Random);
+        mirror.update(PlayerState {
+            shuffle: true,
+            shuffle_style: ShuffleStyle::Weighted,
+            ..PlayerState::default()
+        });
+        assert!(mirror.shuffle());
+        assert_eq!(mirror.shuffle_style(), ShuffleStyle::Weighted);
+        mirror.update(PlayerState::default());
+        assert!(!mirror.shuffle());
+        assert_eq!(mirror.shuffle_style(), ShuffleStyle::Random);
     }
 
     #[test]

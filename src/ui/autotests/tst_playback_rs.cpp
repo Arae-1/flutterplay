@@ -286,6 +286,10 @@ private Q_SLOTS:
         waitForLibrary(*f.session);
 
         f.playback->getQueue()->getModes()->setShuffleStyle(Rust::PlaybackModes::PlaybackModesShuffleStyle::ShuffleByAlbum);
+        // The list action reads the style that the core sent back. It waits for the core, as the QML page does.
+        QTRY_COMPARE_WITH_TIMEOUT(f.playback->getQueue()->getModes()->property("shuffleStyle").toInt(),
+                                  static_cast<int>(PlaybackModesEnums::ShuffleByAlbum), 10'000);
+        QTest::qWait(100);
         f.playback->shufflePlay({{QStringLiteral("artistId"), QStringLiteral("ar0")}});
         QTRY_COMPARE_WITH_TIMEOUT(queueOf(f).property("count").toInt(), 12, 10'000);
         const QStringList ids = queueIds(queueOf(f));
