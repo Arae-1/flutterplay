@@ -82,6 +82,10 @@ target_compile_definitions(tst_radiostations_rs PRIVATE ARAEPLAY_CONTRACT_DIR="$
 araeplay_add_ui_test(tst_scrobbler_rs)
 target_compile_definitions(tst_scrobbler_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
 araeplay_add_ui_test(tst_sleeptimer_rs)
+araeplay_add_ui_test(tst_queueschedule_rs)
+target_compile_definitions(tst_queueschedule_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
+araeplay_add_ui_test(tst_queuesharing_rs)
+target_compile_definitions(tst_queuesharing_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
 target_compile_definitions(tst_sleeptimer_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
 target_compile_definitions(tst_playback_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
 

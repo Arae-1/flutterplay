@@ -18,6 +18,8 @@
 #  - radio.{h,cpp}: the texts of the Rust object RadioStations and the QVariant of a station.
 #  - scrobbler.{h,cpp}: the text of a storage failure of the Rust object Scrobbler.
 #  - sleeptimer.{h,cpp}: the texts of the Rust object SleepTimer (the badge, the status line).
+#  - queueschedule.{h,cpp}: the clock and the texts of the Rust object QueueSchedule.
+#  - queuesharing.{h,cpp}: the texts of the Rust object QueueSharing.
 #  - playback.{h,cpp}: the texts, the song values, the trace and the quit of the Rust object Playback. playbackparts.cpp (the makers of its children) is compiled by the crate.
 araeplay_add_module(shim
     SOURCES
@@ -35,6 +37,8 @@ araeplay_add_module(shim
         radio.cpp
         scrobbler.cpp
         sleeptimer.cpp
+        queueschedule.cpp
+        queuesharing.cpp
     PUBLIC_LIBS
         Araeplay::queue
         Qt6::Core

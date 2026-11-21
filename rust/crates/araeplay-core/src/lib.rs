@@ -37,6 +37,7 @@ pub use lyrics::{Lyrics, LyricsRequest, LyricsResult, LyricsSource, current_line
 pub use queries::{
     ARTIST_INFO_LIFETIME_MS, ARTIST_INFO_SIMILAR_COUNT, HOME_LIST_SIZE, home_list_lifetime_ms,
 };
+pub use queries::{SHARE_MAX_FAILURES_IN_ROW, SHARE_MAX_LOOKUPS, SHARE_MAX_PARALLEL};
 pub use stream_urls::normalized_http_url;
 pub use sync::now_iso_utc;
 pub use types::WriteTimings;
@@ -48,8 +49,8 @@ pub use types::{
     Mark, MarkChange, MarkFailure, MoveProgress, Notice, NoticeCode, OfflineKind, OfflineState,
     Overview, PageRequest, PinError, PinFailure, PinKind, PinRequest, Platform, PlayerError,
     PlayerErrorCode, PlayerFactory, PlayerState, ReplayGainSettings, RootProblem, ScrobbleState,
-    SessionPhase, SessionState, SleepTimerMode, SleepTimerState, SongDetails, StopReason,
-    StorageMoveError, StoredOfflineSettings, SuggestionEnd, SyncPhase, Update,
+    SessionPhase, SessionState, ShareLookup, SleepTimerMode, SleepTimerState, SongDetails,
+    StopReason, StorageMoveError, StoredOfflineSettings, SuggestionEnd, SyncPhase, Update,
 };
 pub use types::{
     PlaylistEvent, PlaylistExport, PlaylistExportError, TrackerClockHandle, system_tracker_clock,

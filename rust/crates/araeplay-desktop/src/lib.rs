@@ -28,6 +28,8 @@ pub mod playback_modes;
 pub mod playlists;
 pub mod probe;
 pub mod qt_support;
+pub mod queue_schedule;
+pub mod queue_sharing;
 pub mod radio;
 pub mod replay_gain;
 pub mod runtime;

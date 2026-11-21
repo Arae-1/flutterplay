@@ -1,0 +1,425 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The port of the QueueSharing cases of src/ui/autotests/tst_uiqueue.cpp to the Rust object QueueSharing (crate araeplay_desktop, module
+// queue_sharing). The C++ class has no test of its own; its cases are in tst_uiqueue, which drives the whole window. The case names are the
+// names of tst_uiqueue.cpp. The core runs on the fake server, as in the application. The rules of the import are in
+// araeplay_desktop_logic::queue_sharing (with its own tests) and in the core (Core::share_lookup, with its own tests).
+//
+// The cases that use the menu, the dialog, or the clipboard of the window need the QML window in rust mode. They are QSKIP until S29.
+// The cases of a group need the Rust group object (S23). They are QSKIP until S23.
+//
+// DIFFERENCES: copyQueueCodePutsTheIdsOnTheClipboardAndShowsAMessage checks the code of the queue; the clipboard and the message are the
+// menu action of the window (S29). The Rust object answers a lookup on the Qt thread, so the checks wait (QTRY) for the state.
+#include "araeplay_desktop/src/backend.cxxqt.h"
+#include "araeplay_desktop/src/playback.cxxqt.h"
+#include "araeplay_desktop/src/queue_sharing.cxxqt.h"
+#include "araeplay_desktop/src/testing.cxx.h"
+#include "core/queue/queuecode.h"
+#include "testing/fakenavidrome.h"
+#include "testing/metaobjectdump.h"
+
+#include <KLocalizedString>
+
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QUrl>
+
+#include <memory>
+#include <string>
+
+using namespace Araeplay;
+using namespace Araeplay::Testing;
+
+namespace
+{
+constexpr int waitMs = 15'000;
+
+/// A song value with an id and a length, as the library gives it.
+Song makeSong(int number, qint64 durationMs)
+{
+    Song song;
+    song.id = QStringLiteral("s0-0-%1").arg(number);
+    song.title = QStringLiteral("Song %1").arg(number);
+    song.durationMs = durationMs;
+    return song;
+}
+
+QList<QVariant> songVariants(const QList<Song> &songs)
+{
+    QList<QVariant> list;
+    for (const Song &song : songs) {
+        list.append(QVariant::fromValue(song));
+    }
+    return list;
+}
+
+/// The code of a list of ids (the code that the queue export makes).
+QString codeOf(const QStringList &ids)
+{
+    return QueueCode::encode(ids);
+}
+
+/// The ids of the songs of the queue, in order.
+QStringList queueIds(Rust::PlayQueueModel &queue)
+{
+    QStringList ids;
+    const int count = queue.property("count").toInt();
+    for (int row = 0; row < count; ++row) {
+        ids.append(queue.item(row).value<Song>().id);
+    }
+    return ids;
+}
+
+/// The count of the library cache is taken away, so that every id is asked from the server (the C++ helper emptyLibraryCache).
+bool emptyLibraryCache()
+{
+    return library_prune();
+}
+} // namespace
+
+class TestQueueSharingRs : public QObject
+{
+    Q_OBJECT
+
+private:
+    QTemporaryDir m_data;
+    QTemporaryDir m_cache;
+    ::rust::Box<TestWallet> m_wallet = new_test_wallet();
+
+    struct Fixture {
+        std::unique_ptr<Backend> session;
+        std::unique_ptr<Rust::Playback> playback;
+        std::unique_ptr<Rust::QueueSharing> sharing;
+    };
+
+    /// Start the core on the fake server, and wait until the first sync has ended. The QTRY macros need a void function.
+    void makeFixture(FakeNavidrome &server, Fixture &f)
+    {
+        stop_test_app();
+        const std::string data = m_data.path().toStdString();
+        const std::string cache = m_cache.path().toStdString();
+        prepare_test_app_scripted(::rust::Str(data), ::rust::Str(cache), *m_wallet);
+        f.session = std::make_unique<Backend>();
+        f.session->start();
+        f.playback = std::make_unique<Rust::Playback>();
+        f.sharing = std::make_unique<Rust::QueueSharing>();
+        f.session->connectToServer(QString(), server.url().toString(), server.user, server.password);
+        f.session->confirmPlainHttp();
+        QTRY_COMPARE_WITH_TIMEOUT(f.session->getState(), Backend::BackendState::Ready, waitMs);
+        QTRY_VERIFY_WITH_TIMEOUT(!f.session->getSyncing(), 30'000);
+    }
+
+private Q_SLOTS:
+    void initTestCase()
+    {
+        KLocalizedString::setApplicationDomain("araeplay");
+        QVERIFY(m_data.isValid());
+        QVERIFY(m_cache.isValid());
+    }
+
+    void init()
+    {
+        stop_test_app();
+        QDir(m_data.path()).removeRecursively();
+        QDir(m_cache.path()).removeRecursively();
+    }
+
+    void cleanup()
+    {
+        stop_test_app();
+    }
+
+    void theQueueMenuHasTheShareEntriesAndTheyNeedASong()
+    {
+        QSKIP("needs S29: the share menu is a QML menu of the window in rust mode");
+    }
+
+    void copyQueueCodePutsTheIdsOnTheClipboardAndShowsAMessage()
+    {
+        FakeNavidrome server(6, 3, 5); // The size of the window fixture (UiFixture), so the ids of tst_uiqueue exist.
+        QVERIFY(server.start());
+        Fixture f;
+        makeFixture(server, f);
+        // Song 0 and song 3 have the same id: the queue holds a song twice.
+        play_queue_feed_reset(::rust::Str("s0-0-0,s0-0-1,s0-0-2,s0-0-0"));
+        QTRY_VERIFY(!f.sharing->queueCode().isEmpty());
+        const QString code = f.sharing->queueCode();
+        QVERIFY(code.startsWith(QLatin1String("araeplay-queue:1:")));
+        const QueueCode::Decoded decoded = QueueCode::decode(code);
+        QVERIFY(decoded.ok());
+        QCOMPARE(decoded.ids, (QStringList{QStringLiteral("s0-0-0"), QStringLiteral("s0-0-1"), QStringLiteral("s0-0-2"), QStringLiteral("s0-0-0")}));
+        // The code holds the ids and nothing else.
+        QVERIFY(!code.contains(server.user));
+        QVERIFY(!code.contains(QStringLiteral("127.0.0.1")));
+    }
+
+    void anImportFromTheCacheNeedsNoRequestAndCountsTheUnknownIds()
+    {
+        FakeNavidrome server(6, 3, 5); // The size of the window fixture (UiFixture), so the ids of tst_uiqueue exist.
+        QVERIFY(server.start());
+        Fixture f;
+        makeFixture(server, f);
+        Rust::QueueSharing &sharing = *f.sharing;
+        server.clearHits();
+        QVERIFY(sharing.load(codeOf({QStringLiteral("s0-0-1"), QStringLiteral("nope"), QStringLiteral("s0-0-2"), QStringLiteral("s0-0-1")})));
+        QTRY_COMPARE_WITH_TIMEOUT(sharing.stateValue(), Rust::QueueSharing::State::Ready, waitMs);
+        QCOMPARE(sharing.foundValue(), 3);
+        QCOMPARE(sharing.missingValue(), 1);
+        QCOMPARE(sharing.totalValue(), 3);
+        QVERIFY(sharing.summaryTextValue().startsWith(QStringLiteral("3 songs · ")));
+        QCOMPARE(sharing.missingTextValue(), QStringLiteral("1 song is not available on this server."));
+        // Only the id that the cache does not hold goes to the server.
+        QCOMPARE(server.hits(QStringLiteral("/rest/getSong")), 1);
+    }
+
+    void anImportAsksTheServerForSongsThatTheCacheLacks()
+    {
+        FakeNavidrome server(6, 3, 5); // The size of the window fixture (UiFixture), so the ids of tst_uiqueue exist.
+        QVERIFY(server.start());
+        Fixture f;
+        makeFixture(server, f);
+        QVERIFY(emptyLibraryCache());
+        Rust::QueueSharing &sharing = *f.sharing;
+        QStringList ids{QStringLiteral("s0-0-1"), QStringLiteral("s1-0-2")};
+        for (int i = 0; i < 15; ++i) {
+            ids.append(QStringLiteral("x%1").arg(i));
+        }
+        server.clearHits();
+        QVERIFY(sharing.load(codeOf(ids)));
+        QCOMPARE(sharing.stateValue(), Rust::QueueSharing::State::Resolving);
+        QTRY_COMPARE_WITH_TIMEOUT(sharing.stateValue(), Rust::QueueSharing::State::Ready, waitMs);
+        QCOMPARE(server.hits(QStringLiteral("/rest/getSong")), 17);
+        QCOMPARE(sharing.resolvedValue(), 17);
+        QCOMPARE(sharing.foundValue(), 2);
+        QCOMPARE(sharing.missingValue(), 15);
+        // The songs keep the order of the code, and they are complete songs.
+        QVERIFY(sharing.apply(Rust::QueueSharing::Mode::AddToEnd).contains(QStringLiteral("Added 2 songs.")));
+        QTRY_COMPARE_WITH_TIMEOUT(queueIds(*f.playback->getQueue()), (QStringList{QStringLiteral("s0-0-1"), QStringLiteral("s1-0-2")}), waitMs);
+        QVERIFY(!f.playback->getQueue()->item(1).value<Song>().title.isEmpty());
+    }
+
+    void anImportAsksTheServerForAtMostTheLimitOfIds()
+    {
+        FakeNavidrome server(10, 10, 6);
+        QVERIFY(server.start());
+        Fixture f;
+        makeFixture(server, f);
+        QVERIFY(emptyLibraryCache());
+        QStringList ids;
+        for (int artist = 0; artist < 10; ++artist) {
+            for (int album = 0; album < 10; ++album) {
+                for (int song = 0; song < 6; ++song) {
+                    ids.append(QStringLiteral("s%1-%2-%3").arg(artist).arg(album).arg(song));
+                }
+            }
+        }
+        QCOMPARE(ids.size(), 600);
+        // The limit of the lookup: the Rust core has the same value (SHARE_MAX_LOOKUPS).
+        constexpr int kMaxLookups = 500;
+        QVERIFY(kMaxLookups < ids.size());
+        server.clearHits();
+        Rust::QueueSharing &sharing = *f.sharing;
+        QVERIFY(sharing.load(codeOf(ids)));
+        QTRY_COMPARE_WITH_TIMEOUT(sharing.stateValue(), Rust::QueueSharing::State::Ready, 30'000);
+        QCOMPARE(server.hits(QStringLiteral("/rest/getSong")), kMaxLookups);
+        QCOMPARE(sharing.foundValue(), kMaxLookups);
+        // The ids beyond the limit count as not available.
+        QCOMPARE(sharing.missingValue(), 100);
+    }
+
+    void anImportOfUnknownIdsStopsAfterAFewFailures()
+    {
+        FakeNavidrome server(6, 3, 5); // The size of the window fixture (UiFixture), so the ids of tst_uiqueue exist.
+        QVERIFY(server.start());
+        Fixture f;
+        makeFixture(server, f);
+        QVERIFY(emptyLibraryCache());
+        QStringList ids;
+        for (int i = 0; i < 5000; ++i) {
+            ids.append(QStringLiteral("x%1").arg(i));
+        }
+        server.clearHits();
+        Rust::QueueSharing &sharing = *f.sharing;
+        QVERIFY(sharing.load(codeOf(ids)));
+        QTRY_COMPARE_WITH_TIMEOUT(sharing.stateValue(), Rust::QueueSharing::State::Ready, waitMs);
+        // The limits of the C++ class: twenty answers in a row say not found, and at most six requests run at the same time.
+        constexpr int kMaxFailuresInRow = 20;
+        constexpr int kMaxParallelRequests = 6;
+        const int requests = server.hits(QStringLiteral("/rest/getSong"));
+        QVERIFY2(requests >= kMaxFailuresInRow, qPrintable(QString::number(requests)));
+        QVERIFY2(requests < kMaxFailuresInRow + kMaxParallelRequests, qPrintable(QString::number(requests)));
+        QCOMPARE(sharing.foundValue(), 0);
+        QCOMPARE(sharing.missingValue(), 5000);
+    }
+
+    void anAnswerThatSaysNothingStopsTheImport()
+    {
+        FakeNavidrome server(6, 3, 5); // The size of the window fixture (UiFixture), so the ids of tst_uiqueue exist.
+        QVERIFY(server.start());
+        Fixture f;
+        makeFixture(server, f);
+        QVERIFY(emptyLibraryCache());
+        server.offline = true;
+        Rust::QueueSharing &sharing = *f.sharing;
+        QVERIFY(sharing.load(codeOf({QStringLiteral("s0-0-1")})));
+        QTRY_COMPARE_WITH_TIMEOUT(sharing.stateValue(), Rust::QueueSharing::State::Failed, waitMs);
+        QVERIFY(!sharing.errorTextValue().isEmpty());
+    }
+
+    void theThreeModesChangeTheLocalQueue()
+    {
+        FakeNavidrome server(6, 3, 5); // The size of the window fixture (UiFixture), so the ids of tst_uiqueue exist.
+        QVERIFY(server.start());
+        Fixture f;
+        makeFixture(server, f);
+        Rust::QueueSharing &sharing = *f.sharing;
+        Rust::PlayQueueModel &queue = *f.playback->getQueue();
+        f.playback->playSongList(songVariants({makeSong(0, 1000), makeSong(1, 1000), makeSong(2, 1000)}), 0);
+        QTRY_COMPARE_WITH_TIMEOUT(queue.property("count").toInt(), 3, waitMs);
+        const QString code = codeOf({QStringLiteral("s1-0-0"), QStringLiteral("gone"), QStringLiteral("s1-0-1")});
+
+        QVERIFY(sharing.load(code));
+        QTRY_COMPARE_WITH_TIMEOUT(sharing.stateValue(), Rust::QueueSharing::State::Ready, waitMs);
+        QCOMPARE(sharing.apply(Rust::QueueSharing::Mode::AddToEnd), QStringLiteral("Added 2 songs. 1 was not available on this server."));
+        QCOMPARE(sharing.stateValue(), Rust::QueueSharing::State::Idle);
+        QTRY_COMPARE_WITH_TIMEOUT(queueIds(queue), (QStringList{QStringLiteral("s0-0-0"), QStringLiteral("s0-0-1"), QStringLiteral("s0-0-2"), QStringLiteral("s1-0-0"), QStringLiteral("s1-0-1")}), waitMs);
+
+        f.playback->playSongList(songVariants({makeSong(0, 1000), makeSong(1, 1000), makeSong(2, 1000)}), 0);
+        QTRY_COMPARE_WITH_TIMEOUT(queueIds(queue).size(), 3, waitMs);
+        QVERIFY(sharing.load(code));
+        QTRY_COMPARE_WITH_TIMEOUT(sharing.stateValue(), Rust::QueueSharing::State::Ready, waitMs);
+        QVERIFY(!sharing.apply(Rust::QueueSharing::Mode::AddNext).isEmpty());
+        QTRY_COMPARE_WITH_TIMEOUT(queueIds(queue), (QStringList{QStringLiteral("s0-0-0"), QStringLiteral("s1-0-0"), QStringLiteral("s1-0-1"), QStringLiteral("s0-0-1"), QStringLiteral("s0-0-2")}), waitMs);
+
+        QVERIFY(sharing.load(codeOf({QStringLiteral("s2-0-0")})));
+        QTRY_COMPARE_WITH_TIMEOUT(sharing.stateValue(), Rust::QueueSharing::State::Ready, waitMs);
+        QCOMPARE(sharing.apply(Rust::QueueSharing::Mode::Replace), QStringLiteral("Added 1 song."));
+        QTRY_COMPARE_WITH_TIMEOUT(queueIds(queue), (QStringList{QStringLiteral("s2-0-0")}), waitMs);
+
+        // Nothing happens when the state is not Ready.
+        QVERIFY(sharing.apply(Rust::QueueSharing::Mode::AddToEnd).isEmpty());
+        QCOMPARE(queue.property("count").toInt(), 1);
+    }
+
+    void aCodeWithoutAvailableSongsAddsNothing()
+    {
+        FakeNavidrome server(6, 3, 5); // The size of the window fixture (UiFixture), so the ids of tst_uiqueue exist.
+        QVERIFY(server.start());
+        Fixture f;
+        makeFixture(server, f);
+        Rust::QueueSharing &sharing = *f.sharing;
+        QVERIFY(sharing.load(codeOf({QStringLiteral("nope"), QStringLiteral("nada")})));
+        QTRY_COMPARE_WITH_TIMEOUT(sharing.stateValue(), Rust::QueueSharing::State::Ready, waitMs);
+        QCOMPARE(sharing.foundValue(), 0);
+        QVERIFY(sharing.apply(Rust::QueueSharing::Mode::AddToEnd).isEmpty());
+        QCOMPARE(f.playback->getQueue()->property("count").toInt(), 0);
+    }
+
+    void everyErrorHasItsOwnText()
+    {
+        FakeNavidrome server(6, 3, 5); // The size of the window fixture (UiFixture), so the ids of tst_uiqueue exist.
+        QVERIFY(server.start());
+        Fixture f;
+        makeFixture(server, f);
+        Rust::QueueSharing &sharing = *f.sharing;
+        server.clearHits();
+        QStringList texts;
+        const QString good = codeOf({QStringLiteral("s0-0-1")});
+        QString newer = good;
+        newer.replace(QLatin1String("queue:1:"), QLatin1String("queue:2:"));
+        QString damaged = good;
+        damaged[damaged.size() - 3] = damaged.at(damaged.size() - 3) == QLatin1Char('A') ? QLatin1Char('B') : QLatin1Char('A');
+        for (const QString &text : {QStringLiteral("hello"), newer, damaged, QString(QStringLiteral("araeplay-queue:1:") + QString(3'000'000, QLatin1Char('A')))}) {
+            QVERIFY(!sharing.load(text));
+            QCOMPARE(sharing.stateValue(), Rust::QueueSharing::State::Failed);
+            QVERIFY(!sharing.errorTextValue().isEmpty());
+            texts.append(sharing.errorTextValue());
+        }
+        texts.removeDuplicates();
+        QCOMPARE(texts.size(), 4);
+        QCOMPARE(sharing.errorTextValue(), QStringLiteral("This queue code is too large."));
+        // The ids of a code with a bad id never reach the server.
+        QByteArray payload("s0-0-1\n../../x");
+        QByteArray data;
+        const quint32 sum = QueueCode::crc32(payload);
+        for (int shift = 24; shift >= 0; shift -= 8) {
+            data.append(char((sum >> shift) & 0xFF));
+        }
+        data += qCompress(payload, 9);
+        QVERIFY(!sharing.load(QStringLiteral("araeplay-queue:1:") + QString::fromLatin1(data.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals))));
+        QCOMPARE(sharing.errorTextValue(), QStringLiteral("This queue code contains a song that is not valid."));
+        QCOMPARE(server.hits(QStringLiteral("/rest/getSong")), 0);
+        // A good code after an error works.
+        QVERIFY(sharing.load(good));
+        QTRY_COMPARE_WITH_TIMEOUT(sharing.stateValue(), Rust::QueueSharing::State::Ready, waitMs);
+    }
+
+    void theQueueSavesToAFileAndLoadsFromIt()
+    {
+        FakeNavidrome server(6, 3, 5); // The size of the window fixture (UiFixture), so the ids of tst_uiqueue exist.
+        QVERIFY(server.start());
+        Fixture f;
+        makeFixture(server, f);
+        Rust::QueueSharing &sharing = *f.sharing;
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QUrl file = QUrl::fromLocalFile(dir.filePath(QStringLiteral("queue.araeplay-queue")));
+
+        QSignalSpy failed(&sharing, &Rust::QueueSharing::failed);
+        QVERIFY(!sharing.saveToFile(file)); // The queue is empty.
+        QCOMPARE(failed.size(), 1);
+        play_queue_feed_reset(::rust::Str("s0-0-0,s0-0-1,s0-0-2"));
+        QTRY_VERIFY(!sharing.queueCode().isEmpty());
+        QVERIFY(sharing.saveToFile(file));
+        QFile saved(file.toLocalFile());
+        QVERIFY(saved.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(saved.readAll()).trimmed(), sharing.queueCode());
+        QVERIFY(!sharing.saveToFile(QUrl::fromLocalFile(dir.filePath(QStringLiteral("no/such/dir/file")))));
+        QVERIFY(!sharing.saveToFile(QUrl(QStringLiteral("https://example.invalid/file"))));
+
+        play_queue_feed_reset(::rust::Str("s0-0-7"));
+        QVERIFY(sharing.loadFile(file));
+        QTRY_COMPARE_WITH_TIMEOUT(sharing.stateValue(), Rust::QueueSharing::State::Ready, waitMs);
+        QCOMPARE(sharing.foundValue(), 3);
+        QVERIFY(!sharing.loadFile(QUrl::fromLocalFile(dir.filePath(QStringLiteral("missing")))));
+        QCOMPARE(sharing.errorTextValue(), QStringLiteral("The file cannot be read."));
+        QFile big(dir.filePath(QStringLiteral("big")));
+        QVERIFY(big.open(QIODevice::WriteOnly));
+        big.write(QByteArray(QueueCode::kMaxFileBytes + 1, 'a'));
+        big.close();
+        QVERIFY(!sharing.loadFile(QUrl::fromLocalFile(big.fileName())));
+        QCOMPARE(sharing.errorTextValue(), QStringLiteral("This queue code is too large."));
+    }
+
+    void theDialogReadsACodeShowsTheCountsAndAddsTheSongs()
+    {
+        QSKIP("needs S29: the import dialog is a QML dialog of the window in rust mode");
+    }
+
+    void inAGroupTheImportFollowsTheRulesOfTheMode()
+    {
+        QSKIP("needs S23: the group object (GroupPlayback) is not ported yet");
+    }
+
+    void aSongInAGroupWithoutCoverIdShowsTheCoverOfItsSongId()
+    {
+        QSKIP("needs S23: the group object (GroupPlayback) is not ported yet");
+    }
+
+    void theContractOfQueueSharingStaysTheSame()
+    {
+        QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/QueueSharing.json"));
+        QVERIFY2(file.open(QIODevice::ReadOnly), "QueueSharing.json");
+        QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
+        golden.remove(QStringLiteral("qml"));
+        const QByteArray actualText = QJsonDocument(Testing::dumpContract(Rust::QueueSharing::staticMetaObject)).toJson();
+        const QByteArray goldenText = QJsonDocument(golden).toJson();
+        QCOMPARE(QString::fromUtf8(actualText).split(QLatin1Char('\n')), QString::fromUtf8(goldenText).split(QLatin1Char('\n')));
+    }
+};
+
+QTEST_MAIN(TestQueueSharingRs)
+#include "tst_queuesharing_rs.moc"

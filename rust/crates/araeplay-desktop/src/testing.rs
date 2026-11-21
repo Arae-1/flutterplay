@@ -97,6 +97,8 @@ mod ffi {
 
         /// Send a replace of the queue to the views, as the core does. `spec` is a list of song ids, comma-separated ("a,b,c").
         fn play_queue_feed_reset(spec: &str);
+        /// The play order of the queue, as the rows of the queue in order (separated by commas).
+        fn play_queue_feed_order(rows: &str);
         /// Send an insert of songs at a row.
         fn play_queue_feed_insert(at: i32, spec: &str);
         /// Send the removal of rows.
@@ -199,16 +201,24 @@ mod ffi {
 static QUEUE_MIRROR: Mutex<Vec<QueueEntry>> = Mutex::new(Vec::new());
 static NEXT_ENTRY_ID: AtomicU64 = AtomicU64::new(1);
 
+/// The entries of a spec: a list of song ids separated by commas. An id may have a length after a colon ("s1:200000"), in milliseconds.
 fn entries_of(spec: &str) -> Vec<QueueEntry> {
     spec.split(',')
-        .filter(|id| !id.is_empty())
-        .map(|id| QueueEntry {
-            id: NEXT_ENTRY_ID.fetch_add(1, Ordering::Relaxed),
-            song: Song {
-                id: id.to_owned(),
-                title: format!("Title {id}"),
-                ..Song::default()
-            },
+        .filter(|item| !item.is_empty())
+        .map(|item| {
+            let (id, duration_ms) = match item.split_once(':') {
+                Some((id, ms)) => (id, ms.parse().unwrap_or(0)),
+                None => (item, 0),
+            };
+            QueueEntry {
+                id: NEXT_ENTRY_ID.fetch_add(1, Ordering::Relaxed),
+                song: Song {
+                    id: id.to_owned(),
+                    title: format!("Title {id}"),
+                    duration_ms,
+                    ..Song::default()
+                },
+            }
         })
         .collect()
 }
@@ -252,6 +262,18 @@ fn play_queue_feed_move(from: i32, to: i32, count: i32) {
             count: count as usize,
         });
     }
+}
+
+/// The play order of the queue: the rows of the spec, in order, as the entry ids of the queue (see `Update::QueueOrder`).
+fn play_queue_feed_order(rows: &str) {
+    let ids: Vec<u64> = {
+        let mirror = lock(&QUEUE_MIRROR);
+        rows.split(',')
+            .filter_map(|row| row.parse::<usize>().ok())
+            .filter_map(|row| mirror.get(row).map(|entry| entry.id))
+            .collect()
+    };
+    global().dispatch(&Update::QueueOrder(ids));
 }
 
 fn play_queue_feed_change(at: i32, rating: i32, starred_at: &str) {

@@ -36,6 +36,8 @@ pub mod playback;
 pub mod playback_controller;
 pub mod playback_modes;
 pub mod playlists;
+pub mod queue_schedule;
+pub mod queue_sharing;
 pub mod radio;
 pub mod replay_gain;
 pub mod rows;

@@ -322,6 +322,19 @@ impl PlayQueue {
         rows
     }
 
+    /// Return the ids of the entries after the current song in the play order, in that order.
+    /// The ids are the ids of the entries (see [`QueueEntry::id`]), so a view finds the rows without the order.
+    pub fn upcoming_entry_ids(&self) -> Vec<u64> {
+        let Some(position) = self.order_position() else {
+            return Vec::new();
+        };
+        self.order[position + 1..]
+            .iter()
+            .copied()
+            .filter(|&uid| self.row_of_uid(uid).is_some())
+            .collect()
+    }
+
     /// Return the row of the song before the current song in the play order that can play.
     /// Return `None` when there is no previous playable song.
     pub fn previous_index(&self) -> Option<usize> {

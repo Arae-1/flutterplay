@@ -49,7 +49,7 @@ constexpr int waitMs = 15'000;
 /// The time of a check that waits for the core to move the timer (the core ticks at least once a second).
 constexpr int tickMs = 5'000;
 
-using Mode = Rust::SleepTimer::SleepTimerMode;
+using SleepMode = Rust::SleepTimer::SleepTimerMode;
 using RepeatMode = Rust::PlayQueueModel::PlayQueueModelRepeatMode;
 
 Song song(const QString &id, const QString &albumId = QStringLiteral("al0-0"))
@@ -168,7 +168,7 @@ private Q_SLOTS:
         Fixture f;
         makeFixture(server, f);
         Rust::SleepTimer &t = *f.timer;
-        QCOMPARE(t.modeValue(), Mode::Off);
+        QCOMPARE(t.modeValue(), SleepMode::Off);
         QVERIFY(!t.property("active").toBool());
         QCOMPARE(t.remainingSecondsValue(), 0);
         QVERIFY(t.remainingTextValue().isEmpty());
@@ -180,7 +180,7 @@ private Q_SLOTS:
         QCOMPARE(t.lastMinutesValue(), 30);
 
         t.startMinutes(65);
-        QTRY_COMPARE_WITH_TIMEOUT(t.modeValue(), Mode::Time, tickMs);
+        QTRY_COMPARE_WITH_TIMEOUT(t.modeValue(), SleepMode::Time, tickMs);
         QVERIFY(t.property("active").toBool());
         QCOMPARE(t.remainingSecondsValue(), 3900);
         QCOMPARE(t.badgeTextValue(), QStringLiteral("1h05"));
@@ -200,7 +200,7 @@ private Q_SLOTS:
         QCOMPARE(t.remainingTextValue(), QStringLiteral("0:45"));
 
         t.cancel();
-        QTRY_COMPARE_WITH_TIMEOUT(t.modeValue(), Mode::Off, tickMs);
+        QTRY_COMPARE_WITH_TIMEOUT(t.modeValue(), SleepMode::Off, tickMs);
         QVERIFY(!t.property("active").toBool());
         QCOMPARE(t.remainingSecondsValue(), 0);
         QVERIFY(t.remainingTextValue().isEmpty());
@@ -221,7 +221,7 @@ private Q_SLOTS:
         QSignalSpy fading(f.timer.get(), SIGNAL(fadingChanged()));
         volume_log_clear();
         f.timer->startMinutes(1);
-        QTRY_COMPARE_WITH_TIMEOUT(f.timer->modeValue(), Mode::Time, tickMs);
+        QTRY_COMPARE_WITH_TIMEOUT(f.timer->modeValue(), SleepMode::Time, tickMs);
         QVERIFY(!f.timer->property("fading").toBool());
         QVERIFY(volumes().isEmpty());
 
@@ -238,7 +238,7 @@ private Q_SLOTS:
         // The time is over: the timer pauses the playback and sets the volume back after the restore delay.
         scrobble_clock_advance(2'000);
         waitFinished(finished);
-        QCOMPARE(f.timer->modeValue(), Mode::Off);
+        QCOMPARE(f.timer->modeValue(), SleepMode::Off);
         QVERIFY(!f.timer->property("active").toBool());
         QVERIFY(!f.timer->property("fading").toBool());
         QTRY_VERIFY_WITH_TIMEOUT(!controllerOf(f).property("playing").toBool(), tickMs);
@@ -262,10 +262,10 @@ private Q_SLOTS:
         volume_log_clear();
 
         f.timer->startMinutes(1);
-        QTRY_COMPARE_WITH_TIMEOUT(f.timer->modeValue(), Mode::Time, tickMs);
+        QTRY_COMPARE_WITH_TIMEOUT(f.timer->modeValue(), SleepMode::Time, tickMs);
         scrobble_clock_advance(60'000);
         waitFinished(finished);
-        QCOMPARE(f.timer->modeValue(), Mode::Off);
+        QCOMPARE(f.timer->modeValue(), SleepMode::Off);
         QVERIFY(!f.timer->property("fading").toBool());
         QVERIFY(!controllerOf(f).property("playing").toBool());
         QVERIFY(volumes().isEmpty());
@@ -282,7 +282,7 @@ private Q_SLOTS:
 
         QSignalSpy finished(f.timer.get(), SIGNAL(finished()));
         f.timer->startMinutes(1);
-        QTRY_COMPARE_WITH_TIMEOUT(f.timer->modeValue(), Mode::Time, tickMs);
+        QTRY_COMPARE_WITH_TIMEOUT(f.timer->modeValue(), SleepMode::Time, tickMs);
         advanceToFade();
         QTRY_VERIFY_WITH_TIMEOUT(f.timer->property("fading").toBool(), tickMs);
         scrobble_clock_advance(4'000);
@@ -307,14 +307,14 @@ private Q_SLOTS:
 
         QSignalSpy finished(f.timer.get(), SIGNAL(finished()));
         f.timer->startMinutes(1);
-        QTRY_COMPARE_WITH_TIMEOUT(f.timer->modeValue(), Mode::Time, tickMs);
+        QTRY_COMPARE_WITH_TIMEOUT(f.timer->modeValue(), SleepMode::Time, tickMs);
         advanceToFade();
         QTRY_VERIFY_WITH_TIMEOUT(f.timer->property("fading").toBool(), tickMs);
         QTRY_VERIFY_WITH_TIMEOUT(volumes().last() < 70.0, tickMs);
 
         controllerOf(f).pause();
         waitFinished(finished);
-        QCOMPARE(f.timer->modeValue(), Mode::Off);
+        QCOMPARE(f.timer->modeValue(), SleepMode::Off);
         QVERIFY(!f.timer->property("fading").toBool());
         QTRY_COMPARE_WITH_TIMEOUT(volumes().last(), 70.0, tickMs);
     }
@@ -330,12 +330,12 @@ private Q_SLOTS:
 
         QSignalSpy finished(f.timer.get(), SIGNAL(finished()));
         f.timer->startMinutes(1);
-        QTRY_COMPARE_WITH_TIMEOUT(f.timer->modeValue(), Mode::Time, tickMs);
+        QTRY_COMPARE_WITH_TIMEOUT(f.timer->modeValue(), SleepMode::Time, tickMs);
         advanceToFade();
         QTRY_VERIFY_WITH_TIMEOUT(f.timer->property("fading").toBool(), tickMs);
 
         f.timer->cancel();
-        QTRY_COMPARE_WITH_TIMEOUT(f.timer->modeValue(), Mode::Off, tickMs);
+        QTRY_COMPARE_WITH_TIMEOUT(f.timer->modeValue(), SleepMode::Off, tickMs);
         QVERIFY(!f.timer->property("active").toBool());
         QVERIFY(!f.timer->property("fading").toBool());
         QCOMPARE(f.timer->remainingSecondsValue(), 0);
@@ -357,13 +357,13 @@ private Q_SLOTS:
 
         // Toggle from Off starts lastMinutes (default 30).
         t.toggle();
-        QTRY_COMPARE_WITH_TIMEOUT(t.modeValue(), Mode::Time, tickMs);
+        QTRY_COMPARE_WITH_TIMEOUT(t.modeValue(), SleepMode::Time, tickMs);
         QCOMPARE(t.remainingSecondsValue(), 1800);
         QCOMPARE(lastChanged.count(), 0);
 
         // Toggle while active cancels the timer.
         t.toggle();
-        QTRY_COMPARE_WITH_TIMEOUT(t.modeValue(), Mode::Off, tickMs);
+        QTRY_COMPARE_WITH_TIMEOUT(t.modeValue(), SleepMode::Off, tickMs);
 
         // Values clamp to [1, 720] minutes.
         t.startMinutes(0);
@@ -376,9 +376,9 @@ private Q_SLOTS:
         t.startMinutes(15);
         QTRY_COMPARE_WITH_TIMEOUT(t.lastMinutesValue(), 15, tickMs);
         t.cancel();
-        QTRY_COMPARE_WITH_TIMEOUT(t.modeValue(), Mode::Off, tickMs);
+        QTRY_COMPARE_WITH_TIMEOUT(t.modeValue(), SleepMode::Off, tickMs);
         t.toggle();
-        QTRY_COMPARE_WITH_TIMEOUT(t.modeValue(), Mode::Time, tickMs);
+        QTRY_COMPARE_WITH_TIMEOUT(t.modeValue(), SleepMode::Time, tickMs);
         QCOMPARE(t.remainingSecondsValue(), 900);
     }
 
@@ -391,8 +391,8 @@ private Q_SLOTS:
         playList(f, {song(QStringLiteral("s0-0-0")), song(QStringLiteral("s0-0-1"))});
 
         QSignalSpy finished(f.timer.get(), SIGNAL(finished()));
-        f.timer->startAtEnd(Mode::EndOfSong);
-        QTRY_COMPARE_WITH_TIMEOUT(f.timer->modeValue(), Mode::EndOfSong, tickMs);
+        f.timer->startAtEnd(SleepMode::EndOfSong);
+        QTRY_COMPARE_WITH_TIMEOUT(f.timer->modeValue(), SleepMode::EndOfSong, tickMs);
         QVERIFY(f.timer->property("active").toBool());
         QVERIFY(f.timer->remainingTextValue().isEmpty());
         QVERIFY(f.timer->badgeTextValue().isEmpty());
@@ -402,7 +402,7 @@ private Q_SLOTS:
         scripted_finish_song();
         waitFinished(finished);
         QTRY_VERIFY_WITH_TIMEOUT(!controllerOf(f).property("playing").toBool(), tickMs);
-        QCOMPARE(f.timer->modeValue(), Mode::Off);
+        QCOMPARE(f.timer->modeValue(), SleepMode::Off);
         QCOMPARE(f.playback->getQueue()->property("currentIndex").toInt(), 1);
         QTRY_VERIFY_WITH_TIMEOUT(!f.playback->getQueue()->getModes()->property("stopAfterCurrent").toBool(), tickMs);
     }
@@ -420,8 +420,8 @@ private Q_SLOTS:
                     });
 
         QSignalSpy finished(f.timer.get(), SIGNAL(finished()));
-        f.timer->startAtEnd(Mode::EndOfAlbum);
-        QTRY_COMPARE_WITH_TIMEOUT(f.timer->modeValue(), Mode::EndOfAlbum, tickMs);
+        f.timer->startAtEnd(SleepMode::EndOfAlbum);
+        QTRY_COMPARE_WITH_TIMEOUT(f.timer->modeValue(), SleepMode::EndOfAlbum, tickMs);
         // Song 0 is not the end of album A, so the stop flag stays false.
         QVERIFY(!f.playback->getQueue()->getModes()->property("stopAfterCurrent").toBool());
 
@@ -433,7 +433,7 @@ private Q_SLOTS:
         waitFinished(finished);
         QTRY_VERIFY_WITH_TIMEOUT(!controllerOf(f).property("playing").toBool(), tickMs);
         QCOMPARE(f.playback->getQueue()->property("currentIndex").toInt(), 2);
-        QCOMPARE(f.timer->modeValue(), Mode::Off);
+        QCOMPARE(f.timer->modeValue(), SleepMode::Off);
     }
 
     void endOfQueueStopsAtEndOfQueueEvenWithRepeatAll()
@@ -449,8 +449,8 @@ private Q_SLOTS:
                     });
 
         QSignalSpy finished(f.timer.get(), SIGNAL(finished()));
-        f.timer->startAtEnd(Mode::EndOfQueue);
-        QTRY_COMPARE_WITH_TIMEOUT(f.timer->modeValue(), Mode::EndOfQueue, tickMs);
+        f.timer->startAtEnd(SleepMode::EndOfQueue);
+        QTRY_COMPARE_WITH_TIMEOUT(f.timer->modeValue(), SleepMode::EndOfQueue, tickMs);
         QVERIFY(!f.playback->getQueue()->getModes()->property("stopAfterCurrent").toBool());
 
         scripted_finish_song();
@@ -459,7 +459,7 @@ private Q_SLOTS:
         scripted_finish_song();
         waitFinished(finished);
         QTRY_VERIFY_WITH_TIMEOUT(!controllerOf(f).property("playing").toBool(), tickMs);
-        QCOMPARE(f.timer->modeValue(), Mode::Off);
+        QCOMPARE(f.timer->modeValue(), SleepMode::Off);
     }
 
     void stopAfterCurrentInteractionAndQueueRearm()
@@ -482,14 +482,14 @@ private Q_SLOTS:
         // EndOfQueue on a 2-song queue does not change a user-set stopAfterCurrent when not on the last song.
         modes.setStopAfterCurrent(true);
         QTRY_VERIFY_WITH_TIMEOUT(stopFlag(), tickMs);
-        f.timer->startAtEnd(Mode::EndOfQueue);
-        QTRY_COMPARE_WITH_TIMEOUT(f.timer->modeValue(), Mode::EndOfQueue, tickMs);
+        f.timer->startAtEnd(SleepMode::EndOfQueue);
+        QTRY_COMPARE_WITH_TIMEOUT(f.timer->modeValue(), SleepMode::EndOfQueue, tickMs);
         QTest::qWait(200);
         QVERIFY(stopFlag());
         // Clearing stopAfterCurrent when not armed does not cancel EndOfQueue.
         modes.setStopAfterCurrent(false);
         QTRY_VERIFY_WITH_TIMEOUT(!stopFlag(), tickMs);
-        QCOMPARE(f.timer->modeValue(), Mode::EndOfQueue);
+        QCOMPARE(f.timer->modeValue(), SleepMode::EndOfQueue);
 
         // Moving to the last song arms stopAfterCurrent.
         queue.setCurrentIndex(1);
@@ -500,7 +500,7 @@ private Q_SLOTS:
         f.playback->addSongToQueue(QVariant::fromValue(s3));
         QTRY_COMPARE_WITH_TIMEOUT(queue.property("count").toInt(), 3, waitMs);
         QTRY_VERIFY_WITH_TIMEOUT(!stopFlag(), tickMs);
-        QCOMPARE(f.timer->modeValue(), Mode::EndOfQueue);
+        QCOMPARE(f.timer->modeValue(), SleepMode::EndOfQueue);
 
         // Removing the added song rearms stopAfterCurrent.
         QVERIFY(queue.removeAt(2));
@@ -512,22 +512,22 @@ private Q_SLOTS:
 
         // Clearing stopAfterCurrent while armed finishes the timer.
         QSignalSpy finished(f.timer.get(), SIGNAL(finished()));
-        f.timer->startAtEnd(Mode::EndOfSong);
+        f.timer->startAtEnd(SleepMode::EndOfSong);
         QTRY_VERIFY_WITH_TIMEOUT(stopFlag(), tickMs);
         modes.setStopAfterCurrent(false);
-        QTRY_COMPARE_WITH_TIMEOUT(f.timer->modeValue(), Mode::Off, tickMs);
+        QTRY_COMPARE_WITH_TIMEOUT(f.timer->modeValue(), SleepMode::Off, tickMs);
         QCOMPARE(finished.count(), 1);
 
         // EndOfAlbum rearms when a song of the same album is inserted after the current song.
         queue.clear();
         QTRY_COMPARE_WITH_TIMEOUT(queue.property("count").toInt(), 0, waitMs);
         playList(f, {s1});
-        f.timer->startAtEnd(Mode::EndOfAlbum);
+        f.timer->startAtEnd(SleepMode::EndOfAlbum);
         QTRY_VERIFY_WITH_TIMEOUT(stopFlag(), tickMs);
         f.playback->addSongToQueue(QVariant::fromValue(s2));
         QTRY_COMPARE_WITH_TIMEOUT(queue.property("count").toInt(), 2, waitMs);
         QTRY_VERIFY_WITH_TIMEOUT(!stopFlag(), tickMs);
-        QCOMPARE(f.timer->modeValue(), Mode::EndOfAlbum);
+        QCOMPARE(f.timer->modeValue(), SleepMode::EndOfAlbum);
     }
 
     void groupAvailabilityRespectsInGroupAndCanControl()
@@ -547,7 +547,7 @@ private Q_SLOTS:
         QSignalSpy finished(f.timer.get(), SIGNAL(finished()));
         volume_log_clear();
         f.timer->startMinutes(1);
-        QTRY_COMPARE_WITH_TIMEOUT(f.timer->modeValue(), Mode::Time, tickMs);
+        QTRY_COMPARE_WITH_TIMEOUT(f.timer->modeValue(), SleepMode::Time, tickMs);
         advanceToFade();
         QTRY_VERIFY_WITH_TIMEOUT(f.timer->property("fading").toBool(), tickMs);
         QTRY_VERIFY_WITH_TIMEOUT(volumes().last() < 80.0, tickMs);

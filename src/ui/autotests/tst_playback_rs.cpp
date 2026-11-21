@@ -139,7 +139,7 @@ private:
 
     static void waitForLibrary(Backend &session)
     {
-        QTRY_COMPARE_WITH_TIMEOUT(session.getState(), State::Ready, 15'000);
+        QTRY_COMPARE_WITH_TIMEOUT(session.getState(), Backend::BackendState::Ready, 15'000);
         QTRY_VERIFY_WITH_TIMEOUT(!session.getSyncing() && session.getLastSyncTime().isValid(), 30'000);
     }
 

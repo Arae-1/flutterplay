@@ -30,6 +30,8 @@ fn main() {
         .file("src/equalizer.rs")
         .file("src/replay_gain.rs")
         .file("src/song_links.rs")
+        .file("src/queue_schedule.rs")
+        .file("src/queue_sharing.rs")
         .file("src/sort_options.rs")
         .file("src/stream_format.rs")
         .file("src/playback_modes.rs")
