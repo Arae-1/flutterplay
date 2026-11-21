@@ -14,6 +14,7 @@
 //! - `sort_options`: the fields, the texts, and the orders of the sort menus,
 //! - `stream_format`: the texts about the audio stream,
 //! - `listening_stats`: the periods of the statistics and the fields of their rows,
+//! - `radio`: the roles of a station, and the checks of the input of a station,
 //! - `search`: when a search of the library changes its results (the server changed),
 //! - `song_query`: the query of the songs of a list.
 
@@ -32,6 +33,7 @@ pub mod playback;
 pub mod playback_controller;
 pub mod playback_modes;
 pub mod playlists;
+pub mod radio;
 pub mod rows;
 pub mod runtime;
 pub mod search;

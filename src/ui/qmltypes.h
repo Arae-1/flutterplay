@@ -33,6 +33,7 @@
 #define ARAEPLAY_RUST_ANNOTATIONS
 #define ARAEPLAY_RUST_PLAYLISTS
 #define ARAEPLAY_RUST_BOOKMARKS
+#define ARAEPLAY_RUST_RADIO
 
 // The headers that cxx-qt writes for the Rust objects (crate araeplay_desktop).
 #include "araeplay_desktop/src/backend.cxxqt.h"
@@ -51,6 +52,7 @@
 #include "araeplay_desktop/src/annotations.cxxqt.h"
 #include "araeplay_desktop/src/playlists.cxxqt.h"
 #include "araeplay_desktop/src/bookmarks.cxxqt.h"
+#include "araeplay_desktop/src/radio.cxxqt.h"
 #include "ui/shim/sortoptions.h"
 // The enum names that QML sees for the Rust objects.
 #include "ui/shim/enums.h"
@@ -539,7 +541,28 @@ public:
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_RADIO)
-// S16: the Rust class of Radio replaces the C++ class here.
+/// The internet radio stations. The class is a Rust list model; the engine makes it, as the C++ class.
+struct RadioRustForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::RadioStations)
+    QML_NAMED_ELEMENT(Radio)
+    QML_SINGLETON
+
+public:
+    /// The application makes the Rust radio object and sets it here before it loads the QML.
+    inline static Araeplay::Rust::RadioStations *instance = nullptr;
+
+    static Araeplay::Rust::RadioStations *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+/// The C++ class stays for the C++ glue and the fixture of the tests. This struct has no registration: QML sees the Rust object only.
+struct RadioForeign {
+    inline static Araeplay::RadioStations *instance = nullptr;
+};
 #else
 struct RadioForeign {
     Q_GADGET

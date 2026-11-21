@@ -151,6 +151,11 @@ int main(int argc, char *argv[])
 
     Araeplay::RadioStations radioStations(&session, &playback);
     RadioForeign::instance = &radioStations;
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_RADIO)
+    // S16: the Rust radio object is the QML singleton "Radio". The C++ object above stays for the C++ glue.
+    Araeplay::Rust::RadioStations rustRadio;
+    RadioRustForeign::instance = &rustRadio;
+#endif
 
     Araeplay::ListeningStats listeningStats(&session);
     ListeningStatsForeign::instance = &listeningStats;

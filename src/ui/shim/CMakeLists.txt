@@ -15,6 +15,7 @@
 #  - annotations.{h,cpp}: the item values of a QVariant and the texts of the errors of the Rust object Annotations.
 #  - playlists.{h,cpp}: the texts of the events of the Rust object Playlists, the clipboard, and the song id of a value.
 #  - bookmarks.{h,cpp}: the texts of the Rust object Bookmarks (offline, saved, deleted).
+#  - radio.{h,cpp}: the texts of the Rust object RadioStations and the QVariant of a station.
 #  - playback.{h,cpp}: the texts, the song values, the trace and the quit of the Rust object Playback. playbackparts.cpp (the makers of its children) is compiled by the crate.
 araeplay_add_module(shim
     SOURCES
@@ -28,6 +29,7 @@ araeplay_add_module(shim
         annotations.cpp
         playlists.cpp
         bookmarks.cpp
+        radio.cpp
     PUBLIC_LIBS
         Araeplay::queue
         Qt6::Core
