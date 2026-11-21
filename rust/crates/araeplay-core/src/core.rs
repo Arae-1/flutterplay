@@ -3,7 +3,7 @@
 //! commands, events of the player, and results of background tasks. A result carries the run number of the attempt that started it,
 //! and the actor drops a result of an old run (`m_connectRun` and `m_run` of the C++ code).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
@@ -75,6 +75,9 @@ const QUEUE_WRITE_INTERVALS: [i32; 5] = [5, 10, 15, 30, 60];
 const PLAYER_UPDATE_INTERVAL: Duration = Duration::from_millis(50);
 /// The shortest time between two notices of a change of the playable songs.
 const LIBRARY_NOTIFY_DELAY: Duration = Duration::from_millis(1000);
+
+/// The number of songs that auto-continue asks the server for (`kAutoContinueSongs` of the C++ code).
+const AUTO_CONTINUE_SONGS: i32 = 50;
 
 /// The handle of the core. It is cheap to clone, and it is `Send` and `Sync`.
 #[derive(Clone)]
@@ -587,6 +590,11 @@ enum Msg {
         song_id: String,
         saved: bool,
         result: ApiResult<()>,
+    },
+    /// The server answered the request for songs of auto-continue. The list can be empty.
+    MoreSongs {
+        epoch: u64,
+        songs: Vec<Song>,
     },
     /// The step timer of the sleep timer ticks.
     SleepTick(u64),
@@ -1656,8 +1664,59 @@ impl Actor {
             ControllerEvent::AnalysisLevels(frame) => self.send(Update::Levels(frame)),
             ControllerEvent::EngineSpeedChanged(speed) => self.scrobbler.set_speed(speed),
             ControllerEvent::CrossfadeTimer(command) => self.crossfade_timer_command(command),
+            ControllerEvent::MoreSongsNeeded(last) => self.find_more_songs(last),
             _ => {}
         }
+    }
+
+    /// Ask for the songs that auto-continue adds after `last`. Similar songs of the artist come first, then random songs.
+    /// Without a server, a radio station, or in offline mode, the queue gets no songs.
+    fn find_more_songs(&self, last: Song) {
+        let server = match &self.server {
+            Some(server)
+                if !last.is_radio() && !self.offline.as_ref().is_some_and(|o| o.is_offline()) =>
+            {
+                Arc::clone(&server.subsonic)
+            }
+            _ => {
+                self.controller.lock().continue_with(Vec::new());
+                return;
+            }
+        };
+        let (commands, epoch) = (self.commands.clone(), self.epoch);
+        self.handle.spawn(async move {
+            let mut songs = Vec::new();
+            if !last.artist_id.is_empty() {
+                songs = server
+                    .get_similar_songs(&last.artist_id, AUTO_CONTINUE_SONGS)
+                    .await
+                    .unwrap_or_default();
+            }
+            // Navidrome has no similar songs without an external source. Then the random songs are the answer.
+            if songs.is_empty() {
+                songs = server
+                    .get_random_songs(AUTO_CONTINUE_SONGS)
+                    .await
+                    .unwrap_or_default();
+            }
+            let _ = commands.send(Msg::MoreSongs { epoch, songs });
+        });
+    }
+
+    /// Add the songs of auto-continue that are not in the queue yet.
+    fn continue_queue(&self, songs: Vec<Song>) {
+        let mut controller = self.controller.lock();
+        let queued: HashSet<String> = controller
+            .queue()
+            .entries()
+            .iter()
+            .map(|entry| entry.song.id.clone())
+            .collect();
+        let fresh = songs
+            .into_iter()
+            .filter(|song| !queued.contains(&song.id))
+            .collect();
+        controller.continue_with(fresh);
     }
 
     fn crossfade_timer_command(&mut self, command: ControllerTimerCommand) {
@@ -1828,6 +1887,9 @@ impl Actor {
             repeat: queue.repeat(),
             crossfade_seconds: controller.crossfade_seconds(),
             stop_after_current: queue.modes().stop_after_current(),
+            shuffle_style: queue.modes().shuffle_style(),
+            auto_continue: queue.modes().auto_continue(),
+            repeat_count: queue.modes().repeat_count(),
         }
     }
 
@@ -1979,6 +2041,7 @@ impl Actor {
             }
             Msg::Sync { run, event } if run == self.sync_run => self.sync_event(event),
             Msg::ScrobbleTick => self.scrobbler.check(),
+            Msg::MoreSongs { epoch, songs } if epoch == self.epoch => self.continue_queue(songs),
             Msg::BookmarkDone {
                 epoch,
                 song_id,
@@ -2241,6 +2304,23 @@ impl Actor {
             }
             Command::SetRepeat(repeat) => {
                 self.controller.lock().set_repeat(repeat);
+                self.sleep.on_queue_changed(self.controller.lock().queue());
+            }
+            // A new style rebuilds the play order when the shuffle is on, so the next song can change.
+            Command::SetShuffleStyle(style) => {
+                self.controller
+                    .lock()
+                    .mutate_queue(|queue| queue.set_shuffle_style(style));
+                self.sleep.on_queue_changed(self.controller.lock().queue());
+            }
+            Command::SetAutoContinue(auto_continue) => self
+                .controller
+                .lock()
+                .mutate_queue(|queue| queue.set_auto_continue(auto_continue)),
+            Command::SetRepeatCount(count) => {
+                self.controller
+                    .lock()
+                    .mutate_queue(|queue| queue.set_repeat_count(count));
                 self.sleep.on_queue_changed(self.controller.lock().queue());
             }
             // The actor does not set `stop_flag_seen` here: `check_stop_flag` tells the sleep timer about the change.

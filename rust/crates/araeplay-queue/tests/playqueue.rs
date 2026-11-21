@@ -785,3 +785,34 @@ fn playback_modes_defaults_and_clamping() {
     assert_eq!(modes.repeat_count(), MAX_REPEAT_COUNT);
     assert!(!modes.set_repeat_count(MAX_REPEAT_COUNT));
 }
+
+#[test]
+fn queue_mode_setters_emit_an_event_only_when_the_value_changes() {
+    let mut queue = PlayQueue::with_seed(1);
+    queue.replace(make_songs(&["a", "b"]), 0);
+    queue.take_events();
+
+    queue.set_auto_continue(false);
+    queue.set_repeat_count(MIN_REPEAT_COUNT);
+    queue.set_shuffle_style(ShuffleStyle::Random);
+    assert!(queue.take_events().is_empty());
+
+    queue.set_auto_continue(true);
+    queue.set_repeat_count(99);
+    queue.set_shuffle_style(ShuffleStyle::Weighted);
+    let events = queue.take_events();
+    assert_eq!(events.len(), 3, "{events:?}");
+    assert!(
+        events
+            .iter()
+            .all(|event| matches!(event, QueueEvent::ModesChanged(_)))
+    );
+    let modes = *queue.modes();
+    assert!(modes.auto_continue());
+    assert_eq!(modes.repeat_count(), MAX_REPEAT_COUNT);
+    assert_eq!(modes.shuffle_style(), ShuffleStyle::Weighted);
+
+    queue.set_repeat_count(MAX_REPEAT_COUNT);
+    queue.set_auto_continue(true);
+    assert!(queue.take_events().is_empty());
+}
