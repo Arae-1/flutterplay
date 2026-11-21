@@ -2,15 +2,18 @@
 //! wallet or the real directories: the test gives the directories, and the wallet is in memory.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use araeplay_core::{
-    Command, CoreConfig, ListDiff, PageRequest, Platform, PlayerFactory, PlayerState, Update,
+    Command, CoreConfig, ListDiff, PageRequest, Platform, PlayerFactory, PlayerState, TrackerClock,
+    TrackerClockHandle, Update,
 };
 use araeplay_platform::{BoxFuture, Paths, SecretError, SecretStore};
 use araeplay_queue::{QueueEntry, RepeatMode, ShuffleStyle};
-use araeplay_store::{HomeListStore, LibraryQuery, LibraryStore, PlayHistoryStore};
+use araeplay_store::{
+    HomeListStore, LibraryQuery, LibraryStore, PlayHistoryStore, SortSpec, sort_field,
+};
 use araeplay_types::{Album, ItemKind, Playlist, Song};
 use cxx_qt_lib::QVariant;
 use std::path::PathBuf;
@@ -129,6 +132,15 @@ mod ffi {
         /// Send the stream information of the file that plays.
         fn playback_feed_stream(codec: &str, bit_rate: i32, sample_rate: i32, channels: i32);
         /// Use this time (milliseconds since 1 January 1970) for the period of the listening statistics. A negative value clears it.
+        /// Use the fake clock of the scrobbling tests (it starts at 1000 ms, and at 1700000000000 ms of the wall clock), or the
+        /// real clock again. The fake clock moves only with `scrobble_clock_advance`.
+        fn scrobble_clock_fake(on: bool);
+        /// Move the fake clock by `ms`. Both the monotonic time and the wall-clock time move.
+        fn scrobble_clock_advance(ms: i64);
+        /// The plays of the history, the oldest first. Each row is "songId|playedAtMs|title|artistName|albumName|durationMs".
+        fn history_rows() -> Vec<String>;
+        /// The play count of a song of the library cache. -1 when the cache has no such song.
+        fn song_play_count(song_id: &str) -> i64;
         fn listening_clock_set(now_ms: i64);
         /// Write one play of a song into the history of the library file (the second connection). Returns false when the write fails.
         #[allow(clippy::too_many_arguments)]
@@ -503,7 +515,7 @@ fn prepare_with_player(
     runtime::prepare(
         CoreConfig::default(),
         Platform {
-            tracker_clock: araeplay_core::system_tracker_clock(),
+            tracker_clock: scrobble_test_clock(),
             paths: Arc::new(TestPaths {
                 data: data_dir.to_owned(),
                 cache: cache_dir.to_owned(),
@@ -815,4 +827,91 @@ fn library_star_song(song_id: &str) -> bool {
         id: song_id.to_string(),
     });
     true
+}
+
+/// The clock of the scrobbling tests. It is the real clock until a test turns the fake clock on. The fake clock stands still until a
+/// test moves it.
+struct ScrobbleTestClock {
+    real: TrackerClockHandle,
+}
+
+static FAKE_CLOCK_ON: AtomicBool = AtomicBool::new(false);
+static FAKE_MONOTONIC_MS: AtomicI64 = AtomicI64::new(0);
+static FAKE_EPOCH_MS: AtomicI64 = AtomicI64::new(0);
+const FAKE_START_MONOTONIC_MS: i64 = 1000;
+const FAKE_START_EPOCH_MS: i64 = 1_700_000_000_000;
+
+impl TrackerClock for ScrobbleTestClock {
+    fn monotonic_ms(&self) -> i64 {
+        if FAKE_CLOCK_ON.load(Ordering::SeqCst) {
+            FAKE_MONOTONIC_MS.load(Ordering::SeqCst)
+        } else {
+            self.real.monotonic_ms()
+        }
+    }
+
+    fn epoch_ms(&self) -> i64 {
+        if FAKE_CLOCK_ON.load(Ordering::SeqCst) {
+            FAKE_EPOCH_MS.load(Ordering::SeqCst)
+        } else {
+            self.real.epoch_ms()
+        }
+    }
+}
+
+fn scrobble_test_clock() -> TrackerClockHandle {
+    Arc::new(ScrobbleTestClock {
+        real: araeplay_core::system_tracker_clock(),
+    })
+}
+
+fn scrobble_clock_fake(on: bool) {
+    if on {
+        FAKE_MONOTONIC_MS.store(FAKE_START_MONOTONIC_MS, Ordering::SeqCst);
+        FAKE_EPOCH_MS.store(FAKE_START_EPOCH_MS, Ordering::SeqCst);
+    }
+    FAKE_CLOCK_ON.store(on, Ordering::SeqCst);
+}
+
+fn scrobble_clock_advance(ms: i64) {
+    FAKE_MONOTONIC_MS.fetch_add(ms, Ordering::SeqCst);
+    FAKE_EPOCH_MS.fetch_add(ms, Ordering::SeqCst);
+}
+
+fn history_rows() -> Vec<String> {
+    let Some(store) = open_library() else {
+        return Vec::new();
+    };
+    let sort = SortSpec {
+        field: sort_field::TIME.to_owned(),
+        descending: false,
+    };
+    let Ok(entries) = PlayHistoryStore::new(&store).entries(&sort) else {
+        return Vec::new();
+    };
+    entries
+        .into_iter()
+        .map(|entry| {
+            format!(
+                "{}|{}|{}|{}|{}|{}",
+                entry.song.id,
+                entry.played_at_ms,
+                entry.song.title,
+                entry.song.artist_name,
+                entry.song.album_name,
+                entry.song.duration_ms
+            )
+        })
+        .collect()
+}
+
+fn song_play_count(song_id: &str) -> i64 {
+    let Some(store) = open_library() else {
+        return -1;
+    };
+    store
+        .songs_by_ids(&[song_id.to_owned()])
+        .ok()
+        .and_then(|songs| songs.first().map(|song| song.play_count))
+        .unwrap_or(-1)
 }
