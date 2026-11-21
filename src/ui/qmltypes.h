@@ -20,10 +20,12 @@
 #define ARAEPLAY_RUST_WRITEQUEUE
 #define ARAEPLAY_RUST_STREAMFORMAT
 #define ARAEPLAY_RUST_SORTOPTIONS
+#define ARAEPLAY_RUST_LIBRARYMODEL
 
 // The headers that cxx-qt writes for the Rust objects (crate araeplay_desktop).
 #include "araeplay_desktop/src/backend.cxxqt.h"
 #include "araeplay_desktop/src/play_history_model.cxxqt.h"
+#include "araeplay_desktop/src/library_model.cxxqt.h"
 #include "araeplay_desktop/src/stream_format.cxxqt.h"
 #include "ui/shim/sortoptions.h"
 // The enum names that QML sees for the Rust objects.
@@ -109,7 +111,12 @@ public:
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_LIBRARYMODEL)
-// S9: the Rust class of LibraryModel replaces the C++ class here.
+/// The list of library items. The class is a Rust object.
+struct LibraryModelForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::LibraryModel)
+    QML_NAMED_ELEMENT(LibraryModel)
+};
 #else
 struct LibraryModelForeign {
     Q_GADGET

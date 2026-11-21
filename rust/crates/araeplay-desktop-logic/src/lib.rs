@@ -17,6 +17,7 @@ pub mod backend;
 pub mod dispatcher;
 pub mod fields;
 pub mod history;
+pub mod library_model;
 pub mod rows;
 pub mod runtime;
 pub mod song_query;

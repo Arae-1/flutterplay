@@ -3,7 +3,7 @@
 //! The names are the property names of the C++ gadgets `Song`, `Album`, and `Artist` (`src/core/api/records.h`). The test of the C++ side
 //! (`tst_rustprobe`) compares the names with the meta objects of the gadgets.
 
-use araeplay_types::{Album, Artist, Song};
+use araeplay_types::{Album, Artist, Genre, Playlist, Song};
 
 /// The roles of a song row, in the order of the properties of the C++ class `Song` (see `records.h`).
 /// The number of a role is `Qt::UserRole + index`.
@@ -81,6 +81,31 @@ pub const PLAYLIST_ROLES: [&str; 8] = [
     "updatedAt",
     "coverArtId",
 ];
+
+/// All fields of a genre under the names of the C++ class `Genre`.
+pub fn genre_fields(genre: &Genre) -> Vec<(&'static str, FieldValue<'_>)> {
+    use FieldValue::{Int, Text};
+    vec![
+        ("name", Text(&genre.name)),
+        ("songCount", Int(genre.song_count)),
+        ("albumCount", Int(genre.album_count)),
+    ]
+}
+
+/// All fields of a playlist under the names of the C++ class `Playlist`.
+pub fn playlist_fields(playlist: &Playlist) -> Vec<(&'static str, FieldValue<'_>)> {
+    use FieldValue::{Bool, Int, Long, Text};
+    vec![
+        ("id", Text(&playlist.id)),
+        ("name", Text(&playlist.name)),
+        ("owner", Text(&playlist.owner)),
+        ("isPublic", Bool(playlist.is_public)),
+        ("songCount", Int(playlist.song_count)),
+        ("durationMs", Long(playlist.duration_ms)),
+        ("updatedAt", Text(&playlist.updated_at)),
+        ("coverArtId", Text(&playlist.cover_art_id)),
+    ]
+}
 
 /// The roles of a row of each entity of the library model, by the entity name of the page ("album", "artist", "song", "genre",
 /// "playlist"). The numbers are `FIRST_ROLE` plus the index in the list.

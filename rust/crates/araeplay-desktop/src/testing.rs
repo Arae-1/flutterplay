@@ -5,9 +5,12 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use araeplay_core::{CoreConfig, PageRequest, Platform};
+use araeplay_core::{Command, CoreConfig, PageRequest, Platform};
 use araeplay_platform::{BoxFuture, Paths, SecretError, SecretStore};
 use araeplay_store::LibraryQuery;
+use araeplay_store::LibraryStore;
+use araeplay_types::{Album, Playlist, Song};
+use std::path::PathBuf;
 
 use crate::runtime;
 use crate::silent_player::SilentPlayer;
@@ -41,6 +44,19 @@ mod ffi {
         fn stop_test_app();
         /// The number of songs in the library cache of the test application. -1 when the cache cannot be read.
         fn test_song_count() -> i32;
+        /// Remove every row of the library cache (a sync that never sees the rows again). For the test of an empty library.
+        fn library_prune() -> bool;
+        /// Write `count` songs, from the number `first`, of the album `album_id`. Song number n has the id "s%04d" (C++ makeSong).
+        fn library_seed_songs(first: i32, count: i32, album_id: &str, starred: bool) -> bool;
+        /// Write one song (number n, the id "s%04d") with its album, its star, and its rating.
+        fn library_seed_song(number: i32, album_id: &str, starred: bool, rating: i32) -> bool;
+        /// Write the album "a1" named "Blue".
+        fn library_seed_album_blue() -> bool;
+        /// Write the playlists "p1" (owner "ann") and "p2" (owner "bob").
+        fn library_seed_playlists() -> bool;
+        /// Send `Update::LibraryChanged` the way a sync does: the test calls it after it changed the library file.
+        /// The command ClearPlays runs its write, then the core raises LibraryChanged even when the write fails.
+        fn library_notify() -> bool;
     }
 }
 
@@ -173,6 +189,7 @@ impl Paths for TestPaths {
 }
 
 fn prepare_test_app(data_dir: &str, cache_dir: &str, wallet: &TestWallet) {
+    *lock(&DATA_DIR) = Some(PathBuf::from(data_dir));
     runtime::prepare(
         CoreConfig::default(),
         Platform {
@@ -187,6 +204,124 @@ fn prepare_test_app(data_dir: &str, cache_dir: &str, wallet: &TestWallet) {
             group: None,
         },
     );
+}
+
+/// The data folder of the test application. The core writes the library of the profile in `<data>/<profile id>/library.sqlite`.
+static DATA_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// The library file of the connected profile: the only folder under the data folder that has a library file.
+fn library_file() -> Option<PathBuf> {
+    let data = lock(&DATA_DIR).clone()?;
+    std::fs::read_dir(data)
+        .ok()?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path().join("library.sqlite"))
+        .find(|path| path.is_file())
+}
+
+/// A second connection to the library file of the profile. SQLite in WAL mode lets it write while the core reads.
+fn open_library() -> Option<LibraryStore> {
+    let mut store = LibraryStore::new();
+    store.open(library_file()?).ok()?;
+    Some(store)
+}
+
+/// The song of the number, as the C++ tests make it (`makeSong`).
+fn test_song(number: i32, album_id: &str, starred: bool, rating: i32) -> Song {
+    Song {
+        id: format!("s{number:04}"),
+        title: format!("Title {number:04}"),
+        album_id: album_id.to_owned(),
+        album_name: "Album".to_owned(),
+        artist_name: "Artist".to_owned(),
+        track_number: number,
+        duration_ms: 1000 * i64::from(number),
+        starred_at: if starred {
+            "T".to_owned()
+        } else {
+            String::new()
+        },
+        rating,
+        ..Song::default()
+    }
+}
+
+fn library_prune() -> bool {
+    let Some(mut store) = open_library() else {
+        return false;
+    };
+    store
+        .next_generation()
+        .and_then(|generation| store.prune(generation))
+        .is_ok()
+}
+
+fn library_seed_songs(first: i32, count: i32, album_id: &str, starred: bool) -> bool {
+    let Some(mut store) = open_library() else {
+        return false;
+    };
+    let songs: Vec<Song> = (first..first + count)
+        .map(|number| test_song(number, album_id, starred, 0))
+        .collect();
+    store
+        .next_generation()
+        .and_then(|generation| store.upsert_songs(&songs, generation))
+        .is_ok()
+}
+
+fn library_seed_song(number: i32, album_id: &str, starred: bool, rating: i32) -> bool {
+    let Some(mut store) = open_library() else {
+        return false;
+    };
+    let songs = [test_song(number, album_id, starred, rating)];
+    store
+        .next_generation()
+        .and_then(|generation| store.upsert_songs(&songs, generation))
+        .is_ok()
+}
+
+fn library_seed_album_blue() -> bool {
+    let Some(mut store) = open_library() else {
+        return false;
+    };
+    let albums = [Album {
+        id: "a1".to_owned(),
+        name: "Blue".to_owned(),
+        ..Album::default()
+    }];
+    store
+        .next_generation()
+        .and_then(|generation| store.upsert_albums(&albums, generation))
+        .is_ok()
+}
+
+fn library_seed_playlists() -> bool {
+    let Some(mut store) = open_library() else {
+        return false;
+    };
+    let playlists = [
+        Playlist {
+            id: "p1".to_owned(),
+            name: "Own".to_owned(),
+            owner: "ann".to_owned(),
+            ..Playlist::default()
+        },
+        Playlist {
+            id: "p2".to_owned(),
+            name: "Shared".to_owned(),
+            owner: "bob".to_owned(),
+            ..Playlist::default()
+        },
+    ];
+    store.replace_playlists(&playlists).is_ok()
+}
+
+fn library_notify() -> bool {
+    let Some(core) = runtime::core() else {
+        return false;
+    };
+    core.send(Command::ClearPlays);
+    true
 }
 
 fn stop_test_app() {

@@ -9,6 +9,7 @@ use araeplay_cxx_unify as _;
 pub mod app_entry;
 pub mod backend;
 mod library_handle;
+pub mod library_model;
 mod offline_mode;
 mod play_history_model;
 pub mod probe;

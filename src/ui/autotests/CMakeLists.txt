@@ -34,6 +34,7 @@ target_compile_definitions(tst_backend_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE
 # The ports of the StreamFormat test and the SortOptions contract to the Rust objects (crate araeplay_desktop, modules stream_format and sort_options).
 araeplay_add_ui_test(tst_streamformat_rs)
 target_compile_definitions(tst_streamformat_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
+araeplay_add_ui_test(tst_librarymodel_rs)
 araeplay_add_ui_test(tst_sortoptions_rs)
 target_compile_definitions(tst_sortoptions_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
 
