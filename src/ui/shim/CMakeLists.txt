@@ -3,6 +3,7 @@
 #  - texts.cpp: the translated texts (KLocalizedString) for the Rust objects.
 #  - offlinetexts.{h,cpp}: the translated texts of the offline cache (the numbers come from the Rust rules in offline_text.rs).
 #  - offlinecontrollerparts.{h,cpp}: the format of sizes and the texts of the pin list and of the states of the Rust object Offline.
+#  - offlineparts.{h,cpp}: the make of the list of the pins. The crate araeplay_desktop compiles it (build.rs).
 #  - offlinesettingsstore.h: the interface of the stored offline settings (header only; the glue has the implementation).
 #  - listtexts.cpp: the translated texts of the sort menus and of the stream texts.
 #  - records.{h,cpp}: the makers of the record gadgets (Album, Artist, Song, Genre, Playlist) from their fields.

@@ -56,6 +56,10 @@ target_compile_definitions(tst_sortoptions_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${C
 # The port of tst_offlineerrortext: the texts of the offline cache from the Rust rules (S25).
 araeplay_add_ui_test(tst_offlineerrortext_rs)
 
+# The port of tst_offlinecontroller to the Rust objects OfflineController and OfflinePinsModel (crate araeplay_desktop, src/offline.rs), with their contracts.
+araeplay_add_ui_test(tst_offlinecontroller_rs)
+target_compile_definitions(tst_offlinecontroller_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
+
 # The port of tst_appshortcuts to the Rust object AppShortcuts (crate araeplay_desktop, src/app_shortcuts.rs), and its contract.
 araeplay_add_ui_test(tst_appshortcuts_rs)
 target_compile_definitions(tst_appshortcuts_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")

@@ -29,4 +29,12 @@ QString missingText(std::int32_t count);
 QString stateTipText(std::uint8_t state, const QString &reason);
 /// "“%1” cannot be made available offline: %2".
 QString pinFailedText(const QString &name, const QString &reason);
+/// The message of a pin in offline mode: "This is not possible in offline mode.".
+QString offlineGuardText();
+/// "%1 song is queued for a new download." and its plural form.
+QString redownloadQueuedText(std::int32_t count);
+/// "All songs have this quality already.".
+QString redownloadNothingText();
+/// "The library cache failed.".
+QString redownloadFailedText();
 } // namespace Araeplay::Shim

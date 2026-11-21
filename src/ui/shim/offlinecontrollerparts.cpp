@@ -66,4 +66,24 @@ QString pinFailedText(const QString &name, const QString &reason)
 {
     return i18nc("@info:status", "“%1” cannot be made available offline: %2", name, reason);
 }
+
+QString offlineGuardText()
+{
+    return i18nc("@info:status", "This is not possible in offline mode.");
+}
+
+QString redownloadQueuedText(std::int32_t count)
+{
+    return i18ncp("@info:status", "%1 song is queued for a new download.", "%1 songs are queued for a new download.", count);
+}
+
+QString redownloadNothingText()
+{
+    return i18nc("@info:status", "All songs have this quality already.");
+}
+
+QString redownloadFailedText()
+{
+    return i18nc("@info:status", "The library cache failed.");
+}
 } // namespace Araeplay::Shim

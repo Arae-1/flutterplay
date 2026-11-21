@@ -42,6 +42,8 @@
 #define ARAEPLAY_RUST_DYNAMICTHEME
 #define ARAEPLAY_RUST_QUEUESCHEDULE
 #define ARAEPLAY_RUST_QUEUESHARING
+#define ARAEPLAY_RUST_OFFLINE
+#define ARAEPLAY_RUST_OFFLINEPINSMODEL
 
 // The headers that cxx-qt writes for the Rust objects (crate araeplay_desktop).
 #include "araeplay_desktop/src/backend.cxxqt.h"
@@ -69,6 +71,7 @@
 #include "araeplay_desktop/src/sleep_timer.cxxqt.h"
 #include "araeplay_desktop/src/lyrics.cxxqt.h"
 #include "araeplay_desktop/src/dynamic_theme.cxxqt.h"
+#include "araeplay_desktop/src/offline.cxxqt.h"
 #include "ui/shim/sortoptions.h"
 // The enum names that QML sees for the Rust objects.
 #include "ui/shim/enums.h"
@@ -427,7 +430,29 @@ public:
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_OFFLINE)
-// S25: the Rust class of Offline replaces the C++ class here.
+/// The offline cache for the user interface. The class is a Rust QObject; the application makes it and sets it here before it loads the
+/// QML. QML sees the enums "Kind", "ItemState", and "Problem" through the shim OfflineControllerEnums.
+struct OfflineRustForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::OfflineController)
+    QML_NAMED_ELEMENT(Offline)
+    QML_SINGLETON
+    QML_EXTENDED(Araeplay::OfflineControllerEnums)
+
+public:
+    inline static Araeplay::Rust::OfflineController *instance = nullptr;
+
+    static Araeplay::Rust::OfflineController *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+/// The C++ class stays for the C++ glue. This struct has no registration: QML sees the Rust object only.
+struct OfflineForeign {
+    inline static Araeplay::OfflineController *instance = nullptr;
+};
 #else
 /// The offline cache for the user interface. The application makes the object and sets it here before it loads the QML.
 struct OfflineForeign {
@@ -448,7 +473,12 @@ public:
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_OFFLINEPINSMODEL)
-// S25: the Rust class of OfflinePinsModel replaces the C++ class here.
+/// The list of the pins belongs to the offline object.
+struct OfflinePinsModelRustForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::OfflinePinsModel)
+    QML_ANONYMOUS
+};
 #else
 /// The list of the pins belongs to the offline object.
 struct OfflinePinsModelForeign {

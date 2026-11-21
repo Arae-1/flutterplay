@@ -9,6 +9,7 @@
 #include "araeplay_desktop/src/playback_modes.cxxqt.h"
 #include "araeplay_desktop/src/play_queue_model.cxxqt.h"
 #include "araeplay_desktop/src/listening_stats.cxxqt.h"
+#include "araeplay_desktop/src/offline.cxxqt.h"
 #include "araeplay_desktop/src/search.cxxqt.h"
 #include "araeplay_desktop/src/sleep_timer.cxxqt.h"
 
@@ -215,4 +216,17 @@ public:
     {
     }
 };
+
+static_assert(int(OfflineControllerEnums::Song) == int(Rust::OfflineController::OfflineControllerKind::Song));
+static_assert(int(OfflineControllerEnums::Album) == int(Rust::OfflineController::OfflineControllerKind::Album));
+static_assert(int(OfflineControllerEnums::Playlist) == int(Rust::OfflineController::OfflineControllerKind::Playlist));
+static_assert(int(OfflineControllerEnums::NotPinned) == int(Rust::OfflineController::OfflineControllerItemState::NotPinned));
+static_assert(int(OfflineControllerEnums::Waiting) == int(Rust::OfflineController::OfflineControllerItemState::Waiting));
+static_assert(int(OfflineControllerEnums::Downloading) == int(Rust::OfflineController::OfflineControllerItemState::Downloading));
+static_assert(int(OfflineControllerEnums::Ready) == int(Rust::OfflineController::OfflineControllerItemState::Ready));
+static_assert(int(OfflineControllerEnums::Failed) == int(Rust::OfflineController::OfflineControllerItemState::Failed));
+static_assert(int(OfflineControllerEnums::NoProblem) == int(Rust::OfflineController::OfflineControllerProblem::NoProblem));
+static_assert(int(OfflineControllerEnums::FolderMissing) == int(Rust::OfflineController::OfflineControllerProblem::FolderMissing));
+static_assert(int(OfflineControllerEnums::DiskFull) == int(Rust::OfflineController::OfflineControllerProblem::DiskFull));
+static_assert(int(OfflineControllerEnums::WriteError) == int(Rust::OfflineController::OfflineControllerProblem::WriteError));
 } // namespace Araeplay

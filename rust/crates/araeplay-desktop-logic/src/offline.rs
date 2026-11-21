@@ -95,6 +95,8 @@ pub struct Changes {
     pub button_visible: bool,
     /// The state of the rows of the pin list may have changed.
     pub rows: bool,
+    /// The pins or the counts of the files changed, so the object shall read the pins and the needed songs again.
+    pub reload: bool,
 }
 
 impl Changes {
@@ -111,6 +113,7 @@ impl Changes {
         self.moving |= other.moving;
         self.button_visible |= other.button_visible;
         self.rows |= other.rows;
+        self.reload |= other.reload;
     }
 }
 
@@ -505,12 +508,18 @@ impl Controller {
             changes.overview = true;
         }
         let states_changed = active_states(&self.active) != active_states(&state.active);
+        let revision_changed = state.revision != self.downloads_revision;
         self.overview = overview;
         self.active = state.active.clone();
         self.stop_reason = state.stop_reason;
         self.running = state.running;
-        self.paused = state.paused;
-        if state.revision != self.downloads_revision || changes.overview || states_changed {
+        if self.paused != state.paused {
+            self.paused = state.paused;
+            changes.paused = true;
+        }
+        // A new count of files or a new revision of the pins changes what the snapshot holds. A change of a transfer does not.
+        changes.reload = revision_changed || changes.overview;
+        if revision_changed || changes.overview || states_changed {
             self.downloads_revision = state.revision;
             self.bump_revision(&mut changes);
         }
@@ -904,6 +913,42 @@ mod tests {
         let changes = controller.apply_downloads(&state);
         assert!(changes.problem);
         assert_eq!(controller.problem, Problem::NoProblem);
+    }
+
+    #[test]
+    fn a_new_revision_or_new_counts_ask_for_a_new_snapshot_and_a_transfer_does_not() {
+        let mut controller = controller();
+        let mut state = DownloadsState::default();
+        let changes = controller.apply_downloads(&state);
+        assert!(!changes.reload);
+        state.revision = 1;
+        assert!(controller.apply_downloads(&state).reload);
+        assert!(!controller.apply_downloads(&state).reload);
+        state.overview.ready = 1;
+        assert!(controller.apply_downloads(&state).reload);
+        state.active = vec![FileProgress {
+            song_id: "s1".to_owned(),
+            state: TransferState::Receiving,
+            bytes_done: 5,
+            bytes_total: 10,
+            ..FileProgress::default()
+        }];
+        let changes = controller.apply_downloads(&state);
+        assert!(!changes.reload);
+        assert!(changes.revision);
+    }
+
+    #[test]
+    fn the_pause_of_the_downloader_is_a_change_once() {
+        let mut controller = controller();
+        let mut state = DownloadsState::default();
+        assert!(!controller.apply_downloads(&state).paused);
+        state.paused = true;
+        assert!(controller.apply_downloads(&state).paused);
+        assert!(controller.paused);
+        assert!(!controller.apply_downloads(&state).paused);
+        state.paused = false;
+        assert!(controller.apply_downloads(&state).paused);
     }
 
     #[test]
