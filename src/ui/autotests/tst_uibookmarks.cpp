@@ -16,6 +16,10 @@
 #include <clocale>
 
 using namespace Araeplay;
+using Testing::child;
+using Testing::invoke;
+using Testing::invokeR;
+using Testing::prop;
 
 class TestUiBookmarks : public QObject
 {
@@ -120,7 +124,7 @@ private Q_SLOTS:
         QQuickItem *list = nullptr;
         QTRY_VERIFY((list = itemNamed(page, QStringLiteral("bookmarksList"))) != nullptr);
         QTRY_VERIFY(itemNamed(page, QStringLiteral("bookmarksPlaceholder")) != nullptr);
-        QCOMPARE(fixture.bookmarks->count(), 0);
+        QCOMPARE(prop<int>(fixture.bookmarksObject(), "count"), 0);
 
         auto *bookmarkCurrentAction = page->findChild<QObject *>(QStringLiteral("bookmarkCurrentAction"));
         QVERIFY(bookmarkCurrentAction);
@@ -157,10 +161,10 @@ private Q_SLOTS:
         QVERIFY(fixture.connectToServer());
         QVERIFY(fixture.activate());
 
-        fixture.playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 1);
-        QTRY_VERIFY_WITH_TIMEOUT(fixture.playback.controller()->positionMs() > 300, 15'000);
-        fixture.playback.controller()->seek(8'000);
-        QTRY_VERIFY_WITH_TIMEOUT(fixture.playback.controller()->positionMs() >= 7'500, 15'000);
+        invoke(fixture.playbackObject(), "play", QVariantMap{{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 1);
+        QTRY_VERIFY_WITH_TIMEOUT(prop<qint64>(fixture.controllerObject(), "positionMs") > 300, 15'000);
+        invoke(fixture.controllerObject(), "seek", qint64(8'000));
+        QTRY_VERIFY_WITH_TIMEOUT(prop<qint64>(fixture.controllerObject(), "positionMs") >= 7'500, 15'000);
 
         QVERIFY(QMetaObject::invokeMethod(fixture.window, "openPage", Q_ARG(QString, QStringLiteral("BookmarksPage"))));
         QQuickItem *page = currentPage(fixture.window);
@@ -182,7 +186,7 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(saveAction, "trigger"));
         QTRY_VERIFY(!dialog->property("visible").toBool());
 
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.bookmarks->count(), 1, 15'000);
+        QTRY_COMPARE_WITH_TIMEOUT(prop<int>(fixture.bookmarksObject(), "count"), 1, 15'000);
         QQuickItem *list = itemNamed(page, QStringLiteral("bookmarksList"));
         QVERIFY(list);
         QQuickItem *row = nullptr;
@@ -246,7 +250,7 @@ private Q_SLOTS:
         QQuickItem *page = currentPage(fixture.window);
         QQuickItem *list = nullptr;
         QTRY_VERIFY((list = itemNamed(page, QStringLiteral("bookmarksList"))) != nullptr);
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.bookmarks->count(), 1, 15'000);
+        QTRY_COMPARE_WITH_TIMEOUT(prop<int>(fixture.bookmarksObject(), "count"), 1, 15'000);
         QQuickItem *row = nullptr;
         QTRY_VERIFY((row = rowOf(list, 0)) != nullptr);
 
@@ -254,25 +258,25 @@ private Q_SLOTS:
         QQuickItem *playButton = itemNamed(row, QStringLiteral("bookmarkPlayButton"));
         QVERIFY(playButton);
         click(fixture.window, playButton);
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.playback.queue()->currentSong().id, QStringLiteral("s0-0-2"), 15'000);
-        QTRY_VERIFY_WITH_TIMEOUT(fixture.playback.controller()->positionMs() >= 9'500, 15'000);
+        QTRY_COMPARE_WITH_TIMEOUT(prop<Song>(fixture.controllerObject(), "currentSong").id, QStringLiteral("s0-0-2"), 15'000);
+        QTRY_VERIFY_WITH_TIMEOUT(prop<qint64>(fixture.controllerObject(), "positionMs") >= 9'500, 15'000);
 
         // Seek back, pause, and resume with Enter on the list row.
-        fixture.playback.controller()->seek(1'000);
-        fixture.playback.controller()->pause();
-        QTRY_VERIFY_WITH_TIMEOUT(!fixture.playback.controller()->isPlaying(), 15'000);
+        invoke(fixture.controllerObject(), "seek", qint64(1'000));
+        invoke(fixture.controllerObject(), "pause");
+        QTRY_VERIFY_WITH_TIMEOUT(!prop<bool>(fixture.controllerObject(), "playing"), 15'000);
         list->setProperty("currentIndex", 0);
         row->forceActiveFocus();
         QTRY_VERIFY(row->hasActiveFocus());
         QTest::keyClick(fixture.window, Qt::Key_Return);
-        QTRY_VERIFY_WITH_TIMEOUT(fixture.playback.controller()->isPlaying(), 15'000);
-        QTRY_VERIFY_WITH_TIMEOUT(fixture.playback.controller()->positionMs() >= 9'500, 15'000);
+        QTRY_VERIFY_WITH_TIMEOUT(prop<bool>(fixture.controllerObject(), "playing"), 15'000);
+        QTRY_VERIFY_WITH_TIMEOUT(prop<qint64>(fixture.controllerObject(), "positionMs") >= 9'500, 15'000);
 
         // Delete button removes the bookmark and shows the empty placeholder.
         QQuickItem *deleteButton = itemNamed(row, QStringLiteral("bookmarkDeleteButton"));
         QVERIFY(deleteButton);
         click(fixture.window, deleteButton);
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.bookmarks->count(), 0, 15'000);
+        QTRY_COMPARE_WITH_TIMEOUT(prop<int>(fixture.bookmarksObject(), "count"), 0, 15'000);
         QTRY_VERIFY(itemNamed(page, QStringLiteral("bookmarksPlaceholder")) != nullptr);
     }
 
@@ -289,18 +293,18 @@ private Q_SLOTS:
         fixture.window->resize(1400, 900);
         QVERIFY(fixture.connectToServer());
 
-        fixture.playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 0);
-        QTRY_VERIFY_WITH_TIMEOUT(fixture.playback.controller()->hasSong(), 15'000);
+        invoke(fixture.playbackObject(), "play", QVariantMap{{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(prop<bool>(fixture.controllerObject(), "hasSong"), 15'000);
 
         QVERIFY(QMetaObject::invokeMethod(fixture.window, "openPage", Q_ARG(QString, QStringLiteral("BookmarksPage"))));
         QQuickItem *page = currentPage(fixture.window);
         QQuickItem *list = nullptr;
         QTRY_VERIFY((list = itemNamed(page, QStringLiteral("bookmarksList"))) != nullptr);
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.bookmarks->count(), 1, 15'000);
+        QTRY_COMPARE_WITH_TIMEOUT(prop<int>(fixture.bookmarksObject(), "count"), 1, 15'000);
         QQuickItem *row = nullptr;
         QTRY_VERIFY((row = rowOf(list, 0)) != nullptr);
 
-        QVERIFY(fixture.session.offlineMode()->setManualOffline(true));
+        QVERIFY(invokeR<bool>(child(fixture.sessionObject(), "offlineMode"), "setManualOffline", true));
 
         auto *bookmarkCurrentAction = page->findChild<QObject *>(QStringLiteral("bookmarkCurrentAction"));
         QVERIFY(bookmarkCurrentAction);

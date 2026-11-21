@@ -15,6 +15,10 @@
 #include <clocale>
 
 using namespace Araeplay;
+using Testing::invoke;
+using Testing::invokeR;
+using Testing::prop;
+using Testing::setProp;
 
 class TestUiShortcuts : public QObject
 {
@@ -149,15 +153,15 @@ private Q_SLOTS:
         QVERIFY(focusButton->property("capturing").toBool());
         QTest::keyClick(settings, Qt::Key_K, Qt::ControlModifier);
         QTRY_VERIFY(!focusButton->property("capturing").toBool());
-        QCOMPARE(fixture.appShortcuts.focusSearch(), QStringLiteral("Ctrl+K"));
+        QCOMPARE(prop<QString>(fixture.appShortcutsObject(), "focusSearch"), QStringLiteral("Ctrl+K"));
         QTRY_COMPARE(focusButton->property("text").toString(), QStringLiteral("Ctrl+K"));
 
         // Assigning the same sequence to another in-app action clears the conflict.
         click(settings, homeButton);
         QTRY_VERIFY(homeButton->property("capturing").toBool());
         QTest::keyClick(settings, Qt::Key_K, Qt::ControlModifier);
-        QCOMPARE(fixture.appShortcuts.home(), QStringLiteral("Ctrl+K"));
-        QCOMPARE(fixture.appShortcuts.focusSearch(), QString());
+        QCOMPARE(prop<QString>(fixture.appShortcutsObject(), "home"), QStringLiteral("Ctrl+K"));
+        QCOMPARE(prop<QString>(fixture.appShortcutsObject(), "focusSearch"), QString());
         QTRY_COMPARE(focusButton->property("text").toString(), QStringLiteral("None"));
 
         // Clear button clears home; per-row reset restores focusSearch to Ctrl+F.
@@ -165,25 +169,25 @@ private Q_SLOTS:
         QQuickItem *focusReset = itemNamed(settings, QStringLiteral("appShortcutReset_focusSearch"));
         QVERIFY(homeClear && focusReset);
         click(settings, homeClear);
-        QCOMPARE(fixture.appShortcuts.home(), QString());
+        QCOMPARE(prop<QString>(fixture.appShortcutsObject(), "home"), QString());
         click(settings, focusReset);
-        QCOMPARE(fixture.appShortcuts.focusSearch(), QStringLiteral("Ctrl+F"));
+        QCOMPARE(prop<QString>(fixture.appShortcutsObject(), "focusSearch"), QStringLiteral("Ctrl+F"));
 
         // Capture a global shortcut and verify external change notification.
         click(settings, globalPlayButton);
         QTRY_VERIFY(globalPlayButton->property("capturing").toBool());
         QTest::keyClick(settings, Qt::Key_P, Qt::MetaModifier);
-        QCOMPARE(fixture.shortcuts->sequence(QStringLiteral("playPause")), QStringLiteral("Meta+P"));
+        QCOMPARE(invokeR<QString>(fixture.shortcutsObject(), "sequence", QStringLiteral("playPause")), QStringLiteral("Meta+P"));
         QTRY_COMPARE(globalPlayButton->property("text").toString(), QStringLiteral("Meta+P"));
 
-        fixture.shortcutRegistry->simulateShortcutChanged(fixture.shortcuts->action(QStringLiteral("playPause")), QKeySequence(QStringLiteral("Meta+O")));
+        fixture.cppOnlyShortcutRegistry().simulateShortcutChanged(fixture.cppOnlyGlobalShortcuts().action(QStringLiteral("playPause")), QKeySequence(QStringLiteral("Meta+O")));
         QTRY_COMPARE(globalPlayButton->property("text").toString(), QStringLiteral("Meta+O"));
 
         // Reset to defaults restores all application shortcuts and clears global shortcuts.
         confirmReset(settings);
-        QCOMPARE(fixture.appShortcuts.home(), QStringLiteral("Alt+Home"));
-        QCOMPARE(fixture.appShortcuts.focusSearch(), QStringLiteral("Ctrl+F"));
-        QCOMPARE(fixture.shortcuts->sequence(QStringLiteral("playPause")), QString());
+        QCOMPARE(prop<QString>(fixture.appShortcutsObject(), "home"), QStringLiteral("Alt+Home"));
+        QCOMPARE(prop<QString>(fixture.appShortcutsObject(), "focusSearch"), QStringLiteral("Ctrl+F"));
+        QCOMPARE(invokeR<QString>(fixture.shortcutsObject(), "sequence", QStringLiteral("playPause")), QString());
         QTRY_COMPARE(globalPlayButton->property("text").toString(), QStringLiteral("None"));
     }
 
@@ -213,7 +217,7 @@ private Q_SLOTS:
         QQuickWindow *window = fixture.window;
 
         // Rebind focusSearch from Ctrl+F to Ctrl+K.
-        fixture.appShortcuts.setShortcut(QStringLiteral("focusSearch"), QStringLiteral("Ctrl+K"));
+        invoke(fixture.appShortcutsObject(), "setShortcut", QStringLiteral("focusSearch"), QStringLiteral("Ctrl+K"));
         QQuickItem *search = itemNamed(window, QStringLiteral("searchField"));
         QVERIFY(search);
         QVERIFY(!search->hasActiveFocus());
@@ -225,30 +229,30 @@ private Q_SLOTS:
         QTRY_VERIFY(search->hasActiveFocus());
 
         // Rebind playPause and volumeUp, start playback, and trigger both shortcuts.
-        fixture.appShortcuts.setShortcut(QStringLiteral("playPause"), QStringLiteral("Alt+P"));
-        fixture.appShortcuts.setShortcut(QStringLiteral("volumeUp"), QStringLiteral("Alt+Up"));
-        fixture.playback.controller()->setVolume(50);
-        fixture.playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 0);
-        QTRY_VERIFY_WITH_TIMEOUT(fixture.playback.controller()->isPlaying(), 15'000);
+        invoke(fixture.appShortcutsObject(), "setShortcut", QStringLiteral("playPause"), QStringLiteral("Alt+P"));
+        invoke(fixture.appShortcutsObject(), "setShortcut", QStringLiteral("volumeUp"), QStringLiteral("Alt+Up"));
+        setProp(fixture.controllerObject(), "volume", 50);
+        invoke(fixture.playbackObject(), "play", QVariantMap{{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(prop<bool>(fixture.controllerObject(), "playing"), 15'000);
 
         // Move focus out of the search field before triggering window shortcuts.
         window->contentItem()->forceActiveFocus();
         QTest::keyClick(window, Qt::Key_P, Qt::AltModifier);
-        QTRY_VERIFY(!fixture.playback.controller()->isPlaying());
+        QTRY_VERIFY(!prop<bool>(fixture.controllerObject(), "playing"));
         QTest::keyClick(window, Qt::Key_P, Qt::AltModifier);
-        QTRY_VERIFY(fixture.playback.controller()->isPlaying());
+        QTRY_VERIFY(prop<bool>(fixture.controllerObject(), "playing"));
 
         QTest::keyClick(window, Qt::Key_Up, Qt::AltModifier);
-        QTRY_COMPARE(fixture.playback.controller()->volume(), 55);
+        QTRY_COMPARE(prop<int>(fixture.controllerObject(), "volume"), 55);
 
         // Rebind back to Ctrl+Left, navigate, go back, then reset to Alt+Left and verify no ambiguity.
-        fixture.appShortcuts.setShortcut(QStringLiteral("back"), QStringLiteral("Ctrl+Left"));
+        invoke(fixture.appShortcutsObject(), "setShortcut", QStringLiteral("back"), QStringLiteral("Ctrl+Left"));
         QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("GenresPage"))));
         QCOMPARE(window->property("currentSection").toString(), QStringLiteral("GenresPage"));
         QTest::keyClick(window, Qt::Key_Left, Qt::ControlModifier);
         QTRY_COMPARE(window->property("currentSection").toString(), QStringLiteral("HomePage"));
 
-        fixture.appShortcuts.resetShortcut(QStringLiteral("back"));
+        invoke(fixture.appShortcutsObject(), "resetShortcut", QStringLiteral("back"));
         QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("GenresPage"))));
         QTest::keyClick(window, Qt::Key_Left, Qt::AltModifier);
         QTRY_COMPARE(window->property("currentSection").toString(), QStringLiteral("HomePage"));
