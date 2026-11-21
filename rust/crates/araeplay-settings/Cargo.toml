@@ -1,6 +1,6 @@
 [package]
 name = "araeplay_settings"
-description = "Reader and writer of the INI file format of KConfig. Plain Rust, no Qt, no fixed paths. Keeps comments, order, and unknown keys."
+description = "Reader and writer of the INI file format of KConfig. Plain Rust, no Qt, no fixed paths. Keeps a file that does not change, and writes a changed file like KConfig."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

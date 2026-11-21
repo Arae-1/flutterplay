@@ -3,7 +3,8 @@ use std::io::{self, Write};
 use std::path::Path;
 
 use crate::encoding::{
-    decode_list, encode_list, escape_name, escape_value, format_double, parse_bool, unescape,
+    decode_list, encode_list, escape_group, escape_key, escape_value, format_double, parse_bool,
+    trim_kconfig, unescape,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -36,6 +37,8 @@ struct Section {
 pub struct SettingsFile {
     sections: Vec<Section>,
     final_newline: bool,
+    /// True after a change. KConfig writes the whole file again after a change, so the text then has no comments.
+    changed: bool,
 }
 
 impl Default for SettingsFile {
@@ -46,7 +49,7 @@ impl Default for SettingsFile {
 
 /// Split a header line into the group path. `None` if the line is not a header.
 fn parse_header(line: &str) -> Option<Vec<String>> {
-    let mut rest = line.trim_end();
+    let mut rest = trim_kconfig(line);
     let mut path = Vec::new();
     while !rest.is_empty() {
         let inner = rest.strip_prefix('[')?;
@@ -65,22 +68,21 @@ fn parse_header(line: &str) -> Option<Vec<String>> {
 }
 
 fn parse_entry(line: &str) -> Option<Entry> {
-    let trimmed = line.trim_start();
-    let (key, value) = trimmed.split_once('=')?;
-    let key = key.trim_end();
+    let (key, value) = trim_kconfig(line).split_once('=')?;
+    let key = trim_kconfig(key);
     if key.is_empty() {
         return None;
     }
     Some(Entry {
         key: unescape(key),
-        value: value.trim().to_owned(),
+        value: trim_kconfig(value).to_owned(),
         line: line.to_owned(),
     })
 }
 
 fn header_text(path: &[String]) -> String {
     path.iter()
-        .map(|name| format!("[{}]", escape_name(name)))
+        .map(|name| format!("[{}]", escape_group(name)))
         .collect()
 }
 
@@ -106,6 +108,7 @@ impl SettingsFile {
         Self {
             sections: Vec::new(),
             final_newline: true,
+            changed: false,
         }
     }
 
@@ -120,7 +123,7 @@ impl SettingsFile {
         let body = text.strip_suffix('\n').unwrap_or(text);
         if !text.is_empty() {
             for line in body.split('\n') {
-                let trimmed = line.trim_start();
+                let trimmed = trim_kconfig(line);
                 let current = sections.last_mut().expect("the list has a first section");
                 if trimmed.is_empty() || trimmed.starts_with('#') {
                     current.lines.push(Line::Raw(line.to_owned()));
@@ -144,6 +147,7 @@ impl SettingsFile {
         Self {
             sections,
             final_newline,
+            changed: false,
         }
     }
 
@@ -196,8 +200,12 @@ impl SettingsFile {
         result
     }
 
-    /// The text of the file.
+    /// The text of the file. A file without a change keeps its text. A changed file has the form that KConfig writes:
+    /// the top-level keys, then each group with keys, after one blank line. Comments and blank lines are gone.
     pub fn to_text(&self) -> String {
+        if self.changed {
+            return self.kconfig_text();
+        }
         let mut lines: Vec<&str> = Vec::new();
         for section in &self.sections {
             if let Some(header) = &section.header {
@@ -212,6 +220,36 @@ impl SettingsFile {
         }
         let mut text = lines.join("\n");
         if !lines.is_empty() && self.final_newline {
+            text.push('\n');
+        }
+        text
+    }
+
+    fn kconfig_text(&self) -> String {
+        let mut lines: Vec<&str> = Vec::new();
+        for section in &self.sections {
+            let entries: Vec<&str> = section
+                .lines
+                .iter()
+                .filter_map(|line| match line {
+                    Line::Entry(entry) => Some(entry.line.as_str()),
+                    Line::Raw(_) => None,
+                })
+                .collect();
+            // KConfig writes no group without keys.
+            if entries.is_empty() {
+                continue;
+            }
+            if let Some(header) = &section.header {
+                if !lines.is_empty() {
+                    lines.push("");
+                }
+                lines.push(header);
+            }
+            lines.extend(entries);
+        }
+        let mut text = lines.join("\n");
+        if !lines.is_empty() {
             text.push('\n');
         }
         text
@@ -293,7 +331,7 @@ impl SettingsFile {
         self.set_encoded(group, key, value.to_string());
     }
 
-    /// The text has 12 significant digits, like `QString::number(value, 'g', 12)`.
+    /// The shortest text that reads back to the same value (see `format_double`).
     pub fn set_f64(&mut self, group: &[&str], key: &str, value: f64) {
         self.set_encoded(group, key, format_double(value));
     }
@@ -306,11 +344,13 @@ impl SettingsFile {
     fn set_encoded(&mut self, group: &[&str], key: &str, value: String) {
         if let Some(entry) = self.find_entry_mut(group, key) {
             if entry.value != value {
-                entry.line = format!("{}={}", escape_name(key), value);
+                entry.line = format!("{}={}", escape_key(key), value);
                 entry.value = value;
+                self.changed = true;
             }
             return;
         }
+        self.changed = true;
         let index = self.section_index_or_create(group);
         let section = &mut self.sections[index];
         let position = section
@@ -318,7 +358,7 @@ impl SettingsFile {
             .iter()
             .rposition(|line| !matches!(line, Line::Raw(text) if text.trim().is_empty()))
             .map_or(0, |last| last + 1);
-        let line = format!("{}={}", escape_name(key), value);
+        let line = format!("{}={}", escape_key(key), value);
         section.lines.insert(
             position,
             Line::Entry(Entry {
@@ -381,6 +421,9 @@ impl SettingsFile {
 
     /// Remove every line of the key. A missing key is not an error.
     pub fn delete_key(&mut self, group: &[&str], key: &str) {
+        if self.has_key(group, key) {
+            self.changed = true;
+        }
         for section in self
             .sections
             .iter_mut()
@@ -394,6 +437,17 @@ impl SettingsFile {
 
     /// Remove the group and all its child groups, with their comments.
     pub fn delete_group(&mut self, group: &[&str]) {
+        let removes_something = self.sections.iter().any(|section| {
+            starts_with_path(&section.path, group)
+                && (section.header.is_some()
+                    || section
+                        .lines
+                        .iter()
+                        .any(|line| matches!(line, Line::Entry(_))))
+        });
+        if removes_something {
+            self.changed = true;
+        }
         if group.is_empty() {
             self.sections.clear();
             self.sections.push(Section {

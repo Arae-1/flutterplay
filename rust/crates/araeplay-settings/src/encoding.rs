@@ -59,35 +59,56 @@ pub(crate) fn unescape(text: &str) -> String {
 
 /// Encode a value for the file. A space at the start or at the end becomes `\s`.
 pub(crate) fn escape_value(text: &str) -> String {
+    escape_text(text, false)
+}
+
+/// Encode a key. Like a value, and `=`, `[` and `]` become `\xNN`.
+pub(crate) fn escape_key(text: &str) -> String {
+    escape_text(text, true)
+}
+
+/// Encode a group name. `[` and `]` become `\xNN`. A space stays, also at the ends (KConfig writes it so).
+pub(crate) fn escape_group(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
-    let last = text.chars().count().saturating_sub(1);
-    for (position, character) in text.chars().enumerate() {
+    for character in text.chars() {
         match character {
-            ' ' if position == 0 || position == last => out.push_str("\\s"),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\t' => out.push_str("\\t"),
-            '\r' => out.push_str("\\r"),
-            control if (control as u32) < 0x20 => push_hex_escape(&mut out, control as u8),
-            other => out.push(other),
+            '[' | ']' => push_hex_escape(&mut out, character as u8),
+            ' ' => out.push(' '),
+            other => push_plain_escape(&mut out, other),
         }
     }
     out
 }
 
-/// Encode a key or a group name. The characters that the file syntax uses become `\xNN`.
-pub(crate) fn escape_name(text: &str) -> String {
+fn escape_text(text: &str, is_key: bool) -> String {
     let mut out = String::with_capacity(text.len());
     let last = text.chars().count().saturating_sub(1);
     for (position, character) in text.chars().enumerate() {
         match character {
-            '[' | ']' | '=' | '\\' => push_hex_escape(&mut out, character as u8),
-            ' ' if position == 0 || position == last => push_hex_escape(&mut out, b' '),
-            control if (control as u32) < 0x20 => push_hex_escape(&mut out, control as u8),
-            other => out.push(other),
+            ' ' if position == 0 || position == last => out.push_str("\\s"),
+            '=' | '[' | ']' if is_key => push_hex_escape(&mut out, character as u8),
+            other => push_plain_escape(&mut out, other),
         }
     }
     out
+}
+
+/// The escapes that do not depend on the place of the character: `\`, `\t`, `\n`, `\r`, and `\xNN` for other controls.
+fn push_plain_escape(out: &mut String, character: char) {
+    match character {
+        '\\' => out.push_str("\\\\"),
+        '\n' => out.push_str("\\n"),
+        '\t' => out.push_str("\\t"),
+        '\r' => out.push_str("\\r"),
+        control if (control as u32) < 0x20 => push_hex_escape(out, control as u8),
+        other => out.push(other),
+    }
+}
+
+/// Trim the characters that KConfig trims from both ends of a line part: space, tab, CR, LF, VT, and FF.
+/// Other white space, such as a no-break space, stays.
+pub(crate) fn trim_kconfig(text: &str) -> &str {
+    text.trim_matches(|c: char| matches!(c, ' ' | '\t' | '\r' | '\n' | '\u{b}' | '\u{c}'))
 }
 
 /// Join a list for one entry. Every `\` and `,` of an item gets a backslash. `\0` marks an empty list.
@@ -144,9 +165,9 @@ pub(crate) fn parse_bool(text: &str) -> Option<bool> {
     }
 }
 
-/// Format a double like `QString::number(value, 'g', 12)`.
+/// Format a double like KConfig does (`QVariant` of a double): the shortest text that reads back to the same value.
+/// The exponent form (`1e-05`, `1.5e+20`) is used only when it is shorter than the plain form. A tie gives the plain form.
 pub(crate) fn format_double(value: f64) -> String {
-    const PRECISION: i32 = 12;
     if value.is_nan() {
         return "nan".to_owned();
     }
@@ -154,24 +175,51 @@ pub(crate) fn format_double(value: f64) -> String {
         return if value < 0.0 { "-inf" } else { "inf" }.to_owned();
     }
     if value == 0.0 {
-        return if value.is_sign_negative() { "-0" } else { "0" }.to_owned();
+        return "0".to_owned();
     }
-    let scientific = format!("{:.*e}", (PRECISION - 1) as usize, value);
-    let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
-    let exponent: i32 = exponent.parse().unwrap_or(0);
-    if !(-4..PRECISION).contains(&exponent) {
-        let mantissa = strip_zeros(mantissa);
-        let sign = if exponent < 0 { '-' } else { '+' };
-        return format!("{mantissa}e{sign}{:02}", exponent.abs());
+    let sign = if value < 0.0 { "-" } else { "" };
+    // LowerExp without a precision gives the shortest digits, for example `1.2345e-5`.
+    let scientific = format!("{:e}", value.abs());
+    let (mantissa, exponent) = scientific
+        .split_once('e')
+        .expect("LowerExp writes an exponent");
+    let exponent: i32 = exponent
+        .parse()
+        .expect("LowerExp writes an integer exponent");
+    let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
+    let plain = plain_form(&digits, exponent);
+    let exponent_text = exponent_form(&digits, exponent);
+    if plain.len() <= exponent_text.len() {
+        format!("{sign}{plain}")
+    } else {
+        format!("{sign}{exponent_text}")
     }
-    let digits = (PRECISION - 1 - exponent) as usize;
-    strip_zeros(&format!("{value:.digits$}")).to_owned()
 }
 
-fn strip_zeros(text: &str) -> &str {
-    if text.contains('.') {
-        text.trim_end_matches('0').trim_end_matches('.')
+fn plain_form(digits: &str, exponent: i32) -> String {
+    if exponent >= 0 {
+        let integer_length = exponent as usize + 1;
+        if digits.len() <= integer_length {
+            format!("{digits}{}", "0".repeat(integer_length - digits.len()))
+        } else {
+            format!(
+                "{}.{}",
+                &digits[..integer_length],
+                &digits[integer_length..]
+            )
+        }
     } else {
-        text
+        format!("0.{}{digits}", "0".repeat((-exponent - 1) as usize))
     }
+}
+
+fn exponent_form(digits: &str, exponent: i32) -> String {
+    let (first, rest) = digits.split_at(1);
+    let mantissa = if rest.is_empty() {
+        first.to_owned()
+    } else {
+        format!("{first}.{rest}")
+    };
+    let sign = if exponent < 0 { '-' } else { '+' };
+    format!("{mantissa}e{sign}{:02}", exponent.abs())
 }
