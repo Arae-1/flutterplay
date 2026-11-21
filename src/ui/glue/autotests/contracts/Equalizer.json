@@ -1,0 +1,101 @@
+{
+    "enums": [
+    ],
+    "methods": [
+        {
+            "returns": "void",
+            "signature": "applyPreset(QString)"
+        },
+        {
+            "returns": "bool",
+            "signature": "canSavePreset(QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "deletePreset(QString)"
+        },
+        {
+            "returns": "bool",
+            "signature": "savePreset(QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "setGain(int,double)"
+        }
+    ],
+    "properties": [
+        {
+            "name": "enabled",
+            "notify": "settingsChanged()",
+            "type": "bool",
+            "writable": true
+        },
+        {
+            "name": "preampDb",
+            "notify": "settingsChanged()",
+            "type": "double",
+            "writable": true
+        },
+        {
+            "name": "gainsDb",
+            "notify": "settingsChanged()",
+            "type": "QVariantList",
+            "writable": false
+        },
+        {
+            "name": "autoHeadroom",
+            "notify": "settingsChanged()",
+            "type": "bool",
+            "writable": true
+        },
+        {
+            "name": "headroomDb",
+            "notify": "settingsChanged()",
+            "type": "double",
+            "writable": false
+        },
+        {
+            "name": "presets",
+            "notify": "presetsChanged()",
+            "type": "QVariantList",
+            "writable": false
+        },
+        {
+            "name": "currentPreset",
+            "notify": "settingsChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "bandLabels",
+            "notify": "",
+            "type": "QStringList",
+            "writable": false
+        },
+        {
+            "name": "minGainDb",
+            "notify": "",
+            "type": "double",
+            "writable": false
+        },
+        {
+            "name": "maxGainDb",
+            "notify": "",
+            "type": "double",
+            "writable": false
+        }
+    ],
+    "qml": {
+        "QML.Element": "anonymous"
+    },
+    "signals": [
+        {
+            "returns": "void",
+            "signature": "presetsChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "settingsChanged()"
+        }
+    ]
+}

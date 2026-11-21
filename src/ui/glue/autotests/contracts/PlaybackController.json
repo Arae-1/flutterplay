@@ -1,0 +1,267 @@
+{
+    "enums": [
+    ],
+    "methods": [
+        {
+            "returns": "void",
+            "signature": "next()"
+        },
+        {
+            "returns": "void",
+            "signature": "pause()"
+        },
+        {
+            "returns": "void",
+            "signature": "play()"
+        },
+        {
+            "returns": "void",
+            "signature": "playIndex(int)"
+        },
+        {
+            "returns": "void",
+            "signature": "previous()"
+        },
+        {
+            "returns": "void",
+            "signature": "seek(qlonglong)"
+        },
+        {
+            "returns": "void",
+            "signature": "setRepeat(RepeatMode)"
+        },
+        {
+            "returns": "void",
+            "signature": "setShuffle(bool)"
+        },
+        {
+            "returns": "void",
+            "signature": "stepSpeed(int)"
+        },
+        {
+            "returns": "void",
+            "signature": "stepVolume(int)"
+        },
+        {
+            "returns": "void",
+            "signature": "stop()"
+        },
+        {
+            "returns": "void",
+            "signature": "togglePlayPause()"
+        }
+    ],
+    "properties": [
+        {
+            "name": "playing",
+            "notify": "playingChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "loading",
+            "notify": "loadingChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "hasSong",
+            "notify": "currentSongChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "hasNext",
+            "notify": "hasNextChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "currentSong",
+            "notify": "currentSongInfoChanged()",
+            "type": "QVariant",
+            "writable": false
+        },
+        {
+            "name": "positionMs",
+            "notify": "positionChanged()",
+            "type": "qlonglong",
+            "writable": false
+        },
+        {
+            "name": "durationMs",
+            "notify": "durationChanged()",
+            "type": "qlonglong",
+            "writable": false
+        },
+        {
+            "name": "streamInfo",
+            "notify": "streamInfoChanged()",
+            "type": "QVariant",
+            "writable": false
+        },
+        {
+            "name": "volume",
+            "notify": "volumeChanged()",
+            "type": "int",
+            "writable": true
+        },
+        {
+            "name": "crossfadeSeconds",
+            "notify": "crossfadeSecondsChanged()",
+            "type": "int",
+            "writable": true
+        },
+        {
+            "name": "activePlayer",
+            "notify": "activePlayerChanged(Araeplay::MpvPlayer*)",
+            "type": "Araeplay::MpvPlayer*",
+            "writable": false
+        },
+        {
+            "name": "speed",
+            "notify": "speedChanged()",
+            "type": "double",
+            "writable": true
+        },
+        {
+            "name": "pitchCorrection",
+            "notify": "pitchCorrectionChanged()",
+            "type": "bool",
+            "writable": true
+        },
+        {
+            "name": "speedLocked",
+            "notify": "speedLockedChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "minSpeed",
+            "notify": "",
+            "type": "double",
+            "writable": false
+        },
+        {
+            "name": "maxSpeed",
+            "notify": "",
+            "type": "double",
+            "writable": false
+        },
+        {
+            "name": "speedStep",
+            "notify": "",
+            "type": "double",
+            "writable": false
+        }
+    ],
+    "qml": {
+        "QML.Element": "anonymous"
+    },
+    "signals": [
+        {
+            "returns": "void",
+            "signature": "activePlayerChanged(Araeplay::MpvPlayer*)"
+        },
+        {
+            "returns": "void",
+            "signature": "crossfadeSecondsChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "currentSongChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "currentSongInfoChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "durationChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "engineSpeedChanged(double)"
+        },
+        {
+            "returns": "void",
+            "signature": "errorOccurred(QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "fileLoaded()"
+        },
+        {
+            "returns": "void",
+            "signature": "hasNextChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "loadingChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "moreSongsNeeded(Araeplay::Song)"
+        },
+        {
+            "returns": "void",
+            "signature": "noSongCanPlay()"
+        },
+        {
+            "returns": "void",
+            "signature": "pitchCorrectionChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "playBegan(Araeplay::Song)"
+        },
+        {
+            "returns": "void",
+            "signature": "playEnded()"
+        },
+        {
+            "returns": "void",
+            "signature": "playbackRestarted()"
+        },
+        {
+            "returns": "void",
+            "signature": "playingChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "positionChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "seeked(qlonglong)"
+        },
+        {
+            "returns": "void",
+            "signature": "songFailed(Araeplay::Song,QString,bool)"
+        },
+        {
+            "returns": "void",
+            "signature": "songFinished(Araeplay::Song,bool)"
+        },
+        {
+            "returns": "void",
+            "signature": "songsSkipped(int)"
+        },
+        {
+            "returns": "void",
+            "signature": "speedChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "speedLockedChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "streamInfoChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "volumeChanged()"
+        }
+    ]
+}

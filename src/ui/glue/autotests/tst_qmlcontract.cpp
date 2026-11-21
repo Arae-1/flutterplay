@@ -1,0 +1,403 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The contract test of the QML types. It makes no network call.
+//
+// Each QML type has a file "contracts/<C++ class>.json". The file holds what QML sees of the type: the registration (name, singleton, creatable),
+// the properties, the signals, the methods, the enums, and the roles of a model. The test compares the type that qmltypes.h registers with its file.
+// While a type is a C++ class, the check says that nobody changed the class without a change of the file.
+// When a Rust class replaces the C++ class (a slice defines ARAEPLAY_RUST_<TYPE>), the same check says that the Rust class gives QML the same contract.
+//
+// ARAEPLAY_WRITE_CONTRACT=1 writes the files from the types. ARAEPLAY_CONTRACT_DUMP_DIR=<folder> writes the dump of every type to that folder
+// (the file name is the same). src/tools/qmlcontract-diff.py compares two such folders.
+#include "core/offline/offlinemanager.h"
+#include "group/groupmodels.h"
+#include "testing/fakediscovery.h"
+#include "testing/memorycredentialstore.h"
+#include "testing/metaobjectdump.h"
+#include "ui/glue/autotests/fakeshortcutregistry.h"
+#include "ui/glue/songlinks.h"
+#include "ui/qmltypes.h"
+
+#include <KLocalizedString>
+#include <KSharedConfig>
+
+#include <QDir>
+#include <QFile>
+#include <QJsonDocument>
+#include <QSet>
+#include <QTemporaryDir>
+#include <QTest>
+
+#include <functional>
+#include <memory>
+
+using namespace Araeplay;
+using namespace Araeplay::Testing;
+
+namespace
+{
+/// One QML type. "registration" is the class that has the QML macros (a foreign struct). "type" is the class that QML uses.
+struct Entry {
+    QString name; ///< The C++ class of the type, and the name of its file.
+    const QMetaObject *registration;
+    const QMetaObject *type;
+    std::function<QJsonValue()> roles; ///< The roles of the rows. Empty for a type that is not a model.
+};
+
+#define ENTRY(NAME, FOREIGN) \
+    {QStringLiteral(#NAME), &FOREIGN::staticMetaObject, &QQmlPrivate::QmlResolved<FOREIGN>::Type::staticMetaObject, nullptr}
+
+/// The types that a Rust class implements in this build. PlayHistoryModel is a Rust class in both modes.
+QSet<QString> rustTypes()
+{
+    QSet<QString> names{QStringLiteral("PlayHistoryModel")};
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SESSION)
+    names.insert(QStringLiteral("Session"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_LIBRARYMODEL)
+    names.insert(QStringLiteral("LibraryModel"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_HOMEALBUMLIST)
+    names.insert(QStringLiteral("HomeAlbumList"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_ARTISTINFOSOURCE)
+    names.insert(QStringLiteral("ArtistInfoSource"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_LIBRARYSERVICE)
+    names.insert(QStringLiteral("LibraryService"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_PLAYBACK)
+    names.insert(QStringLiteral("Playback"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_PLAYBACKCONTROLLER)
+    names.insert(QStringLiteral("PlaybackController"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_EQUALIZER)
+    names.insert(QStringLiteral("Equalizer"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_REPLAYGAIN)
+    names.insert(QStringLiteral("ReplayGain"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_PLAYQUEUEMODEL)
+    names.insert(QStringLiteral("PlayQueueModel"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_QUEUESCHEDULE)
+    names.insert(QStringLiteral("QueueSchedule"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_QUEUESHARING)
+    names.insert(QStringLiteral("QueueSharing"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_PLAYBACKMODES)
+    names.insert(QStringLiteral("PlaybackModes"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_ANNOTATIONS)
+    names.insert(QStringLiteral("Annotations"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_OFFLINE)
+    names.insert(QStringLiteral("OfflineController"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_OFFLINEPINSMODEL)
+    names.insert(QStringLiteral("OfflinePinsModel"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_OFFLINEMODE)
+    names.insert(QStringLiteral("OfflineMode"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_WRITEQUEUE)
+    names.insert(QStringLiteral("WriteQueue"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_PLAYLISTS)
+    names.insert(QStringLiteral("Playlists"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_BOOKMARKS)
+    names.insert(QStringLiteral("Bookmarks"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_RADIO)
+    names.insert(QStringLiteral("RadioStations"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_LISTENINGSTATS)
+    names.insert(QStringLiteral("ListeningStats"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SCROBBLER)
+    names.insert(QStringLiteral("Scrobbler"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SLEEPTIMER)
+    names.insert(QStringLiteral("SleepTimer"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_LYRICS)
+    names.insert(QStringLiteral("LyricsController"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_TRAYICON)
+    names.insert(QStringLiteral("TrayIcon"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GLOBALSHORTCUTS)
+    names.insert(QStringLiteral("GlobalShortcuts"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_APPSHORTCUTS)
+    names.insert(QStringLiteral("AppShortcuts"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SEARCH)
+    names.insert(QStringLiteral("Search"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_DISCORD)
+    names.insert(QStringLiteral("DiscordController"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_VISUALISER)
+    names.insert(QStringLiteral("VisualiserController"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_VISUALISERITEM)
+    names.insert(QStringLiteral("VisualiserItem"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_DYNAMICTHEME)
+    names.insert(QStringLiteral("DynamicTheme"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_APPSETTINGS)
+    names.insert(QStringLiteral("AppSettings"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_STREAMFORMAT)
+    names.insert(QStringLiteral("StreamFormat"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SORTSPEC)
+    names.insert(QStringLiteral("SortSpec"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SORTOPTIONS)
+    names.insert(QStringLiteral("SortOptions"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GROUPPLAYBACK)
+    names.insert(QStringLiteral("GroupPlayback"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GROUPBROWSER)
+    names.insert(QStringLiteral("GroupBrowser"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GROUPNOTIFIER)
+    names.insert(QStringLiteral("GroupNotifier"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GROUPTEXT)
+    names.insert(QStringLiteral("GroupText"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GROUPMODE)
+    names.insert(QStringLiteral("GroupModeValues"));
+#endif
+    return names;
+}
+} // namespace
+
+class TestQmlContract : public QObject
+{
+    Q_OBJECT
+
+private:
+    QTemporaryDir m_data;
+    QTemporaryDir m_cache;
+    QTemporaryDir m_config;
+    MemoryCredentialStore m_credentials;
+    FakeBrowserBackend m_browserBackend;
+    std::unique_ptr<Session> m_session;
+    std::unique_ptr<Playback> m_playback;
+    std::unique_ptr<OfflineManager> m_offline;
+    std::unique_ptr<AppSettings> m_settings;
+    std::unique_ptr<AppShortcuts> m_appShortcuts;
+    std::unique_ptr<OfflineController> m_offlineController;
+    std::unique_ptr<Bookmarks> m_bookmarks;
+    std::unique_ptr<RadioStations> m_radio;
+    std::unique_ptr<GlobalShortcuts> m_shortcuts;
+    std::unique_ptr<GroupBrowser> m_browser;
+    QList<Entry> m_entries;
+
+    static QString contractDir()
+    {
+        return QStringLiteral(ARAEPLAY_CONTRACT_DIR);
+    }
+
+    static QJsonValue rolesOfModel(const QAbstractItemModel &model)
+    {
+        return dumpRoles(model);
+    }
+
+    QList<Entry> makeEntries()
+    {
+        QList<Entry> entries{
+        ENTRY(Session, SessionForeign),
+        ENTRY(LibraryModel, LibraryModelForeign),
+        ENTRY(HomeAlbumList, HomeAlbumListForeign),
+        ENTRY(ArtistInfoSource, ArtistInfoSourceForeign),
+        ENTRY(PlayHistoryModel, PlayHistoryModelForeign),
+        ENTRY(LibraryService, LibraryServiceForeign),
+        ENTRY(Playback, PlaybackForeign),
+        ENTRY(PlaybackController, PlaybackControllerForeign),
+        ENTRY(Equalizer, EqualizerForeign),
+        ENTRY(ReplayGain, ReplayGainForeign),
+        ENTRY(PlayQueueModel, PlayQueueModelForeign),
+        ENTRY(QueueSchedule, QueueScheduleForeign),
+        ENTRY(QueueSharing, QueueSharingForeign),
+        ENTRY(PlaybackModes, PlaybackModesForeign),
+        ENTRY(Annotations, AnnotationsForeign),
+        ENTRY(OfflineController, OfflineForeign),
+        ENTRY(OfflinePinsModel, OfflinePinsModelForeign),
+        ENTRY(OfflineMode, OfflineModeForeign),
+        ENTRY(WriteQueue, WriteQueueForeign),
+        ENTRY(Playlists, PlaylistsForeign),
+        ENTRY(Bookmarks, BookmarksForeign),
+        ENTRY(RadioStations, RadioForeign),
+        ENTRY(ListeningStats, ListeningStatsForeign),
+        ENTRY(Scrobbler, ScrobblerForeign),
+        ENTRY(SleepTimer, SleepTimerForeign),
+        ENTRY(LyricsController, LyricsForeign),
+        ENTRY(TrayIcon, TrayIconForeign),
+        ENTRY(GlobalShortcuts, GlobalShortcutsForeign),
+        ENTRY(AppShortcuts, AppShortcutsForeign),
+        ENTRY(Search, SearchForeign),
+        ENTRY(DiscordController, DiscordForeign),
+        ENTRY(VisualiserController, VisualiserForeign),
+        ENTRY(VisualiserItem, VisualiserItemForeign),
+        ENTRY(DynamicTheme, DynamicThemeForeign),
+        ENTRY(AppSettings, AppSettingsForeign),
+        ENTRY(StreamFormat, StreamFormatForeign),
+        ENTRY(SortSpec, SortSpecForeign),
+        ENTRY(SortOptions, SortOptionsForeign),
+        ENTRY(GroupPlayback, GroupPlaybackForeign),
+        ENTRY(GroupBrowser, GroupBrowserForeign),
+        ENTRY(GroupNotifier, GroupNotifierForeign),
+        ENTRY(GroupText, GroupTextForeign),
+        // The value type of the group mode: the class itself holds the registration.
+        {QStringLiteral("GroupModeValues"), &GroupModeValues::staticMetaObject, &GroupModeValues::staticMetaObject, nullptr},
+        // Types that QML reaches through a property of another type. They have no registration of their own.
+        {QStringLiteral("SongLinks"), nullptr, &SongLinks::staticMetaObject, nullptr},
+        {QStringLiteral("LyricsModel"), nullptr, &LyricsModel::staticMetaObject, nullptr},
+        {QStringLiteral("GroupMembersModel"), nullptr, &GroupMembersModel::staticMetaObject, nullptr},
+        {QStringLiteral("GroupQueueModel"), nullptr, &GroupQueueModel::staticMetaObject, nullptr},
+        {QStringLiteral("GroupSuggestionsModel"), nullptr, &GroupSuggestionsModel::staticMetaObject, nullptr},
+        };
+        // Only a model needs an object: the roles of the rows come from the object. The other members come from the class.
+        const QHash<QString, std::function<QJsonValue()>> roles{
+            {QStringLiteral("LibraryModel"),
+             [] {
+                 // The roles of the rows are the properties of the record of the entity.
+                 QJsonObject byEntity;
+                 for (const char *entity : {"album", "artist", "song", "genre", "playlist"}) {
+                     LibraryModel model;
+                     model.setEntity(QString::fromLatin1(entity));
+                     byEntity.insert(QString::fromLatin1(entity), dumpRoles(model));
+                 }
+                 return QJsonValue(byEntity);
+             }},
+            {QStringLiteral("HomeAlbumList"), [] { return rolesOfModel(HomeAlbumList()); }},
+            {QStringLiteral("PlayHistoryModel"), [] { return rolesOfModel(PlayHistoryModel()); }},
+            {QStringLiteral("PlayQueueModel"), [] { return rolesOfModel(PlayQueueModel()); }},
+            {QStringLiteral("OfflinePinsModel"), [this] { return rolesOfModel(*m_offlineController->pins()); }},
+            {QStringLiteral("Bookmarks"), [this] { return rolesOfModel(*m_bookmarks); }},
+            {QStringLiteral("RadioStations"), [this] { return rolesOfModel(*m_radio); }},
+            {QStringLiteral("GlobalShortcuts"), [this] { return rolesOfModel(*m_shortcuts); }},
+            {QStringLiteral("AppShortcuts"), [this] { return rolesOfModel(*m_appShortcuts); }},
+            {QStringLiteral("GroupBrowser"), [this] { return rolesOfModel(*m_browser); }},
+            {QStringLiteral("LyricsModel"), [] { return rolesOfModel(LyricsModel()); }},
+            {QStringLiteral("GroupMembersModel"), [] { return rolesOfModel(GroupMembersModel()); }},
+            {QStringLiteral("GroupQueueModel"), [] { return rolesOfModel(GroupQueueModel()); }},
+            {QStringLiteral("GroupSuggestionsModel"), [] { return rolesOfModel(GroupSuggestionsModel()); }},
+        };
+        for (Entry &entry : entries) {
+            entry.roles = roles.value(entry.name);
+        }
+        return entries;
+    }
+
+    /// What QML sees of the type, as a JSON object.
+    static QJsonObject contractOf(const Entry &entry)
+    {
+        QJsonObject contract = dumpContract(*entry.type);
+        contract.insert(QStringLiteral("qml"), entry.registration ? dumpRegistration(*entry.registration) : QJsonObject());
+        if (entry.roles) {
+            // The roles of a model are in "roles". A model with other roles for each state (LibraryModel) has "rolesBy" with the roles of each state.
+            const QJsonValue roles = entry.roles();
+            const bool byState = entry.name == QLatin1String("LibraryModel");
+            contract.insert(byState ? QStringLiteral("rolesBy") : QStringLiteral("roles"), roles);
+        }
+        return contract;
+    }
+
+private Q_SLOTS:
+    void initTestCase()
+    {
+        KLocalizedString::setApplicationDomain("araeplay");
+        // The objects are made like UiFixture makes them. No object starts a session, a player, or a connection.
+        const QString config = m_config.filePath(QStringLiteral("araeplayrc"));
+        m_session = std::make_unique<Session>(m_data.path(), m_cache.path(), &m_credentials);
+        m_playback = std::make_unique<Playback>(m_session.get());
+        m_offline = std::make_unique<OfflineManager>(m_session->transport());
+        m_settings = std::make_unique<AppSettings>(KSharedConfig::openConfig(config, KConfig::SimpleConfig));
+        m_appShortcuts = std::make_unique<AppShortcuts>(KSharedConfig::openConfig(config, KConfig::SimpleConfig));
+        m_offlineController = std::make_unique<OfflineController>(m_session.get(), m_offline.get(), m_settings.get());
+        m_bookmarks = std::make_unique<Bookmarks>(m_session.get(), m_playback.get());
+        m_radio = std::make_unique<RadioStations>(m_session.get(), m_playback.get());
+        m_shortcuts = std::make_unique<GlobalShortcuts>(std::make_unique<FakeShortcutRegistry>(true), m_playback->controller());
+        m_browser = std::make_unique<GroupBrowser>(&m_browserBackend);
+        m_entries = makeEntries();
+    }
+
+    void cleanupTestCase()
+    {
+        m_browser.reset();
+        m_shortcuts.reset();
+        m_radio.reset();
+        m_bookmarks.reset();
+        m_offlineController.reset();
+        m_appShortcuts.reset();
+        m_settings.reset();
+        m_offline.reset();
+        m_playback.reset();
+        m_session.reset();
+    }
+
+    void theContractOfATypeStaysTheSame_data()
+    {
+        QTest::addColumn<int>("index");
+        const QSet<QString> rust = rustTypes();
+        for (int i = 0; i < m_entries.size(); ++i) {
+            QTest::newRow(qPrintable(m_entries.at(i).name + (rust.contains(m_entries.at(i).name) ? QStringLiteral(" (Rust)") : QStringLiteral(" (C++)")))) << i;
+        }
+    }
+
+    /// The type that qmltypes.h registers has the contract of its file. For a C++ type, a difference means that the class changed, and the file must change with it.
+    /// For a Rust type, a difference means that the port is not a drop-in replacement.
+    void theContractOfATypeStaysTheSame()
+    {
+        QFETCH(int, index);
+        const Entry &entry = m_entries.at(index);
+        const QJsonObject actual = contractOf(entry);
+        const QByteArray actualText = QJsonDocument(actual).toJson();
+
+        const QString dumpDir = qEnvironmentVariable("ARAEPLAY_CONTRACT_DUMP_DIR");
+        if (!dumpDir.isEmpty()) {
+            QVERIFY(QDir().mkpath(dumpDir));
+            QFile dump(dumpDir + QLatin1Char('/') + entry.name + QLatin1String(".json"));
+            QVERIFY2(dump.open(QIODevice::WriteOnly | QIODevice::Truncate), qPrintable(dump.fileName()));
+            dump.write(actualText);
+        }
+
+        QFile file(contractDir() + QLatin1Char('/') + entry.name + QLatin1String(".json"));
+        if (qEnvironmentVariableIsSet("ARAEPLAY_WRITE_CONTRACT")) {
+            QVERIFY2(file.open(QIODevice::WriteOnly | QIODevice::Truncate), qPrintable(file.fileName()));
+            file.write(actualText);
+            return;
+        }
+        QVERIFY2(file.open(QIODevice::ReadOnly), qPrintable(file.fileName() + QStringLiteral(": the file of the type is missing. Write it with ARAEPLAY_WRITE_CONTRACT=1.")));
+        const QByteArray golden = QJsonDocument::fromJson(file.readAll()).toJson();
+        // A list of lines shows the first line that differs. A long text does not.
+        QCOMPARE(QString::fromUtf8(actualText).split(QLatin1Char('\n')), QString::fromUtf8(golden).split(QLatin1Char('\n')));
+    }
+
+    /// A file of a type that no longer exists is an error. Delete the file with the type.
+    void everyFileHasAType()
+    {
+        QSet<QString> names;
+        for (const Entry &entry : std::as_const(m_entries)) {
+            names.insert(entry.name + QLatin1String(".json"));
+        }
+        const QStringList files = QDir(contractDir()).entryList({QStringLiteral("*.json")});
+        QVERIFY(!files.isEmpty());
+        for (const QString &file : files) {
+            QVERIFY2(names.contains(file), qPrintable(file + QStringLiteral(" has no type in this test")));
+        }
+    }
+};
+
+QTEST_MAIN(TestQmlContract)
+#include "tst_qmlcontract.moc"

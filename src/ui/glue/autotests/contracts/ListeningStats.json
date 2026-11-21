@@ -1,0 +1,121 @@
+{
+    "enums": [
+        {
+            "flag": false,
+            "keys": {
+                "AllTime": 0,
+                "Last30Days": 2,
+                "Last365Days": 3,
+                "Last7Days": 1
+            },
+            "name": "Period",
+            "scoped": false
+        }
+    ],
+    "methods": [
+        {
+            "returns": "QString",
+            "signature": "formatListeningTime(qlonglong)"
+        },
+        {
+            "returns": "void",
+            "signature": "refresh()"
+        }
+    ],
+    "properties": [
+        {
+            "name": "period",
+            "notify": "periodChanged()",
+            "type": "Period",
+            "writable": true
+        },
+        {
+            "name": "totalPlays",
+            "notify": "statsChanged()",
+            "type": "int",
+            "writable": false
+        },
+        {
+            "name": "totalDurationMs",
+            "notify": "statsChanged()",
+            "type": "qlonglong",
+            "writable": false
+        },
+        {
+            "name": "uniqueSongs",
+            "notify": "statsChanged()",
+            "type": "int",
+            "writable": false
+        },
+        {
+            "name": "uniqueAlbums",
+            "notify": "statsChanged()",
+            "type": "int",
+            "writable": false
+        },
+        {
+            "name": "uniqueArtists",
+            "notify": "statsChanged()",
+            "type": "int",
+            "writable": false
+        },
+        {
+            "name": "topArtists",
+            "notify": "statsChanged()",
+            "type": "QVariantList",
+            "writable": false
+        },
+        {
+            "name": "topAlbums",
+            "notify": "statsChanged()",
+            "type": "QVariantList",
+            "writable": false
+        },
+        {
+            "name": "topSongs",
+            "notify": "statsChanged()",
+            "type": "QVariantList",
+            "writable": false
+        },
+        {
+            "name": "dailyPlays",
+            "notify": "statsChanged()",
+            "type": "QVariantList",
+            "writable": false
+        },
+        {
+            "name": "loading",
+            "notify": "loadingChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "loaded",
+            "notify": "loadedChanged()",
+            "type": "bool",
+            "writable": false
+        }
+    ],
+    "qml": {
+        "QML.Element": "ListeningStats",
+        "QML.Singleton": "true"
+    },
+    "signals": [
+        {
+            "returns": "void",
+            "signature": "loadedChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "loadingChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "periodChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "statsChanged()"
+        }
+    ]
+}

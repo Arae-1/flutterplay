@@ -1,0 +1,206 @@
+{
+    "enums": [
+    ],
+    "methods": [
+        {
+            "returns": "void",
+            "signature": "addSongToQueue(QVariant)"
+        },
+        {
+            "returns": "void",
+            "signature": "addToQueue(QVariantMap)"
+        },
+        {
+            "returns": "void",
+            "signature": "dismissError()"
+        },
+        {
+            "returns": "void",
+            "signature": "play(QVariantMap)"
+        },
+        {
+            "returns": "void",
+            "signature": "play(QVariantMap,int)"
+        },
+        {
+            "returns": "void",
+            "signature": "playNext(QVariantMap)"
+        },
+        {
+            "returns": "void",
+            "signature": "playSimilar(QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "playSimilar(QString,QVariant)"
+        },
+        {
+            "returns": "void",
+            "signature": "playSong(QVariant)"
+        },
+        {
+            "returns": "void",
+            "signature": "playSongList(QVariantList)"
+        },
+        {
+            "returns": "void",
+            "signature": "playSongList(QVariantList,int)"
+        },
+        {
+            "returns": "void",
+            "signature": "playSongNext(QVariant)"
+        },
+        {
+            "returns": "void",
+            "signature": "requestQuit()"
+        },
+        {
+            "returns": "void",
+            "signature": "shufflePlay(QVariantMap)"
+        },
+        {
+            "returns": "void",
+            "signature": "traceBarUpdated()"
+        },
+        {
+            "returns": "void",
+            "signature": "traceCoverShown()"
+        }
+    ],
+    "properties": [
+        {
+            "name": "controller",
+            "notify": "",
+            "type": "Araeplay::PlaybackController*",
+            "writable": false
+        },
+        {
+            "name": "queue",
+            "notify": "",
+            "type": "Araeplay::PlayQueueModel*",
+            "writable": false
+        },
+        {
+            "name": "schedule",
+            "notify": "",
+            "type": "Araeplay::QueueSchedule*",
+            "writable": false
+        },
+        {
+            "name": "sharing",
+            "notify": "",
+            "type": "Araeplay::QueueSharing*",
+            "writable": false
+        },
+        {
+            "name": "equalizer",
+            "notify": "",
+            "type": "Araeplay::Equalizer*",
+            "writable": false
+        },
+        {
+            "name": "replayGain",
+            "notify": "",
+            "type": "Araeplay::ReplayGain*",
+            "writable": false
+        },
+        {
+            "name": "currentLinks",
+            "notify": "",
+            "type": "Araeplay::SongLinks*",
+            "writable": false
+        },
+        {
+            "name": "group",
+            "notify": "",
+            "type": "Araeplay::GroupPlayback*",
+            "writable": false
+        },
+        {
+            "name": "maxStreamBitRate",
+            "notify": "maxStreamBitRateChanged()",
+            "type": "int",
+            "writable": true
+        },
+        {
+            "name": "streamBitRates",
+            "notify": "",
+            "type": "QList<int>",
+            "writable": false
+        },
+        {
+            "name": "restoreQueue",
+            "notify": "restoreQueueChanged()",
+            "type": "bool",
+            "writable": true
+        },
+        {
+            "name": "queueWriteInterval",
+            "notify": "queueWriteIntervalChanged()",
+            "type": "int",
+            "writable": true
+        },
+        {
+            "name": "queueWriteIntervals",
+            "notify": "",
+            "type": "QList<int>",
+            "writable": false
+        },
+        {
+            "name": "crossfadeSeconds",
+            "notify": "crossfadeSecondsChanged()",
+            "type": "int",
+            "writable": true
+        },
+        {
+            "name": "maxCrossfadeSeconds",
+            "notify": "",
+            "type": "int",
+            "writable": false
+        },
+        {
+            "name": "errorMessage",
+            "notify": "errorChanged()",
+            "type": "QString",
+            "writable": false
+        }
+    ],
+    "qml": {
+        "QML.Element": "Player",
+        "QML.Singleton": "true"
+    },
+    "signals": [
+        {
+            "returns": "void",
+            "signature": "crossfadeSecondsChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "errorChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "maxStreamBitRateChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "message(QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "offlineNotice(QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "queueWriteIntervalChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "quitConfirmationRequested()"
+        },
+        {
+            "returns": "void",
+            "signature": "restoreQueueChanged()"
+        }
+    ]
+}

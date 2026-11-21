@@ -1,0 +1,87 @@
+{
+    "enums": [
+    ],
+    "methods": [
+        {
+            "returns": "QVariant",
+            "signature": "item(int)"
+        },
+        {
+            "returns": "void",
+            "signature": "refresh()"
+        }
+    ],
+    "properties": [
+        {
+            "name": "session",
+            "notify": "sessionChanged()",
+            "type": "Araeplay::Session*",
+            "writable": true
+        },
+        {
+            "name": "kind",
+            "notify": "kindChanged()",
+            "type": "QString",
+            "writable": true
+        },
+        {
+            "name": "loading",
+            "notify": "loadingChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "count",
+            "notify": "countChanged()",
+            "type": "int",
+            "writable": false
+        },
+        {
+            "name": "loaded",
+            "notify": "loadedChanged()",
+            "type": "bool",
+            "writable": false
+        }
+    ],
+    "qml": {
+        "QML.Element": "HomeAlbumList"
+    },
+    "roles": {
+        "artistId": 259,
+        "artistName": 260,
+        "coverArtId": 265,
+        "createdAt": 266,
+        "durationMs": 264,
+        "genre": 262,
+        "id": 256,
+        "name": 257,
+        "rating": 269,
+        "songCount": 263,
+        "sortName": 258,
+        "starred": 268,
+        "starredAt": 267,
+        "year": 261
+    },
+    "signals": [
+        {
+            "returns": "void",
+            "signature": "countChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "kindChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "loadedChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "loadingChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "sessionChanged()"
+        }
+    ]
+}

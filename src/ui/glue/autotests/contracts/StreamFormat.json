@@ -1,0 +1,38 @@
+{
+    "enums": [
+    ],
+    "methods": [
+        {
+            "returns": "QString",
+            "signature": "bitRate(int)"
+        },
+        {
+            "returns": "QString",
+            "signature": "channels(int)"
+        },
+        {
+            "returns": "QString",
+            "signature": "codec(QString)"
+        },
+        {
+            "returns": "QString",
+            "signature": "playing(Araeplay::StreamInfo)"
+        },
+        {
+            "returns": "QString",
+            "signature": "sampleRate(int)"
+        },
+        {
+            "returns": "QString",
+            "signature": "source(Araeplay::Song)"
+        }
+    ],
+    "properties": [
+    ],
+    "qml": {
+        "QML.Element": "StreamFormat",
+        "QML.Singleton": "true"
+    },
+    "signals": [
+    ]
+}

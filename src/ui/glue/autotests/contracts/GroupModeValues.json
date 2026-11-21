@@ -1,0 +1,24 @@
+{
+    "enums": [
+        {
+            "flag": false,
+            "keys": {
+                "Equal": 1,
+                "HostControl": 2
+            },
+            "name": "Value",
+            "scoped": false
+        }
+    ],
+    "methods": [
+    ],
+    "properties": [
+    ],
+    "qml": {
+        "QML.Creatable": "false",
+        "QML.Element": "GroupMode",
+        "QML.UncreatableReason": "The group mode has only values."
+    },
+    "signals": [
+    ]
+}

@@ -1,0 +1,49 @@
+{
+    "enums": [
+    ],
+    "methods": [
+    ],
+    "properties": [
+        {
+            "name": "source",
+            "notify": "sourceChanged()",
+            "type": "Araeplay::VisualiserController*",
+            "writable": true
+        },
+        {
+            "name": "style",
+            "notify": "styleChanged()",
+            "type": "int",
+            "writable": true
+        },
+        {
+            "name": "color",
+            "notify": "colorChanged()",
+            "type": "QColor",
+            "writable": true
+        },
+        {
+            "name": "tipColor",
+            "notify": "colorChanged()",
+            "type": "QColor",
+            "writable": true
+        }
+    ],
+    "qml": {
+        "QML.Element": "VisualiserItem"
+    },
+    "signals": [
+        {
+            "returns": "void",
+            "signature": "colorChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "sourceChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "styleChanged()"
+        }
+    ]
+}

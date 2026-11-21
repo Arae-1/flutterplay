@@ -1,0 +1,30 @@
+{
+    "enums": [
+    ],
+    "methods": [
+        {
+            "returns": "QString",
+            "signature": "error(int)"
+        },
+        {
+            "returns": "QString",
+            "signature": "mode(int)"
+        },
+        {
+            "returns": "QString",
+            "signature": "reconnecting()"
+        },
+        {
+            "returns": "QString",
+            "signature": "refusal(int,QString)"
+        }
+    ],
+    "properties": [
+    ],
+    "qml": {
+        "QML.Element": "GroupText",
+        "QML.Singleton": "true"
+    },
+    "signals": [
+    ]
+}

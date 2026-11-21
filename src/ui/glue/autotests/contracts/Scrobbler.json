@@ -1,0 +1,64 @@
+{
+    "enums": [
+    ],
+    "methods": [
+    ],
+    "properties": [
+        {
+            "name": "enabled",
+            "notify": "enabledChanged()",
+            "type": "bool",
+            "writable": true
+        },
+        {
+            "name": "privateMode",
+            "notify": "privateModeChanged()",
+            "type": "bool",
+            "writable": true
+        },
+        {
+            "name": "recording",
+            "notify": "recordingChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "pendingCount",
+            "notify": "pendingCountChanged()",
+            "type": "int",
+            "writable": false
+        },
+        {
+            "name": "errorMessage",
+            "notify": "errorChanged()",
+            "type": "QString",
+            "writable": false
+        }
+    ],
+    "qml": {
+        "QML.Element": "Scrobbler",
+        "QML.Singleton": "true"
+    },
+    "signals": [
+        {
+            "returns": "void",
+            "signature": "enabledChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "errorChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "pendingCountChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "privateModeChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "recordingChanged()"
+        }
+    ]
+}

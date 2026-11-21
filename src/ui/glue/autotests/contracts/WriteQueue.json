@@ -1,0 +1,47 @@
+{
+    "enums": [
+    ],
+    "methods": [
+    ],
+    "properties": [
+        {
+            "name": "pendingCount",
+            "notify": "pendingChanged()",
+            "type": "int",
+            "writable": false
+        }
+    ],
+    "qml": {
+        "QML.Element": "anonymous"
+    },
+    "signals": [
+        {
+            "returns": "void",
+            "signature": "flushFinished()"
+        },
+        {
+            "returns": "void",
+            "signature": "pendingChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "rowDropped(WriteKind,Araeplay::ApiError)"
+        },
+        {
+            "returns": "void",
+            "signature": "scrobbleSubmitted(QString,qlonglong)"
+        },
+        {
+            "returns": "void",
+            "signature": "scrobblesDropped(int)"
+        },
+        {
+            "returns": "void",
+            "signature": "scrobblesSettled()"
+        },
+        {
+            "returns": "void",
+            "signature": "storageFailed(QString)"
+        }
+    ]
+}

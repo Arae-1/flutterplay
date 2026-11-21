@@ -1,0 +1,110 @@
+{
+    "enums": [
+    ],
+    "methods": [
+        {
+            "returns": "QString",
+            "signature": "richTextForLine(int,qlonglong,QColor,QColor)"
+        },
+        {
+            "returns": "void",
+            "signature": "seekToLine(int)"
+        }
+    ],
+    "properties": [
+        {
+            "name": "active",
+            "notify": "activeChanged()",
+            "type": "bool",
+            "writable": true
+        },
+        {
+            "name": "loading",
+            "notify": "loadingChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "hasLyrics",
+            "notify": "linesChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "synced",
+            "notify": "linesChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "hasWordTiming",
+            "notify": "linesChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "lines",
+            "notify": "",
+            "type": "QAbstractItemModel*",
+            "writable": false
+        },
+        {
+            "name": "currentIndex",
+            "notify": "currentIndexChanged()",
+            "type": "int",
+            "writable": false
+        },
+        {
+            "name": "positionMs",
+            "notify": "positionMsChanged()",
+            "type": "qlonglong",
+            "writable": false
+        },
+        {
+            "name": "canSeek",
+            "notify": "canSeekChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "lookupOnLrclib",
+            "notify": "lookupOnLrclibChanged()",
+            "type": "bool",
+            "writable": true
+        }
+    ],
+    "qml": {
+        "QML.Element": "Lyrics",
+        "QML.Singleton": "true"
+    },
+    "signals": [
+        {
+            "returns": "void",
+            "signature": "activeChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "canSeekChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "currentIndexChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "linesChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "loadingChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "lookupOnLrclibChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "positionMsChanged()"
+        }
+    ]
+}

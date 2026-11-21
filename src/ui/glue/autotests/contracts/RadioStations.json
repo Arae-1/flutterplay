@@ -1,0 +1,117 @@
+{
+    "enums": [
+    ],
+    "methods": [
+        {
+            "returns": "void",
+            "signature": "createStation(QString,QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "createStation(QString,QString,QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "deleteStation(QString)"
+        },
+        {
+            "returns": "bool",
+            "signature": "isValidStreamUrl(QString)"
+        },
+        {
+            "returns": "QVariant",
+            "signature": "item(int)"
+        },
+        {
+            "returns": "void",
+            "signature": "playStation(int)"
+        },
+        {
+            "returns": "void",
+            "signature": "refresh()"
+        },
+        {
+            "returns": "void",
+            "signature": "updateStation(QString,QString,QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "updateStation(QString,QString,QString,QString)"
+        }
+    ],
+    "properties": [
+        {
+            "name": "count",
+            "notify": "countChanged()",
+            "type": "int",
+            "writable": false
+        },
+        {
+            "name": "loading",
+            "notify": "loadingChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "loaded",
+            "notify": "loadedChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "errorMessage",
+            "notify": "errorChanged()",
+            "type": "QString",
+            "writable": false
+        }
+    ],
+    "qml": {
+        "QML.Element": "Radio",
+        "QML.Singleton": "true"
+    },
+    "roles": {
+        "coverArtId": 260,
+        "homePageUrl": 259,
+        "id": 256,
+        "name": 257,
+        "streamUrl": 258
+    },
+    "signals": [
+        {
+            "returns": "void",
+            "signature": "countChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "errorChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "errorOccurred(QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "loadedChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "loadingChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "message(QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "stationCreated()"
+        },
+        {
+            "returns": "void",
+            "signature": "stationDeleted(QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "stationUpdated(QString)"
+        }
+    ]
+}

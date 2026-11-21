@@ -1,0 +1,34 @@
+{
+    "enums": [
+    ],
+    "methods": [
+        {
+            "returns": "Araeplay::SortSpec",
+            "signature": "effective(QString,Araeplay::SortSpec)"
+        },
+        {
+            "returns": "QStringList",
+            "signature": "fields(QString)"
+        },
+        {
+            "returns": "QString",
+            "signature": "label(QString,QString)"
+        },
+        {
+            "returns": "QString",
+            "signature": "listName(QString)"
+        },
+        {
+            "returns": "Araeplay::SortSpec",
+            "signature": "make(QString,bool)"
+        }
+    ],
+    "properties": [
+    ],
+    "qml": {
+        "QML.Element": "SortOptions",
+        "QML.Singleton": "true"
+    },
+    "signals": [
+    ]
+}

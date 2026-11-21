@@ -1,0 +1,18 @@
+{
+    "enums": [
+    ],
+    "methods": [
+    ],
+    "properties": [
+    ],
+    "qml": {
+    },
+    "roles": {
+        "cues": 259,
+        "hasCues": 260,
+        "startMs": 258,
+        "text": 257
+    },
+    "signals": [
+    ]
+}

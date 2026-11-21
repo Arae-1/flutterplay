@@ -1,0 +1,155 @@
+{
+    "enums": [
+    ],
+    "methods": [
+        {
+            "returns": "QString",
+            "signature": "defaultSequence(QString)"
+        },
+        {
+            "returns": "QString",
+            "signature": "keySequenceFromEvent(int,int)"
+        },
+        {
+            "returns": "void",
+            "signature": "resetAll()"
+        },
+        {
+            "returns": "void",
+            "signature": "resetShortcut(QString)"
+        },
+        {
+            "returns": "QString",
+            "signature": "sequence(QString)"
+        },
+        {
+            "returns": "bool",
+            "signature": "setShortcut(QString,QString)"
+        }
+    ],
+    "properties": [
+        {
+            "name": "entries",
+            "notify": "entriesChanged()",
+            "type": "QVariantList",
+            "writable": false
+        },
+        {
+            "name": "back",
+            "notify": "shortcutsChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "home",
+            "notify": "shortcutsChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "settings",
+            "notify": "shortcutsChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "sidePanel",
+            "notify": "shortcutsChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "refresh",
+            "notify": "shortcutsChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "focusSearch",
+            "notify": "shortcutsChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "playPause",
+            "notify": "shortcutsChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "next",
+            "notify": "shortcutsChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "previous",
+            "notify": "shortcutsChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "stop",
+            "notify": "shortcutsChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "volumeUp",
+            "notify": "shortcutsChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "volumeDown",
+            "notify": "shortcutsChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "speedUp",
+            "notify": "shortcutsChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "speedDown",
+            "notify": "shortcutsChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "miniPlayer",
+            "notify": "shortcutsChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "sleepTimer",
+            "notify": "shortcutsChanged()",
+            "type": "QString",
+            "writable": false
+        }
+    ],
+    "qml": {
+        "QML.Element": "AppShortcuts",
+        "QML.Singleton": "true"
+    },
+    "roles": {
+        "defaultSequence": 260,
+        "id": 257,
+        "isDefault": 261,
+        "label": 258,
+        "sequence": 259
+    },
+    "signals": [
+        {
+            "returns": "void",
+            "signature": "entriesChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "shortcutsChanged()"
+        }
+    ]
+}

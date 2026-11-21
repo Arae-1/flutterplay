@@ -1,0 +1,138 @@
+{
+    "enums": [
+    ],
+    "methods": [
+        {
+            "returns": "void",
+            "signature": "addList(QString,QVariantMap)"
+        },
+        {
+            "returns": "void",
+            "signature": "addSong(QString,QVariant)"
+        },
+        {
+            "returns": "void",
+            "signature": "addSongs(QString,QStringList)"
+        },
+        {
+            "returns": "void",
+            "signature": "copyCode(QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "createPlaylist(QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "createPlaylist(QString,bool)"
+        },
+        {
+            "returns": "void",
+            "signature": "createPlaylist(QString,bool,QStringList)"
+        },
+        {
+            "returns": "void",
+            "signature": "createPlaylistFromList(QString,bool,QVariantMap)"
+        },
+        {
+            "returns": "void",
+            "signature": "createPlaylistFromQueue(QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "createPlaylistFromQueue(QString,bool)"
+        },
+        {
+            "returns": "void",
+            "signature": "createPlaylistWithSong(QString,bool,QVariant)"
+        },
+        {
+            "returns": "bool",
+            "signature": "isOwned(QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "moveSong(QString,int,int)"
+        },
+        {
+            "returns": "QVariant",
+            "signature": "playlist(QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "remove(QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "removeSongAt(QString,int)"
+        },
+        {
+            "returns": "void",
+            "signature": "rename(QString,QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "saveToFile(QString,QUrl)"
+        },
+        {
+            "returns": "void",
+            "signature": "setPublic(QString,bool)"
+        }
+    ],
+    "properties": [
+        {
+            "name": "ownedPlaylists",
+            "notify": "playlistsChanged()",
+            "type": "QVariantList",
+            "writable": false
+        },
+        {
+            "name": "ownedCount",
+            "notify": "playlistsChanged()",
+            "type": "int",
+            "writable": false
+        },
+        {
+            "name": "sharedCount",
+            "notify": "playlistsChanged()",
+            "type": "int",
+            "writable": false
+        },
+        {
+            "name": "revision",
+            "notify": "playlistsChanged()",
+            "type": "int",
+            "writable": false
+        }
+    ],
+    "qml": {
+        "QML.Element": "Playlists",
+        "QML.Singleton": "true"
+    },
+    "signals": [
+        {
+            "returns": "void",
+            "signature": "errorOccurred(QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "message(QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "playlistCreated(QString,QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "playlistDeleted(QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "playlistRenamed(QString,QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "playlistsChanged()"
+        }
+    ]
+}

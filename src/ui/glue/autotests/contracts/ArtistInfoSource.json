@@ -1,0 +1,87 @@
+{
+    "enums": [
+    ],
+    "methods": [
+    ],
+    "properties": [
+        {
+            "name": "session",
+            "notify": "sessionChanged()",
+            "type": "Araeplay::Session*",
+            "writable": true
+        },
+        {
+            "name": "artistId",
+            "notify": "artistIdChanged()",
+            "type": "QString",
+            "writable": true
+        },
+        {
+            "name": "enabled",
+            "notify": "enabledChanged()",
+            "type": "bool",
+            "writable": true
+        },
+        {
+            "name": "biography",
+            "notify": "infoChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "lastFmUrl",
+            "notify": "infoChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "musicBrainzUrl",
+            "notify": "infoChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "similarArtists",
+            "notify": "infoChanged()",
+            "type": "QVariantList",
+            "writable": false
+        },
+        {
+            "name": "hasInfo",
+            "notify": "infoChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "loading",
+            "notify": "loadingChanged()",
+            "type": "bool",
+            "writable": false
+        }
+    ],
+    "qml": {
+        "QML.Element": "ArtistInfoSource"
+    },
+    "signals": [
+        {
+            "returns": "void",
+            "signature": "artistIdChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "enabledChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "infoChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "loadingChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "sessionChanged()"
+        }
+    ]
+}

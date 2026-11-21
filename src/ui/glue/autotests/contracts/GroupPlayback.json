@@ -1,0 +1,349 @@
+{
+    "enums": [
+        {
+            "flag": false,
+            "keys": {
+                "Host": 1,
+                "Member": 2,
+                "None": 0
+            },
+            "name": "Role",
+            "scoped": true
+        }
+    ],
+    "methods": [
+        {
+            "returns": "void",
+            "signature": "accept(qulonglong,bool)"
+        },
+        {
+            "returns": "void",
+            "signature": "clear()"
+        },
+        {
+            "returns": "bool",
+            "signature": "host(QString,QString,GroupMode)"
+        },
+        {
+            "returns": "bool",
+            "signature": "host(QString,QString,GroupMode,ushort)"
+        },
+        {
+            "returns": "bool",
+            "signature": "isValidJoinKey(QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "join(QString,ushort,QString,QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "kick(uint)"
+        },
+        {
+            "returns": "void",
+            "signature": "leave()"
+        },
+        {
+            "returns": "void",
+            "signature": "move(qulonglong,qulonglong)"
+        },
+        {
+            "returns": "void",
+            "signature": "next()"
+        },
+        {
+            "returns": "void",
+            "signature": "playItem(qulonglong)"
+        },
+        {
+            "returns": "void",
+            "signature": "previous()"
+        },
+        {
+            "returns": "void",
+            "signature": "reject(qulonglong)"
+        },
+        {
+            "returns": "void",
+            "signature": "remove(qulonglong)"
+        },
+        {
+            "returns": "void",
+            "signature": "setMode(GroupMode)"
+        },
+        {
+            "returns": "bool",
+            "signature": "startBrowsing()"
+        },
+        {
+            "returns": "void",
+            "signature": "stopBrowsing()"
+        },
+        {
+            "returns": "bool",
+            "signature": "suggestsOtherServer(int,int)"
+        },
+        {
+            "returns": "void",
+            "signature": "withdraw(qulonglong)"
+        }
+    ],
+    "properties": [
+        {
+            "name": "inGroup",
+            "notify": "inGroupChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "joining",
+            "notify": "joiningChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "available",
+            "notify": "availableChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "reconnecting",
+            "notify": "reconnectingChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "role",
+            "notify": "roleChanged()",
+            "type": "Role",
+            "writable": false
+        },
+        {
+            "name": "mode",
+            "notify": "modeChanged()",
+            "type": "GroupMode",
+            "writable": false
+        },
+        {
+            "name": "canControl",
+            "notify": "canControlChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "groupName",
+            "notify": "groupNameChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "joinKey",
+            "notify": "joinKeyChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "shuffle",
+            "notify": "playbackStateChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "repeat",
+            "notify": "playbackStateChanged()",
+            "type": "RepeatMode",
+            "writable": false
+        },
+        {
+            "name": "mute",
+            "notify": "muteChanged()",
+            "type": "bool",
+            "writable": true
+        },
+        {
+            "name": "memberCount",
+            "notify": "membersChanged()",
+            "type": "int",
+            "writable": false
+        },
+        {
+            "name": "suggestionCount",
+            "notify": "suggestionsChanged()",
+            "type": "int",
+            "writable": false
+        },
+        {
+            "name": "latencyOffsetMs",
+            "notify": "latencyOffsetMsChanged()",
+            "type": "int",
+            "writable": true
+        },
+        {
+            "name": "otherServerSuspected",
+            "notify": "otherServerSuspectedChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "minLatencyOffsetMs",
+            "notify": "",
+            "type": "int",
+            "writable": false
+        },
+        {
+            "name": "maxLatencyOffsetMs",
+            "notify": "",
+            "type": "int",
+            "writable": false
+        },
+        {
+            "name": "members",
+            "notify": "",
+            "type": "QAbstractItemModel*",
+            "writable": false
+        },
+        {
+            "name": "queue",
+            "notify": "",
+            "type": "QAbstractItemModel*",
+            "writable": false
+        },
+        {
+            "name": "suggestions",
+            "notify": "",
+            "type": "QAbstractItemModel*",
+            "writable": false
+        },
+        {
+            "name": "browser",
+            "notify": "",
+            "type": "Araeplay::GroupBrowser*",
+            "writable": false
+        }
+    ],
+    "qml": {
+        "QML.Creatable": "false",
+        "QML.Element": "GroupPlayback",
+        "QML.UncreatableReason": "The group belongs to the playback object."
+    },
+    "signals": [
+        {
+            "returns": "void",
+            "signature": "availableChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "canControlChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "commandRefused(CommandResult,QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "groupNameChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "inGroupChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "joinFailed(Error)"
+        },
+        {
+            "returns": "void",
+            "signature": "joinKeyChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "joinKeyRotated(QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "joiningChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "latencyOffsetMsChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "memberJoined(QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "memberLeft(QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "membersChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "modeChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "muteChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "notice(Araeplay::Notice)"
+        },
+        {
+            "returns": "void",
+            "signature": "otherServerSuspectedChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "playbackStateChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "reconnected()"
+        },
+        {
+            "returns": "void",
+            "signature": "reconnectingChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "roleChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "serverProbeFinished(int,int)"
+        },
+        {
+            "returns": "void",
+            "signature": "sessionEnded(Error)"
+        },
+        {
+            "returns": "void",
+            "signature": "songSkippedLocally(QString,QString,QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "suggested(int)"
+        },
+        {
+            "returns": "void",
+            "signature": "suggestionAdded(Araeplay::Suggestion)"
+        },
+        {
+            "returns": "void",
+            "signature": "suggestionResolved(Araeplay::Suggestion,SuggestionEnd)"
+        },
+        {
+            "returns": "void",
+            "signature": "suggestionsChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "unavailable()"
+        }
+    ]
+}

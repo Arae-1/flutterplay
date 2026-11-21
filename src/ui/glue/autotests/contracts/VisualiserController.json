@@ -1,0 +1,111 @@
+{
+    "enums": [
+        {
+            "flag": false,
+            "keys": {
+                "CustomColour": 1,
+                "ThemeColour": 0
+            },
+            "name": "ColourMode",
+            "scoped": false
+        }
+    ],
+    "methods": [
+        {
+            "returns": "void",
+            "signature": "nextStyle()"
+        },
+        {
+            "returns": "QColor",
+            "signature": "readable(QColor,QColor)"
+        },
+        {
+            "returns": "void",
+            "signature": "resetToDefaults()"
+        }
+    ],
+    "properties": [
+        {
+            "name": "enabled",
+            "notify": "changed()",
+            "type": "bool",
+            "writable": true
+        },
+        {
+            "name": "style",
+            "notify": "changed()",
+            "type": "int",
+            "writable": true
+        },
+        {
+            "name": "styleName",
+            "notify": "changed()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "styleNames",
+            "notify": "",
+            "type": "QStringList",
+            "writable": false
+        },
+        {
+            "name": "colourMode",
+            "notify": "changed()",
+            "type": "int",
+            "writable": true
+        },
+        {
+            "name": "customColour",
+            "notify": "changed()",
+            "type": "QColor",
+            "writable": true
+        },
+        {
+            "name": "gradient",
+            "notify": "changed()",
+            "type": "bool",
+            "writable": true
+        },
+        {
+            "name": "secondColour",
+            "notify": "changed()",
+            "type": "QColor",
+            "writable": true
+        },
+        {
+            "name": "watching",
+            "notify": "watchingChanged()",
+            "type": "bool",
+            "writable": true
+        },
+        {
+            "name": "reducedMotion",
+            "notify": "reducedMotionChanged()",
+            "type": "bool",
+            "writable": true
+        }
+    ],
+    "qml": {
+        "QML.Element": "Visualiser",
+        "QML.Singleton": "true"
+    },
+    "signals": [
+        {
+            "returns": "void",
+            "signature": "changed()"
+        },
+        {
+            "returns": "void",
+            "signature": "frameChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "reducedMotionChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "watchingChanged()"
+        }
+    ]
+}

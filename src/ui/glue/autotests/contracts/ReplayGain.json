@@ -1,0 +1,71 @@
+{
+    "enums": [
+    ],
+    "methods": [
+    ],
+    "properties": [
+        {
+            "name": "mode",
+            "notify": "settingsChanged()",
+            "type": "int",
+            "writable": true
+        },
+        {
+            "name": "modes",
+            "notify": "",
+            "type": "QVariantList",
+            "writable": false
+        },
+        {
+            "name": "preampDb",
+            "notify": "settingsChanged()",
+            "type": "double",
+            "writable": true
+        },
+        {
+            "name": "fallbackDb",
+            "notify": "settingsChanged()",
+            "type": "double",
+            "writable": true
+        },
+        {
+            "name": "preventClipping",
+            "notify": "settingsChanged()",
+            "type": "bool",
+            "writable": true
+        },
+        {
+            "name": "minPreampDb",
+            "notify": "",
+            "type": "double",
+            "writable": false
+        },
+        {
+            "name": "maxPreampDb",
+            "notify": "",
+            "type": "double",
+            "writable": false
+        },
+        {
+            "name": "minFallbackDb",
+            "notify": "",
+            "type": "double",
+            "writable": false
+        },
+        {
+            "name": "maxFallbackDb",
+            "notify": "",
+            "type": "double",
+            "writable": false
+        }
+    ],
+    "qml": {
+        "QML.Element": "anonymous"
+    },
+    "signals": [
+        {
+            "returns": "void",
+            "signature": "settingsChanged()"
+        }
+    ]
+}

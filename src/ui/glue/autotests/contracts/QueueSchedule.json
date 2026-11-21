@@ -1,0 +1,81 @@
+{
+    "enums": [
+    ],
+    "methods": [
+        {
+            "returns": "QString",
+            "signature": "lengthText(int)"
+        },
+        {
+            "returns": "qlonglong",
+            "signature": "startOffsetMs(int)"
+        },
+        {
+            "returns": "QString",
+            "signature": "startText(int)"
+        }
+    ],
+    "properties": [
+        {
+            "name": "remainingMs",
+            "notify": "changed()",
+            "type": "qlonglong",
+            "writable": false
+        },
+        {
+            "name": "totalMs",
+            "notify": "changed()",
+            "type": "qlonglong",
+            "writable": false
+        },
+        {
+            "name": "lengthsComplete",
+            "notify": "changed()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "remainingText",
+            "notify": "changed()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "totalText",
+            "notify": "changed()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "revision",
+            "notify": "changed()",
+            "type": "int",
+            "writable": false
+        },
+        {
+            "name": "contentRevision",
+            "notify": "contentChanged()",
+            "type": "int",
+            "writable": false
+        },
+        {
+            "name": "widestText",
+            "notify": "",
+            "type": "QString",
+            "writable": false
+        }
+    ],
+    "qml": {
+        "QML.Element": "anonymous"
+    },
+    "signals": [
+        {
+            "returns": "void",
+            "signature": "changed()"
+        },
+        {
+            "returns": "void",
+            "signature": "contentChanged()"
+        }
+    ]
+}

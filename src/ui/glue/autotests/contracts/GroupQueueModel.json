@@ -1,0 +1,27 @@
+{
+    "enums": [
+    ],
+    "methods": [
+        {
+            "returns": "qulonglong",
+            "signature": "itemIdAt(int)"
+        }
+    ],
+    "properties": [
+    ],
+    "qml": {
+    },
+    "roles": {
+        "addedBy": 262,
+        "album": 261,
+        "artist": 260,
+        "durationMs": 265,
+        "isCurrent": 263,
+        "isUpcoming": 264,
+        "itemId": 257,
+        "songId": 258,
+        "title": 259
+    },
+    "signals": [
+    ]
+}

@@ -1,4 +1,6 @@
 {
+    "enums": [
+    ],
     "methods": [
         {
             "returns": "void",
@@ -53,6 +55,9 @@
             "writable": false
         }
     ],
+    "qml": {
+        "QML.Element": "PlayHistoryModel"
+    },
     "roles": {
         "albumId": 258,
         "albumName": 259,

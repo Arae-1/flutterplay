@@ -1,0 +1,136 @@
+{
+    "enums": [
+    ],
+    "methods": [
+        {
+            "returns": "QString",
+            "signature": "preview(QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "resetToDefaults()"
+        }
+    ],
+    "properties": [
+        {
+            "name": "enabled",
+            "notify": "changed()",
+            "type": "bool",
+            "writable": true
+        },
+        {
+            "name": "canEnable",
+            "notify": "changed()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "applicationId",
+            "notify": "changed()",
+            "type": "QString",
+            "writable": true
+        },
+        {
+            "name": "largeImageKey",
+            "notify": "changed()",
+            "type": "QString",
+            "writable": true
+        },
+        {
+            "name": "smallImageKey",
+            "notify": "changed()",
+            "type": "QString",
+            "writable": true
+        },
+        {
+            "name": "playingDetails",
+            "notify": "changed()",
+            "type": "QString",
+            "writable": true
+        },
+        {
+            "name": "playingState",
+            "notify": "changed()",
+            "type": "QString",
+            "writable": true
+        },
+        {
+            "name": "playingLargeText",
+            "notify": "changed()",
+            "type": "QString",
+            "writable": true
+        },
+        {
+            "name": "pausedDetails",
+            "notify": "changed()",
+            "type": "QString",
+            "writable": true
+        },
+        {
+            "name": "pausedState",
+            "notify": "changed()",
+            "type": "QString",
+            "writable": true
+        },
+        {
+            "name": "pausedLargeText",
+            "notify": "changed()",
+            "type": "QString",
+            "writable": true
+        },
+        {
+            "name": "pausedSmallText",
+            "notify": "changed()",
+            "type": "QString",
+            "writable": true
+        },
+        {
+            "name": "showTimer",
+            "notify": "changed()",
+            "type": "bool",
+            "writable": true
+        },
+        {
+            "name": "timer",
+            "notify": "changed()",
+            "type": "int",
+            "writable": true
+        },
+        {
+            "name": "statusDisplay",
+            "notify": "changed()",
+            "type": "int",
+            "writable": true
+        },
+        {
+            "name": "connectionState",
+            "notify": "connectionStateChanged()",
+            "type": "int",
+            "writable": false
+        },
+        {
+            "name": "previewRevision",
+            "notify": "previewChanged()",
+            "type": "int",
+            "writable": false
+        }
+    ],
+    "qml": {
+        "QML.Element": "Discord",
+        "QML.Singleton": "true"
+    },
+    "signals": [
+        {
+            "returns": "void",
+            "signature": "changed()"
+        },
+        {
+            "returns": "void",
+            "signature": "connectionStateChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "previewChanged()"
+        }
+    ]
+}

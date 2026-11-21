@@ -1,0 +1,17 @@
+{
+    "enums": [
+    ],
+    "methods": [
+    ],
+    "properties": [
+    ],
+    "qml": {
+        "QML.Element": "anonymous"
+    },
+    "signals": [
+        {
+            "returns": "void",
+            "signature": "libraryChanged()"
+        }
+    ]
+}

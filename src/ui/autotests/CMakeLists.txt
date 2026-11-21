@@ -2,8 +2,13 @@
 # Define one test of the user interface. The test uses the QML module of the application and the fake server.
 # The test is not defined with araeplay_add_test(): the QML module needs the keyword form of target_link_libraries(),
 # and ecm_add_test() uses the plain form.
+# SOURCE names a source file in another folder. The default is "<name>.cpp" in this folder.
 function(araeplay_add_ui_test name)
-    add_executable(${name} ${name}.cpp)
+    cmake_parse_arguments(ARG "" "SOURCE" "" ${ARGN})
+    if(NOT ARG_SOURCE)
+        set(ARG_SOURCE ${name}.cpp)
+    endif()
+    add_executable(${name} ${ARG_SOURCE})
     araeplay_link_app_qml(${name})
     target_link_libraries(${name} PRIVATE
         Araeplay::testing
@@ -17,6 +22,10 @@ function(araeplay_add_ui_test name)
     set_tests_properties(${name} PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent")
 endfunction()
+
+# The contract of each QML type: the registered type has the members of its file in src/ui/glue/autotests/contracts. The source is with the tests of the glue.
+araeplay_add_ui_test(tst_qmlcontract SOURCE ${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/tst_qmlcontract.cpp)
+target_compile_definitions(tst_qmlcontract PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
 
 # Renders every page of the application offscreen. With ARAEPLAY_SHOT_DIR set, the test also saves the images.
 araeplay_add_ui_test(tst_uirender)

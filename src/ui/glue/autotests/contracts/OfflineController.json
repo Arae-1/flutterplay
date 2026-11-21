@@ -1,0 +1,351 @@
+{
+    "enums": [
+        {
+            "flag": false,
+            "keys": {
+                "Downloading": 2,
+                "Failed": 4,
+                "NotPinned": 0,
+                "Ready": 3,
+                "Waiting": 1
+            },
+            "name": "ItemState",
+            "scoped": false
+        },
+        {
+            "flag": false,
+            "keys": {
+                "Album": 1,
+                "Playlist": 2,
+                "Song": 0
+            },
+            "name": "Kind",
+            "scoped": false
+        },
+        {
+            "flag": false,
+            "keys": {
+                "DiskFull": 2,
+                "FolderMissing": 1,
+                "NoProblem": 0,
+                "WriteError": 3
+            },
+            "name": "Problem",
+            "scoped": false
+        }
+    ],
+    "methods": [
+        {
+            "returns": "ItemState",
+            "signature": "albumState(QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "cancelFolderChoice()"
+        },
+        {
+            "returns": "void",
+            "signature": "cancelMove()"
+        },
+        {
+            "returns": "void",
+            "signature": "changeFolder(QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "confirmFolder(QString)"
+        },
+        {
+            "returns": "QString",
+            "signature": "folderProblem(QString)"
+        },
+        {
+            "returns": "bool",
+            "signature": "isPinned(Kind,QString)"
+        },
+        {
+            "returns": "QString",
+            "signature": "pathFromUrl(QUrl)"
+        },
+        {
+            "returns": "void",
+            "signature": "pause()"
+        },
+        {
+            "returns": "ItemState",
+            "signature": "playlistState(QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "redownloadAll()"
+        },
+        {
+            "returns": "void",
+            "signature": "refreshFreeSpace()"
+        },
+        {
+            "returns": "void",
+            "signature": "resume()"
+        },
+        {
+            "returns": "void",
+            "signature": "retryFailed()"
+        },
+        {
+            "returns": "void",
+            "signature": "setPinned(Kind,QString,QString,bool)"
+        },
+        {
+            "returns": "void",
+            "signature": "setQuality(QString,int)"
+        },
+        {
+            "returns": "ItemState",
+            "signature": "songState(QString)"
+        },
+        {
+            "returns": "QString",
+            "signature": "stateText(ItemState)"
+        },
+        {
+            "returns": "QString",
+            "signature": "stateText(ItemState,QString)"
+        }
+    ],
+    "properties": [
+        {
+            "name": "revision",
+            "notify": "revisionChanged()",
+            "type": "int",
+            "writable": false
+        },
+        {
+            "name": "hasPins",
+            "notify": "hasPinsChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "pins",
+            "notify": "",
+            "type": "Araeplay::OfflinePinsModel*",
+            "writable": false
+        },
+        {
+            "name": "storageChosen",
+            "notify": "storageChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "storageDirectory",
+            "notify": "storageChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "defaultDirectory",
+            "notify": "",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "formats",
+            "notify": "",
+            "type": "QStringList",
+            "writable": false
+        },
+        {
+            "name": "bitRates",
+            "notify": "",
+            "type": "QList<int>",
+            "writable": false
+        },
+        {
+            "name": "format",
+            "notify": "qualityChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "bitRate",
+            "notify": "qualityChanged()",
+            "type": "int",
+            "writable": false
+        },
+        {
+            "name": "waitingCount",
+            "notify": "overviewChanged()",
+            "type": "int",
+            "writable": false
+        },
+        {
+            "name": "failedCount",
+            "notify": "overviewChanged()",
+            "type": "int",
+            "writable": false
+        },
+        {
+            "name": "readyCount",
+            "notify": "overviewChanged()",
+            "type": "int",
+            "writable": false
+        },
+        {
+            "name": "usedBytes",
+            "notify": "overviewChanged()",
+            "type": "double",
+            "writable": false
+        },
+        {
+            "name": "usedText",
+            "notify": "overviewChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "freeText",
+            "notify": "freeTextChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "downloading",
+            "notify": "downloadingChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "paused",
+            "notify": "pausedChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "batchDone",
+            "notify": "batchChanged()",
+            "type": "int",
+            "writable": false
+        },
+        {
+            "name": "batchTotal",
+            "notify": "batchChanged()",
+            "type": "int",
+            "writable": false
+        },
+        {
+            "name": "progress",
+            "notify": "batchChanged()",
+            "type": "double",
+            "writable": false
+        },
+        {
+            "name": "problem",
+            "notify": "problemChanged()",
+            "type": "Problem",
+            "writable": false
+        },
+        {
+            "name": "problemText",
+            "notify": "problemChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "moving",
+            "notify": "moveChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "moveProgress",
+            "notify": "moveChanged()",
+            "type": "double",
+            "writable": false
+        },
+        {
+            "name": "moveFilesDone",
+            "notify": "moveChanged()",
+            "type": "int",
+            "writable": false
+        },
+        {
+            "name": "moveFilesTotal",
+            "notify": "moveChanged()",
+            "type": "int",
+            "writable": false
+        },
+        {
+            "name": "buttonVisible",
+            "notify": "buttonVisibleChanged()",
+            "type": "bool",
+            "writable": false
+        }
+    ],
+    "qml": {
+        "QML.Element": "Offline",
+        "QML.Singleton": "true"
+    },
+    "signals": [
+        {
+            "returns": "void",
+            "signature": "batchChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "buttonVisibleChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "downloadingChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "folderChoiceNeeded()"
+        },
+        {
+            "returns": "void",
+            "signature": "freeTextChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "hasPinsChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "message(QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "moveChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "moveFinished(bool,bool,QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "overviewChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "pausedChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "problemChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "qualityChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "revisionChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "storageChanged()"
+        }
+    ]
+}

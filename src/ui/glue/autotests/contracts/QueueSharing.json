@@ -1,0 +1,132 @@
+{
+    "enums": [
+        {
+            "flag": false,
+            "keys": {
+                "AddNext": 1,
+                "AddToEnd": 2,
+                "Replace": 0
+            },
+            "name": "Mode",
+            "scoped": true
+        },
+        {
+            "flag": false,
+            "keys": {
+                "Failed": 3,
+                "Idle": 0,
+                "Ready": 2,
+                "Resolving": 1
+            },
+            "name": "State",
+            "scoped": true
+        }
+    ],
+    "methods": [
+        {
+            "returns": "QString",
+            "signature": "apply(Mode)"
+        },
+        {
+            "returns": "bool",
+            "signature": "load(QString)"
+        },
+        {
+            "returns": "bool",
+            "signature": "loadFile(QUrl)"
+        },
+        {
+            "returns": "QString",
+            "signature": "queueCode()"
+        },
+        {
+            "returns": "void",
+            "signature": "reset()"
+        },
+        {
+            "returns": "QStringList",
+            "signature": "resolvedSongIds()"
+        },
+        {
+            "returns": "bool",
+            "signature": "saveToFile(QUrl)"
+        }
+    ],
+    "properties": [
+        {
+            "name": "state",
+            "notify": "changed()",
+            "type": "State",
+            "writable": false
+        },
+        {
+            "name": "errorText",
+            "notify": "changed()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "total",
+            "notify": "changed()",
+            "type": "int",
+            "writable": false
+        },
+        {
+            "name": "resolved",
+            "notify": "changed()",
+            "type": "int",
+            "writable": false
+        },
+        {
+            "name": "found",
+            "notify": "changed()",
+            "type": "int",
+            "writable": false
+        },
+        {
+            "name": "missing",
+            "notify": "changed()",
+            "type": "int",
+            "writable": false
+        },
+        {
+            "name": "summaryText",
+            "notify": "changed()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "missingText",
+            "notify": "changed()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "canReplace",
+            "notify": "changed()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "importedName",
+            "notify": "changed()",
+            "type": "QString",
+            "writable": false
+        }
+    ],
+    "qml": {
+        "QML.Creatable": "false",
+        "QML.Element": "QueueSharing",
+        "QML.UncreatableReason": "The queue sharing belongs to the playback object."
+    },
+    "signals": [
+        {
+            "returns": "void",
+            "signature": "changed()"
+        },
+        {
+            "returns": "void",
+            "signature": "failed(QString)"
+        }
+    ]
+}

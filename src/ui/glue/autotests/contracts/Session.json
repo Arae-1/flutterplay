@@ -1,0 +1,210 @@
+{
+    "enums": [
+        {
+            "flag": false,
+            "keys": {
+                "Connecting": 1,
+                "NoServer": 0,
+                "Ready": 2
+            },
+            "name": "State",
+            "scoped": false
+        }
+    ],
+    "methods": [
+        {
+            "returns": "QString",
+            "signature": "artistInitials(QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "cancelPlainHttp()"
+        },
+        {
+            "returns": "void",
+            "signature": "confirmPlainHttp()"
+        },
+        {
+            "returns": "void",
+            "signature": "connectToServer(QString,QString,QString,QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "forgetServer()"
+        },
+        {
+            "returns": "QString",
+            "signature": "formatDuration(qlonglong)"
+        },
+        {
+            "returns": "bool",
+            "signature": "isPlainHttp(QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "refresh()"
+        },
+        {
+            "returns": "void",
+            "signature": "refresh(bool)"
+        },
+        {
+            "returns": "void",
+            "signature": "signInAgain()"
+        },
+        {
+            "returns": "void",
+            "signature": "start()"
+        }
+    ],
+    "properties": [
+        {
+            "name": "state",
+            "notify": "stateChanged()",
+            "type": "State",
+            "writable": false
+        },
+        {
+            "name": "serverUrl",
+            "notify": "profileChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "profileName",
+            "notify": "profileChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "serverName",
+            "notify": "profileChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "userName",
+            "notify": "profileChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "usesPlainHttp",
+            "notify": "profileChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "awaitingPlainHttpConfirmation",
+            "notify": "plainHttpConfirmationChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "errorMessage",
+            "notify": "errorChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "syncing",
+            "notify": "syncingChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "syncStatus",
+            "notify": "syncStatusChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "syncProgress",
+            "notify": "syncStatusChanged()",
+            "type": "double",
+            "writable": false
+        },
+        {
+            "name": "syncError",
+            "notify": "syncErrorChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "syncNeedsSignIn",
+            "notify": "syncErrorChanged()",
+            "type": "bool",
+            "writable": false
+        },
+        {
+            "name": "lastSyncTime",
+            "notify": "lastSyncTimeChanged()",
+            "type": "QDateTime",
+            "writable": false
+        },
+        {
+            "name": "library",
+            "notify": "libraryChanged()",
+            "type": "Araeplay::LibraryService*",
+            "writable": false
+        },
+        {
+            "name": "offlineMode",
+            "notify": "",
+            "type": "Araeplay::OfflineMode*",
+            "writable": false
+        },
+        {
+            "name": "writeQueue",
+            "notify": "libraryChanged()",
+            "type": "Araeplay::WriteQueue*",
+            "writable": false
+        }
+    ],
+    "qml": {
+        "QML.Element": "Backend",
+        "QML.Singleton": "true"
+    },
+    "signals": [
+        {
+            "returns": "void",
+            "signature": "errorChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "lastSyncTimeChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "libraryChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "plainHttpConfirmationChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "profileChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "stateChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "syncErrorChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "syncFinished()"
+        },
+        {
+            "returns": "void",
+            "signature": "syncStatusChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "syncingChanged()"
+        }
+    ]
+}
