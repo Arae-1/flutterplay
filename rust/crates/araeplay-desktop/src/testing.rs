@@ -9,13 +9,20 @@ use araeplay_core::{Command, CoreConfig, PageRequest, Platform};
 use araeplay_platform::{BoxFuture, Paths, SecretError, SecretStore};
 use araeplay_store::{HomeListStore, LibraryQuery, LibraryStore, PlayHistoryStore};
 use araeplay_types::{Album, Playlist, Song};
+use cxx_qt_lib::QVariant;
 use std::path::PathBuf;
 
+use crate::play_history_model::song_variant_of;
 use crate::runtime;
 use crate::silent_player::SilentPlayer;
 
 #[cxx_qt::bridge]
 mod ffi {
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/qvariant.h");
+        type QVariant = cxx_qt_lib::QVariant;
+    }
+
     #[namespace = "Araeplay::Testing"]
     extern "Rust" {
         /// A wallet in memory, as `MemoryCredentialStore` of the C++ tests.
@@ -77,6 +84,8 @@ mod ffi {
         ) -> bool;
         /// Send the command Refresh to the core, which reads the library again and raises LibraryChanged when the rows change.
         fn library_refresh() -> bool;
+        /// The song of the library cache as a Song value. Invalid when the library has no such song.
+        fn library_song(song_id: &str) -> QVariant;
     }
 }
 
@@ -445,4 +454,16 @@ fn library_refresh() -> bool {
     };
     core.send(Command::Refresh { force: false });
     true
+}
+
+/// The song of the library cache, as the glue makes a Song value (with the ReplayGain values).
+fn library_song(song_id: &str) -> QVariant {
+    let Some(store) = open_library() else {
+        return QVariant::default();
+    };
+    store
+        .songs_by_ids(&[song_id.to_string()])
+        .ok()
+        .and_then(|songs| songs.into_iter().next())
+        .map_or_else(QVariant::default, |song| song_variant_of(&song))
 }

@@ -283,7 +283,7 @@ impl Search {
 }
 
 /// Run one call of the core and keep its error. The object calls this on a thread of its own.
-fn block_on_core<T>(
+pub(crate) fn block_on_core<T>(
     future: impl std::future::Future<Output = Result<T, CoreError>>,
 ) -> Result<T, CoreError> {
     match tokio::runtime::Builder::new_current_thread()

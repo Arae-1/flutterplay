@@ -19,6 +19,7 @@ fn main() {
         .file("src/search.rs")
         .file("src/listening_stats.rs")
         .file("src/cover.rs")
+        .file("src/play_history_core.rs")
         .file("src/sort_options.rs")
         .file("src/stream_format.rs")
         .file("src/probe.rs")
