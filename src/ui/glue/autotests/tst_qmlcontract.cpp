@@ -73,6 +73,12 @@ using PlayQueueModelRegistration = PlayQueueModelRustForeign;
 using PlayQueueModelRegistration = PlayQueueModelForeign;
 #endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_PLAYBACK)
+using PlaybackRegistration = PlaybackRustForeign;
+#else
+using PlaybackRegistration = PlaybackForeign;
+#endif
+
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_PLAYBACKMODES)
 using PlaybackModesRegistration = PlaybackModesRustForeign;
 #else
@@ -260,7 +266,7 @@ private:
         ENTRY(ArtistInfoSource, ArtistInfoSourceForeign),
         ENTRY(PlayHistoryModel, PlayHistoryModelForeign),
         ENTRY(LibraryService, LibraryServiceForeign),
-        ENTRY(Playback, PlaybackForeign),
+        ENTRY(Playback, PlaybackRegistration),
         ENTRY(PlaybackController, PlaybackControllerForeign),
         ENTRY(Equalizer, EqualizerForeign),
         ENTRY(ReplayGain, ReplayGainForeign),
@@ -385,6 +391,16 @@ private Q_SLOTS:
         m_session.reset();
     }
 
+    /// The omit and add file of a type. An empty object when the type has no file.
+    static QJsonObject readRustDelta(const QString &name)
+    {
+        QFile file(contractDir() + QLatin1Char('/') + name + QLatin1String(".rust-omit.json"));
+        if (!file.open(QIODevice::ReadOnly)) {
+            return {};
+        }
+        return QJsonDocument::fromJson(file.readAll()).object();
+    }
+
     void theContractOfATypeStaysTheSame_data()
     {
         QTest::addColumn<int>("index");
@@ -418,9 +434,43 @@ private Q_SLOTS:
             return;
         }
         QVERIFY2(file.open(QIODevice::ReadOnly), qPrintable(file.fileName() + QStringLiteral(": the file of the type is missing. Write it with ARAEPLAY_WRITE_CONTRACT=1.")));
-        const QByteArray golden = QJsonDocument::fromJson(file.readAll()).toJson();
+        const QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
+        QJsonObject expected = golden;
+        QJsonObject compared = actual;
+        // A Rust object may differ from its C++ contract only by the members of its omit and add file (see checkRustDelta).
+        if (rustTypes().contains(entry.name)) {
+            const QJsonObject delta = readRustDelta(entry.name);
+            QJsonObject cppPart;
+            QJsonObject rustPart;
+            const QString problem = Testing::checkRustDelta(golden, actual, delta, &cppPart, &rustPart);
+            QVERIFY2(problem.isEmpty(), qPrintable(entry.name + QStringLiteral(".rust-omit.json: ") + problem));
+            expected = cppPart;
+            compared = rustPart;
+        }
         // A list of lines shows the first line that differs. A long text does not.
-        QCOMPARE(QString::fromUtf8(actualText).split(QLatin1Char('\n')), QString::fromUtf8(golden).split(QLatin1Char('\n')));
+        QCOMPARE(QString::fromUtf8(QJsonDocument(compared).toJson()).split(QLatin1Char('\n')),
+                 QString::fromUtf8(QJsonDocument(expected).toJson()).split(QLatin1Char('\n')));
+    }
+
+    /// Every omit and add file has valid entries: a known kind, a name, and a reason. A file of a type that no Rust object has yet is
+    /// checked here; a file of a Rust object is checked against the object in theContractOfATypeStaysTheSame.
+    void everyRustOmitFileHasReasons()
+    {
+        const QStringList files = QDir(contractDir()).entryList({QStringLiteral("*.rust-omit.json")});
+        for (const QString &file : files) {
+            QFile input(contractDir() + QLatin1Char('/') + file);
+            QVERIFY2(input.open(QIODevice::ReadOnly), qPrintable(file));
+            const QJsonObject delta = QJsonDocument::fromJson(input.readAll()).object();
+            for (const QString list : {QStringLiteral("omit"), QStringLiteral("add")}) {
+                for (const QJsonValue &value : delta.value(list).toArray()) {
+                    const QJsonObject entry = value.toObject();
+                    const QString where = file + QLatin1String(": ") + list;
+                    QVERIFY2(!Testing::contractListOf(entry.value(QStringLiteral("kind")).toString()).isEmpty(), qPrintable(where + QLatin1String(": unknown kind")));
+                    QVERIFY2(!entry.value(QStringLiteral("name")).toString().isEmpty(), qPrintable(where + QLatin1String(": no name")));
+                    QVERIFY2(!entry.value(QStringLiteral("reason")).toString().trimmed().isEmpty(), qPrintable(where + QLatin1String(": no reason")));
+                }
+            }
+        }
     }
 
     /// A file of a type that no longer exists is an error. Delete the file with the type.

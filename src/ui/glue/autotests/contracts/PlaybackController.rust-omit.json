@@ -1,18 +1,81 @@
 {
-    "members": [
-        {"name": "activePlayer", "kind": "property", "reason": "No QML file uses it. Only the C++ visualiser glue reads the player. The Rust view has no MpvPlayer pointer."},
-        {"name": "activePlayerChanged", "kind": "signal", "reason": "The notify signal of activePlayer, which the Rust view omits."},
-        {"name": "playBegan", "kind": "signal", "reason": "No QML file connects to it. The C++ users are the playback object (S13 part 3) and the Discord and MPRIS glue (later slices)."},
-        {"name": "playEnded", "kind": "signal", "reason": "No QML file connects to it. The C++ users are the playback object (S13 part 3) and the scrobbler (S16)."},
-        {"name": "songFinished", "kind": "signal", "reason": "No QML file connects to it. The C++ user is the scrobbler (S16)."},
-        {"name": "songFailed", "kind": "signal", "reason": "No QML file connects to it. The error text reaches QML through Playback.errorMessage (S13 part 3)."},
-        {"name": "songsSkipped", "kind": "signal", "reason": "No QML file connects to it. The C++ user is the notice of the queue (S13 part 3)."},
-        {"name": "noSongCanPlay", "kind": "signal", "reason": "No QML file connects to it. The C++ user is the notice of the queue (S13 part 3)."},
-        {"name": "moreSongsNeeded", "kind": "signal", "reason": "No QML file connects to it. The C++ user is the auto-continue glue (S13 part 3)."},
-        {"name": "engineSpeedChanged", "kind": "signal", "reason": "No QML file connects to it. The C++ user is the Discord presence (S27)."},
-        {"name": "seeked", "kind": "signal", "reason": "No QML file connects to it. The C++ users are MPRIS (S18) and the Discord presence (S27)."},
-        {"name": "fileLoaded", "kind": "signal", "reason": "No QML file connects to it. The C++ user is the player glue (S12 core, glue later)."},
-        {"name": "playbackRestarted", "kind": "signal", "reason": "No QML file connects to it. The C++ user is the player glue (S12 core, glue later)."},
-        {"name": "errorOccurred", "kind": "signal", "reason": "No QML file connects to this object. Main.qml handles errorOccurred of Playlists, Bookmarks and Radio only. The text of a player error reaches QML through Playback.errorMessage (S13 part 3)."}
+    "omit": [
+        {
+            "name": "activePlayer",
+            "kind": "property",
+            "reason": "No QML file uses it. Only the C++ visualiser glue reads the player. The Rust view has no MpvPlayer pointer."
+        },
+        {
+            "name": "activePlayerChanged",
+            "kind": "signal",
+            "reason": "The notify signal of activePlayer, which the Rust view omits."
+        },
+        {
+            "name": "playBegan",
+            "kind": "signal",
+            "reason": "No QML file connects to it. The C++ users are the playback object (S13 part 3) and the Discord and MPRIS glue (later slices)."
+        },
+        {
+            "name": "playEnded",
+            "kind": "signal",
+            "reason": "No QML file connects to it. The C++ users are the playback object (S13 part 3) and the scrobbler (S16)."
+        },
+        {
+            "name": "songFinished",
+            "kind": "signal",
+            "reason": "No QML file connects to it. The C++ user is the scrobbler (S16)."
+        },
+        {
+            "name": "songFailed",
+            "kind": "signal",
+            "reason": "No QML file connects to it. The error text reaches QML through Playback.errorMessage (S13 part 3)."
+        },
+        {
+            "name": "songsSkipped",
+            "kind": "signal",
+            "reason": "No QML file connects to it. The C++ user is the notice of the queue (S13 part 3)."
+        },
+        {
+            "name": "noSongCanPlay",
+            "kind": "signal",
+            "reason": "No QML file connects to it. The C++ user is the notice of the queue (S13 part 3)."
+        },
+        {
+            "name": "moreSongsNeeded",
+            "kind": "signal",
+            "reason": "No QML file connects to it. The C++ user is the auto-continue glue (S13 part 3)."
+        },
+        {
+            "name": "engineSpeedChanged",
+            "kind": "signal",
+            "reason": "No QML file connects to it. The C++ user is the Discord presence (S27)."
+        },
+        {
+            "name": "seeked",
+            "kind": "signal",
+            "reason": "No QML file connects to it. The C++ users are MPRIS (S18) and the Discord presence (S27)."
+        },
+        {
+            "name": "fileLoaded",
+            "kind": "signal",
+            "reason": "No QML file connects to it. The C++ user is the player glue (S12 core, glue later)."
+        },
+        {
+            "name": "playbackRestarted",
+            "kind": "signal",
+            "reason": "No QML file connects to it. The C++ user is the player glue (S12 core, glue later)."
+        },
+        {
+            "name": "errorOccurred",
+            "kind": "signal",
+            "reason": "No QML file connects to this object. Main.qml handles errorOccurred of Playlists, Bookmarks and Radio only. The text of a player error reaches QML through Playback.errorMessage (S13 part 3)."
+        }
+    ],
+    "add": [
+        {
+            "kind": "enum",
+            "name": "RepeatMode",
+            "reason": "setRepeat takes RepeatMode. cxx-qt 0.10 cannot take the enum of the queue object from another QObject, so the Rust controller declares its own RepeatMode. The C++ class takes the enum of PlayQueueModel (decision of the main chat, option a)."
+        }
     ]
 }

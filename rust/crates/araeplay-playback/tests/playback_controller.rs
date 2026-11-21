@@ -204,6 +204,7 @@ fn a_song_that_gets_a_local_file_while_playing_changes_to_the_file_at_the_seek()
     rig.controller
         .mutate_queue(|q| q.append(make_songs(&["long"], 30_000)));
     rig.play_and_load();
+    assert_eq!(rig.primary.playback_state(), PlaybackState::Playing);
 
     *has_file.lock().expect("lock") = true;
     rig.controller.seek(20_500);
@@ -677,6 +678,13 @@ fn auto_continue_wait_ends_when_the_user_picks_another_song() {
     });
     rig.play_and_load();
     rig.finish_active_track();
+    // The controller asks for songs once, at the end of the queue.
+    let wanted = rig
+        .events
+        .iter()
+        .filter(|e| matches!(e, ControllerEvent::MoreSongsNeeded(_)))
+        .count();
+    assert_eq!(wanted, 1);
     rig.controller.stop();
     rig.controller.continue_with(make_songs(&["b"], 1000));
     assert_eq!(rig.controller.queue().count(), 1);
@@ -731,6 +739,7 @@ fn previous_restarts_a_long_played_song() {
         q.set_current_index(1);
     });
     rig.play_and_load();
+    assert_eq!(rig.primary.playback_state(), PlaybackState::Playing);
     rig.controller.seek(10_000);
     rig.pump();
     assert!(rig.controller.position_ms() >= 9900);
@@ -1314,6 +1323,7 @@ fn clearing_the_upcoming_song_removes_the_prefetch() {
         .mutate_queue(|q| q.append(make_songs(&["long", "b"], 30_000)));
     rig.controller.set_external_sequencing(true);
     rig.play_and_load();
+    assert_eq!(rig.primary.playback_state(), PlaybackState::Playing);
     assert!(!rig.primary.has_next());
 
     let upcoming = rig.controller.queue().song_at(1).cloned();
@@ -1442,9 +1452,11 @@ fn the_speed_stays_after_another_song_starts() {
     rig.controller.play_index(0);
     rig.pump();
     rig.finish_active_load();
+    assert!(rig.controller.is_playing() && !rig.controller.is_loading());
     rig.controller.play_index(1);
     rig.pump();
     rig.finish_active_load();
+    assert!(rig.controller.is_playing() && !rig.controller.is_loading());
     assert_eq!(rig.primary.speed(), 1.5);
     assert_eq!(rig.controller.speed(), 1.5);
 }

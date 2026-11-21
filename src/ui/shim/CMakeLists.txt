@@ -12,6 +12,7 @@
 #  - shortcutfile.{h,cpp} and shortcutstore.h: the group "Shortcuts" of the settings file, as the Rust object reads it.
 #  - shortcutparts.h: the make of AppShortcuts with its file (inline; the application and the tests include it).
 #  - backendparts.cpp: the make of the parts of Backend. The crate araeplay_desktop compiles it itself, because it needs the header that cxx-qt writes.
+#  - playback.{h,cpp}: the texts, the song values, the trace and the quit of the Rust object Playback. playbackparts.cpp (the makers of its children) is compiled by the crate.
 araeplay_add_module(shim
     SOURCES
         texts.cpp
@@ -21,9 +22,12 @@ araeplay_add_module(shim
         shortcutfile.cpp
         liststats.cpp
         equalizertexts.cpp
+        playback.cpp
     PUBLIC_LIBS
+        Araeplay::queue
         Qt6::Core
         Qt6::Gui
+        Qt6::Quick
         Qt6::Sql
         KF6::ConfigCore
         KF6::I18n)

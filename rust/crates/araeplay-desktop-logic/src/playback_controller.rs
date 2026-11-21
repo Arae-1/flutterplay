@@ -241,8 +241,11 @@ pub fn crossfade_command(current: i32, seconds: i32) -> Option<Command> {
     (value != current).then_some(Command::SetCrossfadeSeconds(value))
 }
 
-/// The command for the pitch correction, or nothing when it does not change.
-pub fn pitch_command(current: bool, enabled: bool) -> Option<Command> {
+/// The command for the pitch correction, or nothing when it does not change. While the group locks the speed, nothing happens (as the C++ class).
+pub fn pitch_command(current: bool, locked: bool, enabled: bool) -> Option<Command> {
+    if locked {
+        return None;
+    }
     (current != enabled).then_some(Command::SetPitchCorrection(enabled))
 }
 
@@ -256,10 +259,15 @@ mod tests {
     #[test]
     fn a_pitch_change_sends_the_command_only_on_a_change() {
         assert_eq!(
-            pitch_command(true, false),
+            pitch_command(true, false, false),
             Some(Command::SetPitchCorrection(false))
         );
-        assert_eq!(pitch_command(true, true), None);
+        assert_eq!(pitch_command(true, false, true), None);
+    }
+
+    #[test]
+    fn a_locked_speed_does_not_change_the_pitch_correction() {
+        assert_eq!(pitch_command(false, true, true), None);
     }
 
     use super::*;
