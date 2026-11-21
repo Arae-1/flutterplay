@@ -13,15 +13,27 @@
 
 namespace Araeplay::Testing
 {
+/// The bare name of an enum in the contract. A Rust object gives its enums as global C++ aliases, so the name of a Rust enum is unique in C++:
+/// the name of the object in front of the bare name ("SessionState" for the enum "State" of "Session"). The contract has the bare name
+/// ("State"), as the C++ class has. "owner" is the name of the class that holds the enum, with or without its namespaces.
+inline QString bareEnumName(const QString &name, const QString &owner)
+{
+    const QString ownerName = owner.mid(owner.lastIndexOf(QLatin1String("::")) < 0 ? 0 : owner.lastIndexOf(QLatin1String("::")) + 2);
+    if (!ownerName.isEmpty() && name.size() > ownerName.size() && name.startsWith(ownerName)) {
+        return name.mid(ownerName.size());
+    }
+    return name;
+}
+
 /// The name of a type in the contract. A type of the engine has the name of its meta type. An enum has its bare name ("State"), not its
-/// qualified name ("Araeplay::Session::State"): a Rust object gives the enum as a global alias, and a bare name is the same in both.
+/// qualified name ("Araeplay::Session::State") and not the unique name of a Rust enum (see bareEnumName).
 inline QString contractTypeName(const QMetaType &type)
 {
     QString name = QString::fromLatin1(type.name());
     if (type.flags().testFlag(QMetaType::IsEnumeration)) {
         const qsizetype scope = name.lastIndexOf(QLatin1String("::"));
         if (scope >= 0) {
-            name = name.mid(scope + 2);
+            name = bareEnumName(name.mid(scope + 2), name.left(scope));
         }
     }
     return name;
@@ -40,22 +52,48 @@ inline QJsonArray sortedByName(const QJsonArray &array)
     return result;
 }
 
-/// The enums of the type (not of its base classes): the name, the flags, and the keys with their values.
-inline QJsonArray dumpEnums(const QMetaObject &type)
+inline QJsonObject enumObject(const QMetaEnum &metaEnum)
+{
+    QJsonObject keys;
+    for (int key = 0; key < metaEnum.keyCount(); ++key) {
+        keys.insert(QString::fromLatin1(metaEnum.key(key)), metaEnum.value(key));
+    }
+    return QJsonObject{
+        {QStringLiteral("flag"), metaEnum.isFlag()},
+        {QStringLiteral("scoped"), metaEnum.isScoped()},
+        {QStringLiteral("keys"), keys},
+    };
+}
+
+/// The enums of the type (not of its base classes): the bare name, the flags, and the keys with their values.
+/// "extension" is the extension class of the registration (QML_EXTENDED), or null. A Rust object has unique enum names in C++, and its extension
+/// class gives QML the bare name (src/ui/autotests/probe/probetypes.h). The enum of the extension is the enum that QML sees. When the Rust
+/// enum of the same bare name has other keys or values, the dump lists it too, as "<name> (object)", so that the comparison with the C++ class fails.
+inline QJsonArray dumpEnums(const QMetaObject &type, const QMetaObject *extension = nullptr)
 {
     QJsonArray enums;
+    const auto add = [&enums](const QString &name, const QMetaEnum &metaEnum) {
+        QJsonObject entry = enumObject(metaEnum);
+        entry.insert(QStringLiteral("name"), name);
+        enums.append(entry);
+    };
+    QHash<QString, QJsonObject> fromExtension;
+    if (extension) {
+        for (int i = extension->enumeratorOffset(); i < extension->enumeratorCount(); ++i) {
+            const QMetaEnum metaEnum = extension->enumerator(i);
+            fromExtension.insert(QString::fromLatin1(metaEnum.name()), enumObject(metaEnum));
+            add(QString::fromLatin1(metaEnum.name()), metaEnum);
+        }
+    }
     for (int i = type.enumeratorOffset(); i < type.enumeratorCount(); ++i) {
         const QMetaEnum metaEnum = type.enumerator(i);
-        QJsonObject keys;
-        for (int key = 0; key < metaEnum.keyCount(); ++key) {
-            keys.insert(QString::fromLatin1(metaEnum.key(key)), metaEnum.value(key));
+        const QString name = bareEnumName(QString::fromLatin1(metaEnum.name()), QString::fromLatin1(type.className()));
+        const auto shown = fromExtension.constFind(name);
+        if (shown == fromExtension.cend()) {
+            add(name, metaEnum);
+        } else if (shown->value(QLatin1String("keys")) != enumObject(metaEnum).value(QLatin1String("keys"))) {
+            add(name + QLatin1String(" (object)"), metaEnum);
         }
-        enums.append(QJsonObject{
-            {QStringLiteral("name"), QString::fromLatin1(metaEnum.name())},
-            {QStringLiteral("flag"), metaEnum.isFlag()},
-            {QStringLiteral("scoped"), metaEnum.isScoped()},
-            {QStringLiteral("keys"), keys},
-        });
     }
     return sortedByName(enums);
 }
@@ -76,9 +114,9 @@ inline QJsonObject dumpRegistration(const QMetaObject &registration)
     return info;
 }
 
-/// Describe what QML sees of a type: its own properties, signals, methods and enums (the members of the base classes are not part of it).
+/// Describe what QML sees of a type: its own properties, signals, methods and enums (and the enums of its extension class) (the members of the base classes are not part of it).
 /// The text is the contract of the type. A port of the type to another language shall give the same text.
-inline QJsonObject dumpContract(const QMetaObject &type)
+inline QJsonObject dumpContract(const QMetaObject &type, const QMetaObject *extension = nullptr)
 {
     QJsonArray properties;
     for (int i = type.propertyOffset(); i < type.propertyCount(); ++i) {
@@ -125,7 +163,7 @@ inline QJsonObject dumpContract(const QMetaObject &type)
         {QStringLiteral("properties"), properties},
         {QStringLiteral("signals"), sorted(signalList)},
         {QStringLiteral("methods"), sorted(methods)},
-        {QStringLiteral("enums"), dumpEnums(type)},
+        {QStringLiteral("enums"), dumpEnums(type, extension)},
     };
 }
 
