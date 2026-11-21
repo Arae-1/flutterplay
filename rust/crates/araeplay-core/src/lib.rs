@@ -20,6 +20,7 @@ mod queries;
 mod queue_sync;
 mod quit;
 mod scrobble;
+mod similar;
 mod stream_urls;
 mod sync;
 #[cfg(test)]

@@ -25,6 +25,7 @@ mod history;
 mod library_changes;
 mod library_queries;
 mod session_state;
+mod similar_songs;
 
 const WAIT: Duration = Duration::from_secs(10);
 
@@ -164,6 +165,7 @@ struct Harness {
     radio_failures: Vec<crate::CoreError>,
     notice_details: Vec<(crate::NoticeCode, String)>,
     bookmark_failures: Vec<crate::CoreError>,
+    similar_failures: Vec<crate::CoreError>,
     group: crate::GroupState,
     group_events: Vec<crate::GroupEvent>,
     found: Vec<crate::FoundGroup>,
@@ -350,6 +352,7 @@ impl Harness {
             radio_failures: Vec::new(),
             notice_details: Vec::new(),
             bookmark_failures: Vec::new(),
+            similar_failures: Vec::new(),
             group: crate::GroupState::default(),
             group_events: Vec::new(),
             found: Vec::new(),
@@ -410,6 +413,7 @@ impl Harness {
                 Some(Update::RadioStationsChanged) => self.radio_changes += 1,
                 Some(Update::RadioStationFailed(error)) => self.radio_failures.push(error),
                 Some(Update::BookmarkFailed(error)) => self.bookmark_failures.push(error),
+                Some(Update::SimilarSongsFailed(error)) => self.similar_failures.push(error),
                 Some(Update::SleepTimer(state)) => self.sleep = Some(state),
                 Some(Update::Equalizer(state)) => self.equalizer = Some(state),
                 Some(Update::Group(state)) => self.group = state,

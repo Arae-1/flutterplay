@@ -55,6 +55,7 @@ use crate::quit::{QUIT_WAIT, QuitStep, QuitWait};
 #[cfg(test)]
 use crate::scrobble::ScaledTrackerClock;
 use crate::scrobble::{CoreTrackerClock, ScrobbleAction, ScrobbleTarget, Scrobbler};
+use crate::similar::{SIMILAR_SONG_COUNT, similar_queue};
 use crate::stream_urls::{STREAM_BIT_RATES, normalized_http_url};
 use crate::sync::{LibrarySync, STATE_SYNCED_AT, SyncEvent, now_iso_utc};
 use crate::types::{
@@ -476,6 +477,7 @@ impl Core {
             notify_timer: None,
             notify_pending: false,
             notify_run: 0,
+            similar_run: 0,
         };
         runtime.spawn(async move {
             actor.start();
@@ -587,6 +589,13 @@ enum Msg {
         song_id: String,
         saved: bool,
         result: ApiResult<()>,
+    },
+    /// The server answered a request for similar songs. `run` tells which request.
+    SimilarDone {
+        epoch: u64,
+        run: u64,
+        seed: Option<Box<Song>>,
+        result: ApiResult<Vec<Song>>,
     },
     /// The step timer of the sleep timer ticks.
     SleepTick(u64),
@@ -1005,6 +1014,8 @@ struct Actor {
     notify_timer: Option<JoinHandle<()>>,
     notify_pending: bool,
     notify_run: u64,
+    /// Changes with each request of similar songs. The answer of an older request is dropped.
+    similar_run: u64,
 }
 
 impl Actor {
@@ -2012,6 +2023,18 @@ impl Actor {
                 }
                 Err(error) => self.send(Update::RadioStationFailed(error.into())),
             },
+            Msg::SimilarDone {
+                epoch,
+                run,
+                seed,
+                result,
+            } if epoch == self.epoch && run == self.similar_run => match result {
+                Ok(answer) => match similar_queue(seed, answer) {
+                    Some(songs) => self.controller.lock().play_songs(songs, 0),
+                    None => self.notice(NoticeCode::NoSimilarSongs, String::new()),
+                },
+                Err(error) => self.send(Update::SimilarSongsFailed(error.into())),
+            },
             Msg::CrossfadeTick => self.controller.lock().on_crossfade_tick(),
             Msg::SleepTick(run) if run == self.sleep_tick_run => {
                 self.sleep
@@ -2433,6 +2456,7 @@ impl Actor {
             } => self.update_radio_station(id, &name, &stream_url, &home_page_url),
             Command::DeleteRadioStation { id } => self.delete_radio_station(id),
             Command::PlayBookmark { song, position_ms } => self.play_bookmark(*song, position_ms),
+            Command::PlaySimilar { id, seed } => self.play_similar(id, seed),
             Command::StartSleepTimer { minutes } => {
                 self.sleep.start_minutes(
                     minutes,
@@ -3213,6 +3237,29 @@ impl Actor {
             ..Song::default()
         };
         self.controller.lock().play_songs(vec![song], 0);
+    }
+
+    /// "Play similar": ask the server for the songs that are like `id`. The answer replaces the queue (see `similar_queue`).
+    /// The check of the client and of the offline mode comes first, like the other requests that write to the server.
+    fn play_similar(&mut self, id: String, seed: Option<Box<Song>>) {
+        if id.is_empty() {
+            return;
+        }
+        let Some(client) = self.client_for_write() else {
+            return;
+        };
+        self.similar_run += 1;
+        let (commands, epoch, run) = (self.commands.clone(), self.epoch, self.similar_run);
+        let call = client.get_similar_songs(&id, SIMILAR_SONG_COUNT);
+        self.handle.spawn(async move {
+            let result = call.await;
+            let _ = commands.send(Msg::SimilarDone {
+                epoch,
+                run,
+                seed,
+                result,
+            });
+        });
     }
 
     fn play_bookmark(&mut self, song: Song, position_ms: i64) {

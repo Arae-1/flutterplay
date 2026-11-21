@@ -348,7 +348,7 @@ pub enum NoticeCode {
     /// The queue skipped songs that cannot play. The detail is the number.
     SongsSkipped,
     NoSongCanPlay,
-    /// A pin, a bookmark, or a radio station is not possible in offline mode.
+    /// A pin, a bookmark, a radio station, or a similar song is not possible in offline mode.
     OfflineNotPossible,
     /// The server stored a bookmark. The detail is the id of the song.
     BookmarkSaved,
@@ -378,6 +378,8 @@ pub enum NoticeCode {
     NotAvailableInGroup,
     /// The host controls the queue of the group, so this device cannot play the song.
     HostControlsGroup,
+    /// The server has no song that is like the song or the album of the request.
+    NoSimilarSongs,
 }
 
 /// An event for the user, with a code and the parameters. The UI translates it.
@@ -597,6 +599,8 @@ pub enum Update {
     RadioStationsChanged,
     /// The server refused to create, change, or delete a radio station.
     RadioStationFailed(CoreError),
+    /// The server refused the request for similar songs. The queue stays as it is.
+    SimilarSongsFailed(CoreError),
     Offline(OfflineState),
     Downloads(DownloadsState),
     PinFailed(PinFailure),
@@ -781,6 +785,14 @@ pub enum Command {
     PlayBookmark {
         song: Box<Song>,
         position_ms: i64,
+    },
+    /// Replace the queue with songs that are like the song or the album of `id`, and play from the first one. The server gives
+    /// up to 50 songs. A `seed` (normally the song of `id`) comes first, and the server songs follow without it. The queue stays as
+    /// it is when the server has no similar song (`NoticeCode::NoSimilarSongs`) or refuses the request (`Update::SimilarSongsFailed`).
+    /// Not possible in offline mode. A newer command replaces an older one that waits for the server.
+    PlaySimilar {
+        id: String,
+        seed: Option<Box<Song>>,
     },
     /// Play an internet radio station: the queue gets this one item. The id of the item is the id of the station, or the
     /// address when the id is empty. Not possible in offline mode. A station with an address that is not http or https
