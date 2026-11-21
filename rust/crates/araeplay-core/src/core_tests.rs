@@ -27,6 +27,7 @@ mod library_changes;
 mod library_queries;
 mod playback_modes;
 mod player_errors;
+mod playlists;
 mod session_state;
 mod similar_songs;
 mod song_lookup;
@@ -169,6 +170,8 @@ struct Harness {
     folder_problems: Vec<crate::RootProblem>,
     move_results: Vec<(bool, bool, crate::StorageMoveError)>,
     radio_failures: Vec<crate::CoreError>,
+    playlist_events: Vec<crate::PlaylistEvent>,
+    playlist_failures: Vec<crate::CoreError>,
     notice_details: Vec<(crate::NoticeCode, String)>,
     bookmark_failures: Vec<crate::CoreError>,
     similar_failures: Vec<crate::CoreError>,
@@ -356,6 +359,8 @@ impl Harness {
             folder_problems: Vec::new(),
             move_results: Vec::new(),
             radio_failures: Vec::new(),
+            playlist_events: Vec::new(),
+            playlist_failures: Vec::new(),
             notice_details: Vec::new(),
             bookmark_failures: Vec::new(),
             similar_failures: Vec::new(),
@@ -418,6 +423,8 @@ impl Harness {
                 }) => self.move_results.push((ok, cancelled, error)),
                 Some(Update::RadioStationsChanged) => self.radio_changes += 1,
                 Some(Update::RadioStationFailed(error)) => self.radio_failures.push(error),
+                Some(Update::PlaylistDone(event)) => self.playlist_events.push(event),
+                Some(Update::PlaylistFailed(error)) => self.playlist_failures.push(error),
                 Some(Update::BookmarkFailed(error)) => self.bookmark_failures.push(error),
                 Some(Update::SimilarSongsFailed(error)) => self.similar_failures.push(error),
                 Some(Update::SleepTimer(state)) => self.sleep = Some(state),

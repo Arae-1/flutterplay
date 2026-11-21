@@ -425,6 +425,39 @@ pub enum MarkChange {
     Rating,
 }
 
+/// What a playlist write changed. The UI shows the text of the event and emits its signal. The names are the stored names (empty when
+/// the cache has none); the UI uses its own name then.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlaylistEvent {
+    /// The server made the playlist. An empty `id` means that the server gave none: the UI reads the playlists again and shows the text.
+    Created {
+        id: String,
+        name: String,
+    },
+    Renamed {
+        id: String,
+        name: String,
+    },
+    /// The public state changed.
+    Visibility {
+        id: String,
+        public: bool,
+    },
+    SongsAdded {
+        id: String,
+        name: String,
+        count: usize,
+    },
+    SongRemoved {
+        id: String,
+        name: String,
+    },
+    Deleted {
+        id: String,
+        name: String,
+    },
+}
+
 /// The value of a mark: a time stamp text for a star, a number for a rating.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Mark {
@@ -636,6 +669,10 @@ pub enum Update {
     RadioStationsChanged,
     /// The server refused to create, change, or delete a radio station.
     RadioStationFailed(CoreError),
+    /// A playlist write ended. The event says what changed (see `PlaylistEvent`).
+    PlaylistDone(PlaylistEvent),
+    /// The server refused a playlist write, or a write of the cache failed. The playlist did not change on the server.
+    PlaylistFailed(CoreError),
     /// The server refused the request for similar songs. The queue stays as it is.
     SimilarSongsFailed(CoreError),
     Offline(OfflineState),
@@ -901,6 +938,43 @@ pub enum Command {
     SetRating {
         song_id: String,
         rating: i32,
+    },
+    /// Create a playlist with the songs (ids of the library cache). The name is trimmed; an empty name does nothing. `public` makes the
+    /// playlist public: the core makes a second call when the server did not do it. Offline: `NoticeCode::OfflineNotPossible`.
+    PlaylistCreate {
+        name: String,
+        public: bool,
+        song_ids: Vec<String>,
+    },
+    /// Rename a playlist. The name is trimmed; an empty name does nothing.
+    PlaylistRename {
+        id: String,
+        name: String,
+    },
+    /// Make a playlist public or private.
+    PlaylistSetPublic {
+        id: String,
+        public: bool,
+    },
+    /// Add songs (ids of the library cache) at the end of a playlist.
+    PlaylistAddSongs {
+        id: String,
+        song_ids: Vec<String>,
+    },
+    /// Remove the song at a row of a playlist. A row that does not exist does nothing.
+    PlaylistRemoveAt {
+        id: String,
+        row: usize,
+    },
+    /// Move the song at row `from` to row `to`. The cache changes first, then the server gets the whole list.
+    PlaylistMove {
+        id: String,
+        from: usize,
+        to: usize,
+    },
+    /// Delete a playlist on the server and in the cache.
+    PlaylistDelete {
+        id: String,
     },
     /// Start a group. The port 0 selects a free port. The group name is the label of the group. The display name is the name
     /// of the host in the member list and in the queue. A start that does not work gives `GroupEvent::HostFailed`. In offline mode

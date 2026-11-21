@@ -50,6 +50,7 @@ use crate::library::LibraryDb;
 use crate::listdiff::ListDiff;
 use crate::lrclib::LrclibClient;
 use crate::lyrics::{LyricsState, OfflineLyricsFetcher};
+use crate::playlist_writes::{self, PlaylistAnswer};
 use crate::queries::fetch_songs;
 use crate::queue_filler::{QueueFiller, bare_song_ids, filled, is_bare, lookup_songs};
 use crate::queue_sync::SyncTimers;
@@ -60,6 +61,7 @@ use crate::scrobble::{CoreTrackerClock, ScrobbleAction, ScrobbleTarget, Scrobble
 use crate::similar::{SIMILAR_SONG_COUNT, similar_queue};
 use crate::stream_urls::{STREAM_BIT_RATES, normalized_http_url};
 use crate::sync::{LibrarySync, STATE_SYNCED_AT, SyncEvent, now_iso_utc};
+use crate::types::PlaylistEvent;
 use crate::types::{
     Command, CoreConfig, CoreError, DownloadsState, EqualizerState, ErrorCode, FoundGroup,
     FoundGroupStatus, GroupClock, GroupEvent, GroupMember, GroupQueueItem, GroupRole, GroupSong,
@@ -707,6 +709,11 @@ enum Msg {
     QueueSaved {
         epoch: u64,
         result: ApiResult<()>,
+    },
+    /// The answer of a playlist write (see `playlist_writes`).
+    PlaylistDone {
+        epoch: u64,
+        answer: PlaylistAnswer,
     },
     /// A mark was refused. The failure holds the value from before.
     MarkFailed {
@@ -2168,6 +2175,22 @@ impl Actor {
                 }
                 Err(error) => self.send(Update::RadioStationFailed(error.into())),
             },
+            Msg::PlaylistDone { epoch, answer } if epoch == self.epoch => {
+                if answer.touched {
+                    self.library_changed();
+                }
+                for event in answer.events {
+                    match event {
+                        // The server gave no id: the playlists are read again, as the C++ class does.
+                        Ok(PlaylistEvent::Created { id, name }) if id.is_empty() => {
+                            self.refresh(false);
+                            self.send(Update::PlaylistDone(PlaylistEvent::Created { id, name }));
+                        }
+                        Ok(event) => self.send(Update::PlaylistDone(event)),
+                        Err(error) => self.send(Update::PlaylistFailed(error)),
+                    }
+                }
+            }
             Msg::BareSongsLooked {
                 epoch,
                 requested,
@@ -2602,6 +2625,17 @@ impl Actor {
                 stream_url,
                 home_page_url,
             } => self.update_radio_station(id, &name, &stream_url, &home_page_url),
+            Command::PlaylistCreate {
+                name,
+                public,
+                song_ids,
+            } => self.playlist_create(&name, public, song_ids),
+            Command::PlaylistRename { id, name } => self.playlist_rename(id, &name),
+            Command::PlaylistSetPublic { id, public } => self.playlist_set_public(id, public),
+            Command::PlaylistAddSongs { id, song_ids } => self.playlist_add_songs(id, song_ids),
+            Command::PlaylistRemoveAt { id, row } => self.playlist_remove_at(id, row),
+            Command::PlaylistMove { id, from, to } => self.playlist_move(id, from, to),
+            Command::PlaylistDelete { id } => self.playlist_delete(id),
             Command::DeleteRadioStation { id } => self.delete_radio_station(id),
             Command::PlayBookmark { song, position_ms } => self.play_bookmark(*song, position_ms),
             Command::PlaySimilar { id, seed } => self.play_similar(id, seed),
@@ -3373,6 +3407,110 @@ impl Actor {
             normalized
         };
         Some((name, stream_url, home_page_url))
+    }
+
+    /// The writer of a playlist call. None without a server, without a cache, or offline (the notice of the offline mode is sent).
+    fn playlist_writer(&self) -> Option<playlist_writes::Writer> {
+        let library = self.server.as_ref()?.library.clone()?;
+        let client = self.client_for_write()?;
+        Some(playlist_writes::Writer {
+            client,
+            library: Some(library),
+        })
+    }
+
+    /// Run a playlist write on the runtime. Its answer comes back to the actor as `Msg::PlaylistDone`.
+    fn playlist_spawn(
+        &self,
+        call: impl Future<Output = playlist_writes::PlaylistAnswer> + Send + 'static,
+    ) {
+        let (commands, epoch) = (self.commands.clone(), self.epoch);
+        self.handle.spawn(async move {
+            let answer = call.await;
+            let _ = commands.send(Msg::PlaylistDone { epoch, answer });
+        });
+    }
+
+    fn playlist_user_name(&self) -> String {
+        self.server
+            .as_ref()
+            .map(|server| server.profile.user_name.clone())
+            .unwrap_or_default()
+    }
+
+    fn playlist_create(&self, name: &str, public: bool, song_ids: Vec<String>) {
+        let name = name.trim().to_owned();
+        if name.is_empty() {
+            return;
+        }
+        let Some(writer) = self.playlist_writer() else {
+            return;
+        };
+        let user_name = self.playlist_user_name();
+        self.playlist_spawn(playlist_writes::create(
+            writer, user_name, name, public, song_ids,
+        ));
+    }
+
+    fn playlist_rename(&self, id: String, name: &str) {
+        let name = name.trim().to_owned();
+        if id.is_empty() || name.is_empty() {
+            return;
+        }
+        let Some(writer) = self.playlist_writer() else {
+            return;
+        };
+        self.playlist_spawn(playlist_writes::rename(writer, id, name));
+    }
+
+    fn playlist_set_public(&self, id: String, public: bool) {
+        if id.is_empty() {
+            return;
+        }
+        let Some(writer) = self.playlist_writer() else {
+            return;
+        };
+        self.playlist_spawn(playlist_writes::set_public(writer, id, public));
+    }
+
+    fn playlist_add_songs(&self, id: String, song_ids: Vec<String>) {
+        if id.is_empty() || song_ids.is_empty() {
+            return;
+        }
+        let Some(writer) = self.playlist_writer() else {
+            return;
+        };
+        self.playlist_spawn(playlist_writes::add_songs(writer, id, song_ids));
+    }
+
+    fn playlist_remove_at(&self, id: String, row: usize) {
+        if id.is_empty() {
+            return;
+        }
+        let Some(writer) = self.playlist_writer() else {
+            return;
+        };
+        self.playlist_spawn(playlist_writes::remove_at(writer, id, row));
+    }
+
+    fn playlist_move(&self, id: String, from: usize, to: usize) {
+        if id.is_empty() || from == to {
+            return;
+        }
+        let Some(writer) = self.playlist_writer() else {
+            return;
+        };
+        self.playlist_spawn(playlist_writes::move_song(writer, id, from, to));
+    }
+
+    fn playlist_delete(&self, id: String) {
+        if id.is_empty() {
+            return;
+        }
+        let Some(writer) = self.playlist_writer() else {
+            return;
+        };
+        self.playlist_spawn(playlist_writes::delete(writer, id));
     }
 
     fn create_radio_station(&self, name: &str, stream_url: &str, home_page_url: &str) {
