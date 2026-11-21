@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "ui/shim/texts.h"
+
+#include <KLocalizedString>
+
+namespace Araeplay::Shim
+{
+// The order of the cases is the order of the enum "Text" in rust/crates/araeplay-desktop-logic/src/backend.rs.
+QString text(std::uint8_t id, const QString &detail, std::int32_t number)
+{
+    switch (id) {
+    case 0:
+        return i18nc("@info", "Cannot reach the server: %1", detail);
+    case 1:
+        return i18nc("@info", "The certificate of the server is not trusted: %1", detail);
+    case 2:
+        return i18nc("@info", "The server does not answer with HTTPS. Try http:// instead.");
+    case 3:
+        return i18nc("@info", "Secure connection failed: %1", detail);
+    case 4:
+        return i18nc("@info", "The server may need HTTPS. Try https:// instead.");
+    case 5:
+        return i18nc("@info", "The server refused the user name or the password.");
+    case 6:
+        return i18nc("@info", "The server answered with the error %1.", number);
+    case 7:
+        return i18nc("@info", "The server reported an error: %1", detail);
+    case 8:
+        return i18nc("@info", "The answer of the server is not valid. Check that the address is the one of a Navidrome server.");
+    case 9:
+        return i18nc("@info", "The library cache failed: %1", detail);
+    case 10:
+        return i18nc("@info", "The application is offline.");
+    case 11:
+        return i18nc("@info", "The application database cannot be opened: %1", detail);
+    case 12:
+        return i18nc("@info", "The password of this server is not saved. Enter it to sign in.");
+    case 13:
+        return i18nc("@info", "The saved password cannot be read from the wallet: %1", detail);
+    case 14:
+        return i18nc("@info", "The password could not be saved in the wallet: %1", detail);
+    case 15:
+        return i18nc("@info", "Enter the address of the server and the user name. The address starts with http:// or https://.");
+    case 16:
+        return i18nc("@info", "Enter the password.");
+    case 17:
+        return i18nc("@info", "The server profile cannot be saved: %1", detail);
+    case 18:
+        return i18nc("@info", "The folder %1 cannot be created.", detail);
+    case 19:
+        return i18nc("@info", "The library cache cannot be opened: %1", detail);
+    case 20:
+        return i18nc("@info",
+                     "The server cannot be reached, and there is no copy of its library on this computer yet. Check the connection and sign in again.");
+    case 21:
+        return detail;
+    case 22:
+        return i18nc("@info:status", "Checking for changes…");
+    case 23:
+        return i18nc("@info:status", "Reading artists…");
+    case 24:
+        return i18nc("@info:status", "Reading albums…");
+    case 25:
+        return i18nc("@info:status", "Reading songs…");
+    case 26:
+        return i18nc("@info:status", "Reading genres…");
+    case 27:
+        return i18nc("@info:status", "Reading playlists…");
+    case 28:
+        return i18nc("@info:status", "Reading favorites…");
+    default:
+        return {};
+    }
+}
+} // namespace Araeplay::Shim

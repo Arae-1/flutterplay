@@ -3,12 +3,14 @@
 //! The crate `araeplay_desktop` holds the cxx-qt objects. A test binary of that crate cannot link, because the objects need the C++ glue
 //! that only the CMake build links. So the rules that do not need Qt live here, and `cargo test` checks them:
 //!
+//! - `backend`: the texts, the view, and the signals of `Backend` and its parts, and the small value helpers of the session,
 //! - `runtime`: the core, the update stream, and the pump thread,
 //! - `dispatcher`: who gets which update, and the mailbox that keeps the latest value,
 //! - `rows`: how a `ListDiff` changes the rows of a model, and in which order the model tells Qt,
 //! - `fields`: the names and values of the fields of a song, an album, and an artist,
 //! - `history`: the rules of the model of the play history.
 
+pub mod backend;
 pub mod dispatcher;
 pub mod fields;
 pub mod history;

@@ -27,6 +27,10 @@ endfunction()
 araeplay_add_ui_test(tst_qmlcontract SOURCE ${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/tst_qmlcontract.cpp)
 target_compile_definitions(tst_qmlcontract PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
 
+# The port of tst_session to the Rust object Backend and its parts (crate araeplay_desktop, src/backend.rs). The core runs on the fake server.
+araeplay_add_ui_test(tst_backend_rs)
+target_compile_definitions(tst_backend_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
+
 # Renders every page of the application offscreen. With ARAEPLAY_SHOT_DIR set, the test also saves the images.
 araeplay_add_ui_test(tst_uirender)
 

@@ -29,6 +29,7 @@
 
 #include <functional>
 #include <memory>
+#include <type_traits>
 
 using namespace Araeplay;
 using namespace Araeplay::Testing;
@@ -41,10 +42,30 @@ struct Entry {
     const QMetaObject *registration;
     const QMetaObject *type;
     std::function<QJsonValue()> roles; ///< The roles of the rows. Empty for a type that is not a model.
+    const QMetaObject *extension = nullptr; ///< The class of QML_EXTENDED (the shim for the enum names of a Rust object), or null.
 };
 
+/// The extension class of a registration (QML_EXTENDED), or null when the registration has none.
+template<typename Foreign>
+const QMetaObject *extensionOf()
+{
+    using Extension = typename QQmlPrivate::QmlExtended<Foreign>::Type;
+    if constexpr (std::is_void_v<Extension>) {
+        return nullptr;
+    } else {
+        return &Extension::staticMetaObject;
+    }
+}
+
 #define ENTRY(NAME, FOREIGN) \
-    {QStringLiteral(#NAME), &FOREIGN::staticMetaObject, &QQmlPrivate::QmlResolved<FOREIGN>::Type::staticMetaObject, nullptr}
+    {QStringLiteral(#NAME), &FOREIGN::staticMetaObject, &QQmlPrivate::QmlResolved<FOREIGN>::Type::staticMetaObject, nullptr, extensionOf<FOREIGN>()}
+
+// The registration struct of a type. A Rust class replaces the struct in `rust` mode (see qmltypes.h).
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SESSION)
+using SessionRegistration = BackendForeign;
+#else
+using SessionRegistration = SessionForeign;
+#endif
 
 /// The types that a Rust class implements in this build. PlayHistoryModel is a Rust class in both modes.
 QSet<QString> rustTypes()
@@ -215,7 +236,7 @@ private:
     QList<Entry> makeEntries()
     {
         QList<Entry> entries{
-        ENTRY(Session, SessionForeign),
+        ENTRY(Session, SessionRegistration),
         ENTRY(LibraryModel, LibraryModelForeign),
         ENTRY(HomeAlbumList, HomeAlbumListForeign),
         ENTRY(ArtistInfoSource, ArtistInfoSourceForeign),
@@ -302,7 +323,7 @@ private:
     /// What QML sees of the type, as a JSON object.
     static QJsonObject contractOf(const Entry &entry)
     {
-        QJsonObject contract = dumpContract(*entry.type);
+        QJsonObject contract = dumpContract(*entry.type, entry.extension);
         contract.insert(QStringLiteral("qml"), entry.registration ? dumpRegistration(*entry.registration) : QJsonObject());
         if (entry.roles) {
             // The roles of a model are in "roles". A model with other roles for each state (LibraryModel) has "rolesBy" with the roles of each state.

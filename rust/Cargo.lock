@@ -113,6 +113,9 @@ dependencies = [
  "araeplay_core",
  "araeplay_cxx_unify",
  "araeplay_desktop_logic",
+ "araeplay_mpv",
+ "araeplay_platform",
+ "araeplay_platform_linux",
  "araeplay_queue",
  "araeplay_store",
  "araeplay_types",
@@ -120,6 +123,7 @@ dependencies = [
  "cxx-qt",
  "cxx-qt-build",
  "cxx-qt-lib",
+ "tokio",
 ]
 
 [[package]]
