@@ -160,7 +160,7 @@ fn now_ms() -> i64 {
 }
 
 /// Run one call of the core and wait for it. The model calls this on a thread of its own.
-fn block_on<T>(
+pub(crate) fn block_on<T>(
     future: impl std::future::Future<Output = Result<T, CoreError>>,
 ) -> Result<T, String> {
     let waiter = tokio::runtime::Builder::new_current_thread()
