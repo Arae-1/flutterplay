@@ -54,6 +54,8 @@ fn prepare() -> String {
     runtime::prepare(
         CoreConfig::default(),
         Platform {
+            tracker_clock: araeplay_core::system_tracker_clock(),
+            sleep_clock: araeplay_core::system_tracker_clock(),
             paths: Arc::new(paths),
             secrets: Arc::new(SecretServiceStore::new(APP_NAME)),
             player: player_factory(),

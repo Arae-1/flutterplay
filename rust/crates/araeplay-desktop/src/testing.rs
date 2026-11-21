@@ -2,15 +2,18 @@
 //! wallet or the real directories: the test gives the directories, and the wallet is in memory.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use araeplay_core::{
-    Command, CoreConfig, ListDiff, PageRequest, Platform, PlayerFactory, PlayerState, Update,
+    Command, CoreConfig, ListDiff, PageRequest, Platform, PlayerFactory, PlayerState, TrackerClock,
+    TrackerClockHandle, Update, WriteTimings,
 };
 use araeplay_platform::{BoxFuture, Paths, SecretError, SecretStore};
-use araeplay_queue::{QueueEntry, RepeatMode};
-use araeplay_store::{HomeListStore, LibraryQuery, LibraryStore, PlayHistoryStore};
+use araeplay_queue::{QueueEntry, RepeatMode, ShuffleStyle};
+use araeplay_store::{
+    HomeListStore, LibraryQuery, LibraryStore, PlayHistoryStore, SortSpec, sort_field,
+};
 use araeplay_types::{Album, ItemKind, Playlist, Song};
 use cxx_qt_lib::QVariant;
 use std::path::PathBuf;
@@ -76,6 +79,8 @@ mod ffi {
         fn library_seed_songs(first: i32, count: i32, album_id: &str, starred: bool) -> bool;
         /// Write one song (number n, the id "s%04d") with its album, its star, and its rating.
         fn library_seed_song(number: i32, album_id: &str, starred: bool, rating: i32) -> bool;
+        /// Set the bit rate (kilobits per second) of the cached song `song_id`. The other values of the song stay.
+        fn library_seed_song_bit_rate(song_id: &str, bit_rate: i32) -> bool;
         /// Write the album "a1" named "Blue".
         fn library_seed_album_blue() -> bool;
         /// Write the playlists "p1" (owner "ann") and "p2" (owner "bob").
@@ -118,9 +123,34 @@ mod ffi {
         );
         /// The commands that the controller sent since the last call, in order, as their Debug text ("SetVolume(100)"), joined by " | ".
         fn playback_commands() -> String;
+        /// Send the play modes of the player state: the stop after the current song, the shuffle style (0 random, 1 by album, 2 weighted),
+        /// the auto-continue switch, and the repeat count.
+        fn playback_feed_modes(
+            stop_after_current: bool,
+            shuffle_style: i32,
+            auto_continue: bool,
+            repeat_count: i32,
+        );
         /// Send the stream information of the file that plays.
         fn playback_feed_stream(codec: &str, bit_rate: i32, sample_rate: i32, channels: i32);
         /// Use this time (milliseconds since 1 January 1970) for the period of the listening statistics. A negative value clears it.
+        /// Use the fake clock of the test platform (it starts at 1000 ms, and at 1700000000000 ms of the wall clock), or the
+        /// real clock again. The play tracker and the sleep timer read this clock. The fake clock moves only with
+        /// `scrobble_clock_advance`.
+        fn scrobble_clock_fake(on: bool);
+        /// Move the fake clock by `ms`. Both the monotonic time and the wall-clock time move.
+        fn scrobble_clock_advance(ms: i64);
+        /// The output volume of the player in percent, after each change since `volume_log_clear`. The sleep timer lowers it.
+        fn volume_log() -> Vec<f64>;
+        /// Clear the output volume log.
+        fn volume_log_clear();
+        /// The timings of the write queue of the server for the next start of the test application: the retry delay after a
+        /// connection failure, and the pause between two writes, in milliseconds. A value of 0 or less keeps the product value.
+        fn write_queue_timings(retry_delay_ms: i64, gap_ms: i64);
+        /// The plays of the history, the oldest first. Each row is "songId|playedAtMs|title|artistName|albumName|durationMs".
+        fn history_rows() -> Vec<String>;
+        /// The play count of a song of the library cache. -1 when the cache has no such song.
+        fn song_play_count(song_id: &str) -> i64;
         fn listening_clock_set(now_ms: i64);
         /// Write one play of a song into the history of the library file (the second connection). Returns false when the write fails.
         #[allow(clippy::too_many_arguments)]
@@ -154,6 +184,14 @@ mod ffi {
             fallback_db: f64,
             prevent_clipping: bool,
         ) -> bool;
+        /// The star text of an item of the library cache (0 song, 1 album, 2 artist). Empty when it is not starred.
+        fn library_starred_at(kind: i32, id: &str) -> String;
+        /// The rating of a song in the library cache. 0 when there is none.
+        fn library_rating(song_id: &str) -> i32;
+        /// Send `DeleteBookmark` to the core. In offline mode the core sends `OfflineNotPossible`, which the playback object must not show.
+        fn delete_bookmark_for_test(song_id: &str) -> bool;
+        /// The ids of the songs of a playlist in the library cache, in order, separated by new lines.
+        fn library_playlist_songs(playlist_id: &str) -> String;
     }
 }
 
@@ -278,6 +316,26 @@ fn playback_commands() -> String {
         .map(|command| format!("{command:?}"))
         .collect::<Vec<_>>()
         .join(" | ")
+}
+
+fn playback_feed_modes(
+    stop_after_current: bool,
+    shuffle_style: i32,
+    auto_continue: bool,
+    repeat_count: i32,
+) {
+    let shuffle_style = match shuffle_style {
+        1 => ShuffleStyle::ByAlbum,
+        2 => ShuffleStyle::Weighted,
+        _ => ShuffleStyle::Random,
+    };
+    global().dispatch(&Update::Player(PlayerState {
+        stop_after_current,
+        shuffle_style,
+        auto_continue,
+        repeat_count,
+        ..PlayerState::default()
+    }));
 }
 
 fn playback_feed_stream(codec: &str, bit_rate: i32, sample_rate: i32, channels: i32) {
@@ -489,8 +547,13 @@ fn prepare_with_player(
     crate::replay_gain::forget_last_core();
     *lock(&DATA_DIR) = Some(PathBuf::from(data_dir));
     runtime::prepare(
-        CoreConfig::default(),
+        CoreConfig {
+            write_timings: write_timings_for_test(),
+            ..CoreConfig::default()
+        },
         Platform {
+            tracker_clock: scrobble_test_clock(),
+            sleep_clock: scrobble_test_clock(),
             paths: Arc::new(TestPaths {
                 data: data_dir.to_owned(),
                 cache: cache_dir.to_owned(),
@@ -575,6 +638,23 @@ fn library_seed_song(number: i32, album_id: &str, starred: bool, rating: i32) ->
     store
         .next_generation()
         .and_then(|generation| store.upsert_songs(&songs, generation))
+        .is_ok()
+}
+
+fn library_seed_song_bit_rate(song_id: &str, bit_rate: i32) -> bool {
+    let Some(mut store) = open_library() else {
+        return false;
+    };
+    let Ok(mut songs) = store.songs_by_ids(&[song_id.to_owned()]) else {
+        return false;
+    };
+    let Some(mut song) = songs.pop() else {
+        return false;
+    };
+    song.bit_rate = bit_rate;
+    store
+        .next_generation()
+        .and_then(|generation| store.upsert_songs(&[song], generation))
         .is_ok()
 }
 
@@ -737,6 +817,44 @@ fn library_song(song_id: &str) -> QVariant {
         .map_or_else(QVariant::default, |song| song_variant_of(&song))
 }
 
+/// The star text of an item of the library cache. Empty when the cache cannot be read or the item is not starred.
+fn library_starred_at(kind: i32, id: &str) -> String {
+    let kind = match kind {
+        1 => araeplay_types::ItemKind::Album,
+        2 => araeplay_types::ItemKind::Artist,
+        _ => araeplay_types::ItemKind::Song,
+    };
+    open_library()
+        .and_then(|store| store.starred_at(kind, id).ok())
+        .unwrap_or_default()
+}
+
+/// The ids of the songs of a playlist in the library cache, in order, separated by new lines. Empty when there are none.
+fn library_playlist_songs(playlist_id: &str) -> String {
+    open_library()
+        .and_then(|store| store.playlist_song_ids(playlist_id).ok())
+        .unwrap_or_default()
+        .join("\n")
+}
+
+/// Send `DeleteBookmark` to the core. Returns false without a running core.
+fn delete_bookmark_for_test(song_id: &str) -> bool {
+    let Some(core) = runtime::core() else {
+        return false;
+    };
+    core.send(Command::DeleteBookmark {
+        song_id: song_id.to_owned(),
+    });
+    true
+}
+
+/// The rating of a song of the library cache. 0 when the cache cannot be read.
+fn library_rating(song_id: &str) -> i32 {
+    open_library()
+        .and_then(|store| store.song_rating(song_id).ok())
+        .unwrap_or(0)
+}
+
 /// Star a song through the core command Star. The core writes the star and raises LibraryChanged.
 fn library_star_song(song_id: &str) -> bool {
     let Some(core) = runtime::core() else {
@@ -777,4 +895,116 @@ fn replay_gain_core_is(
 
 fn secondary_equalizer_is(enabled: bool, preamp_db: f64, gains_db: &[f64]) -> bool {
     crate::scripted_player::secondary_equalizer_is(enabled, preamp_db, gains_db)
+}
+
+/// The clock of the scrobbling tests. It is the real clock until a test turns the fake clock on. The fake clock stands still until a
+/// test moves it.
+struct ScrobbleTestClock {
+    real: TrackerClockHandle,
+}
+
+static FAKE_CLOCK_ON: AtomicBool = AtomicBool::new(false);
+static FAKE_MONOTONIC_MS: AtomicI64 = AtomicI64::new(0);
+static FAKE_EPOCH_MS: AtomicI64 = AtomicI64::new(0);
+const FAKE_START_MONOTONIC_MS: i64 = 1000;
+const FAKE_START_EPOCH_MS: i64 = 1_700_000_000_000;
+
+impl TrackerClock for ScrobbleTestClock {
+    fn monotonic_ms(&self) -> i64 {
+        if FAKE_CLOCK_ON.load(Ordering::SeqCst) {
+            FAKE_MONOTONIC_MS.load(Ordering::SeqCst)
+        } else {
+            self.real.monotonic_ms()
+        }
+    }
+
+    fn epoch_ms(&self) -> i64 {
+        if FAKE_CLOCK_ON.load(Ordering::SeqCst) {
+            FAKE_EPOCH_MS.load(Ordering::SeqCst)
+        } else {
+            self.real.epoch_ms()
+        }
+    }
+}
+
+fn scrobble_test_clock() -> TrackerClockHandle {
+    Arc::new(ScrobbleTestClock {
+        real: araeplay_core::system_tracker_clock(),
+    })
+}
+
+fn scrobble_clock_fake(on: bool) {
+    if on {
+        FAKE_MONOTONIC_MS.store(FAKE_START_MONOTONIC_MS, Ordering::SeqCst);
+        FAKE_EPOCH_MS.store(FAKE_START_EPOCH_MS, Ordering::SeqCst);
+    }
+    FAKE_CLOCK_ON.store(on, Ordering::SeqCst);
+}
+
+/// The write queue timings that the next start uses. None keeps the product values.
+static WRITE_TIMINGS: Mutex<Option<WriteTimings>> = Mutex::new(None);
+
+/// Set the write queue timings of the next start. A value of 0 or less keeps the product value.
+fn write_queue_timings(retry_delay_ms: i64, gap_ms: i64) {
+    let defaults = WriteTimings::default();
+    let positive = |value: i64| u64::try_from(value).ok().filter(|value| *value > 0);
+    *lock(&WRITE_TIMINGS) = Some(WriteTimings {
+        retry_delay_ms: positive(retry_delay_ms).unwrap_or(defaults.retry_delay_ms),
+        gap_ms: positive(gap_ms).unwrap_or(defaults.gap_ms),
+    });
+}
+
+fn write_timings_for_test() -> WriteTimings {
+    lock(&WRITE_TIMINGS).unwrap_or_default()
+}
+
+fn volume_log() -> Vec<f64> {
+    scripted_player::volume_log()
+}
+
+fn volume_log_clear() {
+    scripted_player::volume_log_clear();
+}
+
+fn scrobble_clock_advance(ms: i64) {
+    FAKE_MONOTONIC_MS.fetch_add(ms, Ordering::SeqCst);
+    FAKE_EPOCH_MS.fetch_add(ms, Ordering::SeqCst);
+}
+
+fn history_rows() -> Vec<String> {
+    let Some(store) = open_library() else {
+        return Vec::new();
+    };
+    let sort = SortSpec {
+        field: sort_field::TIME.to_owned(),
+        descending: false,
+    };
+    let Ok(entries) = PlayHistoryStore::new(&store).entries(&sort) else {
+        return Vec::new();
+    };
+    entries
+        .into_iter()
+        .map(|entry| {
+            format!(
+                "{}|{}|{}|{}|{}|{}",
+                entry.song.id,
+                entry.played_at_ms,
+                entry.song.title,
+                entry.song.artist_name,
+                entry.song.album_name,
+                entry.song.duration_ms
+            )
+        })
+        .collect()
+}
+
+fn song_play_count(song_id: &str) -> i64 {
+    let Some(store) = open_library() else {
+        return -1;
+    };
+    store
+        .songs_by_ids(&[song_id.to_owned()])
+        .ok()
+        .and_then(|songs| songs.first().map(|song| song.play_count))
+        .unwrap_or(-1)
 }

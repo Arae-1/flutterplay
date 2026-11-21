@@ -14,11 +14,16 @@
 //! - `sort_options`: the fields, the texts, and the orders of the sort menus,
 //! - `stream_format`: the texts about the audio stream,
 //! - `listening_stats`: the periods of the statistics and the fields of their rows,
+//! - `radio`: the roles of a station, and the checks of the input of a station,
+//! - `scrobbler`: when plays are recorded (the function is on and the private mode is off),
+//! - `sleep_timer`: the texts and the kinds of the sleep timer, from its state,
 //! - `search`: when a search of the library changes its results (the server changed),
 //! - `song_query`: the query of the songs of a list.
 
+pub mod annotations;
 pub mod app_shortcuts;
 pub mod backend;
+pub mod bookmarks;
 pub mod dispatcher;
 pub mod equalizer;
 pub mod fields;
@@ -29,10 +34,15 @@ pub mod listening_stats;
 pub mod play_queue;
 pub mod playback;
 pub mod playback_controller;
+pub mod playback_modes;
+pub mod playlists;
+pub mod radio;
 pub mod replay_gain;
 pub mod rows;
 pub mod runtime;
+pub mod scrobbler;
 pub mod search;
+pub mod sleep_timer;
 pub mod song_links;
 pub mod song_query;
 pub mod sort_options;

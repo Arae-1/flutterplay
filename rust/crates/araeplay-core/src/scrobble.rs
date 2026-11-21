@@ -13,6 +13,7 @@
 
 use std::sync::Arc;
 
+use crate::types::TrackerClockHandle;
 use araeplay_api::SubsonicClient;
 use araeplay_offline::{OfflineMode, WriteQueue};
 #[cfg(test)]
@@ -24,13 +25,19 @@ use tokio::runtime::Handle;
 
 use crate::library::LibraryDb;
 
-/// The clock of the play tracker of the core: the system clock.
-#[cfg(not(test))]
-pub(crate) type CoreTrackerClock = araeplay_playback::SystemTrackerClock;
+/// The clock of the play tracker. The platform gives the clock (`Platform::tracker_clock`); the real clock is the default.
+#[derive(Clone)]
+pub(crate) struct SharedTrackerClock(pub(crate) TrackerClockHandle);
 
-/// The clock of the play tracker of the core: a system clock that runs `factor` times faster (for the tests).
-#[cfg(test)]
-pub(crate) type CoreTrackerClock = ScaledTrackerClock;
+impl TrackerClock for SharedTrackerClock {
+    fn monotonic_ms(&self) -> i64 {
+        self.0.monotonic_ms()
+    }
+
+    fn epoch_ms(&self) -> i64 {
+        self.0.epoch_ms()
+    }
+}
 
 /// The system clock with a monotonic time that runs `factor` times faster. The wall-clock time stays real. It exists only
 /// for the tests (`cfg(test)`), so the product core has no such clock.

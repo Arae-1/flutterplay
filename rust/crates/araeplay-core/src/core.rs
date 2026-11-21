@@ -3,7 +3,7 @@
 //! commands, events of the player, and results of background tasks. A result carries the run number of the attempt that started it,
 //! and the actor drops a result of an old run (`m_connectRun` and `m_run` of the C++ code).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
@@ -50,23 +50,28 @@ use crate::library::LibraryDb;
 use crate::listdiff::ListDiff;
 use crate::lrclib::LrclibClient;
 use crate::lyrics::{LyricsState, OfflineLyricsFetcher};
+use crate::playlist_writes::{self, PlaylistAnswer};
+use crate::queries::fetch_songs;
 use crate::queue_filler::{QueueFiller, bare_song_ids, filled, is_bare, lookup_songs};
 use crate::queue_sync::SyncTimers;
 use crate::quit::{QUIT_WAIT, QuitStep, QuitWait};
 #[cfg(test)]
+#[cfg(test)]
 use crate::scrobble::ScaledTrackerClock;
-use crate::scrobble::{CoreTrackerClock, ScrobbleAction, ScrobbleTarget, Scrobbler};
+use crate::scrobble::{ScrobbleAction, ScrobbleTarget, Scrobbler, SharedTrackerClock};
 use crate::similar::{SIMILAR_SONG_COUNT, similar_queue};
 use crate::stream_urls::{STREAM_BIT_RATES, normalized_http_url};
 use crate::sync::{LibrarySync, STATE_SYNCED_AT, SyncEvent, now_iso_utc};
 use crate::types::{
     Command, CoreConfig, CoreError, DownloadsState, EqualizerState, ErrorCode, FoundGroup,
     FoundGroupStatus, GroupClock, GroupEvent, GroupMember, GroupQueueItem, GroupRole, GroupSong,
-    GroupState, GroupSuggestion, MarkChange, MarkFailure, Notice, NoticeCode, OfflineKind,
+    GroupState, GroupSuggestion, Mark, MarkChange, MarkFailure, Notice, NoticeCode, OfflineKind,
     OfflineState, PinError, PinFailure, PinKind, PinRequest, Platform, PlayerError,
     PlayerErrorCode, PlayerState, ReplayGainSettings, ScrobbleState, SessionPhase, SessionState,
-    SleepTimerState, SongDetails, StoredOfflineSettings, SyncPhase, Update,
+    SleepTimerState, SongDetails, StoredOfflineSettings, SyncPhase, TrackerClockHandle, Update,
+    WriteTimings,
 };
+use crate::types::{PlaylistEvent, PlaylistExport, PlaylistExportError};
 
 /// The seconds between two writes of the queue to the server while a song plays, if the user sets none.
 const DEFAULT_QUEUE_WRITE_INTERVAL: i32 = 15;
@@ -191,28 +196,7 @@ impl Core {
     /// # Panics
     /// Panics when the operating system cannot start the threads of the runtime.
     pub fn start(config: CoreConfig, platform: Platform) -> (Core, UpdateStream) {
-        Self::start_with_clock(config, platform, CoreTrackerClock::default())
-    }
-
-    /// Like `start`, with a play tracker that counts the song time `factor` times faster than the real time. A song counts as
-    /// a play after a short real time then. The function exists only in the tests.
-    ///
-    /// # Panics
-    /// Panics when the operating system cannot start the threads of the runtime.
-    #[cfg(test)]
-    pub fn start_with_fast_tracker(
-        config: CoreConfig,
-        platform: Platform,
-        factor: u32,
-    ) -> (Core, UpdateStream) {
-        Self::start_with_clock(config, platform, ScaledTrackerClock::new(factor))
-    }
-
-    fn start_with_clock(
-        config: CoreConfig,
-        platform: Platform,
-        tracker_clock: CoreTrackerClock,
-    ) -> (Core, UpdateStream) {
+        let write_timings = config.write_timings;
         let runtime = Builder::new_multi_thread()
             .worker_threads(config.worker_threads.max(1))
             .thread_name("araeplay-core")
@@ -360,7 +344,10 @@ impl Core {
             manager.start();
             Some(manager)
         });
-        let scrobbler = Scrobbler::new(tracker_clock, controller.engine_speed());
+        let scrobbler = Scrobbler::new(
+            SharedTrackerClock(platform.tracker_clock.clone()),
+            controller.engine_speed(),
+        );
         let controller = SharedController::new(controller);
         let wake_sender = commands.clone();
         let group_control = GroupControl::new(
@@ -464,7 +451,8 @@ impl Core {
             equalizer_sent: None,
             sleep: SleepTimer::new(),
             sleep_sent: None,
-            origin: Instant::now(),
+            sleep_clock: platform.sleep_clock.clone(),
+            write_timings,
             stop_flag_seen: false,
             sleep_tick: None,
             sleep_tick_run: 0,
@@ -484,6 +472,9 @@ impl Core {
             similar_run: 0,
             queue_filler: QueueFiller::default(),
             player_error: None,
+            resolving: None,
+            resolve_run: 0,
+            deferred: VecDeque::new(),
         };
         runtime.spawn(async move {
             actor.start();
@@ -504,6 +495,39 @@ impl Core {
                 receiver: update_receiver,
             },
         )
+    }
+
+    /// Like `start`, with a play tracker that counts the song time `factor` times faster than the real time. A song counts as
+    /// a play after a short real time then. The function exists only in the tests.
+    ///
+    /// # Panics
+    /// Panics when the operating system cannot start the threads of the runtime.
+    #[cfg(test)]
+    pub fn start_with_fast_tracker(
+        config: CoreConfig,
+        platform: Platform,
+        factor: u32,
+    ) -> (Core, UpdateStream) {
+        let platform = Platform {
+            tracker_clock: Arc::new(ScaledTrackerClock::new(factor)),
+            ..platform
+        };
+        Self::start(config, platform)
+    }
+
+    /// Stop the sends of the write queue, and wait for the plays that are in flight. The wait ends after 2 seconds at most. The core
+    /// keeps running, and the queue of the play is not written (`Scrobbler::shutdown` of the C++ class). Wait for the answer.
+    pub async fn wait_for_scrobbles(&self) {
+        let (done, finished) = oneshot::channel();
+        if self
+            .inner
+            .commands
+            .send(Msg::ScrobblesShutdown(done))
+            .is_ok()
+        {
+            // A dropped sender means that the actor has ended. Then nothing is left to wait for.
+            let _ = finished.await;
+        }
     }
 
     /// Prepare the end of the program. The core writes the play queue at once, stops the retries of the write queue, and waits for the
@@ -551,6 +575,8 @@ enum Msg {
     Command(Command),
     /// The program ends. The sender gets a value when the core is ready for it.
     Shutdown(oneshot::Sender<()>),
+    /// The end of the scrobbles only (`Core::wait_for_scrobbles`).
+    ScrobblesShutdown(oneshot::Sender<()>),
     /// The time limit of a wait of the end of the program has passed. The number tells which wait.
     QuitTimeout(u64),
     Engine(DeckId, EngineEvent),
@@ -613,6 +639,15 @@ enum Msg {
         epoch: u64,
         requested: Vec<String>,
         details: SongDetails,
+    },
+    /// The lookup of the songs of a command ended. `found` has the cache answers in the order of `ids`. `answers` has the server answers.
+    SongsFetched {
+        epoch: u64,
+        run: u64,
+        action: SongsAction,
+        ids: Vec<String>,
+        found: Vec<Option<Song>>,
+        answers: Vec<(String, Option<Song>)>,
     },
     /// The step timer of the sleep timer ticks.
     SleepTick(u64),
@@ -695,11 +730,20 @@ enum Msg {
         epoch: u64,
         result: ApiResult<()>,
     },
-    /// A mark was refused. `previous` is the value from before.
+    /// The answer of a playlist write (see `playlist_writes`).
+    PlaylistDone {
+        epoch: u64,
+        answer: PlaylistAnswer,
+    },
+    /// The answer of `Command::PlaylistExport`.
+    PlaylistExported {
+        epoch: u64,
+        export: PlaylistExport,
+    },
+    /// A mark was refused. The failure holds the value from before.
     MarkFailed {
         epoch: u64,
         failure: MarkFailure,
-        previous: Mark,
     },
 }
 
@@ -708,12 +752,6 @@ enum RadioChange {
     Created,
     Updated(String),
     Deleted(String),
-}
-
-/// The value of a mark: a time stamp text for a star, a number for a rating.
-enum Mark {
-    Star(String),
-    Rating(i32),
 }
 
 /// Gives the events of one deck of the player to the actor.
@@ -994,7 +1032,7 @@ struct Actor {
     move_progress: MoveProgress,
     async_runtime: Arc<dyn AsyncRuntime>,
     lrclib: Option<Arc<LrclibClient>>,
-    scrobbler: Scrobbler<CoreTrackerClock>,
+    scrobbler: Scrobbler<SharedTrackerClock>,
     scrobble_timer: Option<JoinHandle<()>>,
     scrobble_error: Option<CoreError>,
     scrobble_sent: Option<ScrobbleState>,
@@ -1004,8 +1042,10 @@ struct Actor {
     equalizer_sent: Option<EqualizerState>,
     sleep: SleepTimer,
     sleep_sent: Option<SleepTimerState>,
-    /// The clock of the sleep timer. It counts from the start of the core.
-    origin: Instant,
+    /// The clock of the sleep timer. The platform gives it (`Platform::sleep_clock`).
+    sleep_clock: TrackerClockHandle,
+    /// The timings of each write queue of a server (`CoreConfig::write_timings`).
+    write_timings: WriteTimings,
     /// The value of the flag "stop after the current song" that the actor knows. A change that it did not make came from outside.
     stop_flag_seen: bool,
     /// The step timer of the sleep timer, and the timer that restores the volume after the pause. Each has a number of the run:
@@ -1037,6 +1077,35 @@ struct Actor {
     queue_filler: QueueFiller,
     /// The last error of the player. It goes when the current song changes or the user dismisses it.
     player_error: Option<PlayerError>,
+    /// The lookup of the songs that a command gives by id, for the ids that the cache lacks. The commands wait while it runs.
+    resolving: Option<u64>,
+    resolve_run: u64,
+    /// The commands that came in during a lookup, in their order.
+    deferred: VecDeque<Command>,
+}
+
+/// The server answers fill the ids that the cache lacks. The result keeps the order of `ids`.
+fn fill_found(
+    ids: &[String],
+    found: Vec<Option<Song>>,
+    answers: Vec<(String, Option<Song>)>,
+) -> Vec<Option<Song>> {
+    let answered: HashMap<String, Song> = answers
+        .into_iter()
+        .filter_map(|(id, song)| song.map(|song| (id, song)))
+        .collect();
+    ids.iter()
+        .zip(found)
+        .map(|(id, song)| song.or_else(|| answered.get(id).cloned()))
+        .collect()
+}
+
+/// What a command does with the songs that it gives by id (see `start_songs`).
+#[derive(Clone, Copy)]
+enum SongsAction {
+    Play { start: usize },
+    Append,
+    PlayNext,
 }
 
 impl Actor {
@@ -1488,6 +1557,10 @@ impl Actor {
                 continue;
             }
             for event in events {
+                // The controller can clear the flag "stop after the current song" and then change the queue (the index), with both
+                // changes in one batch. The timer must see the flag first, as it does when it is told at once. Else a queue change
+                // of the batch disarms it before the flag ends it.
+                self.check_stop_flag();
                 self.on_controller_event(event);
             }
         }
@@ -1501,10 +1574,6 @@ impl Actor {
             self.sleep
                 .on_stop_after_current_changed(flag, self.controller.lock().is_playing());
         }
-    }
-
-    fn now_ms(&self) -> i64 {
-        i64::try_from(self.origin.elapsed().as_millis()).unwrap_or(i64::MAX)
     }
 
     /// Do what the sleep timer asks. The result is true when it asked for something.
@@ -1556,8 +1625,8 @@ impl Actor {
                 | SleepTimerOutput::RemainingChanged(_)
                 | SleepTimerOutput::FadingChanged(_)
                 | SleepTimerOutput::AvailabilityChanged
-                | SleepTimerOutput::LastMinutesChanged(_)
-                | SleepTimerOutput::Finished => {}
+                | SleepTimerOutput::LastMinutesChanged(_) => {}
+                SleepTimerOutput::Finished => self.send(Update::SleepTimerFinished),
             }
         }
         any
@@ -1936,6 +2005,7 @@ impl Actor {
     fn handle(&mut self, message: Msg) {
         match message {
             Msg::Shutdown(done) => self.begin_quit(done),
+            Msg::ScrobblesShutdown(done) => self.begin_scrobbles_quit(done),
             Msg::QuitTimeout(run) if run == self.quit_run => self.advance_quit(true),
             message => {
                 self.handle_message(message);
@@ -1959,6 +2029,19 @@ impl Actor {
         }
         self.run_sync_outputs();
         self.quit = Some(QuitWait::new(done));
+        self.advance_quit(false);
+    }
+
+    /// Stop the sends of the write queue and wait for the plays in flight. The play queue is not written.
+    fn begin_scrobbles_quit(&mut self, done: oneshot::Sender<()>) {
+        if let Some(wait) = &mut self.quit {
+            wait.add_waiter(done);
+            return;
+        }
+        if let Some(target) = self.scrobble_target() {
+            target.writes.close_for_quit();
+        }
+        self.quit = Some(QuitWait::for_scrobbles(done));
         self.advance_quit(false);
     }
 
@@ -2019,7 +2102,25 @@ impl Actor {
 
     fn handle_message(&mut self, message: Msg) {
         match message {
+            // A lookup of songs holds the later commands, so that they keep their order.
+            Msg::Command(command) if self.resolving.is_some() => self.deferred.push_back(command),
             Msg::Command(command) => self.command(command),
+            Msg::SongsFetched {
+                epoch,
+                run,
+                action,
+                ids,
+                found,
+                answers,
+            } if self.resolving == Some(run) => {
+                self.resolving = None;
+                // An answer of another server is dropped.
+                if epoch == self.epoch {
+                    let found = fill_found(&ids, found, answers);
+                    self.apply_songs(action, found);
+                }
+                self.run_deferred();
+            }
             Msg::GroupWake(Wake::Touched) => {}
             Msg::GroupWake(Wake::Transport(call)) => self.group_control.run_transport(call),
             Msg::Group(event) => self.on_group_event(event),
@@ -2115,6 +2216,25 @@ impl Actor {
                 }
                 Err(error) => self.send(Update::RadioStationFailed(error.into())),
             },
+            Msg::PlaylistExported { epoch, export } if epoch == self.epoch => {
+                self.send(Update::PlaylistExport(export));
+            }
+            Msg::PlaylistDone { epoch, answer } if epoch == self.epoch => {
+                if answer.touched {
+                    self.library_changed();
+                }
+                for event in answer.events {
+                    match event {
+                        // The server gave no id: the playlists are read again, as the C++ class does.
+                        Ok(PlaylistEvent::Created { id, name }) if id.is_empty() => {
+                            self.refresh(false);
+                            self.send(Update::PlaylistDone(PlaylistEvent::Created { id, name }));
+                        }
+                        Ok(event) => self.send(Update::PlaylistDone(event)),
+                        Err(error) => self.send(Update::PlaylistFailed(error)),
+                    }
+                }
+            }
             Msg::BareSongsLooked {
                 epoch,
                 requested,
@@ -2134,8 +2254,10 @@ impl Actor {
             },
             Msg::CrossfadeTick => self.controller.lock().on_crossfade_tick(),
             Msg::SleepTick(run) if run == self.sleep_tick_run => {
-                self.sleep
-                    .tick(self.now_ms(), self.controller.lock().is_playing());
+                self.sleep.tick(
+                    self.sleep_clock.monotonic_ms(),
+                    self.controller.lock().is_playing(),
+                );
             }
             Msg::SleepRestore(run) if run == self.sleep_restore_run => {
                 self.sleep.on_restore_timeout();
@@ -2245,11 +2367,7 @@ impl Actor {
                     sync.use_local_copy(queue);
                 }
             }
-            Msg::MarkFailed {
-                epoch,
-                failure,
-                previous,
-            } if epoch == self.epoch => self.undo_mark(failure, &previous),
+            Msg::MarkFailed { epoch, failure } if epoch == self.epoch => self.undo_mark(failure),
             Msg::QueueSaved { epoch, result } if epoch == self.epoch => {
                 if let Some(sync) = &mut self.queue_sync {
                     sync.on_save_finished(result, self.controller.lock().queue());
@@ -2339,10 +2457,7 @@ impl Actor {
             Command::ForgetServer => self.forget_server(),
             Command::ClearPlays => self.clear_plays(),
             Command::Play { song_ids, start } => {
-                let (songs, start) = self.resolve(&song_ids, start);
-                if !songs.is_empty() {
-                    self.controller.lock().play_songs(songs, start);
-                }
+                self.start_songs(SongsAction::Play { start }, song_ids);
             }
             Command::PlayIndex(row) => self.controller.lock().play_index(row),
             Command::DismissPlayerError => self.player_error = None,
@@ -2393,25 +2508,9 @@ impl Actor {
                 self.controller.lock().set_analysis_enabled(enabled);
             }
             Command::RequestAnalysis => self.controller.lock().request_analysis(),
-            Command::QueueAppend { song_ids } => {
-                let (songs, _) = self.resolve(&song_ids, 0);
-                if self.in_group() {
-                    self.with_group(|group| group.enqueue(&songs, Placement::End));
-                } else {
-                    self.controller
-                        .lock()
-                        .mutate_queue(|queue| queue.append(songs));
-                }
-            }
+            Command::QueueAppend { song_ids } => self.start_songs(SongsAction::Append, song_ids),
             Command::QueuePlayNext { song_ids } => {
-                let (songs, _) = self.resolve(&song_ids, 0);
-                if self.in_group() {
-                    self.with_group(|group| group.enqueue(&songs, Placement::AfterCurrent));
-                } else {
-                    self.controller
-                        .lock()
-                        .mutate_queue(|queue| queue.play_next(songs));
-                }
+                self.start_songs(SongsAction::PlayNext, song_ids);
             }
             // In a group the queue of the player mirrors the queue of the group: an edit goes to the group, and the mirror follows.
             Command::QueueRemove { entry_ids } if self.in_group() => {
@@ -2497,8 +2596,8 @@ impl Actor {
                 self.with_group(|group| group.set_latency_offset_ms(offset_ms));
             }
             Command::GroupSuggest { song_id } => {
-                let (songs, _) = self.resolve(&[song_id], 0);
-                if let Some(song) = songs.first() {
+                // Only the cache answers here. The lookup of `start_songs` does not run for this command.
+                if let Some(Some(song)) = self.cached_songs(&[song_id]).first() {
                     self.with_group(|group| group.suggest(song));
                 }
             }
@@ -2572,13 +2671,37 @@ impl Actor {
                 stream_url,
                 home_page_url,
             } => self.update_radio_station(id, &name, &stream_url, &home_page_url),
+            Command::PlaylistCreate {
+                name,
+                public,
+                song_ids,
+            } => self.playlist_create(&name, public, song_ids),
+            Command::PlaylistRename { id, name } => self.playlist_rename(id, &name),
+            Command::PlaylistSetPublic { id, public } => self.playlist_set_public(id, public),
+            Command::PlaylistAddSongs { id, song_ids } => self.playlist_add_songs(id, song_ids),
+            Command::PlaylistRemoveAt { id, row } => self.playlist_remove_at(id, row),
+            Command::PlaylistMove { id, from, to } => self.playlist_move(id, from, to),
+            Command::PlaylistDelete { id } => self.playlist_delete(id),
+            Command::PlaylistCreateFromQueue { name, public } => {
+                let song_ids = self
+                    .controller
+                    .lock()
+                    .queue()
+                    .songs()
+                    .into_iter()
+                    .map(|song| song.id)
+                    .filter(|id| !id.is_empty())
+                    .collect();
+                self.playlist_create(&name, public, song_ids);
+            }
+            Command::PlaylistExport { id, file } => self.playlist_export(id, file),
             Command::DeleteRadioStation { id } => self.delete_radio_station(id),
             Command::PlayBookmark { song, position_ms } => self.play_bookmark(*song, position_ms),
             Command::PlaySimilar { id, seed } => self.play_similar(id, seed),
             Command::StartSleepTimer { minutes } => {
                 self.sleep.start_minutes(
                     minutes,
-                    self.now_ms(),
+                    self.sleep_clock.monotonic_ms(),
                     self.controller.lock().is_playing(),
                 );
             }
@@ -2588,8 +2711,10 @@ impl Actor {
             }
             Command::CancelSleepTimer => self.sleep.cancel(),
             Command::ToggleSleepTimer => {
-                self.sleep
-                    .toggle(self.now_ms(), self.controller.lock().is_playing());
+                self.sleep.toggle(
+                    self.sleep_clock.monotonic_ms(),
+                    self.controller.lock().is_playing(),
+                );
             }
             Command::SetCrossfadeSeconds(seconds) => {
                 self.controller.lock().set_crossfade_seconds(seconds)
@@ -2674,37 +2799,113 @@ impl Actor {
         }
     }
 
-    /// The songs of the library cache for the ids, in the order of the ids. An id without a song has no place in the list.
-    /// `start` is the row in the list of ids. The result gives the row in the list of songs.
-    /// The read is one indexed query. It runs here, so that the next command sees the queue that this one made.
-    fn resolve(&self, ids: &[String], start: usize) -> (Vec<Song>, usize) {
-        let Some(library) = self
+    /// The songs of the library cache for the ids. The result has one entry for each id, in the order of the ids. A cache that
+    /// cannot be read gives no songs. The read is one indexed query. It runs here.
+    fn cached_songs(&self, ids: &[String]) -> Vec<Option<Song>> {
+        let requested = ids.to_vec();
+        let found: HashMap<String, Song> = self
             .server
             .as_ref()
             .and_then(|server| server.library.clone())
-        else {
-            return (Vec::new(), 0);
-        };
-        let requested = ids.to_vec();
-        let Ok(found) = library.run_now(move |store| store.songs_by_ids(&requested)) else {
-            return (Vec::new(), 0);
-        };
-        let mut by_id: HashMap<String, Song> = found
+            .and_then(|library| {
+                library
+                    .run_now(move |store| store.songs_by_ids(&requested))
+                    .ok()
+            })
+            .unwrap_or_default()
             .into_iter()
             .map(|song| (song.id.clone(), song))
             .collect();
+        ids.iter().map(|id| found.get(id).cloned()).collect()
+    }
+
+    /// Start a command that gives its songs by id. The cache answers first. The ids that the cache lacks go to the server, at most 4
+    /// calls at the same time. Offline or without a server the ids that the cache lacks are dropped. A lookup holds the later commands
+    /// until it ends (see `handle_message`).
+    fn start_songs(&mut self, action: SongsAction, ids: Vec<String>) {
+        let found = self.cached_songs(&ids);
+        let mut seen = HashSet::new();
+        let missing: Vec<String> = ids
+            .iter()
+            .zip(&found)
+            .filter(|(_, song)| song.is_none())
+            .map(|(id, _)| id.clone())
+            .filter(|id| seen.insert(id.clone()))
+            .collect();
+        let offline = self
+            .offline
+            .as_ref()
+            .is_some_and(|offline| offline.is_offline());
+        let subsonic = match &self.server {
+            Some(server) if !missing.is_empty() && !offline => Arc::clone(&server.subsonic),
+            _ => {
+                self.apply_songs(action, found);
+                return;
+            }
+        };
+        self.resolve_run += 1;
+        self.resolving = Some(self.resolve_run);
+        let (commands, epoch, run) = (self.commands.clone(), self.epoch, self.resolve_run);
+        self.handle.spawn(async move {
+            let answers = fetch_songs(&subsonic, missing).await;
+            let _ = commands.send(Msg::SongsFetched {
+                epoch,
+                run,
+                action,
+                ids,
+                found,
+                answers,
+            });
+        });
+    }
+
+    /// Run the commands that waited for a lookup, in their order. A command that starts a lookup ends the run.
+    fn run_deferred(&mut self) {
+        while self.resolving.is_none() {
+            let Some(command) = self.deferred.pop_front() else {
+                break;
+            };
+            self.command(command);
+        }
+    }
+
+    /// Apply a command to its songs. An id without a song is left out, and the start row moves back by the songs that are left out
+    /// before it (the row counts the ids, the play counts the songs).
+    fn apply_songs(&mut self, action: SongsAction, found: Vec<Option<Song>>) {
         let mut songs = Vec::new();
         let mut new_start = 0;
-        for (row, id) in ids.iter().enumerate() {
-            let song = by_id.get(id).cloned().or_else(|| by_id.remove(id));
+        for (row, song) in found.into_iter().enumerate() {
             if let Some(song) = song {
-                if row < start {
+                if let SongsAction::Play { start } = action
+                    && row < start
+                {
                     new_start += 1;
                 }
                 songs.push(song);
             }
         }
-        (songs, new_start)
+        match action {
+            SongsAction::Play { .. } => {
+                if !songs.is_empty() {
+                    self.controller.lock().play_songs(songs, new_start);
+                }
+            }
+            // In a group the songs go to the group, and the queue of the player follows it.
+            SongsAction::Append if self.in_group() => {
+                self.with_group(|group| group.enqueue(&songs, Placement::End));
+            }
+            SongsAction::Append => self
+                .controller
+                .lock()
+                .mutate_queue(|queue| queue.append(songs)),
+            SongsAction::PlayNext if self.in_group() => {
+                self.with_group(|group| group.enqueue(&songs, Placement::AfterCurrent));
+            }
+            SongsAction::PlayNext => self
+                .controller
+                .lock()
+                .mutate_queue(|queue| queue.play_next(songs)),
+        }
     }
 
     fn set_form(&mut self, profile: ServerProfile) {
@@ -3024,6 +3225,7 @@ impl Actor {
             Arc::clone(&offline),
             Arc::clone(&self.async_runtime),
         );
+        writes.set_timings(self.write_timings.retry_delay_ms, self.write_timings.gap_ms);
         let (epoch, commands) = (self.epoch, self.commands.clone());
         let sender = commands.clone();
         writes.add_listener(Arc::new(move |event| {
@@ -3079,8 +3281,8 @@ impl Actor {
                             kind,
                             item_id,
                             error: error.into(),
+                            previous: Mark::Star(previous),
                         },
-                        previous: Mark::Star(previous),
                     });
                 }
             });
@@ -3105,8 +3307,8 @@ impl Actor {
                             kind: ItemKind::Song,
                             item_id,
                             error: error.into(),
+                            previous: Mark::Rating(previous),
                         },
-                        previous: Mark::Rating(previous),
                     });
                 }
             });
@@ -3128,7 +3330,7 @@ impl Actor {
     }
 
     /// Put the earlier value back into the copies in the queue and into the library cache, and tell the UI.
-    fn undo_mark(&mut self, failure: MarkFailure, previous: &Mark) {
+    fn undo_mark(&mut self, failure: MarkFailure) {
         let Some(library) = self
             .server
             .as_ref()
@@ -3137,10 +3339,9 @@ impl Actor {
             return;
         };
         let (kind, id) = (failure.kind, failure.item_id.clone());
-        match previous {
+        match failure.previous.clone() {
             Mark::Star(starred_at) => {
-                self.apply_star(kind, &id, starred_at);
-                let starred_at = starred_at.clone();
+                self.apply_star(kind, &id, &starred_at);
                 self.touch_library(async move {
                     let _ = library
                         .run(move |store| store.set_starred_at(kind, &id, &starred_at))
@@ -3148,8 +3349,7 @@ impl Actor {
                 });
             }
             Mark::Rating(rating) => {
-                self.apply_rating(&id, *rating);
-                let rating = *rating;
+                self.apply_rating(&id, rating);
                 self.touch_library(async move {
                     let _ = library
                         .run(move |store| store.set_song_rating(&id, rating))
@@ -3187,13 +3387,18 @@ impl Actor {
 
     /// The client of the server for a call that changes data on the server. In offline mode the core sends a notice.
     fn client_for_write(&self) -> Option<Arc<SubsonicClient>> {
+        self.client_for_write_with(NoticeCode::OfflineNotPossible)
+    }
+
+    /// The same check as `client_for_write`. The caller picks the notice for the offline case.
+    fn client_for_write_with(&self, offline_notice: NoticeCode) -> Option<Arc<SubsonicClient>> {
         let server = self.server.as_ref()?;
         if self
             .offline
             .as_ref()
             .is_none_or(|offline| offline.is_offline())
         {
-            self.notice(NoticeCode::OfflineNotPossible, String::new());
+            self.notice(offline_notice, String::new());
             return None;
         }
         Some(Arc::clone(&server.subsonic))
@@ -3264,6 +3469,155 @@ impl Actor {
             normalized
         };
         Some((name, stream_url, home_page_url))
+    }
+
+    /// The writer of a playlist call. None without a server, without a cache, or offline (the notice of the offline mode is sent).
+    fn playlist_writer(&self) -> Option<playlist_writes::Writer> {
+        let library = self.server.as_ref()?.library.clone()?;
+        let client = self.client_for_write()?;
+        Some(playlist_writes::Writer {
+            client,
+            library: Some(library),
+        })
+    }
+
+    /// Run a playlist write on the runtime. Its answer comes back to the actor as `Msg::PlaylistDone`.
+    fn playlist_spawn(
+        &self,
+        call: impl Future<Output = playlist_writes::PlaylistAnswer> + Send + 'static,
+    ) {
+        let (commands, epoch) = (self.commands.clone(), self.epoch);
+        self.handle.spawn(async move {
+            let answer = call.await;
+            let _ = commands.send(Msg::PlaylistDone { epoch, answer });
+        });
+    }
+
+    fn playlist_user_name(&self) -> String {
+        self.server
+            .as_ref()
+            .map(|server| server.profile.user_name.clone())
+            .unwrap_or_default()
+    }
+
+    fn playlist_create(&self, name: &str, public: bool, song_ids: Vec<String>) {
+        let name = name.trim().to_owned();
+        if name.is_empty() {
+            return;
+        }
+        let Some(writer) = self.playlist_writer() else {
+            return;
+        };
+        let user_name = self.playlist_user_name();
+        self.playlist_spawn(playlist_writes::create(
+            writer, user_name, name, public, song_ids,
+        ));
+    }
+
+    fn playlist_rename(&self, id: String, name: &str) {
+        let name = name.trim().to_owned();
+        if id.is_empty() || name.is_empty() {
+            return;
+        }
+        let Some(writer) = self.playlist_writer() else {
+            return;
+        };
+        self.playlist_spawn(playlist_writes::rename(writer, id, name));
+    }
+
+    fn playlist_set_public(&self, id: String, public: bool) {
+        if id.is_empty() {
+            return;
+        }
+        let Some(writer) = self.playlist_writer() else {
+            return;
+        };
+        self.playlist_spawn(playlist_writes::set_public(writer, id, public));
+    }
+
+    fn playlist_add_songs(&self, id: String, song_ids: Vec<String>) {
+        if id.is_empty() || song_ids.is_empty() {
+            return;
+        }
+        let Some(writer) = self.playlist_writer() else {
+            return;
+        };
+        self.playlist_spawn(playlist_writes::add_songs(writer, id, song_ids));
+    }
+
+    fn playlist_remove_at(&self, id: String, row: usize) {
+        if id.is_empty() {
+            return;
+        }
+        let Some(writer) = self.playlist_writer() else {
+            return;
+        };
+        self.playlist_spawn(playlist_writes::remove_at(writer, id, row));
+    }
+
+    fn playlist_move(&self, id: String, from: usize, to: usize) {
+        if id.is_empty() || from == to {
+            return;
+        }
+        let Some(writer) = self.playlist_writer() else {
+            return;
+        };
+        self.playlist_spawn(playlist_writes::move_song(writer, id, from, to));
+    }
+
+    /// Encode the playlist in the cache. The code goes to the file, or to the UI for the clipboard.
+    fn playlist_export(&self, id: String, file: Option<String>) {
+        if id.is_empty() {
+            return;
+        }
+        let Some(library) = self
+            .server
+            .as_ref()
+            .and_then(|server| server.library.clone())
+        else {
+            return;
+        };
+        let (commands, epoch) = (self.commands.clone(), self.epoch);
+        self.handle.spawn(async move {
+            let stored = library
+                .run(move |store| {
+                    let name = store
+                        .playlist_by_id(&id)?
+                        .map(|row| row.name)
+                        .unwrap_or_default();
+                    Ok((name, store.playlist_song_ids(&id)?))
+                })
+                .await;
+            let Ok((name, ids)) = stored else {
+                return;
+            };
+            let export = match araeplay_queue::QueueCode::encode_playlist(&name, &ids) {
+                Err(error) => PlaylistExport::Failed(PlaylistExportError::Code(error)),
+                Ok(code) => match file {
+                    None => PlaylistExport::Copied { name, code },
+                    Some(path) => {
+                        match araeplay_queue::QueueCode::write_file(
+                            std::path::Path::new(&path),
+                            &code,
+                        ) {
+                            Ok(()) => PlaylistExport::Saved { path },
+                            Err(_) => PlaylistExport::Failed(PlaylistExportError::FileWrite),
+                        }
+                    }
+                },
+            };
+            let _ = commands.send(Msg::PlaylistExported { epoch, export });
+        });
+    }
+
+    fn playlist_delete(&self, id: String) {
+        if id.is_empty() {
+            return;
+        }
+        let Some(writer) = self.playlist_writer() else {
+            return;
+        };
+        self.playlist_spawn(playlist_writes::delete(writer, id));
     }
 
     fn create_radio_station(&self, name: &str, stream_url: &str, home_page_url: &str) {
@@ -3403,12 +3757,13 @@ impl Actor {
     }
 
     /// "Play similar": ask the server for the songs that are like `id`. The answer replaces the queue (see `similar_queue`).
-    /// The check of the client and of the offline mode comes first, like the other requests that write to the server.
+    /// The check of the client and of the offline mode comes first, like the other requests that write to the server. Offline, the
+    /// notice is `SimilarOffline`.
     fn play_similar(&mut self, id: String, seed: Option<Box<Song>>) {
         if id.is_empty() {
             return;
         }
-        let Some(client) = self.client_for_write() else {
+        let Some(client) = self.client_for_write_with(NoticeCode::SimilarOffline) else {
             return;
         };
         self.similar_run += 1;

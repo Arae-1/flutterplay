@@ -127,21 +127,46 @@ int main(int argc, char *argv[])
 
     Araeplay::Annotations annotations(&session, &playback, &search);
     AnnotationsForeign::instance = &annotations;
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_ANNOTATIONS)
+    // S15: the Rust annotations object is the QML singleton "Annotations". The C++ object above stays for the C++ glue.
+    Araeplay::Rust::Annotations rustAnnotations;
+    AnnotationsRustForeign::instance = &rustAnnotations;
+#endif
 
     Araeplay::Playlists playlists(&session, &playback);
     PlaylistsForeign::instance = &playlists;
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_PLAYLISTS)
+    // S15: the Rust playlists object is the QML singleton "Playlists". The C++ object above stays for the C++ glue.
+    Araeplay::Rust::Playlists rustPlaylists;
+    PlaylistsRustForeign::instance = &rustPlaylists;
+#endif
 
     Araeplay::Bookmarks bookmarks(&session, &playback);
     BookmarksForeign::instance = &bookmarks;
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_BOOKMARKS)
+    // S15: the Rust bookmarks object is the QML singleton "Bookmarks". The C++ object above stays for the C++ glue.
+    Araeplay::Rust::Bookmarks rustBookmarks;
+    BookmarksRustForeign::instance = &rustBookmarks;
+#endif
 
     Araeplay::RadioStations radioStations(&session, &playback);
     RadioForeign::instance = &radioStations;
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_RADIO)
+    // S16: the Rust radio object is the QML singleton "Radio". The C++ object above stays for the C++ glue.
+    Araeplay::Rust::RadioStations rustRadio;
+    RadioRustForeign::instance = &rustRadio;
+#endif
 
     Araeplay::ListeningStats listeningStats(&session);
     ListeningStatsForeign::instance = &listeningStats;
 
     Araeplay::Scrobbler scrobbler(&session, &playback);
     ScrobblerForeign::instance = &scrobbler;
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SCROBBLER)
+    // S16: the Rust scrobbler is the QML singleton "Scrobbler". The C++ object above stays for the C++ glue.
+    Araeplay::Rust::Scrobbler rustScrobbler;
+    ScrobblerRustForeign::instance = &rustScrobbler;
+#endif
     // After the playback: its shutdown can end a play that counts.
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &scrobbler, &Araeplay::Scrobbler::shutdown);
 
@@ -203,7 +228,16 @@ int main(int argc, char *argv[])
     // Not stored: the timer ends with the application. The shortcut "Sleep Timer" cancels a timer or starts one.
     Araeplay::SleepTimer sleepTimer(&playback);
     SleepTimerForeign::instance = &sleepTimer;
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SLEEPTIMER)
+    // S16: the Rust sleep timer is the QML singleton "SleepTimer". The C++ timer above stays for the C++ glue and gets no shortcut.
+    Araeplay::Rust::SleepTimer rustSleepTimer;
+    SleepTimerRustForeign::instance = &rustSleepTimer;
+    QObject::connect(&shortcuts, &Araeplay::GlobalShortcuts::sleepTimerRequested, &rustSleepTimer, [&rustSleepTimer]() {
+        rustSleepTimer.toggle();
+    });
+#else
     QObject::connect(&shortcuts, &Araeplay::GlobalShortcuts::sleepTimerRequested, &sleepTimer, &Araeplay::SleepTimer::toggle);
+#endif
 
     QQmlApplicationEngine engine;
     engine.addImageProvider(QStringLiteral("cover"), new Araeplay::CoverArtImageProvider(&session));

@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "ui/shim/bookmarks.h"
+
+#include <KLocalizedString>
+
+namespace Araeplay::Shim
+{
+QString bookmarkOfflineText()
+{
+    return i18nc("@info:status", "Not available in offline mode");
+}
+
+QString bookmarkSavedText()
+{
+    return i18nc("@info", "Bookmark saved.");
+}
+
+QString bookmarkDeletedText()
+{
+    return i18nc("@info", "Bookmark deleted.");
+}
+} // namespace Araeplay::Shim

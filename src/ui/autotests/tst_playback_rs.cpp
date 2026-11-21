@@ -297,6 +297,10 @@ private Q_SLOTS:
         waitForLibrary(*f.session);
 
         f.playback->getQueue()->getModes()->setShuffleStyle(Rust::PlaybackModes::PlaybackModesShuffleStyle::ShuffleByAlbum);
+        // The list action reads the style that the core sent back. It waits for the core, as the QML page does.
+        QTRY_COMPARE_WITH_TIMEOUT(f.playback->getQueue()->getModes()->property("shuffleStyle").toInt(),
+                                  static_cast<int>(PlaybackModesEnums::ShuffleByAlbum), 10'000);
+        QTest::qWait(100);
         f.playback->shufflePlay({{QStringLiteral("artistId"), QStringLiteral("ar0")}});
         QTRY_COMPARE_WITH_TIMEOUT(queueOf(f).property("count").toInt(), 12, 10'000);
         const QStringList ids = queueIds(queueOf(f));
@@ -449,17 +453,16 @@ private Q_SLOTS:
         song.id = QStringLiteral("s0-0-1");
         song.bitRate = 128;
         song.durationMs = 30'000;
+        // The commands carry song ids only, so the core takes the bit rate from the library cache. The cache has 900 for every song
+        // of the fake server; the test sets 128 for this song, as the Song value has it.
+        QVERIFY(library_seed_song_bit_rate("s0-0-1", 128));
         f.playback->playSong(QVariant::fromValue(song));
         QTRY_COMPARE_WITH_TIMEOUT(currentId(queueOf(f)), QStringLiteral("s0-0-1"), 10'000);
         reportPosition(f, 500);
         const QString before = currentUrl();
         controllerOf(f).seek(10'000);
         QTRY_VERIFY_WITH_TIMEOUT(controllerOf(f).property("positionMs").toLongLong() >= 9900, 15'000);
-        // GAP (XFAIL): the core takes the bit rate of a song from the library cache. The commands carry song ids only, so the
-        // bit rate 128 of the Song value does not reach the core, and the cache says 900 for this song (above the limit).
-        QEXPECT_FAIL("", "The core takes the bit rate from the library cache; the Song value's bit rate does not reach the core.", Continue);
         QCOMPARE(currentUrl(), before);
-        QEXPECT_FAIL("", "The core takes the bit rate from the library cache; the Song value's bit rate does not reach the core.", Continue);
         QVERIFY(!QUrlQuery(QUrl(currentUrl())).hasQueryItem(QStringLiteral("timeOffset")));
     }
 
@@ -598,11 +601,35 @@ private Q_SLOTS:
         QSignalSpy messages(f.playback.get(), &Rust::Playback::message);
 
         f.playback->playSimilar(QStringLiteral("s0-0-1"), QVariant::fromValue(seedSong(QStringLiteral("s0-0-1"))));
-        QCOMPARE(messages.size(), 1);
+        // The core sends the notice, and the object shows it as the message.
+        QTRY_COMPARE_WITH_TIMEOUT(messages.size(), 1, 10'000);
         QCOMPARE(messages.first().first().toString(), QStringLiteral("Not available in offline mode"));
         QTest::qWait(300);
+        QCOMPARE(messages.size(), 1);
         QVERIFY(server.similarSongsCalls.isEmpty());
         QCOMPARE(queueOf(f).property("count").toInt(), 0);
+    }
+
+    /// A bookmark that the offline mode refuses gives `OfflineNotPossible`. The playback object shows only the notice of similar songs.
+    void offlineBookmarkNoticeIsNotShownAsTheSimilarSongsMessage()
+    {
+        FakeNavidrome server(1, 1, 4);
+        server.similarSongsAvailable = true;
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(*f.session);
+        QVERIFY(f.session->offlineModeOf()->setManualOffline(true));
+        QTRY_VERIFY_WITH_TIMEOUT(f.session->offlineModeOf()->getOffline(), 10'000);
+        QSignalSpy messages(f.playback.get(), &Rust::Playback::message);
+
+        QVERIFY(delete_bookmark_for_test(::rust::Str("s0-0-1")));
+        QTest::qWait(300);
+        QCOMPARE(messages.size(), 0);
+        // The similar-songs request gives its own notice. It shows that the core answered and the object got it.
+        f.playback->playSimilar(QStringLiteral("s0-0-1"));
+        QTRY_COMPARE_WITH_TIMEOUT(messages.size(), 1, 10'000);
+        QCOMPARE(messages.first().first().toString(), QStringLiteral("Not available in offline mode"));
+        QCOMPARE(server.hits(QStringLiteral("/rest/getSimilarSongs2")), 0);
     }
 
     void playSimilarWithAnErrorOfTheServerKeepsTheQueueAndSaysIt()

@@ -6,10 +6,12 @@
 // Links the crate that gives all cxx bridges the same build of cxx. See its Cargo.toml.
 use araeplay_cxx_unify as _;
 
+pub mod annotations;
 pub mod app_entry;
 mod app_shortcuts;
 pub mod artist_info_source;
 pub mod backend;
+pub mod bookmarks;
 pub mod cover;
 pub mod equalizer;
 pub mod home_album_list;
@@ -23,13 +25,17 @@ pub mod play_queue_model;
 pub mod playback;
 pub mod playback_controller;
 pub mod playback_modes;
+pub mod playlists;
 pub mod probe;
 pub mod qt_support;
+pub mod radio;
 pub mod replay_gain;
 pub mod runtime;
 mod scripted_player;
+pub mod scrobbler;
 pub mod search;
 mod silent_player;
+pub mod sleep_timer;
 pub mod song_links;
 pub mod sort_options;
 mod sort_spec;

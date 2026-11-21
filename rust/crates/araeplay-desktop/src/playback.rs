@@ -16,14 +16,14 @@ use std::sync::mpsc::{self, Sender};
 use std::hash::{BuildHasher, Hasher};
 use std::sync::OnceLock;
 
-use araeplay_core::{Command, Core, CoreError, Notice, PageRequest, PlayerError, Update};
+use araeplay_core::{Command, Core, CoreError, Notice, PageRequest, PlayerState, Update};
 use araeplay_desktop_logic::backend::message_of;
 use araeplay_desktop_logic::dispatcher::{Delta, Registration};
 use araeplay_desktop_logic::playback::{
-    FieldIn, MAX_CROSSFADE_SECONDS, MAX_LIST_SONGS, NoticeAction, QUEUE_WRITE_INTERVALS,
-    STREAM_BIT_RATES, ShufflePlan, clamp_crossfade_seconds, error_detail, is_queue_write_interval,
-    is_stream_bit_rate, list_window, notice_action, shuffle_plan, song_from_fields,
-    song_list_window, start_index,
+    FieldIn, MAX_CROSSFADE_SECONDS, MAX_LIST_SONGS, NoticeAction, PlayerMirror,
+    QUEUE_WRITE_INTERVALS, STREAM_BIT_RATES, ShufflePlan, clamp_crossfade_seconds, error_detail,
+    is_queue_write_interval, is_stream_bit_rate, list_window, notice_action, shuffle_plan,
+    song_from_fields, song_list_window, start_index,
 };
 use araeplay_desktop_logic::song_query::{ListKeys, SortValue, song_query_from_list};
 use araeplay_queue::ShuffleStyle;
@@ -40,8 +40,8 @@ use crate::qt_support::variant::VariantMap;
 use crate::runtime;
 use crate::search::block_on_core;
 use ffi::{
-    Equalizer, GroupPlayback, PlayQueueModel, PlaybackController, PlaybackModes, ReplayGain,
-    SongLinks, cannot_play_text, make_equalizer, make_play_queue_model, make_playback_controller,
+    Equalizer, GroupPlayback, PlayQueueModel, PlaybackController, ReplayGain, SongLinks,
+    cannot_play_text, make_equalizer, make_play_queue_model, make_playback_controller,
     make_playback_modes, make_replay_gain, make_song_links, no_similar_songs_text,
     no_song_can_play_text, not_available_offline_text, offline_skipped_text,
     similar_songs_failed_text,
@@ -109,13 +109,6 @@ pub(crate) mod ffi {
             parent: *mut Playback,
             controller: *mut PlaybackController,
         ) -> *mut SongLinks;
-
-        /// The shuffle switch of the queue. False for a null queue.
-        #[rust_name = "queue_shuffles"]
-        unsafe fn queueShuffles(queue: *const PlayQueueModel) -> bool;
-        /// The shuffle style of the modes as the number of the enum (0 random, 1 by album, 2 weighted). 0 for a null object.
-        #[rust_name = "shuffle_style_of"]
-        unsafe fn shuffleStyleOf(modes: *const PlaybackModes) -> i32;
 
         #[rust_name = "is_song"]
         fn isSong(value: &QVariant) -> bool;
@@ -256,16 +249,15 @@ pub struct PlaybackRust {
     queue: *mut PlayQueueModel,
     /// The group is not ported yet (S23). It stays null, as the C++ class has it before the group starts.
     group: *mut GroupPlayback,
-    modes: *mut PlaybackModes,
     /// The equalizer and the ReplayGain options of the player: children that the application shows on its settings page.
     equalizer: *mut Equalizer,
     replay_gain: *mut ReplayGain,
     /// The links of the current song (the artist and the album of the song for the links of the pages).
     current_links: *mut SongLinks,
-    /// True while a server is set up (the session is Ready).
-    has_server: bool,
     /// True in offline mode (the offline state of the core).
     offline: bool,
+    /// The latest player state of the core. The list actions read the shuffle switch and the style from it.
+    player: PlayerMirror,
     max_stream_bit_rate: i32,
     restore_queue: bool,
     queue_write_interval: i32,
@@ -284,12 +276,11 @@ impl Default for PlaybackRust {
             controller: std::ptr::null_mut(),
             queue: std::ptr::null_mut(),
             group: std::ptr::null_mut(),
-            modes: std::ptr::null_mut(),
             equalizer: std::ptr::null_mut(),
             replay_gain: std::ptr::null_mut(),
             current_links: std::ptr::null_mut(),
-            has_server: false,
             offline: false,
+            player: PlayerMirror::default(),
             max_stream_bit_rate: 0,
             restore_queue: true,
             queue_write_interval: 15,
@@ -319,11 +310,9 @@ pub struct PlaybackDelta(Vec<PlaybackFeed>);
 
 #[derive(Debug, Clone, PartialEq)]
 enum PlaybackFeed {
-    /// A server is set up (`true`) or not.
-    Server(bool),
     Offline(bool),
-    /// The player state: the error of the player, or no error.
-    Player(Option<PlayerError>),
+    /// The player state: the error of the player, the shuffle, and the style.
+    Player(Box<PlayerState>),
     Notice(Notice),
     SimilarFailed(CoreError),
 }
@@ -336,11 +325,8 @@ impl Delta for PlaybackDelta {
 
 fn playback_delta(update: &Update) -> Option<PlaybackDelta> {
     let feed = match update {
-        Update::Session(state) => {
-            PlaybackFeed::Server(state.phase == araeplay_core::SessionPhase::Ready)
-        }
         Update::Offline(state) => PlaybackFeed::Offline(state.is_offline()),
-        Update::Player(state) => PlaybackFeed::Player(state.error.clone()),
+        Update::Player(state) => PlaybackFeed::Player(Box::new(state.clone())),
         Update::Notice(notice) => {
             notice_action(notice)?;
             PlaybackFeed::Notice(notice.clone())
@@ -354,18 +340,19 @@ fn playback_delta(update: &Update) -> Option<PlaybackDelta> {
 fn apply_feeds(mut object: Pin<&mut Playback>, delta: PlaybackDelta) {
     for feed in delta.0 {
         match feed {
-            PlaybackFeed::Server(has_server) => {
-                CxxQtType::rust_mut(object.as_mut()).get_mut().has_server = has_server;
-            }
             PlaybackFeed::Offline(offline) => {
                 CxxQtType::rust_mut(object.as_mut()).get_mut().offline = offline;
             }
-            PlaybackFeed::Player(error) => {
-                let text = match error {
-                    Some(error) => cannot_play_text(&QString::from(error_detail(&error))),
+            PlaybackFeed::Player(state) => {
+                let text = match &state.error {
+                    Some(error) => cannot_play_text(&QString::from(error_detail(error))),
                     None => QString::default(),
                 };
                 set_error_text(object.as_mut(), text);
+                CxxQtType::rust_mut(object.as_mut())
+                    .get_mut()
+                    .player
+                    .update(*state);
             }
             PlaybackFeed::Notice(notice) => match notice_action(&notice) {
                 Some(NoticeAction::SongsSkipped(count)) => {
@@ -378,6 +365,10 @@ fn apply_feeds(mut object: Pin<&mut Playback>, delta: PlaybackDelta) {
                 }
                 Some(NoticeAction::NoSimilarSongs) => {
                     let text = no_similar_songs_text();
+                    object.as_mut().message(&text);
+                }
+                Some(NoticeAction::NotAvailableOffline) => {
+                    let text = not_available_offline_text();
                     object.as_mut().message(&text);
                 }
                 None => {}
@@ -454,7 +445,7 @@ fn flag_of(map: &VariantMap, name: &str) -> bool {
 }
 
 /// The keys of a list, as the library query takes them (C++ `songQueryFromList`). A shuffle play reads the songs in random order.
-fn list_keys_of(list: &VariantMap, shuffle: bool) -> ListKeys {
+pub(crate) fn list_keys_of(list: &VariantMap, shuffle: bool) -> ListKeys {
     let mut keys = VariantMap::default();
     ffi::list_keys_of(list, &mut keys);
     let sort = if shuffle {
@@ -560,15 +551,6 @@ fn deliver(songs: &[Song], start: i32, mode: ListMode, queue_shuffles: bool, sty
         ListMode::Append => send(Command::QueueAppend {
             song_ids: ids_of(songs),
         }),
-    }
-}
-
-/// The shuffle style of the number of the enum of the modes (see `ffi::shuffle_style_of`).
-fn style_of_number(number: i32) -> ShuffleStyle {
-    match number {
-        1 => ShuffleStyle::ByAlbum,
-        2 => ShuffleStyle::Weighted,
-        _ => ShuffleStyle::Random,
     }
 }
 
@@ -684,14 +666,8 @@ impl Playback {
         let shuffle = mode == ListMode::ShufflePlay;
         let keys = list_keys_of(list, shuffle);
         let offline = state.offline;
-        // The queue and the modes are the objects of this playback, so the switch and the style are read here, at the call.
-        // SAFETY: the queue and the modes are the children of this object. They live as long as it does.
-        let (queue_shuffles, style) = unsafe {
-            (
-                ffi::queue_shuffles(state.queue),
-                style_of_number(ffi::shuffle_style_of(state.modes)),
-            )
-        };
+        // The switch and the style are the latest values of the core, held by this object (see `PlayerMirror`).
+        let (queue_shuffles, style) = (state.player.shuffle(), state.player.shuffle_style());
         let job: ListJob = Box::new(move || {
             let Some(core) = runtime::core() else {
                 return;
@@ -769,26 +745,16 @@ impl Playback {
         }
     }
 
-    /// Play the songs that are like the song of `id`. A seed song comes first. Without a server the call does nothing. In offline mode
-    /// the call tells it and asks nothing (C++ `playSimilar`).
-    fn similar(mut self: Pin<&mut Self>, id: &QString, seed: Option<&QVariant>) {
-        let id = String::from(id);
-        let (has_server, offline) = {
-            let state = self.rust();
-            (state.has_server, state.offline)
-        };
-        if id.is_empty() || !has_server {
-            return;
-        }
-        if offline {
-            let text = not_available_offline_text();
-            self.as_mut().message(&text);
-            return;
-        }
+    /// Play the songs that are like the song of `id`. A seed song comes first. The core decides: without a server it does nothing,
+    /// and in offline mode it sends a notice that this object shows as a message (C++ `playSimilar`).
+    fn similar(self: Pin<&mut Self>, id: &QString, seed: Option<&QVariant>) {
         let seed = seed
             .filter(|value| ffi::is_song(value))
             .map(|value| Box::new(song_of(value)));
-        send(Command::PlaySimilar { id, seed });
+        send(Command::PlaySimilar {
+            id: String::from(id),
+            seed,
+        });
     }
 
     fn play_similar(self: Pin<&mut Self>, id: &QString) {
@@ -828,13 +794,12 @@ impl cxx_qt::Initialize for Playback {
         };
         // SAFETY: `this` is the object in its constructor. The children are made as its children, as the C++ class makes its objects.
         // The modes first: the queue holds them. Each child sets its command forwarder and takes the updates of the core (C++ makers).
-        let (controller, queue, modes, equalizer, replay_gain, current_links) = unsafe {
+        let (controller, queue, equalizer, replay_gain, current_links) = unsafe {
             let modes = make_playback_modes(this);
             let controller = make_playback_controller(this);
             (
                 controller,
                 make_play_queue_model(this, modes),
-                modes,
                 make_equalizer(this),
                 make_replay_gain(this),
                 make_song_links(this, controller),
@@ -845,7 +810,6 @@ impl cxx_qt::Initialize for Playback {
         let state = CxxQtType::rust_mut(self.as_mut()).get_mut();
         state.controller = controller;
         state.queue = queue;
-        state.modes = modes;
         state.equalizer = equalizer;
         state.replay_gain = replay_gain;
         state.current_links = current_links;

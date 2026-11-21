@@ -27,8 +27,10 @@ mod library_changes;
 mod library_queries;
 mod playback_modes;
 mod player_errors;
+mod playlists;
 mod session_state;
 mod similar_songs;
+mod song_lookup;
 mod speed;
 mod star_notice;
 
@@ -162,12 +164,16 @@ struct Harness {
     replay_gain: Option<crate::ReplayGainSettings>,
     equalizer: Option<crate::EqualizerState>,
     sleep: Option<crate::SleepTimerState>,
+    sleep_finished: usize,
     bookmark_changes: usize,
     radio_changes: usize,
     stored_settings: Vec<crate::StoredOfflineSettings>,
     folder_problems: Vec<crate::RootProblem>,
     move_results: Vec<(bool, bool, crate::StorageMoveError)>,
     radio_failures: Vec<crate::CoreError>,
+    playlist_events: Vec<crate::PlaylistEvent>,
+    playlist_failures: Vec<crate::CoreError>,
+    playlist_exports: Vec<crate::PlaylistExport>,
     notice_details: Vec<(crate::NoticeCode, String)>,
     bookmark_failures: Vec<crate::CoreError>,
     similar_failures: Vec<crate::CoreError>,
@@ -324,6 +330,8 @@ impl Harness {
         let directory = tempfile::tempdir().expect("temporary directory");
         let paths = Arc::new(TempPaths(directory.path().to_path_buf()));
         let platform = Platform {
+            tracker_clock: crate::system_tracker_clock(),
+            sleep_clock: crate::system_tracker_clock(),
             paths,
             secrets: Arc::new(MemorySecrets(Mutex::default())),
             player,
@@ -349,12 +357,16 @@ impl Harness {
             replay_gain: None,
             equalizer: None,
             sleep: None,
+            sleep_finished: 0,
             bookmark_changes: 0,
             radio_changes: 0,
             stored_settings: Vec::new(),
             folder_problems: Vec::new(),
             move_results: Vec::new(),
             radio_failures: Vec::new(),
+            playlist_events: Vec::new(),
+            playlist_failures: Vec::new(),
+            playlist_exports: Vec::new(),
             notice_details: Vec::new(),
             bookmark_failures: Vec::new(),
             similar_failures: Vec::new(),
@@ -417,9 +429,13 @@ impl Harness {
                 }) => self.move_results.push((ok, cancelled, error)),
                 Some(Update::RadioStationsChanged) => self.radio_changes += 1,
                 Some(Update::RadioStationFailed(error)) => self.radio_failures.push(error),
+                Some(Update::PlaylistDone(event)) => self.playlist_events.push(event),
+                Some(Update::PlaylistFailed(error)) => self.playlist_failures.push(error),
+                Some(Update::PlaylistExport(export)) => self.playlist_exports.push(export),
                 Some(Update::BookmarkFailed(error)) => self.bookmark_failures.push(error),
                 Some(Update::SimilarSongsFailed(error)) => self.similar_failures.push(error),
                 Some(Update::SleepTimer(state)) => self.sleep = Some(state),
+                Some(Update::SleepTimerFinished) => self.sleep_finished += 1,
                 Some(Update::Equalizer(state)) => self.equalizer = Some(state),
                 Some(Update::Group(state)) => self.group = state,
                 Some(Update::GroupEvent(event)) => self.group_events.push(event),
@@ -595,6 +611,8 @@ fn a_refused_star_puts_the_earlier_value_back_and_tells_the_ui() {
         (MarkChange::Star, ItemKind::Song, "s2")
     );
     assert_eq!(failure.error.code, crate::ErrorCode::Api(ErrorKind::Server));
+    // The failure carries the value that the core put back: the star was empty before.
+    assert_eq!(failure.previous, crate::Mark::Star(String::new()));
     harness.until("the earlier value", |h| {
         song_of_row(h, 1).starred_at.is_empty()
     });
@@ -612,6 +630,7 @@ fn a_refused_rating_puts_the_earlier_value_back() {
     });
     harness.until("the refusal", |h| !h.failures.is_empty());
     assert_eq!(harness.failures[0].change, MarkChange::Rating);
+    assert_eq!(harness.failures[0].previous, crate::Mark::Rating(0));
     harness.until("the earlier value", |h| song_of_row(h, 0).rating == 0);
 }
 
@@ -705,6 +724,8 @@ fn no_server_gives_a_failed_lookup() {
     let transport = RecordingTransport::ok();
     let directory = tempfile::tempdir().expect("temporary directory");
     let platform = Platform {
+        tracker_clock: crate::system_tracker_clock(),
+        sleep_clock: crate::system_tracker_clock(),
         paths: Arc::new(TempPaths(directory.path().to_path_buf())),
         secrets: Arc::new(MemorySecrets(Mutex::default())),
         player: Box::new(|events| Arc::new(SilentPlayer(events))),
@@ -1217,6 +1238,41 @@ fn a_sleep_timer_at_the_end_of_the_song_stops_the_playback_and_ends() {
 }
 
 #[test]
+fn a_sleep_timer_that_ends_sends_one_finished_update_and_a_cancel_does_not() {
+    use crate::SleepTimerMode;
+
+    let transport = RecordingTransport::ok();
+    transport.route("getPlayQueue", &play_queue_answer(&["s1", "s2"], "s1", 0));
+    let (mut harness, calls) = Harness::connected_recording(transport, &[], PlayerCaps::default());
+    harness.until("the restored queue", |h| h.queue.len() == 2);
+    harness.core.send(Command::PlayIndex(0));
+    harness.until("the first song", |_| !last_load_url(&calls).is_empty());
+    let events = engine_events(&calls);
+    events.state(EngineState::Ready);
+    harness.until("playing", |h| h.player.playing);
+    harness
+        .core
+        .send(Command::StartSleepTimerAtEnd(SleepTimerMode::EndOfSong));
+    harness.until("the mode", |h| {
+        sleep_mode(h) == Some(SleepTimerMode::EndOfSong)
+    });
+    events.state(EngineState::Ended);
+    harness.until("the finished update", |h| h.sleep_finished == 1);
+    assert_eq!(harness.sleep_finished, 1);
+    // The controller cleared the flag at the end, so the timer does not set it again.
+    harness.until("the flag is clear", |h| !h.player.stop_after_current);
+
+    // A timer that the user cancels ends without the finished update.
+    harness.core.send(Command::StartSleepTimer { minutes: 5 });
+    harness.until("the time timer", |h| {
+        sleep_mode(h) == Some(SleepTimerMode::Time)
+    });
+    harness.core.send(Command::CancelSleepTimer);
+    harness.until("cancelled", |h| sleep_mode(h) == Some(SleepTimerMode::Off));
+    assert_eq!(harness.sleep_finished, 1);
+}
+
+#[test]
 fn a_sleep_timer_at_the_end_of_the_queue_waits_for_the_last_song() {
     use crate::SleepTimerMode;
 
@@ -1693,6 +1749,8 @@ fn the_end_of_the_program_waits_only_two_seconds_for_the_write() {
 fn the_end_of_the_program_without_a_server_does_not_wait() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let platform = Platform {
+        tracker_clock: crate::system_tracker_clock(),
+        sleep_clock: crate::system_tracker_clock(),
         paths: Arc::new(TempPaths(directory.path().to_path_buf())),
         secrets: Arc::new(MemorySecrets(Mutex::default())),
         player: Box::new(|events| Arc::new(SilentPlayer(events))),
@@ -1766,6 +1824,8 @@ fn a_cover_comes_from_the_server_once_and_then_from_the_cache_directory() {
 fn a_cover_without_a_server_is_an_error() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let platform = Platform {
+        tracker_clock: crate::system_tracker_clock(),
+        sleep_clock: crate::system_tracker_clock(),
         paths: Arc::new(TempPaths(directory.path().to_path_buf())),
         secrets: Arc::new(MemorySecrets(Mutex::default())),
         player: Box::new(|events| Arc::new(SilentPlayer(events))),

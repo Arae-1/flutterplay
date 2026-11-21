@@ -152,10 +152,14 @@ impl Client {
                     | Update::StreamInfo(_)
                     | Update::Levels(_)
                     | Update::SleepTimer(_)
+                    | Update::SleepTimerFinished
                     | Update::BookmarksChanged
                     | Update::BookmarkFailed(_)
                     | Update::RadioStationsChanged
                     | Update::RadioStationFailed(_)
+                    | Update::PlaylistDone(_)
+                    | Update::PlaylistFailed(_)
+                    | Update::PlaylistExport(_)
                     | Update::SimilarSongsFailed(_)
                     | Update::Group(_)
                     | Update::GroupEvent(_)
@@ -199,6 +203,8 @@ fn start(paths: Arc<TempPaths>, secrets: Arc<MemorySecrets>) -> Setup {
     let slot: Arc<OnceLock<Arc<FakePlayer>>> = Arc::new(OnceLock::new());
     let factory_slot = Arc::clone(&slot);
     let platform = Platform {
+        tracker_clock: araeplay_core::system_tracker_clock(),
+        sleep_clock: araeplay_core::system_tracker_clock(),
         paths: paths.clone(),
         secrets,
         player: Box::new(move |events| {

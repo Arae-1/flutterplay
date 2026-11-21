@@ -43,8 +43,8 @@ pub(crate) struct LibrarySync {
     pub emit: Box<dyn Fn(SyncEvent) + Send + Sync>,
 }
 
-/// The time as `QDateTime::toString(Qt::ISODate)` writes it for UTC.
-pub(crate) fn now_iso_utc() -> String {
+/// The time as `QDateTime::toString(Qt::ISODate)` writes it for UTC. The stars of the library use this text.
+pub fn now_iso_utc() -> String {
     let seconds = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs() as i64);

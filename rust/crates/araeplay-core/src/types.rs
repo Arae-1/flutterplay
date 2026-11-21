@@ -32,11 +32,32 @@ use crate::listdiff::ListDiff;
 pub struct CoreConfig {
     /// The number of threads of the runtime that the core owns.
     pub worker_threads: usize,
+    /// The timings of the write queue of the server (the scrobbles and the other writes). The product uses the defaults.
+    pub write_timings: WriteTimings,
 }
 
 impl Default for CoreConfig {
     fn default() -> Self {
-        Self { worker_threads: 2 }
+        Self {
+            worker_threads: 2,
+            write_timings: WriteTimings::default(),
+        }
+    }
+}
+
+/// The timings of the write queue: the wait after a connection failure, and the pause between two sent writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WriteTimings {
+    pub retry_delay_ms: u64,
+    pub gap_ms: u64,
+}
+
+impl Default for WriteTimings {
+    fn default() -> Self {
+        Self {
+            retry_delay_ms: araeplay_offline::WriteQueue::RETRY_DELAY_MS,
+            gap_ms: araeplay_offline::WriteQueue::GAP_MS,
+        }
     }
 }
 
@@ -69,6 +90,18 @@ pub struct Platform {
     pub transport: Option<Arc<dyn HttpTransport>>,
     /// The group. Without it the device cannot host a group and cannot join one.
     pub group: Option<GroupPlatform>,
+    /// The clock of the play time for scrobbling. The real clock is the default (`system_tracker_clock`).
+    pub tracker_clock: TrackerClockHandle,
+    /// The clock of the sleep timer. Only `monotonic_ms` is used. The real clock is the default (`system_tracker_clock`).
+    pub sleep_clock: TrackerClockHandle,
+}
+
+/// The clock of the play tracker, shared by the core.
+pub type TrackerClockHandle = std::sync::Arc<dyn araeplay_playback::TrackerClock + Send + Sync>;
+
+/// The real clock of the play tracker.
+pub fn system_tracker_clock() -> TrackerClockHandle {
+    std::sync::Arc::new(araeplay_playback::SystemTrackerClock::new())
 }
 
 /// The reason for a failure.
@@ -374,7 +407,7 @@ pub enum NoticeCode {
     /// The queue skipped songs that cannot play. The detail is the number.
     SongsSkipped,
     NoSongCanPlay,
-    /// A pin, a bookmark, a radio station, or a similar song is not possible in offline mode.
+    /// A pin, a bookmark, or a radio station is not possible in offline mode.
     OfflineNotPossible,
     /// The server stored a bookmark. The detail is the id of the song.
     BookmarkSaved,
@@ -406,6 +439,8 @@ pub enum NoticeCode {
     HostControlsGroup,
     /// The server has no song that is like the song or the album of the request.
     NoSimilarSongs,
+    /// Similar songs are not possible in offline mode. The request of `Command::PlaySimilar` did nothing.
+    SimilarOffline,
 }
 
 /// An event for the user, with a code and the parameters. The UI translates it.
@@ -423,13 +458,77 @@ pub enum MarkChange {
     Rating,
 }
 
+/// The answer of `Command::PlaylistExport`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlaylistExport {
+    /// The code of the playlist, for the clipboard. The name is the stored name.
+    Copied {
+        name: String,
+        code: String,
+    },
+    /// The code is in the file at this path.
+    Saved {
+        path: String,
+    },
+    Failed(PlaylistExportError),
+}
+
+/// Why a playlist export failed: the code cannot be made, or the file cannot be written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlaylistExportError {
+    Code(araeplay_queue::QueueCodeError),
+    FileWrite,
+}
+
+/// What a playlist write changed. The UI shows the text of the event and emits its signal. The names are the stored names (empty when
+/// the cache has none); the UI uses its own name then.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlaylistEvent {
+    /// The server made the playlist. An empty `id` means that the server gave none: the UI reads the playlists again and shows the text.
+    Created {
+        id: String,
+        name: String,
+    },
+    Renamed {
+        id: String,
+        name: String,
+    },
+    /// The public state changed.
+    Visibility {
+        id: String,
+        public: bool,
+    },
+    SongsAdded {
+        id: String,
+        name: String,
+        count: usize,
+    },
+    SongRemoved {
+        id: String,
+        name: String,
+    },
+    Deleted {
+        id: String,
+        name: String,
+    },
+}
+
+/// The value of a mark: a time stamp text for a star, a number for a rating.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Mark {
+    Star(String),
+    Rating(i32),
+}
+
 /// The server refused a mark. The core has put the earlier value back. The UI shows the reason with the name of the item.
+/// `previous` is the value that the core put back. The UI puts the same value in its copies of the item.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MarkFailure {
     pub change: MarkChange,
     pub kind: ItemKind,
     pub item_id: String,
     pub error: CoreError,
+    pub previous: Mark,
 }
 
 /// A song of a group. The text comes from the device that put the song in the queue.
@@ -617,6 +716,8 @@ pub enum Update {
     ReplayGain(ReplayGainSettings),
     Equalizer(EqualizerState),
     SleepTimer(SleepTimerState),
+    /// The sleep timer ended on its own: its time is over, or its scope ended. A cancel does not send it.
+    SleepTimerFinished,
     /// The bookmarks on the server changed. The UI reads them again with `Core::bookmarks`.
     BookmarksChanged,
     /// The server refused to store or delete a bookmark.
@@ -625,6 +726,12 @@ pub enum Update {
     RadioStationsChanged,
     /// The server refused to create, change, or delete a radio station.
     RadioStationFailed(CoreError),
+    /// A playlist write ended. The event says what changed (see `PlaylistEvent`).
+    PlaylistDone(PlaylistEvent),
+    /// The server refused a playlist write, or a write of the cache failed. The playlist did not change on the server.
+    PlaylistFailed(CoreError),
+    /// The answer of `Command::PlaylistExport`.
+    PlaylistExport(PlaylistExport),
     /// The server refused the request for similar songs. The queue stays as it is.
     SimilarSongsFailed(CoreError),
     Offline(OfflineState),
@@ -890,6 +997,53 @@ pub enum Command {
     SetRating {
         song_id: String,
         rating: i32,
+    },
+    /// Create a playlist with the songs (ids of the library cache). The name is trimmed; an empty name does nothing. `public` makes the
+    /// playlist public: the core makes a second call when the server did not do it. Offline: `NoticeCode::OfflineNotPossible`.
+    PlaylistCreate {
+        name: String,
+        public: bool,
+        song_ids: Vec<String>,
+    },
+    /// Rename a playlist. The name is trimmed; an empty name does nothing.
+    PlaylistRename {
+        id: String,
+        name: String,
+    },
+    /// Make a playlist public or private.
+    PlaylistSetPublic {
+        id: String,
+        public: bool,
+    },
+    /// Add songs (ids of the library cache) at the end of a playlist.
+    PlaylistAddSongs {
+        id: String,
+        song_ids: Vec<String>,
+    },
+    /// Remove the song at a row of a playlist. A row that does not exist does nothing.
+    PlaylistRemoveAt {
+        id: String,
+        row: usize,
+    },
+    /// Move the song at row `from` to row `to`. The cache changes first, then the server gets the whole list.
+    PlaylistMove {
+        id: String,
+        from: usize,
+        to: usize,
+    },
+    /// Delete a playlist on the server and in the cache.
+    PlaylistDelete {
+        id: String,
+    },
+    /// Create a playlist with the songs of the play queue, as `PlaylistCreate` does.
+    PlaylistCreateFromQueue {
+        name: String,
+        public: bool,
+    },
+    /// Encode a playlist of the cache as a code. `file` is the path to write the code to, or None to give the code to the UI.
+    PlaylistExport {
+        id: String,
+        file: Option<String>,
     },
     /// Start a group. The port 0 selects a free port. The group name is the label of the group. The display name is the name
     /// of the host in the member list and in the queue. A start that does not work gives `GroupEvent::HostFailed`. In offline mode

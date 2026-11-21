@@ -32,6 +32,12 @@
 #define ARAEPLAY_RUST_EQUALIZER
 #define ARAEPLAY_RUST_REPLAYGAIN
 #define ARAEPLAY_RUST_PLAYBACK
+#define ARAEPLAY_RUST_ANNOTATIONS
+#define ARAEPLAY_RUST_PLAYLISTS
+#define ARAEPLAY_RUST_BOOKMARKS
+#define ARAEPLAY_RUST_RADIO
+#define ARAEPLAY_RUST_SCROBBLER
+#define ARAEPLAY_RUST_SLEEPTIMER
 
 // The headers that cxx-qt writes for the Rust objects (crate araeplay_desktop).
 #include "araeplay_desktop/src/backend.cxxqt.h"
@@ -49,6 +55,12 @@
 #include "araeplay_desktop/src/playback_modes.cxxqt.h"
 #include "araeplay_desktop/src/play_queue_model.cxxqt.h"
 #include "araeplay_desktop/src/playback.cxxqt.h"
+#include "araeplay_desktop/src/annotations.cxxqt.h"
+#include "araeplay_desktop/src/playlists.cxxqt.h"
+#include "araeplay_desktop/src/bookmarks.cxxqt.h"
+#include "araeplay_desktop/src/radio.cxxqt.h"
+#include "araeplay_desktop/src/scrobbler.cxxqt.h"
+#include "araeplay_desktop/src/sleep_timer.cxxqt.h"
 #include "ui/shim/sortoptions.h"
 // The enum names that QML sees for the Rust objects.
 #include "ui/shim/enums.h"
@@ -354,7 +366,28 @@ struct PlaybackModesForeign {
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_ANNOTATIONS)
-// S15: the Rust class of Annotations replaces the C++ class here.
+/// The marks of the library items. The class is a Rust object; the engine makes it, as the C++ class.
+struct AnnotationsRustForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::Annotations)
+    QML_NAMED_ELEMENT(Annotations)
+    QML_SINGLETON
+
+public:
+    /// The application makes the Rust annotations object and sets it here before it loads the QML.
+    inline static Araeplay::Rust::Annotations *instance = nullptr;
+
+    static Araeplay::Rust::Annotations *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+/// The C++ class stays for the C++ glue and the fixture of the tests. This struct has no registration: QML sees the Rust object only.
+struct AnnotationsForeign {
+    inline static Araeplay::Annotations *instance = nullptr;
+};
 #else
 struct AnnotationsForeign {
     Q_GADGET
@@ -442,7 +475,28 @@ struct WriteQueueForeign {
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_PLAYLISTS)
-// S15: the Rust class of Playlists replaces the C++ class here.
+/// The playlists of the server. The class is a Rust object; the engine makes it, as the C++ class.
+struct PlaylistsRustForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::Playlists)
+    QML_NAMED_ELEMENT(Playlists)
+    QML_SINGLETON
+
+public:
+    /// The application makes the Rust playlists object and sets it here before it loads the QML.
+    inline static Araeplay::Rust::Playlists *instance = nullptr;
+
+    static Araeplay::Rust::Playlists *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+/// The C++ class stays for the C++ glue and the fixture of the tests. This struct has no registration: QML sees the Rust object only.
+struct PlaylistsForeign {
+    inline static Araeplay::Playlists *instance = nullptr;
+};
 #else
 struct PlaylistsForeign {
     Q_GADGET
@@ -463,7 +517,28 @@ public:
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_BOOKMARKS)
-// S15: the Rust class of Bookmarks replaces the C++ class here.
+/// The bookmarks of the user. The class is a Rust list model; the engine makes it, as the C++ class.
+struct BookmarksRustForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::Bookmarks)
+    QML_NAMED_ELEMENT(Bookmarks)
+    QML_SINGLETON
+
+public:
+    /// The application makes the Rust bookmarks object and sets it here before it loads the QML.
+    inline static Araeplay::Rust::Bookmarks *instance = nullptr;
+
+    static Araeplay::Rust::Bookmarks *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+/// The C++ class stays for the C++ glue and the fixture of the tests. This struct has no registration: QML sees the Rust object only.
+struct BookmarksForeign {
+    inline static Araeplay::Bookmarks *instance = nullptr;
+};
 #else
 struct BookmarksForeign {
     Q_GADGET
@@ -484,7 +559,28 @@ public:
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_RADIO)
-// S16: the Rust class of Radio replaces the C++ class here.
+/// The internet radio stations. The class is a Rust list model; the engine makes it, as the C++ class.
+struct RadioRustForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::RadioStations)
+    QML_NAMED_ELEMENT(Radio)
+    QML_SINGLETON
+
+public:
+    /// The application makes the Rust radio object and sets it here before it loads the QML.
+    inline static Araeplay::Rust::RadioStations *instance = nullptr;
+
+    static Araeplay::Rust::RadioStations *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+/// The C++ class stays for the C++ glue and the fixture of the tests. This struct has no registration: QML sees the Rust object only.
+struct RadioForeign {
+    inline static Araeplay::RadioStations *instance = nullptr;
+};
 #else
 struct RadioForeign {
     Q_GADGET
@@ -543,7 +639,28 @@ public:
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SCROBBLER)
-// S16: the Rust class of Scrobbler replaces the C++ class here.
+/// The scrobbling switch and the private mode. The class is a Rust QObject; the engine makes it, as the C++ class.
+struct ScrobblerRustForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::Scrobbler)
+    QML_NAMED_ELEMENT(Scrobbler)
+    QML_SINGLETON
+
+public:
+    /// The application makes the Rust scrobbler and sets it here before it loads the QML.
+    inline static Araeplay::Rust::Scrobbler *instance = nullptr;
+
+    static Araeplay::Rust::Scrobbler *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+/// The C++ class stays for the C++ glue and the fixture of the tests. This struct has no registration: QML sees the Rust object only.
+struct ScrobblerForeign {
+    inline static Araeplay::Scrobbler *instance = nullptr;
+};
 #else
 struct ScrobblerForeign {
     Q_GADGET
@@ -564,7 +681,27 @@ public:
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SLEEPTIMER)
-// S16: the Rust class of SleepTimer replaces the C++ class here.
+/// The sleep timer. The class is a Rust QObject; the application makes it and sets it here before it loads the QML.
+struct SleepTimerRustForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::SleepTimer)
+    QML_NAMED_ELEMENT(SleepTimer)
+    QML_SINGLETON
+
+public:
+    inline static Araeplay::Rust::SleepTimer *instance = nullptr;
+
+    static Araeplay::Rust::SleepTimer *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+/// The C++ class stays for the C++ glue. This struct has no registration: QML sees the Rust object only.
+struct SleepTimerForeign {
+    inline static Araeplay::SleepTimer *instance = nullptr;
+};
 #else
 /// The sleep timer. The application makes the object and sets it here before it loads the QML.
 struct SleepTimerForeign {

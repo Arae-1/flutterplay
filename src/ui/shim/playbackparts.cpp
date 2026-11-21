@@ -20,6 +20,7 @@ Rust::PlaybackModes *makePlaybackModes(Rust::Playback *parent)
     auto *part = new Rust::PlaybackModes();
     part->setParent(parent);
     part->setCommandForwarder();
+    part->followUpdates();
     return part;
 }
 
@@ -71,13 +72,4 @@ Rust::SongLinks *makeSongLinks(Rust::Playback *parent, Rust::PlaybackController 
     return links;
 }
 
-bool queueShuffles(const Rust::PlayQueueModel *queue)
-{
-    return queue && queue->property("shuffle").toBool();
-}
-
-int shuffleStyleOf(const Rust::PlaybackModes *modes)
-{
-    return modes ? modes->property("shuffleStyle").toInt() : 0;
-}
 } // namespace Araeplay::Shim

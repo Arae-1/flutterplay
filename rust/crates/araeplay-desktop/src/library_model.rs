@@ -308,6 +308,11 @@ fn read_page(
 }
 
 /// An album as an Album gadget in a QVariant. The Home page lists use it too. The bridge of this module declares the maker once.
+/// The Playlist gadget of a playlist of the server (the fields of the record, as the list models make them).
+pub(crate) fn playlist_gadget(playlist: &araeplay_types::Playlist) -> QVariant {
+    ffi::record_playlist(&playlist_map(playlist))
+}
+
 pub(crate) fn album_gadget(album: &araeplay_types::Album) -> QVariant {
     ffi::record_album(&album_map(album))
 }
