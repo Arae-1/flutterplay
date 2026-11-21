@@ -135,6 +135,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "araeplay_discord"
+version = "0.1.0"
+dependencies = [
+ "araeplay_types",
+ "getrandom 0.4.3",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "araeplay_group"
 version = "0.1.0"
 dependencies = [
