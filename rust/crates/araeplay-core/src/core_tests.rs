@@ -25,6 +25,7 @@ mod bare_songs;
 mod history;
 mod library_changes;
 mod library_queries;
+mod player_errors;
 mod session_state;
 mod similar_songs;
 

@@ -63,9 +63,9 @@ use crate::types::{
     Command, CoreConfig, CoreError, DownloadsState, EqualizerState, ErrorCode, FoundGroup,
     FoundGroupStatus, GroupClock, GroupEvent, GroupMember, GroupQueueItem, GroupRole, GroupSong,
     GroupState, GroupSuggestion, MarkChange, MarkFailure, Notice, NoticeCode, OfflineKind,
-    OfflineState, PinError, PinFailure, PinKind, PinRequest, Platform, PlayerState,
-    ReplayGainSettings, ScrobbleState, SessionPhase, SessionState, SleepTimerState, SongDetails,
-    StoredOfflineSettings, SyncPhase, Update,
+    OfflineState, PinError, PinFailure, PinKind, PinRequest, Platform, PlayerError,
+    PlayerErrorCode, PlayerState, ReplayGainSettings, ScrobbleState, SessionPhase, SessionState,
+    SleepTimerState, SongDetails, StoredOfflineSettings, SyncPhase, Update,
 };
 
 /// The seconds between two writes of the queue to the server while a song plays, if the user sets none.
@@ -480,6 +480,7 @@ impl Core {
             notify_run: 0,
             similar_run: 0,
             queue_filler: QueueFiller::default(),
+            player_error: None,
         };
         runtime.spawn(async move {
             actor.start();
@@ -1026,6 +1027,8 @@ struct Actor {
     similar_run: u64,
     /// The lookups of the songs that the queue lacks the data of (see `queue_filler`).
     queue_filler: QueueFiller,
+    /// The last error of the player. It goes when the current song changes or the user dismisses it.
+    player_error: Option<PlayerError>,
 }
 
 impl Actor {
@@ -1645,6 +1648,7 @@ impl Actor {
                 }
             }
             ControllerEvent::CurrentSongChanged => {
+                self.player_error = None;
                 self.sleep.on_queue_changed(self.controller.lock().queue());
                 if !self.restoring
                     && let Some(sync) = &mut self.queue_sync
@@ -1658,7 +1662,16 @@ impl Actor {
                 }
             }
             ControllerEvent::ErrorOccurred(detail) => {
-                self.notice(NoticeCode::PlayerError, detail);
+                self.player_error = Some(PlayerError {
+                    code: PlayerErrorCode::Engine,
+                    detail,
+                });
+            }
+            ControllerEvent::NoPlayableStream => {
+                self.player_error = Some(PlayerError {
+                    code: PlayerErrorCode::NoPlayableStream,
+                    detail: String::new(),
+                });
             }
             ControllerEvent::SongsSkipped(count) => {
                 self.notice(NoticeCode::SongsSkipped, count.to_string());
@@ -1852,6 +1865,7 @@ impl Actor {
             repeat: queue.repeat(),
             crossfade_seconds: controller.crossfade_seconds(),
             stop_after_current: queue.modes().stop_after_current(),
+            error: self.player_error.clone(),
         }
     }
 
@@ -2266,6 +2280,7 @@ impl Actor {
                 }
             }
             Command::PlayIndex(row) => self.controller.lock().play_index(row),
+            Command::DismissPlayerError => self.player_error = None,
             Command::Pause => self.controller.lock().pause(),
             Command::Resume => self.controller.lock().play(),
             Command::TogglePlayPause => self.controller.lock().toggle_play_pause(),

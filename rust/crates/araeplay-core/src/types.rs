@@ -315,6 +315,22 @@ pub struct ScrobbleState {
     pub error: Option<CoreError>,
 }
 
+/// The reason that the song did not play. The UI builds the text from the code and the detail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlayerErrorCode {
+    /// The audio engine reported an error. The detail is its text, with the query of each address removed.
+    Engine,
+    /// No song at the current row has a stream address or a file. The detail is empty.
+    NoPlayableStream,
+}
+
+/// The error of the player. It stays until the current song changes or the user dismisses it (`Command::DismissPlayerError`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlayerError {
+    pub code: PlayerErrorCode,
+    pub detail: String,
+}
+
 /// The state of the player. It is a full value, sent at most 20 times a second.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct PlayerState {
@@ -339,12 +355,12 @@ pub struct PlayerState {
     /// The playback stops after the current song ends. The sleep timer and the user set the flag. The controller clears it
     /// when it stops.
     pub stop_after_current: bool,
+    /// The last song did not play. `None` when there is no such error.
+    pub error: Option<PlayerError>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoticeCode {
-    /// The player reported an error. The detail is its text.
-    PlayerError,
     /// The queue skipped songs that cannot play. The detail is the number.
     SongsSkipped,
     NoSongCanPlay,
@@ -671,6 +687,8 @@ pub enum Command {
     SetRepeat(RepeatMode),
     /// Set the flag "stop after the current song". The flag ends when the playback stops.
     SetStopAfterCurrent(bool),
+    /// Remove the error of the player (`PlayerState::error`). The error also goes when the current song changes.
+    DismissPlayerError,
     /// Switch the measurement of the audio levels on or off (the visualiser).
     SetAnalysisEnabled(bool),
     /// Ask for the newest levels. The answer comes with `Update::Levels`. A request while the last request has no answer is
