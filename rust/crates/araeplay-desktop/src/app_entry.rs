@@ -61,7 +61,7 @@ fn prepare() -> String {
             player: player_factory(),
             secondary_player: Some(player_factory()),
             transport: None,
-            group: None,
+            group: Some(araeplay_platform_linux::discovery::group_platform()),
         },
     );
     String::new()
