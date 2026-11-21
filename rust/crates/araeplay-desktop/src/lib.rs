@@ -20,6 +20,7 @@ mod library_handle;
 pub mod library_model;
 pub mod listening_stats;
 pub mod lyrics;
+pub mod offline;
 mod offline_mode;
 pub mod offline_text;
 pub mod play_history_core;

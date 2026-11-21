@@ -16,6 +16,7 @@ fn main() {
         .file("src/radio.rs")
         .file("src/scrobbler.rs")
         .file("src/lyrics.rs")
+        .file("src/offline.rs")
         .file("src/offline_text.rs")
         .file("src/dynamic_theme.rs")
         .file("src/sleep_timer.rs")

@@ -8,7 +8,7 @@
 
 use araeplay_offline::offline_store::{OfflinePin, PinKind};
 
-use crate::offline::{Controller, ItemState};
+use crate::offline::{Controller, ItemState, StateTip};
 
 /// The roles of the rows. The numbers are the numbers of the C++ model (`Qt::UserRole + 1` and on).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,6 +29,42 @@ pub enum Role {
     Detail = 270,
 }
 
+impl Role {
+    /// The role of a number, or `None` for a number that is not a role of the list.
+    pub fn from_number(number: i32) -> Option<Role> {
+        ROLES
+            .iter()
+            .map(|&(role, _)| role)
+            .find(|&role| role as i32 == number)
+    }
+
+    /// The name that QML uses for the role.
+    pub fn name(self) -> &'static str {
+        ROLES
+            .iter()
+            .find(|&&(role, _)| role == self)
+            .map_or("", |&(_, name)| name)
+    }
+}
+
+/// The roles and their QML names, in the order of the numbers.
+pub const ROLES: [(Role, &str); 14] = [
+    (Role::Kind, "kind"),
+    (Role::ItemId, "itemId"),
+    (Role::Name, "name"),
+    (Role::CoverArtId, "coverArtId"),
+    (Role::SongCount, "songCount"),
+    (Role::PlayableCount, "playableCount"),
+    (Role::PendingCount, "pendingCount"),
+    (Role::FailedCount, "failedCount"),
+    (Role::MissingCount, "missingCount"),
+    (Role::ChangedCount, "changedCount"),
+    (Role::Bytes, "bytes"),
+    (Role::SizeText, "sizeText"),
+    (Role::ItemState, "itemState"),
+    (Role::Detail, "detail"),
+];
+
 /// One part of the detail text of a row. The desktop shim translates each part and joins them with " · ".
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DetailPart {
@@ -36,8 +72,9 @@ pub enum DetailPart {
     Kind(PinKind),
     /// The size of the file of a song that is ready. The value is in bytes.
     SongSize(i64),
-    /// The state of a song that is not ready, with its tooltip text.
-    SongState(ItemState),
+    /// The state of a song that is not ready. It carries what the tooltip text needs: for a failed song, the reason of the failure.
+    /// A new reason is a new part, so the row changes the role `Detail`.
+    SongState(StateTip),
     /// All songs of the item are ready: the count and the size.
     Songs(i32),
     Size(i64),
@@ -161,7 +198,9 @@ pub fn make_row(controller: &Controller, pin: &OfflinePin) -> Row {
         if state == ItemState::Ready {
             detail.push(DetailPart::SongSize(pin.bytes));
         } else {
-            detail.push(DetailPart::SongState(state));
+            detail.push(DetailPart::SongState(
+                controller.state_tip(state, &pin.item_id),
+            ));
         }
     } else if pin.playable_count == pin.song_count {
         detail.push(DetailPart::Songs(pin.song_count));
@@ -229,6 +268,8 @@ pub fn changed_roles(before: &Row, after: &Row) -> Vec<Role> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use araeplay_offline::offline_store::{FileState, NeededSong};
+    use araeplay_offline::{OfflineError, OfflineErrorCode};
     use std::collections::HashMap;
 
     fn pin(kind: PinKind, id: &str, name: &str, songs: i32) -> OfflinePin {
@@ -252,6 +293,19 @@ mod tests {
         assert_eq!(Role::Name as i32, 259);
         assert_eq!(Role::SizeText as i32, 268);
         assert_eq!(Role::Detail as i32, 270);
+    }
+
+    #[test]
+    fn every_role_has_its_qml_name_and_a_number_that_maps_back() {
+        let names: Vec<&str> = ROLES.iter().map(|&(_, name)| name).collect();
+        assert_eq!(names.len(), 14);
+        for (index, &(role, name)) in ROLES.iter().enumerate() {
+            assert_eq!(role as i32, 257 + i32::try_from(index).unwrap());
+            assert_eq!(role.name(), name);
+            assert_eq!(Role::from_number(role as i32), Some(role));
+        }
+        assert_eq!(Role::from_number(256), None);
+        assert_eq!(Role::from_number(271), None);
     }
 
     #[test]
@@ -385,8 +439,77 @@ mod tests {
             row.detail,
             [
                 DetailPart::Kind(PinKind::Song),
-                DetailPart::SongState(ItemState::NotPinned)
+                DetailPart::SongState(StateTip::None)
             ]
+        );
+    }
+
+    fn failed_song(reason: OfflineError) -> HashMap<String, NeededSong> {
+        let mut songs = HashMap::new();
+        songs.insert(
+            "s1".to_owned(),
+            NeededSong {
+                state: FileState::Failed,
+                has_file: false,
+                error: reason,
+            },
+        );
+        songs
+    }
+
+    #[test]
+    fn a_failed_song_row_carries_its_reason_and_a_new_reason_changes_the_detail_role() {
+        let mut list = PinList::default();
+        let mut controller = controller();
+        let song = OfflinePin {
+            kind: PinKind::Song,
+            item_id: "s1".to_owned(),
+            name: "One".to_owned(),
+            ..OfflinePin::default()
+        };
+        let disk_full = OfflineError::with_code(OfflineErrorCode::DiskFull);
+        controller.apply_snapshot(vec![song.clone()], failed_song(disk_full));
+        list.set_pins(std::slice::from_ref(&song), &controller);
+        assert_eq!(
+            list.rows()[0].detail[1],
+            DetailPart::SongState(StateTip::Failed {
+                reason: Some(disk_full)
+            })
+        );
+        // The state stays Failed and the pin stays the same. Only the reason changes.
+        let network = OfflineError::with_code(OfflineErrorCode::Network);
+        controller.apply_snapshot(vec![song.clone()], failed_song(network));
+        let ops = list.set_pins(std::slice::from_ref(&song), &controller);
+        assert_eq!(ops.len(), 1);
+        match &ops[0] {
+            Op::Change { row, roles, .. } => {
+                assert_eq!(*row, 0);
+                assert_eq!(roles, &[Role::Detail]);
+            }
+            other => panic!("expected a change, got {other:?}"),
+        }
+        // The same reason again changes nothing.
+        controller.apply_snapshot(vec![song.clone()], failed_song(network));
+        assert!(
+            list.set_pins(std::slice::from_ref(&song), &controller)
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_failed_song_without_a_reason_has_no_reason_in_its_row() {
+        let mut controller = controller();
+        let song = OfflinePin {
+            kind: PinKind::Song,
+            item_id: "s1".to_owned(),
+            name: "One".to_owned(),
+            ..OfflinePin::default()
+        };
+        controller.apply_snapshot(vec![song.clone()], failed_song(OfflineError::none()));
+        let row = make_row(&controller, &song);
+        assert_eq!(
+            row.detail[1],
+            DetailPart::SongState(StateTip::Failed { reason: None })
         );
     }
 
