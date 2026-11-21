@@ -2716,6 +2716,51 @@ fn the_search_lists_the_groups_that_the_platform_finds() {
 }
 
 #[test]
+fn the_search_updates_a_group_in_place_and_removes_it_when_it_leaves_or_stops() {
+    let clock = TestClock::new();
+    let browser = Arc::new(crate::group_sim::FakeBrowser::default());
+    let (mut harness, _player) = Harness::connected_group_with(
+        RecordingTransport::ok(),
+        &clock,
+        Some(Arc::clone(&browser) as Arc<dyn araeplay_platform::DiscoveryBrowser>),
+    );
+    let service = |members: i32| {
+        let record = araeplay_group_discovery::record::GroupRecord {
+            name: "Evening".to_owned(),
+            group_id: vec![7; 16],
+            member_count: members,
+            ..Default::default()
+        };
+        araeplay_platform::DiscoveredService {
+            key: "evening".to_owned(),
+            host_name: "host.local".to_owned(),
+            addresses: vec!["192.168.1.5".parse().expect("an address")],
+            port: 4444,
+            txt: araeplay_group_discovery::record::to_txt(&record).expect("a record"),
+        }
+    };
+    harness.core.send(Command::GroupStartBrowsing);
+    harness.until("the search", |_| browser.running());
+    browser.find(service(3));
+    harness.until("the group", |h| h.found.len() == 1);
+    // The same key with new text replaces the entry: the list has no second row.
+    browser.find(service(4));
+    harness.until("the new count", |h| {
+        h.found.first().is_some_and(|group| group.member_count == 4)
+    });
+    assert_eq!(harness.found.len(), 1);
+    // The service leaves the network.
+    browser.remove("evening");
+    harness.until("the group is gone", |h| h.found.is_empty());
+    // A group that is found again and a stop of the search both empty the list.
+    browser.find(service(2));
+    harness.until("the group again", |h| h.found.len() == 1);
+    harness.core.send(Command::GroupStopBrowsing);
+    harness.until("the empty list after the stop", |h| h.found.is_empty());
+    harness.until("the end of the search", |_| !browser.running());
+}
+
+#[test]
 fn a_core_without_a_group_platform_answers_a_group_command_with_unavailable() {
     let mut harness = Harness::connected(RecordingTransport::ok());
     harness.core.send(Command::GroupHost {

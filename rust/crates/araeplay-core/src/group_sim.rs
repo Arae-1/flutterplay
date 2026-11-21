@@ -247,6 +247,14 @@ impl FakeBrowser {
             listener(DiscoveryEvent::ServiceResolved(service));
         }
     }
+
+    /// The service with the key leaves the network.
+    pub(crate) fn remove(&self, key: &str) {
+        let listener = self.listener.lock().expect("lock").clone();
+        if let Some(listener) = listener {
+            listener(DiscoveryEvent::ServiceRemoved(key.to_owned()));
+        }
+    }
 }
 
 impl DiscoveryBrowser for FakeBrowser {
