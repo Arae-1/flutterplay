@@ -19,6 +19,13 @@
 #include <clocale>
 
 using namespace Araeplay;
+using Testing::child;
+using Testing::invoke;
+using Testing::invokeR;
+using Testing::prop;
+using Testing::propOr;
+using Testing::setProp;
+using Testing::waitForProp;
 
 class TestUiStats : public QObject
 {
@@ -104,10 +111,11 @@ private:
         return song;
     }
 
-    static void addPlays(UiFixture &fixture, const QList<QPair<Song, qint64>> &plays)
+    /// The library service of the session is a C++ only member: QML cannot run a function in the store.
+    static void cppOnlyAddPlays(UiFixture &fixture, const QList<QPair<Song, qint64>> &plays)
     {
         bool done = false;
-        fixture.session.library()->run<bool>(
+        fixture.cppOnlySession().library()->run<bool>(
             [plays](LibraryStore &store) {
                 bool ok = true;
                 for (const auto &play : plays) {
@@ -115,8 +123,8 @@ private:
                 }
                 return ok;
             },
-            &fixture.session,
-            [&done, library = fixture.session.library()](bool) {
+            &fixture.cppOnlySession(),
+            [&done, library = fixture.cppOnlySession().library()](bool) {
                 library->notifyChanged();
                 done = true;
             });
@@ -151,7 +159,7 @@ private Q_SLOTS:
         QQuickItem *placeholder = nullptr;
         QTRY_VERIFY((placeholder = itemNamed(page, QStringLiteral("statsPlaceholder"))) != nullptr);
         QCOMPARE(placeholder->property("text").toString(), QStringLiteral("No plays recorded yet"));
-        QCOMPARE(fixture.listeningStats->totalPlays(), 0);
+        QCOMPARE(prop<int>(fixture.listeningStatsObject(), "totalPlays"), 0);
     }
 
     void summaryChartTopListsPeriodAndLinksWork()
@@ -166,7 +174,7 @@ private Q_SLOTS:
         const Song s1 = songOf(QStringLiteral("s0-0-0"), QStringLiteral("Song 0000-0-00"), QStringLiteral("ar0"), QStringLiteral("Artist 0000"), QStringLiteral("al0-0"), QStringLiteral("Album 0000-0"), 120'000);
         const Song s2 = songOf(QStringLiteral("s1-0-0"), QStringLiteral("Song 0001-0-00"), QStringLiteral("ar1"), QStringLiteral("Artist 0001"), QStringLiteral("al1-0"), QStringLiteral("Album 0001-0"), 180'000);
 
-        addPlays(fixture,
+        cppOnlyAddPlays(fixture,
                  {
                      {s1, now.toMSecsSinceEpoch()},
                      {s1, now.addDays(-2).toMSecsSinceEpoch()},
@@ -197,7 +205,7 @@ private Q_SLOTS:
         QVERIFY(periodBox);
         periodBox->setProperty("currentIndex", 1);
         QVERIFY(QMetaObject::invokeMethod(periodBox, "activated", Q_ARG(int, 1)));
-        QTRY_COMPARE(fixture.listeningStats->period(), ListeningStats::Last7Days);
+        QTRY_COMPARE(prop<int>(fixture.listeningStatsObject(), "period"), static_cast<int>(ListeningStats::Last7Days));
         QTRY_COMPARE(totalPlaysLabel->property("text").toString(), QStringLiteral("2"));
         QCOMPARE(itemsNamed(page, QStringLiteral("dailyBarItem")).size(), 7);
 
@@ -210,7 +218,7 @@ private Q_SLOTS:
         QQuickItem *playButton = itemNamed(page, QStringLiteral("topSongPlayButton"));
         QVERIFY(playButton);
         click(fixture.window, playButton);
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.playback.queue()->currentSong().id, QStringLiteral("s0-0-0"), 15'000);
+        QTRY_COMPARE_WITH_TIMEOUT(prop<Song>(fixture.controllerObject(), "currentSong").id, QStringLiteral("s0-0-0"), 15'000);
 
         // Clicking a top artist link navigates to the artist albums page.
         QQuickItem *artistLink = itemNamed(page, QStringLiteral("topArtistLink"));
@@ -223,7 +231,7 @@ private Q_SLOTS:
         page = currentPage(fixture.window);
         QVERIFY(page);
         PlayHistoryModel history;
-        history.setSession(&fixture.session);
+        history.setSession(&fixture.cppOnlySession()); // The history model takes the C++ session.
         QTRY_COMPARE(history.getCount(), 3);
         history.clear();
         QTRY_VERIFY(itemNamed(page, QStringLiteral("statsPlaceholder")) != nullptr);
@@ -237,7 +245,7 @@ private Q_SLOTS:
 
         const qint64 now = QDateTime::currentMSecsSinceEpoch();
         const Song s1 = songOf(QStringLiteral("s0-0-0"), QStringLiteral("Very Long Song Name For Narrow Layout Verification"), QStringLiteral("ar0"), QStringLiteral("Very Long Artist Name For Narrow Layout"), QStringLiteral("al0-0"), QStringLiteral("Very Long Album Name For Narrow Layout"), 150'000);
-        addPlays(fixture, {{s1, now}});
+        cppOnlyAddPlays(fixture, {{s1, now}});
 
         QVERIFY(QMetaObject::invokeMethod(fixture.window, "openPage", Q_ARG(QString, QStringLiteral("StatsPage"))));
         fixture.window->resize(fixture.window->minimumWidth(), 700);

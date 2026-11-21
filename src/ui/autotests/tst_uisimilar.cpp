@@ -17,6 +17,13 @@
 #include <clocale>
 
 using namespace Araeplay;
+using Testing::child;
+using Testing::invoke;
+using Testing::invokeR;
+using Testing::prop;
+using Testing::propOr;
+using Testing::setProp;
+using Testing::waitForProp;
 
 class TestUiSimilar : public QObject
 {
@@ -74,8 +81,10 @@ private:
     static QStringList queueIds(UiFixture &fixture)
     {
         QStringList ids;
-        for (const Song &song : fixture.playback.queue()->songs()) {
-            ids.append(song.id);
+        QObject *queue = fixture.queueObject();
+        const int count = prop<int>(queue, "count");
+        for (int row = 0; row < count; ++row) {
+            ids.append(invokeR<QVariant>(queue, "item", row).value<Song>().id);
         }
         return ids;
     }
@@ -118,10 +127,10 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(item, "triggered"));
         QTRY_COMPARE_WITH_TIMEOUT(fixture.server.similarSongsCalls.size(), 1, 5'000);
         QVERIFY(fixture.server.similarSongsCalls.first().startsWith(QLatin1String("s2-0-1 ")));
-        QTRY_VERIFY_WITH_TIMEOUT(fixture.playback.queue()->count() > 1, 5'000);
+        QTRY_VERIFY_WITH_TIMEOUT(prop<int>(fixture.queueObject(), "count") > 1, 5'000);
         // The song is first. The answer follows.
         QCOMPARE(queueIds(fixture).first(), QStringLiteral("s2-0-1"));
-        QCOMPARE(fixture.playback.queue()->currentSong().id, QStringLiteral("s2-0-1"));
+        QCOMPARE(prop<Song>(fixture.controllerObject(), "currentSong").id, QStringLiteral("s2-0-1"));
     }
 
     void theMenuOfAnArtistPlaysSimilarSongs()
@@ -145,7 +154,7 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(item, "triggered"));
         QTRY_COMPARE_WITH_TIMEOUT(fixture.server.similarSongsCalls.size(), 1, 5'000);
         QVERIFY(fixture.server.similarSongsCalls.first().startsWith(QLatin1String("ar1 ")));
-        QTRY_VERIFY_WITH_TIMEOUT(fixture.playback.queue()->count() > 0, 5'000);
+        QTRY_VERIFY_WITH_TIMEOUT(prop<int>(fixture.queueObject(), "count") > 0, 5'000);
     }
 
     void thePageOfAnArtistHasTheAction()
@@ -172,7 +181,7 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(action, "trigger"));
         QTRY_COMPARE_WITH_TIMEOUT(fixture.server.similarSongsCalls.size(), 1, 5'000);
         QVERIFY(fixture.server.similarSongsCalls.first().startsWith(QLatin1String("ar2 ")));
-        QTRY_VERIFY_WITH_TIMEOUT(fixture.playback.queue()->count() > 0, 5'000);
+        QTRY_VERIFY_WITH_TIMEOUT(prop<int>(fixture.queueObject(), "count") > 0, 5'000);
     }
 
     void theMenuOfTheBarUsesTheSongThatPlays()
@@ -189,15 +198,15 @@ private Q_SLOTS:
         // No song plays: the item is off.
         QVERIFY(!item->property("enabled").toBool());
 
-        fixture.playback.play({{QStringLiteral("albumId"), QStringLiteral("al1-0")}}, 2);
-        QTRY_VERIFY_WITH_TIMEOUT(fixture.playback.controller()->hasSong(), 10'000);
+        invoke(fixture.playbackObject(), "play", QVariantMap{{QStringLiteral("albumId"), QStringLiteral("al1-0")}}, 2);
+        QTRY_VERIFY_WITH_TIMEOUT(prop<bool>(fixture.controllerObject(), "hasSong"), 10'000);
         QTRY_COMPARE(item->property("itemId").toString(), QStringLiteral("s1-0-2"));
         QVERIFY(item->property("enabled").toBool());
         QVERIFY(QMetaObject::invokeMethod(item, "triggered"));
         QTRY_COMPARE_WITH_TIMEOUT(fixture.server.similarSongsCalls.size(), 1, 5'000);
         QVERIFY(fixture.server.similarSongsCalls.first().startsWith(QLatin1String("s1-0-2 ")));
         QTRY_COMPARE_WITH_TIMEOUT(queueIds(fixture).first(), QStringLiteral("s1-0-2"), 5'000);
-        QVERIFY(fixture.playback.queue()->count() > 1);
+        QVERIFY(prop<int>(fixture.queueObject(), "count") > 1);
     }
 
     void aServerWithNoSimilarSongsGivesTheNoticeAndKeepsTheQueue()
@@ -206,10 +215,10 @@ private Q_SLOTS:
         QVERIFY(fixture.load());
         fixture.window->resize(1400, 900);
         QVERIFY(fixture.connectToServer());
-        fixture.playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 1);
-        QTRY_VERIFY_WITH_TIMEOUT(fixture.playback.controller()->hasSong(), 10'000);
+        invoke(fixture.playbackObject(), "play", QVariantMap{{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 1);
+        QTRY_VERIFY_WITH_TIMEOUT(prop<bool>(fixture.controllerObject(), "hasSong"), 10'000);
         const QStringList before = queueIds(fixture);
-        QSignalSpy messages(&fixture.playback, &Playback::message);
+        QSignalSpy messages(fixture.playbackObject(), SIGNAL(message(QString)));
 
         QVERIFY(QMetaObject::invokeMethod(fixture.window, "openPage", Q_ARG(QString, QStringLiteral("SongsPage"))));
         QQuickItem *list = nullptr;
@@ -237,11 +246,11 @@ private Q_SLOTS:
         QVERIFY(action->property("enabled").toBool());
         auto *modeButton = fixture.window->findChild<QObject *>(QStringLiteral("playbackModeButton"));
         QObject *barItem = modeButton->findChild<QObject *>(QStringLiteral("playSimilarItem"));
-        fixture.playback.play({{QStringLiteral("albumId"), QStringLiteral("al1-0")}}, 0);
-        QTRY_VERIFY_WITH_TIMEOUT(fixture.playback.controller()->hasSong(), 10'000);
+        invoke(fixture.playbackObject(), "play", QVariantMap{{QStringLiteral("albumId"), QStringLiteral("al1-0")}}, 0);
+        QTRY_VERIFY_WITH_TIMEOUT(prop<bool>(fixture.controllerObject(), "hasSong"), 10'000);
         QTRY_VERIFY(barItem->property("enabled").toBool());
 
-        QVERIFY(fixture.session.offlineMode()->setManualOffline(true));
+        QVERIFY(invokeR<bool>(child(fixture.sessionObject(), "offlineMode"), "setManualOffline", true));
         QTRY_VERIFY(!action->property("enabled").toBool());
         QTRY_VERIFY(!barItem->property("enabled").toBool());
         QVERIFY(QMetaObject::invokeMethod(fixture.window, "openPage", Q_ARG(QString, QStringLiteral("SongsPage"))));

@@ -15,6 +15,13 @@
 #include <clocale>
 
 using namespace Araeplay;
+using Testing::child;
+using Testing::invoke;
+using Testing::invokeR;
+using Testing::prop;
+using Testing::propOr;
+using Testing::setProp;
+using Testing::waitForProp;
 
 class TestUiSidebar : public QObject
 {
@@ -108,7 +115,7 @@ private Q_SLOTS:
         checkEntries(window, QStringLiteral("after-sign-in"), true);
         QVERIFY(drawer->property("drawerOpen").toBool());
         // A new profile: the user forgets the server and signs in again.
-        fixture.session.forgetServer();
+        invoke(fixture.sessionObject(), "forgetServer");
         checkEntries(window, QStringLiteral("forgotten"), false);
         QVERIFY(fixture.connectToServer());
         checkEntries(window, QStringLiteral("after-second-sign-in"), true);
@@ -120,9 +127,9 @@ private Q_SLOTS:
         UiFixture fixture(m_config.filePath(QStringLiteral("araeplayrc")));
         QVERIFY(fixture.load());
         QQuickWindow *window = fixture.window;
-        fixture.session.connectToServer(QStringLiteral("Home"), fixture.server.url().toString(), fixture.server.user, QStringLiteral("wrong"));
-        fixture.session.confirmPlainHttp();
-        QVERIFY(QTest::qWaitFor([&fixture]() { return !fixture.session.errorMessage().isEmpty(); }, 15'000));
+        invoke(fixture.sessionObject(), "connectToServer", QStringLiteral("Home"), fixture.server.url().toString(), fixture.server.user, QStringLiteral("wrong"));
+        invoke(fixture.sessionObject(), "confirmPlainHttp");
+        QVERIFY(QTest::qWaitFor([&fixture]() { return !prop<QString>(fixture.sessionObject(), "errorMessage").isEmpty(); }, 15'000));
         checkEntries(window, QStringLiteral("failed"), false);
         QVERIFY(fixture.connectToServer());
         checkEntries(window, QStringLiteral("after-retry"), true);
@@ -147,12 +154,12 @@ private Q_SLOTS:
             checkEntries(window, name("resize", width), true);
         }
         // The side panel opens and closes at the different widths.
-        fixture.settings.setSidePanelModule(QStringLiteral("queue"));
+        setProp(fixture.settingsObject(), "sidePanelModule", QStringLiteral("queue"));
         for (const int width : {1400, 800, 360, 800}) {
-            fixture.settings.setSidePanelVisible(true);
+            setProp(fixture.settingsObject(), "sidePanelVisible", true);
             window->resize(width, 700);
             checkEntries(window, name("panel", width), true);
-            fixture.settings.setSidePanelVisible(false);
+            setProp(fixture.settingsObject(), "sidePanelVisible", false);
             checkEntries(window, name("nopanel", width), true);
         }
         // The user collapses and expands the sidebar, and closes and opens it.

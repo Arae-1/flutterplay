@@ -14,6 +14,13 @@
 #include <clocale>
 
 using namespace Araeplay;
+using Testing::child;
+using Testing::invoke;
+using Testing::invokeR;
+using Testing::prop;
+using Testing::propOr;
+using Testing::setProp;
+using Testing::waitForProp;
 
 /// A dialog of Kirigami that makes a binding loop prints a warning of Qt. The tests collect these warnings.
 class TestUiDialogs : public QObject
@@ -60,12 +67,12 @@ private Q_SLOTS:
         QTRY_VERIFY((page = fixture.window->property("pageStack").value<QObject *>()->property("currentItem").value<QObject *>()) != nullptr);
         QPointer<QObject> dialog;
         QTRY_VERIFY((dialog = page->findChild<QObject *>(QStringLiteral("plainHttpDialog"))) != nullptr);
-        fixture.session.connectToServer(QStringLiteral("Home"), fixture.server.url().toString(), fixture.server.user, fixture.server.password);
-        QTRY_VERIFY(fixture.session.isAwaitingPlainHttpConfirmation());
+        invoke(fixture.sessionObject(), "connectToServer", QStringLiteral("Home"), fixture.server.url().toString(), fixture.server.user, fixture.server.password);
+        QTRY_VERIFY(prop<bool>(fixture.sessionObject(), "awaitingPlainHttpConfirmation"));
         QTRY_VERIFY(dialog->property("opened").toBool());
-        fixture.session.confirmPlainHttp();
+        invoke(fixture.sessionObject(), "confirmPlainHttp");
         // The page leaves with the connection, and the dialog goes with it.
-        QVERIFY(QTest::qWaitFor([&fixture]() { return fixture.session.state() == Session::Ready; }, 15'000));
+        QVERIFY(QTest::qWaitFor([&fixture]() { return prop<int>(fixture.sessionObject(), "state") == Session::Ready; }, 15'000));
         QVERIFY2(loopMessages().isEmpty(), qPrintable(loopMessages().join(QLatin1Char('\n'))));
     }
 

@@ -18,6 +18,8 @@
 #include <clocale>
 
 using namespace Araeplay;
+using Testing::prop;
+using Testing::setProp;
 
 class TestUiSpeed : public QObject
 {
@@ -80,9 +82,22 @@ private:
         {
             return fixture.window;
         }
-        PlaybackController *controller() const
+        QObject *controller()
         {
-            return fixture.playback.controller();
+            return fixture.controllerObject();
+        }
+        double speed()
+        {
+            return prop<double>(controller(), "speed");
+        }
+        void setSpeed(double speed)
+        {
+            setProp(controller(), "speed", speed);
+        }
+        /// The sequencing from outside is a C++ only member of the controller: QML cannot call it.
+        void cppOnlySetExternalSequencing(bool external)
+        {
+            qobject_cast<PlaybackController *>(controller())->setExternalSequencing(external);
         }
         bool openPopup()
         {
@@ -110,11 +125,11 @@ private Q_SLOTS:
         QQuickItem *button = itemNamed(o.window(), QStringLiteral("speedButton"));
         QVERIFY(button);
         QCOMPARE(button->property("text").toString(), QStringLiteral("Playback speed"));
-        o.controller()->setSpeed(1.25);
+        o.setSpeed(1.25);
         QTRY_COMPARE(button->property("text").toString(), QStringLiteral("1.25x"));
-        o.controller()->setSpeed(2.0);
+        o.setSpeed(2.0);
         QTRY_COMPARE(button->property("text").toString(), QStringLiteral("2x"));
-        o.controller()->setSpeed(1.0);
+        o.setSpeed(1.0);
         QTRY_COMPARE(button->property("text").toString(), QStringLiteral("Playback speed"));
     }
 
@@ -122,7 +137,7 @@ private Q_SLOTS:
     {
         Open o(m_config.filePath(QStringLiteral("open")));
         QVERIFY(o.start());
-        o.controller()->setSpeed(0.75);
+        o.setSpeed(0.75);
         QVERIFY(o.openPopup());
         QQuickItem *slider = itemNamed(o.window(), QStringLiteral("speedSlider"));
         QQuickItem *value = itemNamed(o.window(), QStringLiteral("speedValue"));
@@ -145,8 +160,8 @@ private Q_SLOTS:
         QVERIFY(slider);
         // The middle of the track is about 2. The click point is not exact because of the padding of the style.
         clickAt(o.window(), slider, 0.5);
-        QTRY_VERIFY2(qAbs(o.controller()->speed() - 2.1) <= 0.4, qPrintable(QString::number(o.controller()->speed())));
-        const double speed = o.controller()->speed();
+        QTRY_VERIFY2(qAbs(o.speed() - 2.1) <= 0.4, qPrintable(QString::number(o.speed())));
+        const double speed = o.speed();
         QCOMPARE(qRound(speed * 100) % 5, 0);
         QCOMPARE(itemNamed(o.window(), QStringLiteral("speedValue"))->property("text").toString(), QString::number(speed) + QLatin1Char('x'));
         // The mark of the normal speed is at 20% of the track. A click near it gives exactly 1.
@@ -154,7 +169,7 @@ private Q_SLOTS:
         bool snapped = false;
         for (double fraction = 0.05; fraction < 0.4 && !snapped; fraction += 0.002) {
             clickAt(o.window(), slider, fraction);
-            snapped = o.controller()->speed() == 1.0;
+            snapped = o.speed() == 1.0;
         }
         QVERIFY(snapped);
         QTRY_COMPARE(slider->property("value").toDouble(), 1.0);
@@ -170,23 +185,23 @@ private Q_SLOTS:
         QVERIFY2(slider->property("value").toDouble() == 1.0, qPrintable(QString::number(slider->property("value").toDouble())));
         slider->forceActiveFocus();
         QTest::keyClick(o.window(), Qt::Key_Right);
-        QTRY_COMPARE(o.controller()->speed(), 1.05);
+        QTRY_COMPARE(o.speed(), 1.05);
         QTest::keyClick(o.window(), Qt::Key_Left);
         QTest::keyClick(o.window(), Qt::Key_Left);
-        QTRY_COMPARE(o.controller()->speed(), 0.95);
+        QTRY_COMPARE(o.speed(), 0.95);
     }
 
     void theResetButtonGoesBackToTheNormalSpeed()
     {
         Open o(m_config.filePath(QStringLiteral("reset")));
         QVERIFY(o.start());
-        o.controller()->setSpeed(3.0);
+        o.setSpeed(3.0);
         QVERIFY(o.openPopup());
         QQuickItem *reset = itemNamed(o.window(), QStringLiteral("speedReset"));
         QVERIFY(reset);
         QVERIFY(reset->isEnabled());
         click(o.window(), reset);
-        QTRY_COMPARE(o.controller()->speed(), 1.0);
+        QTRY_COMPARE(o.speed(), 1.0);
         QTRY_COMPARE(itemNamed(o.window(), QStringLiteral("speedSlider"))->property("value").toDouble(), 1.0);
         QTRY_VERIFY(!reset->isEnabled());
     }
@@ -199,9 +214,9 @@ private Q_SLOTS:
         QQuickItem *pitch = itemNamed(o.window(), QStringLiteral("pitchSwitch"));
         QVERIFY(pitch);
         click(o.window(), pitch);
-        QTRY_COMPARE(o.controller()->pitchCorrection(), false);
+        QTRY_COMPARE(prop<bool>(o.controller(), "pitchCorrection"), false);
         click(o.window(), pitch);
-        QTRY_COMPARE(o.controller()->pitchCorrection(), true);
+        QTRY_COMPARE(prop<bool>(o.controller(), "pitchCorrection"), true);
     }
 
     void theButtonAndThePopupDoNotMoveWhenTheSpeedChanges()
@@ -220,7 +235,7 @@ private Q_SLOTS:
         const double sliderWidth = slider->width();
         const double volumeX = sceneX(volume);
         for (const double speed : {0.5, 1.25, 4.0, 0.25, 1.0, 2.0}) {
-            o.controller()->setSpeed(speed);
+            o.setSpeed(speed);
             QTRY_COMPARE(slider->property("value").toDouble(), speed);
             QTest::qWait(50);
             const QByteArray label = QByteArray::number(speed);
@@ -236,17 +251,17 @@ private Q_SLOTS:
     {
         Open o(m_config.filePath(QStringLiteral("group")));
         QVERIFY(o.start());
-        o.controller()->setSpeed(1.5);
-        o.controller()->setExternalSequencing(true);
+        o.setSpeed(1.5);
+        o.cppOnlySetExternalSequencing(true);
         QQuickItem *button = itemNamed(o.window(), QStringLiteral("speedButton"));
         QVERIFY(button);
         QTRY_VERIFY(!button->isEnabled());
         QObject *tip = button->parentItem()->findChild<QObject *>(QStringLiteral("speedButtonTip"));
         QVERIFY(tip);
         QCOMPARE(tip->property("text").toString(), QStringLiteral("The speed is fixed while you listen together."));
-        o.controller()->setExternalSequencing(false);
+        o.cppOnlySetExternalSequencing(false);
         QTRY_VERIFY(button->isEnabled());
-        QCOMPARE(o.controller()->speed(), 1.5);
+        QCOMPARE(o.speed(), 1.5);
     }
 };
 

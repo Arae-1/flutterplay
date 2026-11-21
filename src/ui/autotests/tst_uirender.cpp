@@ -16,6 +16,13 @@
 #include <clocale>
 
 using namespace Araeplay;
+using Testing::child;
+using Testing::invoke;
+using Testing::invokeR;
+using Testing::prop;
+using Testing::propOr;
+using Testing::setProp;
+using Testing::waitForProp;
 
 /// Loads the real QML of the application with a fake server and grabs an image of each page.
 class TestUiRender : public QObject
@@ -84,6 +91,17 @@ private:
         save(image, name);
     }
 
+    /// The settings object of the ReplayGain part is a C++ only member: QML sets the properties one by one.
+    static void cppOnlyResetReplayGain(UiFixture &fixture)
+    {
+        fixture.cppOnlyPlayback().replayGain()->setSettings({});
+    }
+    /// The controller method to play a list of songs is a C++ only member. QML uses the playback object.
+    static void cppOnlyPlaySongs(UiFixture &fixture, const QList<Song> &songs)
+    {
+        fixture.cppOnlyPlayback().controller()->playSongs(songs);
+    }
+
 private Q_SLOTS:
     void initTestCase()
     {
@@ -98,9 +116,9 @@ private Q_SLOTS:
         QQuickWindow *window = fixture.window;
         qInfo() << "graphics API" << window->rendererInterface()->graphicsApi();
         Testing::FakeNavidrome &server = fixture.server;
-        Session &session = fixture.session;
-        Playback &playback = fixture.playback;
-        Search &search = fixture.search;
+        QObject *session = fixture.sessionObject();
+        QObject *queue = fixture.queueObject();
+        QObject *search = fixture.searchObject();
 
         checkPage(window, QStringLiteral("setup"));
 
@@ -128,8 +146,8 @@ private Q_SLOTS:
         checkPage(window, QStringLiteral("AlbumSongs"));
 
         // A queue with a song that plays.
-        playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 1);
-        QTRY_VERIFY_WITH_TIMEOUT(playback.controller()->positionMs() > 600, 15'000);
+        invoke(fixture.playbackObject(), "play", QVariantMap{{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 1);
+        QTRY_VERIFY_WITH_TIMEOUT(prop<qint64>(fixture.controllerObject(), "positionMs") > 600, 15'000);
         checkPage(window, QStringLiteral("NowPlaying"));
         // A medium window (no volume slider) and the narrowest window that the application allows (no album line, and the
         // seek bar in a row of its own). The bar must still show the song and the buttons.
@@ -150,51 +168,51 @@ private Q_SLOTS:
         window->resize(wideSize);
         QVERIFY(barTitle->setProperty("text", shortTitle));
         // The modes that are on, and the menu of the play modes.
-        playback.queue()->setShuffle(true);
-        playback.queue()->setRepeat(PlayQueueModel::RepeatOne);
-        playback.queue()->modes()->setStopAfterCurrent(true);
+        setProp(queue, "shuffle", true);
+        setProp(queue, "repeat", static_cast<int>(PlayQueueModel::RepeatOne));
+        setProp(child(queue, "modes"), "stopAfterCurrent", true);
         checkPage(window, QStringLiteral("NowPlayingModesOn"));
         auto *modeButton = window->findChild<QObject *>(QStringLiteral("playbackModeButton"));
         QVERIFY(modeButton);
         QVERIFY(QMetaObject::invokeMethod(modeButton, "clicked"));
         checkPage(window, QStringLiteral("PlaybackModeMenu"));
         QTest::keyClick(window, Qt::Key_Escape);
-        playback.queue()->setShuffle(false);
-        playback.queue()->setRepeat(PlayQueueModel::RepeatOff);
-        playback.queue()->modes()->setStopAfterCurrent(false);
+        setProp(queue, "shuffle", false);
+        setProp(queue, "repeat", static_cast<int>(PlayQueueModel::RepeatOff));
+        setProp(child(queue, "modes"), "stopAfterCurrent", false);
         QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("SongsPage"))));
         checkPage(window, QStringLiteral("SongsWithPlayingSong"));
 
         // A favorite and a rating on the song that plays: hearts in the rows and in the bar. The first song is a favorite on the
         // fake server from the start.
-        fixture.annotations->setStarred(playback.queue()->item(playback.queue()->currentIndex()), true);
-        fixture.annotations->setRating(playback.queue()->item(playback.queue()->currentIndex()), 4);
-        QTRY_VERIFY_WITH_TIMEOUT(server.starredIds.contains(playback.queue()->currentSong().id), 15'000);
+        invoke(fixture.annotationsObject(), "setStarred", invokeR<QVariant>(queue, "item", prop<int>(queue, "currentIndex")), true);
+        invoke(fixture.annotationsObject(), "setRating", invokeR<QVariant>(queue, "item", prop<int>(queue, "currentIndex")), 4);
+        QTRY_VERIFY_WITH_TIMEOUT(server.starredIds.contains(prop<Song>(fixture.controllerObject(), "currentSong").id), 15'000);
         checkPage(window, QStringLiteral("SongsWithHearts"));
         // The menu of a song, with the favorite item and the rating.
         auto *songList = itemNamed(window, QStringLiteral("songList"));
         QVERIFY(songList);
         auto *songMenu = songList->findChild<QObject *>(QStringLiteral("songMenu"));
         QVERIFY(songMenu);
-        QVERIFY(QMetaObject::invokeMethod(songMenu, "openFor", Q_ARG(QVariant, playback.queue()->item(playback.queue()->currentIndex())), Q_ARG(int, 0)));
+        QVERIFY(QMetaObject::invokeMethod(songMenu, "openFor", Q_ARG(QVariant, invokeR<QVariant>(queue, "item", prop<int>(queue, "currentIndex"))), Q_ARG(int, 0)));
         checkPage(window, QStringLiteral("SongMenu"));
         QTest::keyClick(window, Qt::Key_Escape);
 
         // The side panel with the queue and with the song that plays. Closed again for the next images.
-        fixture.settings.setSidePanelVisible(true);
+        setProp(fixture.settingsObject(), "sidePanelVisible", true);
         checkPage(window, QStringLiteral("PanelQueue"));
-        fixture.settings.setSidePanelModule(QStringLiteral("nowplaying"));
+        setProp(fixture.settingsObject(), "sidePanelModule", QStringLiteral("nowplaying"));
         checkPage(window, QStringLiteral("PanelNowPlaying"));
         // The equalizer with a preset, and with the switch off.
-        fixture.settings.setSidePanelModule(QStringLiteral("equalizer"));
+        setProp(fixture.settingsObject(), "sidePanelModule", QStringLiteral("equalizer"));
         checkPage(window, QStringLiteral("PanelEqualizerOff"));
-        fixture.playback.equalizer()->setEnabled(true);
-        fixture.playback.equalizer()->applyPreset(QStringLiteral("rock"));
+        setProp(fixture.equalizerObject(), "enabled", true);
+        invoke(fixture.equalizerObject(), "applyPreset", QStringLiteral("rock"));
         checkPage(window, QStringLiteral("PanelEqualizer"));
-        fixture.playback.equalizer()->applyPreset(QStringLiteral("flat"));
-        fixture.playback.equalizer()->setEnabled(false);
-        fixture.settings.setSidePanelVisible(false);
-        fixture.settings.setSidePanelModule(QString());
+        invoke(fixture.equalizerObject(), "applyPreset", QStringLiteral("flat"));
+        setProp(fixture.equalizerObject(), "enabled", false);
+        setProp(fixture.settingsObject(), "sidePanelVisible", false);
+        setProp(fixture.settingsObject(), "sidePanelModule", QString());
 
         // The settings window: every category. The audio category with ReplayGain off and on, and the playback category with the
         // private mode on. The window is a window of its own, so the images come from it.
@@ -204,17 +222,17 @@ private Q_SLOTS:
         checkPage(settings, QStringLiteral("SettingsGeneral"));
         QVERIFY(QMetaObject::invokeMethod(window, "openSettings", Q_ARG(QString, QStringLiteral("playback"))));
         checkPage(settings, QStringLiteral("SettingsPlayback"));
-        fixture.scrobbler->setPrivateMode(true);
+        setProp(fixture.scrobblerObject(), "privateMode", true);
         checkPage(settings, QStringLiteral("SettingsPlaybackPrivate"));
-        fixture.scrobbler->setPrivateMode(false);
+        setProp(fixture.scrobblerObject(), "privateMode", false);
         QVERIFY(QMetaObject::invokeMethod(window, "openSettings", Q_ARG(QString, QStringLiteral("audio"))));
-        fixture.playback.replayGain()->setMode(static_cast<int>(ReplayGainSettings::Mode::Off));
+        setProp(fixture.replayGainObject(), "mode", static_cast<int>(ReplayGainSettings::Mode::Off));
         checkPage(settings, QStringLiteral("SettingsAudioOff"));
-        fixture.playback.replayGain()->setMode(static_cast<int>(ReplayGainSettings::Mode::Auto));
-        fixture.playback.replayGain()->setPreampDb(-1.5);
-        fixture.playback.replayGain()->setFallbackDb(-6.0);
+        setProp(fixture.replayGainObject(), "mode", static_cast<int>(ReplayGainSettings::Mode::Auto));
+        setProp(fixture.replayGainObject(), "preampDb", -1.5);
+        setProp(fixture.replayGainObject(), "fallbackDb", -6.0);
         checkPage(settings, QStringLiteral("SettingsAudioReplayGain"));
-        fixture.playback.replayGain()->setSettings({});
+        cppOnlyResetReplayGain(fixture);
         QVERIFY(QMetaObject::invokeMethod(window, "openSettings", Q_ARG(QString, QStringLiteral("library"))));
         checkPage(settings, QStringLiteral("SettingsLibrary"));
         QVERIFY(QMetaObject::invokeMethod(window, "openSettings", Q_ARG(QString, QStringLiteral("server"))));
@@ -229,21 +247,21 @@ private Q_SLOTS:
 
         // A sync that fails shows an error message above the bars.
         server.failingEndpoint = QStringLiteral("getArtists");
-        session.refresh(true);
-        QTRY_VERIFY_WITH_TIMEOUT(!session.syncError().isEmpty(), 15'000);
+        invoke(session, "refresh", true);
+        QTRY_VERIFY_WITH_TIMEOUT(!prop<QString>(session, "syncError").isEmpty(), 15'000);
         checkPage(window, QStringLiteral("SyncError"));
 
         // A search from the field in the header opens the page with the results.
         server.failingEndpoint.clear();
         QVERIFY(QMetaObject::invokeMethod(window, "search", Q_ARG(QString, QStringLiteral("0001"))));
-        QTRY_COMPARE_WITH_TIMEOUT(search.state(), Search::Done, 15'000);
-        QCOMPARE(search.artists().size(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(prop<int>(search, "state"), static_cast<int>(Search::Done), 15'000);
+        QCOMPARE(prop<QVariantList>(search, "artists").size(), 1);
         QCOMPARE(window->property("currentSection").toString(), QStringLiteral("SearchPage"));
         checkPage(window, QStringLiteral("SearchResults"));
 
         QVERIFY(QMetaObject::invokeMethod(window, "search", Q_ARG(QString, QStringLiteral("no such music"))));
-        QTRY_COMPARE_WITH_TIMEOUT(search.state(), Search::Done, 15'000);
-        QVERIFY(search.songs().isEmpty());
+        QTRY_COMPARE_WITH_TIMEOUT(prop<int>(search, "state"), static_cast<int>(Search::Done), 15'000);
+        QVERIFY(prop<QVariantList>(search, "songs").isEmpty());
         checkPage(window, QStringLiteral("SearchWithoutResults"));
     }
 
@@ -255,8 +273,8 @@ private Q_SLOTS:
         QQuickWindow *window = fixture.window;
         QVERIFY(fixture.connectToServer());
         window->resize(1100, 700);
-        fixture.settings.setSidePanelModule(QStringLiteral("nowplaying"));
-        fixture.settings.setSidePanelVisible(true);
+        setProp(fixture.settingsObject(), "sidePanelModule", QStringLiteral("nowplaying"));
+        setProp(fixture.settingsObject(), "sidePanelVisible", true);
 
         const auto row = [&](const char *name) {
             QQuickItem *item = itemNamed(window, QString::fromLatin1(name));
@@ -269,24 +287,24 @@ private Q_SLOTS:
         checkPage(window, QStringLiteral("StreamNoSong"));
 
         // A song with the information. The fake server gives "flac" with 900 kbps. It sends a click track as audio.
-        fixture.playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 0);
+        invoke(fixture.playbackObject(), "play", QVariantMap{{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 0);
         QTRY_VERIFY_WITH_TIMEOUT(row("streamPlayingRow").contains(QStringLiteral("kbps")), 15'000);
         QCOMPARE(row("streamSourceRow"), QStringLiteral("FLAC 900 kbps"));
         QCOMPARE(row("streamPlayingRow"), QStringLiteral("PCM 128 kbps, 8 kHz, mono"));
         checkPage(window, QStringLiteral("StreamWithInfo"));
 
         // A song record without suffix and bit rate: the source row goes, and the stream that plays stays.
-        Song unknown = fixture.playback.queue()->currentSong();
+        Song unknown = prop<Song>(fixture.controllerObject(), "currentSong");
         unknown.suffix.clear();
         unknown.bitRate = 0;
-        fixture.playback.controller()->playSongs({unknown});
+        cppOnlyPlaySongs(fixture, {unknown});
         // The new file has the same codec as the old file. The row must still get all values.
         QTRY_COMPARE_WITH_TIMEOUT(row("streamPlayingRow"), QStringLiteral("PCM 128 kbps, 8 kHz, mono"), 15'000);
         QVERIFY(row("streamSourceRow").isEmpty());
         checkPage(window, QStringLiteral("StreamUnknownSource"));
 
         // The audio stops: the row of the stream that plays goes.
-        fixture.playback.controller()->stop();
+        invoke(fixture.controllerObject(), "stop");
         QTRY_VERIFY_WITH_TIMEOUT(row("streamPlayingRow").isEmpty(), 15'000);
         checkPage(window, QStringLiteral("StreamStopped"));
     }
