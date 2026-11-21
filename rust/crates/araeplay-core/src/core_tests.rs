@@ -2902,6 +2902,77 @@ fn a_group_refuses_the_manual_offline_mode_and_the_offline_mode_ends_the_availab
     host.until("the group is available again", |h| h.group.available);
 }
 
+/// Three connection failures of a server call, each from a refresh. The refresh calls the scan status of the server.
+fn fail_the_server_three_times(harness: &mut Harness, transport: &RecordingTransport) {
+    transport.fail_endpoint("getScanStatus", true);
+    for count in 1..=3 {
+        harness.core.send(Command::Refresh { force: true });
+        harness.until_requests("getScanStatus", count + 1);
+    }
+}
+
+#[test]
+fn three_connection_failures_switch_a_device_outside_a_group_to_offline_mode() {
+    let transport = RecordingTransport::ok();
+    let mut harness = Harness::connected(Arc::clone(&transport));
+    harness.until("the online state", |h| {
+        h.offline.kind == OfflineKind::Online && !h.offline.probing
+    });
+    fail_the_server_three_times(&mut harness, &transport);
+    harness.until("the automatic offline state", |h| {
+        h.offline.kind == OfflineKind::Automatic
+    });
+}
+
+#[test]
+fn connection_failures_do_not_switch_a_host_in_a_group_to_offline_mode() {
+    let clock = TestClock::new();
+    let transport = RecordingTransport::ok();
+    let (mut host, _player) = Harness::connected_group(Arc::clone(&transport), &clock);
+    host.core.send(Command::GroupHost {
+        group_name: "Group".to_owned(),
+        display_name: "Host".to_owned(),
+        mode: crate::GroupMode::Equal,
+        port: 0,
+    });
+    host.until("the group", |h| h.group.in_group);
+    host.until("the online state", |h| {
+        h.offline.kind == OfflineKind::Online && !h.offline.probing
+    });
+    fail_the_server_three_times(&mut host, &transport);
+    // The group ends the failures. The state stays online while the group runs.
+    let end = Instant::now() + Duration::from_millis(500);
+    host.until("the time", |_| Instant::now() >= end);
+    assert_eq!(host.offline.kind, OfflineKind::Online);
+    assert!(host.group.in_group);
+}
+
+#[test]
+fn a_member_in_a_group_cannot_go_offline_manually_and_a_join_is_unavailable_offline() {
+    let mut pair = GroupPair::joined(crate::GroupMode::Equal);
+    pair.member.core.send(Command::SetOfflineMode(true));
+    let end = Instant::now() + Duration::from_millis(500);
+    pair.member.until("the time", |_| Instant::now() >= end);
+    assert_eq!(pair.member.offline.kind, OfflineKind::Online);
+    assert!(pair.member.group.in_group);
+
+    let clock = TestClock::new();
+    let (mut offline, _player) = Harness::connected_group(RecordingTransport::ok(), &clock);
+    offline.core.send(Command::SetOfflineMode(true));
+    offline.until("manual offline", |h| h.offline.kind == OfflineKind::Manual);
+    offline.core.send(Command::GroupJoin {
+        address: "127.0.0.1".to_owned(),
+        port: pair.host.group.port,
+        key: pair.host.group.join_key.clone(),
+        name: "Offline".to_owned(),
+    });
+    offline.until("the answer", |h| {
+        h.group_events.contains(&crate::GroupEvent::Unavailable)
+    });
+    assert!(!offline.group.in_group);
+    assert!(!offline.group.joining);
+}
+
 #[test]
 fn a_radio_station_is_not_possible_in_a_group_and_a_bookmark_needs_the_control() {
     let mut pair = GroupPair::joined(crate::GroupMode::HostControl);
