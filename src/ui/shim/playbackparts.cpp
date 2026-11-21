@@ -7,6 +7,9 @@
 #include "araeplay_desktop/src/playback_modes.cxxqt.h"
 #include "araeplay_desktop/src/equalizer.cxxqt.h"
 #include "araeplay_desktop/src/replay_gain.cxxqt.h"
+#include "araeplay_desktop/src/song_links.cxxqt.h"
+
+#include "core/api/records.h"
 
 // A cxx-qt object with Initialize has no constructor with a parent, so the parent is set after the make. Each maker also gives the object
 // the forwarder of its commands (the Rust side of the playback object) and, where the object takes updates, starts to take them.
@@ -51,6 +54,21 @@ Rust::ReplayGain *makeReplayGain(Rust::Playback *parent)
     auto *part = new Rust::ReplayGain();
     part->setParent(parent);
     return part;
+}
+
+Rust::SongLinks *makeSongLinks(Rust::Playback *parent, Rust::PlaybackController *controller)
+{
+    auto *links = new Rust::SongLinks();
+    links->setParent(parent);
+    // The links read the song of the controller each time the song changes, as the C++ class does.
+    const auto follow = [links, controller]() {
+        const bool hasSong = controller->hasSongValue();
+        const Song song = hasSong ? controller->currentSongValue().value<Song>() : Song();
+        links->applySong(hasSong, song.id, song.artistId, song.albumId, song.isRadio());
+    };
+    QObject::connect(controller, &Rust::PlaybackController::currentSongInfoChanged, links, follow);
+    follow();
+    return links;
 }
 
 bool queueShuffles(const Rust::PlayQueueModel *queue)

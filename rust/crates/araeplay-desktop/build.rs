@@ -23,6 +23,7 @@ fn main() {
         .file("src/play_history_core.rs")
         .file("src/equalizer.rs")
         .file("src/replay_gain.rs")
+        .file("src/song_links.rs")
         .file("src/sort_options.rs")
         .file("src/stream_format.rs")
         .file("src/playback_modes.rs")

@@ -9,7 +9,7 @@
 //  - shutdown() is the stop of the test application: it ends the core, and the core writes the queue first (AppEntry::shutdown).
 //  - The Song values of a list action reach the core as song ids. The core takes the songs from its library cache.
 //
-// NOT PORTED HERE (blocked, see the report): the cases of a group (S23), the links of a song (S14), the star of a song (S15), and the
+// NOT PORTED HERE (blocked, see the report): the cases of a group (S23), the star of a song (S15), and the
 // replace of the queue with the Song values of a group. The crossfade case checks the clamp, the signal, and the equalizer of the
 // secondary player.
 #include "araeplay_desktop/src/backend.cxxqt.h"
@@ -17,6 +17,7 @@
 #include "araeplay_desktop/src/play_queue_model.cxxqt.h"
 #include "araeplay_desktop/src/playback.cxxqt.h"
 #include "araeplay_desktop/src/playback_controller.cxxqt.h"
+#include "araeplay_desktop/src/song_links.cxxqt.h"
 #include "araeplay_desktop/src/testing.cxx.h"
 #include "testing/fakenavidrome.h"
 
@@ -129,6 +130,13 @@ private:
     }
 
     /// Wait until the backend is ready and its first sync has ended.
+    /// Make the song in a queue row the current song (the queue and the player state of the test platform).
+    static void playFeedSong(int row, const char *songId)
+    {
+        play_queue_feed_player(row, false, 0);
+        playback_feed_state(true, ::rust::Str(songId), 0, 180'000, 100, 1.0, false, false, false);
+    }
+
     static void waitForLibrary(Backend &session)
     {
         QTRY_COMPARE_WITH_TIMEOUT(session.getState(), State::Ready, 15'000);
@@ -815,6 +823,94 @@ private Q_SLOTS:
         equalizer->setGain(0, 4.5);
         const std::array<double, 10> gains{4.5, 0, 0, 0, 0, 0, 0, 0, 0, 0};
         QTRY_VERIFY(secondary_equalizer_is(true, 0.0, ::rust::Slice<const double>(gains.data(), gains.size())));
+    }
+
+    /// The links of a song without ids come from the cache, and each song id that the cache lacks gets one lookup of the server.
+    /// DIFFERENCE (blocked): the C++ queue filler also asks the server for the bare songs of a replace, when the queue is set. The Rust core
+    /// drops the ids that the cache lacks, and bare songs come only from a group (S23). This case checks the lookups of the current song.
+    void theLinksOfASongWithoutIdsComeFromTheCacheAndOneLookupForEachSongIdOfTheServer()
+    {
+        FakeNavidrome server(1, 1, 5);
+        server.removedSongs = {QStringLiteral("s0-0-4")}; // The server has no song s0-0-4: the lookup answers nothing.
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(*f.session);
+        Rust::SongLinks *links = f.playback->getCurrentLinks();
+        QVERIFY(links);
+        QSignalSpy changed(links, &Rust::SongLinks::changed);
+        const auto lookups = [&server]() {
+            return server.hits(QStringLiteral("/rest/getSong"));
+        };
+        server.clearHits();
+
+        // A song of the cache needs no request of the server.
+        playFeedSong(0, "s0-0-1");
+        QTRY_COMPARE(links->getArtistId(), QStringLiteral("ar0"));
+        QCOMPARE(links->getAlbumId(), QStringLiteral("al0-0"));
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(lookups(), 0);
+
+        // A song that the cache lacks gets one request. The answer is empty, so the ids stay empty.
+        playFeedSong(2, "s0-0-4");
+        QTRY_COMPARE(lookups(), 1);
+        QTest::qWait(200);
+        QVERIFY(links->getArtistId().isEmpty());
+        QVERIFY(links->getAlbumId().isEmpty());
+
+        // The same song again, and the cached song again: no new request.
+        playFeedSong(2, "s0-0-4");
+        playFeedSong(0, "s0-0-1");
+        QTest::qWait(200);
+        QCOMPARE(lookups(), 1);
+        QCOMPARE(links->getArtistId(), QStringLiteral("ar0"));
+    }
+
+    /// The interface can ask for the ids of any song id. The answer comes once for each id, the revision follows each answer, and a song
+    /// that nobody has keeps empty ids.
+    void theLinksOfAnySongIdComeFromTheCacheAndOneLookupForEachId()
+    {
+        FakeNavidrome server(1, 1, 5);
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(*f.session);
+        Rust::SongLinks *links = f.playback->getCurrentLinks();
+        QVERIFY(links);
+        QSignalSpy revisions(links, &Rust::SongLinks::revisionChanged);
+        const int before = links->getRevision();
+        server.clearHits();
+
+        QVERIFY(links->artistIdOf(QStringLiteral("s0-0-2")).isEmpty());
+        links->request(QStringLiteral("s0-0-2"));
+        links->request(QStringLiteral("s0-0-2"));
+        links->request(QStringLiteral("s9-9-9"));
+        links->request(QString());
+        QTRY_COMPARE(revisions.count(), 2);
+        QCOMPARE(links->getRevision(), before + 2);
+        QCOMPARE(links->artistIdOf(QStringLiteral("s0-0-2")), QStringLiteral("ar0"));
+        QCOMPARE(links->albumIdOf(QStringLiteral("s0-0-2")), QStringLiteral("al0-0"));
+        QVERIFY(links->artistIdOf(QStringLiteral("s9-9-9")).isEmpty());
+        QVERIFY(links->albumIdOf(QStringLiteral("s9-9-9")).isEmpty());
+        // The song from the library cache needs no request. The unknown song gets one request, and a second ask gets none.
+        links->request(QStringLiteral("s9-9-9"));
+        QTest::qWait(200);
+        QCOMPARE(server.hits(QStringLiteral("/rest/getSong")), 1);
+        QCOMPARE(revisions.count(), 2);
+    }
+
+    /// A song with ids needs no lookup of the server: its ids are shown at once.
+    void aSongWithIdsNeedsNoLookup()
+    {
+        FakeNavidrome server(1, 1, 3);
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(*f.session);
+        f.playback->play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 0);
+        QTRY_COMPARE_WITH_TIMEOUT(queueOf(f).property("count").toInt(), 3, 10'000);
+        server.clearHits();
+        QCOMPARE(f.playback->getCurrentLinks()->getArtistId(), QStringLiteral("ar0"));
+        QCOMPARE(f.playback->getCurrentLinks()->getAlbumId(), QStringLiteral("al0-0"));
+        QTest::qWait(200);
+        QCOMPARE(server.hits(QStringLiteral("/rest/getSong")), 0);
     }
 
     /// The contract of the object is the contract of the C++ class (Playback.json), with the members of the omit file (Playback.rust-omit.json).

@@ -33,6 +33,7 @@ pub mod replay_gain;
 pub mod rows;
 pub mod runtime;
 pub mod search;
+pub mod song_links;
 pub mod song_query;
 pub mod sort_options;
 pub mod stream_format;
