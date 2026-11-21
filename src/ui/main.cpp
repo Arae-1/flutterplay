@@ -190,6 +190,11 @@ int main(int argc, char *argv[])
     settings.bindLyrics(&lyrics);
     Araeplay::DynamicTheme dynamicTheme(&session, playback.controller(), &settings);
     DynamicThemeForeign::instance = &dynamicTheme;
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GROUPTEXT)
+    // S24: the Rust texts of the group are the QML singleton "GroupText".
+    Araeplay::Rust::GroupText rustGroupText;
+    GroupTextRustForeign::instance = &rustGroupText;
+#endif
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_DYNAMICTHEME)
     // S17: the Rust dynamic theme is the QML singleton "DynamicTheme". The option comes from the C++ settings until AppSettings is ported.
     Araeplay::Rust::DynamicTheme rustTheme;

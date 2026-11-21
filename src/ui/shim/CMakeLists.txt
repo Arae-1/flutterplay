@@ -22,6 +22,7 @@
 #  - dynamictheme.{h,cpp}: the Qt parts of the Rust object DynamicTheme (cover colour, scheme writer). Compiled by the crate.
 #  - queueschedule.{h,cpp}: the clock and the texts of the Rust object QueueSchedule.
 #  - queuesharing.{h,cpp}: the texts of the Rust object QueueSharing.
+#  - grouptexts.{h,cpp}: the texts of the Rust object GroupText (the msgids of ui/glue/grouptext.cpp).
 #  - playback.{h,cpp}: the texts, the song values, the trace and the quit of the Rust object Playback. playbackparts.cpp (the makers of its children) is compiled by the crate.
 araeplay_add_module(shim
     SOURCES
@@ -41,6 +42,7 @@ araeplay_add_module(shim
         sleeptimer.cpp
         queueschedule.cpp
         queuesharing.cpp
+        grouptexts.cpp
     PUBLIC_LIBS
         Araeplay::queue
         Qt6::Core

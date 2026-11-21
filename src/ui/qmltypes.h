@@ -42,6 +42,7 @@
 #define ARAEPLAY_RUST_DYNAMICTHEME
 #define ARAEPLAY_RUST_QUEUESCHEDULE
 #define ARAEPLAY_RUST_QUEUESHARING
+#define ARAEPLAY_RUST_GROUPTEXT
 
 // The headers that cxx-qt writes for the Rust objects (crate araeplay_desktop).
 #include "araeplay_desktop/src/backend.cxxqt.h"
@@ -51,6 +52,7 @@
 #include "araeplay_desktop/src/artist_info_source.cxxqt.h"
 #include "araeplay_desktop/src/app_shortcuts.cxxqt.h"
 #include "araeplay_desktop/src/search.cxxqt.h"
+#include "araeplay_desktop/src/group_text.cxxqt.h"
 #include "araeplay_desktop/src/listening_stats.cxxqt.h"
 #include "araeplay_desktop/src/play_history_core.cxxqt.h"
 #include "araeplay_desktop/src/equalizer.cxxqt.h"
@@ -1126,7 +1128,22 @@ public:
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GROUPTEXT)
-// S24: the Rust class of GroupText replaces the C++ class here.
+/// The texts about a group. The Rust object is the QML singleton "GroupText"; the application makes it and sets it here.
+struct GroupTextRustForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::GroupText)
+    QML_NAMED_ELEMENT(GroupText)
+    QML_SINGLETON
+
+public:
+    inline static Araeplay::Rust::GroupText *instance = nullptr;
+
+    static Araeplay::Rust::GroupText *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
 #else
 /// The texts about a group. The engine makes the object.
 struct GroupTextForeign {

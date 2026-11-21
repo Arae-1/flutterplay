@@ -207,3 +207,7 @@ ecm_add_test(tst_rustprobe.cpp
 target_include_directories(tst_rustprobe PRIVATE ${CMAKE_SOURCE_DIR}/src)
 set_tests_properties(tst_rustprobe PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent")
+
+# The port of the GroupText texts to the Rust object GroupText (crate araeplay_desktop, module group_text). The C++ class had no test.
+araeplay_add_ui_test(tst_grouptext_rs)
+target_compile_definitions(tst_grouptext_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")

@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The numbers are the values of GroupGuestTransport::Error, GroupMode, and CommandResult. The shim does not include the group headers,
+// because they need Qt WebSockets.
+#include "ui/shim/grouptexts.h"
+
+#include <KLocalizedString>
+
+namespace Araeplay::Shim
+{
+QString groupErrorText(int reason)
+{
+    switch (reason) {
+    case 0: // None
+        return {};
+    case 1: // WrongKey
+        return i18nc("@info group error", "The join key is not correct.");
+    case 2: // HostFull
+        return i18nc("@info group error", "The group is full.");
+    case 3: // Kicked
+        return i18nc("@info group error", "The host removed you from the group.");
+    case 4: // SessionEnded
+        return i18nc("@info group error", "The host ended the group.");
+    case 5: // ConnectionLost
+        return i18nc("@info group error", "The connection to the group was lost.");
+    case 6: // HandshakeTimeout
+        return i18nc("@info group error", "The host did not answer in time.");
+    case 7: // VersionMismatch
+        return i18nc("@info group error", "The host uses a version of the group protocol that this app does not support.");
+    case 8: // HostBusy
+        return i18nc("@info group error", "The host is busy with another member. Try again in a moment.");
+    case 9: // JoinClosed
+        return i18nc("@info group error", "The host does not accept new members.");
+    case 11: // HostUnreachable
+        return i18nc("@info group error", "The host could not be reached. Check the address, the port, and the firewall of the host.");
+    case 10: // HandshakeFailed
+        return i18nc("@info group error", "The connection to the host failed.");
+    }
+    return {};
+}
+
+QString groupModeText(int mode)
+{
+    switch (mode) {
+    case 1: // Equal
+        return i18nc("@item:inlistbox group mode", "Everyone controls");
+    case 2: // HostControl
+        return i18nc("@item:inlistbox group mode", "Host controls, others suggest");
+    }
+    return {};
+}
+QString groupRefusalText(int result, const QString &winnerName)
+{
+    const QString other = winnerName.isEmpty() ? i18nc("@info a group member whose name is not known", "Another member") : winnerName;
+    switch (result) {
+    case 0: // Ok
+        return {};
+    case 1: // NotAllowed
+        return i18nc("@info group command refused", "Only the host controls this group.");
+    case 2: // ItemGone
+        return i18nc("@info group command refused", "The song is not in the queue any more.");
+    case 3: // SuggestionGone
+        return i18nc("@info group command refused", "The suggestion is gone.");
+    case 4: // NotOwner
+        return i18nc("@info group command refused", "You can withdraw only your own suggestions.");
+    case 5: // Invalid
+        return i18nc("@info group command refused", "The group does not accept this command.");
+    case 6: // LimitReached
+        return i18nc("@info group command refused", "The queue or the list of suggestions is full.");
+    case 7: // NothingToPlay
+        return i18nc("@info group command refused", "The queue has nothing to play.");
+    case 8: // WrongMode
+        return i18nc("@info group command refused", "Songs can be suggested only when the host controls the group.");
+    case 9: // NotMember
+        return i18nc("@info group command refused", "You are not a member of the group.");
+    case 10: // Stale
+        return i18nc("@info group command refused, %1 is a member name", "%1 changed the playback first.", other);
+    case 11: // PlayWins
+        return i18nc("@info group command refused, %1 is a member name", "%1 pressed play at the same time.", other);
+    case 12: // SeekTaken
+        return i18nc("@info group command refused, %1 is a member name", "%1 seeked at the same time.", other);
+    }
+    return {};
+}
+
+QString groupReconnectingText()
+{
+    return i18nc("@info:status", "Reconnecting…");
+}
+} // namespace Araeplay::Shim
