@@ -6,6 +6,7 @@
 // name (Backend.State, OfflineMode.State). A small QObject class holds the enum with the bare name. The registration of the Rust type
 // names the class with QML_EXTENDED. The static_asserts tie the values of the class to the values of the Rust enum.
 #include "araeplay_desktop/src/backend.cxxqt.h"
+#include "araeplay_desktop/src/playback_modes.cxxqt.h"
 
 #include <QObject>
 
@@ -49,10 +50,32 @@ public:
     }
 };
 
+/// The enums of PlaybackModes as QML sees them.
+class PlaybackModesEnums : public QObject
+{
+    Q_OBJECT
+
+public:
+    enum ShuffleStyle {
+        ShuffleRandom,
+        ShuffleByAlbum,
+        ShuffleWeighted,
+    };
+    Q_ENUM(ShuffleStyle)
+
+    explicit PlaybackModesEnums(QObject *parent = nullptr)
+        : QObject(parent)
+    {
+    }
+};
+
 static_assert(int(BackendEnums::NoServer) == int(Backend::BackendState::NoServer));
 static_assert(int(BackendEnums::Connecting) == int(Backend::BackendState::Connecting));
 static_assert(int(BackendEnums::Ready) == int(Backend::BackendState::Ready));
 static_assert(int(OfflineModeEnums::Online) == int(Rust::OfflineMode::OfflineModeState::Online));
 static_assert(int(OfflineModeEnums::OfflineManual) == int(Rust::OfflineMode::OfflineModeState::OfflineManual));
 static_assert(int(OfflineModeEnums::OfflineAutomatic) == int(Rust::OfflineMode::OfflineModeState::OfflineAutomatic));
+static_assert(int(PlaybackModesEnums::ShuffleRandom) == int(Rust::PlaybackModes::PlaybackModesShuffleStyle::ShuffleRandom));
+static_assert(int(PlaybackModesEnums::ShuffleByAlbum) == int(Rust::PlaybackModes::PlaybackModesShuffleStyle::ShuffleByAlbum));
+static_assert(int(PlaybackModesEnums::ShuffleWeighted) == int(Rust::PlaybackModes::PlaybackModesShuffleStyle::ShuffleWeighted));
 } // namespace Araeplay

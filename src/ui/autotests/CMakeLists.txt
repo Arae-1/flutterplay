@@ -46,6 +46,10 @@ target_compile_definitions(tst_sortoptions_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${C
 araeplay_add_ui_test(tst_appshortcuts_rs)
 target_compile_definitions(tst_appshortcuts_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
 
+# The test of the Rust object PlaybackModes (crate araeplay_desktop, src/playback_modes.rs), with its contract.
+araeplay_add_ui_test(tst_playbackmodes_rs)
+target_compile_definitions(tst_playbackmodes_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
+
 # Renders every page of the application offscreen. With ARAEPLAY_SHOT_DIR set, the test also saves the images.
 araeplay_add_ui_test(tst_uirender)
 

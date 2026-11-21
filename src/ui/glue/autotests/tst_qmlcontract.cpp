@@ -67,6 +67,12 @@ using SessionRegistration = BackendForeign;
 using SessionRegistration = SessionForeign;
 #endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_PLAYBACKMODES)
+using PlaybackModesRegistration = PlaybackModesRustForeign;
+#else
+using PlaybackModesRegistration = PlaybackModesForeign;
+#endif
+
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_APPSHORTCUTS)
 using AppShortcutsRegistration = AppShortcutsRustForeign;
 #else
@@ -255,7 +261,7 @@ private:
         ENTRY(PlayQueueModel, PlayQueueModelForeign),
         ENTRY(QueueSchedule, QueueScheduleForeign),
         ENTRY(QueueSharing, QueueSharingForeign),
-        ENTRY(PlaybackModes, PlaybackModesForeign),
+        ENTRY(PlaybackModes, PlaybackModesRegistration),
         ENTRY(Annotations, AnnotationsForeign),
         ENTRY(OfflineController, OfflineForeign),
         ENTRY(OfflinePinsModel, OfflinePinsModelForeign),

@@ -24,6 +24,7 @@
 #define ARAEPLAY_RUST_LIBRARYMODEL
 #define ARAEPLAY_RUST_HOMEALBUMLIST
 #define ARAEPLAY_RUST_ARTISTINFOSOURCE
+#define ARAEPLAY_RUST_PLAYBACKMODES
 
 // The headers that cxx-qt writes for the Rust objects (crate araeplay_desktop).
 #include "araeplay_desktop/src/backend.cxxqt.h"
@@ -33,6 +34,7 @@
 #include "araeplay_desktop/src/artist_info_source.cxxqt.h"
 #include "araeplay_desktop/src/app_shortcuts.cxxqt.h"
 #include "araeplay_desktop/src/stream_format.cxxqt.h"
+#include "araeplay_desktop/src/playback_modes.cxxqt.h"
 #include "ui/shim/sortoptions.h"
 // The enum names that QML sees for the Rust objects.
 #include "ui/shim/enums.h"
@@ -271,7 +273,14 @@ struct QueueSharingForeign {
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_PLAYBACKMODES)
-// S13: the Rust class of PlaybackModes replaces the C++ class here.
+/// The play modes are not made in QML. The class is a Rust object. QML sees the enum "ShuffleStyle" through the shim PlaybackModesEnums.
+struct PlaybackModesRustForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::PlaybackModes)
+    QML_NAMED_ELEMENT(PlaybackModes)
+    QML_UNCREATABLE("The play modes belong to the play queue.")
+    QML_EXTENDED(Araeplay::PlaybackModesEnums)
+};
 #else
 /// The play modes are not made in QML. The name gives QML the enum of the shuffle styles.
 struct PlaybackModesForeign {
