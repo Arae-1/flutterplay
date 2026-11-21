@@ -13,10 +13,23 @@ use crate::core::Shared;
 pub(crate) const STREAM_BIT_RATES: [i32; 7] = [0, 64, 96, 128, 192, 256, 320];
 
 /// The address of a radio station in its normal form, or an empty text when it is no http or https address with a host.
-pub(crate) fn normalized_http_url(text: &str) -> String {
-    match Url::parse(text.trim()) {
+///
+/// The form is the form of Qt (`QUrl::FullyEncoded`), which the C++ application used: an address without a path gets no
+/// slash. `https://radio.example` stays as it is.
+pub fn normalized_http_url(text: &str) -> String {
+    let text = text.trim();
+    match Url::parse(text) {
         Ok(url) if matches!(url.scheme(), "http" | "https") && url.host_str().is_some() => {
-            url.to_string()
+            let mut normal = url.to_string();
+            // The parser adds "/" after the host when the text has no path. The user wrote no path, so the slash goes.
+            let rest = text.split_once("://").map_or("", |(_, rest)| rest);
+            let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+            let wrote_path = rest[authority_end..].starts_with('/');
+            let prefix = format!("{}://{}", url.scheme(), url.authority());
+            if !wrote_path && url.path() == "/" && normal.starts_with(&prefix) {
+                normal.remove(prefix.len());
+            }
+            normal
         }
         _ => String::new(),
     }
@@ -118,5 +131,51 @@ impl Shared {
             .stream_url(&song.id, max_bit_rate, offset_seconds, "")
             .map(String::from)
             .unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::normalized_http_url;
+
+    #[test]
+    fn an_address_without_a_path_keeps_its_form() {
+        assert_eq!(
+            normalized_http_url("  https://chill.example  "),
+            "https://chill.example"
+        );
+        assert_eq!(
+            normalized_http_url("https://chill.example?lang=en"),
+            "https://chill.example?lang=en"
+        );
+        assert_eq!(
+            normalized_http_url("https://chill.example/"),
+            "https://chill.example/"
+        );
+    }
+
+    #[test]
+    fn an_address_with_a_path_keeps_the_path() {
+        assert_eq!(
+            normalized_http_url("  https://chill.example/stream  "),
+            "https://chill.example/stream"
+        );
+        assert_eq!(
+            normalized_http_url("http://127.0.0.1:8000/stream"),
+            "http://127.0.0.1:8000/stream"
+        );
+    }
+
+    #[test]
+    fn only_http_and_https_addresses_with_a_host_are_addresses() {
+        for text in [
+            "ftp://radio.example/live",
+            "file:///tmp/audio.mp3",
+            "http://",
+            "radio.example",
+            "",
+        ] {
+            assert_eq!(normalized_http_url(text), "", "{text}");
+        }
     }
 }

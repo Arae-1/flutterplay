@@ -36,6 +36,7 @@ pub use lyrics::{Lyrics, LyricsRequest, LyricsResult, LyricsSource, current_line
 pub use queries::{
     ARTIST_INFO_LIFETIME_MS, ARTIST_INFO_SIMILAR_COUNT, HOME_LIST_SIZE, home_list_lifetime_ms,
 };
+pub use stream_urls::normalized_http_url;
 pub use sync::now_iso_utc;
 pub use types::{
     ArtistInfoView, Command, CoreConfig, CoreError, DownloadsState, EqSettings, EqualizerPreset,
