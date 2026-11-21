@@ -72,6 +72,7 @@ mod ffi {
         /// Use this time (milliseconds since 1 January 1970) for the period of the listening statistics. A negative value clears it.
         fn listening_clock_set(now_ms: i64);
         /// Write one play of a song into the history of the library file (the second connection). Returns false when the write fails.
+        #[allow(clippy::too_many_arguments)]
         fn history_add_play(
             song_id: &str,
             title: &str,
