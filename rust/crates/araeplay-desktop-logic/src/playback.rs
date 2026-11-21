@@ -136,7 +136,7 @@ pub enum NoticeAction {
     NoSongCanPlay,
     /// The server has no similar song.
     NoSimilarSongs,
-    /// The action needs the server, and the device is in offline mode.
+    /// Similar songs are not possible in offline mode (`playSimilar`).
     NotAvailableOffline,
 }
 
@@ -148,7 +148,7 @@ pub fn notice_action(notice: &Notice) -> Option<NoticeAction> {
         )),
         NoticeCode::NoSongCanPlay => Some(NoticeAction::NoSongCanPlay),
         NoticeCode::NoSimilarSongs => Some(NoticeAction::NoSimilarSongs),
-        NoticeCode::OfflineNotPossible => Some(NoticeAction::NotAvailableOffline),
+        NoticeCode::SimilarOffline => Some(NoticeAction::NotAvailableOffline),
         _ => None,
     }
 }
@@ -386,13 +386,19 @@ mod tests {
         };
         assert_eq!(notice_action(&similar), Some(NoticeAction::NoSimilarSongs));
         let offline = Notice {
-            code: NoticeCode::OfflineNotPossible,
+            code: NoticeCode::SimilarOffline,
             detail: String::new(),
         };
         assert_eq!(
             notice_action(&offline),
             Some(NoticeAction::NotAvailableOffline)
         );
+        // A pin, a bookmark, or a radio station offline does not show the similar-songs message.
+        let pin = Notice {
+            code: NoticeCode::OfflineNotPossible,
+            detail: String::new(),
+        };
+        assert_eq!(notice_action(&pin), None);
         let other = Notice {
             code: NoticeCode::BookmarkSaved,
             detail: String::new(),

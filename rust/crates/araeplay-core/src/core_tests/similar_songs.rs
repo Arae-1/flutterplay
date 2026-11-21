@@ -96,8 +96,13 @@ fn play_similar_asks_nothing_without_an_id_and_gives_a_notice_offline() {
         seed: None,
     });
     harness.until("the notice", |h| {
-        h.notices.contains(&crate::NoticeCode::OfflineNotPossible)
+        h.notices.contains(&crate::NoticeCode::SimilarOffline)
     });
+    assert!(
+        !harness
+            .notices
+            .contains(&crate::NoticeCode::OfflineNotPossible)
+    );
     assert!(transport.queries_of("getSimilarSongs2").is_empty());
     assert!(harness.queue.is_empty());
 }

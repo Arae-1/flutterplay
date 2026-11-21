@@ -3304,13 +3304,18 @@ impl Actor {
 
     /// The client of the server for a call that changes data on the server. In offline mode the core sends a notice.
     fn client_for_write(&self) -> Option<Arc<SubsonicClient>> {
+        self.client_for_write_with(NoticeCode::OfflineNotPossible)
+    }
+
+    /// The same check as `client_for_write`. The caller picks the notice for the offline case.
+    fn client_for_write_with(&self, offline_notice: NoticeCode) -> Option<Arc<SubsonicClient>> {
         let server = self.server.as_ref()?;
         if self
             .offline
             .as_ref()
             .is_none_or(|offline| offline.is_offline())
         {
-            self.notice(NoticeCode::OfflineNotPossible, String::new());
+            self.notice(offline_notice, String::new());
             return None;
         }
         Some(Arc::clone(&server.subsonic))
@@ -3520,12 +3525,13 @@ impl Actor {
     }
 
     /// "Play similar": ask the server for the songs that are like `id`. The answer replaces the queue (see `similar_queue`).
-    /// The check of the client and of the offline mode comes first, like the other requests that write to the server.
+    /// The check of the client and of the offline mode comes first, like the other requests that write to the server. Offline, the
+    /// notice is `SimilarOffline`.
     fn play_similar(&mut self, id: String, seed: Option<Box<Song>>) {
         if id.is_empty() {
             return;
         }
-        let Some(client) = self.client_for_write() else {
+        let Some(client) = self.client_for_write_with(NoticeCode::SimilarOffline) else {
             return;
         };
         self.similar_run += 1;
