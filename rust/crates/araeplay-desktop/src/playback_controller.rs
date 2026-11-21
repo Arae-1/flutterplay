@@ -384,8 +384,9 @@ impl PlaybackController {
 
     /// The pitch correction of the user. The core applies it and sends the new state.
     fn set_pitch_correction(self: Pin<&mut Self>, enabled: bool) {
-        let current = self.rust().state.pitch_correction;
-        self.send_command(pitch_command(current, enabled));
+        let state = &self.rust().state;
+        let command = pitch_command(state.pitch_correction, state.speed_locked, enabled);
+        self.send_command(command);
     }
 
     fn follow_updates(mut self: Pin<&mut Self>) {

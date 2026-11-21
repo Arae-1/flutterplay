@@ -86,6 +86,7 @@ mod ffi {
         fn play_queue_feed_player(index: i32, shuffle: bool, repeat: i32);
         /// Send the player state of the playback: playing, the song id (empty for no song), the position and the length in milliseconds,
         /// the volume, the speed, and whether a next song follows.
+        #[allow(clippy::too_many_arguments)]
         fn playback_feed_state(
             playing: bool,
             song_id: &str,
@@ -94,6 +95,8 @@ mod ffi {
             volume: i32,
             speed: f64,
             has_next: bool,
+            speed_locked: bool,
+            pitch_correction: bool,
         );
         /// The commands that the controller sent since the last call, in order, as their Debug text ("SetVolume(100)"), joined by " | ".
         fn playback_commands() -> String;
@@ -203,6 +206,8 @@ fn playback_feed_state(
     volume: i32,
     speed: f64,
     has_next: bool,
+    speed_locked: bool,
+    pitch_correction: bool,
 ) {
     let song = (!song_id.is_empty()).then(|| Song {
         id: song_id.to_owned(),
@@ -217,6 +222,8 @@ fn playback_feed_state(
         volume,
         speed,
         has_next,
+        speed_locked,
+        pitch_correction,
         ..PlayerState::default()
     }));
 }
