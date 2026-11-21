@@ -331,10 +331,13 @@ async fn a_scripted_session_logs_in_browses_and_plays() {
 
     // Search goes to the server.
     let title = songs.items[0].title.clone();
-    let results = core.search(title.clone()).await.expect("search");
+    let results = core
+        .search(title.clone(), Default::default())
+        .await
+        .expect("search");
     assert!(results.songs.iter().any(|song| song.title == title));
     assert!(
-        core.search("   ".to_owned())
+        core.search("   ".to_owned(), Default::default())
             .await
             .expect("empty")
             .songs

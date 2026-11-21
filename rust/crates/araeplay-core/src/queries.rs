@@ -4,13 +4,31 @@
 use std::future::Future;
 use std::sync::Arc;
 
-use araeplay_store::{LibraryEntity, LibraryQuery, LibraryStore, StoreResult};
+use futures_util::StreamExt;
+
+use araeplay_store::{
+    ArtistInfoStore, HomeListStore, LibraryEntity, LibraryQuery, LibraryStore,
+    ListeningStatsReport, ListeningStatsStore, PlayHistoryEntry, PlayHistoryStore, SortSpec,
+    StoreResult,
+};
 use araeplay_types::{
     Album, Artist, Bookmark, Genre, InternetRadioStation, Page, Playlist, SearchResults, Song,
 };
 
 use crate::core::{Core, ServerHandles};
-use crate::types::{CoreError, ErrorCode, PageRequest};
+use crate::types::{ArtistInfoView, CoreError, ErrorCode, HomeAlbums, PageRequest, SongDetails};
+
+/// The number of albums in a list of the Home page.
+pub const HOME_LIST_SIZE: i32 = 20;
+
+/// The number of similar artists that a request for the information about an artist asks for.
+pub const ARTIST_INFO_SIMILAR_COUNT: i32 = 20;
+
+/// How long the information about an artist stays current: 7 days.
+pub const ARTIST_INFO_LIFETIME_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+
+/// The most calls of `getSong` that run at the same time.
+const MAX_PARALLEL_SONG_REQUESTS: usize = 4;
 
 /// The most results of each kind that a search asks for.
 const RESULTS_PER_KIND: i32 = 30;
@@ -94,15 +112,255 @@ impl Core {
         .await
     }
 
-    /// Search the server for artists, albums, and songs. An empty text gives an empty result.
-    pub async fn search(&self, text: String) -> Result<SearchResults, CoreError> {
+    /// All plays of the history in the order of `sort`. A play shows the song of the library cache when the cache has it, and else the
+    /// copy that the history made at the play. The sort is as the store takes it: the caller applies `effective_sort` for the context
+    /// `History` first (an empty sort is the order by time with the oldest play first).
+    pub async fn play_history(&self, sort: SortSpec) -> Result<Vec<PlayHistoryEntry>, CoreError> {
         let server = self.server()?;
         self.on_runtime(async move {
-            let text = text.trim();
+            server
+                .library
+                .run(move |store| PlayHistoryStore::new(store).entries_with_library_songs(&sort))
+                .await
+        })
+        .await
+    }
+
+    /// The statistics of the plays between two times (milliseconds since 1 January 1970). A bound of 0 or less means no bound. `limit`
+    /// is the length of each top list. The UI makes the bounds, because the period starts at midnight of the local day.
+    pub async fn listening_stats(
+        &self,
+        since_ms: i64,
+        until_ms: i64,
+        limit: i32,
+    ) -> Result<ListeningStatsReport, CoreError> {
+        let server = self.server()?;
+        self.on_runtime(async move {
+            server
+                .library
+                .run(move |store| ListeningStatsStore::new(store).report(since_ms, until_ms, limit))
+                .await
+        })
+        .await
+    }
+
+    /// The album list of one kind (`recent`, `frequent`, `newest`, `random`) as the cache holds it. In offline mode the list has only
+    /// the albums that are ready offline. An empty kind gives an empty list.
+    pub async fn home_albums(&self, kind: String) -> Result<HomeAlbums, CoreError> {
+        let server = self.server()?;
+        let offline = is_offline(&server);
+        self.on_runtime(async move {
+            if kind.is_empty() {
+                return Ok(HomeAlbums::default());
+            }
+            server
+                .library
+                .run(move |store| read_home_list(store, &kind, offline))
+                .await
+        })
+        .await
+    }
+
+    /// Ask the server for the list of a kind and keep it in the cache. The answer is `None` when no request is needed: in offline mode,
+    /// or when the cached list is younger than the lifetime of the kind and `force` is false. The call does not raise
+    /// `Update::LibraryChanged`. The caller shows the answer.
+    pub async fn refresh_home_albums(
+        &self,
+        kind: String,
+        force: bool,
+    ) -> Result<Option<HomeAlbums>, CoreError> {
+        let server = self.server()?;
+        let offline = is_offline(&server);
+        self.on_runtime(async move {
+            if kind.is_empty() || offline {
+                return Ok(None);
+            }
+            let stored = {
+                let kind = kind.clone();
+                server
+                    .library
+                    .run(move |store| Ok(HomeListStore::new(store).load(&kind)?.fetched_at_ms))
+                    .await?
+            };
+            let now = wall_clock_ms();
+            if !force && stored > 0 && now - stored < home_list_lifetime_ms(&kind) {
+                return Ok(None);
+            }
+            let albums = server
+                .subsonic
+                .get_album_list(&kind, HOME_LIST_SIZE, 0)
+                .await?;
+            let saved = albums.clone();
+            server
+                .library
+                .run(move |store| HomeListStore::new(store).save(&kind, &saved, now))
+                .await?;
+            Ok(Some(HomeAlbums {
+                albums,
+                fetched_at_ms: now,
+            }))
+        })
+        .await
+    }
+
+    /// The cached information about an artist, and the similar artists that the library has. In offline mode the similar artists are
+    /// only the ones that are ready offline. Nothing is stored for the artist: the view is empty (`stored.is_stored()` is false).
+    pub async fn artist_info(&self, artist_id: String) -> Result<ArtistInfoView, CoreError> {
+        let server = self.server()?;
+        let offline = is_offline(&server);
+        self.on_runtime(async move {
+            server
+                .library
+                .run(move |store| read_artist_view(store, &artist_id, offline))
+                .await
+        })
+        .await
+    }
+
+    /// Ask the server for the information about an artist and keep it in the cache. The answer is the view after the write, as the
+    /// page shows it. It is `None` when no request is needed: in offline mode, or when the cache holds an answer that is younger than
+    /// `ARTIST_INFO_LIFETIME_MS`. Navidrome may ask outside services, so the caller asks only when the user allowed it.
+    pub async fn refresh_artist_info(
+        &self,
+        artist_id: String,
+    ) -> Result<Option<ArtistInfoView>, CoreError> {
+        let server = self.server()?;
+        let offline = is_offline(&server);
+        self.on_runtime(async move {
+            if artist_id.is_empty() || offline {
+                return Ok(None);
+            }
+            let stored = {
+                let artist_id = artist_id.clone();
+                server
+                    .library
+                    .run(move |store| ArtistInfoStore::new(store).load(&artist_id))
+                    .await?
+            };
+            let now = wall_clock_ms();
+            if stored.is_stored() && now - stored.fetched_at_ms < ARTIST_INFO_LIFETIME_MS {
+                return Ok(None);
+            }
+            let info = server
+                .subsonic
+                .get_artist_info(&artist_id, ARTIST_INFO_SIMILAR_COUNT)
+                .await?;
+            // The page shows what the cache holds after the write, so an old answer and a new answer show the same way.
+            let view = server
+                .library
+                .run(move |store| {
+                    ArtistInfoStore::new(store).save(&artist_id, &info, now)?;
+                    read_artist_view(store, &artist_id, false)
+                })
+                .await?;
+            Ok(Some(view))
+        })
+        .await
+    }
+
+    /// The songs with the ids, for the places that have bare ids (a shared queue, a link). The cache answers first. The server answers
+    /// for the ids that the cache lacks, at most 4 calls at the same time. Empty and double ids are left out. Without a server every id
+    /// is missing. The memory of the missing ids belongs to the caller.
+    pub async fn song_details(&self, ids: Vec<String>) -> Result<SongDetails, CoreError> {
+        let mut wanted: Vec<String> = Vec::new();
+        for id in ids {
+            if !id.is_empty() && !wanted.contains(&id) {
+                wanted.push(id);
+            }
+        }
+        let Some(server) = self.current_server() else {
+            return Ok(SongDetails {
+                found: Vec::new(),
+                missing: wanted,
+            });
+        };
+        self.on_runtime(async move {
+            let request = wanted.clone();
+            let mut known: std::collections::HashMap<String, Song> = server
+                .library
+                .run(move |store| store.songs_by_ids(&request))
+                .await?
+                .into_iter()
+                .map(|song| (song.id.clone(), song))
+                .collect();
+            let asked: Vec<String> = wanted
+                .iter()
+                .filter(|id| !known.contains_key(*id))
+                .cloned()
+                .collect();
+            let answers: Vec<(String, Option<Song>)> = futures_util::stream::iter(asked)
+                .map(|id| {
+                    let call = server.subsonic.get_song(&id);
+                    async move { (id, call.await.ok()) }
+                })
+                .buffer_unordered(MAX_PARALLEL_SONG_REQUESTS)
+                .collect()
+                .await;
+            for (id, song) in answers {
+                if let Some(song) = song {
+                    known.insert(id, song);
+                }
+            }
+            let mut details = SongDetails::default();
+            for id in wanted {
+                match known.remove(&id) {
+                    Some(song) => details.found.push(song),
+                    None => details.missing.push(id),
+                }
+            }
+            Ok(details)
+        })
+        .await
+    }
+
+    /// Search for artists, albums, and songs, at most 30 of each kind. An empty text gives an empty result.
+    /// Online the server answers, and the songs keep the order of the server: the caller sorts them with `araeplay_store::sort_songs`
+    /// when the sort changes, without a new request. In offline mode the library cache answers, with only the items that are ready
+    /// offline, and `song_sort` decides which 30 songs come first.
+    pub async fn search(
+        &self,
+        text: String,
+        song_sort: SortSpec,
+    ) -> Result<SearchResults, CoreError> {
+        let server = self.server()?;
+        let offline = is_offline(&server);
+        self.on_runtime(async move {
+            let text = text.trim().to_owned();
             if text.is_empty() {
                 return Ok(SearchResults::default());
             }
-            Ok(server.subsonic.search(text, RESULTS_PER_KIND).await?)
+            if !offline {
+                return Ok(server.subsonic.search(&text, RESULTS_PER_KIND).await?);
+            }
+            server
+                .library
+                .run(move |store| {
+                    let filter = |entity, sort| LibraryQuery {
+                        entity,
+                        sort,
+                        playable_only: true,
+                        text: text.clone(),
+                        ..LibraryQuery::default()
+                    };
+                    Ok(SearchResults {
+                        artists: store.fetch_artists(
+                            &filter(LibraryEntity::Artist, SortSpec::default()),
+                            0,
+                            RESULTS_PER_KIND,
+                        )?,
+                        albums: store.fetch_albums(
+                            &filter(LibraryEntity::Album, SortSpec::default()),
+                            0,
+                            RESULTS_PER_KIND,
+                        )?,
+                        songs: store.fetch_songs(
+                            &filter(LibraryEntity::Song, song_sort),
+                            0,
+                            RESULTS_PER_KIND,
+                        )?,
+                    })
+                })
+                .await
         })
         .await
     }
@@ -211,4 +469,79 @@ impl Core {
             .await
             .map_err(|error| CoreError::new(ErrorCode::TaskFailed, error.to_string()))?
     }
+}
+
+/// How long a cached list of the Home page stays current. The plays change while the user listens. New albums come with a scan. The
+/// random list changes only when the user asks.
+pub fn home_list_lifetime_ms(kind: &str) -> i64 {
+    const MINUTE: i64 = 60_000;
+    match kind {
+        "random" => 30 * MINUTE,
+        "newest" => 5 * MINUTE,
+        _ => MINUTE,
+    }
+}
+
+fn is_offline(server: &ServerHandles) -> bool {
+    server
+        .offline
+        .as_ref()
+        .is_some_and(|offline| offline.is_offline())
+}
+
+/// The time now in milliseconds since 1 January 1970.
+fn wall_clock_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| {
+            i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX)
+        })
+}
+
+/// The cached list, and in offline mode only the albums that are ready offline.
+fn read_home_list(store: &mut LibraryStore, kind: &str, offline: bool) -> StoreResult<HomeAlbums> {
+    let mut list = HomeListStore::new(store).load(kind)?;
+    if offline && !list.albums.is_empty() {
+        let query = LibraryQuery {
+            entity: LibraryEntity::Album,
+            playable_only: true,
+            ..LibraryQuery::default()
+        };
+        let ready: std::collections::HashSet<String> = store
+            .fetch_albums(&query, 0, i32::MAX)?
+            .into_iter()
+            .map(|album| album.id)
+            .collect();
+        list.albums.retain(|album| ready.contains(&album.id));
+    }
+    Ok(HomeAlbums {
+        albums: list.albums,
+        fetched_at_ms: list.fetched_at_ms,
+    })
+}
+
+/// The stored answer for an artist and the similar artists of the library. A similar artist that the library does not have is left out.
+fn read_artist_view(
+    store: &mut LibraryStore,
+    artist_id: &str,
+    offline: bool,
+) -> StoreResult<ArtistInfoView> {
+    let stored = ArtistInfoStore::new(store).load(artist_id)?;
+    let mut similar_artists = Vec::new();
+    for id in &stored.similar_ids {
+        if id == artist_id {
+            continue;
+        }
+        let query = LibraryQuery {
+            entity: LibraryEntity::Artist,
+            artist_id: id.clone(),
+            playable_only: offline,
+            ..LibraryQuery::default()
+        };
+        similar_artists.extend(store.fetch_artists(&query, 0, 1)?);
+    }
+    Ok(ArtistInfoView {
+        stored,
+        similar_artists,
+    })
 }

@@ -188,6 +188,20 @@ pub struct SessionState {
     pub last_sync: Option<String>,
     /// The core waits for the first answer of the server (or for the offline mode) before the first sync.
     pub awaiting_server: bool,
+    /// A sync runs, or the core waits for the first answer of the server before the first sync. False when no server is set up.
+    pub syncing: bool,
+    /// Changes when a server is set up or discarded. A list that belongs to one server (search results, the home lists, the
+    /// information about an artist) reads again when the number changes. `Update::LibraryChanged` also comes for a change of the rows.
+    pub server_epoch: u64,
+    /// The number of writes (marks, plays, the saved queue) that wait for the server. 0 when no server is set up.
+    pub pending_writes: i32,
+}
+
+impl SessionState {
+    /// True when the last sync failed because the server refused the user name or the password.
+    pub fn sync_needs_sign_in(&self) -> bool {
+        self.sync_error.as_ref().is_some_and(CoreError::is_auth)
+    }
 }
 
 /// The offline mode of the application.
@@ -624,6 +638,8 @@ pub enum Command {
     SignInAgain,
     /// Delete the profile, the saved password, and the cache.
     ForgetServer,
+    /// Delete all plays of the history of the user. `Update::LibraryChanged` follows, also when the delete fails.
+    ClearPlays,
     /// Replace the queue with the songs (ids of the library cache) and play the song at `start`.
     Play {
         song_ids: Vec<String>,
@@ -885,4 +901,29 @@ pub enum Command {
 pub struct PageRequest {
     pub offset: i32,
     pub limit: i32,
+}
+
+/// The album list of one kind for the Home page.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct HomeAlbums {
+    pub albums: Vec<araeplay_types::Album>,
+    /// The time at which the cache got the list, in milliseconds since 1 January 1970. 0 when the cache holds no list of this kind.
+    pub fetched_at_ms: i64,
+}
+
+/// What the page of an artist shows from the information about the artist.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ArtistInfoView {
+    pub stored: araeplay_store::StoredArtistInfo,
+    /// The similar artists that the library has, in the order of the information. The artist itself is left out.
+    pub similar_artists: Vec<araeplay_types::Artist>,
+}
+
+/// The answer of `Core::song_details`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SongDetails {
+    /// The songs that the cache or the server gave, in the order of the request. A double id gives one song.
+    pub found: Vec<araeplay_types::Song>,
+    /// The ids that neither the cache nor the server had, in the order of the request.
+    pub missing: Vec<String>,
 }

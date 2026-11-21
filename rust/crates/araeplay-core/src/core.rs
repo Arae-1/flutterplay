@@ -72,6 +72,8 @@ const QUEUE_WRITE_INTERVALS: [i32; 5] = [5, 10, 15, 30, 60];
 
 /// The shortest time between two player updates: at most 20 a second.
 const PLAYER_UPDATE_INTERVAL: Duration = Duration::from_millis(50);
+/// The shortest time between two notices of a change of the playable songs.
+const LIBRARY_NOTIFY_DELAY: Duration = Duration::from_millis(1000);
 
 /// The handle of the core. It is cheap to clone, and it is `Send` and `Sync`.
 #[derive(Clone)]
@@ -260,6 +262,13 @@ impl Core {
             );
             let sender = commands.clone();
             manager.add_listener(Arc::new(move |event| {
+                // A pin, a removed pin, a lost file, and a new quality change the set of the songs that can play offline.
+                if matches!(
+                    event,
+                    OfflineManagerEvent::PinsChanged | OfflineManagerEvent::RedownloadQueued(_)
+                ) {
+                    let _ = sender.send(Msg::PlayableChanged);
+                }
                 let message = match event {
                     OfflineManagerEvent::PinFinished {
                         kind,
@@ -296,6 +305,9 @@ impl Core {
             }));
             let sender = commands.clone();
             manager.downloader().add_listener(Arc::new(move |event| {
+                if matches!(event, OfflineDownloaderEvent::PlayableFilesChanged) {
+                    let _ = sender.send(Msg::PlayableChanged);
+                }
                 if matches!(
                     event,
                     OfflineDownloaderEvent::OverviewChanged
@@ -427,6 +439,9 @@ impl Core {
             quit: None,
             quit_run: 0,
             quit_timer: None,
+            notify_timer: None,
+            notify_pending: false,
+            notify_run: 0,
         };
         runtime.spawn(async move {
             actor.start();
@@ -553,6 +568,10 @@ enum Msg {
     OfflineChanged,
     /// The pins or the downloads changed.
     DownloadsChanged,
+    /// The set of the songs that can play offline changed. In offline mode the lists of the library read again (throttled).
+    PlayableChanged,
+    /// The wait after a notice of the library ends.
+    LibraryNotifyTimer(u64),
     PinFinished {
         kind: PinKind,
         item_id: String,
@@ -916,6 +935,10 @@ struct Actor {
     quit: Option<QuitWait>,
     quit_run: u64,
     quit_timer: Option<JoinHandle<()>>,
+    /// The wait after a notice that the playable songs changed. A change in the wait sets `notify_pending`.
+    notify_timer: Option<JoinHandle<()>>,
+    notify_pending: bool,
+    notify_run: u64,
 }
 
 impl Actor {
@@ -946,6 +969,12 @@ impl Actor {
         self.drain_controller_events();
         self.run_sync_outputs();
         self.run_scrobble_actions();
+        self.session.syncing =
+            self.server.is_some() && (self.session.awaiting_server || self.sync_running);
+        self.session.server_epoch = self.epoch;
+        self.session.pending_writes = self
+            .scrobble_target()
+            .map_or(0, |target| target.writes.pending_count());
         if self.session_sent.as_ref() != Some(&self.session) {
             self.session_sent = Some(self.session.clone());
             self.send(Update::Session(self.session.clone()));
@@ -1945,6 +1974,13 @@ impl Actor {
                 }
             }
             Msg::DownloadsChanged => {}
+            Msg::PlayableChanged => self.request_library_notify(),
+            Msg::LibraryNotifyTimer(run) if run == self.notify_run => {
+                self.notify_timer = None;
+                if std::mem::take(&mut self.notify_pending) {
+                    self.request_library_notify();
+                }
+            }
             Msg::PinFinished {
                 kind,
                 item_id,
@@ -2108,6 +2144,7 @@ impl Actor {
                 self.session.phase = SessionPhase::NoServer;
             }
             Command::ForgetServer => self.forget_server(),
+            Command::ClearPlays => self.clear_plays(),
             Command::Play { song_ids, start } => {
                 let (songs, start) = self.resolve(&song_ids, start);
                 if !songs.is_empty() {
@@ -2903,6 +2940,22 @@ impl Actor {
         self.send(Update::MarkFailed(failure));
     }
 
+    /// Delete the plays of the history. The page of the history reads the cache again, also when the delete fails.
+    fn clear_plays(&self) {
+        let Some(library) = self
+            .server
+            .as_ref()
+            .and_then(|server| server.library.clone())
+        else {
+            return;
+        };
+        self.touch_library(async move {
+            let _ = library
+                .run(|store| araeplay_store::PlayHistoryStore::new(store).clear())
+                .await;
+        });
+    }
+
     /// Run a write to the library cache in the background, and then tell the UI to read its pages again.
     fn touch_library(&self, write: impl Future<Output = ()> + Send + 'static) {
         let (commands, epoch) = (self.commands.clone(), self.epoch);
@@ -3413,6 +3466,31 @@ impl Actor {
         self.session.sync_phase = SyncPhase::Idle;
         self.session.sync_done = 0;
         self.session.sync_total = -1;
+    }
+
+    /// The lists of the offline mode show only the songs that are ready. They read again when the set changes: at most once in
+    /// `LIBRARY_NOTIFY_DELAY`, and only in offline mode.
+    fn request_library_notify(&mut self) {
+        if self
+            .offline
+            .as_ref()
+            .is_none_or(|offline| !offline.is_offline())
+        {
+            return;
+        }
+        if self.notify_timer.is_some() {
+            self.notify_pending = true;
+            return;
+        }
+        if self.server.is_some() {
+            self.library_changed();
+        }
+        self.notify_run += 1;
+        let (run, commands) = (self.notify_run, self.commands.clone());
+        self.notify_timer = Some(self.handle.spawn(async move {
+            tokio::time::sleep(LIBRARY_NOTIFY_DELAY).await;
+            let _ = commands.send(Msg::LibraryNotifyTimer(run));
+        }));
     }
 
     fn library_changed(&mut self) {
