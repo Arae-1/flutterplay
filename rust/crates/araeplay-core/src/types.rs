@@ -347,6 +347,10 @@ pub struct PlayerState {
     pub volume: i32,
     pub muted: bool,
     pub speed: f64,
+    /// The pitch correction of the user. On: the pitch stays the same when the speed changes.
+    pub pitch_correction: bool,
+    /// True while the group owns the speed. The speed and the pitch correction of the user return when the group ends.
+    pub speed_locked: bool,
     pub has_next: bool,
     pub shuffle: bool,
     pub repeat: RepeatMode,
@@ -689,6 +693,9 @@ pub enum Command {
     },
     SetVolume(i32),
     SetSpeed(f64),
+    /// Set the pitch correction of the user. On: the pitch stays the same when the speed changes. The call has no effect while
+    /// `PlayerState::speed_locked` is true.
+    SetPitchCorrection(bool),
     SetShuffle(bool),
     SetRepeat(RepeatMode),
     /// Set the way that the shuffle puts the songs in order. The play order changes at once when the shuffle is on.

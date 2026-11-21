@@ -461,15 +461,15 @@ impl AudioPlayer for FakePlayer {
     fn set_next(&self, next: Option<NextTrack>) {
         self.inner.lock().expect("lock").next = next;
     }
+
+    fn set_pitch_correction(&self, enabled: bool) {
+        self.inner.lock().expect("lock").pitch_correction = enabled;
+    }
 }
 
 impl DeckPlayer for FakePlayer {
     fn set_muted(&self, muted: bool) {
         self.inner.lock().expect("lock").muted = muted;
-    }
-
-    fn set_pitch_correction(&self, enabled: bool) {
-        self.inner.lock().expect("lock").pitch_correction = enabled;
     }
 
     fn audio_pts_ms(&self) -> Option<i64> {
