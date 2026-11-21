@@ -8,6 +8,8 @@
 #include "araeplay_desktop/src/equalizer.cxxqt.h"
 #include "araeplay_desktop/src/replay_gain.cxxqt.h"
 #include "araeplay_desktop/src/song_links.cxxqt.h"
+#include "araeplay_desktop/src/queue_schedule.cxxqt.h"
+#include "araeplay_desktop/src/queue_sharing.cxxqt.h"
 
 #include "core/api/records.h"
 
@@ -55,6 +57,20 @@ Rust::ReplayGain *makeReplayGain(Rust::Playback *parent)
     auto *part = new Rust::ReplayGain();
     part->setParent(parent);
     return part;
+}
+
+Rust::QueueSchedule *makeQueueSchedule(Rust::Playback *parent)
+{
+    auto *schedule = new Rust::QueueSchedule();
+    schedule->setParent(parent);
+    return schedule;
+}
+
+Rust::QueueSharing *makeQueueSharing(Rust::Playback *parent)
+{
+    auto *sharing = new Rust::QueueSharing();
+    sharing->setParent(parent);
+    return sharing;
 }
 
 Rust::SongLinks *makeSongLinks(Rust::Playback *parent, Rust::PlaybackController *controller)

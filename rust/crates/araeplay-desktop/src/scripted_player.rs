@@ -164,7 +164,10 @@ impl AudioPlayer for ScriptedPlayer {
     fn set_speed(&self, _speed: f64) {}
 
     fn set_volume(&self, volume: f32) {
-        lock(&VOLUME_LOG).push(f64::from(volume) * 100.0);
+        // The secondary deck is muted and faded on its own. Only the primary deck is the output that the log shows.
+        if !self.secondary {
+            lock(&VOLUME_LOG).push(f64::from(volume) * 100.0);
+        }
     }
 
     fn set_equalizer(&self, eq: Option<EqSettings>) {
