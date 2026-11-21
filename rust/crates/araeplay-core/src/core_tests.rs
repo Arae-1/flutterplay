@@ -29,6 +29,7 @@ mod playback_modes;
 mod player_errors;
 mod session_state;
 mod similar_songs;
+mod speed;
 
 const WAIT: Duration = Duration::from_secs(10);
 

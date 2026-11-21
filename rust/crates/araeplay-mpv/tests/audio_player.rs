@@ -372,3 +372,26 @@ fn can_seek_to_follows_the_seek_state_of_mpv_without_a_wait() {
     engine.stop();
     assert!(!engine.can_seek_to(1_000));
 }
+
+#[test]
+fn pitch_correction_is_on_and_can_change() {
+    let recorder = Arc::new(Recorder::default());
+    let engine = player(&recorder);
+    assert_eq!(engine.pitch_correction(), Some(true));
+    engine.set_pitch_correction(false);
+    assert!(wait_for(|| engine.pitch_correction() == Some(false)));
+    engine.set_pitch_correction(true);
+    assert!(wait_for(|| engine.pitch_correction() == Some(true)));
+}
+
+/// Poll `what` for up to two seconds. Return the last answer.
+fn wait_for(what: impl Fn() -> bool) -> bool {
+    let end = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < end {
+        if what() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    what()
+}

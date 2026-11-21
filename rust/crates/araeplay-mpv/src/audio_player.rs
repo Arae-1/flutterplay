@@ -56,6 +56,9 @@ enum Command {
     SetPaused(bool),
     Seek(u64),
     SetSpeed(f64),
+    SetPitchCorrection(bool),
+    /// Read the pitch correction of mpv. The answer goes to the sender.
+    ReadPitchCorrection(Sender<Option<bool>>),
     SetVolume(f32),
     SetEqualizer(Option<EqSettings>),
     SetGain(f64),
@@ -120,6 +123,11 @@ impl Worker {
             Command::SetPaused(paused) => self.player.set_paused(paused),
             Command::Seek(position_ms) => self.player.seek(position_ms as f64 / 1000.0),
             Command::SetSpeed(speed) => self.player.set_speed(speed),
+            Command::SetPitchCorrection(enabled) => self.player.set_pitch_correction(enabled),
+            Command::ReadPitchCorrection(reply) => {
+                // The caller can stop waiting. The answer is then not needed.
+                let _ = reply.send(self.player.pitch_correction());
+            }
             Command::SetVolume(volume) => self.player.set_volume(f64::from(volume) * 100.0),
             Command::SetEqualizer(settings) => {
                 self.player.set_equalizer(&settings.unwrap_or_default());
@@ -288,6 +296,14 @@ impl MpvAudioPlayer {
         // The send fails only when the thread has ended. A call after that has no effect.
         let _ = self.sender.send(command);
     }
+
+    /// Read the pitch correction from mpv. The thread of the engine answers after the calls that came before. Return `None`
+    /// when mpv does not answer or the thread has ended.
+    pub fn pitch_correction(&self) -> Option<bool> {
+        let (reply, answer) = mpsc::channel();
+        self.send(Command::ReadPitchCorrection(reply));
+        answer.recv().ok().flatten()
+    }
 }
 
 impl Drop for MpvAudioPlayer {
@@ -332,6 +348,10 @@ impl AudioPlayer for MpvAudioPlayer {
 
     fn set_speed(&self, speed: f64) {
         self.send(Command::SetSpeed(speed));
+    }
+
+    fn set_pitch_correction(&self, enabled: bool) {
+        self.send(Command::SetPitchCorrection(enabled));
     }
 
     fn set_volume(&self, volume: f32) {

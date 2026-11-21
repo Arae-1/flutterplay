@@ -167,6 +167,10 @@ pub trait AudioPlayer: Send + Sync {
     /// next load.
     fn set_gain(&self, _gain_db: f64) {}
 
+    /// Switch the pitch correction on or off. On: the pitch stays the same when the speed changes. Off: the pitch follows the
+    /// speed. The default does nothing.
+    fn set_pitch_correction(&self, _enabled: bool) {}
+
     /// Stop the playback and drop the file and the next file. The player then reports `EngineState::Idle`. The default loads an
     /// empty address, which stops a player that follows the rule of `load`.
     fn stop(&self) {

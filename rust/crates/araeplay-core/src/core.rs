@@ -1919,6 +1919,8 @@ impl Actor {
             volume: controller.volume(),
             muted: controller.is_muted(),
             speed: controller.speed(),
+            pitch_correction: controller.pitch_correction(),
+            speed_locked: controller.speed_locked(),
             has_next: controller.has_next(),
             shuffle: queue.shuffle(),
             repeat: queue.repeat(),
@@ -2353,6 +2355,9 @@ impl Actor {
             Command::Seek { position_ms } => self.controller.lock().seek(position_ms),
             Command::SetVolume(percent) => self.controller.lock().set_volume(percent),
             Command::SetSpeed(speed) => self.controller.lock().set_speed(speed),
+            Command::SetPitchCorrection(enabled) => {
+                self.controller.lock().set_pitch_correction(enabled);
+            }
             Command::SetShuffle(shuffle) => {
                 self.controller.lock().set_shuffle(shuffle);
                 // The song after the current one can change.

@@ -118,11 +118,11 @@ pub trait TransportDelegate: Send + Sync {
 
 /// Extended deck control interface used by [`PlaybackController`].
 ///
-/// Extends [`AudioPlayer`] with operations for mute, pitch correction, and state inspection.
-/// The live ReplayGain update (`set_gain`) and the seekability check (`can_seek_to`) are methods of [`AudioPlayer`].
+/// Extends [`AudioPlayer`] with operations for mute and state inspection.
+/// The live ReplayGain update (`set_gain`), the pitch correction (`set_pitch_correction`), and the seekability check
+/// (`can_seek_to`) are methods of [`AudioPlayer`].
 pub trait DeckPlayer: AudioPlayer {
     fn set_muted(&self, muted: bool);
-    fn set_pitch_correction(&self, enabled: bool);
     fn audio_pts_ms(&self) -> Option<i64>;
     fn duration_ms(&self) -> Option<i64>;
     fn stream_info(&self) -> StreamInfo;
@@ -262,6 +262,10 @@ impl<P: AudioPlayer> AudioPlayer for AudioPlayerDeck<P> {
         self.inner.set_gain(gain_db);
     }
 
+    fn set_pitch_correction(&self, enabled: bool) {
+        self.inner.set_pitch_correction(enabled);
+    }
+
     fn can_seek_to(&self, position_ms: u64) -> bool {
         self.inner.can_seek_to(position_ms)
     }
@@ -302,8 +306,6 @@ impl<P: AudioPlayer> DeckPlayer for AudioPlayerDeck<P> {
         };
         self.inner.set_volume(effective);
     }
-
-    fn set_pitch_correction(&self, _enabled: bool) {}
 
     fn audio_pts_ms(&self) -> Option<i64> {
         let guard = self.state.lock().expect("deck state lock");
