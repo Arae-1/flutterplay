@@ -1,0 +1,368 @@
+//! The view of the playback: the state that the QML pages read, and the commands that they send.
+//!
+//! The view does not play anything. The core plays the songs and sends `Update::Player` and `Update::StreamInfo`. The view takes these in
+//! order and tells Qt what changed. The commands of the QML calls go to the core. A setter that the QML calls keeps the values of the
+//! C++ class: a value outside its limits goes to the nearest limit, and a value that does not change sends nothing.
+
+use araeplay_platform::StreamInfo;
+use araeplay_core::{Command, PlayerState, Update};
+use araeplay_queue::RepeatMode;
+use araeplay_types::Song;
+
+use crate::dispatcher::Delta;
+
+/// The volume steps of the keys: one step is 5 percent (`kVolumeStep` of the C++ class).
+pub const VOLUME_STEP: i32 = 5;
+/// The lowest speed (`kMinSpeed`).
+pub const MIN_SPEED: f64 = 0.25;
+/// The highest speed (`kMaxSpeed`).
+pub const MAX_SPEED: f64 = 4.0;
+/// The size of one speed step (`kSpeedStep`).
+pub const SPEED_STEP: f64 = 0.05;
+/// The longest crossfade in seconds (`kMaxCrossfadeSeconds`).
+pub const MAX_CROSSFADE_SECONDS: i32 = 12;
+
+/// One update of the core for the playback view.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ControllerFeed {
+    Player(PlayerState),
+    StreamInfo(StreamInfo),
+}
+
+/// The updates for the playback view, in the order of the core. The merge keeps the order.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ControllerDelta(pub Vec<ControllerFeed>);
+
+impl Delta for ControllerDelta {
+    fn merge(&mut self, newer: Self) {
+        self.0.extend(newer.0);
+    }
+}
+
+/// The filter of the dispatcher: the player and the stream updates.
+pub fn controller_delta(update: &Update) -> Option<ControllerDelta> {
+    match update {
+        Update::Player(state) => Some(ControllerDelta(vec![ControllerFeed::Player(state.clone())])),
+        Update::StreamInfo(info) => Some(ControllerDelta(vec![ControllerFeed::StreamInfo(info.clone())])),
+        _ => None,
+    }
+}
+
+/// The values of the view.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ControllerState {
+    pub playing: bool,
+    pub loading: bool,
+    pub song: Option<Song>,
+    pub has_next: bool,
+    pub position_ms: i64,
+    pub duration_ms: i64,
+    pub stream_info: StreamInfo,
+    pub volume: i32,
+    pub crossfade_seconds: i32,
+    pub speed: f64,
+    /// The pitch correction of the speed. Until the core sends it, the view keeps the value that the user set.
+    pub pitch_correction: bool,
+    /// The speed is locked by the group. Until the core sends it, the view keeps it off.
+    pub speed_locked: bool,
+}
+
+/// The Qt side of the view. The Qt object implements it with its signals.
+pub trait ControllerHost {
+    fn controller_state(&self) -> &ControllerState;
+    fn controller_state_mut(&mut self) -> &mut ControllerState;
+    fn playing_changed(&mut self);
+    fn loading_changed(&mut self);
+    fn current_song_changed(&mut self);
+    fn current_song_info_changed(&mut self);
+    fn has_next_changed(&mut self);
+    fn position_changed(&mut self);
+    fn duration_changed(&mut self);
+    fn stream_info_changed(&mut self);
+    fn volume_changed(&mut self);
+    fn crossfade_seconds_changed(&mut self);
+    fn speed_changed(&mut self);
+}
+
+/// Apply the updates of the core, in their order.
+pub fn apply_feeds<H: ControllerHost>(host: &mut H, feeds: Vec<ControllerFeed>) {
+    for feed in feeds {
+        match feed {
+            ControllerFeed::Player(state) => apply_player(host, &state),
+            ControllerFeed::StreamInfo(info) => {
+                if host.controller_state().stream_info != info {
+                    host.controller_state_mut().stream_info = info;
+                    host.stream_info_changed();
+                }
+            }
+        }
+    }
+}
+
+/// Apply the player update. Each value that changes sends its signal, in the order of the properties of the C++ class.
+fn apply_player<H: ControllerHost>(host: &mut H, state: &PlayerState) {
+    let before = host.controller_state().clone();
+    {
+        let view = host.controller_state_mut();
+        view.playing = state.playing;
+        view.loading = state.loading;
+        view.song = state.song.clone();
+        view.has_next = state.has_next;
+        view.position_ms = state.position_ms;
+        view.duration_ms = state.duration_ms;
+        view.volume = state.volume;
+        view.crossfade_seconds = state.crossfade_seconds;
+        view.speed = state.speed;
+    }
+    if before.playing != state.playing {
+        host.playing_changed();
+    }
+    if before.loading != state.loading {
+        host.loading_changed();
+    }
+    if before.song.is_some() != state.song.is_some() {
+        host.current_song_changed();
+    }
+    if !same_optional_song(&before.song, &state.song) {
+        host.current_song_info_changed();
+    }
+    if before.has_next != state.has_next {
+        host.has_next_changed();
+    }
+    if before.position_ms != state.position_ms {
+        host.position_changed();
+    }
+    if before.duration_ms != state.duration_ms {
+        host.duration_changed();
+    }
+    if before.volume != state.volume {
+        host.volume_changed();
+    }
+    if before.crossfade_seconds != state.crossfade_seconds {
+        host.crossfade_seconds_changed();
+    }
+    if before.speed != state.speed {
+        host.speed_changed();
+    }
+}
+
+/// True when two songs hold the same values. The ReplayGain values are NaN for a song that has none, and NaN is not equal to NaN: they
+/// compare by their bits, so that a song without ReplayGain does not send the signal again on each update.
+fn same_optional_song(left: &Option<Song>, right: &Option<Song>) -> bool {
+    match (left, right) {
+        (None, None) => true,
+        (Some(a), Some(b)) => {
+            let mut a = a.clone();
+            let mut b = b.clone();
+            let gains = |song: &Song| {
+                [
+                    song.replay_gain_track_gain,
+                    song.replay_gain_album_gain,
+                    song.replay_gain_track_peak,
+                    song.replay_gain_album_peak,
+                    song.replay_gain_base_gain,
+                    song.replay_gain_fallback_gain,
+                ]
+            };
+            let (ga, gb) = (gains(&a), gains(&b));
+            if ga.iter().zip(gb.iter()).any(|(x, y)| x.to_bits() != y.to_bits()) {
+                return false;
+            }
+            for song in [&mut a, &mut b] {
+                song.replay_gain_track_gain = 0.0;
+                song.replay_gain_album_gain = 0.0;
+                song.replay_gain_track_peak = 0.0;
+                song.replay_gain_album_peak = 0.0;
+                song.replay_gain_base_gain = 0.0;
+                song.replay_gain_fallback_gain = 0.0;
+            }
+            a == b
+        }
+        _ => false,
+    }
+}
+
+/// The volume that a value gives: the limits are 0 and 100 percent.
+pub fn clamp_volume(percent: i32) -> i32 {
+    percent.clamp(0, 100)
+}
+
+/// The speed that a value gives: the limits, and two decimals (the noise of a slider goes).
+pub fn clamp_speed(speed: f64) -> f64 {
+    (speed.clamp(MIN_SPEED, MAX_SPEED) * 100.0).round() / 100.0
+}
+
+/// The command for a new volume, or nothing when the volume does not change.
+pub fn volume_command(current: i32, percent: i32) -> Option<Command> {
+    let value = clamp_volume(percent);
+    (value != current).then_some(Command::SetVolume(value))
+}
+
+/// The command for a step of the volume keys.
+pub fn step_volume_command(current: i32, steps: i32) -> Option<Command> {
+    volume_command(current, current + steps * VOLUME_STEP)
+}
+
+/// The command for a new speed. Nothing happens while the group locks the speed, and nothing when the speed does not change.
+pub fn speed_command(current: f64, locked: bool, speed: f64) -> Option<Command> {
+    if locked {
+        return None;
+    }
+    let value = clamp_speed(speed);
+    (value != current).then_some(Command::SetSpeed(value))
+}
+
+/// The command for a step of the speed keys.
+pub fn step_speed_command(current: f64, locked: bool, steps: i32) -> Option<Command> {
+    speed_command(current, locked, current + f64::from(steps) * SPEED_STEP)
+}
+
+/// The command for a new crossfade time. The time stays from 0 to the longest crossfade.
+pub fn crossfade_command(current: i32, seconds: i32) -> Option<Command> {
+    let value = seconds.clamp(0, MAX_CROSSFADE_SECONDS);
+    (value != current).then_some(Command::SetCrossfadeSeconds(value))
+}
+
+/// The command for a repeat mode. The mode is set on the queue by the core.
+pub fn repeat_command(repeat: RepeatMode) -> Command {
+    Command::SetRepeat(repeat)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A host that writes each Qt call to a log.
+    #[derive(Default)]
+    struct Recorder {
+        state: ControllerState,
+        log: Vec<&'static str>,
+    }
+
+    impl ControllerHost for Recorder {
+        fn controller_state(&self) -> &ControllerState {
+            &self.state
+        }
+        fn controller_state_mut(&mut self) -> &mut ControllerState {
+            &mut self.state
+        }
+        fn playing_changed(&mut self) {
+            self.log.push("playing");
+        }
+        fn loading_changed(&mut self) {
+            self.log.push("loading");
+        }
+        fn current_song_changed(&mut self) {
+            self.log.push("song");
+        }
+        fn current_song_info_changed(&mut self) {
+            self.log.push("song info");
+        }
+        fn has_next_changed(&mut self) {
+            self.log.push("next");
+        }
+        fn position_changed(&mut self) {
+            self.log.push("position");
+        }
+        fn duration_changed(&mut self) {
+            self.log.push("duration");
+        }
+        fn stream_info_changed(&mut self) {
+            self.log.push("stream");
+        }
+        fn volume_changed(&mut self) {
+            self.log.push("volume");
+        }
+        fn crossfade_seconds_changed(&mut self) {
+            self.log.push("crossfade");
+        }
+        fn speed_changed(&mut self) {
+            self.log.push("speed");
+        }
+    }
+
+    fn song(id: &str) -> Song {
+        Song {
+            id: id.to_owned(),
+            ..Song::default()
+        }
+    }
+
+    #[test]
+    fn a_new_song_sends_the_song_signals_once() {
+        let mut host = Recorder::default();
+        let state = PlayerState {
+            song: Some(song("a")),
+            playing: true,
+            ..PlayerState::default()
+        };
+        apply_feeds(&mut host, vec![ControllerFeed::Player(state.clone())]);
+        assert_eq!(host.log, vec!["playing", "song", "song info"]);
+        host.log.clear();
+        apply_feeds(&mut host, vec![ControllerFeed::Player(state)]);
+        assert!(host.log.is_empty());
+    }
+
+    #[test]
+    fn a_stream_info_sends_its_signal_only_on_a_change() {
+        let mut host = Recorder::default();
+        let info = StreamInfo {
+            codec: "opus".into(),
+            ..StreamInfo::default()
+        };
+        apply_feeds(&mut host, vec![ControllerFeed::StreamInfo(info.clone())]);
+        apply_feeds(&mut host, vec![ControllerFeed::StreamInfo(info)]);
+        assert_eq!(host.log, vec!["stream"]);
+    }
+
+    #[test]
+    fn the_volume_stays_in_range() {
+        assert_eq!(clamp_volume(-5), 0);
+        assert_eq!(clamp_volume(101), 100);
+        assert_eq!(volume_command(50, 150), Some(Command::SetVolume(100)));
+        assert_eq!(volume_command(100, 120), None);
+        assert_eq!(step_volume_command(98, 1), Some(Command::SetVolume(100)));
+        assert_eq!(step_volume_command(3, -1), Some(Command::SetVolume(0)));
+    }
+
+    #[test]
+    fn the_speed_stays_in_range_with_two_decimals() {
+        assert_eq!(clamp_speed(0.1), 0.25);
+        assert_eq!(clamp_speed(9.0), 4.0);
+        assert_eq!(clamp_speed(1.234), 1.23);
+        assert_eq!(speed_command(1.0, false, 2.0), Some(Command::SetSpeed(2.0)));
+        assert_eq!(speed_command(1.0, false, 1.0), None);
+    }
+
+    #[test]
+    fn a_locked_speed_does_not_change() {
+        assert_eq!(speed_command(1.0, true, 2.0), None);
+        assert_eq!(step_speed_command(1.0, true, 1), None);
+    }
+
+    #[test]
+    fn a_speed_step_is_five_hundredths() {
+        assert_eq!(step_speed_command(1.0, false, 1), Some(Command::SetSpeed(1.05)));
+        assert_eq!(step_speed_command(1.0, false, -1), Some(Command::SetSpeed(0.95)));
+    }
+
+    #[test]
+    fn the_crossfade_stays_in_range() {
+        assert_eq!(crossfade_command(0, 20), Some(Command::SetCrossfadeSeconds(12)));
+        assert_eq!(crossfade_command(12, 12), None);
+        assert_eq!(crossfade_command(3, -2), Some(Command::SetCrossfadeSeconds(0)));
+    }
+
+    #[test]
+    fn a_position_change_sends_only_its_signal() {
+        let mut host = Recorder::default();
+        apply_feeds(
+            &mut host,
+            vec![ControllerFeed::Player(PlayerState {
+                position_ms: 4_000,
+                ..PlayerState::default()
+            })],
+        );
+        assert_eq!(host.log, vec!["position"]);
+    }
+}

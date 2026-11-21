@@ -84,6 +84,21 @@ mod ffi {
         fn play_queue_feed_change(at: i32, rating: i32, starred_at: &str);
         /// Send the player state: the current row (-1 for none), the shuffle switch, and the repeat mode (0 off, 1 all, 2 one).
         fn play_queue_feed_player(index: i32, shuffle: bool, repeat: i32);
+        /// Send the player state of the playback: playing, the song id (empty for no song), the position and the length in milliseconds,
+        /// the volume, the speed, and whether a next song follows.
+        fn playback_feed_state(
+            playing: bool,
+            song_id: &str,
+            position_ms: i64,
+            duration_ms: i64,
+            volume: i32,
+            speed: f64,
+            has_next: bool,
+        );
+        /// The commands that the controller sent since the last call, in order, as their Debug text ("SetVolume(100)"), joined by " | ".
+        fn playback_commands() -> String;
+        /// Send the stream information of the file that plays.
+        fn playback_feed_stream(codec: &str, bit_rate: i32, sample_rate: i32, channels: i32);
         /// Use this time (milliseconds since 1 January 1970) for the period of the listening statistics. A negative value clears it.
         fn listening_clock_set(now_ms: i64);
         /// Write one play of a song into the history of the library file (the second connection). Returns false when the write fails.
@@ -175,6 +190,60 @@ fn play_queue_feed_change(at: i32, rating: i32, starred_at: &str) {
         at: at as usize,
         item: entry,
     });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn playback_feed_state(
+    playing: bool,
+    song_id: &str,
+    position_ms: i64,
+    duration_ms: i64,
+    volume: i32,
+    speed: f64,
+    has_next: bool,
+) {
+    let song = (!song_id.is_empty()).then(|| Song {
+        id: song_id.to_owned(),
+        title: format!("Title {song_id}"),
+        ..Song::default()
+    });
+    global().dispatch(&Update::Player(PlayerState {
+        playing,
+        song,
+        position_ms,
+        duration_ms,
+        volume,
+        speed,
+        has_next,
+        ..PlayerState::default()
+    }));
+}
+
+        /// The receiver of the commands of a test controller (see `PlaybackController::record_commands`).
+pub(crate) fn recorded_commands_receiver() -> &'static Mutex<Option<std::sync::mpsc::Receiver<araeplay_core::Command>>> {
+    static RECEIVER: Mutex<Option<std::sync::mpsc::Receiver<araeplay_core::Command>>> = Mutex::new(None);
+    &RECEIVER
+}
+
+fn playback_commands() -> String {
+    let guard = lock(recorded_commands_receiver());
+    let Some(receiver) = guard.as_ref() else {
+        return String::new();
+    };
+    receiver
+        .try_iter()
+        .map(|command| format!("{command:?}"))
+        .collect::<Vec<_>>()
+        .join(" | ")
+}
+
+fn playback_feed_stream(codec: &str, bit_rate: i32, sample_rate: i32, channels: i32) {
+    global().dispatch(&Update::StreamInfo(araeplay_platform::StreamInfo {
+        codec: codec.to_owned(),
+        bit_rate,
+        sample_rate,
+        channels,
+    }));
 }
 
 fn play_queue_feed_player(index: i32, shuffle: bool, repeat: i32) {

@@ -2,6 +2,7 @@
 #include "ui/shim/records.h"
 
 #include "core/api/records.h"
+#include "core/player/streaminfo.h"
 
 #include <QMetaProperty>
 
@@ -49,5 +50,9 @@ QVariant recordGenre(const QMap<QString, QVariant> &fields)
 QVariant recordPlaylist(const QMap<QString, QVariant> &fields)
 {
     return gadgetFrom<Playlist>(fields);
+}
+QVariant recordStreamInfo(const QMap<QString, QVariant> &fields)
+{
+    return gadgetFrom<StreamInfo>(fields);
 }
 } // namespace Araeplay::Shim

@@ -19,6 +19,7 @@ mod offline_mode;
 pub mod play_history_core;
 mod play_history_model;
 pub mod play_queue_model;
+pub mod playback_controller;
 pub mod playback_modes;
 pub mod probe;
 pub mod qt_support;

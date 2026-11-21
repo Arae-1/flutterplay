@@ -1,0 +1,444 @@
+// The variants of the repeat mode of the bridge are built by C++ (the QML calls), so the Rust build sees them as never built.
+#![allow(dead_code)]
+
+//! `PlaybackController`, the view of the playback as the QML pages see it. It is the Rust port of the C++ class `PlaybackController`
+//! (`src/core/player/playbackcontroller.h`), for the members that QML uses. The rules are in `araeplay_desktop_logic::playback_controller`.
+//!
+//! The members that QML does not use stay out of the Rust object. They are listed in `PlaybackController.rust-omit.json` with their reasons.
+//!
+//! The view takes the updates of the core (`Update::Player`, `Update::StreamInfo`) through the dispatcher once `follow_updates` ran. The
+//! calls of the QML pages send commands to the core through the command sender. The values change only when the update comes back, except
+//! the user setting of the pitch correction, which the view keeps until the core has the command (see the notes in the logic crate).
+//!
+//! NAMES. The C++ class `PlaybackController` is still in the program until the cutover ends, so this class is in the namespace
+//! `Araeplay::Rust`.
+
+use std::pin::Pin;
+use std::sync::mpsc::Sender;
+
+use araeplay_core::Command;
+use araeplay_desktop_logic::dispatcher::Registration;
+use araeplay_desktop_logic::playback_controller::{
+    ControllerDelta, ControllerHost, ControllerState, MAX_SPEED, MIN_SPEED, SPEED_STEP,
+    apply_feeds, controller_delta, crossfade_command, repeat_command, speed_command,
+    step_speed_command, step_volume_command, volume_command,
+};
+use araeplay_queue::RepeatMode;
+use cxx_qt::{CxxQtType, Threading};
+use cxx_qt_lib::{QString, QVariant};
+
+use araeplay_desktop_logic::fields::FieldValue;
+
+use crate::library_model::song_gadget;
+use crate::qt_support::dispatcher::subscribe;
+use crate::qt_support::variant::{VariantMap, field_variant};
+
+#[cxx_qt::bridge]
+mod ffi {
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/qvariant.h");
+        type QVariant = cxx_qt_lib::QVariant;
+        include!("cxx-qt-lib/qstring.h");
+        type QString = cxx_qt_lib::QString;
+        include!("cxx-qt-lib/core/qmap/qmap_QString_QVariant.h");
+        type QMap_QString_QVariant = cxx_qt_lib::QMap<cxx_qt_lib::QMapPair_QString_QVariant>;
+    }
+
+    /// The repeat modes of the queue, as the controller takes them from QML.
+    #[qenum(PlaybackController)]
+    enum PlaybackControllerRepeatMode {
+        RepeatOff,
+        RepeatAll,
+        RepeatOne,
+    }
+
+    // The maker of the StreamInfo gadget (src/ui/shim/records.cpp).
+    #[namespace = "Araeplay::Shim"]
+    unsafe extern "C++" {
+        include!("ui/shim/records.h");
+        #[rust_name = "stream_info_gadget"]
+        fn recordStreamInfo(fields: &QMap_QString_QVariant) -> QVariant;
+    }
+
+    #[auto_cxx_name]
+    unsafe extern "RustQt" {
+        #[qobject]
+        #[namespace = "Araeplay::Rust"]
+        #[qproperty(bool, playing, READ = playing_value, NOTIFY = playing_changed)]
+        #[qproperty(bool, loading, READ = loading_value, NOTIFY = loading_changed)]
+        #[qproperty(bool, has_song, READ = has_song_value, NOTIFY = current_song_changed)]
+        #[qproperty(bool, has_next, READ = has_next_value, NOTIFY = has_next_changed)]
+        #[qproperty(QVariant, current_song, READ = current_song_value, NOTIFY = current_song_info_changed)]
+        #[qproperty(i64, position_ms, READ = position_value, NOTIFY = position_changed)]
+        #[qproperty(i64, duration_ms, READ = duration_value, NOTIFY = duration_changed)]
+        #[qproperty(QVariant, stream_info, READ = stream_info_value, NOTIFY = stream_info_changed)]
+        #[qproperty(i32, volume, READ = volume_value, WRITE = set_volume, NOTIFY = volume_changed)]
+        #[qproperty(i32, crossfade_seconds, READ = crossfade_seconds_value, WRITE = set_crossfade_seconds, NOTIFY = crossfade_seconds_changed)]
+        #[qproperty(f64, speed, READ = speed_value, WRITE = set_speed, NOTIFY = speed_changed)]
+        #[qproperty(bool, pitch_correction, READ = pitch_correction_value, WRITE = set_pitch_correction, NOTIFY = pitch_correction_changed)]
+        #[qproperty(bool, speed_locked, READ = speed_locked_value, NOTIFY = speed_locked_changed)]
+        #[qproperty(f64, min_speed, READ = min_speed_value, CONSTANT)]
+        #[qproperty(f64, max_speed, READ = max_speed_value, CONSTANT)]
+        #[qproperty(f64, speed_step, READ = speed_step_value, CONSTANT)]
+        type PlaybackController = super::PlaybackControllerRust;
+
+        #[qsignal]
+        fn playing_changed(self: Pin<&mut PlaybackController>);
+        #[qsignal]
+        fn loading_changed(self: Pin<&mut PlaybackController>);
+        #[qsignal]
+        fn current_song_changed(self: Pin<&mut PlaybackController>);
+        #[qsignal]
+        fn current_song_info_changed(self: Pin<&mut PlaybackController>);
+        #[qsignal]
+        fn has_next_changed(self: Pin<&mut PlaybackController>);
+        #[qsignal]
+        fn position_changed(self: Pin<&mut PlaybackController>);
+        #[qsignal]
+        fn duration_changed(self: Pin<&mut PlaybackController>);
+        #[qsignal]
+        fn stream_info_changed(self: Pin<&mut PlaybackController>);
+        #[qsignal]
+        fn volume_changed(self: Pin<&mut PlaybackController>);
+        #[qsignal]
+        fn crossfade_seconds_changed(self: Pin<&mut PlaybackController>);
+        #[qsignal]
+        fn speed_changed(self: Pin<&mut PlaybackController>);
+        #[qsignal]
+        fn pitch_correction_changed(self: Pin<&mut PlaybackController>);
+        #[qsignal]
+        fn speed_locked_changed(self: Pin<&mut PlaybackController>);
+
+        fn playing_value(self: &PlaybackController) -> bool;
+        fn loading_value(self: &PlaybackController) -> bool;
+        fn has_song_value(self: &PlaybackController) -> bool;
+        fn has_next_value(self: &PlaybackController) -> bool;
+        fn current_song_value(self: &PlaybackController) -> QVariant;
+        fn position_value(self: &PlaybackController) -> i64;
+        fn duration_value(self: &PlaybackController) -> i64;
+        fn stream_info_value(self: &PlaybackController) -> QVariant;
+        fn volume_value(self: &PlaybackController) -> i32;
+        fn crossfade_seconds_value(self: &PlaybackController) -> i32;
+        fn speed_value(self: &PlaybackController) -> f64;
+        fn pitch_correction_value(self: &PlaybackController) -> bool;
+        fn speed_locked_value(self: &PlaybackController) -> bool;
+        fn min_speed_value(self: &PlaybackController) -> f64;
+        fn max_speed_value(self: &PlaybackController) -> f64;
+        fn speed_step_value(self: &PlaybackController) -> f64;
+
+        fn set_volume(self: Pin<&mut PlaybackController>, percent: i32);
+        fn set_crossfade_seconds(self: Pin<&mut PlaybackController>, seconds: i32);
+        fn set_speed(self: Pin<&mut PlaybackController>, speed: f64);
+        fn set_pitch_correction(self: Pin<&mut PlaybackController>, enabled: bool);
+
+        /// Take the updates of the core from now on. A second call does nothing.
+        fn follow_updates(self: Pin<&mut PlaybackController>);
+        /// Test only: the commands of the calls go to a list that `playback_commands` reads. The product never calls it.
+        fn record_commands(self: Pin<&mut PlaybackController>);
+
+        #[qinvokable]
+        fn play(self: Pin<&mut PlaybackController>);
+        #[qinvokable]
+        fn pause(self: Pin<&mut PlaybackController>);
+        #[qinvokable]
+        fn toggle_play_pause(self: Pin<&mut PlaybackController>);
+        #[qinvokable]
+        fn stop(self: Pin<&mut PlaybackController>);
+        #[qinvokable]
+        fn next(self: Pin<&mut PlaybackController>);
+        #[qinvokable]
+        fn previous(self: Pin<&mut PlaybackController>);
+        #[qinvokable]
+        fn play_index(self: Pin<&mut PlaybackController>, row: i32);
+        #[qinvokable]
+        fn seek(self: Pin<&mut PlaybackController>, position_ms: i64);
+        #[qinvokable]
+        fn set_repeat(self: Pin<&mut PlaybackController>, repeat: PlaybackControllerRepeatMode);
+        #[qinvokable]
+        fn set_shuffle(self: Pin<&mut PlaybackController>, shuffle: bool);
+        #[qinvokable]
+        fn step_speed(self: Pin<&mut PlaybackController>, steps: i32);
+        #[qinvokable]
+        fn step_volume(self: Pin<&mut PlaybackController>, steps: i32);
+    }
+
+    impl cxx_qt::Threading for PlaybackController {}
+}
+
+pub use ffi::PlaybackController;
+
+/// The state of the view. The values start as the C++ class starts.
+pub struct PlaybackControllerRust {
+    state: ControllerState,
+    command_sender: Option<Sender<Command>>,
+    registration: Option<Registration>,
+}
+
+impl Default for PlaybackControllerRust {
+    fn default() -> Self {
+        Self {
+            state: ControllerState {
+                volume: 100,
+                speed: 1.0,
+                pitch_correction: true,
+                ..ControllerState::default()
+            },
+            command_sender: None,
+            registration: None,
+        }
+    }
+}
+
+impl PlaybackControllerRust {
+    /// Set the sender of the commands. The playback object calls it through the Rust side; the QML pages never do.
+    pub fn set_command_sender(&mut self, sender: Sender<Command>) {
+        self.command_sender = Some(sender);
+    }
+}
+
+/// The Qt calls of the view, through the Pin of the object (the same pattern as the other list views).
+pub struct ControllerRows<'a>(pub Pin<&'a mut PlaybackController>);
+
+impl ControllerHost for ControllerRows<'_> {
+    fn controller_state(&self) -> &ControllerState {
+        &CxxQtType::rust(&*self.0).state
+    }
+
+    fn controller_state_mut(&mut self) -> &mut ControllerState {
+        &mut CxxQtType::rust_mut(self.0.as_mut()).get_mut().state
+    }
+
+    fn playing_changed(&mut self) {
+        self.0.as_mut().playing_changed();
+    }
+
+    fn loading_changed(&mut self) {
+        self.0.as_mut().loading_changed();
+    }
+
+    fn current_song_changed(&mut self) {
+        self.0.as_mut().current_song_changed();
+    }
+
+    fn current_song_info_changed(&mut self) {
+        self.0.as_mut().current_song_info_changed();
+    }
+
+    fn has_next_changed(&mut self) {
+        self.0.as_mut().has_next_changed();
+    }
+
+    fn position_changed(&mut self) {
+        self.0.as_mut().position_changed();
+    }
+
+    fn duration_changed(&mut self) {
+        self.0.as_mut().duration_changed();
+    }
+
+    fn stream_info_changed(&mut self) {
+        self.0.as_mut().stream_info_changed();
+    }
+
+    fn volume_changed(&mut self) {
+        self.0.as_mut().volume_changed();
+    }
+
+    fn crossfade_seconds_changed(&mut self) {
+        self.0.as_mut().crossfade_seconds_changed();
+    }
+
+    fn speed_changed(&mut self) {
+        self.0.as_mut().speed_changed();
+    }
+}
+
+fn to_queue_mode(repeat: ffi::PlaybackControllerRepeatMode) -> RepeatMode {
+    match repeat {
+        ffi::PlaybackControllerRepeatMode::RepeatOff => RepeatMode::Off,
+        ffi::PlaybackControllerRepeatMode::RepeatAll => RepeatMode::All,
+        // The generated enum has the values RepeatOff, RepeatAll and RepeatOne only; RepeatOne is the fallback.
+        _ => RepeatMode::One,
+    }
+}
+
+/// The stream information as a StreamInfo gadget in a QVariant.
+fn stream_info_variant(info: &araeplay_platform::StreamInfo) -> QVariant {
+    let mut map = VariantMap::default();
+    map.insert(QString::from("codec"), field_variant(FieldValue::Text(&info.codec)));
+    map.insert(QString::from("bitRate"), field_variant(FieldValue::Int(info.bit_rate)));
+    map.insert(QString::from("sampleRate"), field_variant(FieldValue::Int(info.sample_rate)));
+    map.insert(QString::from("channels"), field_variant(FieldValue::Int(info.channels)));
+    ffi::stream_info_gadget(&map)
+}
+
+impl PlaybackController {
+    fn playing_value(&self) -> bool {
+        self.rust().state.playing
+    }
+
+    fn loading_value(&self) -> bool {
+        self.rust().state.loading
+    }
+
+    fn has_song_value(&self) -> bool {
+        self.rust().state.song.is_some()
+    }
+
+    fn has_next_value(&self) -> bool {
+        self.rust().state.has_next
+    }
+
+    fn current_song_value(&self) -> QVariant {
+        match &self.rust().state.song {
+            Some(song) => song_gadget(song),
+            None => QVariant::default(),
+        }
+    }
+
+    fn position_value(&self) -> i64 {
+        self.rust().state.position_ms
+    }
+
+    fn duration_value(&self) -> i64 {
+        self.rust().state.duration_ms
+    }
+
+    fn stream_info_value(&self) -> QVariant {
+        stream_info_variant(&self.rust().state.stream_info)
+    }
+
+    fn volume_value(&self) -> i32 {
+        self.rust().state.volume
+    }
+
+    fn crossfade_seconds_value(&self) -> i32 {
+        self.rust().state.crossfade_seconds
+    }
+
+    fn speed_value(&self) -> f64 {
+        self.rust().state.speed
+    }
+
+    fn pitch_correction_value(&self) -> bool {
+        self.rust().state.pitch_correction
+    }
+
+    fn speed_locked_value(&self) -> bool {
+        self.rust().state.speed_locked
+    }
+
+    fn min_speed_value(&self) -> f64 {
+        MIN_SPEED
+    }
+
+    fn max_speed_value(&self) -> f64 {
+        MAX_SPEED
+    }
+
+    fn speed_step_value(&self) -> f64 {
+        SPEED_STEP
+    }
+
+    fn send_command(&self, command: Option<Command>) {
+        if let (Some(command), Some(sender)) = (command, &self.rust().command_sender) {
+            // A closed receiver means the core is gone. Nothing to do then.
+            let _ = sender.send(command);
+        }
+    }
+
+    fn set_volume(self: Pin<&mut Self>, percent: i32) {
+        let current = self.rust().state.volume;
+        self.send_command(volume_command(current, percent));
+    }
+
+    fn set_crossfade_seconds(self: Pin<&mut Self>, seconds: i32) {
+        let current = self.rust().state.crossfade_seconds;
+        self.send_command(crossfade_command(current, seconds));
+    }
+
+    fn set_speed(self: Pin<&mut Self>, speed: f64) {
+        let state = &self.rust().state;
+        let command = speed_command(state.speed, state.speed_locked, speed);
+        self.send_command(command);
+    }
+
+    /// The pitch correction of the user. The core does not have the command yet: the view keeps the value of the user.
+    fn set_pitch_correction(mut self: Pin<&mut Self>, enabled: bool) {
+        if self.rust().state.pitch_correction != enabled {
+            CxxQtType::rust_mut(self.as_mut()).get_mut().state.pitch_correction = enabled;
+            self.as_mut().pitch_correction_changed();
+        }
+    }
+
+    fn follow_updates(mut self: Pin<&mut Self>) {
+        if self.rust().registration.is_some() {
+            return;
+        }
+        let thread = self.qt_thread();
+        let registration = subscribe(thread, controller_delta, |object, delta: ControllerDelta| {
+            apply_feeds(&mut ControllerRows(object), delta.0);
+        });
+        CxxQtType::rust_mut(self.as_mut()).get_mut().registration = Some(registration);
+    }
+
+    fn record_commands(mut self: Pin<&mut Self>) {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        CxxQtType::rust_mut(self.as_mut()).get_mut().command_sender = Some(sender);
+        *crate::testing::recorded_commands_receiver().lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(receiver);
+    }
+
+    fn play(self: Pin<&mut Self>) {
+        self.send_command(Some(Command::Resume));
+    }
+
+    fn pause(self: Pin<&mut Self>) {
+        self.send_command(Some(Command::Pause));
+    }
+
+    fn toggle_play_pause(self: Pin<&mut Self>) {
+        self.send_command(Some(Command::TogglePlayPause));
+    }
+
+    fn stop(self: Pin<&mut Self>) {
+        self.send_command(Some(Command::Stop));
+    }
+
+    fn next(self: Pin<&mut Self>) {
+        self.send_command(Some(Command::Next));
+    }
+
+    fn previous(self: Pin<&mut Self>) {
+        self.send_command(Some(Command::Previous));
+    }
+
+    fn play_index(self: Pin<&mut Self>, row: i32) {
+        if let Ok(row) = usize::try_from(row) {
+            self.send_command(Some(Command::PlayIndex(row)));
+        }
+    }
+
+    fn seek(self: Pin<&mut Self>, position_ms: i64) {
+        self.send_command(Some(Command::Seek { position_ms }));
+    }
+
+    fn set_repeat(self: Pin<&mut Self>, repeat: ffi::PlaybackControllerRepeatMode) {
+        self.send_command(Some(repeat_command(to_queue_mode(repeat))));
+    }
+
+    fn set_shuffle(self: Pin<&mut Self>, shuffle: bool) {
+        self.send_command(Some(Command::SetShuffle(shuffle)));
+    }
+
+    fn step_speed(self: Pin<&mut Self>, steps: i32) {
+        let state = &self.rust().state;
+        let command = step_speed_command(state.speed, state.speed_locked, steps);
+        self.send_command(command);
+    }
+
+    fn step_volume(self: Pin<&mut Self>, steps: i32) {
+        let current = self.rust().state.volume;
+        self.send_command(step_volume_command(current, steps));
+    }
+
+}

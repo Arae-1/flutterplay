@@ -30,7 +30,7 @@ use crate::qt_support::variant::field_variant;
 const IS_CURRENT_ROLE: i32 = FIRST_ROLE + SONG_ROLES.len() as i32;
 
 #[cxx_qt::bridge]
-mod ffi {
+pub(crate) mod ffi {
     unsafe extern "C++" {
         include!("cxx-qt-lib/qbytearray.h");
         type QByteArray = cxx_qt_lib::QByteArray;
