@@ -431,6 +431,23 @@ impl Core {
         .flatten()
     }
 
+    /// The path of the offline file of a cover, when the offline cache holds one. `cover_art` reads that file first. `None` when there is
+    /// none. The call asks the disk.
+    pub async fn cover_art_offline_file(&self, cover_art_id: String) -> Option<String> {
+        let server = self.current_server()?;
+        self.on_runtime(async move {
+            let path =
+                tokio::task::spawn_blocking(move || server.covers.offline_file(&cover_art_id))
+                    .await
+                    .ok()
+                    .flatten();
+            Ok(path.map(|path| path.display().to_string()))
+        })
+        .await
+        .ok()
+        .flatten()
+    }
+
     async fn page<T: Send + 'static>(
         &self,
         entity: LibraryEntity,
