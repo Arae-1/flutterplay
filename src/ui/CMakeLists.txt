@@ -126,6 +126,13 @@ ecm_target_qml_sources(araeplay_appqml SOURCES
     ${dir}/qml/VisualiserSettingsPage.qml
     ${dir}/qml/VisualiserStrip.qml)
 
+# qmltypes.h reads ARAEPLAY_UI_RUST. The tests that include the header link this target, so they get the same value.
+if(ARAEPLAY_UI_BACKEND STREQUAL "rust")
+    target_compile_definitions(araeplay_appqml PUBLIC ARAEPLAY_UI_RUST=1)
+else()
+    target_compile_definitions(araeplay_appqml PUBLIC ARAEPLAY_UI_RUST=0)
+endif()
+
 # The model of the history page is a Rust object (crate araeplay_desktop). qmltypes.h registers it in this module.
 target_link_libraries(araeplay_appqml PUBLIC
     araeplay_desktop

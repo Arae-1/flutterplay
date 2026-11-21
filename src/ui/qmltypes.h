@@ -3,6 +3,15 @@
 
 // Registers the C++ types of the libraries for QML.
 // The libraries do not use QML macros, so the macros are here, with the foreign type mechanism.
+//
+// The CMake option ARAEPLAY_UI_BACKEND sets ARAEPLAY_UI_RUST (1 for the value "rust", else 0).
+// Each QML type has one block. One QML name has one registration in one build.
+// A block that has a Rust class selects it with `#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_<TYPE>)`.
+// A slice that ports a type defines ARAEPLAY_RUST_<TYPE> above its block, includes the header of the Rust class, and writes the Rust block.
+// Until then the C++ class stays registered in both modes.
+#ifndef ARAEPLAY_UI_RUST
+#define ARAEPLAY_UI_RUST 0
+#endif
 
 // The header that cxx-qt writes for the Rust object PlayHistoryModel (crate araeplay_desktop).
 #include "araeplay_desktop/src/play_history_model.cxxqt.h"
@@ -42,6 +51,9 @@
 #include <QQmlEngine>
 #include <QtQml/qqmlregistration.h>
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SESSION)
+// S8: the Rust class of Session replaces the C++ class here.
+#else
 struct SessionForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::Session)
@@ -58,26 +70,39 @@ public:
         return instance;
     }
 };
+#endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_LIBRARYMODEL)
+// S9: the Rust class of LibraryModel replaces the C++ class here.
+#else
 struct LibraryModelForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::LibraryModel)
     QML_NAMED_ELEMENT(LibraryModel)
 };
+#endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_HOMEALBUMLIST)
+// S10: the Rust class of HomeAlbumList replaces the C++ class here.
+#else
 /// One row of albums of the Home page. The page makes one object for each list and gives it the session.
 struct HomeAlbumListForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::HomeAlbumList)
     QML_NAMED_ELEMENT(HomeAlbumList)
 };
+#endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_ARTISTINFOSOURCE)
+// S10: the Rust class of ArtistInfoSource replaces the C++ class here.
+#else
 /// The information about one artist for its page. The page makes the object and gives it the session.
 struct ArtistInfoSourceForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::ArtistInfoSource)
     QML_NAMED_ELEMENT(ArtistInfoSource)
 };
+#endif
 
 /// The list of the plays for the page "History". The page makes the object and gives it the session. The class is a Rust object.
 struct PlayHistoryModelForeign {
@@ -86,12 +111,19 @@ struct PlayHistoryModelForeign {
     QML_NAMED_ELEMENT(PlayHistoryModel)
 };
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_LIBRARYSERVICE)
+// S8: the Rust class of LibraryService replaces the C++ class here.
+#else
 struct LibraryServiceForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::LibraryService)
     QML_ANONYMOUS
 };
+#endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_PLAYBACK)
+// S13: the Rust class of Playback replaces the C++ class here.
+#else
 struct PlaybackForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::Playback)
@@ -108,25 +140,41 @@ public:
         return instance;
     }
 };
+#endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_PLAYBACKCONTROLLER)
+// S13: the Rust class of PlaybackController replaces the C++ class here.
+#else
 struct PlaybackControllerForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::PlaybackController)
     QML_ANONYMOUS
 };
+#endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_EQUALIZER)
+// S14: the Rust class of Equalizer replaces the C++ class here.
+#else
 struct EqualizerForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::Equalizer)
     QML_ANONYMOUS
 };
+#endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_REPLAYGAIN)
+// S14: the Rust class of ReplayGain replaces the C++ class here.
+#else
 struct ReplayGainForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::ReplayGain)
     QML_ANONYMOUS
 };
+#endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_PLAYQUEUEMODEL)
+// S13: the Rust class of PlayQueueModel replaces the C++ class here.
+#else
 /// The queue is not made in QML. The name gives QML the enum of the repeat modes.
 struct PlayQueueModelForeign {
     Q_GADGET
@@ -134,13 +182,21 @@ struct PlayQueueModelForeign {
     QML_NAMED_ELEMENT(PlayQueue)
     QML_UNCREATABLE("The play queue belongs to the playback object.")
 };
+#endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_QUEUESCHEDULE)
+// S14: the Rust class of QueueSchedule replaces the C++ class here.
+#else
 struct QueueScheduleForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::QueueSchedule)
     QML_ANONYMOUS
 };
+#endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_QUEUESHARING)
+// S14: the Rust class of QueueSharing replaces the C++ class here.
+#else
 /// The enums of the state and the modes are used in QML.
 struct QueueSharingForeign {
     Q_GADGET
@@ -148,7 +204,11 @@ struct QueueSharingForeign {
     QML_NAMED_ELEMENT(QueueSharing)
     QML_UNCREATABLE("The queue sharing belongs to the playback object.")
 };
+#endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_PLAYBACKMODES)
+// S13: the Rust class of PlaybackModes replaces the C++ class here.
+#else
 /// The play modes are not made in QML. The name gives QML the enum of the shuffle styles.
 struct PlaybackModesForeign {
     Q_GADGET
@@ -156,7 +216,11 @@ struct PlaybackModesForeign {
     QML_NAMED_ELEMENT(PlaybackModes)
     QML_UNCREATABLE("The play modes belong to the play queue.")
 };
+#endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_ANNOTATIONS)
+// S15: the Rust class of Annotations replaces the C++ class here.
+#else
 struct AnnotationsForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::Annotations)
@@ -173,7 +237,11 @@ public:
         return instance;
     }
 };
+#endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_OFFLINE)
+// S25: the Rust class of Offline replaces the C++ class here.
+#else
 /// The offline cache for the user interface. The application makes the object and sets it here before it loads the QML.
 struct OfflineForeign {
     Q_GADGET
@@ -190,14 +258,22 @@ public:
         return instance;
     }
 };
+#endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_OFFLINEPINSMODEL)
+// S25: the Rust class of OfflinePinsModel replaces the C++ class here.
+#else
 /// The list of the pins belongs to the offline object.
 struct OfflinePinsModelForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::OfflinePinsModel)
     QML_ANONYMOUS
 };
+#endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_OFFLINEMODE)
+// S8: the Rust class of OfflineMode replaces the C++ class here.
+#else
 /// The offline mode belongs to the session. The name gives QML the enum of the states.
 struct OfflineModeForeign {
     Q_GADGET
@@ -205,14 +281,22 @@ struct OfflineModeForeign {
     QML_NAMED_ELEMENT(OfflineMode)
     QML_UNCREATABLE("The offline mode belongs to the session.")
 };
+#endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_WRITEQUEUE)
+// S8: the Rust class of WriteQueue replaces the C++ class here.
+#else
 /// The queue of the writes belongs to the session. QML reads the number of writes that wait.
 struct WriteQueueForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::WriteQueue)
     QML_ANONYMOUS
 };
+#endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_PLAYLISTS)
+// S15: the Rust class of Playlists replaces the C++ class here.
+#else
 struct PlaylistsForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::Playlists)
@@ -229,7 +313,11 @@ public:
         return instance;
     }
 };
+#endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_BOOKMARKS)
+// S15: the Rust class of Bookmarks replaces the C++ class here.
+#else
 struct BookmarksForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::Bookmarks)
@@ -246,7 +334,11 @@ public:
         return instance;
     }
 };
+#endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_RADIO)
+// S16: the Rust class of Radio replaces the C++ class here.
+#else
 struct RadioForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::RadioStations)
@@ -263,7 +355,11 @@ public:
         return instance;
     }
 };
+#endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_LISTENINGSTATS)
+// S10: the Rust class of ListeningStats replaces the C++ class here.
+#else
 struct ListeningStatsForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::ListeningStats)
@@ -280,7 +376,11 @@ public:
         return instance;
     }
 };
+#endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SCROBBLER)
+// S16: the Rust class of Scrobbler replaces the C++ class here.
+#else
 struct ScrobblerForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::Scrobbler)
@@ -297,7 +397,11 @@ public:
         return instance;
     }
 };
+#endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SLEEPTIMER)
+// S16: the Rust class of SleepTimer replaces the C++ class here.
+#else
 /// The sleep timer. The application makes the object and sets it here before it loads the QML.
 struct SleepTimerForeign {
     Q_GADGET
@@ -314,7 +418,11 @@ public:
         return instance;
     }
 };
+#endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_LYRICS)
+// S17: the Rust class of Lyrics replaces the C++ class here.
+#else
 struct LyricsForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::LyricsController)
@@ -331,7 +439,11 @@ public:
         return instance;
     }
 };
+#endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_TRAYICON)
+// S19: the Rust class of TrayIcon replaces the C++ class here.
+#else
 struct TrayIconForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::TrayIcon)
@@ -348,7 +460,11 @@ public:
         return instance;
     }
 };
+#endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GLOBALSHORTCUTS)
+// S20: the Rust class of GlobalShortcuts replaces the C++ class here.
+#else
 struct GlobalShortcutsForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::GlobalShortcuts)
@@ -365,7 +481,11 @@ public:
         return instance;
     }
 };
+#endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_APPSHORTCUTS)
+// S11: the Rust class of AppShortcuts replaces the C++ class here.
+#else
 struct AppShortcutsForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::AppShortcuts)
@@ -382,7 +502,11 @@ public:
         return instance;
     }
 };
+#endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SEARCH)
+// S10: the Rust class of Search replaces the C++ class here.
+#else
 struct SearchForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::Search)
@@ -399,7 +523,11 @@ public:
         return instance;
     }
 };
+#endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_DISCORD)
+// S27: the Rust class of Discord replaces the C++ class here.
+#else
 struct DiscordForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::DiscordController)
@@ -416,7 +544,11 @@ public:
         return instance;
     }
 };
+#endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_VISUALISER)
+// S28: the Rust class of Visualiser replaces the C++ class here.
+#else
 struct VisualiserForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::VisualiserController)
@@ -433,13 +565,21 @@ public:
         return instance;
     }
 };
+#endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_VISUALISERITEM)
+// S28: the Rust class of VisualiserItem replaces the C++ class here.
+#else
 struct VisualiserItemForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::VisualiserItem)
     QML_NAMED_ELEMENT(VisualiserItem)
 };
+#endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_DYNAMICTHEME)
+// S17: the Rust class of DynamicTheme replaces the C++ class here.
+#else
 struct DynamicThemeForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::DynamicTheme)
@@ -456,7 +596,11 @@ public:
         return instance;
     }
 };
+#endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_APPSETTINGS)
+// S11: the Rust class of AppSettings replaces the C++ class here.
+#else
 struct AppSettingsForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::AppSettings)
@@ -473,7 +617,11 @@ public:
         return instance;
     }
 };
+#endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_STREAMFORMAT)
+// S9: the Rust class of StreamFormat replaces the C++ class here.
+#else
 /// The texts about audio streams. The engine makes the object.
 struct StreamFormatForeign {
     Q_GADGET
@@ -481,7 +629,11 @@ struct StreamFormatForeign {
     QML_NAMED_ELEMENT(StreamFormat)
     QML_SINGLETON
 };
+#endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SORTSPEC)
+// S9: the Rust class of SortSpec replaces the C++ class here.
+#else
 /// The sort order of a list. A page sets it from a JavaScript object: `sort: ({field: "name", descending: false})`.
 struct SortSpecForeign {
     Q_GADGET
@@ -489,7 +641,11 @@ struct SortSpecForeign {
     QML_VALUE_TYPE(sortSpec)
     QML_STRUCTURED_VALUE
 };
+#endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SORTOPTIONS)
+// S9: the Rust class of SortOptions replaces the C++ class here.
+#else
 /// The fields, texts, and rules of the sort orders. The engine makes the object.
 struct SortOptionsForeign {
     Q_GADGET
@@ -497,7 +653,11 @@ struct SortOptionsForeign {
     QML_NAMED_ELEMENT(SortOptions)
     QML_SINGLETON
 };
+#endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GROUPPLAYBACK)
+// S23: the Rust class of GroupPlayback replaces the C++ class here.
+#else
 /// The group playing object belongs to the playback object. The name gives QML the enum of the roles.
 struct GroupPlaybackForeign {
     Q_GADGET
@@ -505,7 +665,11 @@ struct GroupPlaybackForeign {
     QML_NAMED_ELEMENT(GroupPlayback)
     QML_UNCREATABLE("The group belongs to the playback object.")
 };
+#endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GROUPBROWSER)
+// S24: the Rust class of GroupBrowser replaces the C++ class here.
+#else
 /// The list of the groups on the network belongs to the group object. The name gives QML the enum of the availability.
 struct GroupBrowserForeign {
     Q_GADGET
@@ -513,7 +677,11 @@ struct GroupBrowserForeign {
     QML_NAMED_ELEMENT(GroupBrowser)
     QML_UNCREATABLE("The browser belongs to the group object.")
 };
+#endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GROUPMODE)
+// S23: the Rust class of GroupMode replaces the C++ class here.
+#else
 /// The values of the group mode (everyone controls, or the host controls). The values are the values of Araeplay::GroupMode.
 class GroupModeValues : public QObject
 {
@@ -528,7 +696,11 @@ public:
     };
     Q_ENUM(Value)
 };
+#endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GROUPNOTIFIER)
+// S24: the Rust class of GroupNotifier replaces the C++ class here.
+#else
 struct GroupNotifierForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::GroupNotifier)
@@ -545,7 +717,11 @@ public:
         return instance;
     }
 };
+#endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GROUPTEXT)
+// S24: the Rust class of GroupText replaces the C++ class here.
+#else
 /// The texts about a group. The engine makes the object.
 struct GroupTextForeign {
     Q_GADGET
@@ -553,3 +729,4 @@ struct GroupTextForeign {
     QML_NAMED_ELEMENT(GroupText)
     QML_SINGLETON
 };
+#endif
