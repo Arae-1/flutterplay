@@ -52,7 +52,7 @@ use crate::lrclib::LrclibClient;
 use crate::lyrics::{LyricsState, OfflineLyricsFetcher};
 use crate::queue_sync::SyncTimers;
 use crate::quit::{QUIT_WAIT, QuitStep, QuitWait};
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(test)]
 use crate::scrobble::ScaledTrackerClock;
 use crate::scrobble::{CoreTrackerClock, ScrobbleAction, ScrobbleTarget, Scrobbler};
 use crate::stream_urls::{STREAM_BIT_RATES, normalized_http_url};
@@ -190,11 +190,11 @@ impl Core {
     }
 
     /// Like `start`, with a play tracker that counts the song time `factor` times faster than the real time. A song counts as
-    /// a play after a short real time then. The function exists only in the tests and with the cargo feature `test-support` (off by default).
+    /// a play after a short real time then. The function exists only in the tests.
     ///
     /// # Panics
     /// Panics when the operating system cannot start the threads of the runtime.
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(test)]
     pub fn start_with_fast_tracker(
         config: CoreConfig,
         platform: Platform,
