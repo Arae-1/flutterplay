@@ -6,11 +6,11 @@
 // DIFFERENCES FROM tst_playlists.cpp (see the report of the slice):
 //  - The Rust objects change when the core answers, so the checks wait (QTRY) for the value.
 //  - The queue of the test is made with playSongList (the Rust Playback starts the songs). The C++ test replaced the queue only.
-//  - copyCodeSaveToFileAndQueueSharingImportWork: the copy and the save are checked. The import with the QueueSharing object is not
-//    ported (QSKIP): the object comes with S14 ("needs S14").
+//  - copyCodeSaveToFileAndQueueSharingImportWork: the copy, the save, and the import with the QueueSharing child of the playback object.
 #include "araeplay_desktop/src/backend.cxxqt.h"
 #include "araeplay_desktop/src/playback.cxxqt.h"
 #include "araeplay_desktop/src/playlists.cxxqt.h"
+#include "araeplay_desktop/src/queue_sharing.cxxqt.h"
 #include "araeplay_desktop/src/testing.cxx.h"
 #include "core/api/records.h"
 #include "testing/fakenavidrome.h"
@@ -295,7 +295,16 @@ private Q_SLOTS:
         QVERIFY(!errors.constFirst().at(0).toString().isEmpty());
 
         // Import the playlist code with QueueSharing.
-        QSKIP("needs S14: the QueueSharing object is not ported yet (the import of the playlist code)");
+        Rust::QueueSharing *sharing = f.playback->getSharing();
+        QVERIFY(sharing);
+        QVERIFY(sharing->load(code));
+        QTRY_COMPARE_WITH_TIMEOUT(sharing->stateValue(), Rust::QueueSharing::State::Ready, waitMs);
+        QCOMPARE(sharing->importedNameValue(), QStringLiteral("Favourites mix"));
+        QCOMPARE(sharing->resolvedSongIds(), (QStringList{QStringLiteral("s0-0-1"), QStringLiteral("s0-0-0")}));
+
+        sharing->reset();
+        QVERIFY(sharing->importedNameValue().isEmpty());
+        QVERIFY(sharing->resolvedSongIds().isEmpty());
     }
 
     /// The writes of a playlist in offline mode give the notice OfflineNotPossible in the core. The Rust object ignores that notice:
