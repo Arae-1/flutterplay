@@ -10,13 +10,20 @@ publish.workspace = true
 crate-type = ["rlib"]
 
 [dependencies]
+araeplay_core = { path = "../araeplay-core" }
+araeplay_group_discovery = { path = "../araeplay-group-discovery", features = ["mdns"] }
+araeplay_group_sync = { path = "../araeplay-group-sync" }
 araeplay_platform = { path = "../araeplay-platform" }
 base64.workspace = true
+libc.workspace = true
+mdns-sd.workspace = true
 oo7.workspace = true
 tokio = { workspace = true, features = ["sync"] }
 zbus = { workspace = true, features = ["tokio"] }
 
 [dev-dependencies]
+# The tests link the bundled SQLite. The product build links the SQLite of the system (see rust/CMakeLists.txt).
+araeplay_store = { path = "../araeplay-store", features = ["bundled"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time", "process"] }
 zbus = { workspace = true, features = ["tokio", "service"] }
