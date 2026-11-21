@@ -8,28 +8,25 @@
 //! when the C++ glue calls `reload()`. The glue calls it when the session or the library changes (see `playhistorylink.h`).
 //! The read runs on a thread of its own. The answer of an older read is dropped.
 
-use std::path::PathBuf;
+use std::path::Path;
 use std::pin::Pin;
 
-use araeplay_store::{
-    LibraryStore, PlayHistoryEntry, PlayHistoryStore, SortContext, SortSpec as StoreSortSpec,
-    StoreResult, effective_sort, same_plays, sort_field,
+use araeplay_core::ListDiff;
+use araeplay_desktop_logic::history::{
+    RowValue, effective, is_grouped, read_entries, role_names, row_value,
 };
+use araeplay_desktop_logic::rows::{RowsModel, apply_diff, refresh_all};
+use araeplay_store::{PlayHistoryEntry, SortSpec as StoreSortSpec, StoreResult, same_plays};
 use araeplay_types::Song;
 use cxx::{ExternType, type_id};
 use cxx_qt::casting::Upcast;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{
-    QByteArray, QHash, QHashPair_i32_QByteArray, QList, QMap, QMapPair_QString_QVariant,
-    QModelIndex, QString, QVariant,
+    QByteArray, QHash, QHashPair_i32_QByteArray, QList, QModelIndex, QString, QVariant,
 };
 
-use crate::song_fields::{FieldValue, SONG_ROLES, replay_gain_fields, role_value};
-
-/// The first role of the model. It is the value of `Qt::UserRole`.
-const FIRST_ROLE: i32 = 0x0100;
-/// The roles after the roles of a song.
-const EXTRA_ROLES: [&str; 3] = ["playedAt", "dayKey", "entryId"];
+use crate::qt_support::rows::rows_host;
+use crate::qt_support::variant::{field_variant, song_map};
 
 /// The C++ struct `Araeplay::SortSpec` (see `sortspec.h`): the field name and the direction of an order.
 /// The layout is the layout of the C++ struct. A `static_assert` in `playhistorylink.h` checks the size.
@@ -162,6 +159,35 @@ mod ffi {
         #[inherit]
         fn end_reset_model(self: Pin<&mut PlayHistoryModel>);
         #[inherit]
+        unsafe fn begin_insert_rows(
+            self: Pin<&mut PlayHistoryModel>,
+            parent: &QModelIndex,
+            first: i32,
+            last: i32,
+        );
+        #[inherit]
+        unsafe fn end_insert_rows(self: Pin<&mut PlayHistoryModel>);
+        #[inherit]
+        unsafe fn begin_remove_rows(
+            self: Pin<&mut PlayHistoryModel>,
+            parent: &QModelIndex,
+            first: i32,
+            last: i32,
+        );
+        #[inherit]
+        unsafe fn end_remove_rows(self: Pin<&mut PlayHistoryModel>);
+        #[inherit]
+        unsafe fn begin_move_rows(
+            self: Pin<&mut PlayHistoryModel>,
+            source_parent: &QModelIndex,
+            source_first: i32,
+            source_last: i32,
+            destination_parent: &QModelIndex,
+            destination_child: i32,
+        ) -> bool;
+        #[inherit]
+        unsafe fn end_move_rows(self: Pin<&mut PlayHistoryModel>);
+        #[inherit]
         fn index(
             self: &PlayHistoryModel,
             row: i32,
@@ -193,7 +219,7 @@ pub struct PlayHistoryModelRust {
     count: i32,
     loaded: bool,
     grouped: bool,
-    entries: Vec<PlayHistoryEntry>,
+    entries: RowsModel<PlayHistoryEntry>,
     /// Changes with each reload. The answer of an older read is dropped.
     generation: u64,
     /// True while a read runs. A reload during a read does not start a second read.
@@ -207,52 +233,18 @@ impl Default for PlayHistoryModelRust {
             count: 0,
             loaded: false,
             grouped: is_grouped(&StoreSortSpec::default()),
-            entries: Vec::new(),
+            entries: RowsModel::default(),
             generation: 0,
             reading: false,
         }
     }
 }
 
-/// An empty field, or a field that the history does not offer, gives the newest play first.
-fn effective(sort: &StoreSortSpec) -> StoreSortSpec {
-    effective_sort(SortContext::History, sort)
-}
-
-/// True while the rows are in the order of the time. Then the page groups them by day.
-fn is_grouped(sort: &StoreSortSpec) -> bool {
-    effective(sort).field == sort_field::TIME
-}
-
-/// Read the plays on a connection of its own, in the order of `sort`.
-fn read_entries(path: &str, sort: &StoreSortSpec) -> StoreResult<Vec<PlayHistoryEntry>> {
-    let mut library = LibraryStore::new();
-    library.open_read_only(PathBuf::from(path))?;
-    PlayHistoryStore::new(&library).entries_with_library_songs(sort)
-}
-
-fn field_variant(value: FieldValue<'_>) -> QVariant {
-    match value {
-        FieldValue::Text(text) => QVariant::from(&QString::from(text)),
-        FieldValue::Int(number) => QVariant::from(&number),
-        FieldValue::Long(number) => QVariant::from(&number),
-        FieldValue::Real(number) => QVariant::from(&number),
-        FieldValue::Bool(flag) => QVariant::from(&flag),
-    }
-}
+rows_host!(RowsAccess, PlayHistoryModel, PlayHistoryEntry, entries);
 
 /// A song as a C++ `Song` value in a QVariant.
 fn song_variant(song: &Song) -> QVariant {
-    let mut fields = QMap::<QMapPair_QString_QVariant>::default();
-    for role in SONG_ROLES {
-        if let Some(value) = role_value(song, role) {
-            fields.insert(QString::from(role), field_variant(value));
-        }
-    }
-    for (name, value) in replay_gain_fields(song) {
-        fields.insert(QString::from(name), field_variant(FieldValue::Real(value)));
-    }
-    link_song_variant(&fields)
+    link_song_variant(&song_map(song))
 }
 
 impl PlayHistoryModel {
@@ -318,7 +310,7 @@ impl PlayHistoryModel {
         let sort = effective(&self.rust().sort.to_store());
         let thread = self.qt_thread();
         std::thread::spawn(move || {
-            let result = read_entries(&path, &sort);
+            let result = read_entries(Path::new(&path), &sort);
             let _ = thread.queue(move |model| model.finish_read(generation, result));
         });
     }
@@ -350,21 +342,11 @@ impl PlayHistoryModel {
 
     fn set_entries(mut self: Pin<&mut Self>, entries: Vec<PlayHistoryEntry>) {
         let before = self.rust().count;
-        if same_plays(&self.rust().entries, &entries) {
+        if same_plays(self.rust().entries.as_slice(), &entries) {
             // The same plays in the same order. Only the data of a song changed, for example a star.
-            let last = entries.len() as i32 - 1;
-            self.as_mut().rust_mut().get_mut().entries = entries;
-            if last >= 0 {
-                let none = QModelIndex::default();
-                let top = self.index(0, 0, &none);
-                let bottom = self.index(last, 0, &none);
-                self.as_mut()
-                    .data_changed(&top, &bottom, &QList::<i32>::default());
-            }
+            refresh_all(&mut RowsAccess(self.as_mut()), entries);
         } else {
-            self.as_mut().begin_reset_model();
-            self.as_mut().rust_mut().get_mut().entries = entries;
-            self.as_mut().end_reset_model();
+            apply_diff(&mut RowsAccess(self.as_mut()), ListDiff::Reset(entries));
         }
         let after = self.rust().entries.len() as i32;
         if before != after {
@@ -382,10 +364,7 @@ impl PlayHistoryModel {
     }
 
     fn item(&self, row: i32) -> QVariant {
-        match usize::try_from(row)
-            .ok()
-            .and_then(|row| self.rust().entries.get(row))
-        {
+        match self.rust().entries.get_signed(row) {
             Some(entry) => song_variant(&entry.song),
             None => QVariant::default(),
         }
@@ -394,7 +373,7 @@ impl PlayHistoryModel {
     fn songs(&self) -> QList<QVariant> {
         let mut songs = QList::<QVariant>::default();
         songs.reserve(self.rust().entries.len() as isize);
-        for entry in &self.rust().entries {
+        for entry in self.rust().entries.iter() {
             songs.append(song_variant(&entry.song));
         }
         songs
@@ -410,32 +389,24 @@ impl PlayHistoryModel {
 
     fn data(&self, index: &QModelIndex, role: i32) -> QVariant {
         let Some(entry) = (index.is_valid() && !index.parent().is_valid())
-            .then(|| usize::try_from(index.row()).ok())
+            .then(|| self.rust().entries.get_signed(index.row()))
             .flatten()
-            .and_then(|row| self.rust().entries.get(row))
         else {
             return QVariant::default();
         };
-        let Ok(position) = usize::try_from(role - FIRST_ROLE) else {
-            return QVariant::default();
-        };
-        if let Some(name) = SONG_ROLES.get(position) {
-            return role_value(&entry.song, name)
-                .map(field_variant)
-                .unwrap_or_default();
-        }
-        match EXTRA_ROLES.get(position - SONG_ROLES.len()) {
-            Some(&"playedAt") => QVariant::from(&entry.played_at_ms),
-            Some(&"dayKey") => QVariant::from(&link_day_key(entry.played_at_ms)),
-            Some(&"entryId") => QVariant::from(&entry.id),
-            _ => QVariant::default(),
+        match row_value(entry, role) {
+            Some(RowValue::Field(value)) => field_variant(value),
+            Some(RowValue::PlayedAt(time)) => QVariant::from(&time),
+            Some(RowValue::DayOf(time)) => QVariant::from(&link_day_key(time)),
+            Some(RowValue::EntryId(id)) => QVariant::from(&id),
+            None => QVariant::default(),
         }
     }
 
     fn role_names(&self) -> QHash<QHashPair_i32_QByteArray> {
         let mut names = QHash::<QHashPair_i32_QByteArray>::default();
-        for (position, name) in SONG_ROLES.iter().chain(EXTRA_ROLES.iter()).enumerate() {
-            names.insert(FIRST_ROLE + position as i32, QByteArray::from(*name));
+        for (number, name) in role_names() {
+            names.insert(number, QByteArray::from(name));
         }
         names
     }

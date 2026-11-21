@@ -119,3 +119,23 @@ araeplay_add_ui_test(tst_uibookmarks)
 
 # The radio page, dialog, playback, and bar guards.
 araeplay_add_ui_test(tst_uiradio)
+
+# The helpers of the Rust UI objects (crate araeplay_desktop, module qt_support) with the real Qt: a list model that applies the changes of the core,
+# the queue of one pending change, the enum names, and the maps of songs, albums, and artists. The probe objects have their own small QML module,
+# registered as the application module is (QML_FOREIGN in a header).
+add_library(araeplay_probeqml STATIC)
+ecm_add_qml_module(araeplay_probeqml
+    URI local.arae.araeplay.probe
+    OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/qml/local/arae/araeplay/probe
+    GENERATE_PLUGIN_SOURCE)
+target_sources(araeplay_probeqml PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/probe/probetypes.h)
+target_include_directories(araeplay_probeqml PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/probe ${CMAKE_SOURCE_DIR}/src)
+ecm_target_qml_sources(araeplay_probeqml SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/probe/EnumProbe.qml)
+target_link_libraries(araeplay_probeqml PUBLIC araeplay_desktop Qt6::Quick Qt6::Qml)
+
+ecm_add_test(tst_rustprobe.cpp
+    TEST_NAME tst_rustprobe
+    LINK_LIBRARIES Qt6::Test Qt6::Quick araeplay_probeqml araeplay_probeqmlplugin)
+target_include_directories(tst_rustprobe PRIVATE ${CMAKE_SOURCE_DIR}/src)
+set_tests_properties(tst_rustprobe PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent")

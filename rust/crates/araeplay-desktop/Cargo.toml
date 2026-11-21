@@ -9,12 +9,15 @@ publish.workspace = true
 [lib]
 crate-type = ["staticlib", "rlib"]
 # The objects need the C++ glue that only the CMake build links. A test binary of this crate cannot link.
-# The logic that cargo tests check lives in araeplay_store.
+# The rules that cargo tests check live in araeplay_desktop_logic (plain Rust, no Qt) and araeplay_store.
 test = false
 doctest = false
 
 [dependencies]
 araeplay_cxx_unify = { path = "../araeplay-cxx-unify" }
+araeplay_core = { path = "../araeplay-core" }
+araeplay_desktop_logic = { path = "../araeplay-desktop-logic" }
+araeplay_queue = { path = "../araeplay-queue" }
 araeplay_store = { path = "../araeplay-store" }
 araeplay_types = { path = "../araeplay-types" }
 cxx.workspace = true

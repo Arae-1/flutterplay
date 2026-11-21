@@ -110,13 +110,28 @@ dependencies = [
 name = "araeplay_desktop"
 version = "0.1.0"
 dependencies = [
+ "araeplay_core",
  "araeplay_cxx_unify",
+ "araeplay_desktop_logic",
+ "araeplay_queue",
  "araeplay_store",
  "araeplay_types",
  "cxx",
  "cxx-qt",
  "cxx-qt-build",
  "cxx-qt-lib",
+]
+
+[[package]]
+name = "araeplay_desktop_logic"
+version = "0.1.0"
+dependencies = [
+ "araeplay_core",
+ "araeplay_queue",
+ "araeplay_store",
+ "araeplay_types",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]
