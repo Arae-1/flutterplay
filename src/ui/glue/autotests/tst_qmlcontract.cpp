@@ -67,12 +67,21 @@ using SessionRegistration = BackendForeign;
 using SessionRegistration = SessionForeign;
 #endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_APPSHORTCUTS)
+using AppShortcutsRegistration = AppShortcutsRustForeign;
+#else
+using AppShortcutsRegistration = AppShortcutsForeign;
+#endif
+
 /// The types that a Rust class implements in this build. PlayHistoryModel is a Rust class in both modes.
 QSet<QString> rustTypes()
 {
     QSet<QString> names{QStringLiteral("PlayHistoryModel")};
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SESSION)
     names.insert(QStringLiteral("Session"));
+#endif
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_APPSHORTCUTS)
+    names.insert(QStringLiteral("AppShortcuts"));
 #endif
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_LIBRARYMODEL)
     names.insert(QStringLiteral("LibraryModel"));
@@ -261,7 +270,7 @@ private:
         ENTRY(LyricsController, LyricsForeign),
         ENTRY(TrayIcon, TrayIconForeign),
         ENTRY(GlobalShortcuts, GlobalShortcutsForeign),
-        ENTRY(AppShortcuts, AppShortcutsForeign),
+        ENTRY(AppShortcuts, AppShortcutsRegistration),
         ENTRY(Search, SearchForeign),
         ENTRY(DiscordController, DiscordForeign),
         ENTRY(VisualiserController, VisualiserForeign),

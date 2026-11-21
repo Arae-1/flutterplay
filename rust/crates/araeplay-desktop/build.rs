@@ -9,6 +9,7 @@ fn main() {
         .qt_module("Network")
         .qt_module("Sql")
         .file("src/app_entry.rs")
+        .file("src/app_shortcuts.rs")
         .file("src/backend.rs")
         .file("src/play_history_model.rs")
         .file("src/library_model.rs")

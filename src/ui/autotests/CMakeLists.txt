@@ -42,6 +42,10 @@ target_compile_definitions(tst_artistinfosource_rs PRIVATE ARAEPLAY_CONTRACT_DIR
 araeplay_add_ui_test(tst_sortoptions_rs)
 target_compile_definitions(tst_sortoptions_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
 
+# The port of tst_appshortcuts to the Rust object AppShortcuts (crate araeplay_desktop, src/app_shortcuts.rs), and its contract.
+araeplay_add_ui_test(tst_appshortcuts_rs)
+target_compile_definitions(tst_appshortcuts_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
+
 # Renders every page of the application offscreen. With ARAEPLAY_SHOT_DIR set, the test also saves the images.
 araeplay_add_ui_test(tst_uirender)
 
