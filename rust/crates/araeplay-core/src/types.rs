@@ -910,3 +910,11 @@ pub struct HomeAlbums {
     /// The time at which the cache got the list, in milliseconds since 1 January 1970. 0 when the cache holds no list of this kind.
     pub fetched_at_ms: i64,
 }
+
+/// What the page of an artist shows from the information about the artist.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ArtistInfoView {
+    pub stored: araeplay_store::StoredArtistInfo,
+    /// The similar artists that the library has, in the order of the information. The artist itself is left out.
+    pub similar_artists: Vec<araeplay_types::Artist>,
+}

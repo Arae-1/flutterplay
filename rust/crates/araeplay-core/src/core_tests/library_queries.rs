@@ -31,7 +31,6 @@ fn album(id: &str) -> Album {
     }
 }
 
-#[allow(dead_code)]
 fn artist(id: &str) -> Artist {
     Artist {
         id: id.to_owned(),
@@ -208,4 +207,101 @@ fn the_statistics_follow_the_bounds_and_the_limit_of_the_caller() {
     assert_eq!(later.top_songs.len(), 1);
     let between = block_on(harness.core.listening_stats(1_500, 2_500, 10)).expect("the report");
     assert_eq!(between.summary.total_plays, 1);
+}
+
+// The information about an artist.
+
+const ARTIST_INFO_ANSWER: &str = r#"{"subsonic-response":{"status":"ok","version":"1.16.1","artistInfo2":{"biography":"A short life.","lastFmUrl":"https://www.last.fm/music/Artist","musicBrainzId":"5b11f4ce-a62d-471e-81fc-a69a8278c7da","similarArtist":[{"id":"ar2","name":"Two"},{"id":"ar1","name":"Self"},{"id":"ar9","name":"Not in the library"}]}}}"#;
+
+fn info_transport() -> Arc<RecordingTransport> {
+    let transport = RecordingTransport::ok();
+    transport.route("getArtistInfo2", ARTIST_INFO_ANSWER);
+    transport
+}
+
+#[test]
+fn the_artist_information_is_asked_once_and_the_view_comes_from_the_cache() {
+    let transport = info_transport();
+    let harness = Harness::connected(Arc::clone(&transport));
+    seed(&harness, |store| {
+        store.upsert_artists(&[artist("ar1"), artist("ar2")], 1)
+    });
+    // Nothing is stored yet.
+    let empty = block_on(harness.core.artist_info("ar1".to_owned())).expect("the view");
+    assert!(!empty.stored.is_stored() && empty.similar_artists.is_empty());
+
+    let view = block_on(harness.core.refresh_artist_info("ar1".to_owned()))
+        .expect("the call")
+        .expect("an answer");
+    assert_eq!(view.stored.biography, "A short life.");
+    assert_eq!(
+        view.stored.musicbrainz_url(),
+        "https://musicbrainz.org/artist/5b11f4ce-a62d-471e-81fc-a69a8278c7da"
+    );
+    // The artist itself and the artist that the library does not have are left out.
+    let ids: Vec<&str> = view.similar_artists.iter().map(|a| a.id.as_str()).collect();
+    assert_eq!(ids, ["ar2"]);
+    let queries = transport.queries_of("getArtistInfo2");
+    assert_eq!(queries.len(), 1);
+    assert!(
+        queries[0].contains("id=ar1") && queries[0].contains("count=20"),
+        "{}",
+        queries[0]
+    );
+
+    let cached = block_on(harness.core.artist_info("ar1".to_owned())).expect("the view");
+    assert_eq!(cached, view);
+    // The answer is young: no second request.
+    assert_eq!(
+        block_on(harness.core.refresh_artist_info("ar1".to_owned())).expect("the call"),
+        None
+    );
+    assert_eq!(transport.queries_of("getArtistInfo2").len(), 1);
+}
+
+#[test]
+fn an_old_artist_answer_is_asked_again_and_offline_mode_asks_nothing() {
+    let transport = info_transport();
+    let mut harness = Harness::connected(Arc::clone(&transport));
+    seed(&harness, |store| {
+        store.upsert_artists(&[artist("ar1"), artist("ar2")], 1)?;
+        store.upsert_songs(
+            &[Song {
+                artist_id: "ar2".to_owned(),
+                ..group_song("s2")
+            }],
+            1,
+        )?;
+        let info = araeplay_types::ArtistInfo {
+            biography: "Old.".to_owned(),
+            similar_artists: vec![artist("ar2")],
+            ..araeplay_types::ArtistInfo::default()
+        };
+        // Eight days ago.
+        let old = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("a time")
+            .as_millis() as i64
+            - 8 * 24 * 60 * 60 * 1000;
+        araeplay_store::ArtistInfoStore::new(store).save("ar1", &info, old)
+    });
+    let view = block_on(harness.core.refresh_artist_info("ar1".to_owned()))
+        .expect("the call")
+        .expect("an answer");
+    assert_eq!(view.stored.biography, "A short life.");
+    assert_eq!(transport.queries_of("getArtistInfo2").len(), 1);
+
+    // Offline: no request, and only a similar artist with a ready song is in the view.
+    go_offline(&mut harness);
+    assert_eq!(
+        block_on(harness.core.refresh_artist_info("ar1".to_owned())).expect("the call"),
+        None
+    );
+    let offline = block_on(harness.core.artist_info("ar1".to_owned())).expect("the view");
+    assert!(offline.similar_artists.is_empty());
+    assert_eq!(offline.stored.biography, "A short life.");
+    seed(&harness, |store| make_ready(store, "s2"));
+    let offline = block_on(harness.core.artist_info("ar1".to_owned())).expect("the view");
+    assert_eq!(offline.similar_artists.len(), 1);
+    assert_eq!(transport.queries_of("getArtistInfo2").len(), 1);
 }
