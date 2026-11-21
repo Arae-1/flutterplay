@@ -599,6 +599,28 @@ private Q_SLOTS:
         QCOMPARE(queueOf(f).property("count").toInt(), 0);
     }
 
+    /// A bookmark that the offline mode refuses gives `OfflineNotPossible`. The playback object shows only the notice of similar songs.
+    void offlineBookmarkNoticeIsNotShownAsTheSimilarSongsMessage()
+    {
+        FakeNavidrome server(1, 1, 4);
+        server.similarSongsAvailable = true;
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(*f.session);
+        QVERIFY(f.session->offlineModeOf()->setManualOffline(true));
+        QTRY_VERIFY_WITH_TIMEOUT(f.session->offlineModeOf()->getOffline(), 10'000);
+        QSignalSpy messages(f.playback.get(), &Rust::Playback::message);
+
+        QVERIFY(delete_bookmark_for_test(::rust::Str("s0-0-1")));
+        QTest::qWait(300);
+        QCOMPARE(messages.size(), 0);
+        // The similar-songs request gives its own notice. It shows that the core answered and the object got it.
+        f.playback->playSimilar(QStringLiteral("s0-0-1"));
+        QTRY_COMPARE_WITH_TIMEOUT(messages.size(), 1, 10'000);
+        QCOMPARE(messages.first().first().toString(), QStringLiteral("Not available in offline mode"));
+        QCOMPARE(server.hits(QStringLiteral("/rest/getSimilarSongs2")), 0);
+    }
+
     void playSimilarWithAnErrorOfTheServerKeepsTheQueueAndSaysIt()
     {
         FakeNavidrome server(1, 1, 4);
