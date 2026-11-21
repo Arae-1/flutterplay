@@ -204,6 +204,7 @@ fn a_song_that_gets_a_local_file_while_playing_changes_to_the_file_at_the_seek()
     rig.controller
         .mutate_queue(|q| q.append(make_songs(&["long"], 30_000)));
     rig.play_and_load();
+    assert_eq!(rig.primary.playback_state(), PlaybackState::Playing);
 
     *has_file.lock().expect("lock") = true;
     rig.controller.seek(20_500);
