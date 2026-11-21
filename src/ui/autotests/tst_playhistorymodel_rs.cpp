@@ -203,8 +203,11 @@ private Q_SLOTS:
         QSignalSpy changes(&model, &QAbstractItemModel::dataChanged);
         QSignalSpy counts(&model, &Rust::PlayHistoryCoreModel::countChanged);
         // A star changes the data of the library, and the plays stay: no reset. The server stars the song, and the sync reads it.
-        server.starredIds.insert(QStringLiteral("s0-0-1"));
-        QVERIFY(library_refresh());
+        // The refresh of addPlays runs a sync. A sync replaces the stars with the list of the server (as the C++ library does), so a star
+        // that starts during that sync can be lost. The test waits until the sync ends, then stars the song with the command Star.
+        QTest::qWait(3000);
+        QTRY_VERIFY_WITH_TIMEOUT(!m_session->getSyncing(), 30'000);
+        QVERIFY(library_star_song(::rust::Str("s0-0-1")));
         QTRY_VERIFY(model.item(0).value<Song>().isStarred());
         QCOMPARE(resets.size(), 0);
         QVERIFY(changes.size() >= 1);

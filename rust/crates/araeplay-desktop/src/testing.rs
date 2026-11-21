@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use araeplay_core::{Command, CoreConfig, PageRequest, Platform};
 use araeplay_platform::{BoxFuture, Paths, SecretError, SecretStore};
 use araeplay_store::{HomeListStore, LibraryQuery, LibraryStore, PlayHistoryStore};
-use araeplay_types::{Album, Playlist, Song};
+use araeplay_types::{Album, ItemKind, Playlist, Song};
 use cxx_qt_lib::QVariant;
 use std::path::PathBuf;
 
@@ -85,6 +85,8 @@ mod ffi {
         ) -> bool;
         /// Send the command Refresh to the core, which reads the library again and raises LibraryChanged when the rows change.
         fn library_refresh() -> bool;
+        /// Star a song through the core command Star. The core writes the star and raises LibraryChanged.
+        fn library_star_song(song_id: &str) -> bool;
         /// The song of the library cache as a Song value. Invalid when the library has no such song.
         fn library_song(song_id: &str) -> QVariant;
     }
@@ -467,4 +469,16 @@ fn library_song(song_id: &str) -> QVariant {
         .ok()
         .and_then(|songs| songs.into_iter().next())
         .map_or_else(QVariant::default, |song| song_variant_of(&song))
+}
+
+/// Star a song through the core command Star. The core writes the star and raises LibraryChanged.
+fn library_star_song(song_id: &str) -> bool {
+    let Some(core) = runtime::core() else {
+        return false;
+    };
+    core.send(Command::Star {
+        kind: ItemKind::Song,
+        id: song_id.to_string(),
+    });
+    true
 }
