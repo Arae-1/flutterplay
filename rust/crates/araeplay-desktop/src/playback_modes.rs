@@ -13,8 +13,12 @@ use std::pin::Pin;
 use std::sync::mpsc::Sender;
 
 use araeplay_core::Command;
+use araeplay_desktop_logic::dispatcher::Registration;
+use araeplay_desktop_logic::playback_modes::{ModesValues, modes_delta};
 use araeplay_queue::{PlaybackModes as Modes, ShuffleStyle};
-use cxx_qt::CxxQtType;
+use cxx_qt::{CxxQtType, Threading};
+
+use crate::qt_support::dispatcher::subscribe;
 
 #[cxx_qt::bridge]
 mod ffi {
@@ -58,7 +62,11 @@ mod ffi {
 
         /// Send the changes to the core, through the forwarder of the playback object.
         fn set_command_forwarder(self: Pin<&mut PlaybackModes>);
+        /// Take the updates of the core: the values follow the player state. Call it once, when the object is made.
+        fn follow_updates(self: Pin<&mut PlaybackModes>);
     }
+
+    impl cxx_qt::Threading for PlaybackModes {}
 }
 
 pub use ffi::PlaybackModes;
@@ -69,6 +77,7 @@ pub use ffi::PlaybackModes;
 pub struct PlaybackModesRust {
     modes: Modes,
     command_sender: Option<Sender<Command>>,
+    registration: Option<Registration>,
 }
 
 impl PlaybackModesRust {
@@ -123,6 +132,40 @@ impl PlaybackModes {
         CxxQtType::rust_mut(self)
             .get_mut()
             .set_command_sender(crate::playback::command_forwarder());
+    }
+
+    fn follow_updates(mut self: Pin<&mut Self>) {
+        if self.rust().registration.is_some() {
+            return;
+        }
+        let thread = self.qt_thread();
+        let registration = subscribe(thread, modes_delta, |object, delta| {
+            object.apply_updates(delta.0);
+        });
+        self.as_mut().rust_mut().get_mut().registration = Some(registration);
+    }
+
+    /// Set the values of the core. The setters send no command, and a value that does not change sends no signal.
+    fn apply_updates(mut self: Pin<&mut Self>, values: ModesValues) {
+        let state = self.as_mut().rust_mut().get_mut();
+        let stop_changed = state
+            .modes
+            .set_stop_after_current(values.stop_after_current);
+        let style_changed = state.modes.set_shuffle_style(values.shuffle_style);
+        let auto_changed = state.modes.set_auto_continue(values.auto_continue);
+        let count_changed = state.modes.set_repeat_count(values.repeat_count);
+        if stop_changed {
+            self.as_mut().stop_after_current_changed();
+        }
+        if style_changed {
+            self.as_mut().shuffle_style_changed();
+        }
+        if auto_changed {
+            self.as_mut().auto_continue_changed();
+        }
+        if count_changed {
+            self.as_mut().repeat_count_changed();
+        }
     }
 
     fn set_stop_after_current(mut self: Pin<&mut Self>, stop: bool) {

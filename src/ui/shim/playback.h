@@ -29,15 +29,10 @@ class PlaybackModes;
 namespace Shim
 {
 /// The children of the Rust Playback. cxx-qt cannot make a QObject from Rust, so Rust calls these makers with its own object as the parent.
-/// Each maker sets the command forwarder of its object, and the queue gets its modes and takes the updates of the core (playbackparts.cpp).
+/// Each maker sets the command forwarder of its object. The modes and the queue take the updates of the core (playbackparts.cpp).
 Rust::PlaybackModes *makePlaybackModes(Rust::Playback *parent);
 Rust::PlayQueueModel *makePlayQueueModel(Rust::Playback *parent, Rust::PlaybackModes *modes);
 Rust::PlaybackController *makePlaybackController(Rust::Playback *parent);
-
-/// The shuffle switch of the queue. False for a null queue.
-bool queueShuffles(const Rust::PlayQueueModel *queue);
-/// The shuffle style of the modes as the number of the enum (0 random, 1 by album, 2 weighted). 0 for a null object.
-int shuffleStyleOf(const Rust::PlaybackModes *modes);
 
 /// True when the value is a Song (a gadget of the library, or of a group).
 bool isSong(const QVariant &value);

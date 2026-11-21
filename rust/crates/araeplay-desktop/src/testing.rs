@@ -9,7 +9,7 @@ use araeplay_core::{
     Command, CoreConfig, ListDiff, PageRequest, Platform, PlayerFactory, PlayerState, Update,
 };
 use araeplay_platform::{BoxFuture, Paths, SecretError, SecretStore};
-use araeplay_queue::{QueueEntry, RepeatMode};
+use araeplay_queue::{QueueEntry, RepeatMode, ShuffleStyle};
 use araeplay_store::{HomeListStore, LibraryQuery, LibraryStore, PlayHistoryStore};
 use araeplay_types::{Album, ItemKind, Playlist, Song};
 use cxx_qt_lib::QVariant;
@@ -74,6 +74,8 @@ mod ffi {
         fn library_seed_songs(first: i32, count: i32, album_id: &str, starred: bool) -> bool;
         /// Write one song (number n, the id "s%04d") with its album, its star, and its rating.
         fn library_seed_song(number: i32, album_id: &str, starred: bool, rating: i32) -> bool;
+        /// Set the bit rate (kilobits per second) of the cached song `song_id`. The other values of the song stay.
+        fn library_seed_song_bit_rate(song_id: &str, bit_rate: i32) -> bool;
         /// Write the album "a1" named "Blue".
         fn library_seed_album_blue() -> bool;
         /// Write the playlists "p1" (owner "ann") and "p2" (owner "bob").
@@ -116,6 +118,14 @@ mod ffi {
         );
         /// The commands that the controller sent since the last call, in order, as their Debug text ("SetVolume(100)"), joined by " | ".
         fn playback_commands() -> String;
+        /// Send the play modes of the player state: the stop after the current song, the shuffle style (0 random, 1 by album, 2 weighted),
+        /// the auto-continue switch, and the repeat count.
+        fn playback_feed_modes(
+            stop_after_current: bool,
+            shuffle_style: i32,
+            auto_continue: bool,
+            repeat_count: i32,
+        );
         /// Send the stream information of the file that plays.
         fn playback_feed_stream(codec: &str, bit_rate: i32, sample_rate: i32, channels: i32);
         /// Use this time (milliseconds since 1 January 1970) for the period of the listening statistics. A negative value clears it.
@@ -262,6 +272,26 @@ fn playback_commands() -> String {
         .map(|command| format!("{command:?}"))
         .collect::<Vec<_>>()
         .join(" | ")
+}
+
+fn playback_feed_modes(
+    stop_after_current: bool,
+    shuffle_style: i32,
+    auto_continue: bool,
+    repeat_count: i32,
+) {
+    let shuffle_style = match shuffle_style {
+        1 => ShuffleStyle::ByAlbum,
+        2 => ShuffleStyle::Weighted,
+        _ => ShuffleStyle::Random,
+    };
+    global().dispatch(&Update::Player(PlayerState {
+        stop_after_current,
+        shuffle_style,
+        auto_continue,
+        repeat_count,
+        ..PlayerState::default()
+    }));
 }
 
 fn playback_feed_stream(codec: &str, bit_rate: i32, sample_rate: i32, channels: i32) {
@@ -549,6 +579,23 @@ fn library_seed_song(number: i32, album_id: &str, starred: bool, rating: i32) ->
     store
         .next_generation()
         .and_then(|generation| store.upsert_songs(&songs, generation))
+        .is_ok()
+}
+
+fn library_seed_song_bit_rate(song_id: &str, bit_rate: i32) -> bool {
+    let Some(mut store) = open_library() else {
+        return false;
+    };
+    let Ok(mut songs) = store.songs_by_ids(&[song_id.to_owned()]) else {
+        return false;
+    };
+    let Some(mut song) = songs.pop() else {
+        return false;
+    };
+    song.bit_rate = bit_rate;
+    store
+        .next_generation()
+        .and_then(|generation| store.upsert_songs(&[song], generation))
         .is_ok()
 }
 
