@@ -34,6 +34,7 @@
 #include "ui/glue/trayicon.h"
 #include "ui/glue/windowstate.h"
 #include "ui/qmltypes.h"
+#include "ui/shim/shortcutparts.h"
 
 #include <KAboutData>
 #include <KIconTheme>
@@ -176,6 +177,10 @@ int main(int argc, char *argv[])
 
     Araeplay::AppShortcuts appShortcuts(KSharedConfig::openConfig());
     AppShortcutsForeign::instance = &appShortcuts;
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_APPSHORTCUTS)
+    // S11: the Rust AppShortcuts is the QML singleton. The C++ class above stays for the C++ glue until its consumers are ported.
+    AppShortcutsRustForeign::instance = Araeplay::Shim::makeAppShortcuts(KSharedConfig::openConfig(), QCoreApplication::instance());
+#endif
 
     // Notifications for new songs and for errors. No notification for a song while the user works in a window of the application.
     Araeplay::WindowActivity windowActivity;

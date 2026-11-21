@@ -7,6 +7,7 @@
 use araeplay_cxx_unify as _;
 
 pub mod app_entry;
+mod app_shortcuts;
 pub mod backend;
 mod library_handle;
 pub mod library_model;

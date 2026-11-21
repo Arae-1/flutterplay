@@ -20,12 +20,14 @@
 #define ARAEPLAY_RUST_WRITEQUEUE
 #define ARAEPLAY_RUST_STREAMFORMAT
 #define ARAEPLAY_RUST_SORTOPTIONS
+#define ARAEPLAY_RUST_APPSHORTCUTS
 #define ARAEPLAY_RUST_LIBRARYMODEL
 
 // The headers that cxx-qt writes for the Rust objects (crate araeplay_desktop).
 #include "araeplay_desktop/src/backend.cxxqt.h"
 #include "araeplay_desktop/src/play_history_model.cxxqt.h"
 #include "araeplay_desktop/src/library_model.cxxqt.h"
+#include "araeplay_desktop/src/app_shortcuts.cxxqt.h"
 #include "araeplay_desktop/src/stream_format.cxxqt.h"
 #include "ui/shim/sortoptions.h"
 // The enum names that QML sees for the Rust objects.
@@ -544,7 +546,27 @@ public:
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_APPSHORTCUTS)
-// S11: the Rust class of AppShortcuts replaces the C++ class here.
+/// The shortcuts of the windows. The class is a Rust object. main.cpp makes it with makeAppShortcuts (src/ui/shim/shortcutparts.h).
+struct AppShortcutsRustForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::AppShortcuts)
+    QML_NAMED_ELEMENT(AppShortcuts)
+    QML_SINGLETON
+
+public:
+    inline static Araeplay::Rust::AppShortcuts *instance = nullptr;
+
+    static Araeplay::Rust::AppShortcuts *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+/// The C++ class stays for the C++ glue and the fixture of the tests. This struct has no registration: QML sees the Rust object only.
+struct AppShortcutsForeign {
+    inline static Araeplay::AppShortcuts *instance = nullptr;
+};
 #else
 struct AppShortcutsForeign {
     Q_GADGET
