@@ -218,6 +218,11 @@ impl Core {
         controller.set_seek_url_provider(Some(Box::new(move |song, offset_seconds| {
             provider.seek_url(song, offset_seconds)
         })));
+        // The queue keeps all songs. The songs that cannot play now are skipped.
+        let provider = Arc::clone(&shared);
+        controller.mutate_queue(|queue| {
+            queue.set_playable_filter(Some(Box::new(move |song| provider.is_playable(song))));
+        });
 
         let raw_transport: Result<Arc<dyn HttpTransport>, CoreError> = match platform.transport {
             Some(transport) => Ok(transport),
@@ -303,6 +308,12 @@ impl Core {
                 };
                 let _ = sender.send(message);
             }));
+            let sender = commands.clone();
+            manager
+                .local_files()
+                .set_listener(Some(Arc::new(move |ids| {
+                    let _ = sender.send(Msg::LocalFilesChanged(ids));
+                })));
             let sender = commands.clone();
             manager.downloader().add_listener(Arc::new(move |event| {
                 if matches!(event, OfflineDownloaderEvent::PlayableFilesChanged) {
@@ -570,6 +581,8 @@ enum Msg {
     DownloadsChanged,
     /// The set of the songs that can play offline changed. In offline mode the lists of the library read again (throttled).
     PlayableChanged,
+    /// The index of the local files changed for these song ids.
+    LocalFilesChanged(Vec<String>),
     /// The wait after a notice of the library ends.
     LibraryNotifyTimer(u64),
     PinFinished {
@@ -2004,7 +2017,12 @@ impl Actor {
                 if let (Some(group), Some(offline)) = (&self.group, &self.offline) {
                     group.set_available(offline.group_available());
                 }
+                // The songs that can play depend on the offline state.
+                self.controller
+                    .lock()
+                    .mutate_queue(PlayQueue::refresh_playable);
             }
+            Msg::LocalFilesChanged(ids) => self.local_files_changed(&ids),
             Msg::DownloadsChanged => {}
             Msg::PlayableChanged => self.request_library_notify(),
             Msg::LibraryNotifyTimer(run) if run == self.notify_run => {
@@ -3202,6 +3220,28 @@ impl Actor {
         controller.play_songs(vec![song], 0);
         if position_ms > 0 {
             controller.seek(position_ms);
+        }
+    }
+
+    /// The index of the local files changed. The song after the current song and the current song can change their address.
+    fn local_files_changed(&mut self, ids: &[String]) {
+        let mut controller = self.controller.lock();
+        controller.mutate_queue(PlayQueue::refresh_playable);
+        if !controller.is_active() {
+            return;
+        }
+        let queue = controller.queue();
+        let next_id = queue
+            .next_index()
+            .and_then(|row| queue.song_at(row))
+            .map(|song| song.id.clone());
+        let current_id = queue.current_song().map(|song| song.id.clone());
+        if [next_id, current_id]
+            .into_iter()
+            .flatten()
+            .any(|id| ids.contains(&id))
+        {
+            controller.refresh_next();
         }
     }
 

@@ -96,6 +96,7 @@ struct PlayerCalls {
     gains: Vec<f64>,
     analysis: Vec<bool>,
     analysis_requests: usize,
+    nexts: Vec<Option<araeplay_platform::NextTrack>>,
 }
 
 /// A player that records its calls. The tests choose the capabilities.
@@ -126,6 +127,9 @@ impl AudioPlayer for RecordingPlayer {
     }
     fn set_gain(&self, gain_db: f64) {
         self.calls.lock().expect("lock").gains.push(gain_db);
+    }
+    fn set_next(&self, next: Option<araeplay_platform::NextTrack>) {
+        self.calls.lock().expect("lock").nexts.push(next);
     }
     fn set_analysis_enabled(&self, enabled: bool) {
         self.calls.lock().expect("lock").analysis.push(enabled);
@@ -2885,4 +2889,113 @@ fn the_duration_the_stream_information_and_the_levels_of_the_player_reach_the_ui
     });
     events.levels(araeplay_platform::AnalysisFrame::silent());
     harness.until("the levels", |h| h.levels == 1);
+}
+
+/// Gives a song an entry in the index of the local files and a file on the disk.
+type GiveFile = Arc<dyn Fn(&str) + Send + Sync>;
+
+/// A server queue with two songs, and a core that records the calls of the player. The song `s2` has a file in the index.
+fn two_songs_and_a_file_for_the_second() -> (Harness, Arc<Mutex<PlayerCalls>>, GiveFile) {
+    let transport = RecordingTransport::ok();
+    transport.route("getPlayQueue", &play_queue_answer(&["s1", "s2"], "s1", 0));
+    let (mut harness, calls) = Harness::connected_recording(transport, &[], PlayerCaps::default());
+    harness.until("the queue", |h| h.queue.len() == 2);
+    let folder = directory_text(&harness._paths, "offline files");
+    harness
+        .core
+        .send(Command::ConfirmFolder { directory: folder });
+    harness.until("the folder", |h| h.downloads.storage_chosen);
+    let server = harness.core.current_server().expect("a server");
+    let downloads = server.downloads.clone().expect("the downloads");
+    // The function gives the song the index entry and the file on the disk.
+    let give_file = Arc::new(move |id: &str| {
+        let relative = araeplay_offline::OfflineStorage::relative_song_path(id, "mp3");
+        downloads
+            .local_files()
+            .set_files(std::collections::HashMap::from([(id.to_owned(), relative)]));
+        let path = downloads.local_files().song_path(id);
+        std::fs::create_dir_all(std::path::Path::new(&path).parent().expect("folder"))
+            .expect("dir");
+        std::fs::write(&path, b"audio").expect("file");
+        // The index lists the file again after it exists.
+        downloads
+            .local_files()
+            .set_files(std::collections::HashMap::from([(
+                id.to_owned(),
+                araeplay_offline::OfflineStorage::relative_song_path(id, "mp3"),
+            )]));
+    });
+    (harness, calls, give_file)
+}
+
+#[test]
+fn offline_mode_skips_the_songs_without_a_file_and_online_mode_plays_all() {
+    let (mut harness, calls, give_file) = two_songs_and_a_file_for_the_second();
+    give_file("s2");
+    let shared = harness.core.shared_handle();
+    let song = |id: &str| araeplay_types::Song {
+        id: id.to_owned(),
+        ..araeplay_types::Song::default()
+    };
+    assert!(shared.is_playable(&song("s1")));
+
+    harness.core.send(Command::SetOfflineMode(true));
+    harness.until("the manual state", |h| {
+        h.offline.kind == OfflineKind::Manual
+    });
+    assert!(!shared.is_playable(&song("s1")));
+    assert!(shared.is_playable(&song("s2")));
+    // A radio station does not play offline.
+    let radio = araeplay_types::Song {
+        stream_url: "http://radio.example/live".to_owned(),
+        ..song("")
+    };
+    assert!(radio.is_radio());
+    assert!(!shared.is_playable(&radio));
+
+    // The song s1 cannot play, so the queue skips it and plays the file of s2.
+    harness.core.send(Command::PlayIndex(0));
+    harness.until("the load of s2", |_| {
+        last_load_url(&calls).ends_with(".mp3")
+    });
+    harness.until("the song", |h| {
+        h.player.song.as_ref().is_some_and(|song| song.id == "s2")
+    });
+
+    harness.core.send(Command::SetOfflineMode(false));
+    harness.until("the online state", |h| {
+        h.offline.kind == OfflineKind::Online && !h.offline.probing
+    });
+    assert!(shared.is_playable(&song("s1")));
+}
+
+#[test]
+fn a_file_for_the_next_song_changes_the_address_of_the_next_file() {
+    let (mut harness, calls, give_file) = two_songs_and_a_file_for_the_second();
+    harness.core.send(Command::PlayIndex(0));
+    harness.until("the load", |_| !last_load_url(&calls).is_empty());
+    engine_events(&calls).state(EngineState::Ready);
+    harness.until("playing", |h| h.player.playing);
+    // The controller sets the next file after the load.
+    harness.until("the next file", |_| {
+        calls
+            .lock()
+            .expect("lock")
+            .nexts
+            .last()
+            .and_then(|next| next.as_ref())
+            .is_some_and(|next| next.url.contains("stream"))
+    });
+
+    // The next song gets a file. The address of the next file is the file now.
+    give_file("s2");
+    harness.until("the new next file", |_| {
+        calls
+            .lock()
+            .expect("lock")
+            .nexts
+            .last()
+            .and_then(|next| next.as_ref())
+            .is_some_and(|next| next.url.ends_with(".mp3"))
+    });
 }
