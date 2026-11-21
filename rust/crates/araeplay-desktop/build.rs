@@ -11,10 +11,13 @@ fn main() {
         .file("src/app_entry.rs")
         .file("src/backend.rs")
         .file("src/play_history_model.rs")
+        .file("src/sort_options.rs")
         .file("src/stream_format.rs")
         .file("src/probe.rs")
         .file("src/testing.rs")
-        .cpp_file(source_root.join("ui/shim/backendparts.cpp"));
+        .cpp_file(source_root.join("ui/shim/backendparts.cpp"))
+        .cpp_file(source_root.join("ui/shim/sortoptions.h"))
+        .cpp_file(source_root.join("ui/shim/sortoptions.cpp"));
     println!("cargo:rerun-if-changed=../../../src/ui/shim");
     // SAFETY: the closure only adds an include directory to the compiler call.
     builder = unsafe {

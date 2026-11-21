@@ -34,6 +34,67 @@ pub const SONG_ROLES: [&str; 24] = [
     "radio",
 ];
 
+/// The first role number. The role of a property is `Qt::UserRole` plus the index of the property in the C++ gadget.
+pub const FIRST_ROLE: i32 = 256;
+
+/// The roles of an album row, in the order of the properties of the C++ class `Album` (see `records.h`).
+pub const ALBUM_ROLES: [&str; 14] = [
+    "id",
+    "name",
+    "sortName",
+    "artistId",
+    "artistName",
+    "year",
+    "genre",
+    "songCount",
+    "durationMs",
+    "coverArtId",
+    "createdAt",
+    "starredAt",
+    "starred",
+    "rating",
+];
+
+/// The roles of an artist row, in the order of the properties of the C++ class `Artist`.
+pub const ARTIST_ROLES: [&str; 8] = [
+    "id",
+    "name",
+    "sortName",
+    "albumCount",
+    "coverArtId",
+    "starredAt",
+    "starred",
+    "rating",
+];
+
+/// The roles of a genre row, in the order of the properties of the C++ class `Genre`.
+pub const GENRE_ROLES: [&str; 3] = ["name", "songCount", "albumCount"];
+
+/// The roles of a playlist row, in the order of the properties of the C++ class `Playlist`.
+pub const PLAYLIST_ROLES: [&str; 8] = [
+    "id",
+    "name",
+    "owner",
+    "isPublic",
+    "songCount",
+    "durationMs",
+    "updatedAt",
+    "coverArtId",
+];
+
+/// The roles of a row of each entity of the library model, by the entity name of the page ("album", "artist", "song", "genre",
+/// "playlist"). The numbers are `FIRST_ROLE` plus the index in the list.
+pub fn roles_of(entity: &str) -> Option<&'static [&'static str]> {
+    Some(match entity {
+        "album" => &ALBUM_ROLES,
+        "artist" => &ARTIST_ROLES,
+        "song" => &SONG_ROLES,
+        "genre" => &GENRE_ROLES,
+        "playlist" => &PLAYLIST_ROLES,
+        _ => return None,
+    })
+}
+
 /// The value of a field of a song.
 #[derive(Debug, Clone, PartialEq)]
 pub enum FieldValue<'a> {
@@ -181,5 +242,40 @@ mod tests {
             .collect();
         assert_eq!(artist.len(), 8);
         assert!(artist.contains(&"albumCount") && artist.contains(&"sortName"));
+    }
+}
+
+#[cfg(test)]
+mod role_table_tests {
+    use super::*;
+
+    /// The contract of the library model (the C++ class) has the role numbers of each entity. The Rust tables must have the same.
+    #[test]
+    fn the_role_tables_have_the_names_and_numbers_of_the_contract_file() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../src/ui/glue/autotests/contracts/LibraryModel.json"
+        );
+        let text = std::fs::read_to_string(path).expect("the contract file of LibraryModel");
+        let contract: serde_json::Value = serde_json::from_str(&text).expect("valid JSON");
+        let by_entity = contract["rolesBy"].as_object().expect("rolesBy");
+        assert_eq!(by_entity.len(), 5);
+        for (entity, expected) in by_entity {
+            let roles = roles_of(entity).unwrap_or_else(|| panic!("no table for {entity}"));
+            let expected = expected.as_object().expect("roles of an entity");
+            assert_eq!(
+                expected.len(),
+                roles.len(),
+                "the number of roles of {entity}"
+            );
+            for (index, name) in roles.iter().enumerate() {
+                let number = FIRST_ROLE + index as i32;
+                assert_eq!(
+                    expected.get(*name).and_then(|value| value.as_i64()),
+                    Some(i64::from(number)),
+                    "the role {name} of {entity}"
+                );
+            }
+        }
     }
 }

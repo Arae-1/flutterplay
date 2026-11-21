@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Small C++ parts that the Rust UI objects need and that Rust cannot do. They hold no logic.
 #  - texts.cpp: the translated texts (KLocalizedString) for the Rust objects.
-#  - listtexts.cpp: the translated texts of the stream texts.
+#  - listtexts.cpp: the translated texts of the sort menus and of the stream texts.
+#  - sortoptions.{h,cpp}: the QObject SortOptions. A thin shim: the crate araeplay_desktop compiles it (build.rs), because it calls the Rust functions.
 #  - sortspec.h: the C++ value type sortSpec (data only, see the header).
 #  - streamformat.h: the field getters of Song and StreamInfo for the Rust object StreamFormat (header only).
 #  - enums.h: the enum names that QML sees (header only; used by src/ui/qmltypes.h).

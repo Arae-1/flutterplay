@@ -19,11 +19,13 @@
 #define ARAEPLAY_RUST_OFFLINEMODE
 #define ARAEPLAY_RUST_WRITEQUEUE
 #define ARAEPLAY_RUST_STREAMFORMAT
+#define ARAEPLAY_RUST_SORTOPTIONS
 
 // The headers that cxx-qt writes for the Rust objects (crate araeplay_desktop).
 #include "araeplay_desktop/src/backend.cxxqt.h"
 #include "araeplay_desktop/src/play_history_model.cxxqt.h"
 #include "araeplay_desktop/src/stream_format.cxxqt.h"
+#include "ui/shim/sortoptions.h"
 // The enum names that QML sees for the Rust objects.
 #include "ui/shim/enums.h"
 #include "core/library/librarymodel.h"
@@ -697,6 +699,15 @@ struct SortSpecForeign {
     QML_STRUCTURED_VALUE
 };
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SORTOPTIONS)
+/// The fields, texts, and rules of the sort orders. The class is a thin shim (src/ui/shim/sortoptions.h) over the Rust rules.
+struct SortOptionsForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::SortOptions)
+    QML_NAMED_ELEMENT(SortOptions)
+    QML_SINGLETON
+};
+#else
 /// The fields, texts, and rules of the sort orders. The engine makes the object.
 struct SortOptionsForeign {
     Q_GADGET
@@ -704,6 +715,7 @@ struct SortOptionsForeign {
     QML_NAMED_ELEMENT(SortOptions)
     QML_SINGLETON
 };
+#endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GROUPPLAYBACK)
 // S23: the Rust class of GroupPlayback replaces the C++ class here.
