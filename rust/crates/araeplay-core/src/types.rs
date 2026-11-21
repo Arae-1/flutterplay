@@ -34,6 +34,9 @@ pub struct CoreConfig {
     pub worker_threads: usize,
     /// The timings of the write queue of the server (the scrobbles and the other writes). The product uses the defaults.
     pub write_timings: WriteTimings,
+    /// The address of lrclib.net. `None` is the service on the internet. A test sets a local address with plain http. The product
+    /// keeps `None`.
+    pub lrclib_address: Option<String>,
 }
 
 impl Default for CoreConfig {
@@ -41,6 +44,7 @@ impl Default for CoreConfig {
         Self {
             worker_threads: 2,
             write_timings: WriteTimings::default(),
+            lrclib_address: None,
         }
     }
 }

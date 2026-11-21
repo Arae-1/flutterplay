@@ -327,6 +327,43 @@ impl Harness {
         group: Option<crate::GroupPlatform>,
         tracker_factor: u32,
     ) -> Self {
+        Self::connected_with_config(
+            transport,
+            commands,
+            player,
+            secondary_player,
+            group,
+            tracker_factor,
+            CoreConfig::default(),
+        )
+    }
+
+    /// A core that has the given configuration. The other parts are as in the tests of the core.
+    fn connected_with_config_and_default_player(
+        transport: Arc<RecordingTransport>,
+        config: CoreConfig,
+    ) -> Self {
+        Self::connected_with_config(
+            transport,
+            &[],
+            Box::new(|events| Arc::new(SilentPlayer(events))),
+            None,
+            None,
+            1,
+            config,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn connected_with_config(
+        transport: Arc<RecordingTransport>,
+        commands: &[Command],
+        player: crate::PlayerFactory,
+        secondary_player: Option<crate::PlayerFactory>,
+        group: Option<crate::GroupPlatform>,
+        tracker_factor: u32,
+        config: CoreConfig,
+    ) -> Self {
         let directory = tempfile::tempdir().expect("temporary directory");
         let paths = Arc::new(TempPaths(directory.path().to_path_buf()));
         let platform = Platform {
@@ -339,8 +376,7 @@ impl Harness {
             transport: Some(transport.clone()),
             group,
         };
-        let (core, updates) =
-            Core::start_with_fast_tracker(CoreConfig::default(), platform, tracker_factor);
+        let (core, updates) = Core::start_with_fast_tracker(config, platform, tracker_factor);
         let mut harness = Self {
             core,
             updates,
@@ -2193,6 +2229,41 @@ fn a_lookup_in_flight_starts_again_when_the_setting_changes() {
             assert_eq!(result, crate::LyricsResult::NotFound);
         }
     }
+}
+
+#[test]
+fn a_lookup_right_after_the_setting_uses_the_new_setting() {
+    // The "none" of the cache is from the setting that was off. The lookup that starts at once after the setting uses the new one.
+    let transport = lyrics_transport(NO_LYRICS);
+    transport.route("get", LRCLIB_SYNCED);
+    let harness = Harness::connected(Arc::clone(&transport));
+    assert_eq!(find_lyrics(&harness, "s1"), crate::LyricsResult::NotFound);
+    harness.core.send(Command::SetLookupOnLrclib(true));
+    let crate::LyricsResult::Found(lyrics) = find_lyrics(&harness, "s1") else {
+        panic!("the lyrics of lrclib.net are found");
+    };
+    assert_eq!(lyrics.source, crate::LyricsSource::Lrclib);
+}
+
+#[test]
+fn lrclib_uses_the_address_of_the_configuration() {
+    let transport = lyrics_transport(NO_LYRICS);
+    transport.route("get", LRCLIB_SYNCED);
+    let config = CoreConfig {
+        lrclib_address: Some("http://127.0.0.1:9/lrc".to_owned()),
+        ..CoreConfig::default()
+    };
+    let harness = Harness::connected_with_config_and_default_player(Arc::clone(&transport), config);
+    harness.core.send(Command::SetLookupOnLrclib(true));
+    assert!(matches!(
+        find_lyrics(&harness, "s1"),
+        crate::LyricsResult::Found(_)
+    ));
+    let requests = transport.requests_of("get");
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].url.host_str(), Some("127.0.0.1"));
+    assert_eq!(requests[0].url.scheme(), "http");
+    assert_eq!(requests[0].url.path(), "/lrc/api/get");
 }
 
 /// Put a record of lyrics into the offline cache of the library, as the downloader does for a pinned song.

@@ -197,6 +197,7 @@ impl Core {
     /// Panics when the operating system cannot start the threads of the runtime.
     pub fn start(config: CoreConfig, platform: Platform) -> (Core, UpdateStream) {
         let write_timings = config.write_timings;
+        let lrclib_address = config.lrclib_address.clone();
         let runtime = Builder::new_multi_thread()
             .worker_threads(config.worker_threads.max(1))
             .thread_name("araeplay-core")
@@ -243,10 +244,12 @@ impl Core {
                 .map_err(CoreError::from),
         };
         // The client of lrclib.net has its own wrapper of the transport: it shares nothing with the API of the server.
-        let lrclib = raw_transport
-            .as_ref()
-            .ok()
-            .map(|transport| Arc::new(LrclibClient::new(Arc::clone(transport))));
+        let lrclib = raw_transport.as_ref().ok().map(|transport| {
+            Arc::new(LrclibClient::with_address(
+                Arc::clone(transport),
+                lrclib_address.as_deref(),
+            ))
+        });
         let transport = raw_transport.map(ApiTransport::new);
         let async_runtime: Arc<dyn AsyncRuntime> = Arc::new(TokioRuntime::new(handle.clone()));
         let offline = transport.as_ref().ok().map(|transport| {
@@ -542,6 +545,11 @@ impl Core {
 
     /// One-way input. It never blocks and never returns state.
     pub fn send(&self, command: Command) {
+        // Apply the lookup setting at once, as the C++ setter does. A lookup that starts after this call gets the new setting.
+        // The actor can handle the command later.
+        if let Command::SetLookupOnLrclib(enabled) = command {
+            self.inner.shared.set_lookup_on_lrclib(enabled);
+        }
         let _ = self.inner.commands.send(Msg::Command(command));
     }
 

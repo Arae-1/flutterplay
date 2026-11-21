@@ -59,6 +59,19 @@ impl LrclibClient {
         }
     }
 
+    /// A client for the service at `address`. `None` is the service on the internet. An address of the configuration is the only
+    /// way to use plain http (a local test server).
+    pub(crate) fn with_address(transport: Arc<dyn HttpTransport>, address: Option<&str>) -> Self {
+        match address {
+            None => Self::new(transport),
+            Some(address) => Self {
+                base_url: Url::parse(address).expect("the configured address of lrclib is valid"),
+                allow_plain_http: true,
+                ..Self::new(transport)
+            },
+        }
+    }
+
     /// The request address for a query.
     pub(crate) fn request_url(&self, query: &LrclibQuery<'_>) -> Url {
         let mut url = self.base_url.clone();
