@@ -36,6 +36,7 @@
 #include "ui/glue/windowstate.h"
 #include "ui/qmltypes.h"
 #include "ui/shim/shortcutparts.h"
+#include "ui/shim/visualiserparts.h"
 
 #include <KAboutData>
 #include <KIconTheme>
@@ -208,6 +209,11 @@ int main(int argc, char *argv[])
     // Off by default: the player has no measurement filter and no timer runs until the user turns the visualiser on and the bar shows it.
     Araeplay::VisualiserController visualiser(playback.player(), playback.controller(), KSharedConfig::openConfig());
     VisualiserForeign::instance = &visualiser;
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_VISUALISER)
+    // S28: the Rust visualiser is the QML singleton "Visualiser". The C++ object above stays for the C++ glue. It is never shown, so its
+    // measurement filter stays off.
+    VisualiserRustForeign::instance = Araeplay::Shim::makeVisualiserController(KSharedConfig::openConfig(), QCoreApplication::instance());
+#endif
     Araeplay::OfflineBinding offlineBinding(&session, &offline, lyrics.service(), &settings);
     Araeplay::OfflineController offlineController(&session, &offline, &settings);
     OfflineForeign::instance = &offlineController;

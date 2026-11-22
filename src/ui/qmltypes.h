@@ -44,6 +44,7 @@
 #define ARAEPLAY_RUST_QUEUESHARING
 #define ARAEPLAY_RUST_OFFLINE
 #define ARAEPLAY_RUST_OFFLINEPINSMODEL
+#define ARAEPLAY_RUST_VISUALISER
 
 // The headers that cxx-qt writes for the Rust objects (crate araeplay_desktop).
 #include "araeplay_desktop/src/backend.cxxqt.h"
@@ -63,6 +64,7 @@
 #include "araeplay_desktop/src/playback_modes.cxxqt.h"
 #include "araeplay_desktop/src/play_queue_model.cxxqt.h"
 #include "araeplay_desktop/src/playback.cxxqt.h"
+#include "araeplay_desktop/src/visualiser.cxxqt.h"
 #include "araeplay_desktop/src/annotations.cxxqt.h"
 #include "araeplay_desktop/src/playlists.cxxqt.h"
 #include "araeplay_desktop/src/bookmarks.cxxqt.h"
@@ -954,7 +956,28 @@ public:
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_VISUALISER)
-// S28: the Rust class of Visualiser replaces the C++ class here.
+/// The visualiser settings and data. The class is a Rust QObject; the application makes it and sets it here before it loads the QML.
+struct VisualiserRustForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::VisualiserController)
+    QML_NAMED_ELEMENT(Visualiser)
+    QML_SINGLETON
+    QML_EXTENDED(Araeplay::VisualiserEnums)
+
+public:
+    inline static Araeplay::Rust::VisualiserController *instance = nullptr;
+
+    static Araeplay::Rust::VisualiserController *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+/// The C++ class stays for the C++ glue. This struct has no registration: QML sees the Rust object only.
+struct VisualiserForeign {
+    inline static Araeplay::VisualiserController *instance = nullptr;
+};
 #else
 struct VisualiserForeign {
     Q_GADGET

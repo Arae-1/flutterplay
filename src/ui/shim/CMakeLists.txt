@@ -14,6 +14,8 @@
 #  - enums.h: the enum names that QML sees (header only; used by src/ui/qmltypes.h).
 #  - shortcuts.{h,cpp}: the Qt calls of the Rust object AppShortcuts (key sequences, labels, the row map).
 #  - shortcutfile.{h,cpp} and shortcutstore.h: the group "Shortcuts" of the settings file, as the Rust object reads it.
+#  - visualiserfile.{h,cpp} and visualiserstore.h: the group "Visualiser" of the settings file, the colour parser, and the style names of the Rust object VisualiserController.
+#  - visualiserparts.h: the make of VisualiserController with its file (inline; the application and the tests include it).
 #  - shortcutparts.h: the make of AppShortcuts with its file (inline; the application and the tests include it).
 #  - backendparts.cpp: the make of the parts of Backend. The crate araeplay_desktop compiles it itself, because it needs the header that cxx-qt writes.
 #  - annotations.{h,cpp}: the item values of a QVariant and the texts of the errors of the Rust object Annotations.
@@ -34,6 +36,7 @@ araeplay_add_module(shim
         records.cpp
         shortcuts.cpp
         shortcutfile.cpp
+        visualiserfile.cpp
         liststats.cpp
         equalizertexts.cpp
         playback.cpp

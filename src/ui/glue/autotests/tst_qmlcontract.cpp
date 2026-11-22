@@ -103,6 +103,12 @@ using OfflinePinsModelRegistration = OfflinePinsModelRustForeign;
 using OfflinePinsModelRegistration = OfflinePinsModelForeign;
 #endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_VISUALISER)
+using VisualiserRegistration = VisualiserRustForeign;
+#else
+using VisualiserRegistration = VisualiserForeign;
+#endif
+
 /// The types that a Rust class implements in this build. PlayHistoryModel is a Rust class in both modes.
 QSet<QString> rustTypes()
 {
@@ -303,7 +309,7 @@ private:
         ENTRY(AppShortcuts, AppShortcutsRegistration),
         ENTRY(Search, SearchForeign),
         ENTRY(DiscordController, DiscordForeign),
-        ENTRY(VisualiserController, VisualiserForeign),
+        ENTRY(VisualiserController, VisualiserRegistration),
         ENTRY(VisualiserItem, VisualiserItemForeign),
         ENTRY(DynamicTheme, DynamicThemeForeign),
         ENTRY(AppSettings, AppSettingsForeign),

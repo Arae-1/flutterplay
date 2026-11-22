@@ -99,6 +99,7 @@ struct FakePlayerInner {
     muted: bool,
     gain_db: f64,
     equalizer: Option<EqSettings>,
+    analysis: bool,
     stream_info: StreamInfo,
     seekable_until_ms: Option<i64>,
     loaded_urls: Vec<String>,
@@ -141,6 +142,7 @@ impl FakePlayer {
                 muted: false,
                 gain_db: 0.0,
                 equalizer: None,
+                analysis: false,
                 stream_info: StreamInfo::default(),
                 seekable_until_ms: None,
                 loaded_urls: Vec::new(),
@@ -188,6 +190,11 @@ impl FakePlayer {
 
     pub fn pitch_correction(&self) -> bool {
         self.inner.lock().expect("lock").pitch_correction
+    }
+
+    /// True while the measurement filter of the deck is on.
+    pub fn analysis_enabled(&self) -> bool {
+        self.inner.lock().expect("lock").analysis
     }
 
     pub fn muted(&self) -> bool {
@@ -443,6 +450,10 @@ impl AudioPlayer for FakePlayer {
 
     fn set_equalizer(&self, eq: Option<EqSettings>) {
         self.inner.lock().expect("lock").equalizer = eq;
+    }
+
+    fn set_analysis_enabled(&self, enabled: bool) {
+        self.inner.lock().expect("lock").analysis = enabled;
     }
 
     fn stop(&self) {

@@ -145,6 +145,42 @@ fn swaps_decks_ramps_volumes_and_preserves_settings() {
 }
 
 #[test]
+fn the_measurement_follows_the_active_deck() {
+    let mut rig = FakeControllerRig::new(true);
+    rig.controller.set_crossfade_seconds(2);
+    rig.controller.mutate_queue(|q| {
+        q.append(vec![
+            rg_song("l1", LONG_SONG_MS, 0.0),
+            rg_song("l2", LONG_SONG_MS, 0.0),
+            rg_song("l3", LONG_SONG_MS, 0.0),
+        ]);
+    });
+    rig.play_and_load();
+    rig.controller.set_analysis_enabled(true);
+    assert!(rig.primary.analysis_enabled());
+    assert!(!rig.secondary.analysis_enabled());
+
+    // The crossfade makes the secondary deck the active deck. The measurement moves with it.
+    rig.emit_active_position(4500);
+    assert_eq!(rig.controller.active_deck_id(), DeckId::Secondary);
+    assert!(!rig.primary.analysis_enabled());
+    assert!(rig.secondary.analysis_enabled());
+
+    // The next crossfade swaps back.
+    rig.finish_active_load();
+    rig.advance_crossfade(2000);
+    rig.emit_active_position(4500);
+    assert_eq!(rig.controller.active_deck_id(), DeckId::Primary);
+    assert!(rig.primary.analysis_enabled());
+    assert!(!rig.secondary.analysis_enabled());
+
+    // A switch off reaches the active deck, and the standby deck stays off.
+    rig.controller.set_analysis_enabled(false);
+    assert!(!rig.primary.analysis_enabled());
+    assert!(!rig.secondary.analysis_enabled());
+}
+
+#[test]
 fn short_song_falls_back_to_gapless() {
     let mut rig = FakeControllerRig::new(true);
     rig.controller.set_crossfade_seconds(2);

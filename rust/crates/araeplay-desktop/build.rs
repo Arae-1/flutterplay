@@ -20,6 +20,7 @@ fn main() {
         .file("src/offline_text.rs")
         .file("src/dynamic_theme.rs")
         .file("src/sleep_timer.rs")
+        .file("src/visualiser.rs")
         .file("src/app_entry.rs")
         .file("src/app_shortcuts.rs")
         .file("src/backend.rs")

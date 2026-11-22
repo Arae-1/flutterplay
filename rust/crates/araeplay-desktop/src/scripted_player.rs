@@ -6,12 +6,13 @@
 //! song, moves the position, and sets the duration. A next file that the core set with `set_next` starts with `track_changed` when the
 //! song finishes (a gapless change), as the engine does.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use araeplay_core::PlayerFactory;
 use araeplay_platform::{
-    AudioPlayer, EngineState, EqSettings, LoadRequest, NextTrack, PlayerCaps, PlayerEvents,
-    PositionSample,
+    AnalysisFrame, AudioPlayer, EngineState, EqSettings, LoadRequest, NextTrack, PlayerCaps,
+    PlayerEvents, PositionSample,
 };
 
 /// What the script knows about the file that plays.
@@ -24,6 +25,10 @@ struct Script {
     next: Option<NextTrack>,
     position_ms: u64,
     paused: bool,
+    /// The measurement filter is on (the last call of `set_analysis_enabled`).
+    analysis: bool,
+    /// The number of calls of `request_analysis`.
+    analysis_requests: usize,
 }
 
 /// The script of the player that the application made last.
@@ -65,6 +70,14 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// The equalizer that the secondary player got last: `None` before any call, else the value of the call.
 static SECONDARY_EQUALIZER: Mutex<Option<Option<EqSettings>>> = Mutex::new(None);
 
+/// The measurement filter of the secondary player (the last call of `set_analysis_enabled`).
+static SECONDARY_ANALYSIS: AtomicBool = AtomicBool::new(false);
+
+/// True while the core has the measurement filter on in the secondary player.
+pub fn secondary_analysis_enabled() -> bool {
+    SECONDARY_ANALYSIS.load(Ordering::SeqCst)
+}
+
 /// The factory of the scripted player. The core calls it once, when it starts.
 pub fn factory() -> PlayerFactory {
     Box::new(|events: Arc<dyn PlayerEvents>| {
@@ -85,6 +98,7 @@ pub fn factory() -> PlayerFactory {
 /// that it gets (`secondary_equalizer_is`).
 pub fn secondary_factory() -> PlayerFactory {
     Box::new(|events: Arc<dyn PlayerEvents>| {
+        SECONDARY_ANALYSIS.store(false, Ordering::SeqCst);
         let script = Arc::new(Mutex::new(Script {
             events: Some(events),
             ..Script::default()
@@ -201,6 +215,17 @@ impl AudioPlayer for ScriptedPlayer {
         }
     }
 
+    fn set_analysis_enabled(&self, enabled: bool) {
+        lock(&self.script).analysis = enabled;
+        if self.secondary {
+            SECONDARY_ANALYSIS.store(enabled, Ordering::SeqCst);
+        }
+    }
+
+    fn request_analysis(&self) {
+        lock(&self.script).analysis_requests += 1;
+    }
+
     fn set_next(&self, next: Option<NextTrack>) {
         if let (false, Some(next)) = (self.secondary, &next) {
             lock(&URL_LOG).push(next.url.clone());
@@ -291,6 +316,31 @@ pub fn set_duration(duration_ms: i64) {
     let events = lock(&script).events.clone();
     if let Some(events) = events {
         events.duration(Some(duration_ms));
+    }
+}
+
+/// True while the core has the measurement filter on in the primary player.
+pub fn analysis_enabled() -> bool {
+    script().is_some_and(|script| lock(&script).analysis)
+}
+
+/// The number of requests for levels that the primary player got.
+pub fn analysis_requests() -> usize {
+    script().map_or(0, |script| lock(&script).analysis_requests)
+}
+
+/// The engine gives the levels of one measurement: the level of one band, and the extreme samples. The other bands are silent.
+pub fn push_levels(band: usize, db: f32, minimum: f32, maximum: f32) {
+    let Some(script) = script() else {
+        return;
+    };
+    let events = lock(&script).events.clone();
+    if let Some(events) = events {
+        let mut frame = AnalysisFrame::silent();
+        frame.band_db[band.min(AnalysisFrame::BANDS - 1)] = db;
+        frame.minimum = minimum;
+        frame.maximum = maximum;
+        events.levels(frame);
     }
 }
 
