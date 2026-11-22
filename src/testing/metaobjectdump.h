@@ -39,7 +39,7 @@ inline QString contractTypeName(const QMetaType &type)
     // Rust gives 64-bit numbers as std::int64_t (Qt name "long" on this platform). C++ gives qint64 ("qlonglong"). It is the same type.
     if (name == QLatin1String("long")) {
         name = QStringLiteral("qlonglong");
-    } else if (name == QLatin1String("unsigned long")) {
+    } else if (name == QLatin1String("unsigned long") || name == QLatin1String("ulong")) {
         name = QStringLiteral("qulonglong");
     }
     if (type.flags().testFlag(QMetaType::IsEnumeration)) {

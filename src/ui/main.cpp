@@ -191,6 +191,11 @@ int main(int argc, char *argv[])
     settings.bindLyrics(&lyrics);
     Araeplay::DynamicTheme dynamicTheme(&session, playback.controller(), &settings);
     DynamicThemeForeign::instance = &dynamicTheme;
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GROUPTEXT)
+    // S24: the Rust texts of the group are the QML singleton "GroupText".
+    Araeplay::Rust::GroupText rustGroupText;
+    GroupTextRustForeign::instance = &rustGroupText;
+#endif
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_DYNAMICTHEME)
     // S17: the Rust dynamic theme is the QML singleton "DynamicTheme". The option comes from the C++ settings until AppSettings is ported.
     Araeplay::Rust::DynamicTheme rustTheme;
@@ -247,6 +252,18 @@ int main(int argc, char *argv[])
     // The events of a group: a message in the window while a window is active, else a notification.
     Araeplay::GroupNotifier groupNotifier(playback.group(), &settings, &windowActivity, std::make_unique<Araeplay::KdeNotificationSender>());
     GroupNotifierForeign::instance = &groupNotifier;
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GROUPNOTIFIER)
+    // S24: the Rust notifier is the QML singleton "GroupNotifier". The option comes from the C++ settings until AppSettings is ported.
+    Araeplay::KdeNotificationSender rustGroupSender;
+    Araeplay::Rust::GroupNotifier rustGroupNotifier;
+    rustGroupNotifier.setSender(&rustGroupSender);
+    rustGroupNotifier.setWindowState(&windowActivity);
+    rustGroupNotifier.setNotifyGroupEvents(settings.notifyGroupEvents());
+    QObject::connect(&settings, &Araeplay::AppSettings::notifyGroupEventsChanged, &rustGroupNotifier, [&settings, &rustGroupNotifier]() {
+        rustGroupNotifier.setNotifyGroupEvents(settings.notifyGroupEvents());
+    });
+    GroupNotifierRustForeign::instance = &rustGroupNotifier;
+#endif
 
     // Not stored: the timer ends with the application. The shortcut "Sleep Timer" cancels a timer or starts one.
     Araeplay::SleepTimer sleepTimer(&playback);

@@ -42,6 +42,10 @@
 #define ARAEPLAY_RUST_DYNAMICTHEME
 #define ARAEPLAY_RUST_QUEUESCHEDULE
 #define ARAEPLAY_RUST_QUEUESHARING
+#define ARAEPLAY_RUST_GROUPTEXT
+#define ARAEPLAY_RUST_GROUPBROWSER
+#define ARAEPLAY_RUST_GROUPNOTIFIER
+#define ARAEPLAY_RUST_GROUPPLAYBACK
 #define ARAEPLAY_RUST_OFFLINE
 #define ARAEPLAY_RUST_OFFLINEPINSMODEL
 
@@ -53,6 +57,10 @@
 #include "araeplay_desktop/src/artist_info_source.cxxqt.h"
 #include "araeplay_desktop/src/app_shortcuts.cxxqt.h"
 #include "araeplay_desktop/src/search.cxxqt.h"
+#include "araeplay_desktop/src/group_text.cxxqt.h"
+#include "araeplay_desktop/src/group_browser.cxxqt.h"
+#include "araeplay_desktop/src/group_playback.cxxqt.h"
+#include "araeplay_desktop/src/group_notifier.cxxqt.h"
 #include "araeplay_desktop/src/listening_stats.cxxqt.h"
 #include "araeplay_desktop/src/play_history_core.cxxqt.h"
 #include "araeplay_desktop/src/equalizer.cxxqt.h"
@@ -1092,7 +1100,15 @@ struct SortOptionsForeign {
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GROUPPLAYBACK)
-// S23: the Rust class of GroupPlayback replaces the C++ class here.
+/// The group playing object belongs to the playback object. The class is a Rust object. QML sees the enum "Role" through the shim
+/// GroupPlaybackEnums.
+struct GroupPlaybackForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::GroupPlayback)
+    QML_NAMED_ELEMENT(GroupPlayback)
+    QML_EXTENDED(Araeplay::GroupPlaybackEnums)
+    QML_UNCREATABLE("The group belongs to the playback object.")
+};
 #else
 /// The group playing object belongs to the playback object. The name gives QML the enum of the roles.
 struct GroupPlaybackForeign {
@@ -1104,7 +1120,15 @@ struct GroupPlaybackForeign {
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GROUPBROWSER)
-// S24: the Rust class of GroupBrowser replaces the C++ class here.
+/// The list of the groups on the network belongs to the group object. The class is a Rust list model. QML sees the enum "Availability"
+/// through the shim GroupBrowserEnums.
+struct GroupBrowserForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::GroupBrowser)
+    QML_NAMED_ELEMENT(GroupBrowser)
+    QML_EXTENDED(Araeplay::GroupBrowserEnums)
+    QML_UNCREATABLE("The browser belongs to the group object.")
+};
 #else
 /// The list of the groups on the network belongs to the group object. The name gives QML the enum of the availability.
 struct GroupBrowserForeign {
@@ -1135,7 +1159,27 @@ public:
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GROUPNOTIFIER)
-// S24: the Rust class of GroupNotifier replaces the C++ class here.
+/// The notifier of the group events. The Rust object is the QML singleton "GroupNotifier"; the application makes it and sets it here.
+struct GroupNotifierRustForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::GroupNotifier)
+    QML_NAMED_ELEMENT(GroupNotifier)
+    QML_SINGLETON
+
+public:
+    inline static Araeplay::Rust::GroupNotifier *instance = nullptr;
+
+    static Araeplay::Rust::GroupNotifier *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+/// The C++ class stays for the C++ glue. This struct has no registration: QML sees the Rust object only.
+struct GroupNotifierForeign {
+    inline static Araeplay::GroupNotifier *instance = nullptr;
+};
 #else
 struct GroupNotifierForeign {
     Q_GADGET
@@ -1156,7 +1200,22 @@ public:
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GROUPTEXT)
-// S24: the Rust class of GroupText replaces the C++ class here.
+/// The texts about a group. The Rust object is the QML singleton "GroupText"; the application makes it and sets it here.
+struct GroupTextRustForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::GroupText)
+    QML_NAMED_ELEMENT(GroupText)
+    QML_SINGLETON
+
+public:
+    inline static Araeplay::Rust::GroupText *instance = nullptr;
+
+    static Araeplay::Rust::GroupText *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
 #else
 /// The texts about a group. The engine makes the object.
 struct GroupTextForeign {

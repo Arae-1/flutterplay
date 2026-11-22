@@ -650,6 +650,8 @@ pub struct GroupState {
     /// Member: the probe at the join says that the group may use another server.
     pub other_server_suspected: bool,
     pub current_item_id: u64,
+    /// The item that plays after the current one, and that every device loads early (gapless). 0 when there is none.
+    pub upcoming_item_id: u64,
     pub playing: bool,
     pub members: Vec<GroupMember>,
     pub queue: Vec<GroupQueueItem>,
@@ -676,6 +678,7 @@ impl Default for GroupState {
             latency_offset_ms: 0,
             other_server_suspected: false,
             current_item_id: 0,
+            upcoming_item_id: 0,
             playing: false,
             members: Vec::new(),
             queue: Vec::new(),
@@ -705,6 +708,10 @@ pub struct FoundGroup {
     pub port: u16,
     pub member_count: i32,
     pub status: FoundGroupStatus,
+    /// The host name of the device that announces the group. The browser shows it when the group has no name.
+    pub host_name: String,
+    /// The version of the record of the group on the network.
+    pub protocol_version: i32,
 }
 
 /// An event of the group for the user. The UI translates it. Names and song data are data, not text of the UI.

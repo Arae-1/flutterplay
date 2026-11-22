@@ -113,6 +113,7 @@ dependencies = [
  "araeplay_core",
  "araeplay_cxx_unify",
  "araeplay_desktop_logic",
+ "araeplay_group_discovery",
  "araeplay_mpv",
  "araeplay_offline",
  "araeplay_platform",
@@ -133,6 +134,7 @@ name = "araeplay_desktop_logic"
 version = "0.1.0"
 dependencies = [
  "araeplay_core",
+ "araeplay_group_crypto",
  "araeplay_offline",
  "araeplay_platform",
  "araeplay_playback",

@@ -1,0 +1,15 @@
+{
+    "omit": [],
+    "add": [
+        {
+            "kind": "enum",
+            "name": "GroupMode",
+            "reason": "The properties mode and the methods host and setMode have the type GroupMode. cxx-qt 0.10 cannot use the C++ enum of the group, so the Rust object declares its own enum. It has the values of the C++ enum (Equal 1, HostControl 2) and the placeholder NoMode 0, because cxx-qt 0.10 does not allow explicit values. QML uses the values of the type GroupMode (GroupModeValues in qmltypes.h)."
+        },
+        {
+            "kind": "enum",
+            "name": "RepeatMode",
+            "reason": "The property repeat has the type RepeatMode. cxx-qt 0.10 cannot use the C++ enum of the group, so the Rust object declares its own enum with the same values (Off, All, One)."
+        }
+    ]
+}

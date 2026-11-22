@@ -223,3 +223,26 @@ ecm_add_test(tst_rustprobe.cpp
 target_include_directories(tst_rustprobe PRIVATE ${CMAKE_SOURCE_DIR}/src)
 set_tests_properties(tst_rustprobe PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent")
+
+# The port of the GroupText texts to the Rust object GroupText (crate araeplay_desktop, module group_text). The C++ class had no test.
+araeplay_add_ui_test(tst_grouptext_rs)
+target_compile_definitions(tst_grouptext_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
+
+# The list model of the groups on the network (crate araeplay_desktop, module group_browser). The feed of the test is the hook in testing.rs.
+araeplay_add_ui_test(tst_groupbrowser_rs)
+target_compile_definitions(tst_groupbrowser_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
+
+# The port of tst_groupnotifier to the Rust object GroupNotifier (crate araeplay_desktop, module group_notifier). The events come from the hooks in testing.rs.
+araeplay_add_ui_test(tst_groupnotifier_rs)
+target_compile_definitions(tst_groupnotifier_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
+
+# The three list models of a group (crate araeplay_desktop, modules group_members_model, group_queue_model, group_suggestions_model).
+araeplay_add_ui_test(tst_groupmodels_rs)
+target_compile_definitions(tst_groupmodels_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
+
+# The Rust object GroupPlayback (crate araeplay_desktop, module group_playback): the properties, the signals, and the contract.
+araeplay_add_ui_test(tst_groupplayback_rs)
+target_compile_definitions(tst_groupplayback_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
+
+# The port of tst_groupglue to the Rust objects: the Rust device and a peer of the C++ group code (groupdevice.h).
+araeplay_add_ui_test(tst_groupglue_rs)

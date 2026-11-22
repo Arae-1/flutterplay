@@ -224,7 +224,307 @@ mod ffi {
         fn delete_bookmark_for_test(song_id: &str) -> bool;
         /// The ids of the songs of a playlist in the library cache, in order, separated by new lines.
         fn library_playlist_songs(playlist_id: &str) -> String;
+
+        /// A group on the network appears for the browser of the test platform (the discovery of the test platform is a fake). The row
+        /// is "key|name|hostName|address|port|memberCount|locked" (locked: 0 or 1). A key that is there already gives a new value.
+        fn group_browser_find(row: &str) -> bool;
+        /// The group with the key leaves the network.
+        fn group_browser_remove(key: &str);
+        /// The number of times that the core started the search of the test platform since the last call of `group_browser_starts`.
+        fn group_browser_starts() -> i32;
+        /// Send the list of the groups on the network, as the core does. Each row is
+        /// "key|name|hostName|address;address|port|memberCount|status|version" (status: 0 joinable, 1 version mismatch, 2 locked).
+        fn group_feed_found(rows: Vec<String>);
+        /// Send the state of the group, as the core does: the role (0 none, 1 host, 2 member), whether the device is in a group, and the
+        /// mode (1 everyone controls, 2 the host controls).
+        fn group_feed_state(role: i32, in_group: bool, mode: i32);
+        /// Send the state of the group with the values of the flags and the texts of the properties of `GroupPlayback`. `repeat` is 0 off,
+        /// 1 all, 2 one. The group is in a group with the role "member".
+        #[allow(clippy::too_many_arguments)]
+        fn group_feed_flags(
+            joining: bool,
+            reconnecting: bool,
+            available: bool,
+            can_control: bool,
+            muted: bool,
+            latency_offset_ms: i32,
+            other_server_suspected: bool,
+            shuffle: bool,
+            repeat: i32,
+            group_name: &str,
+            join_key: &str,
+        );
+        /// Send the state of the group with its lists, as the core does. `members` has the rows "memberId|name", `queue` has the rows
+        /// "itemId|songId|title|artist|album|addedBy|durationMs", and `suggestions` has the rows "suggestionId|memberId|memberName|songId|
+        /// title|artist|album". `self_id`, `current`, and `upcoming` are the member id of this device, the current item, and the upcoming item.
+        fn group_feed_lists(
+            self_id: u32,
+            current: u64,
+            upcoming: u64,
+            members: Vec<String>,
+            queue: Vec<String>,
+            suggestions: Vec<String>,
+        );
+        /// Send an event of the group, as the core does. `kind` names the event. `first` and `second` are the texts, `number` is the
+        /// number of the enum or the count. The kinds: "memberJoined" (first: name), "memberLeft" (first), "suggestionAdded" (first: member,
+        /// second: title), "suggestionResolved" (first: member, second: title, number: 1 accepted, 2 rejected, 3 withdrawn), "notice"
+        /// (first: member, number: action 1 to 6), "songSkipped" (first: id, second: title), "commandRefused" (first: winner name, number:
+        /// result), "unavailable", "suggested" (number: count), "reconnected", "sessionEnded" (number: reason), "joinFailed" (number: reason).
+        /// Returns false for an unknown kind.
+        fn group_feed_event(kind: &str, first: &str, second: &str, number: i32) -> bool;
     }
+}
+
+fn group_song_of(
+    song_id: &str,
+    title: &str,
+    artist: &str,
+    album: &str,
+    duration: &str,
+) -> araeplay_core::GroupSong {
+    araeplay_core::GroupSong {
+        song_id: song_id.to_owned(),
+        title: title.to_owned(),
+        artist: artist.to_owned(),
+        album: album.to_owned(),
+        duration_ms: duration.parse().unwrap_or(0),
+    }
+}
+
+fn group_feed_lists(
+    self_id: u32,
+    current: u64,
+    upcoming: u64,
+    members: Vec<String>,
+    queue: Vec<String>,
+    suggestions: Vec<String>,
+) {
+    let fields = |row: &String| row.split('|').map(str::to_owned).collect::<Vec<_>>();
+    let members = members
+        .iter()
+        .filter_map(|row| {
+            let parts = fields(row);
+            let [id, name] = parts.as_slice() else {
+                return None;
+            };
+            Some(araeplay_core::GroupMember {
+                member_id: id.parse().ok()?,
+                name: name.clone(),
+            })
+        })
+        .collect();
+    let queue = queue
+        .iter()
+        .filter_map(|row| {
+            let parts = fields(row);
+            let [id, song, title, artist, album, added_by, duration] = parts.as_slice() else {
+                return None;
+            };
+            Some(araeplay_core::GroupQueueItem {
+                item_id: id.parse().ok()?,
+                song: group_song_of(song, title, artist, album, duration),
+                added_by: added_by.clone(),
+            })
+        })
+        .collect();
+    let suggestions = suggestions
+        .iter()
+        .filter_map(|row| {
+            let parts = fields(row);
+            let [id, member_id, member_name, song, title, artist, album] = parts.as_slice() else {
+                return None;
+            };
+            Some(araeplay_core::GroupSuggestion {
+                suggestion_id: id.parse().ok()?,
+                member_id: member_id.parse().ok()?,
+                member_name: member_name.clone(),
+                song: group_song_of(song, title, artist, album, "0"),
+            })
+        })
+        .collect();
+    global().dispatch(&Update::Group(araeplay_core::GroupState {
+        self_id,
+        current_item_id: current,
+        upcoming_item_id: upcoming,
+        members,
+        queue,
+        suggestions,
+        ..araeplay_core::GroupState::default()
+    }));
+}
+
+fn group_role_of(number: i32) -> araeplay_core::GroupRole {
+    match number {
+        1 => araeplay_core::GroupRole::Host,
+        2 => araeplay_core::GroupRole::Member,
+        _ => araeplay_core::GroupRole::None,
+    }
+}
+
+fn group_mode_of(number: i32) -> araeplay_core::GroupMode {
+    araeplay_core::GroupMode::from_u8(u8::try_from(number).unwrap_or(0)).unwrap_or_default()
+}
+
+fn group_error_of(number: i32) -> araeplay_core::GroupError {
+    use araeplay_core::GroupError as E;
+    [
+        E::None,
+        E::WrongKey,
+        E::HostFull,
+        E::Kicked,
+        E::SessionEnded,
+        E::ConnectionLost,
+        E::HandshakeTimeout,
+        E::VersionMismatch,
+        E::HostBusy,
+        E::JoinClosed,
+        E::HandshakeFailed,
+        E::HostUnreachable,
+    ]
+    .get(usize::try_from(number).unwrap_or(usize::MAX))
+    .copied()
+    .unwrap_or(E::None)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn group_feed_flags(
+    joining: bool,
+    reconnecting: bool,
+    available: bool,
+    can_control: bool,
+    muted: bool,
+    latency_offset_ms: i32,
+    other_server_suspected: bool,
+    shuffle: bool,
+    repeat: i32,
+    group_name: &str,
+    join_key: &str,
+) {
+    global().dispatch(&Update::Group(araeplay_core::GroupState {
+        role: araeplay_core::GroupRole::Member,
+        in_group: true,
+        joining,
+        reconnecting,
+        available,
+        can_control,
+        muted,
+        latency_offset_ms,
+        other_server_suspected,
+        shuffle,
+        repeat: match repeat {
+            1 => RepeatMode::All,
+            2 => RepeatMode::One,
+            _ => RepeatMode::Off,
+        },
+        group_name: group_name.to_owned(),
+        join_key: join_key.to_owned(),
+        ..araeplay_core::GroupState::default()
+    }));
+}
+
+fn group_feed_state(role: i32, in_group: bool, mode: i32) {
+    global().dispatch(&Update::Group(araeplay_core::GroupState {
+        role: group_role_of(role),
+        in_group,
+        mode: group_mode_of(mode),
+        ..araeplay_core::GroupState::default()
+    }));
+}
+
+fn group_feed_event(kind: &str, first: &str, second: &str, number: i32) -> bool {
+    use araeplay_core::{
+        GroupCommandResult, GroupEvent, GroupMemberAction, GroupSong, GroupSuggestion,
+        SuggestionEnd,
+    };
+    let suggestion = || GroupSuggestion {
+        suggestion_id: 1,
+        member_id: 1,
+        member_name: first.to_owned(),
+        song: GroupSong {
+            song_id: "s1".to_owned(),
+            title: second.to_owned(),
+            ..GroupSong::default()
+        },
+    };
+    let event = match kind {
+        "memberJoined" => GroupEvent::MemberJoined(first.to_owned()),
+        "memberLeft" => GroupEvent::MemberLeft(first.to_owned()),
+        "suggestionAdded" => GroupEvent::SuggestionAdded(suggestion()),
+        "suggestionResolved" => GroupEvent::SuggestionResolved {
+            suggestion: suggestion(),
+            end: match number {
+                1 => SuggestionEnd::Accepted,
+                3 => SuggestionEnd::Withdrawn,
+                _ => SuggestionEnd::Rejected,
+            },
+        },
+        "notice" => GroupEvent::MemberAction {
+            member_name: first.to_owned(),
+            action: GroupMemberAction::from_u8(u8::try_from(number).unwrap_or(0))
+                .unwrap_or_default(),
+        },
+        "songSkipped" => GroupEvent::SongSkippedLocally {
+            song_id: first.to_owned(),
+            title: second.to_owned(),
+            reason: String::new(),
+        },
+        "commandRefused" => GroupEvent::CommandRefused {
+            reason: GroupCommandResult::from_u8(u8::try_from(number).unwrap_or(0))
+                .unwrap_or_default(),
+            winner_name: first.to_owned(),
+        },
+        "unavailable" => GroupEvent::Unavailable,
+        "suggested" => GroupEvent::Suggested(usize::try_from(number).unwrap_or(0)),
+        "reconnected" => GroupEvent::Reconnected,
+        "sessionEnded" => GroupEvent::SessionEnded(group_error_of(number)),
+        "joinFailed" => GroupEvent::JoinFailed(group_error_of(number)),
+        _ => return false,
+    };
+    global().dispatch(&Update::GroupEvent(event));
+    true
+}
+
+/// The groups of the rows of `group_feed_found`. A row that is not complete is dropped.
+fn found_groups_of(rows: &[String]) -> Vec<araeplay_core::FoundGroup> {
+    rows.iter()
+        .filter_map(|row| {
+            let part: Vec<&str> = row.split('|').collect();
+            let [
+                key,
+                name,
+                host_name,
+                addresses,
+                port,
+                count,
+                status,
+                version,
+            ] = part[..]
+            else {
+                return None;
+            };
+            Some(araeplay_core::FoundGroup {
+                key: key.to_owned(),
+                name: name.to_owned(),
+                host_name: host_name.to_owned(),
+                addresses: addresses
+                    .split(';')
+                    .filter_map(|address| address.parse().ok())
+                    .collect(),
+                port: port.parse().ok()?,
+                member_count: count.parse().ok()?,
+                status: match status {
+                    "1" => araeplay_core::FoundGroupStatus::VersionMismatch,
+                    "2" => araeplay_core::FoundGroupStatus::Locked,
+                    _ => araeplay_core::FoundGroupStatus::Joinable,
+                },
+                protocol_version: version.parse().ok()?,
+            })
+        })
+        .collect()
+}
+
+fn group_feed_found(rows: Vec<String>) {
+    global().dispatch(&Update::GroupsFound(found_groups_of(&rows)));
 }
 
 /// The queue as the views know it, kept here so that the test hooks can give the right entry ids to the player state.
@@ -596,6 +896,98 @@ fn scripted_url_log_clear() {
     scripted_player::url_log_clear();
 }
 
+type BrowserListener = Arc<dyn Fn(araeplay_platform::DiscoveryEvent) + Send + Sync>;
+
+/// The discovery of the test platform. It finds only the groups that the test gives it (`group_browser_find`), and it announces nothing.
+#[derive(Default)]
+struct TestBrowser {
+    listener: Mutex<Option<BrowserListener>>,
+    starts: std::sync::atomic::AtomicI32,
+}
+
+impl araeplay_platform::DiscoveryBrowser for TestBrowser {
+    fn start(&self) -> bool {
+        self.starts.fetch_add(1, Ordering::SeqCst);
+        true
+    }
+
+    fn stop(&self) {}
+
+    fn set_listener(&self, listener: Option<BrowserListener>) {
+        *lock(&self.listener) = listener;
+    }
+}
+
+struct TestPublisher;
+
+impl araeplay_platform::DiscoveryPublisher for TestPublisher {
+    fn publish(&self, _: &str, _: u16, _: &BTreeMap<String, Vec<u8>>) {}
+    fn set_text(&self, _: &BTreeMap<String, Vec<u8>>) {}
+    fn stop(&self) {}
+    fn set_listener(&self, _: Option<Arc<dyn Fn(bool) + Send + Sync>>) {}
+}
+
+static TEST_BROWSER: Mutex<Option<Arc<TestBrowser>>> = Mutex::new(None);
+
+/// The group of the test platform: the real clock and the transport on localhost (the core runs it), and a fake discovery.
+fn test_group_platform() -> araeplay_core::GroupPlatform {
+    let browser = Arc::new(TestBrowser::default());
+    *lock(&TEST_BROWSER) = Some(Arc::clone(&browser));
+    araeplay_core::GroupPlatform {
+        clock: Arc::new(araeplay_platform_linux::discovery::MonotonicRawClock),
+        publisher: Some(Arc::new(TestPublisher)),
+        browser: Some(browser),
+    }
+}
+
+fn group_browser_send(event: araeplay_platform::DiscoveryEvent) -> bool {
+    let browser = lock(&TEST_BROWSER).clone();
+    let listener = browser.and_then(|browser| lock(&browser.listener).clone());
+    listener.map(|listener| listener(event)).is_some()
+}
+
+fn group_browser_find(row: &str) -> bool {
+    let part: Vec<&str> = row.split('|').collect();
+    let [key, name, host_name, address, port, members, locked] = part[..] else {
+        return false;
+    };
+    let record = araeplay_group_discovery::GroupRecord {
+        version: araeplay_group_discovery::RECORD_VERSION,
+        name: name.to_owned(),
+        group_id: key.as_bytes().to_vec(),
+        member_count: members.parse().unwrap_or(1),
+        locked: locked == "1",
+    };
+    let (Some(txt), Ok(address), Ok(port)) = (
+        araeplay_group_discovery::to_txt(&record),
+        address.parse(),
+        port.parse(),
+    ) else {
+        return false;
+    };
+    group_browser_send(araeplay_platform::DiscoveryEvent::ServiceResolved(
+        araeplay_platform::DiscoveredService {
+            key: key.to_owned(),
+            host_name: host_name.to_owned(),
+            addresses: vec![address],
+            port,
+            txt,
+        },
+    ))
+}
+
+fn group_browser_remove(key: &str) {
+    group_browser_send(araeplay_platform::DiscoveryEvent::ServiceRemoved(
+        key.to_owned(),
+    ));
+}
+
+fn group_browser_starts() -> i32 {
+    lock(&TEST_BROWSER)
+        .as_ref()
+        .map_or(0, |browser| browser.starts.swap(0, Ordering::SeqCst))
+}
+
 fn prepare_with_player(
     data_dir: &str,
     cache_dir: &str,
@@ -624,7 +1016,7 @@ fn prepare_with_player(
             player,
             secondary_player: secondary,
             transport: None,
-            group: None,
+            group: Some(test_group_platform()),
         },
     );
 }

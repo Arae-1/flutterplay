@@ -25,8 +25,8 @@
 //
 // SKIPPED PARTS (each case runs its other checks first and then ends with QSKIP):
 //  - theManualChoiceStaysAcrossARestart: the manual choice is stored in AppSettings (S11). The Rust core always starts online.
-//  - failedRequestsSwitchToOfflineButNotInAGroupAndTheProbeGoesBack: the group (host, join, unavailable) belongs to S23.
 #include "araeplay_desktop/src/cover.cxx.h"
+#include "araeplay_desktop/src/group_playback.cxxqt.h"
 #include "araeplay_desktop/src/play_queue_model.cxxqt.h"
 #include "araeplay_desktop/src/playback_controller.cxxqt.h"
 #include "araeplay_desktop/src/scrobbler.cxxqt.h"
@@ -330,18 +330,36 @@ private Q_SLOTS:
         FakeNavidrome server(1, 2, 3);
         QVERIFY(server.start());
         auto app = connectedApp(server);
+        Rust::GroupPlayback *group = app->playback().getGroup();
+        // A group (the host) needs the server for the songs: the mode never switches by itself while it exists.
+        QVERIFY(group->host(QStringLiteral("Room"), QStringLiteral("Room"), Rust::GroupPlayback::GroupPlaybackGroupMode::Equal));
+        QTRY_VERIFY_WITH_TIMEOUT(group->inGroupValue(), kLongWait);
         server.http().stop();
+        for (int i = 0; i < 6; ++i) {
+            app->session().refresh(true);
+            QTest::qWait(250);
+        }
+        QCOMPARE(app->mode().getState(), OfflineState::Online);
+        QVERIFY(!app->mode().setManualOffline(true));
+        group->leave();
+        QTRY_VERIFY_WITH_TIMEOUT(!group->inGroupValue(), kLongWait);
+
         failRequests(*app);
         QCOMPARE(app->mode().getState(), OfflineState::OfflineAutomatic);
         QVERIFY(app->mode().getOffline());
         QVERIFY(!app->mode().getGroupAvailable());
+        // A group cannot start in offline mode.
+        QTRY_VERIFY_WITH_TIMEOUT(!group->availableValue(), kLongWait);
+        QSignalSpy refused(group, &Rust::GroupPlayback::unavailable);
+        QVERIFY(!group->host(QStringLiteral("Room"), QStringLiteral("Room"), Rust::GroupPlayback::GroupPlaybackGroupMode::Equal));
+        group->join(QStringLiteral("127.0.0.1"), 1, QStringLiteral("key"), QStringLiteral("name"));
+        QCOMPARE(refused.count(), 2);
 
         QVERIFY(server.http().start());
         QTRY_COMPARE_WITH_TIMEOUT(app->mode().getState(), OfflineState::Online, kLongWait);
         QVERIFY(app->mode().getGroupAvailable());
         QVERIFY(!app->mode().getOffline());
-
-        QSKIP("the group (host, join, the signal unavailable, no switch while a group exists) belongs to S23");
+        QTRY_VERIFY_WITH_TIMEOUT(group->availableValue(), kLongWait);
     }
 
     void inOfflineModeNoPartOfTheApplicationSendsARequest()

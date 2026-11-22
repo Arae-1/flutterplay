@@ -11,10 +11,12 @@
 //  - The refusal of a star and of a rating comes after a delay (latency 300 ms in aFailedStarIsRolledBackWithAMessage,
 //    aFailedUnstarPutsTheStarBack, and aFailedRatingGoesBackToTheEarlierRating). The C++ checks read the new value at once, and the
 //    Rust objects get the value from the core later. The delay keeps the new value visible for the check.
-//  - The case theStarOfASongOfAGroupTogglesAndRollsBack is in tst_playback.cpp, and it waits for S23 (group playback). It is the only
-//    star case of tst_playback.cpp.
+//  - The case theStarOfASongOfAGroupTogglesAndRollsBack is in tst_playback.cpp. The queue of the C++ test has a bare song (an id only). In
+//    the Rust test a device of the C++ group code (CppDevice) hosts a group and puts a bare song in its queue, and the Rust device joins:
+//    a song of a group is bare. The delay of the refusal is the same as above.
 #include "araeplay_desktop/src/annotations.cxxqt.h"
 #include "araeplay_desktop/src/backend.cxxqt.h"
+#include "araeplay_desktop/src/group_playback.cxxqt.h"
 #include "araeplay_desktop/src/library_model.cxxqt.h"
 #include "araeplay_desktop/src/play_queue_model.cxxqt.h"
 #include "araeplay_desktop/src/playback.cxxqt.h"
@@ -24,6 +26,7 @@
 #include "core/api/records.h"
 #include "testing/fakenavidrome.h"
 #include "testing/metaobjectdump.h"
+#include "ui/autotests/groupdevice.h"
 #include "ui/shim/enums.h"
 
 #include <KLocalizedString>
@@ -36,6 +39,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <clocale>
 #include <memory>
 #include <string>
 
@@ -151,6 +155,7 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
+        std::setlocale(LC_NUMERIC, "C"); // mpv needs the numeric locale "C" (the peer device plays with mpv).
         KLocalizedString::setApplicationDomain("araeplay");
         QVERIFY(m_data.isValid());
         QVERIFY(m_cache.isValid());
@@ -349,6 +354,46 @@ private Q_SLOTS:
         QVERIFY(f.annotations->getErrorMessage().contains(QStringLiteral("removed")));
     }
 
+    void theStarOfASongOfAGroupTogglesAndRollsBack()
+    {
+        FakeNavidrome server(1, 1, 5);
+        serveAudio(server);
+        QVERIFY(server.start());
+        Fixture f;
+        makeFixture(server, f);
+        MemoryCredentialStore hostCredentials;
+        CppDevice host(server, hostCredentials);
+        QVERIFY(host.waitReady());
+        QVERIFY(host.group()->host(QStringLiteral("Room"), QStringLiteral("Room"), Araeplay::GroupMode::Equal));
+        // A song of a group is bare: it has the id and the text of the other device. The core reads the rest from the library.
+        Song bare;
+        bare.id = QStringLiteral("s0-0-1");
+        bare.title = QStringLiteral("Song 1");
+        host.group()->add(bare);
+        f.playback->getGroup()->join(QStringLiteral("127.0.0.1"), host.group()->port(), host.group()->joinKey(), QStringLiteral("Sam"));
+        QTRY_VERIFY_WITH_TIMEOUT(f.playback->getGroup()->inGroupValue(), waitMs);
+        QTRY_COMPARE_WITH_TIMEOUT(queueOf(f).property("count").toInt(), 1, waitMs);
+        QTRY_VERIFY_WITH_TIMEOUT(!queueSong(f, 0).albumId.isEmpty(), waitMs);
+        QVERIFY(!queueSong(f, 0).isStarred());
+        // The other data of the song come from the library (the C++ test sets them in the bare song).
+        const qint64 duration = queueSong(f, 0).durationMs;
+        QVERIFY(duration > 0);
+
+        f.annotations->setStarred(QVariant::fromValue(queueSong(f, 0)), true);
+        QTRY_VERIFY_WITH_TIMEOUT(queueSong(f, 0).isStarred(), waitMs);
+        QTRY_VERIFY_WITH_TIMEOUT(server.starredIds.contains(QStringLiteral("s0-0-1")), waitMs);
+
+        // A failed call: the heart goes back, and the other data of the song stays. The refusal comes after a delay (see the header).
+        server.latencyMs = 300;
+        server.failingEndpoint = QStringLiteral("unstar");
+        f.annotations->setStarred(QVariant::fromValue(queueSong(f, 0)), false);
+        QTRY_VERIFY_WITH_TIMEOUT(!queueSong(f, 0).isStarred(), waitMs);
+        QTRY_VERIFY_WITH_TIMEOUT(!f.annotations->getErrorMessage().isEmpty(), waitMs);
+        QTRY_VERIFY_WITH_TIMEOUT(queueSong(f, 0).isStarred(), waitMs);
+        QCOMPARE(queueSong(f, 0).albumId, QStringLiteral("al0-0"));
+        QCOMPARE(queueSong(f, 0).durationMs, duration);
+    }
+
     void aFailedRatingGoesBackToTheEarlierRating()
     {
         FakeNavidrome server(1, 1, 5);
@@ -529,5 +574,5 @@ private Q_SLOTS:
     }
 };
 
-QTEST_GUILESS_MAIN(TestAnnotationsRs)
+QTEST_MAIN(TestAnnotationsRs)
 #include "tst_annotations_rs.moc"

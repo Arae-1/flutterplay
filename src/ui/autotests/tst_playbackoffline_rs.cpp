@@ -20,8 +20,7 @@
 //  - The scripted player does not end a song after its length. The test ends it with scripted_finish_song().
 //  - The report of the sync (songsChanged) is not visible. The case of the changed song checks the file and the log of the URLs.
 //  - A sync starts with the sync of the library (refresh), and the hook offline_sync_starts counts the syncs of the pins.
-//
-// SKIPPED: aGroupIgnoresTheCache (S23: the group is not ported).
+#include "araeplay_desktop/src/group_playback.cxxqt.h"
 #include "araeplay_desktop/src/play_queue_model.cxxqt.h"
 #include "araeplay_desktop/src/playback_controller.cxxqt.h"
 #include "core/api/records.h"
@@ -367,7 +366,30 @@ private Q_SLOTS:
 
     void aGroupIgnoresTheCache()
     {
-        QSKIP("the group (host, leave, the songs of a group stream) belongs to S23: the Rust Playback has no group object yet");
+        FakeNavidrome server(1, 1, 2);
+        prepare(server);
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        QVERIFY(f->pinAndWait(Kind::Album, QStringLiteral("al0-0"), 2));
+        scripted_url_log_clear();
+
+        Rust::GroupPlayback *group = f->playback->getGroup();
+        QVERIFY(group->host(QStringLiteral("Room"), QStringLiteral("Room"), Rust::GroupPlayback::GroupPlaybackGroupMode::Equal));
+        QTRY_VERIFY_WITH_TIMEOUT(group->inGroupValue(), kLongWait);
+        f->playback->play(albumList(), 0);
+        QTRY_VERIFY_WITH_TIMEOUT(controllerOf(*f).property("playing").toBool(), kLongWait);
+        QTRY_VERIFY_WITH_TIMEOUT(streamedIds().contains(QStringLiteral("s0-0-0")), kLongWait);
+        // The next song streams too.
+        scripted_finish_song();
+        QTRY_VERIFY_WITH_TIMEOUT(streamedIds().contains(QStringLiteral("s0-0-1")), kLongWait);
+
+        // Outside of the group the cache is used again.
+        group->leave();
+        QTRY_VERIFY_WITH_TIMEOUT(!group->inGroupValue(), kLongWait);
+        scripted_url_log_clear();
+        f->playback->play(albumList(), 0);
+        waitForFile(*f, QStringLiteral("s0-0-0"));
+        QVERIFY(streamedIds().isEmpty());
     }
 
     void aSongThatChangedOnTheServerStillPlaysTheOldFile()

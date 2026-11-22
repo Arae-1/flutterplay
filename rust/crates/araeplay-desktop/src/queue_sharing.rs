@@ -8,7 +8,8 @@
 //! NAMES. The C++ class `QueueSharing` is still in the program, so this class is in the namespace `Araeplay::Rust`. The class is
 //! anonymous in QML (owned by the playback object as `sharing`).
 //!
-//! GROUP. The Rust playback object has no group yet (S23). `canReplace` is therefore true. The group rule comes with S23.
+//! GROUP. `canReplace` is true outside of a group, and in a group for a device that can control it. A member in the mode "host controls"
+//! sends the songs of an import as suggestions: `apply` gives an empty message then, because the group shows its own message.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -150,6 +151,12 @@ use ffi::{Mode, State};
 enum ShareFeed {
     Queue(Box<ListDiff<QueueEntry>>),
     Session(Observed),
+    /// The state of the group: whether the device is in a group, whether it can control, and whether its songs become suggestions.
+    Group {
+        in_group: bool,
+        can_control: bool,
+        suggests: bool,
+    },
 }
 
 #[derive(Default)]
@@ -167,6 +174,14 @@ fn share_delta(update: &Update) -> Option<ShareDelta> {
         Update::Session(_) => {
             observe(update).map(|seen| ShareDelta(vec![ShareFeed::Session(seen)]))
         }
+        Update::Group(group) => Some(ShareDelta(vec![ShareFeed::Group {
+            in_group: group.in_group,
+            can_control: group.can_control,
+            // A member in the mode "host controls" suggests the songs.
+            suggests: group.in_group
+                && group.role == araeplay_core::GroupRole::Member
+                && group.mode != araeplay_core::GroupMode::Equal,
+        }])),
         _ => None,
     }
 }
@@ -191,6 +206,9 @@ pub struct QueueSharingRust {
     serial: u64,
     /// The server that the lookup belongs to (the epoch of the session). None before the first state of the session.
     epoch: Option<u64>,
+    in_group: bool,
+    group_can_control: bool,
+    suggests: bool,
     registration: Option<Registration>,
 }
 
@@ -208,6 +226,9 @@ impl Default for QueueSharingRust {
             duration_ms: 0,
             serial: 0,
             epoch: None,
+            in_group: false,
+            group_can_control: true,
+            suggests: false,
             registration: None,
         }
     }
@@ -251,6 +272,7 @@ impl QueueSharing {
     /// Apply the updates of the core. A change of the server ends the import; the queue keeps its songs for the code.
     fn apply_feeds(mut self: Pin<&mut Self>, delta: ShareDelta) {
         let mut server_moved = false;
+        let could_replace = self.can_replace_value();
         for feed in delta.0 {
             match feed {
                 ShareFeed::Queue(diff) => {
@@ -265,10 +287,23 @@ impl QueueSharing {
                     server_moved |= server_changed(state.epoch, epoch);
                     state.epoch = Some(epoch);
                 }
+                ShareFeed::Group {
+                    in_group,
+                    can_control,
+                    suggests,
+                } => {
+                    let state = self.as_mut().rust_mut().get_mut();
+                    state.in_group = in_group;
+                    state.group_can_control = can_control;
+                    state.suggests = suggests;
+                }
             }
         }
         if server_moved {
-            self.reset();
+            self.as_mut().reset();
+        }
+        if could_replace != self.can_replace_value() {
+            self.changed();
         }
     }
 
@@ -315,8 +350,8 @@ impl QueueSharing {
     }
 
     fn can_replace_value(&self) -> bool {
-        // The group is not ported yet (S23): without a group the queue can always be replaced.
-        true
+        // Outside of a group the queue can be replaced. In a group, only a device that can control it replaces it.
+        !self.rust().in_group || self.rust().group_can_control
     }
 
     fn imported_name_value(&self) -> QString {
@@ -502,6 +537,10 @@ impl QueueSharing {
             if state.state != ShareState::Ready || state.songs.is_empty() {
                 return QString::default();
             }
+            // The queue of a group that the device cannot control stays. The import stays too.
+            if mode == ShareMode::Replace && !self.can_replace_value() {
+                return QString::default();
+            }
             let ids: Vec<String> = state.songs.iter().map(|song| song.id.clone()).collect();
             let added = i32::try_from(ids.len()).unwrap_or(i32::MAX);
             (ids, added, self.missing_value())
@@ -509,9 +548,15 @@ impl QueueSharing {
         if let Some(core) = runtime::core() {
             core.send(command_for(mode, ids));
         }
+        let suggests = self.rust().suggests;
         let message = ffi::added_text(added, not_available);
         self.as_mut().reset();
-        message
+        // A member that suggests gets the message of the group, not this one.
+        if suggests {
+            QString::default()
+        } else {
+            message
+        }
     }
 }
 

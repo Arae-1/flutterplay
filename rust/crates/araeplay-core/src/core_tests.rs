@@ -2741,6 +2741,42 @@ fn the_search_lists_the_groups_that_the_platform_finds() {
     assert_eq!(harness.found[0].port, 4444);
     assert_eq!(harness.found[0].member_count, 3);
     assert_eq!(harness.found[0].status, crate::FoundGroupStatus::Joinable);
+    assert_eq!(harness.found[0].host_name, "host.local");
+    assert_eq!(
+        harness.found[0].protocol_version,
+        araeplay_group_discovery::record::RECORD_VERSION
+    );
+    harness.core.send(Command::GroupStopBrowsing);
+    harness.until("the end of the search", |_| !browser.running());
+}
+
+#[test]
+fn a_group_without_a_name_is_listed_by_its_host_name() {
+    let clock = TestClock::new();
+    let browser = Arc::new(crate::group_sim::FakeBrowser::default());
+    let (mut harness, _player) = Harness::connected_group_with(
+        RecordingTransport::ok(),
+        &clock,
+        Some(Arc::clone(&browser) as Arc<dyn araeplay_platform::DiscoveryBrowser>),
+    );
+    harness.core.send(Command::GroupStartBrowsing);
+    let waiting = Arc::clone(&browser);
+    harness.until("the search", |_| waiting.running());
+    let record = araeplay_group_discovery::record::GroupRecord {
+        group_id: vec![8; 16],
+        member_count: 1,
+        ..Default::default()
+    };
+    browser.find(araeplay_platform::DiscoveredService {
+        key: "unnamed".to_owned(),
+        host_name: "laptop.local".to_owned(),
+        addresses: vec!["192.168.1.6".parse().expect("an address")],
+        port: 4445,
+        txt: araeplay_group_discovery::record::to_txt(&record).expect("a record"),
+    });
+    harness.until("the group", |h| h.found.len() == 1);
+    assert_eq!(harness.found[0].name, "laptop.local");
+    assert_eq!(harness.found[0].host_name, "laptop.local");
     harness.core.send(Command::GroupStopBrowsing);
     harness.until("the end of the search", |_| !browser.running());
 }

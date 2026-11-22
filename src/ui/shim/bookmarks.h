@@ -10,6 +10,8 @@ namespace Araeplay::Shim
 {
 /// The error of a write in offline mode.
 QString bookmarkOfflineText();
+/// The error when the host controls the queue of the group and the device cannot play a bookmark.
+QString bookmarkHostControlsText();
 /// The message after a bookmark is saved.
 QString bookmarkSavedText();
 /// The message after a bookmark is deleted.

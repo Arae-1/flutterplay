@@ -10,6 +10,7 @@
 #include "araeplay_desktop/src/song_links.cxxqt.h"
 #include "araeplay_desktop/src/queue_schedule.cxxqt.h"
 #include "araeplay_desktop/src/queue_sharing.cxxqt.h"
+#include "araeplay_desktop/src/group_playback.cxxqt.h"
 
 #include "core/api/records.h"
 
@@ -71,6 +72,13 @@ Rust::QueueSharing *makeQueueSharing(Rust::Playback *parent)
     auto *sharing = new Rust::QueueSharing();
     sharing->setParent(parent);
     return sharing;
+}
+
+Rust::GroupPlayback *makeGroupPlayback(Rust::Playback *parent)
+{
+    auto *group = new Rust::GroupPlayback();
+    group->setParent(parent);
+    return group;
 }
 
 Rust::SongLinks *makeSongLinks(Rust::Playback *parent, Rust::PlaybackController *controller)

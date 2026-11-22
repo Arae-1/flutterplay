@@ -4,7 +4,7 @@
 //!
 //! The C++ class sent `manualOfflineChanged`, `wentOnline`, and `wentOffline` itself. The core gives no event for them, so the object makes
 //! them from the change of the state (`offline_signals`). It never sends `startedOffline` and `goOnlineFailed`: the core does not tell them.
-//! The refusal of a manual offline mode in a group (the C++ class returned false) belongs to the group slice: the object never refuses.
+//! A device in a group cannot choose the manual offline mode (the C++ class returned false): the object follows the group state and refuses.
 
 use std::pin::Pin;
 
@@ -24,6 +24,8 @@ pub struct OfflineModeRust {
     pub(crate) manual_offline: bool,
     pub(crate) group_available: bool,
     pub(crate) probing: bool,
+    /// True while the device is in a group. A group needs the server, so the manual offline mode is refused.
+    in_group: bool,
     /// The last state of the core that the object showed.
     shown: OfflineState,
     registration: Option<Registration>,
@@ -37,19 +39,25 @@ impl Default for OfflineModeRust {
             manual_offline: false,
             group_available: true,
             probing: false,
+            in_group: false,
             shown: OfflineState::default(),
             registration: None,
         }
     }
 }
 
-/// The newest state of the offline mode.
-struct Offline(OfflineState);
+/// The newest state of the offline mode and the newest group flag. A value that came later replaces an earlier one.
+#[derive(Default)]
+struct Offline {
+    state: Option<OfflineState>,
+    in_group: Option<bool>,
+}
 
 impl Delta for Offline {
     fn merge(&mut self, newer: Self) {
         // The signals compare the shown state with the newest state, so an older state in between does not matter.
-        *self = newer;
+        self.state = newer.state.or(self.state);
+        self.in_group = newer.in_group.or(self.in_group);
     }
 }
 
@@ -58,7 +66,14 @@ impl cxx_qt::Initialize for OfflineMode {
         let registration = subscribe(
             self.qt_thread(),
             |update| match update {
-                Update::Offline(state) => Some(Offline(*state)),
+                Update::Offline(state) => Some(Offline {
+                    state: Some(*state),
+                    in_group: None,
+                }),
+                Update::Group(group) => Some(Offline {
+                    state: None,
+                    in_group: Some(group.in_group),
+                }),
                 _ => None,
             },
             Self::apply_state,
@@ -69,7 +84,12 @@ impl cxx_qt::Initialize for OfflineMode {
 
 impl OfflineMode {
     fn apply_state(mut self: Pin<&mut Self>, offline: Offline) {
-        let new = offline.0;
+        if let Some(in_group) = offline.in_group {
+            self.as_mut().rust_mut().get_mut().in_group = in_group;
+        }
+        let Some(new) = offline.state else {
+            return;
+        };
         let signals = offline_signals(self.rust().shown, new);
         {
             let shown = self.as_mut().rust_mut().get_mut();
@@ -106,6 +126,10 @@ impl OfflineMode {
     }
 
     pub(crate) fn set_manual_offline(self: Pin<&mut Self>, manual: bool) -> bool {
+        // A group needs the server for the songs, so the device does not go offline by choice while it is in a group.
+        if manual && self.rust().in_group {
+            return false;
+        }
         if let Some(core) = runtime::core() {
             core.send(Command::SetOfflineMode(manual));
         }

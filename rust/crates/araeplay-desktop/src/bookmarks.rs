@@ -23,7 +23,9 @@ use araeplay_types::{Bookmark, Song};
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
 
-use ffi::{bookmark_deleted_text, bookmark_offline_text, bookmark_saved_text};
+use ffi::{
+    bookmark_deleted_text, bookmark_host_controls_text, bookmark_offline_text, bookmark_saved_text,
+};
 
 use crate::backend::translate;
 use crate::play_history_model::song_variant_of;
@@ -55,6 +57,8 @@ mod ffi {
         include!("ui/shim/bookmarks.h");
         #[rust_name = "bookmark_offline_text"]
         fn bookmarkOfflineText() -> QString;
+        #[rust_name = "bookmark_host_controls_text"]
+        fn bookmarkHostControlsText() -> QString;
         #[rust_name = "bookmark_saved_text"]
         fn bookmarkSavedText() -> QString;
         #[rust_name = "bookmark_deleted_text"]
@@ -217,7 +221,9 @@ impl cxx_qt::Initialize for Bookmarks {
                     Update::Notice(notice)
                         if matches!(
                             notice.code,
-                            NoticeCode::BookmarkSaved | NoticeCode::BookmarkDeleted
+                            NoticeCode::BookmarkSaved
+                                | NoticeCode::BookmarkDeleted
+                                | NoticeCode::HostControlsGroup
                         ) =>
                     {
                         Feed::Notice {
@@ -266,6 +272,11 @@ impl Bookmarks {
                         self.as_mut().bookmark_created(&id);
                         let text = bookmark_saved_text();
                         self.as_mut().message(&text);
+                    }
+                    NoticeCode::HostControlsGroup => {
+                        // The core refuses to play a bookmark in a group that the device cannot control.
+                        let text = bookmark_host_controls_text();
+                        self.as_mut().error_occurred(&text);
                     }
                     _ => self.as_mut().apply_deleted(&song_id),
                 },
