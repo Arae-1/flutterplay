@@ -92,11 +92,11 @@ private:
                 return false;
             }
         }
-        invoke(controller, "setPinned", EnumArg{"Kind", kind}, id, id, true);
+        invoke(controller, "setPinned", EnumArg{offlineKindTypeName, kind}, id, id, true);
         return QTest::qWaitFor(
             [controller, kind, id]() {
-                const auto state = invokeEnum<OfflineController::ItemState>(controller, kind == OfflineController::Album ? "albumState" : "playlistState", "ItemState", id);
-                return invokeR<bool>(controller, "isPinned", EnumArg{"Kind", kind}, id) && prop<int>(controller, "waitingCount") == 0 && state == OfflineController::Ready;
+                const auto state = invokeEnum<OfflineController::ItemState>(controller, kind == OfflineController::Album ? "albumState" : "playlistState", id);
+                return invokeR<bool>(controller, "isPinned", EnumArg{offlineKindTypeName, kind}, id) && prop<int>(controller, "waitingCount") == 0 && state == OfflineController::Ready;
             },
             30'000);
     }
@@ -228,7 +228,7 @@ private Q_SLOTS:
 
         // A download runs: the popup shows the label and the bar of the run.
         fixture.server.latencyMs = 1'000;
-        invoke(fixture.offlineControllerObject(), "setPinned", EnumArg{"Kind", OfflineController::Album}, QStringLiteral("al0-1"), QStringLiteral("al0-1"), true);
+        invoke(fixture.offlineControllerObject(), "setPinned", EnumArg{offlineKindTypeName, OfflineController::Album}, QStringLiteral("al0-1"), QStringLiteral("al0-1"), true);
         QTRY_VERIFY_WITH_TIMEOUT(prop<bool>(fixture.offlineControllerObject(), "downloading"), 30'000);
         for (const int width : {window->minimumWidth(), 800, 1400}) {
             window->resize(width, 700);

@@ -853,7 +853,7 @@ private Q_SLOTS:
 
         QTest::mouseDClick(window, Qt::LeftButton, Qt::NoModifier, row->mapToScene(QPointF(row->width() / 2, row->height() / 2)).toPoint());
         QTRY_COMPARE_WITH_TIMEOUT(prop<int>(fixture.queueObject(), "count"), 1, 5'000);
-        QCOMPARE(prop<Song>(fixture.queueObject(), "currentSong").title, title);
+        QCOMPARE(prop<Song>(fixture.controllerObject(), "currentSong").title, title);
 
         // Enter on a focused row plays too.
         invoke(fixture.queueObject(), "clear");
@@ -924,13 +924,13 @@ private Q_SLOTS:
         QQuickItem *repeat = nullptr;
         QTRY_VERIFY((repeat = buttonWithText(window, QStringLiteral("Repeat: off"))) != nullptr);
         click(window, repeat);
-        QCOMPARE(prop<int>(queue, "repeat"), 1);
+        QTRY_COMPARE(prop<int>(queue, "repeat"), 1); // The core sends the mode back to the queue.
         QTRY_VERIFY((repeat = buttonWithText(window, QStringLiteral("Repeat: all"))) != nullptr);
         click(window, repeat);
-        QCOMPARE(prop<int>(queue, "repeat"), 2);
+        QTRY_COMPARE(prop<int>(queue, "repeat"), 2); // The core sends the mode back to the queue.
         QTRY_VERIFY((repeat = buttonWithText(window, QStringLiteral("Repeat: once"))) != nullptr);
         click(window, repeat);
-        QCOMPARE(prop<int>(queue, "repeat"), 0);
+        QTRY_COMPARE(prop<int>(queue, "repeat"), 0); // The core sends the mode back to the queue.
         QTRY_VERIFY(buttonWithText(window, QStringLiteral("Repeat: off")) != nullptr);
 
         QQuickItem *shuffle = nullptr;
@@ -1157,8 +1157,8 @@ private Q_SLOTS:
         QVERIFY(fixture.activate());
         QQuickWindow *window = fixture.window;
         fixture.playback.play({{QStringLiteral("albumId"), QStringLiteral("al1-0")}}, 2);
-        QTRY_VERIFY_WITH_TIMEOUT(prop<bool>(fixture.controllerObject(), "isPlaying"), 15'000);
-        const QString id = prop<Song>(fixture.queueObject(), "currentSong").id;
+        QTRY_VERIFY_WITH_TIMEOUT(prop<bool>(fixture.controllerObject(), "playing"), 15'000);
+        const QString id = prop<Song>(fixture.controllerObject(), "currentSong").id;
         QCOMPARE(id, QStringLiteral("s1-0-2"));
         setProp(fixture.settingsObject(), "sidePanelModule", QStringLiteral("nowplaying"));
         setProp(fixture.settingsObject(), "sidePanelVisible", true);
@@ -1182,14 +1182,14 @@ private Q_SLOTS:
         QTRY_VERIFY((third = itemNamed(window->contentItem(), QStringLiteral("ratingStar3"))) != nullptr);
         click(window, third);
         QTRY_COMPARE_WITH_TIMEOUT(fixture.server.ratings.value(id), 3, 5'000);
-        QCOMPARE(prop<Song>(fixture.queueObject(), "currentSong").rating, 3);
+        QCOMPARE(prop<Song>(fixture.controllerObject(), "currentSong").rating, 3);
         QCOMPARE(QQmlProperty(third, QStringLiteral("icon.name")).read().toString(), QStringLiteral("starred-symbolic"));
         QQuickItem *fourth = itemNamed(window->contentItem(), QStringLiteral("ratingStar4"));
         QVERIFY(fourth);
         QCOMPARE(QQmlProperty(fourth, QStringLiteral("icon.name")).read().toString(), QStringLiteral("non-starred-symbolic"));
         click(window, third);
         QTRY_COMPARE_WITH_TIMEOUT(fixture.server.ratings.value(id), 0, 5'000);
-        QCOMPARE(prop<Song>(fixture.queueObject(), "currentSong").rating, 0);
+        QCOMPARE(prop<Song>(fixture.controllerObject(), "currentSong").rating, 0);
         QVERIFY(prop<QString>(fixture.annotationsObject(), "errorMessage").isEmpty());
     }
 

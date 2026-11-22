@@ -8,6 +8,7 @@
 #include <KIconTheme>
 #include <KLocalizedString>
 
+#include <QAbstractItemModel>
 #include <QApplication>
 #include <QIcon>
 #include <QQuickItem>
@@ -99,9 +100,10 @@ private:
         return QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, page));
     }
 
-    static LibraryModel *modelOf(QQuickItem *list)
+    /// The model of a list. The test reads it through the base class and the invokable item(), as QML does: the Rust model is another class.
+    static QAbstractItemModel *modelOf(QQuickItem *list)
     {
-        return qobject_cast<LibraryModel *>(list->property("model").value<QObject *>());
+        return qobject_cast<QAbstractItemModel *>(list->property("model").value<QObject *>());
     }
 
     /// The list of the page that is open, found by its object name.
@@ -138,9 +140,9 @@ private:
     static QList<V> valuesOf(QQuickItem *list, V T::*member)
     {
         QList<V> values;
-        LibraryModel *model = modelOf(list);
+        QAbstractItemModel *model = modelOf(list);
         for (int row = 0; model && row < model->rowCount(); ++row) {
-            values.append(model->item(row).value<T>().*member);
+            values.append(invokeR<QVariant>(model, "item", row).value<T>().*member);
         }
         return values;
     }
@@ -301,9 +303,9 @@ private Q_SLOTS:
 
         // A double click or Enter on a row plays the songs of the list in the order that it shows.
         QVERIFY(QMetaObject::invokeMethod(list, "playRow", Q_ARG(int, 0)));
-        const QString firstShown = modelOf(list)->item(0).value<Song>().id;
+        const QString firstShown = invokeR<QVariant>(modelOf(list), "item", 0).value<Song>().id;
         QTRY_COMPARE_WITH_TIMEOUT(prop<Song>(fixture.controllerObject(), "currentSong").id, firstShown, 10'000);
-        const QString secondShown = modelOf(list)->item(1).value<Song>().id;
+        const QString secondShown = invokeR<QVariant>(modelOf(list), "item", 1).value<Song>().id;
         QCOMPARE(invokeR<QVariant>(fixture.queueObject(), "item", 1).value<Song>().id, secondShown);
 
         // The list of all songs shares the choice with the page of the album. Its default is the title, and "Album order" is not one of its fields.

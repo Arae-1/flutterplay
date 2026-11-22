@@ -74,6 +74,13 @@
 
 #include <memory>
 
+/// The declared name of the enum OfflineController::Kind in a method of the glue object. The Rust enum keeps the class in its name.
+#if ARAEPLAY_UI_RUST
+inline constexpr const char *offlineKindTypeName = "OfflineControllerKind";
+#else
+inline constexpr const char *offlineKindTypeName = "Kind";
+#endif
+
 namespace Araeplay
 {
 #if !ARAEPLAY_UI_RUST
