@@ -143,7 +143,11 @@ impl Client {
                     Update::QueueOrder(order) => self.order = order,
                     Update::LibraryChanged { revision } => self.revision = revision,
                     Update::Notice(notice) => self.notices.push(notice.code),
-                    Update::Offline(_)
+                    Update::PlayBegan(_)
+                    | Update::PlayEnded
+                    | Update::Seeked(_)
+                    | Update::EngineSpeedChanged(_)
+                    | Update::Offline(_)
                     | Update::Downloads(_)
                     | Update::PinFailed(_)
                     | Update::OfflineSettings(_)

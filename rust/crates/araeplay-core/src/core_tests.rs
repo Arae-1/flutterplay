@@ -25,6 +25,7 @@ mod bare_songs;
 mod history;
 mod library_changes;
 mod library_queries;
+mod playback_events;
 mod playback_modes;
 mod player_errors;
 mod playlists;
@@ -183,6 +184,10 @@ struct Harness {
     revision: u64,
     stream_info: Option<araeplay_platform::StreamInfo>,
     levels: usize,
+    plays_began: Vec<araeplay_types::Song>,
+    plays_ended: usize,
+    seeks: Vec<i64>,
+    engine_speeds: Vec<f64>,
     _paths: tempfile::TempDir,
 }
 
@@ -412,6 +417,10 @@ impl Harness {
             revision: 0,
             stream_info: None,
             levels: 0,
+            plays_began: Vec::new(),
+            plays_ended: 0,
+            seeks: Vec::new(),
+            engine_speeds: Vec::new(),
             _paths: directory,
         };
         harness.until("the setup form", |h| {
@@ -480,6 +489,10 @@ impl Harness {
                 Some(Update::LibraryChanged { revision }) => self.revision = revision,
                 Some(Update::StreamInfo(info)) => self.stream_info = Some(info),
                 Some(Update::Levels(_)) => self.levels += 1,
+                Some(Update::PlayBegan(song)) => self.plays_began.push(song),
+                Some(Update::PlayEnded) => self.plays_ended += 1,
+                Some(Update::Seeked(position_ms)) => self.seeks.push(position_ms),
+                Some(Update::EngineSpeedChanged(speed)) => self.engine_speeds.push(speed),
                 Some(_) => {}
                 None => std::thread::sleep(Duration::from_millis(10)),
             }

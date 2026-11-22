@@ -1795,8 +1795,15 @@ impl Actor {
             ControllerEvent::NoSongCanPlay => {
                 self.notice(NoticeCode::NoSongCanPlay, String::new());
             }
-            ControllerEvent::PlayBegan(song) => self.scrobbler.begin(song),
-            ControllerEvent::PlayEnded => self.scrobbler.end(),
+            ControllerEvent::PlayBegan(song) => {
+                self.scrobbler.begin(song.clone());
+                self.send(Update::PlayBegan(song));
+            }
+            ControllerEvent::PlayEnded => {
+                self.scrobbler.end();
+                self.send(Update::PlayEnded);
+            }
+            ControllerEvent::Seeked(position_ms) => self.send(Update::Seeked(position_ms)),
             ControllerEvent::PlayingChanged(playing) => {
                 self.sleep.on_playing_changed(playing);
                 self.scrobbler.set_playing(playing);
@@ -1807,7 +1814,10 @@ impl Actor {
             ControllerEvent::LoadingChanged(loading) => self.scrobbler.set_loading(loading),
             ControllerEvent::StreamInfoChanged(info) => self.send(Update::StreamInfo(info)),
             ControllerEvent::AnalysisLevels(frame) => self.send(Update::Levels(frame)),
-            ControllerEvent::EngineSpeedChanged(speed) => self.scrobbler.set_speed(speed),
+            ControllerEvent::EngineSpeedChanged(speed) => {
+                self.scrobbler.set_speed(speed);
+                self.send(Update::EngineSpeedChanged(speed));
+            }
             ControllerEvent::CrossfadeTimer(command) => self.crossfade_timer_command(command),
             ControllerEvent::MoreSongsNeeded(last) => self.find_more_songs(last),
             _ => {}
