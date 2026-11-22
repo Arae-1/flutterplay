@@ -48,6 +48,7 @@ mod sort_spec;
 mod stream_format;
 pub mod testing;
 pub mod visualiser;
+pub mod visualiser_cost;
 pub mod visualiser_geometry;
 pub mod visualiser_item;
 mod write_queue;

@@ -21,6 +21,7 @@ fn main() {
         .file("src/dynamic_theme.rs")
         .file("src/sleep_timer.rs")
         .file("src/visualiser.rs")
+        .file("src/visualiser_cost.rs")
         .file("src/visualiser_geometry.rs")
         .file("src/visualiser_item.rs")
         .file("src/app_entry.rs")
