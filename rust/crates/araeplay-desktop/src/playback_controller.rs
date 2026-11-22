@@ -310,10 +310,11 @@ impl PlaybackController {
         self.rust().state.has_next
     }
 
+    /// An empty Song when the queue is empty, as the C++ property gives it.
     fn current_song_value(&self) -> QVariant {
         match &self.rust().state.song {
             Some(song) => song_gadget(song),
-            None => QVariant::default(),
+            None => song_gadget(&araeplay_types::Song::default()),
         }
     }
 
