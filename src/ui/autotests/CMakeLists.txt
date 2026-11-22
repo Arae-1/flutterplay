@@ -63,6 +63,9 @@ target_compile_definitions(tst_offlinecontroller_rs PRIVATE ARAEPLAY_CONTRACT_DI
 # The port of tst_offlineglue: the stored settings, the covers, and the stored lyrics of the offline cache in the Rust program.
 araeplay_add_ui_test(tst_offlineglue_rs)
 
+# The port of tst_offlinemodeapp: the offline mode in the application (the state, the gate, the writes, the rules of the player).
+araeplay_add_ui_test(tst_offlinemodeapp_rs)
+
 # The port of tst_appshortcuts to the Rust object AppShortcuts (crate araeplay_desktop, src/app_shortcuts.rs), and its contract.
 araeplay_add_ui_test(tst_appshortcuts_rs)
 target_compile_definitions(tst_appshortcuts_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")

@@ -15,7 +15,10 @@
 
 #include <QDir>
 #include <QString>
+#include <QStringList>
 #include <QTest>
+#include <QUrl>
+#include <QUrlQuery>
 
 #include <memory>
 #include <optional>
@@ -26,6 +29,56 @@ namespace Araeplay::Testing
 /// The free space that the downloads see in the tests.
 constexpr qint64 kPlentyOfSpace = 100LL * 1024 * 1024 * 1024;
 constexpr int kOfflineWait = 30'000;
+
+/// The URL that the scripted player plays now. Empty when nothing plays.
+inline QString currentUrl()
+{
+    return QString::fromStdString(std::string(scripted_current_url()));
+}
+
+/// The URLs that the scripted player got since the last clear, in order (the load and the next file of each song).
+inline QStringList loggedUrls()
+{
+    QStringList urls;
+    const auto log = scripted_url_log();
+    for (const auto &url : log) {
+        urls.append(QString::fromUtf8(url.data(), static_cast<qsizetype>(url.size())));
+    }
+    return urls;
+}
+
+/// The path of a file URL or of a plain path. A URL of the server stays as it is.
+inline QString localPathOf(const QString &url)
+{
+    const QUrl parsed(url);
+    return parsed.isLocalFile() ? parsed.toLocalFile() : url;
+}
+
+/// True when the URL is the stream of the server.
+inline bool isStreamUrl(const QString &url)
+{
+    return QUrl(url).path() == QLatin1String("/rest/stream");
+}
+
+/// The song ids of the stream URLs of the log, in order.
+inline QStringList streamedIds()
+{
+    QStringList ids;
+    for (const QString &url : loggedUrls()) {
+        if (isStreamUrl(url)) {
+            ids.append(QUrlQuery(QUrl(url)).queryItemValue(QStringLiteral("id")));
+        }
+    }
+    return ids;
+}
+
+/// The path of the file of a song in the index of the offline cache (the folder of the cache is "root"). Empty when the index has none.
+inline QString offlineFileOf(const QString &root, const QString &songId)
+{
+    const QByteArray folder = root.toUtf8();
+    const QByteArray id = songId.toUtf8();
+    return QString::fromStdString(std::string(offline_song_path(::rust::Str(folder.constData()), ::rust::Str(id.constData()))));
+}
 
 struct OfflineApp {
     /// The folders of the test and its wallet.

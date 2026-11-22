@@ -13,7 +13,8 @@ use araeplay_offline::{OfflineStorage, OfflineStore};
 use araeplay_platform::{BoxFuture, Paths, SecretError, SecretStore};
 use araeplay_queue::{QueueEntry, RepeatMode, ShuffleStyle};
 use araeplay_store::{
-    HomeListStore, LibraryQuery, LibraryStore, PlayHistoryStore, SortSpec, sort_field,
+    HomeListStore, LibraryQuery, LibraryStore, PlayHistoryStore, PlayQueueCopyStore, SortSpec,
+    sort_field,
 };
 use araeplay_types::{Album, ItemKind, Playlist, Song};
 use cxx_qt_lib::QVariant;
@@ -70,6 +71,11 @@ mod ffi {
         fn scripted_set_duration(duration_ms: i64);
         /// The URL of the file that plays now. Empty when nothing plays.
         fn scripted_current_url() -> String;
+        /// The URLs that the primary player got since the last clear or the start of the application, in order: the URL of each load
+        /// and of each next file. The player never opens a URL, so a check of the stream reads this log.
+        fn scripted_url_log() -> Vec<String>;
+        /// Clear the log of the URLs.
+        fn scripted_url_log_clear();
         /// Stop the core of the test application and wait for it.
         fn stop_test_app();
         /// The number of songs in the library cache of the test application. -1 when the cache cannot be read.
@@ -162,6 +168,14 @@ mod ffi {
         fn offline_sync_starts() -> i32;
         /// The number of pinned songs whose file is on the disk. -1 when the library cannot be read.
         fn offline_ready_files() -> i32;
+        /// The path of the offline file of a song, as the index of the offline cache lists it. `root` is the folder of the offline
+        /// cache. Empty when the index has no complete file for the song.
+        fn offline_song_path(root: &str, song_id: &str) -> String;
+        /// The local copy of the play queue in the library cache: the index of the current song, then "|", then the song ids
+        /// separated by commas ("1|a,b,c"). Empty when the copy is empty. "unreadable" when the cache cannot be read.
+        fn queue_copy() -> String;
+        /// Remove the time of the last sync from the library cache (a profile whose library never synced).
+        fn library_forget_sync() -> bool;
         /// The path of the cache file of a cover for a size (where a cover of the cache is written). Empty without a server.
         fn cover_cache_path(cover_art_id: &str, size: i32) -> String;
         /// The plays of the history, the oldest first. Each row is "songId|playedAtMs|title|artistName|albumName|durationMs".
@@ -571,6 +585,14 @@ fn scripted_set_duration(duration_ms: i64) {
 
 fn scripted_current_url() -> String {
     scripted_player::current_url()
+}
+
+fn scripted_url_log() -> Vec<String> {
+    scripted_player::url_log()
+}
+
+fn scripted_url_log_clear() {
+    scripted_player::url_log_clear();
 }
 
 fn prepare_with_player(
@@ -1051,6 +1073,44 @@ fn offline_ready_files() -> i32 {
         .map_or(-1, |songs| {
             songs.values().filter(|song| song.has_file).count() as i32
         })
+}
+
+fn offline_song_path(root: &str, song_id: &str) -> String {
+    let Some(file) = library_file() else {
+        return String::new();
+    };
+    let profile = file
+        .parent()
+        .and_then(|folder| folder.file_name())
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let Some(library) = open_library() else {
+        return String::new();
+    };
+    let Ok(Some(record)) = OfflineStore::new(&library).playable_file(song_id) else {
+        return String::new();
+    };
+    OfflineStorage::new(root, &profile).absolute_path(&record.path)
+}
+
+fn queue_copy() -> String {
+    let Some(library) = open_library() else {
+        return "unreadable".to_owned();
+    };
+    let Ok(copy) = PlayQueueCopyStore::new(&library).load() else {
+        return "unreadable".to_owned();
+    };
+    if copy.song_ids.is_empty() {
+        return String::new();
+    }
+    format!("{}|{}", copy.current_index, copy.song_ids.join(","))
+}
+
+fn library_forget_sync() -> bool {
+    let Some(mut library) = open_library() else {
+        return false;
+    };
+    library.set_sync_state("synced_at", "").is_ok()
 }
 
 /// The offline hooks of one test application. Each application gets a new counter of the syncs.
