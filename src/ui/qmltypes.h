@@ -663,7 +663,7 @@ public:
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_LISTENINGSTATS)
 /// The listening statistics of the user. The class is a Rust object; the engine makes it, as the C++ class.
-struct ListeningStatsForeign {
+struct ListeningStatsRustForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::Rust::ListeningStats)
     QML_NAMED_ELEMENT(ListeningStats)
@@ -679,6 +679,11 @@ public:
         QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
         return instance;
     }
+};
+
+/// The C++ class stays for the C++ glue and the fixture of the tests. This struct has no registration: QML sees the Rust object only.
+struct ListeningStatsForeign {
+    inline static Araeplay::ListeningStats *instance = nullptr;
 };
 #else
 struct ListeningStatsForeign {
@@ -908,7 +913,7 @@ public:
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SEARCH)
 /// The search of the library. The class is a Rust object; the engine makes it, as the C++ class.
-struct SearchForeign {
+struct SearchRustForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::Rust::Search)
     QML_NAMED_ELEMENT(Search)
@@ -924,6 +929,11 @@ public:
         QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
         return instance;
     }
+};
+
+/// The C++ class stays for the C++ glue and the fixture of the tests. This struct has no registration: QML sees the Rust object only.
+struct SearchForeign {
+    inline static Araeplay::Search *instance = nullptr;
 };
 #else
 struct SearchForeign {
