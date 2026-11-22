@@ -20,6 +20,44 @@
 #include <clocale>
 
 using namespace Araeplay;
+using Testing::invoke;
+using Testing::prop;
+using Testing::setProp;
+
+namespace
+{
+// The states of the search. The Rust and the C++ object have the same order, and QML reads them as numbers.
+constexpr int kSearchIdle = 0;
+constexpr int kSearchSearching = 1;
+constexpr int kSearchDone = 2;
+
+int searchStateOf(UiFixture &fixture)
+{
+#if ARAEPLAY_UI_RUST
+    return Testing::prop<int>(fixture.searchObject(), "state");
+#else
+    return static_cast<int>(fixture.search.state());
+#endif
+}
+
+QString searchQueryOf(UiFixture &fixture)
+{
+#if ARAEPLAY_UI_RUST
+    return Testing::prop<QString>(fixture.searchObject(), "query");
+#else
+    return fixture.search.query();
+#endif
+}
+
+auto offlineModeOf(UiFixture &fixture)
+{
+#if ARAEPLAY_UI_RUST
+    return fixture.session.offlineModeOf();
+#else
+    return fixture.session.offlineMode();
+#endif
+}
+} // namespace
 
 class TestUiNavigation : public QObject
 {
@@ -373,7 +411,7 @@ private Q_SLOTS:
 
         // The result of a search is not in the sidebar. An album from the results stays outside too.
         QVERIFY(QMetaObject::invokeMethod(window, "search", Q_ARG(QString, QStringLiteral("0001"))));
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.search.state(), Search::Done, 15'000);
+        QTRY_COMPARE_WITH_TIMEOUT(searchStateOf(fixture), kSearchDone, 15'000);
         QCOMPARE(sectionOf(window), QStringLiteral("SearchPage"));
         QVERIFY(selectedSidebarActions(fixture.engine, window).isEmpty());
         QVERIFY(call("pushPage", QStringLiteral("SongsPage"), {{QStringLiteral("albumId"), QStringLiteral("al1-0")}}));
@@ -414,13 +452,13 @@ private Q_SLOTS:
         QVERIFY(entry(QStringLiteral("Listen together"), QStringLiteral("enabled")).toBool());
         QVERIFY(entry(QStringLiteral("Albums"), QStringLiteral("enabled")).toBool());
 
-        QVERIFY(fixture.session.offlineMode()->setManualOffline(true));
+        QVERIFY(offlineModeOf(fixture)->setManualOffline(true));
         QTRY_VERIFY(!entry(QStringLiteral("Listen together"), QStringLiteral("enabled")).toBool());
         QCOMPARE(entry(QStringLiteral("Listen together"), QStringLiteral("tooltip")).toString(), QStringLiteral("Not available in offline mode"));
         QVERIFY(entry(QStringLiteral("Albums"), QStringLiteral("enabled")).toBool());
         QVERIFY(entry(QStringLiteral("Genres"), QStringLiteral("enabled")).toBool());
 
-        fixture.session.offlineMode()->goOnline();
+        offlineModeOf(fixture)->goOnline();
         QTRY_VERIFY(entry(QStringLiteral("Listen together"), QStringLiteral("enabled")).toBool());
     }
 
@@ -457,44 +495,44 @@ private Q_SLOTS:
         // Two characters do not start a search, also not after a long pause.
         typeText(window, QStringLiteral("00"));
         QTest::qWait(800);
-        QCOMPARE(fixture.search.state(), Search::Idle);
+        QCOMPARE(searchStateOf(fixture), kSearchIdle);
 
         // Enter starts a search with two characters at once.
         QTest::keyClick(window, Qt::Key_Return);
-        QCOMPARE(fixture.search.state(), Search::Searching);
-        QCOMPARE(fixture.search.query(), QStringLiteral("00"));
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.search.state(), Search::Done, 15'000);
+        QCOMPARE(searchStateOf(fixture), kSearchSearching);
+        QCOMPARE(searchQueryOf(fixture), QStringLiteral("00"));
+        QTRY_COMPARE_WITH_TIMEOUT(searchStateOf(fixture), kSearchDone, 15'000);
 
         // The third character starts a search only after the pause.
         typeText(window, QStringLiteral("0"));
         QTest::qWait(150);
-        QCOMPARE(fixture.search.query(), QStringLiteral("00"));
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.search.query(), QStringLiteral("000"), 10'000);
+        QCOMPARE(searchQueryOf(fixture), QStringLiteral("00"));
+        QTRY_COMPARE_WITH_TIMEOUT(searchQueryOf(fixture), QStringLiteral("000"), 10'000);
 
         // A key inside the pause moves the start of the search back. One search runs for the text at the end.
         typeText(window, QStringLiteral("1"));
         QTest::qWait(300);
-        QCOMPARE(fixture.search.query(), QStringLiteral("000"));
+        QCOMPARE(searchQueryOf(fixture), QStringLiteral("000"));
         typeText(window, QStringLiteral("1"));
         QTest::qWait(300);
-        QCOMPARE(fixture.search.query(), QStringLiteral("000"));
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.search.query(), QStringLiteral("00011"), 10'000);
+        QCOMPARE(searchQueryOf(fixture), QStringLiteral("000"));
+        QTRY_COMPARE_WITH_TIMEOUT(searchQueryOf(fixture), QStringLiteral("00011"), 10'000);
 
         // An empty field clears the results at once. Enter in an empty field does nothing.
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.search.state(), Search::Done, 15'000);
+        QTRY_COMPARE_WITH_TIMEOUT(searchStateOf(fixture), kSearchDone, 15'000);
         QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier);
         QTest::keyClick(window, Qt::Key_Backspace);
         QCOMPARE(field->property("text").toString(), QString());
-        QCOMPARE(fixture.search.state(), Search::Idle);
-        QVERIFY(fixture.search.query().isEmpty());
+        QCOMPARE(searchStateOf(fixture), kSearchIdle);
+        QVERIFY(searchQueryOf(fixture).isEmpty());
         QTest::keyClick(window, Qt::Key_Return);
-        QCOMPARE(fixture.search.state(), Search::Idle);
+        QCOMPARE(searchStateOf(fixture), kSearchIdle);
 
         // White space is not a text.
         typeText(window, QStringLiteral("   "));
         QTest::keyClick(window, Qt::Key_Return);
         QTest::qWait(600);
-        QCOMPARE(fixture.search.state(), Search::Idle);
+        QCOMPARE(searchStateOf(fixture), kSearchIdle);
     }
 
     void searchKeepsTheFocusInTheField()
@@ -512,15 +550,15 @@ private Q_SLOTS:
         // The first search opens the result page. Wait until the page is there and has settled.
         typeText(window, QStringLiteral("0001"));
         QTRY_COMPARE_WITH_TIMEOUT(sectionOf(window), QStringLiteral("SearchPage"), 5'000);
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.search.state(), Search::Done, 15'000);
+        QTRY_COMPARE_WITH_TIMEOUT(searchStateOf(fixture), kSearchDone, 15'000);
         QTest::qWait(1'000);
         QCOMPARE(focusedName(window), QStringLiteral("searchField"));
 
         // The user goes on to type. All keys reach the field, and the next search replaces the results.
         typeText(window, QStringLiteral("0"));
         QCOMPARE(field->property("text").toString(), QStringLiteral("00010"));
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.search.query(), QStringLiteral("00010"), 2'000);
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.search.state(), Search::Done, 15'000);
+        QTRY_COMPARE_WITH_TIMEOUT(searchQueryOf(fixture), QStringLiteral("00010"), 2'000);
+        QTRY_COMPARE_WITH_TIMEOUT(searchStateOf(fixture), kSearchDone, 15'000);
         QCOMPARE(focusedName(window), QStringLiteral("searchField"));
 
         // A search from another page, with the page stack deeper than one page, also keeps the focus.
@@ -677,7 +715,7 @@ private Q_SLOTS:
         QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
         typeText(window, QStringLiteral("0001"));
         QTRY_COMPARE_WITH_TIMEOUT(sectionOf(window), QStringLiteral("SearchPage"), 5'000);
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.search.state(), Search::Done, 15'000);
+        QTRY_COMPARE_WITH_TIMEOUT(searchStateOf(fixture), kSearchDone, 15'000);
         QCOMPARE(field->property("text").toString(), QStringLiteral("0001"));
         QVERIFY(pushAlbum(window, QStringLiteral("al1-0")));
 
@@ -685,8 +723,8 @@ private Q_SLOTS:
         QCOMPARE(sectionOf(window), QStringLiteral("HomePage"));
         QCOMPARE(stackDepth(window), 1);
         QCOMPARE(field->property("text").toString(), QString());
-        QVERIFY(fixture.search.query().isEmpty());
-        QCOMPARE(fixture.search.state(), Search::Idle);
+        QVERIFY(searchQueryOf(fixture).isEmpty());
+        QCOMPARE(searchStateOf(fixture), kSearchIdle);
         // The result page is gone from the history, and the main view has no page before it.
         QVERIFY(!back->isEnabled());
 
@@ -694,7 +732,7 @@ private Q_SLOTS:
         QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
         typeText(window, QStringLiteral("0002"));
         QTRY_COMPARE_WITH_TIMEOUT(sectionOf(window), QStringLiteral("SearchPage"), 5'000);
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.search.query(), QStringLiteral("0002"), 5'000);
+        QTRY_COMPARE_WITH_TIMEOUT(searchQueryOf(fixture), QStringLiteral("0002"), 5'000);
         QVERIFY(back->isEnabled());
         // An empty field removes the result page from the history.
         QVERIFY(openPage(window, QStringLiteral("GenresPage")));
@@ -702,7 +740,7 @@ private Q_SLOTS:
         QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
         QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier);
         QTest::keyClick(window, Qt::Key_Backspace);
-        QVERIFY(fixture.search.query().isEmpty());
+        QVERIFY(searchQueryOf(fixture).isEmpty());
         click(window, back);
         QCOMPARE(sectionOf(window), QStringLiteral("HomePage"));
         QVERIFY(!back->isEnabled());
@@ -795,10 +833,10 @@ private Q_SLOTS:
 
         // A result of a search: one click selects, a double click plays.
         QVERIFY(QMetaObject::invokeMethod(window, "search", Q_ARG(QString, QStringLiteral("Song 0001-0-02"))));
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.search.state(), Search::Done, 15'000);
-        QVERIFY(!fixture.search.songs().isEmpty());
+        QTRY_COMPARE_WITH_TIMEOUT(searchStateOf(fixture), kSearchDone, 15'000);
+        QVERIFY(!prop<QVariantList>(fixture.searchObject(), "songs").isEmpty());
         QTest::qWait(700);
-        const QString title = fixture.search.songs().constFirst().value<Song>().title;
+        const QString title = prop<QVariantList>(fixture.searchObject(), "songs").constFirst().value<Song>().title;
         QQuickItem *row = nullptr;
         const auto items = itemsBelow(window->contentItem());
         for (QQuickItem *item : items) {
@@ -808,20 +846,20 @@ private Q_SLOTS:
             }
         }
         QVERIFY2(row, "no row for the song in the result page");
-        QVERIFY(fixture.playback.queue()->count() == 0);
+        QVERIFY(prop<int>(fixture.queueObject(), "count") == 0);
         click(window, row);
         QTest::qWait(500);
-        QCOMPARE(fixture.playback.queue()->count(), 0);
+        QCOMPARE(prop<int>(fixture.queueObject(), "count"), 0);
 
         QTest::mouseDClick(window, Qt::LeftButton, Qt::NoModifier, row->mapToScene(QPointF(row->width() / 2, row->height() / 2)).toPoint());
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.playback.queue()->count(), 1, 5'000);
-        QCOMPARE(fixture.playback.queue()->currentSong().title, title);
+        QTRY_COMPARE_WITH_TIMEOUT(prop<int>(fixture.queueObject(), "count"), 1, 5'000);
+        QCOMPARE(prop<Song>(fixture.queueObject(), "currentSong").title, title);
 
         // Enter on a focused row plays too.
-        fixture.playback.queue()->clear();
+        invoke(fixture.queueObject(), "clear");
         row->forceActiveFocus();
         QTest::keyClick(window, Qt::Key_Return);
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.playback.queue()->count(), 1, 5'000);
+        QTRY_COMPARE_WITH_TIMEOUT(prop<int>(fixture.queueObject(), "count"), 1, 5'000);
     }
 
     void barTextBoxHasOneFixedWidth()
@@ -832,7 +870,7 @@ private Q_SLOTS:
         QVERIFY(fixture.activate());
         QQuickWindow *window = fixture.window;
         fixture.playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 1);
-        QTRY_VERIFY_WITH_TIMEOUT(fixture.playback.controller()->hasSong(), 15'000);
+        QTRY_VERIFY_WITH_TIMEOUT(prop<bool>(fixture.controllerObject(), "hasSong"), 15'000);
         QTest::qWait(700);
 
         QQuickItem *box = nullptr;
@@ -879,48 +917,48 @@ private Q_SLOTS:
         QVERIFY(fixture.connectToServer());
         QVERIFY(fixture.activate());
         QQuickWindow *window = fixture.window;
-        PlayQueueModel *queue = fixture.playback.queue();
+        QObject *queue = fixture.queueObject();
         QTest::qWait(700);
 
         // One repeat button goes through the modes: off, all, once, off. The text names the mode.
         QQuickItem *repeat = nullptr;
         QTRY_VERIFY((repeat = buttonWithText(window, QStringLiteral("Repeat: off"))) != nullptr);
         click(window, repeat);
-        QCOMPARE(queue->repeat(), PlayQueueModel::RepeatAll);
+        QCOMPARE(prop<int>(queue, "repeat"), 1);
         QTRY_VERIFY((repeat = buttonWithText(window, QStringLiteral("Repeat: all"))) != nullptr);
         click(window, repeat);
-        QCOMPARE(queue->repeat(), PlayQueueModel::RepeatOne);
+        QCOMPARE(prop<int>(queue, "repeat"), 2);
         QTRY_VERIFY((repeat = buttonWithText(window, QStringLiteral("Repeat: once"))) != nullptr);
         click(window, repeat);
-        QCOMPARE(queue->repeat(), PlayQueueModel::RepeatOff);
+        QCOMPARE(prop<int>(queue, "repeat"), 0);
         QTRY_VERIFY(buttonWithText(window, QStringLiteral("Repeat: off")) != nullptr);
 
         QQuickItem *shuffle = nullptr;
         QTRY_VERIFY((shuffle = buttonWithText(window, QStringLiteral("Shuffle: off"))) != nullptr);
         click(window, shuffle);
-        QVERIFY(queue->shuffle());
+        QVERIFY(prop<bool>(queue, "shuffle"));
         QTRY_VERIFY((shuffle = buttonWithText(window, QStringLiteral("Shuffle: on"))) != nullptr);
         click(window, shuffle);
-        QVERIFY(!queue->shuffle());
+        QVERIFY(!prop<bool>(queue, "shuffle"));
 
         // The mute button keeps the volume and brings it back.
-        fixture.playback.controller()->setVolume(40);
+        setProp(fixture.controllerObject(), "volume", 40);
         QQuickItem *mute = nullptr;
         QTRY_VERIFY((mute = buttonWithText(window, QStringLiteral("Mute"))) != nullptr);
         click(window, mute);
-        QCOMPARE(fixture.playback.controller()->volume(), 0);
+        QCOMPARE(prop<int>(fixture.controllerObject(), "volume"), 0);
         QTRY_VERIFY((mute = buttonWithText(window, QStringLiteral("Unmute"))) != nullptr);
         click(window, mute);
-        QCOMPARE(fixture.playback.controller()->volume(), 40);
+        QCOMPARE(prop<int>(fixture.controllerObject(), "volume"), 40);
 
         // The queue button opens the side panel on the queue, and closes it again.
         QQuickItem *queueButton = nullptr;
         QTRY_VERIFY((queueButton = buttonWithText(window, QStringLiteral("Queue"))) != nullptr);
         click(window, queueButton);
-        QVERIFY(fixture.settings.sidePanelVisible());
-        QCOMPARE(fixture.settings.sidePanelModule(), QStringLiteral("queue"));
+        QVERIFY(prop<bool>(fixture.settingsObject(), "sidePanelVisible"));
+        QCOMPARE(prop<QString>(fixture.settingsObject(), "sidePanelModule"), QStringLiteral("queue"));
         click(window, queueButton);
-        QVERIFY(!fixture.settings.sidePanelVisible());
+        QVERIFY(!prop<bool>(fixture.settingsObject(), "sidePanelVisible"));
     }
 
     void artistAndAlbumOfTheSongOpenTheirPages()
@@ -931,7 +969,7 @@ private Q_SLOTS:
         QVERIFY(fixture.activate());
         QQuickWindow *window = fixture.window;
         fixture.playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}});
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.playback.queue()->count(), 5, 10'000);
+        QTRY_COMPARE_WITH_TIMEOUT(prop<int>(fixture.queueObject(), "count"), 5, 10'000);
         QTest::qWait(700);
 
         // The bar has the links: the text of a ScrollingText is its first child (a NameLink).
@@ -957,7 +995,7 @@ private Q_SLOTS:
         QVERIFY(fixture.connectToServer());
         QVERIFY(fixture.activate());
         QQuickWindow *window = fixture.window;
-        fixture.playback.controller()->setVolume(40);
+        setProp(fixture.controllerObject(), "volume", 40);
         QQuickItem *slider = nullptr;
         QTRY_VERIFY((slider = itemNamed(window->contentItem(), QStringLiteral("volumeSlider"))) != nullptr);
         QCOMPARE(slider->property("stepSize").toDouble(), 1.0);
@@ -978,21 +1016,21 @@ private Q_SLOTS:
         QVERIFY(fixture.connectToServer());
         QVERIFY(fixture.activate());
         QQuickWindow *window = fixture.window;
-        Equalizer *equalizer = fixture.playback.equalizer();
+        QObject *equalizer = fixture.equalizerObject();
         QObject *panel = window->property("contextDrawer").value<QObject *>();
         QTest::keyClick(window, Qt::Key_F9);
         QTRY_COMPARE(panel->property("position").toDouble(), 1.0);
         QQuickItem *tab = nullptr;
         QTRY_VERIFY((tab = itemNamed(window->contentItem(), QStringLiteral("panelTab_equalizer"))) != nullptr);
         click(window, tab);
-        QCOMPARE(fixture.settings.sidePanelModule(), QStringLiteral("equalizer"));
+        QCOMPARE(prop<QString>(fixture.settingsObject(), "sidePanelModule"), QStringLiteral("equalizer"));
 
         // The switch turns the equalizer on.
         QQuickItem *toggle = nullptr;
         QTRY_VERIFY((toggle = window->findChild<QQuickItem *>(QStringLiteral("equalizerSwitch"))) != nullptr);
-        QVERIFY(!equalizer->enabled());
+        QVERIFY(!prop<bool>(equalizer, "enabled"));
         click(window, toggle);
-        QVERIFY(equalizer->enabled());
+        QVERIFY(prop<bool>(equalizer, "enabled"));
 
         // The keys change the gain of a band. Each step is half a decibel.
         QQuickItem *band = nullptr;
@@ -1002,18 +1040,18 @@ private Q_SLOTS:
         slider->forceActiveFocus();
         QTest::keyClick(window, Qt::Key_Up);
         QTest::keyClick(window, Qt::Key_Up);
-        QCOMPARE(equalizer->settings().gainsDb[3], 1.0);
-        QVERIFY(equalizer->currentPreset().isEmpty());
+        QCOMPARE(prop<QVariantList>(equalizer, "gainsDb")[3].toDouble(), 1.0);
+        QVERIFY(prop<QString>(equalizer, "currentPreset").isEmpty());
         // A double click on the slider puts it back to 0 dB.
         const QPointF centre = slider->mapToScene(QPointF(slider->width() / 2, slider->height() / 2));
         QTest::mouseDClick(window, Qt::LeftButton, Qt::NoModifier, centre.toPoint());
-        QCOMPARE(equalizer->settings().gainsDb[3], 0.0);
+        QCOMPARE(prop<QVariantList>(equalizer, "gainsDb")[3].toDouble(), 0.0);
 
         // The box of the presets sets the gains of a preset.
         QQuickItem *presets = window->findChild<QQuickItem *>(QStringLiteral("equalizerPresetBox"));
         QVERIFY(presets);
         QVERIFY(QMetaObject::invokeMethod(presets, "activated", Q_ARG(int, 1)));
-        QCOMPARE(equalizer->currentPreset(), QStringLiteral("bass-boost"));
+        QCOMPARE(prop<QString>(equalizer, "currentPreset"), QStringLiteral("bass-boost"));
     }
 
     void theAudioCategoryControlsReplayGain()
@@ -1023,7 +1061,7 @@ private Q_SLOTS:
         QVERIFY(fixture.connectToServer());
         QVERIFY(fixture.activate());
         QQuickWindow *window = fixture.window;
-        ReplayGain *replayGain = fixture.playback.replayGain();
+        QObject *replayGain = fixture.replayGainObject();
 
         // The link in the equalizer module opens the audio category of the settings window.
         QObject *panel = window->property("contextDrawer").value<QObject *>();
@@ -1046,16 +1084,16 @@ private Q_SLOTS:
         QQuickItem *preamp = itemNamed(settings->contentItem(), QStringLiteral("replayGainPreampSlider"));
         QQuickItem *clipping = itemNamed(settings->contentItem(), QStringLiteral("replayGainClippingBox"));
         QVERIFY(preamp && clipping);
-        QCOMPARE(replayGain->mode(), 3);
+        QCOMPARE(prop<int>(replayGain, "mode"), 3);
         QVERIFY(preamp->isEnabled());
         QVERIFY(QMetaObject::invokeMethod(modeBox, "activated", Q_ARG(int, 0)));
-        QCOMPARE(replayGain->mode(), 0);
+        QCOMPARE(prop<int>(replayGain, "mode"), 0);
         QVERIFY(!preamp->isEnabled());
         QVERIFY(!clipping->isEnabled());
 
         // The last mode of the list is "album in order, else track".
         QVERIFY(QMetaObject::invokeMethod(modeBox, "activated", Q_ARG(int, 3)));
-        QCOMPARE(replayGain->mode(), 3);
+        QCOMPARE(prop<int>(replayGain, "mode"), 3);
         QVERIFY(preamp->isEnabled());
         QVERIFY(clipping->isEnabled());
 
@@ -1065,16 +1103,16 @@ private Q_SLOTS:
         QTest::keyClick(settings, Qt::Key_Right);
         QTest::keyClick(settings, Qt::Key_Right);
         QTest::keyClick(settings, Qt::Key_Right);
-        QCOMPARE(replayGain->preampDb(), 1.5);
+        QCOMPARE(prop<double>(replayGain, "preampDb"), 1.5);
 
-        QVERIFY(replayGain->preventClipping());
+        QVERIFY(prop<bool>(replayGain, "preventClipping"));
         click(settings, clipping);
-        QVERIFY(!replayGain->preventClipping());
+        QVERIFY(!prop<bool>(replayGain, "preventClipping"));
 
         // The controller has the options.
-        QCOMPARE(fixture.playback.controller()->replayGain().mode, ReplayGainSettings::Mode::Auto);
-        QCOMPARE(fixture.playback.controller()->replayGain().preampDb, 1.5);
-        QVERIFY(!fixture.playback.controller()->replayGain().preventClipping);
+        QCOMPARE(prop<int>(fixture.replayGainObject(), "mode"), 3);
+        QCOMPARE(prop<double>(fixture.replayGainObject(), "preampDb"), 1.5);
+        QVERIFY(!prop<bool>(fixture.replayGainObject(), "preventClipping"));
     }
 
     void theAudioCategoryChangesTheMaximumStreamBitRate()
@@ -1101,13 +1139,13 @@ private Q_SLOTS:
 
         QQuickItem *box = nullptr;
         QTRY_VERIFY((box = itemNamed(settings->contentItem(), QStringLiteral("maxStreamBitRateBox"))) != nullptr);
-        QCOMPARE(fixture.playback.maxStreamBitRate(), 0);
+        QCOMPARE(prop<int>(fixture.playbackObject(), "maxStreamBitRate"), 0);
         QCOMPARE(box->property("currentIndex").toInt(), 0);
         QCOMPARE(box->property("currentText").toString(), QStringLiteral("Original (no limit)"));
 
         // The list is 0, 64, 96, 128, 192, 256, 320. Index 4 is 192.
         QVERIFY(QMetaObject::invokeMethod(box, "activated", Q_ARG(int, 4)));
-        QCOMPARE(fixture.playback.maxStreamBitRate(), 192);
+        QCOMPARE(prop<int>(fixture.playbackObject(), "maxStreamBitRate"), 192);
         QTRY_COMPARE(box->property("currentText").toString(), QStringLiteral("192 kbps"));
     }
 
@@ -1119,11 +1157,11 @@ private Q_SLOTS:
         QVERIFY(fixture.activate());
         QQuickWindow *window = fixture.window;
         fixture.playback.play({{QStringLiteral("albumId"), QStringLiteral("al1-0")}}, 2);
-        QTRY_VERIFY_WITH_TIMEOUT(fixture.playback.controller()->isPlaying(), 15'000);
-        const QString id = fixture.playback.queue()->currentSong().id;
+        QTRY_VERIFY_WITH_TIMEOUT(prop<bool>(fixture.controllerObject(), "isPlaying"), 15'000);
+        const QString id = prop<Song>(fixture.queueObject(), "currentSong").id;
         QCOMPARE(id, QStringLiteral("s1-0-2"));
-        fixture.settings.setSidePanelModule(QStringLiteral("nowplaying"));
-        fixture.settings.setSidePanelVisible(true);
+        setProp(fixture.settingsObject(), "sidePanelModule", QStringLiteral("nowplaying"));
+        setProp(fixture.settingsObject(), "sidePanelVisible", true);
 
         // The heart of the bar and the heart of the module are two views of one mark.
         QQuickItem *barHeart = nullptr;
@@ -1144,15 +1182,15 @@ private Q_SLOTS:
         QTRY_VERIFY((third = itemNamed(window->contentItem(), QStringLiteral("ratingStar3"))) != nullptr);
         click(window, third);
         QTRY_COMPARE_WITH_TIMEOUT(fixture.server.ratings.value(id), 3, 5'000);
-        QCOMPARE(fixture.playback.queue()->currentSong().rating, 3);
+        QCOMPARE(prop<Song>(fixture.queueObject(), "currentSong").rating, 3);
         QCOMPARE(QQmlProperty(third, QStringLiteral("icon.name")).read().toString(), QStringLiteral("starred-symbolic"));
         QQuickItem *fourth = itemNamed(window->contentItem(), QStringLiteral("ratingStar4"));
         QVERIFY(fourth);
         QCOMPARE(QQmlProperty(fourth, QStringLiteral("icon.name")).read().toString(), QStringLiteral("non-starred-symbolic"));
         click(window, third);
         QTRY_COMPARE_WITH_TIMEOUT(fixture.server.ratings.value(id), 0, 5'000);
-        QCOMPARE(fixture.playback.queue()->currentSong().rating, 0);
-        QVERIFY(fixture.annotations->errorMessage().isEmpty());
+        QCOMPARE(prop<Song>(fixture.queueObject(), "currentSong").rating, 0);
+        QVERIFY(prop<QString>(fixture.annotationsObject(), "errorMessage").isEmpty());
     }
 
     void theMenuOfASongHasTheFavoriteAndTheRatingItems()
@@ -1199,9 +1237,9 @@ private Q_SLOTS:
         QVERIFY(fixture.connectToServer());
         QVERIFY(fixture.activate());
         QQuickWindow *window = fixture.window;
-        Scrobbler *scrobbler = fixture.scrobbler.get();
-        QVERIFY(scrobbler->isEnabled());
-        QVERIFY(!scrobbler->isPrivateMode());
+        QObject *scrobbler = fixture.scrobblerObject();
+        QVERIFY(prop<bool>(scrobbler, "enabled"));
+        QVERIFY(!prop<bool>(scrobbler, "privateMode"));
 
         QQuickWindow *settings = openSettings(window, QStringLiteral("playback"));
         QVERIFY(settings);
@@ -1212,13 +1250,13 @@ private Q_SLOTS:
         QVERIFY(scrobbleBox->property("checked").toBool());
         QVERIFY(!privateBox->property("checked").toBool());
         click(settings, privateBox);
-        QVERIFY(scrobbler->isPrivateMode());
+        QVERIFY(prop<bool>(scrobbler, "privateMode"));
         click(settings, scrobbleBox);
-        QVERIFY(!scrobbler->isEnabled());
+        QVERIFY(!prop<bool>(scrobbler, "enabled"));
         click(settings, scrobbleBox);
         click(settings, privateBox);
-        QVERIFY(scrobbler->isEnabled());
-        QVERIFY(!scrobbler->isPrivateMode());
+        QVERIFY(prop<bool>(scrobbler, "enabled"));
+        QVERIFY(!prop<bool>(scrobbler, "privateMode"));
 
         // The menu of the play modes in the bar has a switch for the private mode.
         auto *modeButton = window->findChild<QObject *>(QStringLiteral("playbackModeButton"));
@@ -1227,10 +1265,10 @@ private Q_SLOTS:
         QVERIFY(item);
         QVERIFY(!item->property("checked").toBool());
         QVERIFY(QMetaObject::invokeMethod(item, "activated"));
-        QVERIFY(scrobbler->isPrivateMode());
+        QVERIFY(prop<bool>(scrobbler, "privateMode"));
         QVERIFY(item->property("checked").toBool());
         QVERIFY(QMetaObject::invokeMethod(item, "activated"));
-        QVERIFY(!scrobbler->isPrivateMode());
+        QVERIFY(!prop<bool>(scrobbler, "privateMode"));
     }
 
     void sidePanelOpensAndRemembersItsState()
@@ -1245,11 +1283,11 @@ private Q_SLOTS:
             QObject *panel = window->property("contextDrawer").value<QObject *>();
             QVERIFY(panel);
             QVERIFY(!panel->property("drawerOpen").toBool());
-            QVERIFY(!fixture.settings.sidePanelVisible());
+            QVERIFY(!prop<bool>(fixture.settingsObject(), "sidePanelVisible"));
 
             // The shortcut opens the panel. The first module is the queue.
             QTest::keyClick(window, Qt::Key_F9);
-            QVERIFY(fixture.settings.sidePanelVisible());
+            QVERIFY(prop<bool>(fixture.settingsObject(), "sidePanelVisible"));
             QTRY_COMPARE(panel->property("position").toDouble(), 1.0);
             QCOMPARE(panel->property("activeModule").value<QObject *>()->property("moduleId").toString(), QStringLiteral("queue"));
 
@@ -1257,17 +1295,17 @@ private Q_SLOTS:
             QQuickItem *tab = nullptr;
             QTRY_VERIFY((tab = itemNamed(window->contentItem(), QStringLiteral("panelTab_nowplaying"))) != nullptr);
             click(window, tab);
-            QCOMPARE(fixture.settings.sidePanelModule(), QStringLiteral("nowplaying"));
+            QCOMPARE(prop<QString>(fixture.settingsObject(), "sidePanelModule"), QStringLiteral("nowplaying"));
             QCOMPARE(panel->property("activeModule").value<QObject *>()->property("moduleId").toString(), QStringLiteral("nowplaying"));
 
             // The toggle button of the window closes the panel, and the shortcut opens it again.
             QQuickItem *toggle = nullptr;
             QTRY_VERIFY((toggle = buttonWithText(window, QStringLiteral("Side panel"))) != nullptr);
             click(window, toggle);
-            QVERIFY(!fixture.settings.sidePanelVisible());
+            QVERIFY(!prop<bool>(fixture.settingsObject(), "sidePanelVisible"));
             QTRY_COMPARE(panel->property("position").toDouble(), 0.0);
             QTest::keyClick(window, Qt::Key_F9);
-            QVERIFY(fixture.settings.sidePanelVisible());
+            QVERIFY(prop<bool>(fixture.settingsObject(), "sidePanelVisible"));
             QTRY_COMPARE(panel->property("position").toDouble(), 1.0);
         }
 

@@ -59,6 +59,9 @@ mod ffi {
         /// Like `prepare_test_app`, with the scripted audio player instead of the silent one. The test plays the part of the engine with
         /// the functions `scripted_*`.
         fn prepare_test_app_scripted(data_dir: &str, cache_dir: &str, wallet: &TestWallet);
+        /// Like `prepare_test_app`, with the mpv players of the application and the null audio output. The stream is decoded, and no
+        /// sound leaves the test. The user interface tests use it.
+        fn prepare_test_app_null_audio(data_dir: &str, cache_dir: &str, wallet: &TestWallet);
         /// True when the secondary player (the crossfade deck) got these equalizer settings last.
         fn secondary_equalizer_is(enabled: bool, preamp_db: f64, gains_db: &[f64]) -> bool;
         /// The engine finishes the song that plays. With a next file set, the next file starts (gapless).
@@ -935,6 +938,34 @@ fn prepare_test_app(data_dir: &str, cache_dir: &str, wallet: &TestWallet) {
         Box::new(|_events| Arc::new(SilentPlayer)),
         None,
     );
+}
+
+fn prepare_test_app_null_audio(data_dir: &str, cache_dir: &str, wallet: &TestWallet) {
+    prepare_with_player(
+        data_dir,
+        cache_dir,
+        wallet,
+        null_audio_factory(),
+        Some(null_audio_factory()),
+    );
+}
+
+/// The player of the application with the null audio output. A player that cannot start is replaced by a silent player.
+fn null_audio_factory() -> PlayerFactory {
+    Box::new(|events| match araeplay_mpv::MpvAudioPlayer::new(&null_audio_options(), events) {
+        Ok(player) => Arc::new(player),
+        Err(error) => {
+            eprintln!("The audio player cannot start: {error}");
+            Arc::new(SilentPlayer)
+        }
+    })
+}
+
+fn null_audio_options() -> araeplay_mpv::Options {
+    araeplay_mpv::Options {
+        audio_output: "null".to_owned(),
+        ..araeplay_mpv::Options::default()
+    }
 }
 
 fn prepare_test_app_scripted(data_dir: &str, cache_dir: &str, wallet: &TestWallet) {

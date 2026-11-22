@@ -118,6 +118,25 @@ private:
     /// Write plays to the history of the fixture and tell the models. This is a C++ only helper: it uses the library store of the session.
     static void addPlays(UiFixture &fixture, const QList<QPair<Song, qint64>> &plays)
     {
+#if ARAEPLAY_UI_RUST
+        for (const auto &play : plays) {
+            const std::string songId = play.first.id.toStdString();
+            const std::string title = play.first.title.toStdString();
+            const std::string artistId = play.first.artistId.toStdString();
+            const std::string artistName = play.first.artistName.toStdString();
+            const std::string albumId = play.first.albumId.toStdString();
+            const std::string albumName = play.first.albumName.toStdString();
+            QVERIFY(Testing::history_add_play(::rust::Str(songId),
+                                              ::rust::Str(title),
+                                              ::rust::Str(artistId),
+                                              ::rust::Str(artistName),
+                                              ::rust::Str(albumId),
+                                              ::rust::Str(albumName),
+                                              play.first.durationMs,
+                                              play.second));
+        }
+        QVERIFY(Testing::library_notify());
+#else
         bool done = false;
         fixture.cppOnlySession().library()->run<bool>(
             [plays](LibraryStore &store) {
@@ -133,6 +152,7 @@ private:
                 done = true;
             });
         QVERIFY(QTest::qWaitFor([&done]() { return done; }, 5000));
+#endif
     }
 
     /// Open the page by a click on the entry of the sidebar. The entry is an action of the drawer.

@@ -36,6 +36,33 @@
 #include "ui/qmltypes.h"
 #include "qmlaccess.h"
 
+#if ARAEPLAY_UI_RUST
+#include "araeplay_desktop/src/annotations.cxxqt.h"
+#include "araeplay_desktop/src/app_settings.cxxqt.h"
+#include "araeplay_desktop/src/backend.cxxqt.h"
+#include "araeplay_desktop/src/bookmarks.cxxqt.h"
+#include "araeplay_desktop/src/dynamic_theme.cxxqt.h"
+#include "araeplay_desktop/src/global_shortcuts.cxxqt.h"
+#include "araeplay_desktop/src/group_notifier.cxxqt.h"
+#include "araeplay_desktop/src/group_text.cxxqt.h"
+#include "araeplay_desktop/src/listening_stats.cxxqt.h"
+#include "araeplay_desktop/src/lyrics.cxxqt.h"
+#include "araeplay_desktop/src/offline.cxxqt.h"
+#include "araeplay_desktop/src/playback.cxxqt.h"
+#include "araeplay_desktop/src/playlists.cxxqt.h"
+#include "araeplay_desktop/src/radio.cxxqt.h"
+#include "araeplay_desktop/src/scrobbler.cxxqt.h"
+#include "araeplay_desktop/src/search.cxxqt.h"
+#include "araeplay_desktop/src/sleep_timer.cxxqt.h"
+#include "araeplay_desktop/src/testing.cxx.h"
+#include "araeplay_desktop/src/tray.cxxqt.h"
+#include "ui/shim/coverprovider.h"
+#include "ui/shim/rustofflinesettingsstore.h"
+#include "ui/shim/shortcutparts.h"
+#include "ui/shim/visualiserparts.h"
+#include "ui/shim/discordparts.h"
+#endif
+
 #include <KLocalizedQmlContext>
 
 #include <QFile>
@@ -49,6 +76,7 @@
 
 namespace Araeplay
 {
+#if !ARAEPLAY_UI_RUST
 class UiFixture
 {
 public:
@@ -296,4 +324,248 @@ public:
     QQmlApplicationEngine engine;
     QQuickWindow *window = nullptr;
 };
+#endif
+
+#if ARAEPLAY_UI_RUST
+/// The window of the Rust program with a fake server and the null audio output. It makes the same objects as "main" in rust mode
+/// (src/ui/main.cpp), with the test platform: a fake tray, fake global shortcuts, and a fake notification sender. The settings are in
+/// the file "configFile". The fixture takes its objects by value, so a test reads them as the C++ fixture does.
+class RustUiApp
+{
+public:
+    /// The fake library has "artists" artists with "albums" albums each and "songs" songs in each album.
+    explicit RustUiApp(const QString &configFile, int artists = 6, int albums = 3, int songs = 5)
+        : server(artists, albums, songs)
+        , configPath(configFile)
+        , prepared(data.path(), cache.path(), wallet)
+    {
+    }
+
+    ~RustUiApp()
+    {
+        // The engine must not be destroyed while the window still makes items in the background.
+        if (QQmlIncubationController *incubator = engine.incubationController()) {
+            static_cast<void>(QTest::qWaitFor(
+                [incubator]() {
+                    return incubator->incubatingObjectCount() == 0;
+                },
+                5'000));
+        }
+        SessionForeign::instance = nullptr;
+        PlaybackRustForeign::instance = nullptr;
+        SearchRustForeign::instance = nullptr;
+        AnnotationsRustForeign::instance = nullptr;
+        PlaylistsRustForeign::instance = nullptr;
+        BookmarksRustForeign::instance = nullptr;
+        RadioRustForeign::instance = nullptr;
+        ListeningStatsRustForeign::instance = nullptr;
+        ScrobblerRustForeign::instance = nullptr;
+        LyricsRustForeign::instance = nullptr;
+        AppSettingsRustForeign::instance = nullptr;
+        GroupTextRustForeign::instance = nullptr;
+        DynamicThemeRustForeign::instance = nullptr;
+        DiscordRustForeign::instance = nullptr;
+        VisualiserRustForeign::instance = nullptr;
+        OfflineRustForeign::instance = nullptr;
+        TrayRustForeign::instance = nullptr;
+        GlobalShortcutsRustForeign::instance = nullptr;
+        AppShortcutsRustForeign::instance = nullptr;
+        GroupNotifierRustForeign::instance = nullptr;
+        SleepTimerRustForeign::instance = nullptr;
+        BackendForeign::instance = nullptr;
+    }
+
+    /// Start the server and the core, and load the window. The window shows the setup page.
+    /// A test can give its own provider for the images "image://cover/". The engine owns it.
+    bool load(QQuickAsyncImageProvider *coverProvider = nullptr)
+    {
+        if (!server.start() || !audioDir.isValid()) {
+            return false;
+        }
+        // The songs of the fake server are a click track of 30 seconds, and the audio output is the null output.
+        const QString track = audioDir.filePath(QStringLiteral("click.wav"));
+        if (!writeClickTrack(track, 30)) {
+            return false;
+        }
+        QFile file(track);
+        if (!file.open(QIODevice::ReadOnly)) {
+            return false;
+        }
+        server.streamData = file.readAll();
+
+        settings.setConfigPath(configPath);
+        settings.load();
+        settings.bindCore();
+        settings.bindPlayback(&playback);
+        settings.bindLyrics(&lyrics);
+        AppSettingsRustForeign::instance = &settings;
+        QObject::connect(&playback, &Rust::Playback::restoreQueueChanged, &settings, [this]() {
+            settings.setRestoreQueue(playback.restoreQueueValue());
+        });
+        QObject::connect(&playback, &Rust::Playback::queueWriteIntervalChanged, &settings, [this]() {
+            settings.setQueueWriteInterval(playback.queueWriteIntervalValue());
+        });
+        QObject::connect(&playback, &Rust::Playback::maxStreamBitRateChanged, &settings, [this]() {
+            settings.setMaxStreamBitRate(playback.maxStreamBitRateValue());
+        });
+        QObject::connect(&playback, &Rust::Playback::crossfadeSecondsChanged, &settings, [this]() {
+            settings.setCrossfadeSeconds(playback.crossfadeSecondsValue());
+        });
+        QObject::connect(playback.getEqualizer(), &Rust::Equalizer::presetsChanged, &settings, [this]() {
+            settings.syncEqualizerPresets(playback.getEqualizer());
+        });
+        QObject::connect(&lyrics, &Rust::LyricsController::lookupOnLrclibChanged, &settings, [this]() {
+            settings.setLookupOnLrclib(lyrics.lookupOnLrclibValue());
+        });
+        QObject::connect(&settings, &Rust::AppSettings::dynamicThemeChanged, &theme, [this]() {
+            theme.setDynamicThemeOption(settings.dynamicThemeValue());
+        });
+        QObject::connect(&settings, &Rust::AppSettings::notifyGroupEventsChanged, &groupNotifier, [this]() {
+            groupNotifier.setNotifyGroupEvents(settings.notifyGroupEventsValue());
+        });
+
+        // The objects that the shim makes. The parent is "shimParent", so they end with this fixture.
+        discord = Shim::makeDiscordController(KSharedConfig::openConfig(configPath, KConfig::SimpleConfig), &shimParent);
+        visualiser = Shim::makeVisualiserController(KSharedConfig::openConfig(configPath, KConfig::SimpleConfig), &shimParent);
+        appShortcuts = Shim::makeAppShortcuts(KSharedConfig::openConfig(configPath, KConfig::SimpleConfig), &shimParent);
+        // The tray and the global shortcuts act as the desktop services of the test. No real bus is used.
+        tray.fakeUse(true);
+        shortcuts.fakeUse(globalShortcutsAvailable, false);
+        // The group notifier has a fake sender and a fake window, so no notification leaves the test.
+        groupNotifier.setSender(&groupSender);
+        groupNotifier.setWindowState(&windowState);
+        groupNotifier.setNotifyGroupEvents(settings.notifyGroupEventsValue());
+        theme.setDynamicThemeOption(settings.dynamicThemeValue());
+        // The offline cache is bound like in the application.
+        offline.setSettingsStore(&offlineStore);
+        QObject::connect(&shortcuts, &Rust::GlobalShortcuts::sleepTimerRequested, &sleepTimer, [this]() {
+            sleepTimer.toggle();
+        });
+
+        BackendForeign::instance = &session;
+        PlaybackRustForeign::instance = &playback;
+        SearchRustForeign::instance = &search;
+        AnnotationsRustForeign::instance = &annotations;
+        PlaylistsRustForeign::instance = &playlists;
+        BookmarksRustForeign::instance = &bookmarks;
+        RadioRustForeign::instance = &radioStations;
+        ListeningStatsRustForeign::instance = &listeningStats;
+        ScrobblerRustForeign::instance = &scrobbler;
+        LyricsRustForeign::instance = &lyrics;
+        GroupTextRustForeign::instance = &groupText;
+        DynamicThemeRustForeign::instance = &theme;
+        DiscordRustForeign::instance = discord;
+        VisualiserRustForeign::instance = visualiser;
+        OfflineRustForeign::instance = &offline;
+        TrayRustForeign::instance = &tray;
+        GlobalShortcutsRustForeign::instance = &shortcuts;
+        AppShortcutsRustForeign::instance = appShortcuts;
+        GroupNotifierRustForeign::instance = &groupNotifier;
+        SleepTimerRustForeign::instance = &sleepTimer;
+
+        engine.addImageProvider(QStringLiteral("cover"), coverProvider ? coverProvider : new CoverArtProvider);
+        KLocalization::setupLocalizedContext(&engine);
+        engine.loadFromModule("local.arae.araeplay.app", "Main");
+        if (engine.rootObjects().isEmpty()) {
+            return false;
+        }
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+        if (window) {
+            tray.setWindow(window);
+            shortcuts.setWindow(window);
+        }
+        session.start();
+        return window != nullptr;
+    }
+
+    /// Sign in to the fake server and wait until the library is there.
+    bool connectToServer()
+    {
+        session.connectToServer(QString(), server.url().toString(), server.user, server.password);
+        session.confirmPlainHttp();
+        return QTest::qWaitFor([this]() { return session.getState() == Backend::BackendState::Ready; }, 15'000)
+            && QTest::qWaitFor([this]() { return !session.getSyncing(); }, 30'000);
+    }
+
+    /// Give the window the keyboard focus, as the window manager does for a window that the user opened.
+    bool activate()
+    {
+        window->requestActivate();
+        return QTest::qWaitFor([this]() { return window->isActive(); }, 5'000);
+    }
+
+    // The accessors of the objects. Each gives the object as a QObject *, as QML sees it.
+    QObject *sessionObject() { return &session; }
+    QObject *playbackObject() { return &playback; }
+    QObject *searchObject() { return &search; }
+    QObject *settingsObject() { return &settings; }
+    QObject *annotationsObject() { return &annotations; }
+    QObject *playlistsObject() { return &playlists; }
+    QObject *bookmarksObject() { return &bookmarks; }
+    QObject *radioStationsObject() { return &radioStations; }
+    QObject *listeningStatsObject() { return &listeningStats; }
+    QObject *scrobblerObject() { return &scrobbler; }
+    QObject *lyricsObject() { return &lyrics; }
+    QObject *offlineControllerObject() { return &offline; }
+    QObject *dynamicThemeObject() { return &theme; }
+    QObject *sleepTimerObject() { return &sleepTimer; }
+    QObject *trayObject() { return &tray; }
+    QObject *shortcutsObject() { return &shortcuts; }
+    QObject *groupNotifierObject() { return &groupNotifier; }
+    // The parts of the playback object. QML reaches them with the properties of the same name.
+    QObject *controllerObject() { return playback.getController(); }
+    QObject *queueObject() { return playback.getQueue(); }
+    QObject *equalizerObject() { return playback.getEqualizer(); }
+    QObject *replayGainObject() { return playback.getReplayGain(); }
+
+    /// The fake navidrome server of the test.
+    Testing::FakeNavidrome server;
+    QTemporaryDir data;
+    QTemporaryDir cache;
+    QTemporaryDir audioDir;
+    QString configPath; ///< The file of the settings.
+    QObject shimParent; ///< The parent of the objects that the shim makes. It deletes them with this fixture.
+    ::rust::Box<Testing::TestWallet> wallet = Testing::new_test_wallet();
+    /// Prepares the core in its constructor, before the objects below are made. Its destructor stops the core.
+    struct Prepared {
+        Prepared(const QString &dataDir, const QString &cacheDir, const ::rust::Box<Testing::TestWallet> &wallet)
+        {
+            const std::string data = dataDir.toStdString();
+            const std::string cache = cacheDir.toStdString();
+            Testing::prepare_test_app_null_audio(::rust::Str(data), ::rust::Str(cache), *wallet);
+        }
+        ~Prepared() { Testing::stop_test_app(); }
+    } prepared;
+    Backend session;
+    Rust::Playback playback;
+    Rust::Search search;
+    Rust::Annotations annotations;
+    Rust::Playlists playlists;
+    Rust::Bookmarks bookmarks;
+    Rust::RadioStations radioStations;
+    Rust::ListeningStats listeningStats;
+    Rust::Scrobbler scrobbler;
+    Rust::LyricsController lyrics;
+    Rust::AppSettings settings;
+    Shim::RustOfflineSettingsStore offlineStore{&settings};
+    Rust::GroupText groupText;
+    Rust::DynamicTheme theme;
+    Rust::OfflineController offline;
+    Rust::TrayIcon tray;
+    Rust::GlobalShortcuts shortcuts;
+    Rust::GroupNotifier groupNotifier;
+    Rust::SleepTimer sleepTimer;
+    Testing::FakeNotificationSender groupSender;
+    Testing::FakeWindowState windowState{true};
+    Rust::DiscordController *discord = nullptr; ///< Made in load(). Off by default.
+    Rust::VisualiserController *visualiser = nullptr; ///< Made in load(). Off by default.
+    Rust::AppShortcuts *appShortcuts = nullptr; ///< Made in load().
+    bool globalShortcutsAvailable = true;
+    QQmlApplicationEngine engine;
+    QQuickWindow *window = nullptr;
+};
+
+/// The test code uses the name "UiFixture" for the window of the running build.
+using UiFixture = RustUiApp;
+#endif
 } // namespace Araeplay

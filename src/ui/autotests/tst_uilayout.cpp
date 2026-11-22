@@ -73,9 +73,13 @@ private:
     static bool prepareOffline(UiFixture &fixture)
     {
         fixture.server.serveSongFiles = true;
+#if ARAEPLAY_UI_RUST
+        Testing::offline_test_free_bytes(100LL * 1024 * 1024 * 1024);
+#else
         fixture.cppOnlyOffline().downloader()->setFreeSpaceFunction([](const QString &) {
             return 100LL * 1024 * 1024 * 1024;
         });
+#endif
         return fixture.load() && fixture.connectToServer() && fixture.activate();
     }
 
