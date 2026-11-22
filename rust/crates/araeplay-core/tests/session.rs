@@ -15,7 +15,7 @@ use araeplay_platform::{
 };
 use araeplay_queue::{QueueEntry, RepeatMode};
 use araeplay_store::LibraryQuery;
-use araeplay_testserver::{FakeServer, FakeServerOptions};
+use araeplay_testserver::{FakeServer, FakeServerOptions, PlayQueueState, StateUpdate};
 use araeplay_types::ErrorKind;
 
 const WAIT: Duration = Duration::from_secs(20);
@@ -642,4 +642,71 @@ async fn a_song_that_runs_tells_the_server_and_the_private_mode_stops_it() {
     tokio::time::sleep(Duration::from_millis(500)).await;
     let state = server.state().await.expect("state");
     assert!(state.scrobbles.iter().all(|call| call.song_id != ids[1]));
+}
+
+/// Wait until the fake server has `count` saves of the play queue.
+async fn wait_for_queue_saves(server: &FakeServer, count: i64) {
+    let result = tokio::time::timeout(WAIT, async {
+        while server.state().await.expect("state").play_queue_saves < count {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await;
+    assert!(result.is_ok(), "no save of the play queue");
+}
+
+/// The queue that another device wrote wins at the start, and the start sends no save of the play queue.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_queue_of_the_server_wins_at_the_start_and_no_save_goes_out() {
+    let server = server().await;
+    let (paths, secrets) = new_state();
+    let ids = {
+        let mut setup = start(Arc::clone(&paths), Arc::clone(&secrets));
+        setup.core.send(Command::SetRestoreQueue(false));
+        ready_session(&server, &mut setup).await;
+        let ids = first_song_ids(&setup.core, 5).await;
+        setup.core.send(Command::Play {
+            song_ids: ids[..2].to_vec(),
+            start: 0,
+        });
+        eventually("the load", || setup.player.load_count() == 1).await;
+        setup.player.ready(0);
+        wait_for_queue_saves(&server, 1).await;
+        setup.core.shutdown().await;
+        ids
+    };
+    let saves_before = server.state().await.expect("state").play_queue_saves;
+
+    // Another device wrote a different queue.
+    let other = ids[2..5].to_vec();
+    server
+        .set_state(&StateUpdate {
+            play_queue: Some(PlayQueueState {
+                ids: other.clone(),
+                current: 2,
+                ..PlayQueueState::default()
+            }),
+            ..StateUpdate::default()
+        })
+        .await
+        .expect("set the queue of the server");
+
+    let Setup {
+        mut client,
+        core: _core,
+        ..
+    } = start(paths, secrets);
+    client.synced().await;
+    client
+        .until("the queue of the server", |c| {
+            c.queue
+                .iter()
+                .map(|entry| entry.song.id.clone())
+                .eq(other.iter().cloned())
+        })
+        .await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let state = server.state().await.expect("state");
+    assert_eq!(state.play_queue_saves, saves_before);
+    assert_eq!(state.play_queue.ids, other);
 }
