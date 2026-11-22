@@ -14,6 +14,7 @@
 #include "araeplay_desktop/src/offline.cxxqt.h"
 #include "araeplay_desktop/src/search.cxxqt.h"
 #include "araeplay_desktop/src/sleep_timer.cxxqt.h"
+#include "araeplay_desktop/src/visualiser.cxxqt.h"
 
 #include <QObject>
 
@@ -182,6 +183,28 @@ static_assert(int(SleepTimerEnums::Time) == int(Rust::SleepTimer::SleepTimerMode
 static_assert(int(SleepTimerEnums::EndOfSong) == int(Rust::SleepTimer::SleepTimerMode::EndOfSong));
 static_assert(int(SleepTimerEnums::EndOfAlbum) == int(Rust::SleepTimer::SleepTimerMode::EndOfAlbum));
 static_assert(int(SleepTimerEnums::EndOfQueue) == int(Rust::SleepTimer::SleepTimerMode::EndOfQueue));
+
+/// The enums of the Rust object VisualiserController as QML sees them.
+class VisualiserEnums : public QObject
+{
+    Q_OBJECT
+
+public:
+    enum ColourMode {
+        ThemeColour,
+        CustomColour,
+    };
+    Q_ENUM(ColourMode)
+
+    explicit VisualiserEnums(QObject *parent = nullptr)
+        : QObject(parent)
+    {
+    }
+};
+
+static_assert(int(VisualiserEnums::ThemeColour) == int(Rust::VisualiserController::VisualiserControllerColourMode::ThemeColour));
+static_assert(int(VisualiserEnums::CustomColour) == int(Rust::VisualiserController::VisualiserControllerColourMode::CustomColour));
+
 /// The enums of the Rust object Offline (the C++ class OfflineController) as QML sees them. The Rust enums have unique names
 /// (OfflinePinKind, OfflineItemState, OfflineProblem; section 58 of RUST_PLAN.md).
 class OfflineControllerEnums : public QObject

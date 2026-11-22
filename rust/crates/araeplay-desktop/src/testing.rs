@@ -76,6 +76,14 @@ mod ffi {
         fn scripted_url_log() -> Vec<String>;
         /// Clear the log of the URLs.
         fn scripted_url_log_clear();
+        /// True while the core has the measurement filter on in the primary player.
+        fn scripted_analysis_enabled() -> bool;
+        /// True while the core has the measurement filter on in the secondary player (the second deck of the crossfade).
+        fn scripted_secondary_analysis_enabled() -> bool;
+        /// The number of requests for levels that the primary player got.
+        fn scripted_analysis_requests() -> usize;
+        /// The player gives the levels of one measurement: one band, and the extreme samples. The other bands are silent.
+        fn scripted_push_levels(band: usize, db: f32, minimum: f32, maximum: f32);
         /// Stop the core of the test application and wait for it. The Qt event loop of the calling thread runs meanwhile, so a test
         /// server on this thread can answer the last requests of the core.
         fn stop_test_app();
@@ -986,6 +994,22 @@ fn group_browser_starts() -> i32 {
     lock(&TEST_BROWSER)
         .as_ref()
         .map_or(0, |browser| browser.starts.swap(0, Ordering::SeqCst))
+}
+
+fn scripted_analysis_enabled() -> bool {
+    scripted_player::analysis_enabled()
+}
+
+fn scripted_secondary_analysis_enabled() -> bool {
+    scripted_player::secondary_analysis_enabled()
+}
+
+fn scripted_analysis_requests() -> usize {
+    scripted_player::analysis_requests()
+}
+
+fn scripted_push_levels(band: usize, db: f32, minimum: f32, maximum: f32) {
+    scripted_player::push_levels(band, db, minimum, maximum);
 }
 
 fn prepare_with_player(
