@@ -76,7 +76,8 @@ mod ffi {
         fn scripted_url_log() -> Vec<String>;
         /// Clear the log of the URLs.
         fn scripted_url_log_clear();
-        /// Stop the core of the test application and wait for it.
+        /// Stop the core of the test application and wait for it. The Qt event loop of the calling thread runs meanwhile, so a test
+        /// server on this thread can answer the last requests of the core.
         fn stop_test_app();
         /// The number of songs in the library cache of the test application. -1 when the cache cannot be read.
         fn test_song_count() -> i32;
@@ -764,7 +765,14 @@ fn library_notify() -> bool {
 }
 
 fn stop_test_app() {
-    runtime::shutdown();
+    let (finished, done) = std::sync::mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        runtime::shutdown();
+        let _ = finished.send(());
+    });
+    while matches!(done.try_recv(), Err(std::sync::mpsc::TryRecvError::Empty)) {
+        crate::scrobbler::run_event_loop_briefly();
+    }
 }
 
 fn test_song_count() -> i32 {

@@ -23,11 +23,6 @@
 //  - A restart is a new OfflineApp on the same folders and the same wallet. The stored queue is read at the start, so the restart
 //    cases keep the default (restore) and the first apps switch it off before the connect.
 //
-// KNOWN DIFFERENCE (an expected failure, QEXPECT_FAIL): theQueueOfAReachableServerWinsOverTheLocalCopy. At the start, the Rust core sends
-// a save of the play queue that waited in its write queue from the end of the first app, and only then it reads the queue of the server.
-// So the queue of the other device is lost. The C++ app showed the queue of the server and sent no save. The test fails (XPASS) when
-// the core is fixed, and then the QEXPECT_FAIL shall go.
-//
 // SKIPPED PARTS (each case runs its other checks first and then ends with QSKIP):
 //  - theManualChoiceStaysAcrossARestart: the manual choice is stored in AppSettings (S11). The Rust core always starts online.
 //  - failedRequestsSwitchToOfflineButNotInAGroupAndTheProbeGoesBack: the group (host, join, unavailable) belongs to S23.
@@ -666,10 +661,6 @@ private Q_SLOTS:
         ModeApp app(this, true);
         QTRY_VERIFY_WITH_TIMEOUT(app.queue().property("count").toInt() > 0, kLongWait);
         QTest::qWait(1000);
-        // KNOWN DIFFERENCE (reported with the slice): at the start the Rust core first sends the save of the play queue that waited in
-        // its write queue from the end of the first app, and then it reads the queue of the server. So the queue of the other device is
-        // lost, and the app shows its own queue. The C++ test needs the queue of the server (3 songs) and no save (0).
-        QEXPECT_FAIL("", "the write queue sends a waiting save of the play queue before the restore reads the queue of the server", Abort);
         QTRY_COMPARE_WITH_TIMEOUT(app.queue().property("count").toInt(), 3, 3000);
         QCOMPARE(currentId(app.queue()), QStringLiteral("s0-1-2"));
         // The local copy follows the queue of the server.
