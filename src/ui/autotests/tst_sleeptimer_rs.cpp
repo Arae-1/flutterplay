@@ -13,8 +13,11 @@
 //  - The Rust object changes when the core answers, so the checks wait (QTRY) where the C++ test checks at once.
 //  - The volume sink is the output volume log of the scripted player (volume_log). The C++ volumeScale property does not exist
 //    in the Rust controller, so the check of the volume scale reads the output volume.
-//  - groupAvailabilityRespectsInGroupAndCanControl is QSKIP: the test platform has no group until S23.
+//  - groupAvailabilityRespectsInGroupAndCanControl: the host of the second part is a device of the C++ group code (CppDevice), because the
+//    Rust objects have one core in the process. The first part (the device hosts) has no peer. The checks wait for the core (QTRY).
 #include "araeplay_desktop/src/backend.cxxqt.h"
+#include "araeplay_desktop/src/group_playback.cxxqt.h"
+#include "ui/autotests/groupdevice.h"
 #include "araeplay_desktop/src/play_queue_model.cxxqt.h"
 #include "araeplay_desktop/src/playback.cxxqt.h"
 #include "araeplay_desktop/src/playback_controller.cxxqt.h"
@@ -36,6 +39,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <clocale>
 #include <cmath>
 #include <memory>
 #include <string>
@@ -141,6 +145,7 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
+        std::setlocale(LC_NUMERIC, "C"); // mpv needs the numeric locale "C" (the peer device plays with mpv).
         KLocalizedString::setApplicationDomain("araeplay");
         QVERIFY(m_data.isValid());
         QVERIFY(m_cache.isValid());
@@ -532,7 +537,69 @@ private Q_SLOTS:
 
     void groupAvailabilityRespectsInGroupAndCanControl()
     {
-        QSKIP("needs the group (S23): the test platform has no group, so no device can join or host one. Player.group stays null until S23");
+        FakeNavidrome server(1, 1, 3);
+        serveAudio(server);
+        QVERIFY(server.start());
+        Fixture f;
+        makeFixture(server, f);
+        Rust::GroupPlayback *group = f.playback->getGroup();
+
+        // PART 1, the device hosts. An end timer ends when the device starts a group.
+        f.timer->startAtEnd(SleepMode::EndOfSong);
+        QTRY_COMPARE_WITH_TIMEOUT(f.timer->modeValue(), SleepMode::EndOfSong, tickMs);
+        QVERIFY(group->host(QStringLiteral("Room"), QStringLiteral("Room"), Rust::GroupPlayback::GroupPlaybackGroupMode::HostControl));
+        QTRY_VERIFY_WITH_TIMEOUT(group->inGroupValue(), waitMs);
+        QVERIFY(group->canControlValue());
+        QTRY_VERIFY_WITH_TIMEOUT(!f.timer->endAvailableValue(), tickMs);
+        QVERIFY(f.timer->timeAvailableValue());
+        QTRY_COMPARE_WITH_TIMEOUT(f.timer->modeValue(), SleepMode::Off, tickMs);
+        // End modes do nothing in a group. The Time mode works for the host.
+        f.timer->startAtEnd(SleepMode::EndOfQueue);
+        QTest::qWait(300);
+        QCOMPARE(f.timer->modeValue(), SleepMode::Off);
+        f.timer->startMinutes(5);
+        QTRY_COMPARE_WITH_TIMEOUT(f.timer->modeValue(), SleepMode::Time, tickMs);
+        group->leave();
+        QTRY_VERIFY_WITH_TIMEOUT(!group->inGroupValue(), waitMs);
+        f.timer->toggle();
+        QTRY_COMPARE_WITH_TIMEOUT(f.timer->modeValue(), SleepMode::Off, tickMs);
+
+        // PART 2, the device is a member in the mode "host controls". The host is a device of the C++ group code: the Rust objects have
+        // one core in the process.
+        MemoryCredentialStore hostCredentials;
+        CppDevice host(server, hostCredentials);
+        QVERIFY(host.waitReady());
+        QVERIFY(host.group()->host(QStringLiteral("Room"), QStringLiteral("Room"), Araeplay::GroupMode::HostControl));
+        f.timer->startMinutes(10);
+        QTRY_COMPARE_WITH_TIMEOUT(f.timer->modeValue(), SleepMode::Time, tickMs);
+        group->join(QStringLiteral("127.0.0.1"), host.group()->port(), host.group()->joinKey(), QStringLiteral("Guest"));
+        QTRY_VERIFY_WITH_TIMEOUT(group->inGroupValue(), 15'000);
+        QVERIFY(!group->canControlValue());
+        QTRY_VERIFY_WITH_TIMEOUT(!f.timer->timeAvailableValue(), tickMs);
+        QVERIFY(!f.timer->endAvailableValue());
+        QTRY_COMPARE_WITH_TIMEOUT(f.timer->modeValue(), SleepMode::Off, tickMs);
+
+        // Calls on a member without control do nothing.
+        f.timer->startMinutes(15);
+        f.timer->toggle();
+        f.timer->startAtEnd(SleepMode::EndOfSong);
+        QTest::qWait(300);
+        QCOMPARE(f.timer->modeValue(), SleepMode::Off);
+        QCOMPARE(f.timer->lastMinutesValue(), 10);
+
+        // Switching the group to Equal gives the member Time control, while endAvailable stays false.
+        host.group()->setMode(Araeplay::GroupMode::Equal);
+        QTRY_VERIFY_WITH_TIMEOUT(group->canControlValue(), 10'000);
+        QTRY_VERIFY_WITH_TIMEOUT(f.timer->timeAvailableValue(), tickMs);
+        QVERIFY(!f.timer->endAvailableValue());
+        f.timer->startMinutes(5);
+        QTRY_COMPARE_WITH_TIMEOUT(f.timer->modeValue(), SleepMode::Time, tickMs);
+
+        // Switching back to the mode "host controls" cancels the timer on the member.
+        host.group()->setMode(Araeplay::GroupMode::HostControl);
+        QTRY_VERIFY_WITH_TIMEOUT(!group->canControlValue(), 10'000);
+        QTRY_VERIFY_WITH_TIMEOUT(!f.timer->timeAvailableValue(), tickMs);
+        QTRY_COMPARE_WITH_TIMEOUT(f.timer->modeValue(), SleepMode::Off, tickMs);
     }
 
     void volumeScaleFadesAndRestoresActiveDeckWithoutVolumeSink()
@@ -572,5 +639,5 @@ private Q_SLOTS:
     }
 };
 
-QTEST_GUILESS_MAIN(TestSleepTimerRs)
+QTEST_MAIN(TestSleepTimerRs)
 #include "tst_sleeptimer_rs.moc"

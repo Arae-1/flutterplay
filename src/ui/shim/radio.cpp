@@ -12,6 +12,11 @@ QString radioOfflineText()
     return i18nc("@info:status", "Not available in offline mode");
 }
 
+QString radioInGroupText()
+{
+    return i18nc("@info:status", "Not available in a group");
+}
+
 QString radioMissingInputText()
 {
     return i18nc("@info:status", "Enter a station name and a valid stream address.");

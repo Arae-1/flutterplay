@@ -5,7 +5,7 @@
 // DIFFERENCES FROM tst_radiostations.cpp (see the report of the slice):
 //  - The Rust objects change when the core answers, so the checks wait (QTRY) for the value where the C++ test waits. The checks of the
 //    input and of the offline mode do not wait: the object shows those errors at once, as the C++ class does.
-//  - The Rust playback object has no group yet (S23). The case playStationRefusesInGroup is QSKIP with that reason.
+//  - The Rust core answers a refusal, so the case playStationRefusesInGroup waits for the signal (the C++ test checks at once).
 //  - The Rust test has no Scrobbler and no Search object: the core scrobbles on its own, and no Search part is needed here.
 //  - The scripted audio player does not open the stream. The case checks the address that the player was given (scripted_current_url)
 //    and sets the position with scripted_set_position.
@@ -13,6 +13,7 @@
 #include "araeplay_desktop/src/annotations.cxxqt.h"
 #include "araeplay_desktop/src/backend.cxxqt.h"
 #include "araeplay_desktop/src/bookmarks.cxxqt.h"
+#include "araeplay_desktop/src/group_playback.cxxqt.h"
 #include "araeplay_desktop/src/play_queue_model.cxxqt.h"
 #include "araeplay_desktop/src/playback.cxxqt.h"
 #include "araeplay_desktop/src/playback_controller.cxxqt.h"
@@ -320,7 +321,22 @@ private Q_SLOTS:
 
     void playStationRefusesInGroup()
     {
-        QSKIP("needs S23: the Rust playback object has no group yet (Player.group is NULL), so the host cannot start a group");
+        FakeNavidrome server(1, 1, 2);
+        server.radioStations.append({QStringLiteral("r1"), QStringLiteral("Jazz FM"), QStringLiteral("https://jazz.example/live"), {}, {}});
+        QVERIFY(server.start());
+        Fixture f;
+        makeFixture(server, f);
+        QTRY_COMPARE_WITH_TIMEOUT(f.radio->property("count").toInt(), 1, waitMs);
+
+        QVERIFY(f.playback->getGroup()->host(QStringLiteral("Room"), QStringLiteral("Host"), Rust::GroupPlayback::GroupPlaybackGroupMode::Equal, 0));
+        QTRY_VERIFY_WITH_TIMEOUT(f.playback->getGroup()->inGroupValue(), waitMs);
+
+        QSignalSpy errors(f.radio.get(), &Rust::RadioStations::errorOccurred);
+        f.radio->playStation(0);
+        // The core answers, so the check waits (the C++ test checks at once).
+        QTRY_COMPARE_WITH_TIMEOUT(errors.size(), 1, waitMs);
+        QCOMPARE(errors.last().at(0).toString(), QStringLiteral("Not available in a group"));
+        QCOMPARE(queueOf(f).property("count").toInt(), 0);
     }
 
     /// The Rust list model has the contract of the C++ class (RadioStations.json: the properties, the methods, the signals, and the roles).

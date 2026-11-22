@@ -25,7 +25,8 @@ use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QStri
 
 use ffi::{
     radio_added_text, radio_address_text, radio_deleted_text, radio_home_page_text,
-    radio_missing_input_text, radio_offline_text, radio_station_value, radio_updated_text,
+    radio_in_group_text, radio_missing_input_text, radio_offline_text, radio_station_value,
+    radio_updated_text,
 };
 
 use crate::backend::translate;
@@ -54,6 +55,8 @@ mod ffi {
         include!("ui/shim/radio.h");
         #[rust_name = "radio_offline_text"]
         fn radioOfflineText() -> QString;
+        #[rust_name = "radio_in_group_text"]
+        fn radioInGroupText() -> QString;
         #[rust_name = "radio_missing_input_text"]
         fn radioMissingInputText() -> QString;
         #[rust_name = "radio_home_page_text"]
@@ -247,6 +250,7 @@ impl cxx_qt::Initialize for RadioStations {
                             NoticeCode::RadioStationCreated
                                 | NoticeCode::RadioStationUpdated
                                 | NoticeCode::RadioStationDeleted
+                                | NoticeCode::NotAvailableInGroup
                         ) =>
                     {
                         Feed::Notice {
@@ -301,6 +305,11 @@ impl RadioStations {
                         self.as_mut().station_updated(&id);
                         let text = radio_updated_text();
                         self.as_mut().message(&text);
+                    }
+                    NoticeCode::NotAvailableInGroup => {
+                        // A station does not play in a group (the core refuses it).
+                        let text = radio_in_group_text();
+                        self.as_mut().error_occurred(&text);
                     }
                     _ => self.as_mut().apply_deleted(&id),
                 },

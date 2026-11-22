@@ -5,11 +5,13 @@
 // araeplay_desktop_logic::queue_sharing (with its own tests) and in the core (Core::share_lookup, with its own tests).
 //
 // The cases that use the menu, the dialog, or the clipboard of the window need the QML window in rust mode. They are QSKIP until S29.
-// The cases of a group need the Rust group object (S23). They are QSKIP until S23.
+// The host of the group case is a device of the C++ group code (CppDevice): the Rust objects have one core in the process.
 //
 // DIFFERENCES: copyQueueCodePutsTheIdsOnTheClipboardAndShowsAMessage checks the code of the queue; the clipboard and the message are the
 // menu action of the window (S29). The Rust object answers a lookup on the Qt thread, so the checks wait (QTRY) for the state.
 #include "araeplay_desktop/src/backend.cxxqt.h"
+#include "araeplay_desktop/src/group_playback.cxxqt.h"
+#include "ui/autotests/groupdevice.h"
 #include "araeplay_desktop/src/playback.cxxqt.h"
 #include "araeplay_desktop/src/queue_sharing.cxxqt.h"
 #include "araeplay_desktop/src/testing.cxx.h"
@@ -27,6 +29,7 @@
 #include <QTest>
 #include <QUrl>
 
+#include <clocale>
 #include <memory>
 #include <string>
 
@@ -115,6 +118,7 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
+        std::setlocale(LC_NUMERIC, "C"); // mpv needs the numeric locale "C" (the peer device plays with mpv).
         KLocalizedString::setApplicationDomain("araeplay");
         QVERIFY(m_data.isValid());
         QVERIFY(m_cache.isValid());
@@ -401,12 +405,53 @@ private Q_SLOTS:
 
     void inAGroupTheImportFollowsTheRulesOfTheMode()
     {
-        QSKIP("needs S23: the group object (GroupPlayback) is not ported yet");
+        FakeNavidrome server(4, 1, 2);
+        serveAudio(server);
+        QVERIFY(server.start());
+        Fixture f;
+        makeFixture(server, f);
+        // The host is a device of the C++ group code: the Rust objects have one core in the process.
+        MemoryCredentialStore hostCredentials;
+        CppDevice peer(server, hostCredentials);
+        QVERIFY(peer.waitReady());
+        GroupPlayback *host = peer.group();
+        QVERIFY(host->host(QStringLiteral("Mode 1"), QStringLiteral("Mode 1"), Araeplay::GroupMode::Equal));
+        host->add(makeSong(0, 60'000));
+        Rust::GroupPlayback *group = f.playback->getGroup();
+        group->join(QStringLiteral("127.0.0.1"), host->port(), host->joinKey(), QStringLiteral("Robin"));
+        QTRY_VERIFY_WITH_TIMEOUT(group->inGroupValue(), 15'000);
+        QTRY_COMPARE_WITH_TIMEOUT(f.playback->getQueue()->property("count").toInt(), 1, waitMs);
+
+        // Mode 1: a member may add and replace.
+        QVERIFY(f.sharing->canReplaceValue());
+        QVERIFY(f.sharing->load(codeOf({QStringLiteral("s1-0-0"), QStringLiteral("s1-0-1")})));
+        QTRY_COMPARE_WITH_TIMEOUT(f.sharing->stateValue(), Rust::QueueSharing::State::Ready, waitMs);
+        QVERIFY(!f.sharing->apply(Rust::QueueSharing::Mode::AddToEnd).isEmpty());
+        QTRY_COMPARE_WITH_TIMEOUT(host->queue()->rowCount(), 3, waitMs);
+        QVERIFY(f.sharing->load(codeOf({QStringLiteral("s2-0-0")})));
+        QTRY_COMPARE_WITH_TIMEOUT(f.sharing->stateValue(), Rust::QueueSharing::State::Ready, waitMs);
+        QVERIFY(!f.sharing->apply(Rust::QueueSharing::Mode::Replace).isEmpty());
+        QTRY_COMPARE_WITH_TIMEOUT(host->queue()->rowCount(), 1, waitMs);
+
+        // Mode 2: the songs become suggestions, and the queue cannot be replaced.
+        host->setMode(Araeplay::GroupMode::HostControl);
+        QTRY_VERIFY_WITH_TIMEOUT(!group->canControlValue(), waitMs);
+        QTRY_VERIFY_WITH_TIMEOUT(!f.sharing->canReplaceValue(), waitMs);
+        QSignalSpy suggested(group, &Rust::GroupPlayback::suggested);
+        QVERIFY(f.sharing->load(codeOf({QStringLiteral("s3-0-0"), QStringLiteral("s3-0-1")})));
+        QTRY_COMPARE_WITH_TIMEOUT(f.sharing->stateValue(), Rust::QueueSharing::State::Ready, waitMs);
+        QVERIFY(f.sharing->apply(Rust::QueueSharing::Mode::Replace).isEmpty());
+        QCOMPARE(f.sharing->stateValue(), Rust::QueueSharing::State::Ready); // Refused: the import stays.
+        QVERIFY(f.sharing->apply(Rust::QueueSharing::Mode::AddToEnd).isEmpty()); // The group shows its own message.
+        QTRY_COMPARE_WITH_TIMEOUT(suggested.size(), 1, waitMs);
+        QCOMPARE(suggested.constFirst().constFirst().toInt(), 2);
+        QTRY_COMPARE_WITH_TIMEOUT(host->suggestionCount(), 2, waitMs);
+        QCOMPARE(host->queue()->rowCount(), 1);
     }
 
     void aSongInAGroupWithoutCoverIdShowsTheCoverOfItsSongId()
     {
-        QSKIP("needs S23: the group object (GroupPlayback) is not ported yet");
+        QSKIP("needs S29: the case reads the queue page and the cover of the window (queueTime, queueSummary, the cover request of the page)");
     }
 
     void theContractOfQueueSharingStaysTheSame()

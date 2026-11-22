@@ -11,6 +11,8 @@ namespace Araeplay::Shim
 {
 /// The error of a write or a play in offline mode.
 QString radioOfflineText();
+/// The text when a station cannot play because the device is in a group.
+QString radioInGroupText();
 /// The error of a station with a missing name or a missing stream address.
 QString radioMissingInputText();
 /// The error of a home page address that is not valid.

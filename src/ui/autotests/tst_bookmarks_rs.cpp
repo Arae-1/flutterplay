@@ -5,12 +5,15 @@
 // DIFFERENCES FROM tst_bookmarks.cpp (see the report of the slice):
 //  - The Rust objects change when the core answers, so the checks wait (QTRY) for the value. A deleted bookmark leaves the model at once
 //    (the object follows the core notice), but the first checks after a disconnect wait for the state.
-//  - The Rust playback object has no group discovery yet (S23). The case playBookmarkRespectsGroupControl is QSKIP with that reason.
+//  - The host of playBookmarkRespectsGroupControl is a device of the C++ group code (CppDevice): the Rust objects have one core in the process.
+//    The core answers the refusal, so the case waits for the signal.
 #include "araeplay_desktop/src/backend.cxxqt.h"
 #include "araeplay_desktop/src/bookmarks.cxxqt.h"
 #include "araeplay_desktop/src/playback.cxxqt.h"
 #include "araeplay_desktop/src/playback_controller.cxxqt.h"
+#include "araeplay_desktop/src/group_playback.cxxqt.h"
 #include "araeplay_desktop/src/testing.cxx.h"
+#include "ui/autotests/groupdevice.h"
 #include "core/api/records.h"
 #include "testing/fakenavidrome.h"
 #include "testing/metaobjectdump.h"
@@ -25,6 +28,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <clocale>
 #include <memory>
 #include <string>
 
@@ -78,6 +82,7 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
+        std::setlocale(LC_NUMERIC, "C"); // mpv needs the numeric locale "C" (the peer device plays with mpv).
         KLocalizedString::setApplicationDomain("araeplay");
         QVERIFY(m_data.isValid());
         QVERIFY(m_cache.isValid());
@@ -230,7 +235,36 @@ private Q_SLOTS:
 
     void playBookmarkRespectsGroupControl()
     {
-        QSKIP("needs S23: the Rust playback object has no group yet (Player.group is NULL), so the host and the guest cannot join");
+        FakeNavidrome server(2, 1, 3);
+        server.bookmarks.append({QStringLiteral("s0-0-2"),
+                                 10'000,
+                                 QStringLiteral("Solo"),
+                                 server.user,
+                                 QStringLiteral("2026-11-19T08:00:00Z"),
+                                 QStringLiteral("2026-11-19T08:00:00Z")});
+        serveAudio(server);
+        QVERIFY(server.start());
+
+        // The host is a device of the C++ group code, in the mode "host controls" (the Rust device is the guest, as the C++ test says).
+        MemoryCredentialStore hostCredentials;
+        CppDevice host(server, hostCredentials);
+        QVERIFY(host.waitReady());
+        QVERIFY(host.group()->host(QStringLiteral("Host Group"), QStringLiteral("Host"), Araeplay::GroupMode::HostControl, 0));
+        QTRY_VERIFY_WITH_TIMEOUT(host.group()->inGroup(), waitMs);
+
+        // The guest joins the group of the host.
+        Fixture guest;
+        makeFixture(server, guest);
+        QTRY_COMPARE_WITH_TIMEOUT(guest.bookmarks->property("count").toInt(), 1, waitMs);
+        guest.playback->getGroup()->join(QStringLiteral("127.0.0.1"), host.group()->port(), host.group()->joinKey(), QStringLiteral("Guest"));
+        QTRY_VERIFY_WITH_TIMEOUT(guest.playback->getGroup()->inGroupValue(), waitMs);
+        QVERIFY(!guest.playback->getGroup()->canControlValue());
+
+        QSignalSpy errors(guest.bookmarks.get(), &Rust::Bookmarks::errorOccurred);
+        guest.bookmarks->playBookmark(0);
+        // The core answers, so the check waits (the C++ test checks at once).
+        QTRY_COMPARE_WITH_TIMEOUT(errors.size(), 1, waitMs);
+        QCOMPARE(guest.playback->getQueue()->property("count").toInt(), 0);
     }
 
     /// The Rust list model has the contract of the C++ class (Bookmarks.json: the properties, the methods, the signals, and the roles).
@@ -248,5 +282,5 @@ private Q_SLOTS:
     }
 };
 
-QTEST_GUILESS_MAIN(TestBookmarksRs)
+QTEST_MAIN(TestBookmarksRs)
 #include "tst_bookmarks_rs.moc"
