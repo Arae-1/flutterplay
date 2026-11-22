@@ -348,4 +348,36 @@ impl Equalizer {
     fn band_label_list(&self) -> QStringList {
         ffi::band_labels()
     }
+
+    /// Return the stored user presets.
+    pub(crate) fn current_user_presets(&self) -> Vec<EqualizerPreset> {
+        self.rust().user_presets.clone()
+    }
+
+    /// Apply stored settings and user presets from `AppSettings`.
+    pub(crate) fn apply_stored(
+        mut self: Pin<&mut Self>,
+        settings: EqSettings,
+        user_presets: Vec<EqualizerPreset>,
+    ) {
+        let clamped = clamp(&settings);
+        let presets_changed = user_presets != self.rust().user_presets;
+        let settings_changed = clamped != self.rust().settings || presets_changed;
+        {
+            let state = self.as_mut().rust_mut().get_mut();
+            state.settings = clamped;
+            state.user_presets = user_presets;
+        }
+        if presets_changed {
+            self.as_mut().presets_changed();
+        }
+        if settings_changed {
+            self.as_mut().settings_changed();
+        }
+        if self.rust().core_started {
+            self.push_to_core();
+        } else {
+            self.as_mut().rust_mut().get_mut().pending = true;
+        }
+    }
 }

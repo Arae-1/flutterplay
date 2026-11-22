@@ -36,6 +36,7 @@
 #include "ui/glue/windowstate.h"
 #include "ui/qmltypes.h"
 #include "ui/shim/discordparts.h"
+#include "ui/shim/rustofflinesettingsstore.h"
 #include "ui/shim/shortcutparts.h"
 #include "ui/shim/visualiserparts.h"
 
@@ -201,6 +202,36 @@ int main(int argc, char *argv[])
     settings.bindGroup(playback.group());
     settings.bindScrobbler(&scrobbler);
     settings.bindLyrics(&lyrics);
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_APPSETTINGS)
+    // S11: the Rust AppSettings is the QML singleton "AppSettings". The C++ settings above stay for the C++ glue.
+    Araeplay::Rust::AppSettings rustSettings;
+    rustSettings.load();
+    rustSettings.bindCore();
+    rustSettings.bindPlayback(&rustPlayback);
+    rustSettings.bindLyrics(&rustLyrics);
+    QObject::connect(&rustPlayback, &QObject::destroyed, &rustSettings, &Araeplay::Rust::AppSettings::unbindPlayback);
+    QObject::connect(&rustLyrics, &QObject::destroyed, &rustSettings, &Araeplay::Rust::AppSettings::unbindLyrics);
+    AppSettingsRustForeign::instance = &rustSettings;
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, &rustSettings, &Araeplay::Rust::AppSettings::shutdown);
+    QObject::connect(&rustPlayback, &Araeplay::Rust::Playback::restoreQueueChanged, &rustSettings, [&rustSettings, &rustPlayback]() {
+        rustSettings.setRestoreQueue(rustPlayback.restoreQueueValue());
+    });
+    QObject::connect(&rustPlayback, &Araeplay::Rust::Playback::queueWriteIntervalChanged, &rustSettings, [&rustSettings, &rustPlayback]() {
+        rustSettings.setQueueWriteInterval(rustPlayback.queueWriteIntervalValue());
+    });
+    QObject::connect(&rustPlayback, &Araeplay::Rust::Playback::maxStreamBitRateChanged, &rustSettings, [&rustSettings, &rustPlayback]() {
+        rustSettings.setMaxStreamBitRate(rustPlayback.maxStreamBitRateValue());
+    });
+    QObject::connect(&rustPlayback, &Araeplay::Rust::Playback::crossfadeSecondsChanged, &rustSettings, [&rustSettings, &rustPlayback]() {
+        rustSettings.setCrossfadeSeconds(rustPlayback.crossfadeSecondsValue());
+    });
+    QObject::connect(rustPlayback.getEqualizer(), &Araeplay::Rust::Equalizer::presetsChanged, &rustSettings, [&rustSettings, &rustPlayback]() {
+        rustSettings.syncEqualizerPresets(rustPlayback.getEqualizer());
+    });
+    QObject::connect(&rustLyrics, &Araeplay::Rust::LyricsController::lookupOnLrclibChanged, &rustSettings, [&rustSettings, &rustLyrics]() {
+        rustSettings.setLookupOnLrclib(rustLyrics.lookupOnLrclibValue());
+    });
+#endif
     Araeplay::DynamicTheme dynamicTheme(&session, playback.controller(), &settings);
     DynamicThemeForeign::instance = &dynamicTheme;
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GROUPTEXT)
@@ -209,13 +240,20 @@ int main(int argc, char *argv[])
     GroupTextRustForeign::instance = &rustGroupText;
 #endif
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_DYNAMICTHEME)
-    // S17: the Rust dynamic theme is the QML singleton "DynamicTheme". The option comes from the C++ settings until AppSettings is ported.
+    // S17: the Rust dynamic theme is the QML singleton "DynamicTheme".
     Araeplay::Rust::DynamicTheme rustTheme;
     DynamicThemeRustForeign::instance = &rustTheme;
+#if defined(ARAEPLAY_RUST_APPSETTINGS)
+    rustTheme.setDynamicThemeOption(rustSettings.dynamicThemeValue());
+    QObject::connect(&rustSettings, &Araeplay::Rust::AppSettings::dynamicThemeChanged, &rustTheme, [&rustTheme, &rustSettings]() {
+        rustTheme.setDynamicThemeOption(rustSettings.dynamicThemeValue());
+    });
+#else
     rustTheme.setDynamicThemeOption(settings.dynamicTheme());
     QObject::connect(&settings, &Araeplay::AppSettings::dynamicThemeChanged, &rustTheme, [&rustTheme, &settings]() {
         rustTheme.setDynamicThemeOption(settings.dynamicTheme());
     });
+#endif
 #endif
     // Off by default: the object makes no connection to Discord until the user turns it on.
     Araeplay::DiscordController discord(playback.controller(), KSharedConfig::openConfig());
@@ -240,9 +278,12 @@ int main(int argc, char *argv[])
     Araeplay::OfflineController offlineController(&session, &offline, &settings);
     OfflineForeign::instance = &offlineController;
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_OFFLINE)
-    // S25: the Rust offline object is the QML singleton "Offline". The C++ object above stays for the C++ glue. The settings of the offline
-    // cache come from the C++ settings until AppSettings is ported.
+    // S25: the Rust offline object is the QML singleton "Offline". The C++ object above stays for the C++ glue.
+#if defined(ARAEPLAY_RUST_APPSETTINGS)
+    Araeplay::Shim::RustOfflineSettingsStore rustOfflineStore(&rustSettings);
+#else
     Araeplay::OfflineSettingsStore rustOfflineStore(&settings);
+#endif
     Araeplay::Rust::OfflineController rustOffline;
     rustOffline.setSettingsStore(&rustOfflineStore);
     OfflineRustForeign::instance = &rustOffline;
@@ -276,15 +317,22 @@ int main(int argc, char *argv[])
     Araeplay::GroupNotifier groupNotifier(playback.group(), &settings, &windowActivity, std::make_unique<Araeplay::KdeNotificationSender>());
     GroupNotifierForeign::instance = &groupNotifier;
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GROUPNOTIFIER)
-    // S24: the Rust notifier is the QML singleton "GroupNotifier". The option comes from the C++ settings until AppSettings is ported.
+    // S24: the Rust notifier is the QML singleton "GroupNotifier".
     Araeplay::KdeNotificationSender rustGroupSender;
     Araeplay::Rust::GroupNotifier rustGroupNotifier;
     rustGroupNotifier.setSender(&rustGroupSender);
     rustGroupNotifier.setWindowState(&windowActivity);
+#if defined(ARAEPLAY_RUST_APPSETTINGS)
+    rustGroupNotifier.setNotifyGroupEvents(rustSettings.notifyGroupEventsValue());
+    QObject::connect(&rustSettings, &Araeplay::Rust::AppSettings::notifyGroupEventsChanged, &rustGroupNotifier, [&rustSettings, &rustGroupNotifier]() {
+        rustGroupNotifier.setNotifyGroupEvents(rustSettings.notifyGroupEventsValue());
+    });
+#else
     rustGroupNotifier.setNotifyGroupEvents(settings.notifyGroupEvents());
     QObject::connect(&settings, &Araeplay::AppSettings::notifyGroupEventsChanged, &rustGroupNotifier, [&settings, &rustGroupNotifier]() {
         rustGroupNotifier.setNotifyGroupEvents(settings.notifyGroupEvents());
     });
+#endif
     GroupNotifierRustForeign::instance = &rustGroupNotifier;
 #endif
 

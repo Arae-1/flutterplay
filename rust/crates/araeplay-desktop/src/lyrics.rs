@@ -334,7 +334,7 @@ impl LyricsController {
         }
     }
 
-    fn set_lookup_on_lrclib(mut self: Pin<&mut Self>, enabled: bool) {
+    pub(crate) fn set_lookup_on_lrclib(mut self: Pin<&mut Self>, enabled: bool) {
         let (changes, lookup) = self
             .as_mut()
             .update_state(|state| state.set_lookup_on_lrclib(enabled));

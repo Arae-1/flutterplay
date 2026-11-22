@@ -233,4 +233,19 @@ impl ReplayGain {
     fn prevent_value(&self) -> bool {
         self.rust().settings.prevent_clipping
     }
+
+    /// Apply stored ReplayGain settings from `AppSettings`.
+    pub(crate) fn apply_stored(mut self: Pin<&mut Self>, settings: ReplayGainSettings) {
+        let clamped = settings.clamped();
+        let changed = clamped != self.rust().settings;
+        if changed {
+            self.as_mut().rust_mut().get_mut().settings = clamped;
+            self.as_mut().settings_changed();
+        }
+        if self.rust().core_started {
+            self.push_to_core();
+        } else {
+            self.as_mut().rust_mut().get_mut().pending = true;
+        }
+    }
 }

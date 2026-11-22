@@ -35,6 +35,7 @@ fn main() {
         .file("src/visualiser_geometry.rs")
         .file("src/visualiser_item.rs")
         .file("src/app_entry.rs")
+        .file("src/app_settings.rs")
         .file("src/app_shortcuts.rs")
         .file("src/backend.rs")
         .file("src/play_history_model.rs")

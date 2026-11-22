@@ -635,8 +635,16 @@ impl Playback {
         self.rust().error_message.clone()
     }
 
+    pub(crate) fn equalizer_ptr(&self) -> *mut Equalizer {
+        self.rust().equalizer
+    }
+
+    pub(crate) fn replay_gain_ptr(&self) -> *mut ReplayGain {
+        self.rust().replay_gain
+    }
+
     /// A value that is not in `streamBitRates` does nothing. The core applies the new limit to the next file.
-    fn set_max_stream_bit_rate(mut self: Pin<&mut Self>, kbps: i32) {
+    pub(crate) fn set_max_stream_bit_rate(mut self: Pin<&mut Self>, kbps: i32) {
         if kbps == self.rust().max_stream_bit_rate || !is_stream_bit_rate(kbps) {
             return;
         }
@@ -647,7 +655,7 @@ impl Playback {
         self.as_mut().max_stream_bit_rate_changed();
     }
 
-    fn set_restore_queue(mut self: Pin<&mut Self>, restore: bool) {
+    pub(crate) fn set_restore_queue(mut self: Pin<&mut Self>, restore: bool) {
         if restore == self.rust().restore_queue {
             return;
         }
@@ -657,7 +665,7 @@ impl Playback {
     }
 
     /// A value that is not in `queueWriteIntervals` does nothing.
-    fn set_queue_write_interval(mut self: Pin<&mut Self>, seconds: i32) {
+    pub(crate) fn set_queue_write_interval(mut self: Pin<&mut Self>, seconds: i32) {
         if seconds == self.rust().queue_write_interval || !is_queue_write_interval(seconds) {
             return;
         }
@@ -668,7 +676,7 @@ impl Playback {
         self.as_mut().queue_write_interval_changed();
     }
 
-    fn set_crossfade_seconds(mut self: Pin<&mut Self>, seconds: i32) {
+    pub(crate) fn set_crossfade_seconds(mut self: Pin<&mut Self>, seconds: i32) {
         let seconds = clamp_crossfade_seconds(seconds);
         if seconds == self.rust().crossfade_seconds {
             return;

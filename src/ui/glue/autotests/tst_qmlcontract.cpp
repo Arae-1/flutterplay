@@ -193,6 +193,12 @@ using GroupTextRegistration = GroupTextRustForeign;
 using GroupTextRegistration = GroupTextForeign;
 #endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_APPSETTINGS)
+using AppSettingsRegistration = AppSettingsRustForeign;
+#else
+using AppSettingsRegistration = AppSettingsForeign;
+#endif
+
 /// The types that a Rust class implements in this build. PlayHistoryModel is a Rust class in both modes.
 QSet<QString> rustTypes()
 {
@@ -396,7 +402,7 @@ private:
         ENTRY(VisualiserController, VisualiserRegistration),
         ENTRY(VisualiserItem, VisualiserItemRegistration),
         ENTRY(DynamicTheme, DynamicThemeRegistration),
-        ENTRY(AppSettings, AppSettingsForeign),
+        ENTRY(AppSettings, AppSettingsRegistration),
         ENTRY(StreamFormat, StreamFormatForeign),
         ENTRY(SortSpec, SortSpecForeign),
         ENTRY(SortOptions, SortOptionsForeign),

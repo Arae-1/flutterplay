@@ -73,6 +73,10 @@ araeplay_add_ui_test(tst_playbackoffline_rs)
 araeplay_add_ui_test(tst_appshortcuts_rs)
 target_compile_definitions(tst_appshortcuts_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
 
+# The port of tst_appsettings to the Rust object AppSettings (crate araeplay_desktop, src/app_settings.rs), and its contract.
+araeplay_add_ui_test(tst_appsettings_rs)
+target_compile_definitions(tst_appsettings_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
+
 # The test of the Rust object PlaybackModes (crate araeplay_desktop, src/playback_modes.rs), with its contract.
 araeplay_add_ui_test(tst_playbackmodes_rs)
 target_compile_definitions(tst_playbackmodes_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")

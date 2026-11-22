@@ -20,6 +20,7 @@
 #define ARAEPLAY_RUST_WRITEQUEUE
 #define ARAEPLAY_RUST_STREAMFORMAT
 #define ARAEPLAY_RUST_SORTOPTIONS
+#define ARAEPLAY_RUST_APPSETTINGS
 #define ARAEPLAY_RUST_APPSHORTCUTS
 #define ARAEPLAY_RUST_LIBRARYMODEL
 #define ARAEPLAY_RUST_HOMEALBUMLIST
@@ -59,6 +60,7 @@
 #include "araeplay_desktop/src/library_model.cxxqt.h"
 #include "araeplay_desktop/src/home_album_list.cxxqt.h"
 #include "araeplay_desktop/src/artist_info_source.cxxqt.h"
+#include "araeplay_desktop/src/app_settings.cxxqt.h"
 #include "araeplay_desktop/src/app_shortcuts.cxxqt.h"
 #include "araeplay_desktop/src/search.cxxqt.h"
 #include "araeplay_desktop/src/group_text.cxxqt.h"
@@ -1104,7 +1106,28 @@ public:
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_APPSETTINGS)
-// S11: the Rust class of AppSettings replaces the C++ class here.
+/// The persistent settings of the application. The class is a Rust object; the application makes it and sets it here before it loads the QML.
+struct AppSettingsRustForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::AppSettings)
+    QML_NAMED_ELEMENT(AppSettings)
+    QML_SINGLETON
+
+public:
+    /// The application makes the Rust settings object and sets it here before it loads the QML.
+    inline static Araeplay::Rust::AppSettings *instance = nullptr;
+
+    static Araeplay::Rust::AppSettings *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+/// The C++ class stays for the C++ glue and the fixture of the tests. This struct has no registration: QML sees the Rust object only.
+struct AppSettingsForeign {
+    inline static Araeplay::AppSettings *instance = nullptr;
+};
 #else
 struct AppSettingsForeign {
     Q_GADGET
