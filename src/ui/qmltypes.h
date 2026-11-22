@@ -32,6 +32,7 @@
 #define ARAEPLAY_RUST_EQUALIZER
 #define ARAEPLAY_RUST_REPLAYGAIN
 #define ARAEPLAY_RUST_PLAYBACK
+#define ARAEPLAY_RUST_PLAYBACKCONTROLLER
 #define ARAEPLAY_RUST_ANNOTATIONS
 #define ARAEPLAY_RUST_PLAYLISTS
 #define ARAEPLAY_RUST_BOOKMARKS
@@ -73,6 +74,7 @@
 #include "araeplay_desktop/src/playback_modes.cxxqt.h"
 #include "araeplay_desktop/src/play_queue_model.cxxqt.h"
 #include "araeplay_desktop/src/playback.cxxqt.h"
+#include "araeplay_desktop/src/playback_controller.cxxqt.h"
 #include "araeplay_desktop/src/visualiser.cxxqt.h"
 #include "araeplay_desktop/src/visualiser_item.cxxqt.h"
 #include "araeplay_desktop/src/annotations.cxxqt.h"
@@ -289,7 +291,12 @@ public:
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_PLAYBACKCONTROLLER)
-// S13: the Rust class of PlaybackController replaces the C++ class here.
+/// The playback controller belongs to the playback object. The class is a Rust object.
+struct PlaybackControllerForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::PlaybackController)
+    QML_ANONYMOUS
+};
 #else
 struct PlaybackControllerForeign {
     Q_GADGET
@@ -663,7 +670,7 @@ public:
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_LISTENINGSTATS)
 /// The listening statistics of the user. The class is a Rust object; the engine makes it, as the C++ class.
-struct ListeningStatsForeign {
+struct ListeningStatsRustForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::Rust::ListeningStats)
     QML_NAMED_ELEMENT(ListeningStats)
@@ -679,6 +686,11 @@ public:
         QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
         return instance;
     }
+};
+
+/// The C++ class stays for the C++ glue and the fixture of the tests. This struct has no registration: QML sees the Rust object only.
+struct ListeningStatsForeign {
+    inline static Araeplay::ListeningStats *instance = nullptr;
 };
 #else
 struct ListeningStatsForeign {
@@ -748,6 +760,7 @@ struct SleepTimerRustForeign {
     QML_FOREIGN(Araeplay::Rust::SleepTimer)
     QML_NAMED_ELEMENT(SleepTimer)
     QML_SINGLETON
+    QML_EXTENDED(Araeplay::SleepTimerEnums)
 
 public:
     inline static Araeplay::Rust::SleepTimer *instance = nullptr;
@@ -908,7 +921,7 @@ public:
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SEARCH)
 /// The search of the library. The class is a Rust object; the engine makes it, as the C++ class.
-struct SearchForeign {
+struct SearchRustForeign {
     Q_GADGET
     QML_FOREIGN(Araeplay::Rust::Search)
     QML_NAMED_ELEMENT(Search)
@@ -924,6 +937,11 @@ public:
         QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
         return instance;
     }
+};
+
+/// The C++ class stays for the C++ glue and the fixture of the tests. This struct has no registration: QML sees the Rust object only.
+struct SearchForeign {
+    inline static Araeplay::Search *instance = nullptr;
 };
 #else
 struct SearchForeign {

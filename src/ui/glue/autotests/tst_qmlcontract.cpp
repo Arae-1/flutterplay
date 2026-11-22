@@ -121,6 +121,72 @@ using VisualiserItemRegistration = VisualiserItemRustForeign;
 using VisualiserItemRegistration = VisualiserItemForeign;
 #endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_ANNOTATIONS)
+using AnnotationsRegistration = AnnotationsRustForeign;
+#else
+using AnnotationsRegistration = AnnotationsForeign;
+#endif
+
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_PLAYLISTS)
+using PlaylistsRegistration = PlaylistsRustForeign;
+#else
+using PlaylistsRegistration = PlaylistsForeign;
+#endif
+
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_BOOKMARKS)
+using BookmarksRegistration = BookmarksRustForeign;
+#else
+using BookmarksRegistration = BookmarksForeign;
+#endif
+
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_RADIO)
+using RadioRegistration = RadioRustForeign;
+#else
+using RadioRegistration = RadioForeign;
+#endif
+
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_LISTENINGSTATS)
+using ListeningStatsRegistration = ListeningStatsRustForeign;
+#else
+using ListeningStatsRegistration = ListeningStatsForeign;
+#endif
+
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SCROBBLER)
+using ScrobblerRegistration = ScrobblerRustForeign;
+#else
+using ScrobblerRegistration = ScrobblerForeign;
+#endif
+
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SLEEPTIMER)
+using SleepTimerRegistration = SleepTimerRustForeign;
+#else
+using SleepTimerRegistration = SleepTimerForeign;
+#endif
+
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_LYRICS)
+using LyricsRegistration = LyricsRustForeign;
+#else
+using LyricsRegistration = LyricsForeign;
+#endif
+
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_DYNAMICTHEME)
+using DynamicThemeRegistration = DynamicThemeRustForeign;
+#else
+using DynamicThemeRegistration = DynamicThemeForeign;
+#endif
+
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SEARCH)
+using SearchRegistration = SearchRustForeign;
+#else
+using SearchRegistration = SearchForeign;
+#endif
+
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GROUPTEXT)
+using GroupTextRegistration = GroupTextRustForeign;
+#else
+using GroupTextRegistration = GroupTextForeign;
+#endif
+
 /// The types that a Rust class implements in this build. PlayHistoryModel is a Rust class in both modes.
 QSet<QString> rustTypes()
 {
@@ -304,26 +370,26 @@ private:
         ENTRY(QueueSchedule, QueueScheduleForeign),
         ENTRY(QueueSharing, QueueSharingForeign),
         ENTRY(PlaybackModes, PlaybackModesRegistration),
-        ENTRY(Annotations, AnnotationsForeign),
+        ENTRY(Annotations, AnnotationsRegistration),
         ENTRY(OfflineController, OfflineRegistration),
         ENTRY(OfflinePinsModel, OfflinePinsModelRegistration),
         ENTRY(OfflineMode, OfflineModeForeign),
         ENTRY(WriteQueue, WriteQueueForeign),
-        ENTRY(Playlists, PlaylistsForeign),
-        ENTRY(Bookmarks, BookmarksForeign),
-        ENTRY(RadioStations, RadioForeign),
-        ENTRY(ListeningStats, ListeningStatsForeign),
-        ENTRY(Scrobbler, ScrobblerForeign),
-        ENTRY(SleepTimer, SleepTimerForeign),
-        ENTRY(LyricsController, LyricsForeign),
+        ENTRY(Playlists, PlaylistsRegistration),
+        ENTRY(Bookmarks, BookmarksRegistration),
+        ENTRY(RadioStations, RadioRegistration),
+        ENTRY(ListeningStats, ListeningStatsRegistration),
+        ENTRY(Scrobbler, ScrobblerRegistration),
+        ENTRY(SleepTimer, SleepTimerRegistration),
+        ENTRY(LyricsController, LyricsRegistration),
         ENTRY(TrayIcon, TrayIconForeign),
         ENTRY(GlobalShortcuts, GlobalShortcutsForeign),
         ENTRY(AppShortcuts, AppShortcutsRegistration),
-        ENTRY(Search, SearchForeign),
+        ENTRY(Search, SearchRegistration),
         ENTRY(DiscordController, DiscordForeign),
         ENTRY(VisualiserController, VisualiserRegistration),
         ENTRY(VisualiserItem, VisualiserItemRegistration),
-        ENTRY(DynamicTheme, DynamicThemeForeign),
+        ENTRY(DynamicTheme, DynamicThemeRegistration),
         ENTRY(AppSettings, AppSettingsForeign),
         ENTRY(StreamFormat, StreamFormatForeign),
         ENTRY(SortSpec, SortSpecForeign),
@@ -331,7 +397,7 @@ private:
         ENTRY(GroupPlayback, GroupPlaybackForeign),
         ENTRY(GroupBrowser, GroupBrowserForeign),
         ENTRY(GroupNotifier, GroupNotifierRegistration),
-        ENTRY(GroupText, GroupTextForeign),
+        ENTRY(GroupText, GroupTextRegistration),
         // The value type of the group mode: the class itself holds the registration.
         {QStringLiteral("GroupModeValues"), &GroupModeValues::staticMetaObject, &GroupModeValues::staticMetaObject, nullptr},
         // Types that QML reaches through a property of another type. They have no registration of their own.

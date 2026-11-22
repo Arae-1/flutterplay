@@ -126,6 +126,11 @@ int main(int argc, char *argv[])
 
     Araeplay::Search search(&session);
     SearchForeign::instance = &search;
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SEARCH)
+    // S10: the Rust search object is the QML singleton "Search". The C++ object above stays for the C++ glue.
+    Araeplay::Rust::Search rustSearch;
+    SearchRustForeign::instance = &rustSearch;
+#endif
 
     Araeplay::Annotations annotations(&session, &playback, &search);
     AnnotationsForeign::instance = &annotations;
@@ -161,6 +166,11 @@ int main(int argc, char *argv[])
 
     Araeplay::ListeningStats listeningStats(&session);
     ListeningStatsForeign::instance = &listeningStats;
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_LISTENINGSTATS)
+    // S10: the Rust statistics object is the QML singleton "ListeningStats". The C++ object above stays for the C++ glue.
+    Araeplay::Rust::ListeningStats rustListeningStats;
+    ListeningStatsRustForeign::instance = &rustListeningStats;
+#endif
 
     Araeplay::Scrobbler scrobbler(&session, &playback);
     ScrobblerForeign::instance = &scrobbler;
