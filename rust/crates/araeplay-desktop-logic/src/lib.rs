@@ -9,6 +9,7 @@
 //! - `dispatcher`: who gets which update, and the mailbox that keeps the latest value,
 //! - `rows`: how a `ListDiff` changes the rows of a model, and in which order the model tells Qt,
 //! - `fields`: the names and values of the fields of a song, an album, and an artist,
+//! - `global_shortcuts`: the rows, the activation dispatch, and the text rules of the global shortcuts,
 //! - `group_browser`: the roles and the changes of the list of the groups on the network,
 //! - `group_models`: the roles and the values of the lists of a group (members, queue, suggestions),
 //! - `group_notifier`: the rules and the rate limit of the notifications of a group,
@@ -17,6 +18,7 @@
 //! - `home_album_list`: when an album list of the Home page is current,
 //! - `sort_options`: the fields, the texts, and the orders of the sort menus,
 //! - `stream_format`: the texts about the audio stream,
+//! - `tray`: the menu entries, the tooltip, the events, and the close guard of the system tray,
 //! - `listening_stats`: the periods of the statistics and the fields of their rows,
 //! - `dynamic_theme`: the state of the dynamic colours: the covers, the palettes, and the scheme in use,
 //! - `lyrics`: the state of the lyrics module: the lookups, the current line, the seek, and the rich text of a line,
@@ -37,6 +39,7 @@ pub mod dispatcher;
 pub mod dynamic_theme;
 pub mod equalizer;
 pub mod fields;
+pub mod global_shortcuts;
 pub mod group_browser;
 pub mod group_models;
 pub mod group_notifier;
@@ -67,5 +70,6 @@ pub mod song_links;
 pub mod song_query;
 pub mod sort_options;
 pub mod stream_format;
+pub mod tray;
 pub mod visualiser;
 pub mod visualiser_geometry;
