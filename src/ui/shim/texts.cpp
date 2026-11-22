@@ -163,4 +163,42 @@ QString trayArtistAndStateText(const QString &artist, const QString &state)
 {
     return i18nc("@info:tooltip artist and playback state", "%1 · %2", artist, state);
 }
+
+QString globalShortcutLabel(const QString &id)
+{
+    if (id == QLatin1String("playPause")) {
+        return i18nc("@action", "Play/Pause");
+    }
+    if (id == QLatin1String("next")) {
+        return i18nc("@action", "Next Song");
+    }
+    if (id == QLatin1String("previous")) {
+        return i18nc("@action", "Previous Song");
+    }
+    if (id == QLatin1String("stop")) {
+        return i18nc("@action", "Stop");
+    }
+    if (id == QLatin1String("volumeUp")) {
+        return i18nc("@action", "Volume Up");
+    }
+    if (id == QLatin1String("volumeDown")) {
+        return i18nc("@action", "Volume Down");
+    }
+    if (id == QLatin1String("speedUp")) {
+        return i18nc("@action", "Speed Up");
+    }
+    if (id == QLatin1String("speedDown")) {
+        return i18nc("@action", "Speed Down");
+    }
+    if (id == QLatin1String("showWindow")) {
+        return i18nc("@action", "Show araeplay");
+    }
+    if (id == QLatin1String("showMiniPlayer")) {
+        return i18nc("@action", "Show Mini Player");
+    }
+    if (id == QLatin1String("sleepTimer")) {
+        return i18nc("@action", "Sleep Timer");
+    }
+    return {};
+}
 } // namespace Araeplay::Shim

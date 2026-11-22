@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/shim/traywindow.h"
 
+#include "araeplay_desktop/src/global_shortcuts.cxxqt.h"
 #include "araeplay_desktop/src/tray.cxxqt.h"
 #include "ui/glue/windowactions.h"
 
@@ -21,6 +22,18 @@ void bindTrayWindow(Araeplay::Rust::TrayIcon *tray, QWindow *previous, QWindow *
         });
         QObject::connect(window, &QObject::destroyed, tray, [tray]() {
             tray->clearWindow();
+        });
+    }
+}
+
+void bindGlobalShortcutsWindow(Araeplay::Rust::GlobalShortcuts *shortcuts, QWindow *previous, QWindow *window)
+{
+    if (previous && shortcuts) {
+        QObject::disconnect(previous, &QObject::destroyed, shortcuts, nullptr);
+    }
+    if (window && shortcuts) {
+        QObject::connect(window, &QObject::destroyed, shortcuts, [shortcuts]() {
+            shortcuts->clearWindow();
         });
     }
 }

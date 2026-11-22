@@ -42,6 +42,7 @@
 #define ARAEPLAY_RUST_SLEEPTIMER
 #define ARAEPLAY_RUST_LYRICS
 #define ARAEPLAY_RUST_TRAYICON
+#define ARAEPLAY_RUST_GLOBALSHORTCUTS
 #define ARAEPLAY_RUST_DYNAMICTHEME
 #define ARAEPLAY_RUST_QUEUESCHEDULE
 #define ARAEPLAY_RUST_QUEUESHARING
@@ -90,6 +91,7 @@
 #include "araeplay_desktop/src/sleep_timer.cxxqt.h"
 #include "araeplay_desktop/src/lyrics.cxxqt.h"
 #include "araeplay_desktop/src/tray.cxxqt.h"
+#include "araeplay_desktop/src/global_shortcuts.cxxqt.h"
 #include "araeplay_desktop/src/dynamic_theme.cxxqt.h"
 #include "araeplay_desktop/src/offline.cxxqt.h"
 #include "ui/shim/sortoptions.h"
@@ -884,7 +886,27 @@ public:
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GLOBALSHORTCUTS)
-// S20: the Rust class of GlobalShortcuts replaces the C++ class here.
+/// The global shortcuts of the desktop. The class is a Rust QObject; the application makes it and sets it here before it loads the QML.
+struct GlobalShortcutsRustForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::GlobalShortcuts)
+    QML_NAMED_ELEMENT(Shortcuts)
+    QML_SINGLETON
+
+public:
+    inline static Araeplay::Rust::GlobalShortcuts *instance = nullptr;
+
+    static Araeplay::Rust::GlobalShortcuts *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+/// The C++ class stays for the C++ glue and the fixture of the tests. This struct has no registration: QML sees the Rust object only.
+struct GlobalShortcutsForeign {
+    inline static Araeplay::GlobalShortcuts *instance = nullptr;
+};
 #else
 struct GlobalShortcutsForeign {
     Q_GADGET

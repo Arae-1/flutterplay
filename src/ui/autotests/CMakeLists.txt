@@ -275,3 +275,8 @@ araeplay_add_ui_test(tst_windowactivity_rs)
 araeplay_add_ui_test(tst_trayicon_rs)
 target_compile_definitions(tst_trayicon_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
 target_link_libraries(tst_trayicon_rs PRIVATE Qt6::DBus)
+
+# The port of tst_globalshortcuts to the Rust object GlobalShortcuts (S20).
+araeplay_add_ui_test(tst_globalshortcuts_rs)
+target_compile_definitions(tst_globalshortcuts_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
+target_link_libraries(tst_globalshortcuts_rs PRIVATE Qt6::DBus)

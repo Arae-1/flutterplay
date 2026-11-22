@@ -181,6 +181,12 @@ using TrayIconRegistration = TrayRustForeign;
 using TrayIconRegistration = TrayIconForeign;
 #endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GLOBALSHORTCUTS)
+using GlobalShortcutsRegistration = GlobalShortcutsRustForeign;
+#else
+using GlobalShortcutsRegistration = GlobalShortcutsForeign;
+#endif
+
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_DYNAMICTHEME)
 using DynamicThemeRegistration = DynamicThemeRustForeign;
 #else
@@ -401,7 +407,7 @@ private:
         ENTRY(SleepTimer, SleepTimerRegistration),
         ENTRY(LyricsController, LyricsRegistration),
         ENTRY(TrayIcon, TrayIconRegistration),
-        ENTRY(GlobalShortcuts, GlobalShortcutsForeign),
+        ENTRY(GlobalShortcuts, GlobalShortcutsRegistration),
         ENTRY(AppShortcuts, AppShortcutsRegistration),
         ENTRY(Search, SearchRegistration),
         ENTRY(DiscordController, DiscordRegistration),

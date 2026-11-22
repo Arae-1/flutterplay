@@ -32,4 +32,7 @@ QString trayQuitText();
 QString trayPlayingText();
 QString trayPausedText();
 QString trayArtistAndStateText(const QString &artist, const QString &state);
+
+/// Return the translated label for one global shortcut identifier, or an empty text.
+QString globalShortcutLabel(const QString &id);
 } // namespace Araeplay::Shim

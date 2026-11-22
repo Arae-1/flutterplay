@@ -21,6 +21,7 @@ fn main() {
         .file("src/mpris_link.rs")
         .file("src/notifier.rs")
         .file("src/tray.rs")
+        .file("src/global_shortcuts.rs")
         .file("src/offline.rs")
         .file("src/offline_text.rs")
         .file("src/dynamic_theme.rs")

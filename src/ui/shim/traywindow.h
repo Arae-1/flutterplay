@@ -8,6 +8,7 @@ class QWindow;
 
 namespace Araeplay::Rust
 {
+class GlobalShortcuts;
 class TrayIcon;
 } // namespace Araeplay::Rust
 
@@ -15,6 +16,9 @@ namespace Araeplay::Shim
 {
 /// Disconnect the previous window from `tray` and connect visibility and destruction signals of `window` to `tray`.
 void bindTrayWindow(Araeplay::Rust::TrayIcon *tray, QWindow *previous, QWindow *window);
+
+/// Disconnect the previous window from `shortcuts` and connect the destruction signal of `window` to `shortcuts`.
+void bindGlobalShortcutsWindow(Araeplay::Rust::GlobalShortcuts *shortcuts, QWindow *previous, QWindow *window);
 
 /// Return true when `window` is non-null, visible, and not minimized.
 bool isTrayWindowShown(const QWindow *window);

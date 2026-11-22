@@ -17,6 +17,7 @@ pub mod cover;
 pub mod discord;
 pub mod dynamic_theme;
 pub mod equalizer;
+pub mod global_shortcuts;
 pub mod group_browser;
 pub mod group_members_model;
 mod group_models;

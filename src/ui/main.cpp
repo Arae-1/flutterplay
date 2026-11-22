@@ -2,6 +2,7 @@
 #include "integration/credentialstore.h"
 #if ARAEPLAY_UI_RUST
 #include "araeplay_desktop/src/app_entry.cxx.h"
+#include "araeplay_desktop/src/global_shortcuts.cxxqt.h"
 #include "araeplay_desktop/src/mpris_link.cxxqt.h"
 #include "araeplay_desktop/src/notifier.cxxqt.h"
 #include "araeplay_desktop/src/tray.cxxqt.h"
@@ -306,9 +307,21 @@ int main(int argc, char *argv[])
     TrayIconForeign::instance = &tray;
 #endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GLOBALSHORTCUTS)
+    // S20: the Rust global shortcuts object is the QML singleton "Shortcuts".
+    Araeplay::Rust::GlobalShortcuts rustShortcuts;
+    if (!rustShortcuts.start()) {
+        qWarning().noquote() << "The service for global shortcuts is not available. The application runs without global shortcuts:"
+                             << rustShortcuts.errorMessage();
+    } else if (!rustShortcuts.isAvailable()) {
+        qInfo() << "The service for global shortcuts is not available. The application runs without global shortcuts.";
+    }
+    GlobalShortcutsRustForeign::instance = &rustShortcuts;
+#else
     // The global shortcuts have no keys until the user assigns them in the shortcut settings of the desktop.
     Araeplay::GlobalShortcuts shortcuts(std::make_unique<Araeplay::KdeShortcutRegistry>(), playback.controller());
     GlobalShortcutsForeign::instance = &shortcuts;
+#endif
 
     Araeplay::AppShortcuts appShortcuts(KSharedConfig::openConfig());
     AppShortcutsForeign::instance = &appShortcuts;
@@ -375,11 +388,21 @@ int main(int argc, char *argv[])
     // S16: the Rust sleep timer is the QML singleton "SleepTimer". The C++ timer above stays for the C++ glue and gets no shortcut.
     Araeplay::Rust::SleepTimer rustSleepTimer;
     SleepTimerRustForeign::instance = &rustSleepTimer;
-    QObject::connect(&shortcuts, &Araeplay::GlobalShortcuts::sleepTimerRequested, &rustSleepTimer, [&rustSleepTimer]() {
+#if defined(ARAEPLAY_RUST_GLOBALSHORTCUTS)
+    QObject::connect(&rustShortcuts, &Araeplay::Rust::GlobalShortcuts::sleepTimerRequested, &rustSleepTimer, [&rustSleepTimer]() {
         rustSleepTimer.toggle();
     });
 #else
+    QObject::connect(&shortcuts, &Araeplay::GlobalShortcuts::sleepTimerRequested, &rustSleepTimer, [&rustSleepTimer]() {
+        rustSleepTimer.toggle();
+    });
+#endif
+#else
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GLOBALSHORTCUTS)
+    QObject::connect(&rustShortcuts, &Araeplay::Rust::GlobalShortcuts::sleepTimerRequested, &sleepTimer, &Araeplay::SleepTimer::toggle);
+#else
     QObject::connect(&shortcuts, &Araeplay::GlobalShortcuts::sleepTimerRequested, &sleepTimer, &Araeplay::SleepTimer::toggle);
+#endif
 #endif
 
     QQmlApplicationEngine engine;
@@ -428,7 +451,11 @@ int main(int argc, char *argv[])
     std::unique_ptr<Araeplay::Shim::CloseToTray> closeToTray;
     if (mainWindow) {
         rustTray.setWindow(mainWindow);
+#if defined(ARAEPLAY_RUST_GLOBALSHORTCUTS)
+        rustShortcuts.setWindow(mainWindow);
+#else
         shortcuts.setWindow(mainWindow);
+#endif
 #if defined(ARAEPLAY_RUST_APPSETTINGS) && defined(ARAEPLAY_RUST_PLAYBACK)
         closeToTray = std::make_unique<Araeplay::Shim::CloseToTray>(mainWindow, &rustSettings, &rustTray, [&rustPlayback] {
             return rustPlayback.getGroup() && rustPlayback.getGroup()->isHost();
@@ -462,7 +489,11 @@ int main(int argc, char *argv[])
     std::unique_ptr<Araeplay::CloseToTray> closeToTray;
     if (mainWindow) {
         tray.setWindow(mainWindow);
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GLOBALSHORTCUTS)
+        rustShortcuts.setWindow(mainWindow);
+#else
         shortcuts.setWindow(mainWindow);
+#endif
         closeToTray = std::make_unique<Araeplay::CloseToTray>(mainWindow, &settings, &tray, [&playback] { return playback.quitNeedsConfirmation(); });
         QObject::connect(closeToTray.get(), &Araeplay::CloseToTray::quitRequested, &playback, &Araeplay::Playback::requestQuit, Qt::QueuedConnection);
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SESSION)
