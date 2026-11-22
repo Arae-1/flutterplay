@@ -734,15 +734,15 @@ impl Playback {
     fn play_song_list_at(self: Pin<&mut Self>, songs: &QList<QVariant>, row: i32) {
         let values: Vec<QVariant> = songs.iter().cloned().collect();
         let (indexes, start) = song_list_window(&song_gadget_ids(&values), row);
-        let ids: Vec<String> = indexes
+        let records: Vec<Song> = indexes
             .iter()
-            .map(|&index| String::from(&ffi::song_id(&values[index])))
+            .map(|&index| song_of(&values[index]))
             .collect();
-        if ids.is_empty() {
+        if records.is_empty() {
             return;
         }
-        send(Command::Play {
-            song_ids: ids,
+        send(Command::PlaySongs {
+            songs: records,
             start,
         });
     }

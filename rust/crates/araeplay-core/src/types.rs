@@ -854,9 +854,17 @@ pub enum Command {
     ForgetServer,
     /// Delete all plays of the history of the user. `Update::LibraryChanged` follows, also when the delete fails.
     ClearPlays,
+    /// Raise `Update::LibraryChanged` without a write. For a library file that changed outside the core (a test writes it directly).
+    NotifyLibraryChanged,
     /// Replace the queue with the songs (ids of the library cache) and play the song at `start`.
     Play {
         song_ids: Vec<String>,
+        start: usize,
+    },
+    /// Replace the queue with these song records and play the song at `start`. The records are used as they are; the library
+    /// is not read (C++ `Playback::playSongList`).
+    PlaySongs {
+        songs: Vec<Song>,
         start: usize,
     },
     PlayIndex(usize),

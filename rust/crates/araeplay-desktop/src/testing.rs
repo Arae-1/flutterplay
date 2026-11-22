@@ -113,8 +113,9 @@ mod ffi {
         /// Write the playlists "p1" (owner "ann") and "p2" (owner "bob").
         fn library_seed_playlists() -> bool;
         /// Send `Update::LibraryChanged` the way a sync does: the test calls it after it changed the library file.
-        /// The command ClearPlays runs its write, then the core raises LibraryChanged even when the write fails.
         fn library_notify() -> bool;
+        /// Send the command ClearPlays: the core deletes all plays, then raises LibraryChanged.
+        fn library_clear_plays() -> bool;
         /// Write the cached album list of `kind` again with the time `fetched_at_ms`: the list looks old or current to the model.
         fn home_list_age(kind: &str, fetched_at_ms: i64) -> bool;
         /// The number of albums that the cache holds for `kind`. -1 when the cache cannot be read.
@@ -952,13 +953,15 @@ fn prepare_test_app_null_audio(data_dir: &str, cache_dir: &str, wallet: &TestWal
 
 /// The player of the application with the null audio output. A player that cannot start is replaced by a silent player.
 fn null_audio_factory() -> PlayerFactory {
-    Box::new(|events| match araeplay_mpv::MpvAudioPlayer::new(&null_audio_options(), events) {
-        Ok(player) => Arc::new(player),
-        Err(error) => {
-            eprintln!("The audio player cannot start: {error}");
-            Arc::new(SilentPlayer)
-        }
-    })
+    Box::new(
+        |events| match araeplay_mpv::MpvAudioPlayer::new(&null_audio_options(), events) {
+            Ok(player) => Arc::new(player),
+            Err(error) => {
+                eprintln!("The audio player cannot start: {error}");
+                Arc::new(SilentPlayer)
+            }
+        },
+    )
 }
 
 fn null_audio_options() -> araeplay_mpv::Options {
@@ -1300,6 +1303,14 @@ fn library_seed_playlists() -> bool {
 }
 
 fn library_notify() -> bool {
+    let Some(core) = runtime::core() else {
+        return false;
+    };
+    core.send(Command::NotifyLibraryChanged);
+    true
+}
+
+fn library_clear_plays() -> bool {
     let Some(core) = runtime::core() else {
         return false;
     };

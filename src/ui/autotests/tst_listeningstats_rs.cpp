@@ -214,8 +214,8 @@ private Q_SLOTS:
         addPlays({first});
         QTRY_COMPARE(stats.getTotalPlays(), 1);
 
-        // The history page clears the plays. The page sends the command ClearPlays, which the test sends with library_notify.
-        QVERIFY(library_notify());
+        // The history page clears the plays. The page sends the command ClearPlays, which the test sends with library_clear_plays.
+        QVERIFY(library_clear_plays());
         QTRY_COMPARE(stats.getTotalPlays(), 0);
 
         PlaySpec again = s1;

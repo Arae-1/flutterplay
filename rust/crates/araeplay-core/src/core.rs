@@ -2516,8 +2516,14 @@ impl Actor {
             }
             Command::ForgetServer => self.forget_server(),
             Command::ClearPlays => self.clear_plays(),
+            Command::NotifyLibraryChanged => self.touch_library(async {}),
             Command::Play { song_ids, start } => {
                 self.start_songs(SongsAction::Play { start }, song_ids);
+            }
+            Command::PlaySongs { songs, start } => {
+                if !songs.is_empty() {
+                    self.controller.lock().play_songs(songs, start);
+                }
             }
             Command::PlayIndex(row) => self.controller.lock().play_index(row),
             Command::DismissPlayerError => self.player_error = None,
