@@ -165,6 +165,7 @@ impl Annotations {
 
     /// The marks of one call: the name, the error text is cleared, the copies change, and the command goes to the core.
     fn mark(mut self: Pin<&mut Self>, kind: ItemKind, id: &str, name: String) {
+        crate::qt_support::marks::remember_name(kind, id, &name);
         self.as_mut()
             .rust_mut()
             .get_mut()

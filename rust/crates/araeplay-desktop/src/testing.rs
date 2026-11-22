@@ -95,6 +95,14 @@ mod ffi {
         fn library_seed_songs(first: i32, count: i32, album_id: &str, starred: bool) -> bool;
         /// Write one song (number n, the id "s%04d") with its album, its star, and its rating.
         fn library_seed_song(number: i32, album_id: &str, starred: bool, rating: i32) -> bool;
+        /// Write one custom song into the library cache with explicit fields.
+        fn library_seed_custom_song(
+            id: &str,
+            title: &str,
+            artist: &str,
+            album: &str,
+            cover_art_id: &str,
+        ) -> bool;
         /// Set the bit rate (kilobits per second) of the cached song `song_id`. The other values of the song stay.
         fn library_seed_song_bit_rate(song_id: &str, bit_rate: i32) -> bool;
         /// Write the album "a1" named "Blue".
@@ -1176,6 +1184,31 @@ fn library_seed_song(number: i32, album_id: &str, starred: bool, rating: i32) ->
         return false;
     };
     let songs = [test_song(number, album_id, starred, rating)];
+    store
+        .next_generation()
+        .and_then(|generation| store.upsert_songs(&songs, generation))
+        .is_ok()
+}
+
+fn library_seed_custom_song(
+    id: &str,
+    title: &str,
+    artist: &str,
+    album: &str,
+    cover_art_id: &str,
+) -> bool {
+    let Some(mut store) = open_library() else {
+        return false;
+    };
+    let songs = [Song {
+        id: id.to_owned(),
+        title: title.to_owned(),
+        artist_name: artist.to_owned(),
+        album_name: album.to_owned(),
+        cover_art_id: cover_art_id.to_owned(),
+        duration_ms: 20_000,
+        ..Song::default()
+    }];
     store
         .next_generation()
         .and_then(|generation| store.upsert_songs(&songs, generation))

@@ -3,9 +3,11 @@
 //!
 //! A listener runs on the thread of the publisher. A listener of a Qt object only queues a call on its own thread, so it never waits.
 
+use std::collections::HashMap;
 use std::sync::Mutex;
 
 use araeplay_desktop_logic::annotations::MarkApplied;
+use araeplay_types::ItemKind;
 
 type Listener = Box<dyn Fn(&MarkApplied) + Send + Sync>;
 
@@ -18,6 +20,38 @@ static LISTENERS: Mutex<Listeners> = Mutex::new(Listeners {
     next: 0,
     list: Vec::new(),
 });
+
+static ITEM_NAMES: Mutex<Option<HashMap<(u8, String), String>>> = Mutex::new(None);
+
+fn kind_key(kind: ItemKind) -> u8 {
+    match kind {
+        ItemKind::Song => 0,
+        ItemKind::Album => 1,
+        ItemKind::Artist => 2,
+    }
+}
+
+/// Store the display name of a marked item so `Notifier` can format failure texts.
+pub fn remember_name(kind: ItemKind, id: &str, name: &str) {
+    if id.is_empty() || name.is_empty() {
+        return;
+    }
+    let mut guard = ITEM_NAMES
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let map = guard.get_or_insert_with(HashMap::new);
+    map.insert((kind_key(kind), id.to_owned()), name.to_owned());
+}
+
+/// Read the last stored display name of an item, if any.
+pub fn lookup_name(kind: ItemKind, id: &str) -> Option<String> {
+    let guard = ITEM_NAMES
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    guard
+        .as_ref()
+        .and_then(|map| map.get(&(kind_key(kind), id.to_owned())).cloned())
+}
 
 fn listeners() -> std::sync::MutexGuard<'static, Listeners> {
     LISTENERS

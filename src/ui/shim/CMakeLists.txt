@@ -54,6 +54,7 @@ araeplay_add_module(shim
         queueschedule.cpp
         queuesharing.cpp
         grouptexts.cpp
+        notifier.cpp
         offlinetexts.cpp
         offlinecontrollerparts.cpp
     PUBLIC_LIBS

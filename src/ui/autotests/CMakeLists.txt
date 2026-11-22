@@ -263,3 +263,10 @@ target_compile_definitions(tst_groupplayback_rs PRIVATE ARAEPLAY_CONTRACT_DIR="$
 
 # The port of tst_groupglue to the Rust objects: the Rust device and a peer of the C++ group code (groupdevice.h).
 araeplay_add_ui_test(tst_groupglue_rs)
+
+# The ports of tst_mpris, tst_notifier, and tst_windowactivity to the Rust objects MprisLink, Notifier, and WindowActivity (S18).
+araeplay_add_ui_test(tst_mpris_rs)
+target_link_libraries(tst_mpris_rs PRIVATE Qt6::DBus)
+araeplay_add_ui_test(tst_notifier_rs)
+target_link_libraries(tst_notifier_rs PRIVATE Qt6::DBus)
+araeplay_add_ui_test(tst_windowactivity_rs)

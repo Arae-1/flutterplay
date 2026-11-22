@@ -2,6 +2,8 @@
 #include "integration/credentialstore.h"
 #if ARAEPLAY_UI_RUST
 #include "araeplay_desktop/src/app_entry.cxx.h"
+#include "araeplay_desktop/src/mpris_link.cxxqt.h"
+#include "araeplay_desktop/src/notifier.cxxqt.h"
 #endif
 #include "ui/glue/annotations.h"
 #include "ui/glue/appshortcuts.h"
@@ -306,12 +308,31 @@ int main(int argc, char *argv[])
 
     // Notifications for new songs and for errors. No notification for a song while the user works in a window of the application.
     Araeplay::WindowActivity windowActivity;
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SESSION)
+    // S18: the Rust Notifier reads core updates and sends notifications over D-Bus.
+    Araeplay::Rust::Notifier rustNotifier;
+    if (!rustNotifier.start()) {
+        qWarning().noquote() << "The player runs without desktop notifications:" << rustNotifier.errorMessage();
+    }
+#if defined(ARAEPLAY_RUST_APPSETTINGS)
+    rustNotifier.setNotifyOnSongChange(rustSettings.notifyOnSongChangeValue());
+    QObject::connect(&rustSettings, &Araeplay::Rust::AppSettings::notifyOnSongChangeChanged, &rustNotifier, [&rustSettings, &rustNotifier]() {
+        rustNotifier.setNotifyOnSongChange(rustSettings.notifyOnSongChangeValue());
+    });
+#else
+    rustNotifier.setNotifyOnSongChange(settings.notifyOnSongChange());
+    QObject::connect(&settings, &Araeplay::AppSettings::notifyOnSongChangeChanged, &rustNotifier, [&settings, &rustNotifier]() {
+        rustNotifier.setNotifyOnSongChange(settings.notifyOnSongChange());
+    });
+#endif
+#else
     Araeplay::Notifier notifier(&playback,
                                 &session,
                                 &annotations,
                                 &settings,
                                 &windowActivity,
                                 std::make_unique<Araeplay::KdeNotificationSender>());
+#endif
 
     // The events of a group: a message in the window while a window is active, else a notification.
     Araeplay::GroupNotifier groupNotifier(playback.group(), &settings, &windowActivity, std::make_unique<Araeplay::KdeNotificationSender>());
@@ -365,6 +386,17 @@ int main(int argc, char *argv[])
     engine.loadFromModule("local.arae.araeplay.app", "Main");
 
     // The media player interface for the desktop. When the bus or the name is not available, the player runs without it.
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SESSION)
+    Araeplay::Rust::MprisLink rustMpris;
+    if (!rustMpris.start()) {
+        qWarning().noquote() << "The player runs without MPRIS:" << rustMpris.errorMessage();
+    }
+#if defined(ARAEPLAY_RUST_PLAYBACK)
+    QObject::connect(&rustMpris, &Araeplay::Rust::MprisLink::quitRequested, &rustPlayback, &Araeplay::Rust::Playback::requestQuit);
+#else
+    QObject::connect(&rustMpris, &Araeplay::Rust::MprisLink::quitRequested, &playback, &Araeplay::Playback::requestQuit);
+#endif
+#else
     Araeplay::Mpris mpris(&playback, &session);
     Araeplay::MprisExporter mprisExporter(&mpris, QDBusConnection::sessionBus());
     QString mprisError;
@@ -372,6 +404,7 @@ int main(int argc, char *argv[])
         qWarning().noquote() << "The player runs without MPRIS:" << mprisError;
     }
     QObject::connect(&mpris, &Araeplay::Mpris::quitRequested, &playback, &Araeplay::Playback::requestQuit);
+#endif
 
     // The application has one main window. It is the only root object.
     QWindow *mainWindow = nullptr;
@@ -386,7 +419,11 @@ int main(int argc, char *argv[])
         shortcuts.setWindow(mainWindow);
         closeToTray = std::make_unique<Araeplay::CloseToTray>(mainWindow, &settings, &tray, [&playback] { return playback.quitNeedsConfirmation(); });
         QObject::connect(closeToTray.get(), &Araeplay::CloseToTray::quitRequested, &playback, &Araeplay::Playback::requestQuit, Qt::QueuedConnection);
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SESSION)
+        QObject::connect(&rustMpris, &Araeplay::Rust::MprisLink::raiseRequested, &tray, &Araeplay::TrayIcon::showWindow);
+#else
         QObject::connect(&mpris, &Araeplay::Mpris::raiseRequested, &tray, &Araeplay::TrayIcon::showWindow);
+#endif
         QObject::connect(&tray, &Araeplay::TrayIcon::settingsRequested, mainWindow, [mainWindow]() {
             QMetaObject::invokeMethod(mainWindow, "openSettings", Q_ARG(QString, QString()));
         });

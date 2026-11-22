@@ -72,4 +72,35 @@ QString text(std::uint8_t id, const QString &detail, std::int32_t number)
         return {};
     }
 }
+
+QString notifierPlaybackFailedTitle()
+{
+    return i18nc("@title:notification", "Playback failed");
+}
+
+QString notifierChangeNotSavedTitle()
+{
+    return i18nc("@title:notification", "The change was not saved");
+}
+
+QString notifierServerDidNotAnswerTitle()
+{
+    return i18nc("@title:notification", "The server did not answer");
+}
+
+QString notifierCannotPlayText(const QString &detail)
+{
+    return i18nc("@info", "This song cannot be played: %1", detail);
+}
+
+QString notifierStarFailedText(bool starred, const QString &name, const QString &reason)
+{
+    return starred ? i18nc("@info %1 is the name of a song, an album, or an artist; %2 is the reason", "\"%1\" could not be added to the favorites: %2", name, reason)
+                   : i18nc("@info %1 is the name of a song, an album, or an artist; %2 is the reason", "\"%1\" could not be removed from the favorites: %2", name, reason);
+}
+
+QString notifierRatingFailedText(const QString &name, const QString &reason)
+{
+    return i18nc("@info %1 is the name of a song; %2 is the reason", "The rating of \"%1\" could not be saved: %2", name, reason);
+}
 } // namespace Araeplay::Shim

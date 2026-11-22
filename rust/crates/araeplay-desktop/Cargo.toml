@@ -33,6 +33,7 @@ cxx-qt.workspace = true
 cxx-qt-lib = { workspace = true, features = ["qt_gui"] }
 rand.workspace = true
 tokio.workspace = true
+zbus = { workspace = true, features = ["tokio", "service", "proxy"] }
 
 [build-dependencies]
 cxx-qt-build.workspace = true
