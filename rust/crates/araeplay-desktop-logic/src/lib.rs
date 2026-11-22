@@ -22,7 +22,8 @@
 //! - `sleep_timer`: the texts and the kinds of the sleep timer, from its state,
 //! - `search`: when a search of the library changes its results (the server changed),
 //! - `song_query`: the query of the songs of a list,
-//! - `visualiser`: the settings, the timer rules, and the picture data of the visualiser.
+//! - `visualiser`: the settings, the timer rules, and the picture data of the visualiser,
+//! - `visualiser_geometry`: the triangles of the pictures of the visualiser.
 
 pub mod annotations;
 pub mod app_shortcuts;
@@ -59,3 +60,4 @@ pub mod song_query;
 pub mod sort_options;
 pub mod stream_format;
 pub mod visualiser;
+pub mod visualiser_geometry;

@@ -106,6 +106,8 @@ target_compile_definitions(tst_sleeptimer_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CM
 # The port of tst_visualisercontroller to the Rust object VisualiserController (crate araeplay_desktop, src/visualiser.rs), and its contract.
 araeplay_add_ui_test(tst_visualisercontroller_rs)
 target_compile_definitions(tst_visualisercontroller_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
+# The port of tst_visualisergeometry to the Rust rules of the triangles (crate araeplay_desktop, src/visualiser_geometry.rs).
+araeplay_add_ui_test(tst_visualisergeometry_rs)
 # The Rust lyrics object (S17). The window cases stop at the window steps (slice S29).
 araeplay_add_ui_test(tst_lyricscontroller_rs)
 target_compile_definitions(tst_lyricscontroller_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
