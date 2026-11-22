@@ -753,8 +753,8 @@ impl Playback {
 
     fn play_song(self: Pin<&mut Self>, song: &QVariant) {
         if ffi::is_song(song) {
-            send(Command::Play {
-                song_ids: vec![String::from(&ffi::song_id(song))],
+            send(Command::PlaySongs {
+                songs: vec![song_of(song)],
                 start: 0,
             });
         }
