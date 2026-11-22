@@ -72,7 +72,7 @@ pub(crate) mod ffi {
         #[qproperty(i32, current_index, READ = current_index_value, NOTIFY = current_index_changed)]
         #[qproperty(bool, shuffle, READ = shuffle_value, WRITE = set_shuffle, NOTIFY = shuffle_changed)]
         #[qproperty(PlayQueueModelRepeatMode, repeat, READ = repeat_value, WRITE = set_repeat, NOTIFY = repeat_changed)]
-        #[qproperty(*mut PlaybackModes, modes, READ)]
+        #[qproperty(*mut PlaybackModes, modes, READ, CONSTANT)]
         type PlayQueueModel = super::PlayQueueModelRust;
 
         #[qsignal]
