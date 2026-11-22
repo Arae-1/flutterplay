@@ -3,6 +3,7 @@
 //! The crate `araeplay_desktop` holds the cxx-qt objects. A test binary of that crate cannot link, because the objects need the C++ glue
 //! that only the CMake build links. So the rules that do not need Qt live here, and `cargo test` checks them:
 //!
+//! - `app_settings`: the stored settings of the application, the defaults, the limits, and the file rules,
 //! - `app_shortcuts`: the actions, the defaults, and the conflicts of the shortcuts,
 //! - `backend`: the texts, the view, and the signals of `Backend` and its parts, and the small value helpers of the session,
 //! - `runtime`: the core, the update stream, and the pump thread,
@@ -30,6 +31,7 @@
 //! - `visualiser_geometry`: the triangles of the pictures of the visualiser.
 
 pub mod annotations;
+pub mod app_settings;
 pub mod app_shortcuts;
 pub mod backend;
 pub mod bookmarks;
