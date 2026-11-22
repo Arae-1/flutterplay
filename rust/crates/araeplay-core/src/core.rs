@@ -1262,6 +1262,7 @@ impl Actor {
             latency_offset_ms: group.latency_offset_ms(),
             other_server_suspected: group.other_server_suspected(),
             current_item_id: session.current_item_id,
+            upcoming_item_id: session.upcoming_item_id,
             playing: session.playing,
             members: session
                 .members

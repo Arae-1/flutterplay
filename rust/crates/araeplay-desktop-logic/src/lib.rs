@@ -10,7 +10,9 @@
 //! - `rows`: how a `ListDiff` changes the rows of a model, and in which order the model tells Qt,
 //! - `fields`: the names and values of the fields of a song, an album, and an artist,
 //! - `group_browser`: the roles and the changes of the list of the groups on the network,
+//! - `group_models`: the roles and the values of the lists of a group (members, queue, suggestions),
 //! - `group_notifier`: the rules and the rate limit of the notifications of a group,
+//! - `group_playback`: the changes of the properties of the group object, and the limits of the offset,
 //! - `history`: the rules of the model of the play history,
 //! - `home_album_list`: when an album list of the Home page is current,
 //! - `sort_options`: the fields, the texts, and the orders of the sort menus,
@@ -33,7 +35,9 @@ pub mod dynamic_theme;
 pub mod equalizer;
 pub mod fields;
 pub mod group_browser;
+pub mod group_models;
 pub mod group_notifier;
+pub mod group_playback;
 pub mod history;
 pub mod home_album_list;
 pub mod library_model;

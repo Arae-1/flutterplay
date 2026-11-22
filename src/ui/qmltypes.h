@@ -45,6 +45,7 @@
 #define ARAEPLAY_RUST_GROUPTEXT
 #define ARAEPLAY_RUST_GROUPBROWSER
 #define ARAEPLAY_RUST_GROUPNOTIFIER
+#define ARAEPLAY_RUST_GROUPPLAYBACK
 
 // The headers that cxx-qt writes for the Rust objects (crate araeplay_desktop).
 #include "araeplay_desktop/src/backend.cxxqt.h"
@@ -56,6 +57,7 @@
 #include "araeplay_desktop/src/search.cxxqt.h"
 #include "araeplay_desktop/src/group_text.cxxqt.h"
 #include "araeplay_desktop/src/group_browser.cxxqt.h"
+#include "araeplay_desktop/src/group_playback.cxxqt.h"
 #include "araeplay_desktop/src/group_notifier.cxxqt.h"
 #include "araeplay_desktop/src/listening_stats.cxxqt.h"
 #include "araeplay_desktop/src/play_history_core.cxxqt.h"
@@ -1068,7 +1070,15 @@ struct SortOptionsForeign {
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GROUPPLAYBACK)
-// S23: the Rust class of GroupPlayback replaces the C++ class here.
+/// The group playing object belongs to the playback object. The class is a Rust object. QML sees the enum "Role" through the shim
+/// GroupPlaybackEnums.
+struct GroupPlaybackForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::GroupPlayback)
+    QML_NAMED_ELEMENT(GroupPlayback)
+    QML_EXTENDED(Araeplay::GroupPlaybackEnums)
+    QML_UNCREATABLE("The group belongs to the playback object.")
+};
 #else
 /// The group playing object belongs to the playback object. The name gives QML the enum of the roles.
 struct GroupPlaybackForeign {

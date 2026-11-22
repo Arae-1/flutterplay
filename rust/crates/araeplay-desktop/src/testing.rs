@@ -206,6 +206,33 @@ mod ffi {
         /// Send the state of the group, as the core does: the role (0 none, 1 host, 2 member), whether the device is in a group, and the
         /// mode (1 everyone controls, 2 the host controls).
         fn group_feed_state(role: i32, in_group: bool, mode: i32);
+        /// Send the state of the group with the values of the flags and the texts of the properties of `GroupPlayback`. `repeat` is 0 off,
+        /// 1 all, 2 one. The group is in a group with the role "member".
+        #[allow(clippy::too_many_arguments)]
+        fn group_feed_flags(
+            joining: bool,
+            reconnecting: bool,
+            available: bool,
+            can_control: bool,
+            muted: bool,
+            latency_offset_ms: i32,
+            other_server_suspected: bool,
+            shuffle: bool,
+            repeat: i32,
+            group_name: &str,
+            join_key: &str,
+        );
+        /// Send the state of the group with its lists, as the core does. `members` has the rows "memberId|name", `queue` has the rows
+        /// "itemId|songId|title|artist|album|addedBy|durationMs", and `suggestions` has the rows "suggestionId|memberId|memberName|songId|
+        /// title|artist|album". `self_id`, `current`, and `upcoming` are the member id of this device, the current item, and the upcoming item.
+        fn group_feed_lists(
+            self_id: u32,
+            current: u64,
+            upcoming: u64,
+            members: Vec<String>,
+            queue: Vec<String>,
+            suggestions: Vec<String>,
+        );
         /// Send an event of the group, as the core does. `kind` names the event. `first` and `second` are the texts, `number` is the
         /// number of the enum or the count. The kinds: "memberJoined" (first: name), "memberLeft" (first), "suggestionAdded" (first: member,
         /// second: title), "suggestionResolved" (first: member, second: title, number: 1 accepted, 2 rejected, 3 withdrawn), "notice"
@@ -214,6 +241,84 @@ mod ffi {
         /// Returns false for an unknown kind.
         fn group_feed_event(kind: &str, first: &str, second: &str, number: i32) -> bool;
     }
+}
+
+fn group_song_of(
+    song_id: &str,
+    title: &str,
+    artist: &str,
+    album: &str,
+    duration: &str,
+) -> araeplay_core::GroupSong {
+    araeplay_core::GroupSong {
+        song_id: song_id.to_owned(),
+        title: title.to_owned(),
+        artist: artist.to_owned(),
+        album: album.to_owned(),
+        duration_ms: duration.parse().unwrap_or(0),
+    }
+}
+
+fn group_feed_lists(
+    self_id: u32,
+    current: u64,
+    upcoming: u64,
+    members: Vec<String>,
+    queue: Vec<String>,
+    suggestions: Vec<String>,
+) {
+    let fields = |row: &String| row.split('|').map(str::to_owned).collect::<Vec<_>>();
+    let members = members
+        .iter()
+        .filter_map(|row| {
+            let parts = fields(row);
+            let [id, name] = parts.as_slice() else {
+                return None;
+            };
+            Some(araeplay_core::GroupMember {
+                member_id: id.parse().ok()?,
+                name: name.clone(),
+            })
+        })
+        .collect();
+    let queue = queue
+        .iter()
+        .filter_map(|row| {
+            let parts = fields(row);
+            let [id, song, title, artist, album, added_by, duration] = parts.as_slice() else {
+                return None;
+            };
+            Some(araeplay_core::GroupQueueItem {
+                item_id: id.parse().ok()?,
+                song: group_song_of(song, title, artist, album, duration),
+                added_by: added_by.clone(),
+            })
+        })
+        .collect();
+    let suggestions = suggestions
+        .iter()
+        .filter_map(|row| {
+            let parts = fields(row);
+            let [id, member_id, member_name, song, title, artist, album] = parts.as_slice() else {
+                return None;
+            };
+            Some(araeplay_core::GroupSuggestion {
+                suggestion_id: id.parse().ok()?,
+                member_id: member_id.parse().ok()?,
+                member_name: member_name.clone(),
+                song: group_song_of(song, title, artist, album, "0"),
+            })
+        })
+        .collect();
+    global().dispatch(&Update::Group(araeplay_core::GroupState {
+        self_id,
+        current_item_id: current,
+        upcoming_item_id: upcoming,
+        members,
+        queue,
+        suggestions,
+        ..araeplay_core::GroupState::default()
+    }));
 }
 
 fn group_role_of(number: i32) -> araeplay_core::GroupRole {
@@ -247,6 +352,42 @@ fn group_error_of(number: i32) -> araeplay_core::GroupError {
     .get(usize::try_from(number).unwrap_or(usize::MAX))
     .copied()
     .unwrap_or(E::None)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn group_feed_flags(
+    joining: bool,
+    reconnecting: bool,
+    available: bool,
+    can_control: bool,
+    muted: bool,
+    latency_offset_ms: i32,
+    other_server_suspected: bool,
+    shuffle: bool,
+    repeat: i32,
+    group_name: &str,
+    join_key: &str,
+) {
+    global().dispatch(&Update::Group(araeplay_core::GroupState {
+        role: araeplay_core::GroupRole::Member,
+        in_group: true,
+        joining,
+        reconnecting,
+        available,
+        can_control,
+        muted,
+        latency_offset_ms,
+        other_server_suspected,
+        shuffle,
+        repeat: match repeat {
+            1 => RepeatMode::All,
+            2 => RepeatMode::One,
+            _ => RepeatMode::Off,
+        },
+        group_name: group_name.to_owned(),
+        join_key: join_key.to_owned(),
+        ..araeplay_core::GroupState::default()
+    }));
 }
 
 fn group_feed_state(role: i32, in_group: bool, mode: i32) {

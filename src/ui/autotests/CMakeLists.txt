@@ -219,3 +219,11 @@ target_compile_definitions(tst_groupbrowser_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${
 # The port of tst_groupnotifier to the Rust object GroupNotifier (crate araeplay_desktop, module group_notifier). The events come from the hooks in testing.rs.
 araeplay_add_ui_test(tst_groupnotifier_rs)
 target_compile_definitions(tst_groupnotifier_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
+
+# The three list models of a group (crate araeplay_desktop, modules group_members_model, group_queue_model, group_suggestions_model).
+araeplay_add_ui_test(tst_groupmodels_rs)
+target_compile_definitions(tst_groupmodels_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
+
+# The Rust object GroupPlayback (crate araeplay_desktop, module group_playback): the properties, the signals, and the contract.
+araeplay_add_ui_test(tst_groupplayback_rs)
+target_compile_definitions(tst_groupplayback_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")

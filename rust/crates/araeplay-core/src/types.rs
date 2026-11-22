@@ -601,6 +601,8 @@ pub struct GroupState {
     /// Member: the probe at the join says that the group may use another server.
     pub other_server_suspected: bool,
     pub current_item_id: u64,
+    /// The item that plays after the current one, and that every device loads early (gapless). 0 when there is none.
+    pub upcoming_item_id: u64,
     pub playing: bool,
     pub members: Vec<GroupMember>,
     pub queue: Vec<GroupQueueItem>,
@@ -627,6 +629,7 @@ impl Default for GroupState {
             latency_offset_ms: 0,
             other_server_suspected: false,
             current_item_id: 0,
+            upcoming_item_id: 0,
             playing: false,
             members: Vec::new(),
             queue: Vec::new(),

@@ -7,6 +7,7 @@
 // names the class with QML_EXTENDED. The static_asserts tie the values of the class to the values of the Rust enum.
 #include "araeplay_desktop/src/backend.cxxqt.h"
 #include "araeplay_desktop/src/group_browser.cxxqt.h"
+#include "araeplay_desktop/src/group_playback.cxxqt.h"
 #include "araeplay_desktop/src/playback_modes.cxxqt.h"
 #include "araeplay_desktop/src/play_queue_model.cxxqt.h"
 #include "araeplay_desktop/src/listening_stats.cxxqt.h"
@@ -203,4 +204,27 @@ public:
 static_assert(int(GroupBrowserEnums::Availability::Joinable) == int(Rust::GroupBrowser::GroupBrowserAvailability::Joinable));
 static_assert(int(GroupBrowserEnums::Availability::VersionMismatch) == int(Rust::GroupBrowser::GroupBrowserAvailability::VersionMismatch));
 static_assert(int(GroupBrowserEnums::Availability::Locked) == int(Rust::GroupBrowser::GroupBrowserAvailability::Locked));
+
+/// The enums of GroupPlayback as QML sees them.
+class GroupPlaybackEnums : public QObject
+{
+    Q_OBJECT
+
+public:
+    enum class Role {
+        None,
+        Host,
+        Member,
+    };
+    Q_ENUM(Role)
+
+    explicit GroupPlaybackEnums(QObject *parent = nullptr)
+        : QObject(parent)
+    {
+    }
+};
+
+static_assert(int(GroupPlaybackEnums::Role::None) == int(Rust::GroupPlayback::GroupPlaybackRole::None));
+static_assert(int(GroupPlaybackEnums::Role::Host) == int(Rust::GroupPlayback::GroupPlaybackRole::Host));
+static_assert(int(GroupPlaybackEnums::Role::Member) == int(Rust::GroupPlayback::GroupPlaybackRole::Member));
 } // namespace Araeplay

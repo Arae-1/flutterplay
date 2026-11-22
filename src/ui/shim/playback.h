@@ -17,10 +17,10 @@
 namespace Araeplay
 {
 class Playback;
-class GroupPlayback;
 namespace Rust
 {
 class Playback;
+class GroupPlayback;
 class PlaybackController;
 class PlayQueueModel;
 class PlaybackModes;
@@ -46,6 +46,8 @@ Rust::SongLinks *makeSongLinks(Rust::Playback *parent, Rust::PlaybackController 
 /// The times of the queue and the sharing of the queue. Both read the core updates themselves; the makers only set the parent.
 Rust::QueueSchedule *makeQueueSchedule(Rust::Playback *parent);
 Rust::QueueSharing *makeQueueSharing(Rust::Playback *parent);
+/// The group of the playback object. It makes its models and its browser, and it takes the updates of the core by itself.
+Rust::GroupPlayback *makeGroupPlayback(Rust::Playback *parent);
 
 /// True when the value is a Song (a gadget of the library, or of a group).
 bool isSong(const QVariant &value);
@@ -78,6 +80,3 @@ void traceCoverShown();
 void quitApplication();
 } // namespace Shim
 } // namespace Araeplay
-
-// The group is not ported yet (S23). Rust holds the pointer as an opaque pointer, so the property has its type name.
-Q_DECLARE_OPAQUE_POINTER(Araeplay::GroupPlayback *)

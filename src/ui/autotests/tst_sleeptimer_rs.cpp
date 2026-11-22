@@ -50,7 +50,7 @@ constexpr int waitMs = 15'000;
 constexpr int tickMs = 5'000;
 
 using SleepMode = Rust::SleepTimer::SleepTimerMode;
-using RepeatMode = Rust::PlayQueueModel::PlayQueueModelRepeatMode;
+using QueueRepeatMode = Rust::PlayQueueModel::PlayQueueModelRepeatMode;
 
 Song song(const QString &id, const QString &albumId = QStringLiteral("al0-0"))
 {
@@ -442,7 +442,7 @@ private Q_SLOTS:
         QVERIFY(server.start());
         Fixture f;
         makeFixture(server, f);
-        f.playback->getQueue()->setRepeat(RepeatMode::RepeatAll);
+        f.playback->getQueue()->setRepeat(QueueRepeatMode::RepeatAll);
         playList(f, {
                         song(QStringLiteral("s0-0-0"), QStringLiteral("al0-0")),
                         song(QStringLiteral("s0-1-0"), QStringLiteral("al0-1")),

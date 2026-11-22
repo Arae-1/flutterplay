@@ -41,10 +41,11 @@ use crate::runtime;
 use crate::search::block_on_core;
 use ffi::{
     Equalizer, GroupPlayback, PlayQueueModel, PlaybackController, QueueSchedule, QueueSharing,
-    ReplayGain, SongLinks, cannot_play_text, make_equalizer, make_play_queue_model,
-    make_playback_controller, make_playback_modes, make_queue_schedule, make_queue_sharing,
-    make_replay_gain, make_song_links, no_similar_songs_text, no_song_can_play_text,
-    not_available_offline_text, offline_skipped_text, similar_songs_failed_text,
+    ReplayGain, SongLinks, cannot_play_text, make_equalizer, make_group_playback,
+    make_play_queue_model, make_playback_controller, make_playback_modes, make_queue_schedule,
+    make_queue_sharing, make_replay_gain, make_song_links, no_similar_songs_text,
+    no_song_can_play_text, not_available_offline_text, offline_skipped_text,
+    similar_songs_failed_text,
 };
 
 #[cxx_qt::bridge]
@@ -88,8 +89,8 @@ pub(crate) mod ffi {
         include!("araeplay_desktop/src/queue_sharing.cxxqt.h");
         #[namespace = "Araeplay::Rust"]
         type QueueSharing;
-        include!("ui/shim/playback.h");
-        #[namespace = "Araeplay"]
+        include!("araeplay_desktop/src/group_playback.cxxqt.h");
+        #[namespace = "Araeplay::Rust"]
         type GroupPlayback;
     }
 
@@ -114,6 +115,8 @@ pub(crate) mod ffi {
         unsafe fn makeQueueSharing(parent: *mut Playback) -> *mut QueueSharing;
         #[rust_name = "make_replay_gain"]
         unsafe fn makeReplayGain(parent: *mut Playback) -> *mut ReplayGain;
+        #[rust_name = "make_group_playback"]
+        unsafe fn makeGroupPlayback(parent: *mut Playback) -> *mut GroupPlayback;
         #[rust_name = "make_song_links"]
         unsafe fn makeSongLinks(
             parent: *mut Playback,
@@ -259,7 +262,7 @@ pub use ffi::Playback;
 pub struct PlaybackRust {
     controller: *mut PlaybackController,
     queue: *mut PlayQueueModel,
-    /// The group is not ported yet (S23). It stays null, as the C++ class has it before the group starts.
+    /// The group of this device. The object is always there, also when the device is in no group.
     group: *mut GroupPlayback,
     /// The times of the queue and the sharing of the queue: children of the player.
     schedule: *mut QueueSchedule,
@@ -811,7 +814,7 @@ impl cxx_qt::Initialize for Playback {
         };
         // SAFETY: `this` is the object in its constructor. The children are made as its children, as the C++ class makes its objects.
         // The modes first: the queue holds them. Each child sets its command forwarder and takes the updates of the core (C++ makers).
-        let (controller, queue, schedule, sharing, equalizer, replay_gain, current_links) = unsafe {
+        let (controller, queue, schedule, sharing, equalizer, replay_gain, current_links, group) = unsafe {
             let modes = make_playback_modes(this);
             let controller = make_playback_controller(this);
             (
@@ -822,6 +825,7 @@ impl cxx_qt::Initialize for Playback {
                 make_equalizer(this),
                 make_replay_gain(this),
                 make_song_links(this, controller),
+                make_group_playback(this),
             )
         };
         let registration = subscribe(self.qt_thread(), playback_delta, apply_feeds);
@@ -834,6 +838,7 @@ impl cxx_qt::Initialize for Playback {
         state.equalizer = equalizer;
         state.replay_gain = replay_gain;
         state.current_links = current_links;
+        state.group = group;
         state.lists = Some(lists);
         state.registration = Some(registration);
     }

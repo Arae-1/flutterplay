@@ -476,9 +476,5 @@ private:
 };
 } // namespace Araeplay
 
-Q_DECLARE_METATYPE(Araeplay::GroupMode)
-Q_DECLARE_METATYPE(Araeplay::RepeatMode)
-Q_DECLARE_METATYPE(Araeplay::CommandResult)
-Q_DECLARE_METATYPE(Araeplay::Notice)
-Q_DECLARE_METATYPE(Araeplay::Suggestion)
-Q_DECLARE_METATYPE(Araeplay::SuggestionEnd)
+// The metatype declarations of the signals are in the shim header. The Rust object GroupPlayback uses them too.
+#include "ui/shim/groupmeta.h"
