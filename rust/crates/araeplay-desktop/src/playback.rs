@@ -92,6 +92,9 @@ pub(crate) mod ffi {
         include!("araeplay_desktop/src/group_playback.cxxqt.h");
         #[namespace = "Araeplay::Rust"]
         type GroupPlayback;
+        /// True when this device hosts the group (the quit then needs a confirmation).
+        #[cxx_name = "isHost"]
+        fn is_host(self: &GroupPlayback) -> bool;
     }
 
     // The functions of the C++ shim (ui/shim/playback.h): the makers of the children, the texts, and the song values.
@@ -181,7 +184,7 @@ pub(crate) mod ffi {
         fn message(self: Pin<&mut Playback>, text: &QString);
         #[qsignal]
         fn error_changed(self: Pin<&mut Playback>);
-        /// Emitted when a group of this device needs a confirmation of the quit. A group is not ported yet (S23), so it is not emitted.
+        /// Emitted when this device hosts a group and the user asks to quit: the group ends with the host, so the user confirms first.
         #[qsignal]
         fn quit_confirmation_requested(self: Pin<&mut Playback>);
         #[qsignal]
@@ -799,10 +802,18 @@ impl Playback {
         ffi::trace_cover_shown();
     }
 
-    /// The quit. The group that ends with the quit is not ported yet (S23), so the quit always runs. The core writes its state when the
-    /// application ends (`AppEntry::shutdown`).
-    fn request_quit(self: Pin<&mut Self>) {
-        ffi::quit_application();
+    /// The quit. The host of a group asks for a confirmation first, because the group ends with the host (the signal
+    /// `quitConfirmationRequested`). Any other device quits at once. The core writes its state when the application ends
+    /// (`AppEntry::shutdown`).
+    fn request_quit(mut self: Pin<&mut Self>) {
+        let group = self.rust().group;
+        // SAFETY: the group is a child of this object and lives as long as it. The pointer is null only before the constructor ends.
+        let hosting = !group.is_null() && unsafe { (*group).is_host() };
+        if hosting {
+            self.as_mut().quit_confirmation_requested();
+        } else {
+            ffi::quit_application();
+        }
     }
 }
 

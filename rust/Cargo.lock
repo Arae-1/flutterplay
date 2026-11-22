@@ -113,6 +113,7 @@ dependencies = [
  "araeplay_core",
  "araeplay_cxx_unify",
  "araeplay_desktop_logic",
+ "araeplay_group_discovery",
  "araeplay_mpv",
  "araeplay_offline",
  "araeplay_platform",

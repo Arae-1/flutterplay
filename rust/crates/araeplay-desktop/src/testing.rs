@@ -224,6 +224,13 @@ mod ffi {
         /// The ids of the songs of a playlist in the library cache, in order, separated by new lines.
         fn library_playlist_songs(playlist_id: &str) -> String;
 
+        /// A group on the network appears for the browser of the test platform (the discovery of the test platform is a fake). The row
+        /// is "key|name|hostName|address|port|memberCount|locked" (locked: 0 or 1). A key that is there already gives a new value.
+        fn group_browser_find(row: &str) -> bool;
+        /// The group with the key leaves the network.
+        fn group_browser_remove(key: &str);
+        /// The number of times that the core started the search of the test platform since the last call of `group_browser_starts`.
+        fn group_browser_starts() -> i32;
         /// Send the list of the groups on the network, as the core does. Each row is
         /// "key|name|hostName|address;address|port|memberCount|status|version" (status: 0 joinable, 1 version mismatch, 2 locked).
         fn group_feed_found(rows: Vec<String>);
@@ -888,6 +895,98 @@ fn scripted_url_log_clear() {
     scripted_player::url_log_clear();
 }
 
+type BrowserListener = Arc<dyn Fn(araeplay_platform::DiscoveryEvent) + Send + Sync>;
+
+/// The discovery of the test platform. It finds only the groups that the test gives it (`group_browser_find`), and it announces nothing.
+#[derive(Default)]
+struct TestBrowser {
+    listener: Mutex<Option<BrowserListener>>,
+    starts: std::sync::atomic::AtomicI32,
+}
+
+impl araeplay_platform::DiscoveryBrowser for TestBrowser {
+    fn start(&self) -> bool {
+        self.starts.fetch_add(1, Ordering::SeqCst);
+        true
+    }
+
+    fn stop(&self) {}
+
+    fn set_listener(&self, listener: Option<BrowserListener>) {
+        *lock(&self.listener) = listener;
+    }
+}
+
+struct TestPublisher;
+
+impl araeplay_platform::DiscoveryPublisher for TestPublisher {
+    fn publish(&self, _: &str, _: u16, _: &BTreeMap<String, Vec<u8>>) {}
+    fn set_text(&self, _: &BTreeMap<String, Vec<u8>>) {}
+    fn stop(&self) {}
+    fn set_listener(&self, _: Option<Arc<dyn Fn(bool) + Send + Sync>>) {}
+}
+
+static TEST_BROWSER: Mutex<Option<Arc<TestBrowser>>> = Mutex::new(None);
+
+/// The group of the test platform: the real clock and the transport on localhost (the core runs it), and a fake discovery.
+fn test_group_platform() -> araeplay_core::GroupPlatform {
+    let browser = Arc::new(TestBrowser::default());
+    *lock(&TEST_BROWSER) = Some(Arc::clone(&browser));
+    araeplay_core::GroupPlatform {
+        clock: Arc::new(araeplay_platform_linux::discovery::MonotonicRawClock),
+        publisher: Some(Arc::new(TestPublisher)),
+        browser: Some(browser),
+    }
+}
+
+fn group_browser_send(event: araeplay_platform::DiscoveryEvent) -> bool {
+    let browser = lock(&TEST_BROWSER).clone();
+    let listener = browser.and_then(|browser| lock(&browser.listener).clone());
+    listener.map(|listener| listener(event)).is_some()
+}
+
+fn group_browser_find(row: &str) -> bool {
+    let part: Vec<&str> = row.split('|').collect();
+    let [key, name, host_name, address, port, members, locked] = part[..] else {
+        return false;
+    };
+    let record = araeplay_group_discovery::GroupRecord {
+        version: araeplay_group_discovery::RECORD_VERSION,
+        name: name.to_owned(),
+        group_id: key.as_bytes().to_vec(),
+        member_count: members.parse().unwrap_or(1),
+        locked: locked == "1",
+    };
+    let (Some(txt), Ok(address), Ok(port)) = (
+        araeplay_group_discovery::to_txt(&record),
+        address.parse(),
+        port.parse(),
+    ) else {
+        return false;
+    };
+    group_browser_send(araeplay_platform::DiscoveryEvent::ServiceResolved(
+        araeplay_platform::DiscoveredService {
+            key: key.to_owned(),
+            host_name: host_name.to_owned(),
+            addresses: vec![address],
+            port,
+            txt,
+        },
+    ))
+}
+
+fn group_browser_remove(key: &str) {
+    group_browser_send(araeplay_platform::DiscoveryEvent::ServiceRemoved(
+        key.to_owned(),
+    ));
+}
+
+fn group_browser_starts() -> i32 {
+    lock(&TEST_BROWSER)
+        .as_ref()
+        .map_or(0, |browser| browser.starts.swap(0, Ordering::SeqCst))
+}
+
 fn prepare_with_player(
     data_dir: &str,
     cache_dir: &str,
@@ -916,7 +1015,7 @@ fn prepare_with_player(
             player,
             secondary_player: secondary,
             transport: None,
-            group: None,
+            group: Some(test_group_platform()),
         },
     );
 }

@@ -243,3 +243,6 @@ target_compile_definitions(tst_groupmodels_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${C
 # The Rust object GroupPlayback (crate araeplay_desktop, module group_playback): the properties, the signals, and the contract.
 araeplay_add_ui_test(tst_groupplayback_rs)
 target_compile_definitions(tst_groupplayback_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
+
+# The port of tst_groupglue to the Rust objects: the Rust device and a peer of the C++ group code (groupdevice.h).
+araeplay_add_ui_test(tst_groupglue_rs)

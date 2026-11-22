@@ -251,6 +251,10 @@ pub(crate) mod ffi {
         fn min_latency_offset_ms_value(self: &GroupPlayback) -> i32;
         fn max_latency_offset_ms_value(self: &GroupPlayback) -> i32;
 
+        /// True when this device hosts the group. Not a property: the playback object asks it for the confirmation of the quit.
+        fn is_host(self: &GroupPlayback) -> bool;
+        /// The port of the host, 0 for a device that does not host. Not a property: a test and the C++ glue use it.
+        fn port(self: &GroupPlayback) -> u16;
         /// Search for groups on the network. The groups come to the model `browser`.
         #[qinvokable]
         fn start_browsing(self: Pin<&mut GroupPlayback>) -> bool;
@@ -623,6 +627,14 @@ impl GroupPlayback {
 
     fn max_latency_offset_ms_value(&self) -> i32 {
         MAX_LATENCY_OFFSET_MS
+    }
+
+    fn is_host(&self) -> bool {
+        self.rust().state.role == GroupRole::Host
+    }
+
+    fn port(&self) -> u16 {
+        self.rust().state.port
     }
 
     fn start_browsing(self: Pin<&mut Self>) -> bool {

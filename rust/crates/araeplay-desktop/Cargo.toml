@@ -16,6 +16,7 @@ doctest = false
 [dependencies]
 araeplay_cxx_unify = { path = "../araeplay-cxx-unify" }
 araeplay_core = { path = "../araeplay-core" }
+araeplay_group_discovery = { path = "../araeplay-group-discovery" }
 araeplay_desktop_logic = { path = "../araeplay-desktop-logic" }
 araeplay_mpv = { path = "../araeplay-mpv" }
 araeplay_offline = { path = "../araeplay-offline" }
