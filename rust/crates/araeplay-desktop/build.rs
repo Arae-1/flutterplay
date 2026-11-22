@@ -20,6 +20,7 @@ fn main() {
         .file("src/lyrics.rs")
         .file("src/mpris_link.rs")
         .file("src/notifier.rs")
+        .file("src/tray.rs")
         .file("src/offline.rs")
         .file("src/offline_text.rs")
         .file("src/dynamic_theme.rs")
@@ -72,6 +73,7 @@ fn main() {
         .cpp_file(source_root.join("ui/shim/sortoptions.cpp"))
         .cpp_file(source_root.join("ui/shim/coverprovider.h"))
         .cpp_file(source_root.join("ui/shim/coverprovider.cpp"))
+        .cpp_file(source_root.join("ui/shim/traywindow.cpp"))
         .cpp_file(source_root.join("ui/shim/trianglenode.cpp"));
     println!("cargo:rerun-if-changed=../../../src/ui/shim");
     // SAFETY: the closure only adds an include directory to the compiler call.

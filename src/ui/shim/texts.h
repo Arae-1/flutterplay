@@ -18,4 +18,18 @@ QString notifierServerDidNotAnswerTitle();
 QString notifierCannotPlayText(const QString &detail);
 QString notifierStarFailedText(bool starred, const QString &name, const QString &reason);
 QString notifierRatingFailedText(const QString &name, const QString &reason);
+
+/// Menu labels and tooltip strings for the Rust object TrayIcon (the msgids of ui/glue/trayicon.cpp).
+QString trayPlayText();
+QString trayPauseText();
+QString trayNextText();
+QString trayPreviousText();
+QString trayShowWindowText();
+QString trayHideWindowText();
+QString trayMiniPlayerText();
+QString traySettingsText();
+QString trayQuitText();
+QString trayPlayingText();
+QString trayPausedText();
+QString trayArtistAndStateText(const QString &artist, const QString &state);
 } // namespace Araeplay::Shim

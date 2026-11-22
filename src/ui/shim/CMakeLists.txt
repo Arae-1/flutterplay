@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Small C++ parts that the Rust UI objects need and that Rust cannot do. They hold no logic.
-#  - texts.cpp: the translated texts (KLocalizedString) for the Rust objects.
+#  - notifier.{h,cpp}: the Qt calls of the Rust objects Notifier and WindowActivity (focus window, test senders).
+#  - traywindow.{h,cpp}: the Qt window tracking helpers of the Rust object TrayIcon. The crate araeplay_desktop compiles it (build.rs).
+#  - closetotray.{h,cpp}: the Qt close guard event filter using Araeplay::Rust::CloseToTrayGuard. Compiled by araeplay_appqml.
+#  - texts.cpp: the translated texts (KLocalizedString) for the Rust objects (Backend, Notifier, TrayIcon).
 #  - offlinetexts.{h,cpp}: the translated texts of the offline cache (the numbers come from the Rust rules in offline_text.rs).
 #  - offlinecontrollerparts.{h,cpp}: the format of sizes and the texts of the pin list and of the states of the Rust object Offline.
 #  - offlineparts.{h,cpp}: the make of the list of the pins. The crate araeplay_desktop compiles it (build.rs).

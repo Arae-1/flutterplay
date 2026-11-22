@@ -103,4 +103,64 @@ QString notifierRatingFailedText(const QString &name, const QString &reason)
 {
     return i18nc("@info %1 is the name of a song; %2 is the reason", "The rating of \"%1\" could not be saved: %2", name, reason);
 }
+
+QString trayPlayText()
+{
+    return i18nc("@action:inmenu", "Play");
+}
+
+QString trayPauseText()
+{
+    return i18nc("@action:inmenu", "Pause");
+}
+
+QString trayNextText()
+{
+    return i18nc("@action:inmenu", "Next");
+}
+
+QString trayPreviousText()
+{
+    return i18nc("@action:inmenu", "Previous");
+}
+
+QString trayShowWindowText()
+{
+    return i18nc("@action:inmenu", "Show araeplay");
+}
+
+QString trayHideWindowText()
+{
+    return i18nc("@action:inmenu", "Hide araeplay");
+}
+
+QString trayMiniPlayerText()
+{
+    return i18nc("@action:inmenu", "Mini player");
+}
+
+QString traySettingsText()
+{
+    return i18nc("@action:inmenu", "Settings");
+}
+
+QString trayQuitText()
+{
+    return i18nc("@action:inmenu", "Quit");
+}
+
+QString trayPlayingText()
+{
+    return i18nc("@info:tooltip playback state", "Playing");
+}
+
+QString trayPausedText()
+{
+    return i18nc("@info:tooltip playback state", "Paused");
+}
+
+QString trayArtistAndStateText(const QString &artist, const QString &state)
+{
+    return i18nc("@info:tooltip artist and playback state", "%1 · %2", artist, state);
+}
 } // namespace Araeplay::Shim

@@ -270,3 +270,8 @@ target_link_libraries(tst_mpris_rs PRIVATE Qt6::DBus)
 araeplay_add_ui_test(tst_notifier_rs)
 target_link_libraries(tst_notifier_rs PRIVATE Qt6::DBus)
 araeplay_add_ui_test(tst_windowactivity_rs)
+
+# The port of tst_trayicon to the Rust object TrayIcon and CloseToTray (S19).
+araeplay_add_ui_test(tst_trayicon_rs)
+target_compile_definitions(tst_trayicon_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
+target_link_libraries(tst_trayicon_rs PRIVATE Qt6::DBus)

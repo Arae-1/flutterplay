@@ -175,6 +175,12 @@ using LyricsRegistration = LyricsRustForeign;
 using LyricsRegistration = LyricsForeign;
 #endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_TRAYICON)
+using TrayIconRegistration = TrayRustForeign;
+#else
+using TrayIconRegistration = TrayIconForeign;
+#endif
+
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_DYNAMICTHEME)
 using DynamicThemeRegistration = DynamicThemeRustForeign;
 #else
@@ -394,7 +400,7 @@ private:
         ENTRY(Scrobbler, ScrobblerRegistration),
         ENTRY(SleepTimer, SleepTimerRegistration),
         ENTRY(LyricsController, LyricsRegistration),
-        ENTRY(TrayIcon, TrayIconForeign),
+        ENTRY(TrayIcon, TrayIconRegistration),
         ENTRY(GlobalShortcuts, GlobalShortcutsForeign),
         ENTRY(AppShortcuts, AppShortcutsRegistration),
         ENTRY(Search, SearchRegistration),

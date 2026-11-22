@@ -59,6 +59,7 @@ pub mod sort_options;
 mod sort_spec;
 mod stream_format;
 pub mod testing;
+pub mod tray;
 pub mod visualiser;
 pub mod visualiser_cost;
 pub mod visualiser_geometry;

@@ -41,6 +41,7 @@
 #define ARAEPLAY_RUST_SCROBBLER
 #define ARAEPLAY_RUST_SLEEPTIMER
 #define ARAEPLAY_RUST_LYRICS
+#define ARAEPLAY_RUST_TRAYICON
 #define ARAEPLAY_RUST_DYNAMICTHEME
 #define ARAEPLAY_RUST_QUEUESCHEDULE
 #define ARAEPLAY_RUST_QUEUESHARING
@@ -88,6 +89,7 @@
 #include "araeplay_desktop/src/scrobbler.cxxqt.h"
 #include "araeplay_desktop/src/sleep_timer.cxxqt.h"
 #include "araeplay_desktop/src/lyrics.cxxqt.h"
+#include "araeplay_desktop/src/tray.cxxqt.h"
 #include "araeplay_desktop/src/dynamic_theme.cxxqt.h"
 #include "araeplay_desktop/src/offline.cxxqt.h"
 #include "ui/shim/sortoptions.h"
@@ -841,7 +843,27 @@ public:
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_TRAYICON)
-// S19: the Rust class of TrayIcon replaces the C++ class here.
+/// The system tray icon. The class is a Rust QObject; the application makes it and sets it here before it loads the QML.
+struct TrayRustForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::TrayIcon)
+    QML_NAMED_ELEMENT(Tray)
+    QML_SINGLETON
+
+public:
+    inline static Araeplay::Rust::TrayIcon *instance = nullptr;
+
+    static Araeplay::Rust::TrayIcon *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+/// The C++ class stays for the C++ glue and the fixture of the tests. This struct has no registration: QML sees the Rust object only.
+struct TrayIconForeign {
+    inline static Araeplay::TrayIcon *instance = nullptr;
+};
 #else
 struct TrayIconForeign {
     Q_GADGET

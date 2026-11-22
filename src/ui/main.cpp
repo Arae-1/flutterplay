@@ -4,6 +4,8 @@
 #include "araeplay_desktop/src/app_entry.cxx.h"
 #include "araeplay_desktop/src/mpris_link.cxxqt.h"
 #include "araeplay_desktop/src/notifier.cxxqt.h"
+#include "araeplay_desktop/src/tray.cxxqt.h"
+#include "ui/shim/closetotray.h"
 #endif
 #include "ui/glue/annotations.h"
 #include "ui/glue/appshortcuts.h"
@@ -291,9 +293,18 @@ int main(int argc, char *argv[])
     OfflineRustForeign::instance = &rustOffline;
 #endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_TRAYICON)
+    // S19: the Rust tray icon is the QML singleton "Tray".
+    Araeplay::Rust::TrayIcon rustTray;
+    if (!rustTray.start()) {
+        qWarning().noquote() << "The player runs without a system tray:" << rustTray.errorMessage();
+    }
+    TrayRustForeign::instance = &rustTray;
+#else
     // The tray icon shows the state of the playback. The QML needs the object for the option "Close to tray".
     Araeplay::TrayIcon tray(std::make_unique<Araeplay::KdeTrayItem>(kAppIconName), playback.controller());
     TrayIconForeign::instance = &tray;
+#endif
 
     // The global shortcuts have no keys until the user assigns them in the shortcut settings of the desktop.
     Araeplay::GlobalShortcuts shortcuts(std::make_unique<Araeplay::KdeShortcutRegistry>(), playback.controller());
@@ -413,6 +424,41 @@ int main(int argc, char *argv[])
             mainWindow = window;
         }
     }
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_TRAYICON)
+    std::unique_ptr<Araeplay::Shim::CloseToTray> closeToTray;
+    if (mainWindow) {
+        rustTray.setWindow(mainWindow);
+        shortcuts.setWindow(mainWindow);
+#if defined(ARAEPLAY_RUST_APPSETTINGS) && defined(ARAEPLAY_RUST_PLAYBACK)
+        closeToTray = std::make_unique<Araeplay::Shim::CloseToTray>(mainWindow, &rustSettings, &rustTray, [&rustPlayback] {
+            return rustPlayback.getGroup() && rustPlayback.getGroup()->isHost();
+        });
+        QObject::connect(closeToTray.get(),
+                         &Araeplay::Shim::CloseToTray::quitRequested,
+                         &rustPlayback,
+                         &Araeplay::Rust::Playback::requestQuit,
+                         Qt::QueuedConnection);
+#elif defined(ARAEPLAY_RUST_APPSETTINGS)
+        closeToTray = std::make_unique<Araeplay::Shim::CloseToTray>(mainWindow, &rustSettings, &rustTray, [&playback] {
+            return playback.quitNeedsConfirmation();
+        });
+        QObject::connect(closeToTray.get(), &Araeplay::Shim::CloseToTray::quitRequested, &playback, &Araeplay::Playback::requestQuit, Qt::QueuedConnection);
+#endif
+#if defined(ARAEPLAY_RUST_SESSION)
+        QObject::connect(&rustMpris, &Araeplay::Rust::MprisLink::raiseRequested, &rustTray, &Araeplay::Rust::TrayIcon::showWindow);
+#else
+        QObject::connect(&mpris, &Araeplay::Mpris::raiseRequested, &rustTray, &Araeplay::Rust::TrayIcon::showWindow);
+#endif
+        QObject::connect(&rustTray, &Araeplay::Rust::TrayIcon::settingsRequested, mainWindow, [mainWindow]() {
+            QMetaObject::invokeMethod(mainWindow, "openSettings", Q_ARG(QString, QString()));
+        });
+    }
+#if defined(ARAEPLAY_RUST_PLAYBACK)
+    QObject::connect(&rustTray, &Araeplay::Rust::TrayIcon::quitRequested, &rustPlayback, &Araeplay::Rust::Playback::requestQuit);
+#else
+    QObject::connect(&rustTray, &Araeplay::Rust::TrayIcon::quitRequested, &playback, &Araeplay::Playback::requestQuit);
+#endif
+#else
     std::unique_ptr<Araeplay::CloseToTray> closeToTray;
     if (mainWindow) {
         tray.setWindow(mainWindow);
@@ -429,6 +475,7 @@ int main(int argc, char *argv[])
         });
     }
     QObject::connect(&tray, &Araeplay::TrayIcon::quitRequested, &playback, &Araeplay::Playback::requestQuit);
+#endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SESSION)
     backend.start();
