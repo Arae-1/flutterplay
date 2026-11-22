@@ -936,20 +936,21 @@ private Q_SLOTS:
         QQuickItem *shuffle = nullptr;
         QTRY_VERIFY((shuffle = buttonWithText(window, QStringLiteral("Shuffle: off"))) != nullptr);
         click(window, shuffle);
-        QVERIFY(prop<bool>(queue, "shuffle"));
+        QTRY_VERIFY(prop<bool>(queue, "shuffle")); // The core sends the switch back to the queue.
         QTRY_VERIFY((shuffle = buttonWithText(window, QStringLiteral("Shuffle: on"))) != nullptr);
         click(window, shuffle);
-        QVERIFY(!prop<bool>(queue, "shuffle"));
+        QTRY_VERIFY(!prop<bool>(queue, "shuffle"));
 
         // The mute button keeps the volume and brings it back.
         setProp(fixture.controllerObject(), "volume", 40);
+        QTRY_COMPARE(prop<int>(fixture.controllerObject(), "volume"), 40);
         QQuickItem *mute = nullptr;
         QTRY_VERIFY((mute = buttonWithText(window, QStringLiteral("Mute"))) != nullptr);
         click(window, mute);
-        QCOMPARE(prop<int>(fixture.controllerObject(), "volume"), 0);
+        QTRY_COMPARE(prop<int>(fixture.controllerObject(), "volume"), 0);
         QTRY_VERIFY((mute = buttonWithText(window, QStringLiteral("Unmute"))) != nullptr);
         click(window, mute);
-        QCOMPARE(prop<int>(fixture.controllerObject(), "volume"), 40);
+        QTRY_COMPARE(prop<int>(fixture.controllerObject(), "volume"), 40);
 
         // The queue button opens the side panel on the queue, and closes it again.
         QQuickItem *queueButton = nullptr;
@@ -1004,6 +1005,8 @@ private Q_SLOTS:
         QVERIFY(background);
         QVERIFY(background->property("activeControl").toString() != QLatin1String("ticks"));
         // One key press still changes the volume by one step.
+        // The volume of the core arrives after the call. The key press starts from it.
+        QTRY_COMPARE(slider->property("value").toDouble(), 40.0);
         slider->forceActiveFocus();
         QTest::keyClick(window, Qt::Key_Right);
         QTRY_COMPARE(slider->property("value").toDouble(), 41.0);

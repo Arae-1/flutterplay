@@ -314,8 +314,9 @@ private Q_SLOTS:
         unknown.bitRate = 0;
         playSongs(fixture, {unknown});
         // The new file has the same codec as the old file. The row must still get all values.
+        // The source row goes when the new song arrives. The stream of the same codec gives the playing row its values again.
+        QTRY_VERIFY_WITH_TIMEOUT(row("streamSourceRow").isEmpty(), 15'000);
         QTRY_COMPARE_WITH_TIMEOUT(row("streamPlayingRow"), QStringLiteral("PCM 128 kbps, 8 kHz, mono"), 15'000);
-        QVERIFY(row("streamSourceRow").isEmpty());
         checkPage(window, QStringLiteral("StreamUnknownSource"));
 
         // The audio stops: the row of the stream that plays goes.
