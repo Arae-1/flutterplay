@@ -108,6 +108,9 @@ impl Delta for Feeds {
 pub struct ScrobblerRust {
     enabled: bool,
     private_mode: bool,
+    /// The values that the core reported last. A state of the core applies only when it changes these.
+    core_enabled: bool,
+    core_private_mode: bool,
     recording: bool,
     pending_count: i32,
     error_message: QString,
@@ -120,6 +123,8 @@ impl Default for ScrobblerRust {
         Self {
             enabled: true,
             private_mode: false,
+            core_enabled: true,
+            core_private_mode: false,
             recording: true,
             pending_count: 0,
             error_message: QString::default(),
@@ -152,8 +157,16 @@ impl Scrobbler {
     }
 
     fn apply_state(mut self: Pin<&mut Self>, state: ScrobbleState) {
-        self.as_mut().set_enabled_value(state.enabled);
-        self.as_mut().set_private_mode_value(state.private_mode);
+        // The core answers each command with its state. An answer to an older command must not undo a newer local value (the
+        // setters change the value at once). So only a change that the core made since its last answer is applied.
+        if state.enabled != self.rust().core_enabled {
+            self.as_mut().rust_mut().get_mut().core_enabled = state.enabled;
+            self.as_mut().set_enabled_value(state.enabled);
+        }
+        if state.private_mode != self.rust().core_private_mode {
+            self.as_mut().rust_mut().get_mut().core_private_mode = state.private_mode;
+            self.as_mut().set_private_mode_value(state.private_mode);
+        }
         if self.rust().pending_count != state.pending_count {
             self.as_mut().rust_mut().get_mut().pending_count = state.pending_count;
             self.as_mut().pending_count_changed();
