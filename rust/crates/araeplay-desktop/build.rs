@@ -22,6 +22,7 @@ fn main() {
         .file("src/sleep_timer.rs")
         .file("src/visualiser.rs")
         .file("src/visualiser_geometry.rs")
+        .file("src/visualiser_item.rs")
         .file("src/app_entry.rs")
         .file("src/app_shortcuts.rs")
         .file("src/backend.rs")
@@ -54,7 +55,8 @@ fn main() {
         .cpp_file(source_root.join("ui/shim/sortoptions.h"))
         .cpp_file(source_root.join("ui/shim/sortoptions.cpp"))
         .cpp_file(source_root.join("ui/shim/coverprovider.h"))
-        .cpp_file(source_root.join("ui/shim/coverprovider.cpp"));
+        .cpp_file(source_root.join("ui/shim/coverprovider.cpp"))
+        .cpp_file(source_root.join("ui/shim/trianglenode.cpp"));
     println!("cargo:rerun-if-changed=../../../src/ui/shim");
     // SAFETY: the closure only adds an include directory to the compiler call.
     builder = unsafe {

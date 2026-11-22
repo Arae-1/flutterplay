@@ -45,6 +45,7 @@
 #define ARAEPLAY_RUST_OFFLINE
 #define ARAEPLAY_RUST_OFFLINEPINSMODEL
 #define ARAEPLAY_RUST_VISUALISER
+#define ARAEPLAY_RUST_VISUALISERITEM
 
 // The headers that cxx-qt writes for the Rust objects (crate araeplay_desktop).
 #include "araeplay_desktop/src/backend.cxxqt.h"
@@ -65,6 +66,7 @@
 #include "araeplay_desktop/src/play_queue_model.cxxqt.h"
 #include "araeplay_desktop/src/playback.cxxqt.h"
 #include "araeplay_desktop/src/visualiser.cxxqt.h"
+#include "araeplay_desktop/src/visualiser_item.cxxqt.h"
 #include "araeplay_desktop/src/annotations.cxxqt.h"
 #include "araeplay_desktop/src/playlists.cxxqt.h"
 #include "araeplay_desktop/src/bookmarks.cxxqt.h"
@@ -998,7 +1000,12 @@ public:
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_VISUALISERITEM)
-// S28: the Rust class of VisualiserItem replaces the C++ class here.
+/// The drawing item of the visualiser. The class is a Rust QQuickItem. The C++ class has no registration in this mode.
+struct VisualiserItemRustForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::VisualiserItem)
+    QML_NAMED_ELEMENT(VisualiserItem)
+};
 #else
 struct VisualiserItemForeign {
     Q_GADGET

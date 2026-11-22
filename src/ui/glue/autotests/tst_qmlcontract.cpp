@@ -109,6 +109,12 @@ using VisualiserRegistration = VisualiserRustForeign;
 using VisualiserRegistration = VisualiserForeign;
 #endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_VISUALISERITEM)
+using VisualiserItemRegistration = VisualiserItemRustForeign;
+#else
+using VisualiserItemRegistration = VisualiserItemForeign;
+#endif
+
 /// The types that a Rust class implements in this build. PlayHistoryModel is a Rust class in both modes.
 QSet<QString> rustTypes()
 {
@@ -310,7 +316,7 @@ private:
         ENTRY(Search, SearchForeign),
         ENTRY(DiscordController, DiscordForeign),
         ENTRY(VisualiserController, VisualiserRegistration),
-        ENTRY(VisualiserItem, VisualiserItemForeign),
+        ENTRY(VisualiserItem, VisualiserItemRegistration),
         ENTRY(DynamicTheme, DynamicThemeForeign),
         ENTRY(AppSettings, AppSettingsForeign),
         ENTRY(StreamFormat, StreamFormatForeign),

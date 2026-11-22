@@ -10,7 +10,8 @@
 //! readers of the picture) are plain C++ methods for the tests and the application: they are not in the contract of QML.
 
 use std::pin::Pin;
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use araeplay_core::{Command, Update};
@@ -292,13 +293,32 @@ impl SettingsStore for NullStore {
 }
 
 /// The state of the object.
-#[derive(Default)]
 pub struct VisualiserControllerRust {
     visualiser: Visualiser,
     /// The settings file of the object. None until it is attached. The factory owns the file.
     file: Option<*mut VisualiserFile>,
     ticker: Option<Ticker>,
     registration: Option<Registration>,
+    /// True until the object ends. A drawing item that holds the object without owning it reads this flag.
+    alive: Arc<AtomicBool>,
+}
+
+impl Default for VisualiserControllerRust {
+    fn default() -> Self {
+        Self {
+            visualiser: Visualiser::default(),
+            file: None,
+            ticker: None,
+            registration: None,
+            alive: Arc::new(AtomicBool::new(true)),
+        }
+    }
+}
+
+impl Drop for VisualiserControllerRust {
+    fn drop(&mut self) {
+        self.alive.store(false, Ordering::SeqCst);
+    }
 }
 
 /// The data of the picture, for the drawing item.
@@ -332,7 +352,12 @@ impl VisualiserController {
         }
     }
 
-    /// The numbers of the style that the item draws by default.
+    /// The flag of the life of the object: false after the object ended.
+    pub fn alive_flag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.rust().alive)
+    }
+
+    /// The number of the style.
     pub fn style_number(&self) -> i32 {
         self.rust().visualiser.style().number()
     }
