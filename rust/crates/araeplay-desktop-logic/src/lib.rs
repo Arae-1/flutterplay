@@ -20,6 +20,7 @@
 //! - `listening_stats`: the periods of the statistics and the fields of their rows,
 //! - `dynamic_theme`: the state of the dynamic colours: the covers, the palettes, and the scheme in use,
 //! - `lyrics`: the state of the lyrics module: the lookups, the current line, the seek, and the rich text of a line,
+//! - `offline_text`: which text the reasons of the offline cache give (the words are in the shim),
 //! - `radio`: the roles of a station, and the checks of the input of a station,
 //! - `scrobbler`: when plays are recorded (the function is on and the private mode is off),
 //! - `sleep_timer`: the texts and the kinds of the sleep timer, from its state,
@@ -43,6 +44,9 @@ pub mod home_album_list;
 pub mod library_model;
 pub mod listening_stats;
 pub mod lyrics;
+pub mod offline;
+pub mod offline_pins;
+pub mod offline_text;
 pub mod play_queue;
 pub mod playback;
 pub mod playback_controller;

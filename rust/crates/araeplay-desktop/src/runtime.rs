@@ -14,6 +14,7 @@ use crate::qt_support::dispatcher;
 
 static RUNTIME: Mutex<Option<AppRuntime>> = Mutex::new(None);
 static PENDING: Mutex<Option<(CoreConfig, Platform)>> = Mutex::new(None);
+static DATA_DIR: Mutex<Option<String>> = Mutex::new(None);
 
 fn runtime() -> std::sync::MutexGuard<'static, Option<AppRuntime>> {
     RUNTIME
@@ -29,7 +30,18 @@ fn pending() -> std::sync::MutexGuard<'static, Option<(CoreConfig, Platform)>> {
 
 /// Keep the platform for the start. A second call replaces the platform that did not start yet.
 pub fn prepare(config: CoreConfig, platform: Platform) {
+    *DATA_DIR
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(platform.paths.data_dir());
     *pending() = Some((config, platform));
+}
+
+/// The data folder of the application, as the platform of the last `prepare` gives it. `None` before the first `prepare`.
+pub fn data_dir() -> Option<String> {
+    DATA_DIR
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone()
 }
 
 /// Start the core with the platform of `prepare`. Nothing happens without a platform, or when the core runs already.

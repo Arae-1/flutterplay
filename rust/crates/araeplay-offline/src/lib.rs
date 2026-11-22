@@ -26,7 +26,7 @@ pub use offline_downloader::{
 pub use offline_error::{OfflineError, OfflineErrorCode, PinError, StorageMoveError};
 pub use offline_local_files::OfflineLocalFiles;
 pub use offline_manager::{
-    OfflineManager, OfflineManagerEvent, OfflineSyncOutcome, OfflineSyncReport,
+    OfflineManager, OfflineManagerEvent, OfflineSnapshot, OfflineSyncOutcome, OfflineSyncReport,
 };
 pub use offline_mode::{OfflineMode, OfflineModeEvent, OfflineModeState};
 pub use offline_settings::{OfflineQuality, OfflineSettings};

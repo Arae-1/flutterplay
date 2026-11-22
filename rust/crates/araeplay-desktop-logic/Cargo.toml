@@ -12,6 +12,7 @@ crate-type = ["rlib"]
 [dependencies]
 araeplay_core = { path = "../araeplay-core" }
 araeplay_group_crypto = { path = "../araeplay-group-crypto" }
+araeplay_offline = { path = "../araeplay-offline" }
 araeplay_platform = { path = "../araeplay-platform" }
 araeplay_playback = { path = "../araeplay-playback" }
 araeplay_queue = { path = "../araeplay-queue" }

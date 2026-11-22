@@ -2,17 +2,19 @@
 //! wallet or the real directories: the test gives the directories, and the wallet is in memory.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use araeplay_core::{
-    Command, CoreConfig, ListDiff, PageRequest, Platform, PlayerFactory, PlayerState, TrackerClock,
-    TrackerClockHandle, Update, WriteTimings,
+    Command, CoreConfig, ListDiff, OfflineHooks, PageRequest, Platform, PlayerFactory, PlayerState,
+    TrackerClock, TrackerClockHandle, Update, WriteTimings,
 };
+use araeplay_offline::{OfflineStorage, OfflineStore};
 use araeplay_platform::{BoxFuture, Paths, SecretError, SecretStore};
 use araeplay_queue::{QueueEntry, RepeatMode, ShuffleStyle};
 use araeplay_store::{
-    HomeListStore, LibraryQuery, LibraryStore, PlayHistoryStore, SortSpec, sort_field,
+    HomeListStore, LibraryQuery, LibraryStore, PlayHistoryStore, PlayQueueCopyStore, SortSpec,
+    sort_field,
 };
 use araeplay_types::{Album, ItemKind, Playlist, Song};
 use cxx_qt_lib::QVariant;
@@ -69,6 +71,11 @@ mod ffi {
         fn scripted_set_duration(duration_ms: i64);
         /// The URL of the file that plays now. Empty when nothing plays.
         fn scripted_current_url() -> String;
+        /// The URLs that the primary player got since the last clear or the start of the application, in order: the URL of each load
+        /// and of each next file. The player never opens a URL, so a check of the stream reads this log.
+        fn scripted_url_log() -> Vec<String>;
+        /// Clear the log of the URLs.
+        fn scripted_url_log_clear();
         /// Stop the core of the test application and wait for it.
         fn stop_test_app();
         /// The number of songs in the library cache of the test application. -1 when the cache cannot be read.
@@ -152,6 +159,23 @@ mod ffi {
         /// The address of lrclib.net for the next start of the test application (a local test server with plain http). An empty text
         /// keeps the closed port: a test never reaches the real service.
         fn lyrics_lrclib_address(address: &str);
+
+        /// The offline hooks of the next test application: fast retries (0 ms) and the probe interval (0 keeps the product value).
+        fn offline_test_hooks(fast_retry: bool, probe_interval_ms: i64);
+        /// The free space of the folder for the next downloads. A negative value is the real free space.
+        fn offline_test_free_bytes(bytes: i64);
+        /// The number of syncs that started since the test application started.
+        fn offline_sync_starts() -> i32;
+        /// The number of pinned songs whose file is on the disk. -1 when the library cannot be read.
+        fn offline_ready_files() -> i32;
+        /// The path of the offline file of a song, as the index of the offline cache lists it. `root` is the folder of the offline
+        /// cache. Empty when the index has no complete file for the song.
+        fn offline_song_path(root: &str, song_id: &str) -> String;
+        /// The local copy of the play queue in the library cache: the index of the current song, then "|", then the song ids
+        /// separated by commas ("1|a,b,c"). Empty when the copy is empty. "unreadable" when the cache cannot be read.
+        fn queue_copy() -> String;
+        /// Remove the time of the last sync from the library cache (a profile whose library never synced).
+        fn library_forget_sync() -> bool;
         /// The path of the cache file of a cover for a size (where a cover of the cache is written). Empty without a server.
         fn cover_cache_path(cover_art_id: &str, size: i32) -> String;
         /// The plays of the history, the oldest first. Each row is "songId|playedAtMs|title|artistName|albumName|durationMs".
@@ -856,6 +880,14 @@ fn scripted_current_url() -> String {
     scripted_player::current_url()
 }
 
+fn scripted_url_log() -> Vec<String> {
+    scripted_player::url_log()
+}
+
+fn scripted_url_log_clear() {
+    scripted_player::url_log_clear();
+}
+
 fn prepare_with_player(
     data_dir: &str,
     cache_dir: &str,
@@ -870,6 +902,7 @@ fn prepare_with_player(
         CoreConfig {
             write_timings: write_timings_for_test(),
             lrclib_address: lrclib_address_for_test(),
+            offline_hooks: offline_hooks_for_test(),
             ..CoreConfig::default()
         },
         Platform {
@@ -1302,6 +1335,97 @@ fn lrclib_address_for_test() -> Option<String> {
 
 fn write_timings_for_test() -> WriteTimings {
     lock(&WRITE_TIMINGS).unwrap_or_default()
+}
+
+static OFFLINE_FAST_RETRY: AtomicBool = AtomicBool::new(false);
+static OFFLINE_PROBE_MS: AtomicU64 = AtomicU64::new(0);
+static OFFLINE_FREE_BYTES: AtomicI64 = AtomicI64::new(-1);
+static OFFLINE_SYNC_STARTS: Mutex<Option<Arc<AtomicUsize>>> = Mutex::new(None);
+
+fn offline_test_hooks(fast_retry: bool, probe_interval_ms: i64) {
+    OFFLINE_FAST_RETRY.store(fast_retry, Ordering::SeqCst);
+    OFFLINE_PROBE_MS.store(probe_interval_ms.max(0) as u64, Ordering::SeqCst);
+}
+
+fn offline_test_free_bytes(bytes: i64) {
+    OFFLINE_FREE_BYTES.store(bytes, Ordering::SeqCst);
+}
+
+fn offline_sync_starts() -> i32 {
+    lock(&OFFLINE_SYNC_STARTS)
+        .as_ref()
+        .map_or(0, |counter| counter.load(Ordering::SeqCst) as i32)
+}
+
+fn offline_ready_files() -> i32 {
+    let Some(library) = open_library() else {
+        return -1;
+    };
+    OfflineStore::new(&library)
+        .needed_songs()
+        .map_or(-1, |songs| {
+            songs.values().filter(|song| song.has_file).count() as i32
+        })
+}
+
+fn offline_song_path(root: &str, song_id: &str) -> String {
+    let Some(file) = library_file() else {
+        return String::new();
+    };
+    let profile = file
+        .parent()
+        .and_then(|folder| folder.file_name())
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let Some(library) = open_library() else {
+        return String::new();
+    };
+    let Ok(Some(record)) = OfflineStore::new(&library).playable_file(song_id) else {
+        return String::new();
+    };
+    OfflineStorage::new(root, &profile).absolute_path(&record.path)
+}
+
+fn queue_copy() -> String {
+    let Some(library) = open_library() else {
+        return "unreadable".to_owned();
+    };
+    let Ok(copy) = PlayQueueCopyStore::new(&library).load() else {
+        return "unreadable".to_owned();
+    };
+    if copy.song_ids.is_empty() {
+        return String::new();
+    }
+    format!("{}|{}", copy.current_index, copy.song_ids.join(","))
+}
+
+fn library_forget_sync() -> bool {
+    let Some(mut library) = open_library() else {
+        return false;
+    };
+    library.set_sync_state("synced_at", "").is_ok()
+}
+
+/// The offline hooks of one test application. Each application gets a new counter of the syncs.
+fn offline_hooks_for_test() -> OfflineHooks {
+    let counter = Arc::new(AtomicUsize::new(0));
+    *lock(&OFFLINE_SYNC_STARTS) = Some(Arc::clone(&counter));
+    let probe = OFFLINE_PROBE_MS.load(Ordering::SeqCst);
+    OfflineHooks {
+        retry_delays_ms: OFFLINE_FAST_RETRY
+            .load(Ordering::SeqCst)
+            .then(|| vec![0, 0, 0]),
+        probe_interval_ms: (probe > 0).then_some(probe),
+        free_bytes: Some(Arc::new(|root: &str| {
+            let bytes = OFFLINE_FREE_BYTES.load(Ordering::SeqCst);
+            if bytes >= 0 {
+                bytes
+            } else {
+                OfflineStorage::free_bytes(root)
+            }
+        })),
+        sync_starts: Some(counter),
+    }
 }
 
 fn volume_log() -> Vec<f64> {

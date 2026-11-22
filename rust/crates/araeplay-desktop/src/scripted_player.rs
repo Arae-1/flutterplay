@@ -42,6 +42,20 @@ pub fn volume_log_clear() {
     lock(&VOLUME_LOG).clear();
 }
 
+/// The URLs that the primary player got since the last clear, in order: the URL of each `load` and the URL of each `set_next`.
+/// The player never opens a URL. A test reads this log to see which songs the core sent to the engine, and from where.
+static URL_LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// The URLs that the primary player got since the last clear.
+pub fn url_log() -> Vec<String> {
+    lock(&URL_LOG).clone()
+}
+
+/// Clear the log of the URLs.
+pub fn url_log_clear() {
+    lock(&URL_LOG).clear();
+}
+
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex
         .lock()
@@ -59,6 +73,7 @@ pub fn factory() -> PlayerFactory {
             ..Script::default()
         }));
         *lock(&CURRENT) = Some(Arc::clone(&script));
+        url_log_clear();
         Arc::new(ScriptedPlayer {
             script,
             secondary: false,
@@ -133,6 +148,9 @@ impl AudioPlayer for ScriptedPlayer {
             events.state(EngineState::Idle);
             return;
         }
+        if !self.secondary {
+            lock(&URL_LOG).push(req.url.clone());
+        }
         {
             let mut state = lock(&self.script);
             state.position_ms = req.start_position_ms;
@@ -184,6 +202,9 @@ impl AudioPlayer for ScriptedPlayer {
     }
 
     fn set_next(&self, next: Option<NextTrack>) {
+        if let (false, Some(next)) = (self.secondary, &next) {
+            lock(&URL_LOG).push(next.url.clone());
+        }
         lock(&self.script).next = next;
     }
 }

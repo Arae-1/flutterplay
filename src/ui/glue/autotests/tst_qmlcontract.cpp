@@ -97,6 +97,18 @@ using GroupNotifierRegistration = GroupNotifierRustForeign;
 using GroupNotifierRegistration = GroupNotifierForeign;
 #endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_OFFLINE)
+using OfflineRegistration = OfflineRustForeign;
+#else
+using OfflineRegistration = OfflineForeign;
+#endif
+
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_OFFLINEPINSMODEL)
+using OfflinePinsModelRegistration = OfflinePinsModelRustForeign;
+#else
+using OfflinePinsModelRegistration = OfflinePinsModelForeign;
+#endif
+
 /// The types that a Rust class implements in this build. PlayHistoryModel is a Rust class in both modes.
 QSet<QString> rustTypes()
 {
@@ -281,8 +293,8 @@ private:
         ENTRY(QueueSharing, QueueSharingForeign),
         ENTRY(PlaybackModes, PlaybackModesRegistration),
         ENTRY(Annotations, AnnotationsForeign),
-        ENTRY(OfflineController, OfflineForeign),
-        ENTRY(OfflinePinsModel, OfflinePinsModelForeign),
+        ENTRY(OfflineController, OfflineRegistration),
+        ENTRY(OfflinePinsModel, OfflinePinsModelRegistration),
         ENTRY(OfflineMode, OfflineModeForeign),
         ENTRY(WriteQueue, WriteQueueForeign),
         ENTRY(Playlists, PlaylistsForeign),
