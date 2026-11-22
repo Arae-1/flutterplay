@@ -767,6 +767,14 @@ pub enum GroupEvent {
 pub enum Update {
     Session(SessionState),
     Player(PlayerState),
+    /// A song began to play.
+    PlayBegan(Song),
+    /// The playback of the song ended.
+    PlayEnded,
+    /// A seek moved the position to a value in milliseconds.
+    Seeked(i64),
+    /// The speed of the audio engine changed.
+    EngineSpeedChanged(f64),
     /// The stream information of the file that plays changed. A new load sends an empty value first.
     StreamInfo(StreamInfo),
     /// The newest levels of the audio, after `Command::RequestAnalysis`.
