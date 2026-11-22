@@ -5,6 +5,7 @@
 //!
 //! - `app_shortcuts`: the actions, the defaults, and the conflicts of the shortcuts,
 //! - `backend`: the texts, the view, and the signals of `Backend` and its parts, and the small value helpers of the session,
+//! - `discord`: the settings, the playback mirror, and the previews of Discord Rich Presence,
 //! - `runtime`: the core, the update stream, and the pump thread,
 //! - `dispatcher`: who gets which update, and the mailbox that keeps the latest value,
 //! - `rows`: how a `ListDiff` changes the rows of a model, and in which order the model tells Qt,
@@ -33,6 +34,7 @@ pub mod annotations;
 pub mod app_shortcuts;
 pub mod backend;
 pub mod bookmarks;
+pub mod discord;
 pub mod dispatcher;
 pub mod dynamic_theme;
 pub mod equalizer;
