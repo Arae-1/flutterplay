@@ -103,6 +103,9 @@ target_compile_definitions(tst_queueschedule_rs PRIVATE ARAEPLAY_CONTRACT_DIR="$
 araeplay_add_ui_test(tst_queuesharing_rs)
 target_compile_definitions(tst_queuesharing_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
 target_compile_definitions(tst_sleeptimer_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
+# The port of tst_discordcontroller to the Rust object DiscordController (crate araeplay_desktop, src/discord.rs), and its contract.
+araeplay_add_ui_test(tst_discordcontroller_rs)
+target_compile_definitions(tst_discordcontroller_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")
 # The port of tst_visualisercontroller to the Rust object VisualiserController (crate araeplay_desktop, src/visualiser.rs), and its contract.
 araeplay_add_ui_test(tst_visualisercontroller_rs)
 target_compile_definitions(tst_visualisercontroller_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_SOURCE_DIR}/src/ui/glue/autotests/contracts")

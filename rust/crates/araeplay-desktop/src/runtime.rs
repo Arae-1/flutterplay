@@ -64,6 +64,11 @@ pub fn core() -> Option<Core> {
     runtime().as_ref().map(|runtime| runtime.core().clone())
 }
 
+/// Return the tokio runtime handle of the core while the core runs.
+pub fn core_handle() -> Option<tokio::runtime::Handle> {
+    core().map(|core| core.runtime_handle().clone())
+}
+
 /// Let the core write its state and stop it. The call blocks. A call without a runtime does nothing.
 pub fn shutdown() {
     let runtime = runtime().take();

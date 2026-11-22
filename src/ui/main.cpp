@@ -35,6 +35,7 @@
 #include "ui/glue/trayicon.h"
 #include "ui/glue/windowstate.h"
 #include "ui/qmltypes.h"
+#include "ui/shim/discordparts.h"
 #include "ui/shim/shortcutparts.h"
 #include "ui/shim/visualiserparts.h"
 
@@ -221,6 +222,12 @@ int main(int argc, char *argv[])
     discord.bindSession(&session);
     DiscordForeign::instance = &discord;
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &discord, &Araeplay::DiscordController::shutdown);
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_DISCORD)
+    // S27: the Rust Discord controller is the QML singleton "Discord". The C++ object above stays for the C++ glue.
+    auto *rustDiscord = Araeplay::Shim::makeDiscordController(KSharedConfig::openConfig(), QCoreApplication::instance());
+    DiscordRustForeign::instance = rustDiscord;
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, rustDiscord, &Araeplay::Rust::DiscordController::shutdown);
+#endif
     // Off by default: the player has no measurement filter and no timer runs until the user turns the visualiser on and the bar shows it.
     Araeplay::VisualiserController visualiser(playback.player(), playback.controller(), KSharedConfig::openConfig());
     VisualiserForeign::instance = &visualiser;

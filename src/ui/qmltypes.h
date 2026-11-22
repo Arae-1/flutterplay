@@ -49,6 +49,7 @@
 #define ARAEPLAY_RUST_GROUPPLAYBACK
 #define ARAEPLAY_RUST_OFFLINE
 #define ARAEPLAY_RUST_OFFLINEPINSMODEL
+#define ARAEPLAY_RUST_DISCORD
 #define ARAEPLAY_RUST_VISUALISER
 #define ARAEPLAY_RUST_VISUALISERITEM
 
@@ -75,6 +76,7 @@
 #include "araeplay_desktop/src/play_queue_model.cxxqt.h"
 #include "araeplay_desktop/src/playback.cxxqt.h"
 #include "araeplay_desktop/src/playback_controller.cxxqt.h"
+#include "araeplay_desktop/src/discord.cxxqt.h"
 #include "araeplay_desktop/src/visualiser.cxxqt.h"
 #include "araeplay_desktop/src/visualiser_item.cxxqt.h"
 #include "araeplay_desktop/src/annotations.cxxqt.h"
@@ -963,7 +965,27 @@ public:
 #endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_DISCORD)
-// S27: the Rust class of Discord replaces the C++ class here.
+/// The Discord settings and connection state. The class is a Rust object; the application makes it and sets it here before it loads the QML.
+struct DiscordRustForeign {
+    Q_GADGET
+    QML_FOREIGN(Araeplay::Rust::DiscordController)
+    QML_NAMED_ELEMENT(Discord)
+    QML_SINGLETON
+
+public:
+    inline static Araeplay::Rust::DiscordController *instance = nullptr;
+
+    static Araeplay::Rust::DiscordController *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+/// The C++ class stays for the C++ glue. This struct has no registration: QML sees the Rust object only.
+struct DiscordForeign {
+    inline static Araeplay::DiscordController *instance = nullptr;
+};
 #else
 struct DiscordForeign {
     Q_GADGET

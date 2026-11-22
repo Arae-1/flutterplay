@@ -151,6 +151,23 @@ mod ffi {
         );
         /// Send the stream information of the file that plays.
         fn playback_feed_stream(codec: &str, bit_rate: i32, sample_rate: i32, channels: i32);
+        /// Send a player update with full song fields for the Discord tests.
+        #[allow(clippy::too_many_arguments)]
+        fn discord_feed_song(
+            id: &str,
+            title: &str,
+            artist: &str,
+            album: &str,
+            genre: &str,
+            year: i32,
+            track_number: i32,
+            duration_ms: i64,
+            speed: f64,
+            playing: bool,
+            position_ms: i64,
+        );
+        /// Send a discrete playback event (`PlayBegan`, `PlayEnded`, `Seeked`, or `EngineSpeedChanged`) for the Discord tests.
+        fn discord_feed_event(kind: &str, value: f64);
         /// Use this time (milliseconds since 1 January 1970) for the period of the listening statistics. A negative value clears it.
         /// Use the fake clock of the test platform (it starts at 1000 ms, and at 1700000000000 ms of the wall clock), or the
         /// real clock again. The play tracker and the sleep timer read this clock. The fake clock moves only with
@@ -705,6 +722,52 @@ fn playback_feed_stream(codec: &str, bit_rate: i32, sample_rate: i32, channels: 
         sample_rate,
         channels,
     }));
+}
+
+#[allow(clippy::too_many_arguments)]
+fn discord_feed_song(
+    id: &str,
+    title: &str,
+    artist: &str,
+    album: &str,
+    genre: &str,
+    year: i32,
+    track_number: i32,
+    duration_ms: i64,
+    speed: f64,
+    playing: bool,
+    position_ms: i64,
+) {
+    let song = (!id.is_empty()).then(|| Song {
+        id: id.to_owned(),
+        title: title.to_owned(),
+        artist_name: artist.to_owned(),
+        album_name: album.to_owned(),
+        genre: genre.to_owned(),
+        year,
+        track_number,
+        duration_ms,
+        ..Song::default()
+    });
+    global().dispatch(&Update::Player(PlayerState {
+        song,
+        current_entry_id: u64::from(!id.is_empty()),
+        duration_ms,
+        speed,
+        playing,
+        position_ms,
+        ..PlayerState::default()
+    }));
+}
+
+fn discord_feed_event(kind: &str, value: f64) {
+    match kind {
+        "playBegan" => global().dispatch(&Update::PlayBegan(Song::default())),
+        "playEnded" => global().dispatch(&Update::PlayEnded),
+        "seeked" => global().dispatch(&Update::Seeked(value as i64)),
+        "engineSpeedChanged" => global().dispatch(&Update::EngineSpeedChanged(value)),
+        _ => {}
+    }
 }
 
 fn play_queue_feed_player(index: i32, shuffle: bool, repeat: i32) {

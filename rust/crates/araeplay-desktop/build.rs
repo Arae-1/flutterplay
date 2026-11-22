@@ -29,6 +29,7 @@ fn main() {
         .file("src/group_playback.rs")
         .file("src/group_text.rs")
         .file("src/sleep_timer.rs")
+        .file("src/discord.rs")
         .file("src/visualiser.rs")
         .file("src/visualiser_cost.rs")
         .file("src/visualiser_geometry.rs")

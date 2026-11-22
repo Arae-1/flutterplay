@@ -581,7 +581,8 @@ impl Core {
         self.inner.shared.get()
     }
 
-    pub(crate) fn runtime_handle(&self) -> &Handle {
+    /// Return the handle of the tokio runtime of the core.
+    pub fn runtime_handle(&self) -> &Handle {
         &self.inner.handle
     }
 }

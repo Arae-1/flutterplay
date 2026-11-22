@@ -109,6 +109,12 @@ using OfflinePinsModelRegistration = OfflinePinsModelRustForeign;
 using OfflinePinsModelRegistration = OfflinePinsModelForeign;
 #endif
 
+#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_DISCORD)
+using DiscordRegistration = DiscordRustForeign;
+#else
+using DiscordRegistration = DiscordForeign;
+#endif
+
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_VISUALISER)
 using VisualiserRegistration = VisualiserRustForeign;
 #else
@@ -386,7 +392,7 @@ private:
         ENTRY(GlobalShortcuts, GlobalShortcutsForeign),
         ENTRY(AppShortcuts, AppShortcutsRegistration),
         ENTRY(Search, SearchRegistration),
-        ENTRY(DiscordController, DiscordForeign),
+        ENTRY(DiscordController, DiscordRegistration),
         ENTRY(VisualiserController, VisualiserRegistration),
         ENTRY(VisualiserItem, VisualiserItemRegistration),
         ENTRY(DynamicTheme, DynamicThemeRegistration),
