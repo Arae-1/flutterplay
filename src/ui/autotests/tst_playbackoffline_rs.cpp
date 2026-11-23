@@ -80,6 +80,23 @@ Song songOf(const QString &id, qint64 durationMs)
     song.durationMs = durationMs;
     return song;
 }
+
+/// A song record as the library gives it for the album al0-0 of the fake server (its album and ReplayGain values). The UI sends
+/// this record on a play. A bare record gets these values from the library cache after the first prefetch, and a changed gain
+/// makes the next song be set again.
+Song libraryRecordOf(const QString &id, qint64 durationMs)
+{
+    Song song = songOf(id, durationMs);
+    const int index = id.section(QLatin1Char('-'), 2).toInt();
+    song.albumId = QStringLiteral("al0-0");
+    song.albumName = QStringLiteral("Album 0000-0");
+    song.artistName = QStringLiteral("Artist 0000");
+    song.replayGainTrackGain = -4.5 - index;
+    song.replayGainAlbumGain = -6.0;
+    song.replayGainTrackPeak = 0.8 + 0.05 * index;
+    song.replayGainAlbumPeak = 0.95;
+    return song;
+}
 } // namespace
 
 class TestPlaybackOfflineRs : public QObject
@@ -285,7 +302,7 @@ private Q_SLOTS:
             }
             QList<QVariant> songs;
             for (const QString &id : ids) {
-                songs.append(QVariant::fromValue(songOf(id, 2000)));
+                songs.append(QVariant::fromValue(libraryRecordOf(id, 2000)));
             }
             f->playback->playSongList(songs, 0);
             // Both songs are known to the player when the log names two different songs.
