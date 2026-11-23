@@ -348,7 +348,12 @@ private Q_SLOTS:
         QQuickItem *row = nullptr;
         QTRY_VERIFY((row = rowOf(list, 0)) != nullptr);
 
+        // A read can still be in flight after the first list: its answer resets the model and replaces the delegates.
+        // The test waits for that read and looks the row up again, so it never holds a delegate that the model replaces.
+        QTRY_VERIFY(!prop<bool>(fixture.radioStationsObject(), "loading"));
         QVERIFY(invokeR<bool>(child(fixture.sessionObject(), "offlineMode"), "setManualOffline", true));
+        QTRY_VERIFY(!prop<bool>(fixture.radioStationsObject(), "loading"));
+        QTRY_VERIFY((row = rowOf(list, 0)) != nullptr);
 
         auto *addAction = page->findChild<QObject *>(QStringLiteral("addRadioStationAction"));
         QVERIFY(addAction);
