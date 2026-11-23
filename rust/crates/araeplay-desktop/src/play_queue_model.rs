@@ -366,7 +366,10 @@ impl PlayQueueModel {
     }
 
     /// Link the controller of the playback object. Called once, before the first update.
-    pub(crate) unsafe fn set_controller(mut self: Pin<&mut Self>, controller: *mut PlaybackController) {
+    pub(crate) unsafe fn set_controller(
+        mut self: Pin<&mut Self>,
+        controller: *mut PlaybackController,
+    ) {
         self.as_mut().rust_mut().get_mut().controller = controller;
     }
 

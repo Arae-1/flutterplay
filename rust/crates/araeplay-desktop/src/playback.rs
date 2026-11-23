@@ -16,6 +16,8 @@ use std::sync::mpsc::{self, Sender};
 use std::hash::{BuildHasher, Hasher};
 use std::sync::OnceLock;
 
+use crate::play_queue_model::PlayQueueModel as PlayQueueModelRust;
+use crate::playback_controller::PlaybackController as PlaybackControllerRust;
 use araeplay_core::{Command, Core, CoreError, Notice, PageRequest, PlayerState, Update};
 use araeplay_desktop_logic::backend::message_of;
 use araeplay_desktop_logic::dispatcher::{Delta, Registration};
@@ -30,8 +32,6 @@ use araeplay_queue::ShuffleStyle;
 use araeplay_store::SortSpec;
 use araeplay_types::Song;
 use cxx_qt::{CxxQtType, Threading};
-use crate::play_queue_model::PlayQueueModel as PlayQueueModelRust;
-use crate::playback_controller::PlaybackController as PlaybackControllerRust;
 use cxx_qt_lib::{QList, QMetaTypeType, QString, QVariant};
 use rand::SeedableRng;
 use rand::rngs::StdRng;
@@ -106,7 +106,10 @@ pub(crate) mod ffi {
         #[rust_name = "make_playback_controller"]
         unsafe fn makePlaybackController(parent: *mut Playback) -> *mut PlaybackController;
         #[rust_name = "make_play_queue_model"]
-        unsafe fn makePlayQueueModel(parent: *mut Playback, modes: *mut PlaybackModes) -> *mut PlayQueueModel;
+        unsafe fn makePlayQueueModel(
+            parent: *mut Playback,
+            modes: *mut PlaybackModes,
+        ) -> *mut PlayQueueModel;
         #[rust_name = "make_playback_modes"]
         unsafe fn makePlaybackModes(parent: *mut Playback) -> *mut PlaybackModes;
         #[rust_name = "make_equalizer"]
@@ -728,7 +731,7 @@ impl Playback {
     }
 
     /// The songs of a list of Song values. A value that is not a song is not in the queue; the row counts the songs (C++ `playSongList`).
-    fn play_song_list_at(mut self: Pin<&mut Self>, songs: &QList<QVariant>, row: i32) {
+    fn play_song_list_at(self: Pin<&mut Self>, songs: &QList<QVariant>, row: i32) {
         let values: Vec<QVariant> = songs.iter().cloned().collect();
         let (indexes, start) = song_list_window(&song_gadget_ids(&values), row);
         let records: Vec<Song> = indexes
@@ -767,7 +770,7 @@ impl Playback {
         self.play_song_list_at(songs, 0);
     }
 
-    fn play_song(mut self: Pin<&mut Self>, song: &QVariant) {
+    fn play_song(self: Pin<&mut Self>, song: &QVariant) {
         if ffi::is_song(song) {
             let record = song_of(song);
             self.show_play(0, Some(record.clone()));
