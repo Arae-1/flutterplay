@@ -20,11 +20,6 @@ bool isSong(const QVariant &value)
     return value.canConvert<Song>();
 }
 
-QString songId(const QVariant &value)
-{
-    return value.canConvert<Song>() ? value.value<Song>().id : QString();
-}
-
 void songFieldsOf(const QVariant &value, QMap<QString, QVariant> &fields)
 {
     if (!value.canConvert<Song>()) {

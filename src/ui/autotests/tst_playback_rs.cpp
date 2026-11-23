@@ -711,10 +711,17 @@ private Q_SLOTS:
         song.id = QStringLiteral("s0-0-1");
         f.playback->playSongNext(QVariant::fromValue(song));
         QTRY_COMPARE_WITH_TIMEOUT(queueIds(queueOf(f)), (QStringList{QStringLiteral("s0-0-2"), QStringLiteral("s0-0-1")}), 10'000);
+        // The song record goes to the queue as it is. The title of the record wins over the title of the library (C++ sends the record).
+        Song record;
+        record.id = QStringLiteral("s0-0-0");
+        record.title = QStringLiteral("Record title");
+        f.playback->addSongToQueue(QVariant::fromValue(record));
+        QTRY_COMPARE_WITH_TIMEOUT(queueOf(f).property("count").toInt(), 3, 10'000);
+        QCOMPARE(queueOf(f).item(2).value<Song>().title, QStringLiteral("Record title"));
         // A value that is not a song does nothing.
         f.playback->addSongToQueue(QVariant(QStringLiteral("text")));
         QTest::qWait(200);
-        QCOMPARE(queueOf(f).property("count").toInt(), 2);
+        QCOMPARE(queueOf(f).property("count").toInt(), 3);
     }
 
     void playSongReplacesTheQueueWithOneSong()

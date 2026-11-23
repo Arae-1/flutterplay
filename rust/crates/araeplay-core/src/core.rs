@@ -2578,6 +2578,8 @@ impl Actor {
             Command::QueuePlayNext { song_ids } => {
                 self.start_songs(SongsAction::PlayNext, song_ids);
             }
+            Command::QueueAppendSongs { songs } => self.add_songs(false, songs),
+            Command::QueuePlayNextSongs { songs } => self.add_songs(true, songs),
             // In a group the queue of the player mirrors the queue of the group: an edit goes to the group, and the mirror follows.
             Command::QueueRemove { entry_ids } if self.in_group() => {
                 let items: Vec<u64> = entry_ids
@@ -2956,21 +2958,29 @@ impl Actor {
                     self.controller.lock().play_songs(songs, new_start);
                 }
             }
-            // In a group the songs go to the group, and the queue of the player follows it.
-            SongsAction::Append if self.in_group() => {
-                self.with_group(|group| group.enqueue(&songs, Placement::End));
-            }
-            SongsAction::Append => self
-                .controller
+            SongsAction::Append => self.add_songs(false, songs),
+            SongsAction::PlayNext => self.add_songs(true, songs),
+        }
+    }
+
+    /// Add songs to the queue: after the current song when `after_current` is true, else at the end. In a group the songs go to the
+    /// group, and the queue of the player follows it.
+    fn add_songs(&mut self, after_current: bool, songs: Vec<Song>) {
+        if self.in_group() {
+            let placement = if after_current {
+                Placement::AfterCurrent
+            } else {
+                Placement::End
+            };
+            self.with_group(|group| group.enqueue(&songs, placement));
+        } else if after_current {
+            self.controller
                 .lock()
-                .mutate_queue(|queue| queue.append(songs)),
-            SongsAction::PlayNext if self.in_group() => {
-                self.with_group(|group| group.enqueue(&songs, Placement::AfterCurrent));
-            }
-            SongsAction::PlayNext => self
-                .controller
+                .mutate_queue(|queue| queue.play_next(songs));
+        } else {
+            self.controller
                 .lock()
-                .mutate_queue(|queue| queue.play_next(songs)),
+                .mutate_queue(|queue| queue.append(songs));
         }
     }
 

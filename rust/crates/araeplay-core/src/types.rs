@@ -905,6 +905,16 @@ pub enum Command {
     QueuePlayNext {
         song_ids: Vec<String>,
     },
+    /// Append these song records to the queue. The records are used as they are; the library is not read (C++
+    /// `Playback::addSongToQueue`).
+    QueueAppendSongs {
+        songs: Vec<Song>,
+    },
+    /// Put these song records after the current song. The records are used as they are; the library is not read (C++
+    /// `Playback::playSongNext`).
+    QueuePlayNextSongs {
+        songs: Vec<Song>,
+    },
     QueueRemove {
         entry_ids: Vec<u64>,
     },

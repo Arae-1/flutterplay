@@ -51,8 +51,6 @@ Rust::GroupPlayback *makeGroupPlayback(Rust::Playback *parent);
 
 /// True when the value is a Song (a gadget of the library, or of a group).
 bool isSong(const QVariant &value);
-/// The id of a Song value, or an empty text.
-QString songId(const QVariant &value);
 /// The fields of a Song value under the names of the gadget properties. An empty map when the value is not a Song.
 void songFieldsOf(const QVariant &value, QMap<QString, QVariant> &fields);
 /// The keys of a list (C++ songQueryFromList): "albumId", "artistId", "genre", "playlistId", "starredOnly", "sortField",

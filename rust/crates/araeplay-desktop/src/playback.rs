@@ -128,8 +128,6 @@ pub(crate) mod ffi {
 
         #[rust_name = "is_song"]
         fn isSong(value: &QVariant) -> bool;
-        #[rust_name = "song_id"]
-        fn songId(value: &QVariant) -> QString;
         #[rust_name = "song_fields_of"]
         fn songFieldsOf(value: &QVariant, fields: &mut QMap_QString_QVariant);
         #[rust_name = "list_keys_of"]
@@ -762,16 +760,16 @@ impl Playback {
 
     fn play_song_next(self: Pin<&mut Self>, song: &QVariant) {
         if ffi::is_song(song) {
-            send(Command::QueuePlayNext {
-                song_ids: vec![String::from(&ffi::song_id(song))],
+            send(Command::QueuePlayNextSongs {
+                songs: vec![song_of(song)],
             });
         }
     }
 
     fn add_song_to_queue(self: Pin<&mut Self>, song: &QVariant) {
         if ffi::is_song(song) {
-            send(Command::QueueAppend {
-                song_ids: vec![String::from(&ffi::song_id(song))],
+            send(Command::QueueAppendSongs {
+                songs: vec![song_of(song)],
             });
         }
     }
