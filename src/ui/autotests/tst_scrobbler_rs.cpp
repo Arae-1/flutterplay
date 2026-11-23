@@ -48,13 +48,16 @@ constexpr qint64 halfMs = 100'220;
 /// The wall-clock time at which the fake clock starts (scrobble_clock_fake).
 constexpr qint64 baseEpoch = 1'700'000'000'000;
 
+/// The record of a song of the fake server, as the library gives it. The UI sends this record to the core on a play.
 Song song(int index)
 {
     Song result;
     result.id = QStringLiteral("s0-0-%1").arg(index);
-    result.title = result.id;
+    result.title = QStringLiteral("Song 0000-0-%1").arg(index, 2, 10, QLatin1Char('0'));
+    result.artistName = QStringLiteral("Artist 0000");
     result.albumId = QStringLiteral("al0-0");
-    result.durationMs = 200'000;
+    result.albumName = QStringLiteral("Album 0000-0");
+    result.durationMs = 200'440;
     return result;
 }
 
