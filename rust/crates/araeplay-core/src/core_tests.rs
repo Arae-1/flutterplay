@@ -154,6 +154,8 @@ struct Harness {
     updates: UpdateStream,
     transport: Arc<RecordingTransport>,
     session: SessionState,
+    /// The number of session updates that the harness read.
+    session_updates: usize,
     player: PlayerState,
     failures: Vec<MarkFailure>,
     offline: OfflineState,
@@ -387,6 +389,7 @@ impl Harness {
             updates,
             transport,
             session: SessionState::default(),
+            session_updates: 0,
             player: PlayerState::default(),
             failures: Vec::new(),
             offline: OfflineState::default(),
@@ -452,6 +455,7 @@ impl Harness {
             match self.updates.try_recv() {
                 Some(Update::Session(state)) => {
                     self.session = state;
+                    self.session_updates += 1;
                     self.first_update = true;
                 }
                 Some(Update::Player(state)) => self.player = state,
@@ -3022,11 +3026,21 @@ fn a_group_refuses_the_manual_offline_mode_and_the_offline_mode_ends_the_availab
 }
 
 /// Three connection failures of a server call, each from a refresh. The refresh calls the scan status of the server.
+/// A refresh during a running sync does nothing (the syncs of the connect may still run). So a refresh that did not
+/// reach the server is sent again after the running sync ends, which the next session update shows.
 fn fail_the_server_three_times(harness: &mut Harness, transport: &RecordingTransport) {
     transport.fail_endpoint("getScanStatus", true);
+    let start = transport.queries_of("getScanStatus").len();
     for count in 1..=3 {
-        harness.core.send(Command::Refresh { force: true });
-        harness.until_requests("getScanStatus", count + 1);
+        let target = start + count;
+        while transport.queries_of("getScanStatus").len() < target {
+            let before = harness.session_updates;
+            harness.core.send(Command::Refresh { force: true });
+            harness.until("the request or the end of a sync", |h| {
+                transport.queries_of("getScanStatus").len() >= target
+                    || (h.session_updates > before && !h.session.syncing)
+            });
+        }
     }
 }
 
