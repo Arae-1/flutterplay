@@ -1077,6 +1077,15 @@ async fn a_download_that_runs_during_a_move_starts_again_in_the_new_folder_witho
         })
         .await
     );
+    // The cover pass writes the cover of the song at the same time. Wait until that write ends, so only the song part file is left.
+    assert!(
+        wait_sync(|| {
+            files_under(&s.f.root())
+                .iter()
+                .any(|f| f.contains("/covers/") && !f.ends_with(".part"))
+        })
+        .await
+    );
     let part_files = |root: &str| -> Vec<String> {
         files_under(root)
             .into_iter()
