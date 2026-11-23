@@ -13,6 +13,7 @@
 #include <KLocalizedString>
 
 #include <QAbstractItemModelTester>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -92,6 +93,10 @@ private Q_SLOTS:
 
     void init()
     {
+        // Each case starts with no profile, as the C++ test opens a new library in init().
+        stop_test_app();
+        QDir(m_data.path()).removeRecursively();
+        QDir(m_cache.path()).removeRecursively();
         m_wallet->clear();
         m_wallet->set_failure(::rust::Str(""));
         m_wallet->set_silent(false);
