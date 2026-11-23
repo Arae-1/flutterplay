@@ -210,8 +210,8 @@ private Q_SLOTS:
         QTRY_COMPARE_WITH_TIMEOUT(f.sender.calls.size(), 1, waitMs);
         const auto call = f.sender.calls.first();
         QCOMPARE(call.kind, Kind::Song);
-        QCOMPARE(call.title, QStringLiteral("Song 0000-0-01"));
-        QCOMPARE(call.text, QStringLiteral("Artist 0000 - Album 0000-0"));
+        QCOMPARE(call.title, QStringLiteral("Title 1"));
+        QCOMPARE(call.text, QStringLiteral("Artist 1 - Album 1"));
         QVERIFY(!call.cover.isNull());
     }
 
@@ -306,7 +306,7 @@ private Q_SLOTS:
 
         controllerOf(f).next();
         QTRY_COMPARE_WITH_TIMEOUT(f.sender.calls.size(), 2, waitMs);
-        QCOMPARE(f.sender.calls.last().title, QStringLiteral("Song 0000-0-02"));
+        QCOMPARE(f.sender.calls.last().title, QStringLiteral("Title 2"));
     }
 
     void aStepWhilePausedSendsNothing()
@@ -337,7 +337,7 @@ private Q_SLOTS:
         QTRY_VERIFY_WITH_TIMEOUT(f.sender.count(Kind::Song) >= 1, waitMs);
         QTest::qWait(300);
         QCOMPARE(f.sender.calls.size(), f.sender.count(Kind::Song));
-        QCOMPARE(f.sender.calls.last().title, QStringLiteral("Song 0000-0-02"));
+        QCOMPARE(f.sender.calls.last().title, QStringLiteral("Title 2"));
     }
 
     void withTheSettingOffSongsSendNothingAndErrorsStillSend()
@@ -471,8 +471,8 @@ private Q_SLOTS:
         const auto songCall = fakeDaemon.calls.first();
         QCOMPARE(songCall.appName, QStringLiteral("araeplay"));
         QCOMPARE(songCall.icon, QStringLiteral("multimedia-audio-player"));
-        QCOMPARE(songCall.summary, QStringLiteral("Song 0000-0-01"));
-        QCOMPARE(songCall.body, QStringLiteral("Artist 0000 - Album 0000-0"));
+        QCOMPARE(songCall.summary, QStringLiteral("Title 1"));
+        QCOMPARE(songCall.body, QStringLiteral("Artist 1 - Album 1"));
         QCOMPARE(songCall.hints.value(QStringLiteral("x-kde-eventId")).toString(), QStringLiteral("songChanged"));
         QCOMPARE(songCall.hints.value(QStringLiteral("desktop-entry")).toString(), QStringLiteral("local.arae.araeplay"));
         QVERIFY(songCall.hints.contains(QStringLiteral("image-path")));
