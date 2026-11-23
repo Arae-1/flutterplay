@@ -13,7 +13,6 @@
 //! `Araeplay::Rust`.
 
 use std::pin::Pin;
-use std::sync::mpsc::Sender;
 
 use araeplay_core::Command;
 use araeplay_desktop_logic::annotations::MarkApplied;
@@ -21,7 +20,7 @@ use araeplay_desktop_logic::dispatcher::Registration;
 use araeplay_desktop_logic::playback_controller::{
     ControllerDelta, ControllerHost, ControllerState, MAX_SPEED, MIN_SPEED, SPEED_STEP,
     apply_feeds, apply_mark, apply_offered_song, apply_queue_cleared, controller_delta,
-    crossfade_command, pitch_command, repeat_command, speed_command, step_speed_command,
+    crossfade_command, pitch_command, repeat_command, show_seek, speed_command, step_speed_command,
     step_volume_command, volume_command,
 };
 use araeplay_queue::RepeatMode;
@@ -30,8 +29,10 @@ use cxx_qt_lib::{QString, QVariant};
 
 use araeplay_desktop_logic::fields::FieldValue;
 
+use crate::group_playback::CONTROLS_AT_ONCE;
 use crate::library_model::song_gadget;
 use crate::play_queue_model::PlayQueueModel;
+use crate::playback::CommandSender;
 use crate::qt_support::cleared::{self, ClearRegistration};
 use crate::qt_support::dispatcher::subscribe;
 use crate::qt_support::marks::{self, MarkRegistration};
@@ -179,7 +180,7 @@ pub use ffi::PlaybackController;
 /// The state of the view. The values start as the C++ class starts.
 pub struct PlaybackControllerRust {
     state: ControllerState,
-    command_sender: Option<Sender<Command>>,
+    command_sender: Option<CommandSender>,
     registration: Option<Registration>,
     /// The marks of the user (stars and ratings) apply to the current song at once. It exists once `follow_updates` ran.
     marks: Option<MarkRegistration>,
@@ -211,7 +212,7 @@ impl Default for PlaybackControllerRust {
 
 impl PlaybackControllerRust {
     /// Set the sender of the commands. The playback object calls it through the Rust side; the QML pages never do.
-    pub fn set_command_sender(&mut self, sender: Sender<Command>) {
+    pub(crate) fn set_command_sender(&mut self, sender: CommandSender) {
         self.command_sender = Some(sender);
     }
 }
@@ -384,7 +385,7 @@ impl PlaybackController {
     fn send_command(&self, command: Option<Command>) {
         if let (Some(command), Some(sender)) = (command, &self.rust().command_sender) {
             // A closed receiver means the core is gone. Nothing to do then.
-            let _ = sender.send(command);
+            sender.send(command);
         }
     }
 
@@ -433,7 +434,7 @@ impl PlaybackController {
     fn set_command_forwarder(self: Pin<&mut Self>) {
         CxxQtType::rust_mut(self)
             .get_mut()
-            .set_command_sender(crate::playback::command_forwarder());
+            .set_command_sender(crate::playback::core_command_sender());
     }
 
     pub(crate) fn follow_updates(mut self: Pin<&mut Self>) {
@@ -475,7 +476,8 @@ impl PlaybackController {
 
     fn record_commands(mut self: Pin<&mut Self>) {
         let (sender, receiver) = std::sync::mpsc::channel();
-        CxxQtType::rust_mut(self.as_mut()).get_mut().command_sender = Some(sender);
+        CxxQtType::rust_mut(self.as_mut()).get_mut().command_sender =
+            Some(crate::playback::CommandSender::Recorder(sender));
         *crate::testing::recorded_commands_receiver()
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(receiver);
@@ -502,10 +504,12 @@ impl PlaybackController {
         self.send_command(Some(Command::TogglePlayPause));
     }
 
-    /// Show the playing state at once, as the C++ controller does. The core answer corrects it only when the core changes its state.
+    /// Show the playing state at once, as the C++ controller does. The core answer that the user does not expect corrects it (see `playing_sent`).
     fn show_playing(mut self: Pin<&mut Self>, playing: bool) {
         if self.rust().state.playing != playing {
-            self.as_mut().rust_mut().get_mut().state.playing = playing;
+            let state = &mut self.as_mut().rust_mut().get_mut().state;
+            state.playing = playing;
+            state.playing_sent.push(playing);
             self.as_mut().playing_changed();
         }
     }
@@ -514,12 +518,24 @@ impl PlaybackController {
         self.send_command(Some(Command::Stop));
     }
 
-    fn next(self: Pin<&mut Self>) {
+    fn next(mut self: Pin<&mut Self>) {
+        self.as_mut().show_step(true);
         self.send_command(Some(Command::Next));
     }
 
-    fn previous(self: Pin<&mut Self>) {
+    fn previous(mut self: Pin<&mut Self>) {
+        self.as_mut().show_step(false);
         self.send_command(Some(Command::Previous));
+    }
+
+    /// Move the queue to the next or previous row at once, as the C++ controller does. The core answer corrects it if needed.
+    fn show_step(self: Pin<&mut Self>, forward: bool) {
+        let queue = self.rust().queue;
+        if !queue.is_null() {
+            // SAFETY: as in `set_repeat`.
+            let queue = unsafe { Pin::new_unchecked(&mut *queue) };
+            queue.show_step(forward);
+        }
     }
 
     fn play_index(self: Pin<&mut Self>, row: i32) {
@@ -528,8 +544,13 @@ impl PlaybackController {
         }
     }
 
-    fn seek(self: Pin<&mut Self>, position_ms: cxx_qt_lib::qint64) {
+    fn seek(mut self: Pin<&mut Self>, position_ms: cxx_qt_lib::qint64) {
         let position_ms = i64::from(position_ms);
+        // The position moves at once, as the C++ controller does. The core answer ends the wait (see `show_seek`).
+        if CONTROLS_AT_ONCE.load(std::sync::atomic::Ordering::Relaxed) {
+            let mut host = ControllerRows(self.as_mut());
+            show_seek(&mut host, position_ms);
+        }
         self.send_command(Some(Command::Seek { position_ms }));
     }
 

@@ -165,21 +165,29 @@ impl<C: TrackerClock> PlayTracker<C> {
             run_since_ms: 0,
         });
         if self.running {
-            self.start_run();
+            let now = self.clock.monotonic_ms();
+            self.start_run(now);
         }
     }
 
-    /// Record whether audio is currently running.
+    /// Record whether audio is currently running, from the clock now.
     pub fn set_running(&mut self, running: bool) {
+        let now = self.clock.monotonic_ms();
+        self.set_running_at(running, now);
+    }
+
+    /// Record whether audio is running, from the time `now_ms` on. A caller that knows the time of the request uses this, so that
+    /// a late answer does not move the time of the change.
+    pub fn set_running_at(&mut self, running: bool, now_ms: i64) {
         if self.running == running {
             return;
         }
         if self.play.is_some() && !running {
-            self.close_run();
+            self.close_run(now_ms);
         }
         self.running = running;
         if self.play.is_some() && running {
-            self.start_run();
+            self.start_run(now_ms);
         } else if self.play.is_some() {
             self.check();
         }
@@ -230,13 +238,13 @@ impl<C: TrackerClock> PlayTracker<C> {
         if self.play.is_none() {
             return;
         }
-        self.close_run();
+        let now = self.clock.monotonic_ms();
+        self.close_run(now);
         self.check();
         self.play = None;
     }
 
-    fn start_run(&mut self) {
-        let now = self.clock.monotonic_ms();
+    fn start_run(&mut self, now: i64) {
         let epoch = self.clock.epoch_ms();
         let play = self.play.as_mut().expect("play is present");
         play.run_since_ms = now;
@@ -253,13 +261,12 @@ impl<C: TrackerClock> PlayTracker<C> {
         }
     }
 
-    fn close_run(&mut self) {
+    fn close_run(&mut self, now: i64) {
         self.stop_timer();
         if let Some(play) = self.play.as_mut()
             && play.started
             && self.running
         {
-            let now = self.clock.monotonic_ms();
             play.ran_ms += (now - play.run_since_ms) as f64 * self.speed;
             play.run_since_ms = now;
         }

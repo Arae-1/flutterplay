@@ -29,6 +29,8 @@ pub const MAX_CROSSFADE_SECONDS: i32 = 12;
 pub enum ControllerFeed {
     Player(Box<PlayerState>),
     StreamInfo(StreamInfo),
+    /// The core answered a seek. The position of the samples after it is the new one.
+    Seeked,
 }
 
 /// The updates for the playback view, in the order of the core. The merge keeps the order.
@@ -47,6 +49,7 @@ pub fn controller_delta(update: &Update) -> Option<ControllerDelta> {
         Update::Player(state) => Some(ControllerDelta(vec![ControllerFeed::Player(Box::new(
             state.clone(),
         ))])),
+        Update::Seeked(_) => Some(ControllerDelta(vec![ControllerFeed::Seeked])),
         Update::StreamInfo(info) => Some(ControllerDelta(vec![ControllerFeed::StreamInfo(
             info.clone(),
         )])),
@@ -57,7 +60,7 @@ pub fn controller_delta(update: &Update) -> Option<ControllerDelta> {
 /// The values of the view.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ControllerState {
-    /// The playing state. A play or a pause that the view sets at once stays until the core changes its state (see `core_playing`).
+    /// The playing state. A play or a pause that the view sets at once stays until the core answers it (see `playing_sent`).
     pub playing: bool,
     /// The playing state of the last update of the core. An update that repeats it does not change `playing`.
     pub core_playing: bool,
@@ -67,6 +70,8 @@ pub struct ControllerState {
     /// The song of the last update of the core. An update that repeats it does not change `song`.
     pub core_song: Option<Song>,
     pub has_next: bool,
+    /// The has-next value of the last update of the core. An update that repeats it does not change `has_next`.
+    pub core_has_next: bool,
     pub position_ms: i64,
     pub duration_ms: i64,
     pub stream_info: StreamInfo,
@@ -80,6 +85,11 @@ pub struct ControllerState {
     pub pitch_correction: bool,
     /// The speed is locked by the group.
     pub speed_locked: bool,
+    /// The seeks that the view shows and the core has not answered yet. While one is open, the positions of the core do not move
+    /// the position back to the samples before the seek.
+    pub seeks_open: u32,
+    /// The play states that the user set at once and the core has not answered yet, oldest first (see `take_playing_answer`).
+    pub playing_sent: Vec<bool>,
 }
 
 /// The Qt side of the view. The Qt object implements it with its signals.
@@ -112,7 +122,46 @@ pub fn apply_feeds<H: ControllerHost>(host: &mut H, feeds: Vec<ControllerFeed>) 
                     host.stream_info_changed();
                 }
             }
+            ControllerFeed::Seeked => {
+                let view = host.controller_state_mut();
+                view.seeks_open = view.seeks_open.saturating_sub(1);
+            }
         }
+    }
+}
+
+/// Take the answer of the core for a play state. An answer that is older than a command of the user does not show, and the answers
+/// that the user sent are taken off the list. An answer that is no sent state is a change of the core, so it shows.
+fn take_playing_answer(state: &mut ControllerState, playing: bool) -> bool {
+    match state.playing_sent.iter().position(|sent| *sent == playing) {
+        Some(position) => {
+            state.playing_sent.drain(..=position);
+            state.playing_sent.is_empty()
+        }
+        None => {
+            state.playing_sent.clear();
+            true
+        }
+    }
+}
+
+/// Show a seek at once, as the C++ controller does. The position is clamped like the core does. The core answer ends the wait.
+/// Without a song the core answers nothing, so nothing is shown.
+pub fn show_seek<H: ControllerHost>(host: &mut H, position_ms: i64) {
+    if host.controller_state().song.is_none() {
+        return;
+    }
+    let duration = host.controller_state().duration_ms;
+    let position = if duration > 0 {
+        position_ms.clamp(0, duration)
+    } else {
+        position_ms.max(0)
+    };
+    let view = host.controller_state_mut();
+    view.seeks_open += 1;
+    if view.position_ms != position {
+        view.position_ms = position;
+        host.position_changed();
     }
 }
 
@@ -121,7 +170,7 @@ fn apply_player<H: ControllerHost>(host: &mut H, state: &PlayerState) {
     let before = host.controller_state().clone();
     {
         let view = host.controller_state_mut();
-        if state.playing != view.core_playing {
+        if state.playing != view.core_playing && take_playing_answer(view, state.playing) {
             view.playing = state.playing;
         }
         view.core_playing = state.playing;
@@ -130,8 +179,14 @@ fn apply_player<H: ControllerHost>(host: &mut H, state: &PlayerState) {
             view.song = state.song.clone();
         }
         view.core_song = state.song.clone();
-        view.has_next = state.has_next;
-        view.position_ms = state.position_ms;
+        if state.has_next != view.core_has_next {
+            view.has_next = state.has_next;
+        }
+        view.core_has_next = state.has_next;
+        // A seek that the view shows keeps its position until the core answers it (see `seeks_open`).
+        if view.seeks_open == 0 {
+            view.position_ms = state.position_ms;
+        }
         view.duration_ms = state.duration_ms;
         if state.volume != view.core_volume {
             view.volume = state.volume;
@@ -155,10 +210,10 @@ fn apply_player<H: ControllerHost>(host: &mut H, state: &PlayerState) {
     if !same_optional_song(&before.song, &song) {
         host.current_song_info_changed();
     }
-    if before.has_next != state.has_next {
+    if before.has_next != host.controller_state().has_next {
         host.has_next_changed();
     }
-    if before.position_ms != state.position_ms {
+    if before.position_ms != host.controller_state().position_ms {
         host.position_changed();
     }
     if before.duration_ms != state.duration_ms {
@@ -181,9 +236,14 @@ fn apply_player<H: ControllerHost>(host: &mut H, state: &PlayerState) {
     }
 }
 
-/// The queue was cleared at once. The current song goes with it, as the C++ controller has no song without a queue. The core
-/// sends the empty song later; it replaces the song only when it changed.
+/// The queue was cleared at once. The current song and the next song go with it, as the C++ controller has neither without a queue.
+/// The core sends the empty song later; it replaces the song only when it changed.
 pub fn apply_queue_cleared<H: ControllerHost>(host: &mut H) {
+    // An empty queue has no next song, as the C++ controller computes it from its queue.
+    if host.controller_state().has_next {
+        host.controller_state_mut().has_next = false;
+        host.has_next_changed();
+    }
     if host.controller_state().song.is_none() {
         return;
     }

@@ -10,14 +10,13 @@
 
 use std::pin::Pin;
 
-use std::sync::mpsc::Sender;
-
 use araeplay_core::Command;
 use araeplay_desktop_logic::dispatcher::Registration;
 use araeplay_desktop_logic::playback_modes::{ModesValues, modes_delta};
 use araeplay_queue::{PlaybackModes as Modes, ShuffleStyle};
 use cxx_qt::{CxxQtType, Threading};
 
+use crate::playback::CommandSender;
 use crate::qt_support::dispatcher::subscribe;
 
 #[cxx_qt::bridge]
@@ -76,20 +75,20 @@ pub use ffi::PlaybackModes;
 #[derive(Default)]
 pub struct PlaybackModesRust {
     modes: Modes,
-    command_sender: Option<Sender<Command>>,
+    command_sender: Option<CommandSender>,
     registration: Option<Registration>,
 }
 
 impl PlaybackModesRust {
     /// Set the sender of the commands. The playback object calls it through the Rust side; the QML pages never do.
-    pub fn set_command_sender(&mut self, sender: Sender<Command>) {
+    pub(crate) fn set_command_sender(&mut self, sender: CommandSender) {
         self.command_sender = Some(sender);
     }
 
     fn send_command(&self, command: Command) {
         if let Some(sender) = &self.command_sender {
             // A closed receiver means the core is gone. Nothing to do then.
-            let _ = sender.send(command);
+            sender.send(command);
         }
     }
 }
@@ -131,7 +130,7 @@ impl PlaybackModes {
     fn set_command_forwarder(self: Pin<&mut Self>) {
         CxxQtType::rust_mut(self)
             .get_mut()
-            .set_command_sender(crate::playback::command_forwarder());
+            .set_command_sender(crate::playback::core_command_sender());
     }
 
     fn follow_updates(mut self: Pin<&mut Self>) {

@@ -149,14 +149,15 @@ impl<C: TrackerClock> Scrobbler<C> {
         self.collect();
     }
 
-    pub(crate) fn set_playing(&mut self, playing: bool) {
+    /// Set the play state. `at_ms` is the time of the request when the request has one (see `Actor::transport_ms`). None means now.
+    pub(crate) fn set_playing(&mut self, playing: bool, at_ms: Option<i64>) {
         self.playing = playing;
-        self.update_running();
+        self.update_running(at_ms);
     }
 
     pub(crate) fn set_loading(&mut self, loading: bool) {
         self.loading = loading;
-        self.update_running();
+        self.update_running(None);
     }
 
     pub(crate) fn set_speed(&mut self, speed: f64) {
@@ -175,8 +176,12 @@ impl<C: TrackerClock> Scrobbler<C> {
     }
 
     /// The audio runs when the user wants it and the player has loaded the file.
-    fn update_running(&mut self) {
-        self.tracker.set_running(self.playing && !self.loading);
+    fn update_running(&mut self, at_ms: Option<i64>) {
+        let running = self.playing && !self.loading;
+        match at_ms {
+            Some(at_ms) => self.tracker.set_running_at(running, at_ms),
+            None => self.tracker.set_running(running),
+        }
         self.collect();
     }
 
@@ -308,7 +313,7 @@ mod tests {
 
     fn playing_scrobbler(clock: &FakeClock) -> Scrobbler<FakeClock> {
         let mut scrobbler = Scrobbler::new(clock.clone(), 1.0);
-        scrobbler.set_playing(true);
+        scrobbler.set_playing(true, None);
         scrobbler
     }
 
@@ -362,10 +367,10 @@ mod tests {
         scrobbler.begin(song("s1", 60_000));
         scrobbler.take_actions();
         clock.advance(20_000);
-        scrobbler.set_playing(false);
+        scrobbler.set_playing(false, None);
         clock.advance(60_000);
         scrobbler.check();
-        scrobbler.set_playing(true);
+        scrobbler.set_playing(true, None);
         clock.advance(9_000);
         scrobbler.check();
         assert!(

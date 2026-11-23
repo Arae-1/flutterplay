@@ -9,7 +9,6 @@
 //! `Araeplay::Rust`. The enum is `PlayQueueModelRepeatMode`; QML sees `RepeatMode` through the shim `PlayQueueModelEnums`.
 
 use std::pin::Pin;
-use std::sync::mpsc::Sender;
 
 use araeplay_core::Command;
 use araeplay_desktop_logic::dispatcher::Registration;
@@ -18,12 +17,13 @@ use araeplay_desktop_logic::play_queue::{
     QueueDelta, QueueFeed, QueueHost, QueueState, apply_feeds, clear_at_once, is_row, queue_delta,
 };
 use araeplay_desktop_logic::rows::RowsModel;
-use araeplay_queue::{QueueEntry, RepeatMode};
+use araeplay_queue::{QueueEntry, RepeatMode, step_in_order};
 use araeplay_types::Song;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QVariant};
 
-use crate::group_playback::CLEARS_AT_ONCE;
+use crate::group_playback::CONTROLS_AT_ONCE;
+use crate::playback::CommandSender;
 use crate::playback_controller::PlaybackController;
 use crate::qt_support::cleared;
 use crate::qt_support::dispatcher::subscribe;
@@ -198,7 +198,7 @@ pub struct PlayQueueModelRust {
     /// The controller of the playback object. The queue offers the song of its current row to it. Null until it is linked.
     controller: *mut PlaybackController,
     /// The commands of the QML calls go here. Empty until the playback object sets it.
-    command_sender: Option<Sender<Command>>,
+    command_sender: Option<CommandSender>,
     /// The subscription to the updates of the core. It exists once `follow_updates` ran.
     registration: Option<Registration>,
 }
@@ -256,7 +256,7 @@ impl QueueHost for QueueRows<'_> {
 
 impl PlayQueueModelRust {
     /// Set the sender of the commands. The playback object calls it through the Rust side; the QML pages never do.
-    pub fn set_command_sender(&mut self, sender: Sender<Command>) {
+    pub(crate) fn set_command_sender(&mut self, sender: CommandSender) {
         self.command_sender = Some(sender);
     }
 }
@@ -320,6 +320,29 @@ impl PlayQueueModel {
         self.as_mut().current_index_changed();
     }
 
+    /// Show the next or previous row at once, as the C++ queue does. The core answer corrects it only when it differs.
+    /// With shuffle on, the view does not hold the play order, so it waits for the core.
+    pub(crate) fn show_step(self: Pin<&mut Self>, forward: bool) {
+        if self.rust().state.shuffle || !CONTROLS_AT_ONCE.load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return;
+        }
+        let Ok(position) = usize::try_from(self.rust().state.current_index) else {
+            return;
+        };
+        // Without shuffle the play order is the order of the rows. The view has no playable filter.
+        let (row, _) = step_in_order(
+            self.rust().rows.len(),
+            position,
+            forward,
+            self.rust().state.repeat,
+            |_| true,
+        );
+        if let Some(row) = row {
+            self.show_current_index(row as i32);
+        }
+    }
+
     /// The song of the current row, if the row has one.
     fn current_song(&self) -> Option<Song> {
         let row = self.rust().state.current_index;
@@ -376,7 +399,7 @@ impl PlayQueueModel {
     fn set_command_forwarder(self: Pin<&mut Self>) {
         CxxQtType::rust_mut(self)
             .get_mut()
-            .set_command_sender(crate::playback::command_forwarder());
+            .set_command_sender(crate::playback::core_command_sender());
     }
 
     pub(crate) fn follow_updates(mut self: Pin<&mut Self>) {
@@ -410,7 +433,7 @@ impl PlayQueueModel {
     fn send_command(&self, command: Command) {
         if let Some(sender) = &self.rust().command_sender {
             // A closed receiver means the core is gone. Nothing to do then.
-            let _ = sender.send(command);
+            sender.send(command);
         }
     }
 
@@ -452,7 +475,7 @@ impl PlayQueueModel {
     /// Clear the rows at once, as the C++ queue does. The core sends the empty queue later.
     fn clear(mut self: Pin<&mut Self>) {
         // A member that may not control the queue waits for the group, so it does not clear the rows here.
-        if CLEARS_AT_ONCE.load(std::sync::atomic::Ordering::Relaxed) {
+        if CONTROLS_AT_ONCE.load(std::sync::atomic::Ordering::Relaxed) {
             let mut host = QueueRows(self.as_mut());
             clear_at_once(&mut host);
             cleared::publish();

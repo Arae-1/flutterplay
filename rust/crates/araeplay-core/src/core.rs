@@ -80,6 +80,15 @@ const QUEUE_WRITE_INTERVALS: [i32; 5] = [5, 10, 15, 30, 60];
 
 /// The shortest time between two player updates: at most 20 a second.
 const PLAYER_UPDATE_INTERVAL: Duration = Duration::from_millis(50);
+
+/// True when the play state, the loading state, or the current entry changed since the last update that was sent. Such a change
+/// is sent at once. Otherwise a play and a pause within one interval would leave no trace, and the view would keep a playing state
+/// that the core does not have.
+fn is_player_transition(sent: &PlayerState, state: &PlayerState) -> bool {
+    sent.playing != state.playing
+        || sent.loading != state.loading
+        || sent.current_entry_id != state.current_entry_id
+}
 /// The shortest time between two notices of a change of the playable songs.
 const LIBRARY_NOTIFY_DELAY: Duration = Duration::from_millis(1000);
 
@@ -98,6 +107,8 @@ struct Inner {
     shared: Arc<Shared>,
     /// The clock of the sleep timer. A start command takes its time here, when the call is made.
     sleep_clock: TrackerClockHandle,
+    /// The clock of the play tracker. A play or pause command takes its time here, when the call is made.
+    tracker_clock: TrackerClockHandle,
     runtime: Mutex<Option<Runtime>>,
 }
 
@@ -456,6 +467,7 @@ impl Core {
             crossfade_timer: None,
             clock_ns: 0,
             player_sent: None,
+            transport_ms: None,
             player_sent_at: None,
             player_pending: false,
             offline,
@@ -514,6 +526,7 @@ impl Core {
                 handle,
                 shared,
                 sleep_clock: platform.sleep_clock.clone(),
+                tracker_clock: platform.tracker_clock.clone(),
                 runtime: Mutex::new(Some(runtime)),
             }),
         };
@@ -581,6 +594,11 @@ impl Core {
                 command,
                 requested_ms: self.inner.sleep_clock.monotonic_ms(),
             },
+            // The play state changes at the time of the call, as the C++ controller does. The play tracker counts from that time.
+            Command::Pause | Command::Resume | Command::TogglePlayPause => Msg::Transport {
+                command,
+                requested_ms: self.inner.tracker_clock.monotonic_ms(),
+            },
             command => Msg::Command(command),
         };
         let _ = self.inner.commands.send(message);
@@ -617,6 +635,11 @@ enum Msg {
     Command(Command),
     /// A sleep timer start or toggle, with the sleep clock time of its call.
     SleepCommand {
+        command: Command,
+        requested_ms: i64,
+    },
+    /// A play or pause command, with the play tracker clock time of its call. The play state changes at that time.
+    Transport {
         command: Command,
         requested_ms: i64,
     },
@@ -1067,6 +1090,8 @@ struct Actor {
     crossfade_timer: Option<JoinHandle<()>>,
     clock_ns: i64,
     player_sent: Option<PlayerState>,
+    /// The play tracker time of the play or pause command that is handled now. None for other events.
+    transport_ms: Option<i64>,
     player_sent_at: Option<Instant>,
     player_pending: bool,
 
@@ -1186,6 +1211,8 @@ impl Actor {
     /// Send the state values that have changed. A player update waits when the last one is younger than the interval.
     fn publish(&mut self) {
         self.drain_controller_events();
+        // The events of a play or pause command are drained now. Later events have no request time.
+        self.transport_ms = None;
         self.run_sync_outputs();
         self.run_scrobble_actions();
         self.session.syncing =
@@ -1204,6 +1231,10 @@ impl Actor {
         } else if self
             .player_sent_at
             .is_none_or(|sent| sent.elapsed() >= PLAYER_UPDATE_INTERVAL)
+            || self
+                .player_sent
+                .as_ref()
+                .is_some_and(|sent| is_player_transition(sent, &state))
         {
             self.player_sent = Some(state.clone());
             self.player_sent_at = Some(Instant::now());
@@ -1825,7 +1856,7 @@ impl Actor {
             ControllerEvent::Seeked(position_ms) => self.send(Update::Seeked(position_ms)),
             ControllerEvent::PlayingChanged(playing) => {
                 self.sleep.on_playing_changed(playing);
-                self.scrobbler.set_playing(playing);
+                self.scrobbler.set_playing(playing, self.transport_ms);
                 if let Some(sync) = &mut self.queue_sync {
                     sync.set_playing(playing, self.controller.lock().queue());
                 }
@@ -2182,6 +2213,22 @@ impl Actor {
             // A lookup of songs holds the later commands, so that they keep their order.
             Msg::Command(command) if self.resolving.is_some() => {
                 self.deferred.push_back(Msg::Command(command));
+            }
+            Msg::Transport {
+                command,
+                requested_ms,
+            } if self.resolving.is_some() => {
+                self.deferred.push_back(Msg::Transport {
+                    command,
+                    requested_ms,
+                });
+            }
+            Msg::Transport {
+                command,
+                requested_ms,
+            } => {
+                self.transport_ms = Some(requested_ms);
+                self.command(command);
             }
             Msg::Command(command) => self.command(command),
             Msg::SleepCommand {

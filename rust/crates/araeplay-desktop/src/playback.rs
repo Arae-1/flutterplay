@@ -14,7 +14,6 @@ use std::pin::Pin;
 use std::sync::mpsc::{self, Sender};
 
 use std::hash::{BuildHasher, Hasher};
-use std::sync::OnceLock;
 
 use crate::play_queue_model::PlayQueueModel as PlayQueueModelRust;
 use crate::playback_controller::PlaybackController as PlaybackControllerRust;
@@ -424,23 +423,31 @@ fn send(command: Command) {
     }
 }
 
-/// The sender of the commands of the views. The views get it when they are made (see `set_command_forwarder`). The thread that
-/// forwards the commands to the core starts with the first call.
-static COMMAND_FORWARDER: OnceLock<Sender<Command>> = OnceLock::new();
+/// The sender of the commands of the views. The core gets a command at the time of the call, in the order of the calls, as the C++
+/// class calls its core. A play or pause takes its time at the call.
+#[derive(Clone)]
+pub(crate) enum CommandSender {
+    /// Send the commands to the core.
+    Core,
+    /// Keep the commands in a channel instead of the core. The tests read the commands this way.
+    Recorder(Sender<Command>),
+}
 
-/// The sender of the commands of the views. The first call starts the thread that forwards them to the core.
-pub(crate) fn command_forwarder() -> Sender<Command> {
-    COMMAND_FORWARDER
-        .get_or_init(|| {
-            let (sender, receiver) = mpsc::channel::<Command>();
-            std::thread::spawn(move || {
-                while let Ok(command) = receiver.recv() {
-                    send(command);
-                }
-            });
-            sender
-        })
-        .clone()
+impl CommandSender {
+    pub(crate) fn send(&self, command: Command) {
+        match self {
+            CommandSender::Core => send(command),
+            CommandSender::Recorder(sender) => {
+                // A closed receiver means that nobody reads the commands any more.
+                let _ = sender.send(command);
+            }
+        }
+    }
+}
+
+/// The sender of the commands of the views to the core. The views get it when they are made (see `set_command_forwarder`).
+pub(crate) fn core_command_sender() -> CommandSender {
+    CommandSender::Core
 }
 
 /// The thread of the list actions. It runs one job after the other, so the commands of the lists keep the order of the calls.

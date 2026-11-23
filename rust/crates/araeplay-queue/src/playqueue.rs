@@ -28,6 +28,44 @@ pub enum RepeatMode {
 /// Filter function that tells whether a song can play now.
 pub type PlayableFilter = Box<dyn Fn(&Song) -> bool + Send + Sync>;
 
+/// Find the song that plays after `position` (forward) or before it (backward) in a play order.
+///
+/// The order has `length` entries. `is_playable` takes an index of the order. The search starts next to `position` and does not
+/// test `position` itself. With repeat `All` the search wraps around the ends. Return the index of the song found (or `None`)
+/// and the count of unplayable songs that the search skipped. This rule is the one of [`PlayQueue`]. A view that has no
+/// shuffle order can use it too.
+pub fn step_in_order(
+    length: usize,
+    position: usize,
+    forward: bool,
+    repeat: RepeatMode,
+    is_playable: impl Fn(usize) -> bool,
+) -> (Option<usize>, usize) {
+    for (passed, step) in (1..=length).enumerate() {
+        let index = if forward {
+            let mut index = position + step;
+            if index >= length {
+                if repeat != RepeatMode::All {
+                    break;
+                }
+                index -= length;
+            }
+            index
+        } else if position >= step {
+            position - step
+        } else {
+            if repeat != RepeatMode::All {
+                break;
+            }
+            position + length - step
+        };
+        if is_playable(index) {
+            return (Some(index), passed);
+        }
+    }
+    (None, 0)
+}
+
 /// One item in the play queue with a stable entry id.
 #[derive(Debug, Clone, PartialEq)]
 pub struct QueueEntry {
@@ -286,25 +324,28 @@ impl PlayQueue {
 
     /// Same as [`Self::next_index`], and also returns the count of unplayable songs skipped.
     pub fn next_index_counting_skipped(&self) -> (Option<usize>, usize) {
+        self.step_index_counting_skipped(true)
+    }
+
+    /// The row of the song at `index` of the play order, when the song can play.
+    fn playable_row_at_order(&self, index: usize) -> Option<usize> {
+        self.row_of_uid(self.order[index])
+            .filter(|&row| self.is_playable(row))
+    }
+
+    /// The row of the next or previous playable song, with the count of unplayable songs skipped.
+    fn step_index_counting_skipped(&self, forward: bool) -> (Option<usize>, usize) {
         let Some(position) = self.order_position() else {
             return (None, 0);
         };
-        let length = self.order.len();
-        for (passed, step) in (1..=length).enumerate() {
-            let mut index = position + step;
-            if index >= length {
-                if self.repeat != RepeatMode::All {
-                    break;
-                }
-                index -= length;
-            }
-            if let Some(row) = self.row_of_uid(self.order[index])
-                && self.is_playable(row)
-            {
-                return (Some(row), passed);
-            }
-        }
-        (None, 0)
+        let (index, skipped) =
+            step_in_order(self.order.len(), position, forward, self.repeat, |index| {
+                self.playable_row_at_order(index).is_some()
+            });
+        (
+            index.and_then(|index| self.playable_row_at_order(index)),
+            skipped,
+        )
     }
 
     /// Return the rows of the songs after the current song in the play order, in that order.
@@ -343,26 +384,7 @@ impl PlayQueue {
 
     /// Same as [`Self::previous_index`], and also returns the count of unplayable songs skipped.
     pub fn previous_index_counting_skipped(&self) -> (Option<usize>, usize) {
-        let Some(position) = self.order_position() else {
-            return (None, 0);
-        };
-        let length = self.order.len();
-        for (passed, step) in (1..=length).enumerate() {
-            let index = if position >= step {
-                position - step
-            } else {
-                if self.repeat != RepeatMode::All {
-                    break;
-                }
-                position + length - step
-            };
-            if let Some(row) = self.row_of_uid(self.order[index])
-                && self.is_playable(row)
-            {
-                return (Some(row), passed);
-            }
-        }
-        (None, 0)
+        self.step_index_counting_skipped(false)
     }
 
     /// Set the current song to `row`. Return false when `row` is outside the queue.
