@@ -214,27 +214,61 @@ impl SleepTimer {
         }
     }
 
-    fn start_minutes(self: Pin<&mut Self>, minutes: i32) {
-        if !self.rust().state.time_available {
+    // The methods below show the new state at once, as the C++ class does. The core sends the exact state later.
+
+    fn start_minutes(mut self: Pin<&mut Self>, minutes: i32) {
+        let current = self.rust().state;
+        if !current.time_available {
             return;
         }
         send(Command::StartSleepTimer { minutes });
+        let minutes = minutes.clamp(
+            araeplay_playback::sleep_timer::SleepTimer::MIN_MINUTES,
+            araeplay_playback::sleep_timer::SleepTimer::MAX_MINUTES,
+        );
+        self.apply_state(SleepTimerState {
+            mode: CoreMode::Time,
+            remaining_seconds: minutes * 60,
+            fading: false,
+            last_minutes: minutes,
+            ..current
+        });
     }
 
-    fn start_at_end(self: Pin<&mut Self>, mode: SleepTimerMode) {
+    fn start_at_end(mut self: Pin<&mut Self>, mode: SleepTimerMode) {
+        let current = self.rust().state;
         let mode = core_mode(mode);
-        if !starts_at_end(mode) || !self.rust().state.end_available {
+        if !starts_at_end(mode) || !current.end_available {
             return;
         }
         send(Command::StartSleepTimerAtEnd(mode));
+        self.apply_state(SleepTimerState {
+            mode,
+            remaining_seconds: 0,
+            fading: false,
+            ..current
+        });
     }
 
-    fn cancel(self: Pin<&mut Self>) {
+    fn cancel(mut self: Pin<&mut Self>) {
+        let current = self.rust().state;
         send(Command::CancelSleepTimer);
+        self.apply_state(off_state(current));
     }
 
-    fn toggle(self: Pin<&mut Self>) {
+    fn toggle(mut self: Pin<&mut Self>) {
+        let current = self.rust().state;
         send(Command::ToggleSleepTimer);
+        if current.mode != CoreMode::Off {
+            self.apply_state(off_state(current));
+        } else if current.time_available {
+            self.apply_state(SleepTimerState {
+                mode: CoreMode::Time,
+                remaining_seconds: current.last_minutes * 60,
+                fading: false,
+                ..current
+            });
+        }
     }
 
     fn mode_value(&self) -> SleepTimerMode {
@@ -309,6 +343,16 @@ fn core_mode(mode: SleepTimerMode) -> CoreMode {
         SleepTimerMode::EndOfAlbum => CoreMode::EndOfAlbum,
         SleepTimerMode::EndOfQueue => CoreMode::EndOfQueue,
         _ => CoreMode::Off,
+    }
+}
+
+/// The state after a cancel: no timer, and the other values stay.
+fn off_state(current: SleepTimerState) -> SleepTimerState {
+    SleepTimerState {
+        mode: CoreMode::Off,
+        remaining_seconds: 0,
+        fading: false,
+        ..current
     }
 }
 

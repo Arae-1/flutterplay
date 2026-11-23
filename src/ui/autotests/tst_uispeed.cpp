@@ -18,6 +18,10 @@
 #include <clocale>
 
 using namespace Araeplay;
+using Testing::child;
+using Testing::EnumArg;
+using Testing::invoke;
+using Testing::invokeR;
 using Testing::prop;
 using Testing::setProp;
 
@@ -94,10 +98,23 @@ private:
         {
             setProp(controller(), "speed", speed);
         }
-        /// The sequencing from outside is a C++ only member of the controller: QML cannot call it.
-        void cppOnlySetExternalSequencing(bool external)
+        /// Lock the speed as a group does: the Rust controller takes the external sequencing from the group object.
+        bool setGroupLocked(bool locked)
         {
-            qobject_cast<PlaybackController *>(controller())->setExternalSequencing(external);
+#if ARAEPLAY_UI_RUST
+            QObject *group = child(fixture.playbackObject(), "group");
+            const auto inGroup = [this]() { return prop<bool>(child(fixture.playbackObject(), "group"), "inGroup"); };
+            if (locked) {
+                return invokeR<bool>(group, "host", QStringLiteral("Room"), QStringLiteral("Host"), EnumArg{groupModeTypeName, GroupMode::Equal})
+                    && QTest::qWaitFor(inGroup, 15'000);
+            }
+            invoke(group, "leave");
+            return QTest::qWaitFor([&inGroup]() { return !inGroup(); }, 15'000);
+#else
+            // The sequencing from outside is a C++ only member of the controller: QML cannot call it.
+            qobject_cast<PlaybackController *>(controller())->setExternalSequencing(locked);
+            return true;
+#endif
         }
         bool openPopup()
         {
@@ -252,14 +269,14 @@ private Q_SLOTS:
         Open o(m_config.filePath(QStringLiteral("group")));
         QVERIFY(o.start());
         o.setSpeed(1.5);
-        o.cppOnlySetExternalSequencing(true);
+        QVERIFY(o.setGroupLocked(true));
         QQuickItem *button = itemNamed(o.window(), QStringLiteral("speedButton"));
         QVERIFY(button);
         QTRY_VERIFY(!button->isEnabled());
         QObject *tip = button->parentItem()->findChild<QObject *>(QStringLiteral("speedButtonTip"));
         QVERIFY(tip);
         QCOMPARE(tip->property("text").toString(), QStringLiteral("The speed is fixed while you listen together."));
-        o.cppOnlySetExternalSequencing(false);
+        QVERIFY(o.setGroupLocked(false));
         QTRY_VERIFY(button->isEnabled());
         QCOMPARE(o.speed(), 1.5);
     }

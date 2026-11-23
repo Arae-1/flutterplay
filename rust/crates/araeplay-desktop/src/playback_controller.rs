@@ -41,6 +41,9 @@ mod ffi {
         type QString = cxx_qt_lib::QString;
         include!("cxx-qt-lib/core/qmap/qmap_QString_QVariant.h");
         type QMap_QString_QVariant = cxx_qt_lib::QMap<cxx_qt_lib::QMapPair_QString_QVariant>;
+        // The C++ parameter of `seek` is qint64. The metatype of i64 is std::int64_t, which QML and the test helpers do not match.
+        include!("cxx-qt-lib/qtypes.h");
+        type qint64 = cxx_qt_lib::qint64;
     }
 
     /// The repeat modes of the queue, as the controller takes them from QML.
@@ -152,7 +155,7 @@ mod ffi {
         #[qinvokable]
         fn play_index(self: Pin<&mut PlaybackController>, row: i32);
         #[qinvokable]
-        fn seek(self: Pin<&mut PlaybackController>, position_ms: i64);
+        fn seek(self: Pin<&mut PlaybackController>, position_ms: qint64);
         #[qinvokable]
         fn set_repeat(self: Pin<&mut PlaybackController>, repeat: PlaybackControllerRepeatMode);
         #[qinvokable]
@@ -379,9 +382,19 @@ impl PlaybackController {
         self.send_command(crossfade_command(current, seconds));
     }
 
-    fn set_speed(self: Pin<&mut Self>, speed: f64) {
+    fn set_speed(mut self: Pin<&mut Self>, speed: f64) {
         let state = &self.rust().state;
         let command = speed_command(state.speed, state.speed_locked, speed);
+        self.send_speed_command(command);
+    }
+
+    /// Send a speed command. The new speed shows at once, as the C++ controller shows it, so a second key press in the same
+    /// moment starts from it. The core confirms the speed later, and its update gives the same value.
+    fn send_speed_command(mut self: Pin<&mut Self>, command: Option<Command>) {
+        if let Some(Command::SetSpeed(speed)) = command {
+            self.as_mut().rust_mut().get_mut().state.speed = speed;
+            self.as_mut().speed_changed();
+        }
         self.send_command(command);
     }
 
@@ -451,7 +464,8 @@ impl PlaybackController {
         }
     }
 
-    fn seek(self: Pin<&mut Self>, position_ms: i64) {
+    fn seek(self: Pin<&mut Self>, position_ms: cxx_qt_lib::qint64) {
+        let position_ms = i64::from(position_ms);
         self.send_command(Some(Command::Seek { position_ms }));
     }
 
@@ -463,10 +477,10 @@ impl PlaybackController {
         self.send_command(Some(Command::SetShuffle(shuffle)));
     }
 
-    fn step_speed(self: Pin<&mut Self>, steps: i32) {
+    fn step_speed(mut self: Pin<&mut Self>, steps: i32) {
         let state = &self.rust().state;
         let command = step_speed_command(state.speed, state.speed_locked, steps);
-        self.send_command(command);
+        self.send_speed_command(command);
     }
 
     fn step_volume(self: Pin<&mut Self>, steps: i32) {
