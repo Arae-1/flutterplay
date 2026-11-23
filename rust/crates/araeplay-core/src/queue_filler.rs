@@ -16,7 +16,6 @@ use crate::library::LibraryDb;
 use crate::queries::fetch_songs;
 use crate::types::SongDetails;
 
-
 /// The song `known` with the texts and the length of `bare`, where `bare` has them.
 pub(crate) fn filled(bare: &Song, known: &Song) -> Song {
     let mut result = known.clone();

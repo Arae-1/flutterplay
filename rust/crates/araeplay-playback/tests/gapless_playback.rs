@@ -477,15 +477,13 @@ fn a_bare_next_song_is_armed_once_its_fill_ends() {
     );
 
     // The fill ends without the song (the library does not know it). The song is armed once.
-    rig.controller
-        .settle_bare_songs(&["b".to_owned()]);
+    rig.controller.settle_bare_songs(&["b".to_owned()]);
     let armed = rig
         .primary
         .next_track()
         .expect("the bare song is armed when its fill ends");
 
     // A second settle does not arm the song again: the token stays.
-    rig.controller
-        .settle_bare_songs(&["b".to_owned()]);
+    rig.controller.settle_bare_songs(&["b".to_owned()]);
     assert_eq!(rig.primary.next_track().map(|t| t.token), Some(armed.token));
 }

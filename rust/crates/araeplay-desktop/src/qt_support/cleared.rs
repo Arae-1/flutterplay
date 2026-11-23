@@ -10,7 +10,9 @@ type Listener = Box<dyn Fn() + Send + Sync>;
 static LISTENERS: Mutex<(u64, Vec<(u64, Listener)>)> = Mutex::new((0, Vec::new()));
 
 fn listeners() -> std::sync::MutexGuard<'static, (u64, Vec<(u64, Listener)>)> {
-    LISTENERS.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    LISTENERS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// The registration of a listener. The listener stays while the value lives.
