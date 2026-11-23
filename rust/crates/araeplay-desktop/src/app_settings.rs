@@ -945,8 +945,12 @@ impl AppSettings {
 
     fn set_config_path(mut self: Pin<&mut Self>, path: &QString) {
         let text = path.to_string();
-        self.as_mut().rust_mut().get_mut().config_path =
-            (!text.is_empty()).then(|| PathBuf::from(text));
+        let state = self.as_mut().rust_mut().get_mut();
+        if !text.is_empty() {
+            // A change made before `load` goes to the file at once, as the C++ settings do.
+            state.logic.set_path(&text);
+        }
+        state.config_path = (!text.is_empty()).then(|| PathBuf::from(text));
     }
 
     fn load(mut self: Pin<&mut Self>) {

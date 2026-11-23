@@ -81,6 +81,13 @@ inline constexpr const char *offlineKindTypeName = "OfflineControllerKind";
 inline constexpr const char *offlineKindTypeName = "Kind";
 #endif
 
+/// The declared name of the enum GroupPlayback::GroupMode in a method of the group object. The Rust enum keeps its class in its name.
+#if ARAEPLAY_UI_RUST
+inline constexpr const char *groupModeTypeName = "GroupPlaybackGroupMode";
+#else
+inline constexpr const char *groupModeTypeName = "Araeplay::GroupMode";
+#endif
+
 namespace Araeplay
 {
 #if !ARAEPLAY_UI_RUST
@@ -346,6 +353,8 @@ public:
         , configPath(configFile)
         , prepared(data.path(), cache.path(), wallet)
     {
+        // The file is set before any change, as the C++ fixture opens it in its constructor. A change made before load() is kept.
+        settings.setConfigPath(configPath);
     }
 
     ~RustUiApp()
@@ -518,6 +527,7 @@ public:
     QObject *sleepTimerObject() { return &sleepTimer; }
     QObject *trayObject() { return &tray; }
     QObject *shortcutsObject() { return &shortcuts; }
+    QObject *appShortcutsObject() { return appShortcuts; }
     QObject *groupNotifierObject() { return &groupNotifier; }
     // The parts of the playback object. QML reaches them with the properties of the same name.
     QObject *controllerObject() { return playback.getController(); }

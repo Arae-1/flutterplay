@@ -365,7 +365,7 @@ private Q_SLOTS:
         // Go online and start a group: play is disabled with group tooltip.
         invoke(child(fixture.sessionObject(), "offlineMode"), "goOnline");
         QTRY_VERIFY(!prop<bool>(child(fixture.sessionObject(), "offlineMode"), "offline"));
-        QVERIFY(invokeR<bool>(child(fixture.playbackObject(), "group"), "host", QStringLiteral("Room"), QStringLiteral("Host"), EnumArg{"Araeplay::GroupMode", GroupMode::Equal}, quint16(0)));
+        QVERIFY(invokeR<bool>(child(fixture.playbackObject(), "group"), "host", QStringLiteral("Room"), QStringLiteral("Host"), EnumArg{groupModeTypeName, GroupMode::Equal}, quint16(0)));
         QTRY_VERIFY_WITH_TIMEOUT(prop<bool>(child(fixture.playbackObject(), "group"), "inGroup"), 15'000);
 
         QTRY_VERIFY((row = rowOf(list, 0)) != nullptr);

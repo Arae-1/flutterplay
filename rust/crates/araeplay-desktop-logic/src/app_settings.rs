@@ -380,6 +380,11 @@ impl AppSettings {
         Ok(settings)
     }
 
+    /// Write every later change to this file. The values in memory stay as they are, and nothing is written until the next change.
+    pub fn set_path(&mut self, path: impl AsRef<Path>) {
+        self.path = Some(path.as_ref().to_path_buf());
+    }
+
     /// Build settings from an existing `SettingsFile` in memory.
     pub fn from_file(file: SettingsFile) -> Self {
         let side_panel_visible = file

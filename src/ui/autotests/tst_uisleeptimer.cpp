@@ -276,7 +276,7 @@ private Q_SLOTS:
         QObject *queueItem = menuItemNamed(fixture.engine, sleepMenu, QStringLiteral("sleepTimerQueueItem"));
 
         // Host in Equal mode: time items stay enabled, end items are disabled.
-        QVERIFY(invokeR<bool>(child(fixture.playbackObject(), "group"), "host", QStringLiteral("Room"), QStringLiteral("Host"), EnumArg{"Araeplay::GroupMode", GroupMode::Equal}));
+        QVERIFY(invokeR<bool>(child(fixture.playbackObject(), "group"), "host", QStringLiteral("Room"), QStringLiteral("Host"), EnumArg{groupModeTypeName, GroupMode::Equal}));
         QTRY_VERIFY(!prop<bool>(fixture.sleepTimerObject(), "endAvailable"));
         QVERIFY(prop<bool>(fixture.sleepTimerObject(), "timeAvailable"));
         QVERIFY(item5->property("enabled").toBool());

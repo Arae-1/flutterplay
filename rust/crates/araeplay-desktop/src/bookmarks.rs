@@ -41,6 +41,9 @@ mod ffi {
         type QString = cxx_qt_lib::QString;
         include!("cxx-qt-lib/qvariant.h");
         type QVariant = cxx_qt_lib::QVariant;
+        // The C++ parameter of `createBookmark` is qint64, as the parameter of `seek` (see playback_controller.rs).
+        include!("cxx-qt-lib/qtypes.h");
+        type qint64 = cxx_qt_lib::qint64;
         include!(<QtCore/QAbstractListModel>);
         type QAbstractListModel;
         include!("cxx-qt-lib/qmodelindex.h");
@@ -99,14 +102,14 @@ mod ffi {
         /// Create or update a bookmark on the server (C++ `createBookmark(QString,qlonglong)`).
         #[qinvokable]
         #[cxx_name = "createBookmark"]
-        fn create_bookmark(self: Pin<&mut Bookmarks>, song_id: &QString, position_ms: i64);
+        fn create_bookmark(self: Pin<&mut Bookmarks>, song_id: &QString, position_ms: qint64);
         /// Create or update a bookmark with a comment (C++ `createBookmark(QString,qlonglong,QString)`).
         #[qinvokable]
         #[cxx_name = "createBookmark"]
         fn create_bookmark_with_comment(
             self: Pin<&mut Bookmarks>,
             song_id: &QString,
-            position_ms: i64,
+            position_ms: qint64,
             comment: &QString,
         );
         /// Create or update a bookmark for the current song and position (C++ `bookmarkCurrent()`).
@@ -430,17 +433,17 @@ impl Bookmarks {
         }
     }
 
-    fn create_bookmark(self: Pin<&mut Self>, song_id: &QString, position_ms: i64) {
-        self.create(song_id, position_ms, &QString::default());
+    fn create_bookmark(self: Pin<&mut Self>, song_id: &QString, position_ms: cxx_qt_lib::qint64) {
+        self.create(song_id, i64::from(position_ms), &QString::default());
     }
 
     fn create_bookmark_with_comment(
         self: Pin<&mut Self>,
         song_id: &QString,
-        position_ms: i64,
+        position_ms: cxx_qt_lib::qint64,
         comment: &QString,
     ) {
-        self.create(song_id, position_ms, comment);
+        self.create(song_id, i64::from(position_ms), comment);
     }
 
     fn create(mut self: Pin<&mut Self>, song_id: &QString, position_ms: i64, comment: &QString) {
