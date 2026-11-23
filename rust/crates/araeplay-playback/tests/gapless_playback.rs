@@ -466,6 +466,8 @@ fn a_bare_next_song_is_armed_once_its_fill_ends() {
     let mut bare = make_songs(&["b"], 2000);
     bare[0].artist_id.clear();
     bare[0].album_id.clear();
+    // The core fills the bare songs, so it sets the rule of the fill before the queue changes.
+    rig.controller.set_fill_rule(araeplay_types::Song::is_bare);
     rig.controller.mutate_queue(|q| {
         q.append(make_songs(&["t1"], 2000));
         q.append(bare);

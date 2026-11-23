@@ -223,6 +223,8 @@ impl Core {
             ))))
         });
         let mut controller = PlaybackController::new(primary.deck.clone(), PlayQueue::new());
+        // The core fills the bare songs of its queue (see `request_bare_songs`). The controller waits for each fill.
+        controller.set_fill_rule(Song::is_bare);
         if let Some(secondary) = &secondary {
             controller.set_secondary_player(Some(secondary.deck.clone()));
         }

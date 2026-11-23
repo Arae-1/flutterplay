@@ -432,8 +432,10 @@ pub struct PlaybackController {
     was_loading: bool,
     replay_gain: ReplayGainSettings,
     prefetched_song_id: String,
-    /// The bare songs whose fill of the core ended (found or missing). A bare song is not armed before that.
+    /// The songs whose fill of the core ended (found or missing). A song that waits for a fill is armed after it ends.
     settled_bare: HashSet<String>,
+    /// The songs that the core fills after a change of the queue. A song that the rule accepts waits for its fill.
+    fill_rule: fn(&Song) -> bool,
     prefetched_gain_db: f64,
     prefetched_local: bool,
     prefetch_locked: bool,
@@ -524,6 +526,7 @@ impl PlaybackController {
             replay_gain: ReplayGainSettings::default(),
             prefetched_song_id: String::new(),
             settled_bare: HashSet::new(),
+            fill_rule: Self::fills_nothing,
             prefetched_gain_db: 0.0,
             prefetched_local: false,
             prefetch_locked: false,
@@ -1710,9 +1713,14 @@ impl PlaybackController {
         self.prefetched_local = false;
     }
 
-    /// True while a bare song waits for the fill of the core.
+    /// The default rule: no song waits for a fill. A controller without a core arms every song.
+    fn fills_nothing(_song: &Song) -> bool {
+        false
+    }
+
+    /// True while a song waits for the fill of the core: the rule accepts it and its fill did not end.
     fn waits_for_fill(&self, song: &Song) -> bool {
-        song.is_bare() && !self.settled_bare.contains(&song.id)
+        (self.fill_rule)(song) && !self.settled_bare.contains(&song.id)
     }
 
     /// Replace the songs of the queue. A bare song of the new queue waits for its own fill, so the settled ids of the old queue end.
@@ -1721,15 +1729,21 @@ impl PlaybackController {
         self.queue.replace(songs, row);
     }
 
-    /// The core ended the fill of these bare songs, found or missing. A song that stays bare is armed now.
+    /// Set the rule of the songs that the core fills. The core sets it once, when it makes the controller.
+    pub fn set_fill_rule(&mut self, rule: fn(&Song) -> bool) {
+        self.fill_rule = rule;
+        self.update_prefetch();
+    }
+
+    /// The core ended the fill of these songs, found or missing. A song that stays bare is armed now.
     pub fn settle_bare_songs(&mut self, ids: &[String]) {
         self.settled_bare.extend(ids.iter().cloned());
         self.update_prefetch();
     }
 
     fn prefetch_target(&self) -> PrefetchTarget {
-        // A bare song waits for its data. The core fills it, and the fill re-runs the prefetch with the gain of the data. An arm
-        // before the fill would set the song a second time. When the fill fails, the core settles the song, and it is armed then.
+        // A song that waits for its fill is not armed. The fill re-runs the prefetch with the gain of the data. An arm before the
+        // fill would set the song a second time. When the fill ends, the core settles the song, and it is armed then.
         if self.external_sequencing {
             let Some(song) = self.upcoming.as_ref() else {
                 return PrefetchTarget::default();
