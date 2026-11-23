@@ -614,7 +614,10 @@ struct Server {
 enum Msg {
     Command(Command),
     /// A sleep timer start or toggle, with the sleep clock time of its call.
-    SleepCommand { command: Command, requested_ms: i64 },
+    SleepCommand {
+        command: Command,
+        requested_ms: i64,
+    },
     /// The program ends. The sender gets a value when the core is ready for it.
     Shutdown(oneshot::Sender<()>),
     /// The end of the scrobbles only (`Core::wait_for_scrobbles`).
