@@ -5,6 +5,7 @@
 // The fixture uses only the fake server. No test talks to a real server.
 
 #include "core/player/clicktrack.h"
+#include "core/theme/dynamiccolors.h"
 #include "testing/fakediscovery.h"
 #include "testing/fakenavidrome.h"
 #include "testing/memorycredentialstore.h"
@@ -277,6 +278,13 @@ public:
     Session &cppOnlySession() { return session; }
     Playback &cppOnlyPlayback() { return playback; }
     OfflineManager &cppOnlyOffline() { return offline; }
+    DynamicTheme &cppOnlyDynamicTheme() { return *dynamicTheme; }
+    /// The scheme in use, or the default scheme while the object is not active.
+    DynamicColors::Scheme cppOnlyDynamicScheme() const
+    {
+        const DynamicColors::Scheme *scheme = dynamicTheme->scheme();
+        return scheme ? *scheme : DynamicColors::Scheme{};
+    }
     GlobalShortcuts &cppOnlyGlobalShortcuts() { return *shortcuts; }
     /// The fake registry of the global shortcuts. Null before load(). A test uses it to act as the desktop service.
     Testing::FakeShortcutRegistry &cppOnlyShortcutRegistry() { return *shortcutRegistry; }
@@ -352,6 +360,32 @@ public:
 #endif
 
 #if ARAEPLAY_UI_RUST
+/// The scheme from the flat list of the Rust object (the order of scheme_colours in the Rust file). The default scheme for an empty list.
+inline DynamicColors::Scheme schemeFromFlat(const ::rust::Vec<uint32_t> &flat, double disabledFade)
+{
+    DynamicColors::Scheme scheme;
+    if (flat.size() < 60) {
+        return scheme;
+    }
+    DynamicColors::ColorSet *sets[] = {&scheme.window, &scheme.view, &scheme.button, &scheme.header, &scheme.selection, &scheme.tooltip};
+    for (int i = 0; i < 6; ++i) {
+        const uint32_t *v = flat.data() + i * 10;
+        DynamicColors::ColorSet &set = *sets[i];
+        set.background = v[0];
+        set.alternateBackground = v[1];
+        set.text = v[2];
+        set.secondaryText = v[3];
+        set.link = v[4];
+        set.visitedLink = v[5];
+        set.negativeText = v[6];
+        set.neutralText = v[7];
+        set.positiveText = v[8];
+        set.accent = v[9];
+    }
+    scheme.disabledFade = disabledFade;
+    return scheme;
+}
+
 /// The window of the Rust program with a fake server and the null audio output. It makes the same objects as "main" in rust mode
 /// (src/ui/main.cpp), with the test platform: a fake tray, fake global shortcuts, and a fake notification sender. The settings are in
 /// the file "configFile". The fixture takes its objects by value, so a test reads them as the C++ fixture does.
@@ -464,6 +498,11 @@ public:
         groupNotifier.setWindowState(&windowState);
         groupNotifier.setNotifyGroupEvents(settings.notifyGroupEventsValue());
         theme.setDynamicThemeOption(settings.dynamicThemeValue());
+        // The theme takes its cover from the song of the controller, at once, as the application does.
+        theme.followController(playback.getController());
+        QObject::connect(playback.getController(), &Rust::PlaybackController::currentSongInfoChanged, &theme, [this]() {
+            theme.followController(playback.getController());
+        });
         // The offline cache is bound like in the application.
         offline.setSettingsStore(&offlineStore);
         QObject::connect(&shortcuts, &Rust::GlobalShortcuts::sleepTimerRequested, &sleepTimer, [this]() {
@@ -551,6 +590,10 @@ public:
     void setFreeSpaceBytes(qint64 bytes) { Testing::offline_test_free_bytes(bytes); }
     // The parts of the playback object. QML reaches them with the properties of the same name.
     QObject *controllerObject() { return playback.getController(); }
+    /// The dynamic theme of the window. Its C++ only members (the count of calculations, the scheme) are read here.
+    Rust::DynamicTheme &cppOnlyDynamicTheme() { return theme; }
+    /// The scheme in use, read from the Rust object. The default scheme while the object is not active.
+    DynamicColors::Scheme cppOnlyDynamicScheme() const { return schemeFromFlat(theme.schemeColours(), theme.schemeDisabledFade()); }
     QObject *queueObject() { return playback.getQueue(); }
     QObject *equalizerObject() { return playback.getEqualizer(); }
     QObject *replayGainObject() { return playback.getReplayGain(); }

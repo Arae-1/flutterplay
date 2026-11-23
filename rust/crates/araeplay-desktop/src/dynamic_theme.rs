@@ -78,6 +78,12 @@ mod ffi {
         fn window_background(self: &DynamicTheme) -> u32;
         /// The selection background of the scheme in use (0 while the system colours are in use).
         fn selection_background(self: &DynamicTheme) -> u32;
+        /// The colours of the scheme in use, for the tests (not an invokable). Six sets in the order window, view, button, header,
+        /// selection, tooltip. Each set has ten colours as 0xAARRGGBB: background, alternate background, text, secondary text, link,
+        /// visited link, negative text, neutral text, positive text, accent. Empty while the system colours are in use.
+        fn scheme_colours(self: &DynamicTheme) -> Vec<u32>;
+        /// The disabled fade of the scheme in use, for the tests. 0 while the system colours are in use.
+        fn scheme_disabled_fade(self: &DynamicTheme) -> f64;
     }
 
     impl cxx_qt::Threading for DynamicTheme {}
@@ -164,6 +170,40 @@ impl DynamicTheme {
 
     fn selection_background(&self) -> u32 {
         self.rust().state.selection_background().unwrap_or(0)
+    }
+
+    fn scheme_colours(&self) -> Vec<u32> {
+        let Some(scheme) = self.rust().state.scheme() else {
+            return Vec::new();
+        };
+        [
+            &scheme.window,
+            &scheme.view,
+            &scheme.button,
+            &scheme.header,
+            &scheme.selection,
+            &scheme.tooltip,
+        ]
+        .into_iter()
+        .flat_map(|set| {
+            [
+                set.background,
+                set.alternate_background,
+                set.text,
+                set.secondary_text,
+                set.link,
+                set.visited_link,
+                set.negative_text,
+                set.neutral_text,
+                set.positive_text,
+                set.accent,
+            ]
+        })
+        .collect()
+    }
+
+    fn scheme_disabled_fade(&self) -> f64 {
+        self.rust().state.scheme().map_or(0.0, |scheme| scheme.disabled_fade)
     }
 
     fn set_dynamic_theme_option(mut self: Pin<&mut Self>, on: bool) {

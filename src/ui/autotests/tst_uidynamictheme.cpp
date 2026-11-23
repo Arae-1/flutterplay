@@ -190,7 +190,7 @@ private:
 
         void playAlbum(const QString &albumId, int row = 0)
         {
-            fixture.playback.play({{QStringLiteral("albumId"), albumId}}, row);
+            Testing::invoke(fixture.playbackObject(), "play", QVariantMap{{QStringLiteral("albumId"), albumId}}, row);
         }
 
         SetColours colours(int set) const
@@ -325,11 +325,11 @@ private Q_SLOTS:
         Run run(m_config.filePath(QStringLiteral("off")));
         QVERIFY(run.start());
         run.playAlbum(QStringLiteral("al0-0"));
-        QTRY_VERIFY(run.fixture.playback.controller()->hasSong());
+        QTRY_VERIFY(Testing::prop<bool>(run.fixture.controllerObject(), "hasSong"));
         QTest::qWait(300);
-        QVERIFY(!run.fixture.settings.dynamicTheme());
-        QVERIFY(!run.fixture.dynamicTheme->active());
-        QCOMPARE(run.fixture.dynamicTheme->calculations(), 0);
+        QVERIFY(!Testing::prop<bool>(run.fixture.settingsObject(), "dynamicTheme"));
+        QVERIFY(!Testing::prop<bool>(run.fixture.dynamicThemeObject(), "active"));
+        QCOMPARE(run.fixture.cppOnlyDynamicTheme().calculations(), 0);
         QCOMPARE(qApp->property("KDE_COLOR_SCHEME_PATH"), run.systemSchemePath);
         // The server got no request for a cover from the theme.
         const int requests = run.fixture.server.hits(QStringLiteral("/rest/getCoverArt"));
@@ -342,7 +342,7 @@ private Q_SLOTS:
         Run run(m_config.filePath(QStringLiteral("on")));
         QVERIFY(run.start());
         run.playAlbum(QStringLiteral("al0-0"));
-        QTRY_VERIFY(run.fixture.playback.controller()->hasSong());
+        QTRY_VERIFY(Testing::prop<bool>(run.fixture.controllerObject(), "hasSong"));
         QTest::qWait(300);
 
         // Open the extra windows and the popup, so that the images show them. The colours of the system are the base.
@@ -381,16 +381,16 @@ private Q_SLOTS:
 
         QElapsedTimer timer;
         timer.start();
-        run.fixture.settings.setDynamicTheme(true);
-        QTRY_VERIFY(run.fixture.dynamicTheme->active());
+        Testing::setProp(run.fixture.settingsObject(), "dynamicTheme", true);
+        QTRY_VERIFY(Testing::prop<bool>(run.fixture.dynamicThemeObject(), "active"));
         run.grab();
         qInfo() << "The switch of the colours and the first frame took" << timer.elapsed() << "ms";
-        QCOMPARE(run.fixture.dynamicTheme->calculations(), 1);
+        QCOMPARE(run.fixture.cppOnlyDynamicTheme().calculations(), 1);
 
         for (bool dark : {true, false}) {
-            run.fixture.dynamicTheme->setSchemeOverride(dark);
+            run.fixture.cppOnlyDynamicTheme().setSchemeOverride(dark);
             QTest::qWait(100);
-            const DynamicColors::Scheme &scheme = *run.fixture.dynamicTheme->scheme();
+            const DynamicColors::Scheme scheme = run.fixture.cppOnlyDynamicScheme();
             const QString problem = probeProblem(run, scheme);
             QVERIFY2(problem.isEmpty(), qPrintable(problem));
 
@@ -424,7 +424,7 @@ private Q_SLOTS:
         Run run(m_config.filePath(QStringLiteral("restore")));
         QVERIFY(run.start());
         run.playAlbum(QStringLiteral("al0-0"));
-        QTRY_VERIFY(run.fixture.playback.controller()->hasSong());
+        QTRY_VERIFY(Testing::prop<bool>(run.fixture.controllerObject(), "hasSong"));
         QTest::qWait(300);
         const Surfaces surfaces = surfacesOf(run.fixture.window);
         const QImage before = run.grab(QStringLiteral("system"));
@@ -432,12 +432,12 @@ private Q_SLOTS:
         const SetColours headerBefore = run.colours(6);
         const QPalette paletteBefore = QApplication::palette();
 
-        run.fixture.settings.setDynamicTheme(true);
-        QTRY_VERIFY(run.fixture.dynamicTheme->active());
+        Testing::setProp(run.fixture.settingsObject(), "dynamicTheme", true);
+        QTRY_VERIFY(Testing::prop<bool>(run.fixture.dynamicThemeObject(), "active"));
         QTRY_VERIFY(!near(pixelAt(run.grab(), surfaces.header), pixelAt(before, surfaces.header), 4));
 
-        run.fixture.settings.setDynamicTheme(false);
-        QTRY_VERIFY(!run.fixture.dynamicTheme->active());
+        Testing::setProp(run.fixture.settingsObject(), "dynamicTheme", false);
+        QTRY_VERIFY(!Testing::prop<bool>(run.fixture.dynamicThemeObject(), "active"));
         QCOMPARE(qApp->property("KDE_COLOR_SCHEME_PATH"), run.systemSchemePath);
         QTest::qWait(200);
         const QImage after = run.grab();
@@ -455,31 +455,31 @@ private Q_SLOTS:
     {
         Run run(m_config.filePath(QStringLiteral("same")));
         QVERIFY(run.start());
-        run.fixture.settings.setDynamicTheme(true);
+        Testing::setProp(run.fixture.settingsObject(), "dynamicTheme", true);
         run.playAlbum(QStringLiteral("al0-0"), 0);
-        QTRY_VERIFY(run.fixture.dynamicTheme->active());
-        QCOMPARE(run.fixture.dynamicTheme->calculations(), 1);
+        QTRY_VERIFY(Testing::prop<bool>(run.fixture.dynamicThemeObject(), "active"));
+        QCOMPARE(run.fixture.cppOnlyDynamicTheme().calculations(), 1);
         const int requests = run.fixture.server.hits(QStringLiteral("/rest/getCoverArt"));
-        const DynamicColors::Scheme first = *run.fixture.dynamicTheme->scheme();
+        const DynamicColors::Scheme first = run.fixture.cppOnlyDynamicScheme();
 
         run.playAlbum(QStringLiteral("al0-0"), 2);
-        QTRY_COMPARE(run.fixture.playback.controller()->currentSongVariant().value<Song>().id, run.fixture.playback.queue()->songAt(2).id);
+        QTRY_COMPARE(Testing::prop<QVariant>(run.fixture.controllerObject(), "currentSong").value<Song>().id, Testing::invokeR<QVariant>(run.fixture.queueObject(), "item", 2).value<Song>().id);
         QTest::qWait(300);
-        QCOMPARE(run.fixture.dynamicTheme->calculations(), 1);
-        QVERIFY(*run.fixture.dynamicTheme->scheme() == first);
+        QCOMPARE(run.fixture.cppOnlyDynamicTheme().calculations(), 1);
+        QVERIFY(run.fixture.cppOnlyDynamicScheme() == first);
 
         // Another album has another cover: one more calculation, other colours.
         run.playAlbum(QStringLiteral("al0-1"), 0);
-        QTRY_COMPARE(run.fixture.dynamicTheme->calculations(), 2);
-        QTRY_VERIFY(!(*run.fixture.dynamicTheme->scheme() == first));
+        QTRY_COMPARE(run.fixture.cppOnlyDynamicTheme().calculations(), 2);
+        QTRY_VERIFY(!(run.fixture.cppOnlyDynamicScheme() == first));
         QVERIFY(run.fixture.server.hits(QStringLiteral("/rest/getCoverArt")) > requests);
 
         // The first album again: the palette comes from the memory.
-        const int calculations = run.fixture.dynamicTheme->calculations();
+        const int calculations = run.fixture.cppOnlyDynamicTheme().calculations();
         const int coverRequests = run.fixture.server.hits(QStringLiteral("/rest/getCoverArt"));
         run.playAlbum(QStringLiteral("al0-0"), 0);
-        QTRY_VERIFY(*run.fixture.dynamicTheme->scheme() == first);
-        QCOMPARE(run.fixture.dynamicTheme->calculations(), calculations);
+        QTRY_VERIFY(run.fixture.cppOnlyDynamicScheme() == first);
+        QCOMPARE(run.fixture.cppOnlyDynamicTheme().calculations(), calculations);
         QCOMPARE(run.fixture.server.hits(QStringLiteral("/rest/getCoverArt")), coverRequests);
     }
 
@@ -488,25 +488,25 @@ private Q_SLOTS:
         Run run(m_config.filePath(QStringLiteral("none")));
         QVERIFY(run.start());
         const SetColours systemView = run.colours(0);
-        run.fixture.settings.setDynamicTheme(true);
+        Testing::setProp(run.fixture.settingsObject(), "dynamicTheme", true);
         // No song: nothing to follow.
-        QVERIFY(!run.fixture.dynamicTheme->active());
+        QVERIFY(!Testing::prop<bool>(run.fixture.dynamicThemeObject(), "active"));
 
         run.playAlbum(QStringLiteral("al0-0"));
-        QTRY_VERIFY(run.fixture.dynamicTheme->active());
+        QTRY_VERIFY(Testing::prop<bool>(run.fixture.dynamicThemeObject(), "active"));
         QVERIFY(run.colours(0).background != systemView.background);
 
         // A grey cover has no clear colour.
         run.playAlbum(QStringLiteral("al0-2"));
-        QTRY_VERIFY(!run.fixture.dynamicTheme->active());
+        QTRY_VERIFY(!Testing::prop<bool>(run.fixture.dynamicThemeObject(), "active"));
         QCOMPARE(run.colours(0).background, systemView.background);
 
         run.playAlbum(QStringLiteral("al0-0"));
-        QTRY_VERIFY(run.fixture.dynamicTheme->active());
+        QTRY_VERIFY(Testing::prop<bool>(run.fixture.dynamicThemeObject(), "active"));
 
         // The queue is empty: no song.
-        run.fixture.playback.queue()->clear();
-        QTRY_VERIFY(!run.fixture.dynamicTheme->active());
+        Testing::invoke(run.fixture.queueObject(), "clear");
+        QTRY_VERIFY(!Testing::prop<bool>(run.fixture.dynamicThemeObject(), "active"));
         QCOMPARE(run.colours(0).background, systemView.background);
     }
 };

@@ -158,7 +158,7 @@ impl DynamicThemeState {
     }
 
     /// The scheme in use: the light or the dark one, as `dark` says.
-    fn scheme(&self) -> Option<&araeplay_theme::ffi::Scheme> {
+    pub fn scheme(&self) -> Option<&araeplay_theme::ffi::Scheme> {
         self.palette.as_ref().map(|palette| {
             if self.dark {
                 &palette.dark
