@@ -20,9 +20,9 @@ use araeplay_desktop_logic::annotations::MarkApplied;
 use araeplay_desktop_logic::dispatcher::Registration;
 use araeplay_desktop_logic::playback_controller::{
     ControllerDelta, ControllerHost, ControllerState, MAX_SPEED, MIN_SPEED, SPEED_STEP,
-    apply_feeds, apply_mark, apply_queue_cleared, controller_delta, crossfade_command, pitch_command, repeat_command,
-    speed_command,
-    step_speed_command, step_volume_command, volume_command,
+    apply_feeds, apply_mark, apply_offered_song, apply_queue_cleared, controller_delta,
+    crossfade_command, pitch_command, repeat_command, speed_command, step_speed_command,
+    step_volume_command, volume_command,
 };
 use araeplay_queue::RepeatMode;
 use cxx_qt::{CxxQtType, Threading};
@@ -31,8 +31,10 @@ use cxx_qt_lib::{QString, QVariant};
 use araeplay_desktop_logic::fields::FieldValue;
 
 use crate::library_model::song_gadget;
-use crate::qt_support::dispatcher::subscribe;
+use crate::play_queue_model::repeat_index;
+use crate::playback::song_of;
 use crate::qt_support::cleared::{self, ClearRegistration};
+use crate::qt_support::dispatcher::subscribe;
 use crate::qt_support::marks::{self, MarkRegistration};
 use crate::qt_support::variant::{VariantMap, field_variant};
 
@@ -88,6 +90,12 @@ mod ffi {
         #[qproperty(f64, speed_step, READ = speed_step_value, CONSTANT)]
         type PlaybackController = super::PlaybackControllerRust;
 
+        /// The repeat mode was set. The shim connects it to the queue, which shows the mode at once (index: `repeat_index`).
+        #[qsignal]
+        fn repeat_requested(self: Pin<&mut PlaybackController>, repeat: i32);
+        /// The shuffle switch was set. The shim connects it to the queue, which shows it at once.
+        #[qsignal]
+        fn shuffle_requested(self: Pin<&mut PlaybackController>, shuffle: bool);
         #[qsignal]
         fn playing_changed(self: Pin<&mut PlaybackController>);
         #[qsignal]
@@ -164,6 +172,9 @@ mod ffi {
         fn set_repeat(self: Pin<&mut PlaybackController>, repeat: PlaybackControllerRepeatMode);
         #[qinvokable]
         fn set_shuffle(self: Pin<&mut PlaybackController>, shuffle: bool);
+        /// The queue offers the song of its current row. The controller shows it at once (see the shim).
+        #[qinvokable]
+        fn offer_current_song(self: Pin<&mut PlaybackController>, song: &QVariant);
         #[qinvokable]
         fn step_speed(self: Pin<&mut PlaybackController>, steps: i32);
         #[qinvokable]
@@ -383,7 +394,7 @@ impl PlaybackController {
         }
     }
 
-    fn set_volume(mut self: Pin<&mut Self>, percent: i32) {
+    fn set_volume(self: Pin<&mut Self>, percent: i32) {
         let current = self.rust().state.volume;
         self.send_volume_command(volume_command(current, percent));
     }
@@ -402,7 +413,7 @@ impl PlaybackController {
         self.send_command(crossfade_command(current, seconds));
     }
 
-    fn set_speed(mut self: Pin<&mut Self>, speed: f64) {
+    fn set_speed(self: Pin<&mut Self>, speed: f64) {
         let state = &self.rust().state;
         let command = speed_command(state.speed, state.speed_locked, speed);
         self.send_speed_command(command);
@@ -511,21 +522,32 @@ impl PlaybackController {
         self.send_command(Some(Command::Seek { position_ms }));
     }
 
-    fn set_repeat(self: Pin<&mut Self>, repeat: ffi::PlaybackControllerRepeatMode) {
-        self.send_command(Some(repeat_command(to_queue_mode(repeat))));
+    fn set_repeat(mut self: Pin<&mut Self>, repeat: ffi::PlaybackControllerRepeatMode) {
+        let repeat = to_queue_mode(repeat);
+        // The queue shows the mode at once: the C++ controller sets it on its queue the same way. The signal is a direct connection.
+        self.as_mut().repeat_requested(repeat_index(repeat));
+        self.send_command(Some(repeat_command(repeat)));
     }
 
-    fn set_shuffle(self: Pin<&mut Self>, shuffle: bool) {
+    fn set_shuffle(mut self: Pin<&mut Self>, shuffle: bool) {
+        self.as_mut().shuffle_requested(shuffle);
         self.send_command(Some(Command::SetShuffle(shuffle)));
     }
 
-    fn step_speed(mut self: Pin<&mut Self>, steps: i32) {
+    fn offer_current_song(self: Pin<&mut Self>, song: &QVariant) {
+        // A value without a song id is no song.
+        let song = song_of(song);
+        let song = (!song.id.is_empty()).then_some(song);
+        apply_offered_song(&mut ControllerRows(self), song);
+    }
+
+    fn step_speed(self: Pin<&mut Self>, steps: i32) {
         let state = &self.rust().state;
         let command = step_speed_command(state.speed, state.speed_locked, steps);
         self.send_speed_command(command);
     }
 
-    fn step_volume(mut self: Pin<&mut Self>, steps: i32) {
+    fn step_volume(self: Pin<&mut Self>, steps: i32) {
         let current = self.rust().state.volume;
         self.send_volume_command(step_volume_command(current, steps));
     }

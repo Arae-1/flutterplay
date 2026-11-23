@@ -186,6 +186,20 @@ pub fn apply_queue_cleared<H: ControllerHost>(host: &mut H) {
     host.current_song_info_changed();
 }
 
+/// The queue offers the song of its current row, at once. The C++ controller reads the song from its queue, so the song shows at
+/// the same time as the queue shows it. The core sends the song later; it replaces the song only when it changed.
+pub fn apply_offered_song<H: ControllerHost>(host: &mut H, song: Option<Song>) {
+    if same_optional_song(&host.controller_state().song, &song) {
+        return;
+    }
+    let was_some = host.controller_state().song.is_some();
+    host.controller_state_mut().song = song;
+    if was_some != host.controller_state().song.is_some() {
+        host.current_song_changed();
+    }
+    host.current_song_info_changed();
+}
+
 /// Apply a mark of the user to the current song, at once. The C++ controller has the song in the queue, so it shows the mark at once.
 /// The core sends the song with the mark later, and that update replaces the song only when the core changed it.
 pub fn apply_mark<H: ControllerHost>(host: &mut H, mark: &MarkApplied) {

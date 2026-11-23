@@ -107,6 +107,7 @@ pub(crate) mod ffi {
         unsafe fn makePlayQueueModel(
             parent: *mut Playback,
             modes: *mut PlaybackModes,
+            controller: *mut PlaybackController,
         ) -> *mut PlayQueueModel;
         #[rust_name = "make_playback_modes"]
         unsafe fn makePlaybackModes(parent: *mut Playback) -> *mut PlaybackModes;
@@ -189,6 +190,10 @@ pub(crate) mod ffi {
         fn max_stream_bit_rate_changed(self: Pin<&mut Playback>);
         #[qsignal]
         fn restore_queue_changed(self: Pin<&mut Playback>);
+        /// A play of songs starts at this row of the queue, with the song of the row. The shim connects it: the queue shows the row and
+        /// the controller shows the song at once (the C++ playback sets both when the call returns).
+        #[qsignal]
+        fn play_requested(self: Pin<&mut Playback>, row: i32, song: QVariant);
         #[qsignal]
         fn queue_write_interval_changed(self: Pin<&mut Playback>);
         #[qsignal]
@@ -505,7 +510,7 @@ fn field_in(fields: &VariantMap, name: &str) -> Option<FieldIn> {
 }
 
 /// The song of a Song value (the gadget of the library). The caller checks it with `is_song` first.
-fn song_of(value: &QVariant) -> Song {
+pub(crate) fn song_of(value: &QVariant) -> Song {
     let mut fields = VariantMap::default();
     ffi::song_fields_of(value, &mut fields);
     song_from_fields(|name| field_in(&fields, name))
@@ -729,7 +734,7 @@ impl Playback {
     }
 
     /// The songs of a list of Song values. A value that is not a song is not in the queue; the row counts the songs (C++ `playSongList`).
-    fn play_song_list_at(self: Pin<&mut Self>, songs: &QList<QVariant>, row: i32) {
+    fn play_song_list_at(mut self: Pin<&mut Self>, songs: &QList<QVariant>, row: i32) {
         let values: Vec<QVariant> = songs.iter().cloned().collect();
         let (indexes, start) = song_list_window(&song_gadget_ids(&values), row);
         let records: Vec<Song> = indexes
@@ -739,6 +744,11 @@ impl Playback {
         if records.is_empty() {
             return;
         }
+        let requested = indexes
+            .get(start)
+            .map(|&index| values[index].clone())
+            .unwrap_or_default();
+        self.as_mut().play_requested(start as i32, requested);
         send(Command::PlaySongs {
             songs: records,
             start,
@@ -749,8 +759,9 @@ impl Playback {
         self.play_song_list_at(songs, 0);
     }
 
-    fn play_song(self: Pin<&mut Self>, song: &QVariant) {
+    fn play_song(mut self: Pin<&mut Self>, song: &QVariant) {
         if ffi::is_song(song) {
+            self.as_mut().play_requested(0, song.clone());
             send(Command::PlaySongs {
                 songs: vec![song_of(song)],
                 start: 0,
@@ -834,9 +845,10 @@ impl cxx_qt::Initialize for Playback {
         let (controller, queue, schedule, sharing, equalizer, replay_gain, current_links, group) = unsafe {
             let modes = make_playback_modes(this);
             let controller = make_playback_controller(this);
+            let queue = make_play_queue_model(this, modes, controller);
             (
                 controller,
-                make_play_queue_model(this, modes),
+                queue,
                 make_queue_schedule(this),
                 make_queue_sharing(this),
                 make_equalizer(this),

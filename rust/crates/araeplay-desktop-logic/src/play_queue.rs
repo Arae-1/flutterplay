@@ -44,7 +44,7 @@ pub fn queue_delta(update: &Update) -> Option<QueueDelta> {
 ///
 /// The `core_*` values are the last values that the core sent. A value that the view sets at once (a setter, or a clear) is
 /// replaced only by a core value that differs from the last core value. So an old answer of the core does not undo it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct QueueState {
     /// The row of the current song. -1 when the queue is empty.
     pub current_index: i32,
@@ -58,6 +58,9 @@ pub struct QueueState {
     core_repeat: RepeatMode,
     /// A clear was set at once. The updates of the core are older than the clear until the reset of the empty queue comes.
     clear_pending: bool,
+    /// The repeat modes that the user set and the core has not answered yet, oldest first. An answer of the core that is not the
+    /// newest of them is older than a later command, so it does not show.
+    pub repeat_sent: Vec<RepeatMode>,
 }
 
 /// The Qt side of the view. The Qt object implements it with its signals.
@@ -101,7 +104,8 @@ pub fn apply_feeds<H: QueueHost>(host: &mut H, feeds: Vec<QueueFeed>) {
     while let Some(feed) = feeds.next() {
         if host.queue_state().clear_pending {
             // Only the reset of the empty queue answers the clear. Everything before it is older than the clear.
-            let answers_clear = matches!(&feed, QueueFeed::Queue(ListDiff::Reset(items)) if items.is_empty());
+            let answers_clear =
+                matches!(&feed, QueueFeed::Queue(ListDiff::Reset(items)) if items.is_empty());
             if !answers_clear {
                 continue;
             }
@@ -186,9 +190,26 @@ fn apply_player<H: QueueHost>(host: &mut H, state: &PlayerState, announce_rows: 
     }
     if state.repeat != host.queue_state().core_repeat {
         host.queue_state_mut().core_repeat = state.repeat;
-        if state.repeat != host.queue_state().repeat {
+        if take_repeat_answer(host.queue_state_mut(), state.repeat)
+            && state.repeat != host.queue_state().repeat
+        {
             host.queue_state_mut().repeat = state.repeat;
             host.repeat_changed();
+        }
+    }
+}
+
+/// Take the answer of the core for a repeat mode. An answer that is older than a command of the user does not show, and the
+/// answers that the user sent are taken off the list. An answer that is no sent mode is a change of the core, so it shows.
+fn take_repeat_answer(state: &mut QueueState, repeat: RepeatMode) -> bool {
+    match state.repeat_sent.iter().position(|sent| *sent == repeat) {
+        Some(position) => {
+            state.repeat_sent.drain(..=position);
+            state.repeat_sent.is_empty()
+        }
+        None => {
+            state.repeat_sent.clear();
+            true
         }
     }
 }

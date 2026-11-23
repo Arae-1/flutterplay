@@ -36,7 +36,7 @@ namespace Shim
 /// The children of the Rust Playback. cxx-qt cannot make a QObject from Rust, so Rust calls these makers with its own object as the parent.
 /// Each maker sets the command forwarder of its object. The modes and the queue take the updates of the core (playbackparts.cpp).
 Rust::PlaybackModes *makePlaybackModes(Rust::Playback *parent);
-Rust::PlayQueueModel *makePlayQueueModel(Rust::Playback *parent, Rust::PlaybackModes *modes);
+Rust::PlayQueueModel *makePlayQueueModel(Rust::Playback *parent, Rust::PlaybackModes *modes, Rust::PlaybackController *controller);
 Rust::PlaybackController *makePlaybackController(Rust::Playback *parent);
 /// The equalizer and the ReplayGain options of the player (their own forwarders; they take no updates from the playback object).
 Rust::Equalizer *makeEqualizer(Rust::Playback *parent);

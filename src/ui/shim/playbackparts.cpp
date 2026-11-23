@@ -27,13 +27,20 @@ Rust::PlaybackModes *makePlaybackModes(Rust::Playback *parent)
     return part;
 }
 
-Rust::PlayQueueModel *makePlayQueueModel(Rust::Playback *parent, Rust::PlaybackModes *modes)
+Rust::PlayQueueModel *makePlayQueueModel(Rust::Playback *parent, Rust::PlaybackModes *modes, Rust::PlaybackController *controller)
 {
     auto *part = new Rust::PlayQueueModel();
     part->setParent(parent);
     part->setModes(modes);
     part->setCommandForwarder();
     part->followUpdates();
+    // The controller and the queue show the repeat mode, the shuffle switch, the current row and the current song at once, as the
+    // C++ classes do. The connections are direct, so the change is in place when the call returns.
+    QObject::connect(controller, &Rust::PlaybackController::repeatRequested, part, &Rust::PlayQueueModel::showRepeat);
+    QObject::connect(controller, &Rust::PlaybackController::shuffleRequested, part, &Rust::PlayQueueModel::showShuffle);
+    QObject::connect(parent, &Rust::Playback::playRequested, part, [part](int row, const QVariant &) { part->showCurrentIndex(row); });
+    QObject::connect(parent, &Rust::Playback::playRequested, controller, [controller](int, const QVariant &song) { controller->offerCurrentSong(song); });
+    QObject::connect(part, &Rust::PlayQueueModel::currentSongOffered, controller, &Rust::PlaybackController::offerCurrentSong);
     return part;
 }
 
