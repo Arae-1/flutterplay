@@ -69,12 +69,13 @@ constexpr qint64 kBaseEpoch = 1'700'000'000'000;
 /// The songs of the fake server are about 200 seconds long (200 440 ms in the core). A play counts after half of the length.
 constexpr qint64 kHalfMs = 100'220;
 
+/// A song record as the library gives it. The UI sends the record on a play, and a play of 30 seconds or less does not count.
 Song songOf(const QString &id)
 {
     Song song;
     song.id = id;
     song.title = QStringLiteral("Song ") + id;
-    song.durationMs = 30'000;
+    song.durationMs = 200'440;
     return song;
 }
 
