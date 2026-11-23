@@ -15,13 +15,15 @@ use araeplay_core::Command;
 use araeplay_desktop_logic::dispatcher::Registration;
 use araeplay_desktop_logic::fields::{FIRST_ROLE, SONG_ROLES, role_value};
 use araeplay_desktop_logic::play_queue::{
-    QueueDelta, QueueHost, QueueState, apply_feeds, is_row, queue_delta,
+    QueueDelta, QueueHost, QueueState, apply_feeds, clear_at_once, is_row, queue_delta,
 };
 use araeplay_desktop_logic::rows::RowsModel;
 use araeplay_queue::{QueueEntry, RepeatMode};
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QVariant};
 
+use crate::group_playback::CLEARS_AT_ONCE;
+use crate::qt_support::cleared;
 use crate::qt_support::dispatcher::subscribe;
 use crate::qt_support::rows::rows_host;
 use crate::qt_support::variant::field_variant;
@@ -287,12 +289,25 @@ impl PlayQueueModel {
         from_queue_mode(self.rust().state.repeat)
     }
 
-    fn set_shuffle(self: Pin<&mut Self>, shuffle: bool) {
+    /// Set the shuffle switch at once, as the C++ queue does. The core confirms it later.
+    fn set_shuffle(mut self: Pin<&mut Self>, shuffle: bool) {
+        if self.rust().state.shuffle == shuffle {
+            return;
+        }
+        self.as_mut().rust_mut().get_mut().state.shuffle = shuffle;
+        self.as_mut().shuffle_changed();
         self.send_command(Command::SetShuffle(shuffle));
     }
 
-    fn set_repeat(self: Pin<&mut Self>, repeat: ffi::PlayQueueModelRepeatMode) {
-        self.send_command(Command::SetRepeat(to_queue_mode(repeat)));
+    /// Set the repeat mode at once, as the C++ queue does. The core confirms it later.
+    fn set_repeat(mut self: Pin<&mut Self>, repeat: ffi::PlayQueueModelRepeatMode) {
+        let repeat = to_queue_mode(repeat);
+        if self.rust().state.repeat == repeat {
+            return;
+        }
+        self.as_mut().rust_mut().get_mut().state.repeat = repeat;
+        self.as_mut().repeat_changed();
+        self.send_command(Command::SetRepeat(repeat));
     }
 
     pub(crate) unsafe fn set_modes(mut self: Pin<&mut Self>, modes: *mut ffi::PlaybackModes) {
@@ -364,7 +379,14 @@ impl PlayQueueModel {
         true
     }
 
-    fn clear(self: Pin<&mut Self>) {
+    /// Clear the rows at once, as the C++ queue does. The core sends the empty queue later.
+    fn clear(mut self: Pin<&mut Self>) {
+        // A member that may not control the queue waits for the group, so it does not clear the rows here.
+        if CLEARS_AT_ONCE.load(std::sync::atomic::Ordering::Relaxed) {
+            let mut host = QueueRows(self.as_mut());
+            clear_at_once(&mut host);
+            cleared::publish();
+        }
         self.send_command(Command::QueueClear);
     }
 

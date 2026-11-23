@@ -53,10 +53,11 @@ Song song(int index)
 {
     Song result;
     result.id = QStringLiteral("s0-0-%1").arg(index);
-    result.title = QStringLiteral("Song 0000-0-%1").arg(index, 2, 10, QLatin1Char('0'));
-    result.artistName = QStringLiteral("Artist 0000");
+    // The texts differ from the library values (the fake server names the song "Song 0000-0-02"). So the history shows the record of the play.
+    result.title = result.id;
+    result.artistName = QStringLiteral("Record artist");
     result.albumId = QStringLiteral("al0-0");
-    result.albumName = QStringLiteral("Album 0000-0");
+    result.albumName = QStringLiteral("Record album");
     result.durationMs = 200'440;
     return result;
 }
@@ -273,9 +274,10 @@ private Q_SLOTS:
         QCOMPARE(entry.songId, QStringLiteral("s0-0-2"));
         QCOMPARE(entry.playedAtMs, submissions(server).first().playedAtMs);
         QCOMPARE(entry.playedAtMs, baseEpoch);
-        // The title comes from the server (the fake server names its songs "Song 0000-0-02").
-        QCOMPARE(entry.title, QStringLiteral("Song 0000-0-02"));
-        // The length comes from the server (200 440 ms in the core).
+        // The texts are those of the record of the play, not those of the library.
+        QCOMPARE(entry.title, song(2).title);
+        QCOMPARE(entry.artistName, song(2).artistName);
+        QCOMPARE(entry.albumName, song(2).albumName);
         QCOMPARE(entry.durationMs, qint64(200'440));
         // The play counts one time.
         QTest::qWait(1500);

@@ -41,6 +41,9 @@ pub fn queue_delta(update: &Update) -> Option<QueueDelta> {
 }
 
 /// The values of the view besides the rows.
+///
+/// The `core_*` values are the last values that the core sent. A value that the view sets at once (a setter, or a clear) is
+/// replaced only by a core value that differs from the last core value. So an old answer of the core does not undo it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct QueueState {
     /// The row of the current song. -1 when the queue is empty.
@@ -49,6 +52,12 @@ pub struct QueueState {
     pub current_entry_id: u64,
     pub shuffle: bool,
     pub repeat: RepeatMode,
+    core_index: i32,
+    core_entry_id: u64,
+    core_shuffle: bool,
+    core_repeat: RepeatMode,
+    /// A clear was set at once. The updates of the core are older than the clear until the reset of the empty queue comes.
+    clear_pending: bool,
 }
 
 /// The Qt side of the view. The Qt object implements it with its signals.
@@ -64,10 +73,40 @@ pub trait QueueHost: RowsHost<QueueEntry> {
     fn repeat_changed(&mut self);
 }
 
+/// Clear the rows at once, as the C++ queue does. The core sends the reset of the empty queue later. Until that reset comes, the
+/// updates of the core are older than the clear, and `apply_feeds` drops them. An empty queue has nothing to clear.
+pub fn clear_at_once<H: QueueHost>(host: &mut H) {
+    if host.rows().is_empty() {
+        return;
+    }
+    host.begin_reset_model();
+    host.rows_mut().items.clear();
+    host.end_reset_model();
+    host.count_changed();
+    host.content_changed();
+    host.queue_state_mut().clear_pending = true;
+    if host.queue_state().current_index != -1 {
+        host.queue_state_mut().current_index = -1;
+        host.current_index_changed();
+    }
+    if host.queue_state().current_entry_id != 0 {
+        host.queue_state_mut().current_entry_id = 0;
+        host.current_song_changed();
+    }
+}
+
 /// Apply the updates of the core, in their order.
 pub fn apply_feeds<H: QueueHost>(host: &mut H, feeds: Vec<QueueFeed>) {
     let mut feeds = feeds.into_iter().peekable();
     while let Some(feed) = feeds.next() {
+        if host.queue_state().clear_pending {
+            // Only the reset of the empty queue answers the clear. Everything before it is older than the clear.
+            let answers_clear = matches!(&feed, QueueFeed::Queue(ListDiff::Reset(items)) if items.is_empty());
+            if !answers_clear {
+                continue;
+            }
+            host.queue_state_mut().clear_pending = false;
+        }
         match feed {
             QueueFeed::Queue(ListDiff::Reset(items)) => {
                 let before = host.rows().len();
@@ -113,31 +152,44 @@ fn count_if_changed<H: QueueHost>(host: &mut H, before: usize) {
 }
 
 /// Apply the player update: the current song, the current row, the shuffle switch, and the repeat mode.
+/// A value takes effect only when the core changed it since its last update (see `QueueState`).
 /// With `announce_rows` the rows of the old and the new current row get `dataChanged`. Inside a reset they do not (the reset gives all rows).
 fn apply_player<H: QueueHost>(host: &mut H, state: &PlayerState, announce_rows: bool) {
-    let index = state.queue_index.map_or(-1, |row| row as i32);
-    if state.current_entry_id != host.queue_state().current_entry_id {
-        host.queue_state_mut().current_entry_id = state.current_entry_id;
-        host.current_song_changed();
-    }
-    let old = host.queue_state().current_index;
-    if index != old {
-        host.queue_state_mut().current_index = index;
-        // The flag of the current row is a role of each row: Qt gets the old row and the new row.
-        for row in [old, index] {
-            if announce_rows && row >= 0 && (row as usize) < host.rows().len() {
-                host.rows_changed(row as usize, row as usize);
-            }
+    if state.current_entry_id != host.queue_state().core_entry_id {
+        host.queue_state_mut().core_entry_id = state.current_entry_id;
+        if state.current_entry_id != host.queue_state().current_entry_id {
+            host.queue_state_mut().current_entry_id = state.current_entry_id;
+            host.current_song_changed();
         }
-        host.current_index_changed();
     }
-    if state.shuffle != host.queue_state().shuffle {
-        host.queue_state_mut().shuffle = state.shuffle;
-        host.shuffle_changed();
+    let index = state.queue_index.map_or(-1, |row| row as i32);
+    if index != host.queue_state().core_index {
+        host.queue_state_mut().core_index = index;
+        let old = host.queue_state().current_index;
+        if index != old {
+            host.queue_state_mut().current_index = index;
+            // The flag of the current row is a role of each row: Qt gets the old row and the new row.
+            for row in [old, index] {
+                if announce_rows && row >= 0 && (row as usize) < host.rows().len() {
+                    host.rows_changed(row as usize, row as usize);
+                }
+            }
+            host.current_index_changed();
+        }
     }
-    if state.repeat != host.queue_state().repeat {
-        host.queue_state_mut().repeat = state.repeat;
-        host.repeat_changed();
+    if state.shuffle != host.queue_state().core_shuffle {
+        host.queue_state_mut().core_shuffle = state.shuffle;
+        if state.shuffle != host.queue_state().shuffle {
+            host.queue_state_mut().shuffle = state.shuffle;
+            host.shuffle_changed();
+        }
+    }
+    if state.repeat != host.queue_state().core_repeat {
+        host.queue_state_mut().core_repeat = state.repeat;
+        if state.repeat != host.queue_state().repeat {
+            host.queue_state_mut().repeat = state.repeat;
+            host.repeat_changed();
+        }
     }
 }
 

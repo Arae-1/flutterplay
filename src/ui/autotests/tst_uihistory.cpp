@@ -331,16 +331,15 @@ private Q_SLOTS:
         QCOMPARE(prop<int>(fixture.queueObject(), "count"), 0);
         QTest::mouseDClick(fixture.window, Qt::LeftButton, Qt::NoModifier, row->mapToScene(QPointF(row->width() / 2, row->height() / 2)).toPoint());
         QTRY_COMPARE_WITH_TIMEOUT(prop<int>(fixture.queueObject(), "count"), 3, 5'000);
-        QTRY_COMPARE_WITH_TIMEOUT(prop<Song>(fixture.controllerObject(), "currentSong").id, QStringLiteral("s0-0-1"), 5'000);
+        QCOMPARE(prop<Song>(fixture.controllerObject(), "currentSong").id, QStringLiteral("s0-0-1"));
         QCOMPARE(invokeR<QVariant>(fixture.queueObject(), "item", 0).value<Song>().id, QStringLiteral("s0-0-2"));
         QCOMPARE(invokeR<QVariant>(fixture.queueObject(), "item", prop<int>(fixture.queueObject(), "count") - 1).value<Song>().id, QStringLiteral("s0-0-0"));
 
         // The action "Play" of the page plays from the first row.
         invoke(fixture.queueObject(), "clear");
-        QTRY_COMPARE_WITH_TIMEOUT(prop<int>(fixture.queueObject(), "count"), 0, 5'000);
         QVERIFY(QMetaObject::invokeMethod(actionNamed(currentPage(fixture.window), QStringLiteral("playHistoryAction")), "trigger"));
         QTRY_COMPARE_WITH_TIMEOUT(prop<int>(fixture.queueObject(), "count"), 3, 5'000);
-        QTRY_COMPARE_WITH_TIMEOUT(prop<Song>(fixture.controllerObject(), "currentSong").id, QStringLiteral("s0-0-2"), 5'000);
+        QCOMPARE(prop<Song>(fixture.controllerObject(), "currentSong").id, QStringLiteral("s0-0-2"));
     }
 
     void aSongThatTheServerRemovedStaysInTheList()

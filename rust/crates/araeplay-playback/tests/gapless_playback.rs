@@ -458,3 +458,34 @@ fn a_song_that_fails_at_the_end_of_the_queue_stops() {
     assert_eq!(rig.primary.playback_state(), PlaybackState::Stopped);
     assert!(!rig.primary.has_next());
 }
+
+#[test]
+fn a_bare_next_song_is_armed_once_its_fill_ends() {
+    let mut rig = FakeControllerRig::new(false);
+    // A record without artist and album: the core fills it from the library, and the next song waits for that answer.
+    let mut bare = make_songs(&["b"], 2000);
+    bare[0].artist_id.clear();
+    bare[0].album_id.clear();
+    rig.controller.mutate_queue(|q| {
+        q.append(make_songs(&["t1"], 2000));
+        q.append(bare);
+    });
+    rig.play_and_load();
+    assert!(
+        rig.primary.next_track().is_none(),
+        "a bare song is not armed before its fill ends"
+    );
+
+    // The fill ends without the song (the library does not know it). The song is armed once.
+    rig.controller
+        .settle_bare_songs(&["b".to_owned()]);
+    let armed = rig
+        .primary
+        .next_track()
+        .expect("the bare song is armed when its fill ends");
+
+    // A second settle does not arm the song again: the token stays.
+    rig.controller
+        .settle_bare_songs(&["b".to_owned()]);
+    assert_eq!(rig.primary.next_track().map(|t| t.token), Some(armed.token));
+}

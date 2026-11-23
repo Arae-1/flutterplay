@@ -16,10 +16,6 @@ use crate::library::LibraryDb;
 use crate::queries::fetch_songs;
 use crate::types::SongDetails;
 
-/// True for a song that has an id and no artist id and no album id: a song of a group that the filler did not fill.
-pub(crate) fn is_bare(song: &Song) -> bool {
-    !song.is_radio() && !song.id.is_empty() && song.artist_id.is_empty() && song.album_id.is_empty()
-}
 
 /// The song `known` with the texts and the length of `bare`, where `bare` has them.
 pub(crate) fn filled(bare: &Song, known: &Song) -> Song {
@@ -49,7 +45,7 @@ pub(crate) fn bare_song_ids(queue: &PlayQueue) -> Vec<String> {
     queue
         .entries()
         .iter()
-        .filter(|entry| is_bare(&entry.song) && seen.insert(entry.song.id.clone()))
+        .filter(|entry| entry.song.is_bare() && seen.insert(entry.song.id.clone()))
         .map(|entry| entry.song.id.clone())
         .collect()
 }

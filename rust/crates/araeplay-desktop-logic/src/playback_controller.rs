@@ -7,7 +7,9 @@
 use araeplay_core::{Command, PlayerState, Update};
 use araeplay_platform::StreamInfo;
 use araeplay_queue::RepeatMode;
-use araeplay_types::Song;
+use araeplay_types::{ItemKind, Song};
+
+use crate::annotations::MarkApplied;
 
 use crate::dispatcher::Delta;
 
@@ -57,12 +59,18 @@ pub fn controller_delta(update: &Update) -> Option<ControllerDelta> {
 pub struct ControllerState {
     pub playing: bool,
     pub loading: bool,
+    /// The song. A mark of the user changes it at once (see `apply_mark`).
     pub song: Option<Song>,
+    /// The song of the last update of the core. An update that repeats it does not change `song`.
+    pub core_song: Option<Song>,
     pub has_next: bool,
     pub position_ms: i64,
     pub duration_ms: i64,
     pub stream_info: StreamInfo,
+    /// The volume. A volume that the view sets at once stays until the core changes its volume (see `core_volume`).
     pub volume: i32,
+    /// The volume of the last update of the core. An update that repeats it does not change `volume`.
+    pub core_volume: i32,
     pub crossfade_seconds: i32,
     pub speed: f64,
     /// The pitch correction of the speed.
@@ -112,11 +120,17 @@ fn apply_player<H: ControllerHost>(host: &mut H, state: &PlayerState) {
         let view = host.controller_state_mut();
         view.playing = state.playing;
         view.loading = state.loading;
-        view.song = state.song.clone();
+        if !same_optional_song(&view.core_song, &state.song) {
+            view.song = state.song.clone();
+        }
+        view.core_song = state.song.clone();
         view.has_next = state.has_next;
         view.position_ms = state.position_ms;
         view.duration_ms = state.duration_ms;
-        view.volume = state.volume;
+        if state.volume != view.core_volume {
+            view.volume = state.volume;
+        }
+        view.core_volume = state.volume;
         view.crossfade_seconds = state.crossfade_seconds;
         view.speed = state.speed;
         view.pitch_correction = state.pitch_correction;
@@ -128,10 +142,11 @@ fn apply_player<H: ControllerHost>(host: &mut H, state: &PlayerState) {
     if before.loading != state.loading {
         host.loading_changed();
     }
-    if before.song.is_some() != state.song.is_some() {
+    let song = host.controller_state().song.clone();
+    if before.song.is_some() != song.is_some() {
         host.current_song_changed();
     }
-    if !same_optional_song(&before.song, &state.song) {
+    if !same_optional_song(&before.song, &song) {
         host.current_song_info_changed();
     }
     if before.has_next != state.has_next {
@@ -157,6 +172,43 @@ fn apply_player<H: ControllerHost>(host: &mut H, state: &PlayerState) {
     }
     if before.speed_locked != state.speed_locked {
         host.speed_locked_changed();
+    }
+}
+
+/// The queue was cleared at once. The current song goes with it, as the C++ controller has no song without a queue. The core
+/// sends the empty song later; it replaces the song only when it changed.
+pub fn apply_queue_cleared<H: ControllerHost>(host: &mut H) {
+    if host.controller_state().song.is_none() {
+        return;
+    }
+    host.controller_state_mut().song = None;
+    host.current_song_changed();
+    host.current_song_info_changed();
+}
+
+/// Apply a mark of the user to the current song, at once. The C++ controller has the song in the queue, so it shows the mark at once.
+/// The core sends the song with the mark later, and that update replaces the song only when the core changed it.
+pub fn apply_mark<H: ControllerHost>(host: &mut H, mark: &MarkApplied) {
+    let changed = match host.controller_state_mut().song.as_mut() {
+        Some(song) => match mark {
+            MarkApplied::Starred {
+                kind: ItemKind::Song,
+                id,
+                starred_at,
+            } if *id == song.id => {
+                song.starred_at = starred_at.clone();
+                true
+            }
+            MarkApplied::Rating { id, rating } if *id == song.id => {
+                song.rating = *rating;
+                true
+            }
+            _ => false,
+        },
+        None => false,
+    };
+    if changed {
+        host.current_song_info_changed();
     }
 }
 

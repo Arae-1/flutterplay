@@ -16,10 +16,12 @@ use std::pin::Pin;
 use std::sync::mpsc::Sender;
 
 use araeplay_core::Command;
+use araeplay_desktop_logic::annotations::MarkApplied;
 use araeplay_desktop_logic::dispatcher::Registration;
 use araeplay_desktop_logic::playback_controller::{
     ControllerDelta, ControllerHost, ControllerState, MAX_SPEED, MIN_SPEED, SPEED_STEP,
-    apply_feeds, controller_delta, crossfade_command, pitch_command, repeat_command, speed_command,
+    apply_feeds, apply_mark, apply_queue_cleared, controller_delta, crossfade_command, pitch_command, repeat_command,
+    speed_command,
     step_speed_command, step_volume_command, volume_command,
 };
 use araeplay_queue::RepeatMode;
@@ -30,6 +32,8 @@ use araeplay_desktop_logic::fields::FieldValue;
 
 use crate::library_model::song_gadget;
 use crate::qt_support::dispatcher::subscribe;
+use crate::qt_support::cleared::{self, ClearRegistration};
+use crate::qt_support::marks::{self, MarkRegistration};
 use crate::qt_support::variant::{VariantMap, field_variant};
 
 #[cxx_qt::bridge]
@@ -176,6 +180,10 @@ pub struct PlaybackControllerRust {
     state: ControllerState,
     command_sender: Option<Sender<Command>>,
     registration: Option<Registration>,
+    /// The marks of the user (stars and ratings) apply to the current song at once. It exists once `follow_updates` ran.
+    marks: Option<MarkRegistration>,
+    /// The clears of the queue: the current song goes at once. It exists once `follow_updates` ran.
+    cleared: Option<ClearRegistration>,
 }
 
 impl Default for PlaybackControllerRust {
@@ -183,12 +191,15 @@ impl Default for PlaybackControllerRust {
         Self {
             state: ControllerState {
                 volume: 100,
+                core_volume: 100,
                 speed: 1.0,
                 pitch_correction: true,
                 ..ControllerState::default()
             },
             command_sender: None,
             registration: None,
+            marks: None,
+            cleared: None,
         }
     }
 }
@@ -372,9 +383,18 @@ impl PlaybackController {
         }
     }
 
-    fn set_volume(self: Pin<&mut Self>, percent: i32) {
+    fn set_volume(mut self: Pin<&mut Self>, percent: i32) {
         let current = self.rust().state.volume;
-        self.send_command(volume_command(current, percent));
+        self.send_volume_command(volume_command(current, percent));
+    }
+
+    /// Send a volume command. The new volume shows at once, as the C++ controller shows it. The core answer keeps it.
+    fn send_volume_command(mut self: Pin<&mut Self>, command: Option<Command>) {
+        if let Some(Command::SetVolume(volume)) = command {
+            self.as_mut().rust_mut().get_mut().state.volume = volume;
+            self.as_mut().volume_changed();
+        }
+        self.send_command(command);
     }
 
     fn set_crossfade_seconds(self: Pin<&mut Self>, seconds: i32) {
@@ -423,7 +443,29 @@ impl PlaybackController {
                 apply_feeds(&mut ControllerRows(object), delta.0);
             },
         );
-        CxxQtType::rust_mut(self.as_mut()).get_mut().registration = Some(registration);
+        let marks_thread = self.qt_thread();
+        let marks = marks::subscribe(move |mark| {
+            let mark = mark.clone();
+            let _ = marks_thread.queue(move |object| object.apply_mark(mark));
+        });
+        let cleared_thread = self.qt_thread();
+        let cleared = cleared::subscribe(move || {
+            let _ = cleared_thread.queue(|object| object.apply_queue_cleared());
+        });
+        let state = CxxQtType::rust_mut(self.as_mut()).get_mut();
+        state.registration = Some(registration);
+        state.marks = Some(marks);
+        state.cleared = Some(cleared);
+    }
+
+    /// Apply a mark of the user to the current song. Runs on the thread of the object.
+    fn apply_mark(self: Pin<&mut Self>, mark: MarkApplied) {
+        apply_mark(&mut ControllerRows(self), &mark);
+    }
+
+    /// Drop the current song after a clear of the queue. Runs on the thread of the object.
+    fn apply_queue_cleared(self: Pin<&mut Self>) {
+        apply_queue_cleared(&mut ControllerRows(self));
     }
 
     fn record_commands(mut self: Pin<&mut Self>) {
@@ -483,8 +525,8 @@ impl PlaybackController {
         self.send_speed_command(command);
     }
 
-    fn step_volume(self: Pin<&mut Self>, steps: i32) {
+    fn step_volume(mut self: Pin<&mut Self>, steps: i32) {
         let current = self.rust().state.volume;
-        self.send_command(step_volume_command(current, steps));
+        self.send_volume_command(step_volume_command(current, steps));
     }
 }

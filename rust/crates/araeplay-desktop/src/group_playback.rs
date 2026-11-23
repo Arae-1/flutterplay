@@ -16,6 +16,7 @@
 //! `GroupPlaybackEnums`, and the contract gives the bare names.
 
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use araeplay_core::{Command, GroupEvent, GroupMode, GroupRole, GroupState, Update};
 use araeplay_desktop_logic::dispatcher::{Delta, Registration};
@@ -36,6 +37,10 @@ use ffi::{
 
 use crate::qt_support::dispatcher::subscribe;
 use crate::runtime;
+
+/// True when the queue may clear at once: no group, or a group where this device may control the queue. A member that may not
+/// control gets the clear from the group, so the queue keeps its rows until the group answers.
+pub(crate) static CLEARS_AT_ONCE: AtomicBool = AtomicBool::new(true);
 
 #[cxx_qt::bridge]
 pub(crate) mod ffi {
@@ -430,6 +435,7 @@ impl GroupPlayback {
     /// Show the new state and emit the notify signals of the properties that changed.
     fn apply_state(mut self: Pin<&mut Self>, new: GroupState) {
         let changed = changes(&self.rust().state, &new);
+        CLEARS_AT_ONCE.store(!new.in_group || new.can_control, Ordering::Relaxed);
         self.as_mut().rust_mut().get_mut().state = new;
         for change in changed {
             match change {

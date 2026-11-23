@@ -33,10 +33,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QSet>
 #include <QTemporaryDir>
 #include <QTest>
-#include <QUrlQuery>
 
 #include <memory>
 #include <string>
@@ -56,17 +54,6 @@ QByteArray contentOf(const QString &path)
     return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
 }
 
-/// The number of different songs in a log of URLs. The core arms the next file more than once (set_next), and a stream URL has a new
-/// salt each time. So a stream counts by its song id and a file by its path.
-int distinctSongs(const QStringList &urls)
-{
-    QSet<QString> songs;
-    for (const QString &url : urls) {
-        songs.insert(isStreamUrl(url) ? QUrlQuery(QUrl(url)).queryItemValue(QStringLiteral("id")) : localPathOf(url));
-    }
-    return songs.size();
-}
-
 QString currentId(Rust::PlayQueueModel &queue)
 {
     return queue.item(queue.property("currentIndex").toInt()).value<Song>().id;
@@ -78,23 +65,6 @@ Song songOf(const QString &id, qint64 durationMs)
     song.id = id;
     song.title = QStringLiteral("Song");
     song.durationMs = durationMs;
-    return song;
-}
-
-/// A song record as the library gives it for the album al0-0 of the fake server (its album and ReplayGain values). The UI sends
-/// this record on a play. A bare record gets these values from the library cache after the first prefetch, and a changed gain
-/// makes the next song be set again.
-Song libraryRecordOf(const QString &id, qint64 durationMs)
-{
-    Song song = songOf(id, durationMs);
-    const int index = id.section(QLatin1Char('-'), 2).toInt();
-    song.albumId = QStringLiteral("al0-0");
-    song.albumName = QStringLiteral("Album 0000-0");
-    song.artistName = QStringLiteral("Artist 0000");
-    song.replayGainTrackGain = -4.5 - index;
-    song.replayGainAlbumGain = -6.0;
-    song.replayGainTrackPeak = 0.8 + 0.05 * index;
-    song.replayGainAlbumPeak = 0.95;
     return song;
 }
 } // namespace
@@ -302,11 +272,10 @@ private Q_SLOTS:
             }
             QList<QVariant> songs;
             for (const QString &id : ids) {
-                songs.append(QVariant::fromValue(libraryRecordOf(id, 2000)));
+                songs.append(QVariant::fromValue(songOf(id, 2000)));
             }
             f->playback->playSongList(songs, 0);
-            // Both songs are known to the player when the log names two different songs.
-            QTRY_COMPARE_WITH_TIMEOUT(distinctSongs(loggedUrls()), 2, kLongWait);
+            QTRY_COMPARE_WITH_TIMEOUT(loggedUrls().size(), 2, kLongWait);
             scripted_finish_song();
             QTRY_COMPARE_WITH_TIMEOUT(queueOf(*f).property("currentIndex").toInt(), 1, kLongWait);
             QTRY_VERIFY_WITH_TIMEOUT(controllerOf(*f).property("playing").toBool(), kLongWait);

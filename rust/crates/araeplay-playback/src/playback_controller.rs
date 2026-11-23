@@ -2,7 +2,7 @@
 //! Playback controller coordinating two audio decks, gapless transitions, crossfade,
 //! ReplayGain, seek offset streams, speed, and queue progression (`playbackcontroller.*` of the C++ code).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::f64::consts::FRAC_PI_2;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -432,6 +432,8 @@ pub struct PlaybackController {
     was_loading: bool,
     replay_gain: ReplayGainSettings,
     prefetched_song_id: String,
+    /// The bare songs whose fill of the core ended (found or missing). A bare song is not armed before that.
+    settled_bare: HashSet<String>,
     prefetched_gain_db: f64,
     prefetched_local: bool,
     prefetch_locked: bool,
@@ -521,6 +523,7 @@ impl PlaybackController {
             was_loading: false,
             replay_gain: ReplayGainSettings::default(),
             prefetched_song_id: String::new(),
+            settled_bare: HashSet::new(),
             prefetched_gain_db: 0.0,
             prefetched_local: false,
             prefetch_locked: false,
@@ -1707,11 +1710,25 @@ impl PlaybackController {
         self.prefetched_local = false;
     }
 
+    /// True while a bare song waits for the fill of the core.
+    fn waits_for_fill(&self, song: &Song) -> bool {
+        song.is_bare() && !self.settled_bare.contains(&song.id)
+    }
+
+    /// The core ended the fill of these bare songs, found or missing. A song that stays bare is armed now.
+    pub fn settle_bare_songs(&mut self, ids: &[String]) {
+        self.settled_bare.extend(ids.iter().cloned());
+        self.update_prefetch();
+    }
+
     fn prefetch_target(&self) -> PrefetchTarget {
+        // A bare song waits for its data. The core fills it, and the fill re-runs the prefetch with the gain of the data. An arm
+        // before the fill would set the song a second time. When the fill fails, the core settles the song, and it is armed then.
         if self.external_sequencing {
             let Some(song) = self.upcoming.as_ref() else {
                 return PrefetchTarget::default();
             };
+            // The core fills the songs of the queue only. An upcoming song of the group is not in the queue, so it is armed at once.
             if song.id.is_empty() {
                 return PrefetchTarget::default();
             }
@@ -1720,6 +1737,16 @@ impl PlaybackController {
                 gain_db: self.gain_for_song(song, false),
                 valid: true,
             };
+        }
+        // The gain of the next song depends on the album of the current song (album in order). So the next song waits for the
+        // fill of the current song too.
+        let current_waits = self
+            .queue
+            .current_index()
+            .and_then(|row| self.queue.song_at(row))
+            .is_some_and(|song| self.waits_for_fill(song));
+        if current_waits {
+            return PrefetchTarget::default();
         }
         let next = self.continuation();
         if next.kind == ContinuationKind::Stop {
@@ -1731,7 +1758,7 @@ impl PlaybackController {
         let Some(song) = self.queue.song_at(row) else {
             return PrefetchTarget::default();
         };
-        if song.id.is_empty() {
+        if song.id.is_empty() || self.waits_for_fill(song) {
             return PrefetchTarget::default();
         }
         PrefetchTarget {

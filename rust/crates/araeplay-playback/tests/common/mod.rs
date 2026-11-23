@@ -712,6 +712,9 @@ pub fn make_song(id: &str, duration_ms: i64) -> Song {
     Song {
         id: id.to_owned(),
         title: id.to_owned(),
+        // A library song has an artist and an album. A song without them is a bare record (see `Song::is_bare`).
+        artist_id: format!("artist-{id}"),
+        album_id: format!("album-{id}"),
         duration_ms,
         ..Song::default()
     }

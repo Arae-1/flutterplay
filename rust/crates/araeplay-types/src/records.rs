@@ -132,6 +132,12 @@ impl Song {
         !self.stream_url.is_empty()
     }
 
+    /// True for a song that has an id and no artist id and no album id: a song of a group or a remote command that the core did not
+    /// fill yet. The core fills it from the library (see the queue filler), and its gain is not known before.
+    pub fn is_bare(&self) -> bool {
+        !self.is_radio() && !self.id.is_empty() && self.artist_id.is_empty() && self.album_id.is_empty()
+    }
+
     /// The id to ask the server for the cover of the song: the cover art id, else the album, else the song itself.
     /// The server accepts the id of a song or of an album for getCoverArt, so a song with no cover art id still has a cover.
     /// A radio item uses only its own cover art id.

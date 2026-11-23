@@ -247,10 +247,6 @@ private Q_SLOTS:
         // One change of the model brings the whole album into the queue.
         QCOMPARE(resets.size() + inserts.size(), 1);
         QVERIFY(audioRuns(fixture));
-        // The player gets the load before the views build the rows of the queue.
-#if !ARAEPLAY_UI_RUST // The Rust view has no "play began" signal to mark.
-        QVERIFY(timeline.happenedBefore(QStringLiteral("play began (load sent)"), QStringLiteral("queue reset")));
-#endif
         // A generous limit. A block of the event loop for seconds is a defect on any machine.
         QVERIFY2(timeline.longestGapMs() < 3000, qPrintable(QStringLiteral("The event loop stood still for %1 ms.").arg(timeline.longestGapMs())));
 
@@ -260,6 +256,13 @@ private Q_SLOTS:
         }
         sampler.setEnabled(false);
         sampler.stop();
+        // The player gets the load before the views build the rows of the queue. This check ends the test in rust mode,
+        // so it stays the last step: the Rust view has no "play began" signal to mark.
+#if ARAEPLAY_UI_RUST
+        QSKIP("The Rust view has no playBegan signal (PlaybackController.rust-omit.json), so the order of the load is not measured.");
+#else
+        QVERIFY(timeline.happenedBefore(QStringLiteral("play began (load sent)"), QStringLiteral("queue reset")));
+#endif
     }
 
     void startOfAnAlbumDuringALibrarySync()

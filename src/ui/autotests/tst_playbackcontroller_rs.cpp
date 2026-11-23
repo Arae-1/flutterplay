@@ -115,12 +115,16 @@ private Q_SLOTS:
         controller.followUpdates();
         controller.recordCommands();
         controller.setProperty("volume", 150);
-        controller.setProperty("volume", -5);
-        controller.stepVolume(-1);
         // 150 clamps to the current 100: no change, so no command.
-        QCOMPARE(commands(), QStringLiteral("SetVolume(0) | SetVolume(95)"));
-        // The value changes when the core sends it.
+        QCOMPARE(commands(), QString());
         QCOMPARE(controller.property("volume").toInt(), 100);
+        controller.setProperty("volume", -5);
+        // The value shows at once, as the C++ controller shows it. The step starts from it.
+        QCOMPARE(controller.property("volume").toInt(), 0);
+        controller.stepVolume(1);
+        QCOMPARE(commands(), QStringLiteral("SetVolume(0) | SetVolume(5)"));
+        QCOMPARE(controller.property("volume").toInt(), 5);
+        // The value of the core changes it again.
         feed(false, "", 0, 0, 40, 1.0, false);
         QCOMPARE(controller.property("volume").toInt(), 40);
     }

@@ -52,7 +52,7 @@ use crate::lrclib::LrclibClient;
 use crate::lyrics::{LyricsState, OfflineLyricsFetcher};
 use crate::playlist_writes::{self, PlaylistAnswer};
 use crate::queries::fetch_songs;
-use crate::queue_filler::{QueueFiller, bare_song_ids, filled, is_bare, lookup_songs};
+use crate::queue_filler::{QueueFiller, bare_song_ids, filled, lookup_songs};
 use crate::queue_sync::SyncTimers;
 use crate::quit::{QUIT_WAIT, QuitStep, QuitWait};
 #[cfg(test)]
@@ -2766,23 +2766,31 @@ impl Actor {
             Command::DeleteRadioStation { id } => self.delete_radio_station(id),
             Command::PlayBookmark { song, position_ms } => self.play_bookmark(*song, position_ms),
             Command::PlaySimilar { id, seed } => self.play_similar(id, seed),
+            // The view shows a sleep timer command at once. So each command gets an answer with the state, even when the state
+            // did not change (a refused command): `sleep_sent` is cleared to send it.
             Command::StartSleepTimer { minutes } => {
                 self.sleep.start_minutes(
                     minutes,
                     self.sleep_clock.monotonic_ms(),
                     self.controller.lock().is_playing(),
                 );
+                self.sleep_sent = None;
             }
             Command::StartSleepTimerAtEnd(mode) => {
                 self.sleep
                     .start_at_end(mode, self.controller.lock().queue());
+                self.sleep_sent = None;
             }
-            Command::CancelSleepTimer => self.sleep.cancel(),
+            Command::CancelSleepTimer => {
+                self.sleep.cancel();
+                self.sleep_sent = None;
+            }
             Command::ToggleSleepTimer => {
                 self.sleep.toggle(
                     self.sleep_clock.monotonic_ms(),
                     self.controller.lock().is_playing(),
                 );
+                self.sleep_sent = None;
             }
             Command::SetCrossfadeSeconds(seconds) => {
                 self.controller.lock().set_crossfade_seconds(seconds)
@@ -3804,6 +3812,7 @@ impl Actor {
                     missing: requested.clone(),
                 },
             );
+            self.controller.lock().settle_bare_songs(&requested);
             return;
         };
         let (library, subsonic) = (server.library.clone(), Arc::clone(&server.subsonic));
@@ -3824,12 +3833,14 @@ impl Actor {
         for known in &details.found {
             self.controller.lock().mutate_queue(|queue| {
                 queue.update_song(&known.id, |song| {
-                    if is_bare(song) {
+                    if song.is_bare() {
                         *song = filled(&song.clone(), known);
                     }
                 });
             });
         }
+        // The fill ended. A song that the library does not know stays bare, and the next song is armed now.
+        self.controller.lock().settle_bare_songs(requested);
     }
 
     /// "Play similar": ask the server for the songs that are like `id`. The answer replaces the queue (see `similar_queue`).
