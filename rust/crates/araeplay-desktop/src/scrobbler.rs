@@ -229,7 +229,7 @@ impl Scrobbler {
         }
     }
 
-    fn set_enabled(mut self: Pin<&mut Self>, enabled: bool) {
+    pub(crate) fn set_enabled(mut self: Pin<&mut Self>, enabled: bool) {
         if self.rust().enabled == enabled {
             return;
         }
@@ -237,7 +237,7 @@ impl Scrobbler {
         send(Command::SetScrobbleEnabled(enabled));
     }
 
-    fn set_private_mode(mut self: Pin<&mut Self>, private_mode: bool) {
+    pub(crate) fn set_private_mode(mut self: Pin<&mut Self>, private_mode: bool) {
         if self.rust().private_mode == private_mode {
             return;
         }

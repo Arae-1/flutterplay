@@ -95,12 +95,12 @@ private:
     /// A queue with the songs of the first album. The first song plays.
     static void playAlbum(UiFixture &fixture, int index = 0)
     {
-        fixture.playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, index);
+        Testing::invoke(fixture.playbackObject(), "play", QVariantMap{{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, index);
     }
 
-    static Song currentSong(const PlaybackController *controller)
+    static Song currentSong(const QObject *controller)
     {
-        return controller->currentSongVariant().value<Song>();
+        return Testing::prop<QVariant>(controller, "currentSong").value<Song>();
     }
 
     static QString text(QQuickItem *item)
@@ -145,12 +145,12 @@ private Q_SLOTS:
         QQuickWindow *mini = miniPlayer(fixture.window);
         QVERIFY(mini);
         QVERIFY(!mini->isVisible());
-        QVERIFY(!fixture.settings.miniPlayerOpen());
-        QVERIFY(!fixture.settings.miniPlayerKeepOnTop());
+        QVERIFY(!Testing::prop<bool>(fixture.settingsObject(), "miniPlayerOpen"));
+        QVERIFY(!Testing::prop<bool>(fixture.settingsObject(), "miniPlayerKeepOnTop"));
 
         QVERIFY(toggle(fixture.window));
         QTRY_VERIFY(mini->isVisible());
-        QVERIFY(fixture.settings.miniPlayerOpen());
+        QVERIFY(Testing::prop<bool>(fixture.settingsObject(), "miniPlayerOpen"));
         QCOMPARE(miniPlayer(fixture.window), mini);
         QCOMPARE(miniPlayerWindows(), 1);
         // The main window stays where it is.
@@ -159,7 +159,7 @@ private Q_SLOTS:
         // The same action hides the window. It is made once.
         QVERIFY(toggle(fixture.window));
         QTRY_VERIFY(!mini->isVisible());
-        QVERIFY(!fixture.settings.miniPlayerOpen());
+        QVERIFY(!Testing::prop<bool>(fixture.settingsObject(), "miniPlayerOpen"));
         QVERIFY(toggle(fixture.window));
         QTRY_VERIFY(mini->isVisible());
         QCOMPARE(miniPlayer(fixture.window), mini);
@@ -190,18 +190,14 @@ private Q_SLOTS:
         QQuickWindow *mini = miniPlayer(fixture.window);
         QVERIFY(mini);
 
-        QAction *trayAction = fixture.trayItem->action(QStringLiteral("miniPlayer"));
-        QVERIFY(trayAction);
-        trayAction->trigger();
+        fixture.triggerTrayMenu(QStringLiteral("miniPlayer"));
         QTRY_VERIFY(mini->isVisible());
-        trayAction->trigger();
+        fixture.triggerTrayMenu(QStringLiteral("miniPlayer"));
         QTRY_VERIFY(!mini->isVisible());
 
-        QAction *shortcut = fixture.shortcuts->action(QStringLiteral("showMiniPlayer"));
-        QVERIFY(shortcut);
-        shortcut->trigger();
+        fixture.triggerGlobalShortcut(QStringLiteral("showMiniPlayer"));
         QTRY_VERIFY(mini->isVisible());
-        shortcut->trigger();
+        fixture.triggerGlobalShortcut(QStringLiteral("showMiniPlayer"));
         QTRY_VERIFY(!mini->isVisible());
         QCOMPARE(miniPlayerWindows(), 1);
     }
@@ -221,7 +217,7 @@ private Q_SLOTS:
             QTRY_VERIFY(miniPlayer(fixture.window)->isVisible());
             // A close by the user is stored: the next start has no mini player.
             miniPlayer(fixture.window)->close();
-            QVERIFY(!fixture.settings.miniPlayerOpen());
+            QVERIFY(!Testing::prop<bool>(fixture.settingsObject(), "miniPlayerOpen"));
         }
         {
             UiFixture fixture(file);
@@ -279,7 +275,7 @@ private Q_SLOTS:
         mini->close();
         QTRY_VERIFY(!mini->isVisible());
         QVERIFY(fixture.window->isVisible());
-        QVERIFY(!fixture.settings.miniPlayerOpen());
+        QVERIFY(!Testing::prop<bool>(fixture.settingsObject(), "miniPlayerOpen"));
 
         // It stays on the screen when the main window goes away.
         QVERIFY(toggle(fixture.window));
@@ -287,7 +283,7 @@ private Q_SLOTS:
         fixture.window->hide();
         QVERIFY(mini->isVisible());
         // The shortcut and the tray menu still work with a hidden main window.
-        fixture.shortcuts->action(QStringLiteral("showMiniPlayer"))->trigger();
+        fixture.triggerGlobalShortcut(QStringLiteral("showMiniPlayer"));
         QTRY_VERIFY(!mini->isVisible());
     }
 
@@ -324,17 +320,17 @@ private Q_SLOTS:
             QVERIFY(!button->property("active").toBool());
 
             click(mini, button);
-            QVERIFY(fixture.settings.miniPlayerKeepOnTop());
+            QVERIFY(Testing::prop<bool>(fixture.settingsObject(), "miniPlayerKeepOnTop"));
             QVERIFY(mini->flags() & Qt::WindowStaysOnTopHint);
             QVERIFY(button->property("active").toBool());
             QVERIFY(mini->isVisible());
             QCOMPARE(text(button), QStringLiteral("Keep on top"));
 
             click(mini, button);
-            QVERIFY(!fixture.settings.miniPlayerKeepOnTop());
+            QVERIFY(!Testing::prop<bool>(fixture.settingsObject(), "miniPlayerKeepOnTop"));
             QVERIFY(!(mini->flags() & Qt::WindowStaysOnTopHint));
             click(mini, button);
-            QVERIFY(fixture.settings.miniPlayerKeepOnTop());
+            QVERIFY(Testing::prop<bool>(fixture.settingsObject(), "miniPlayerKeepOnTop"));
         }
         {
             UiFixture fixture(file);
@@ -346,7 +342,7 @@ private Q_SLOTS:
     void keepOnTopIsOffOnWayland()
     {
         UiFixture fixture(configFile("wayland"));
-        fixture.settings.setMiniPlayerKeepOnTop(true);
+        Testing::setProp(fixture.settingsObject(), "miniPlayerKeepOnTop", true);
         QVERIFY(fixture.load());
         QQuickWindow *mini = miniPlayer(fixture.window);
         // The offscreen platform is not Wayland. The test sets the platform check of the window.
@@ -366,7 +362,7 @@ private Q_SLOTS:
 
         // A click does nothing. The stored value stays.
         click(mini, button);
-        QVERIFY(fixture.settings.miniPlayerKeepOnTop());
+        QVERIFY(Testing::prop<bool>(fixture.settingsObject(), "miniPlayerKeepOnTop"));
         QVERIFY(!(mini->flags() & Qt::WindowStaysOnTopHint));
 
         QVERIFY(mini->setProperty("keepOnTopAvailable", true));
@@ -388,13 +384,13 @@ private Q_SLOTS:
             maximum = mini->maximumWidth();
             QVERIFY(toggle(fixture.window));
             QTRY_VERIFY(mini->isVisible());
-            QCOMPARE(fixture.settings.miniPlayerWidth(), 0);
+            QCOMPARE(Testing::prop<int>(fixture.settingsObject(), "miniPlayerWidth"), 0);
             const int fixedHeight = mini->height();
             QCOMPARE(mini->minimumHeight(), fixedHeight);
             QCOMPARE(mini->maximumHeight(), fixedHeight);
 
             mini->resize(minimum + 100, fixedHeight);
-            QTRY_COMPARE_WITH_TIMEOUT(fixture.settings.miniPlayerWidth(), minimum + 100, 3000);
+            QTRY_COMPARE_WITH_TIMEOUT(Testing::prop<int>(fixture.settingsObject(), "miniPlayerWidth"), minimum + 100, 3000);
         }
         {
             UiFixture fixture(file);
@@ -403,9 +399,9 @@ private Q_SLOTS:
             QCOMPARE(mini->width(), minimum + 100);
             QVERIFY(maximum >= 600 - 40);
             // A stored width outside the limits gives the nearest limit.
-            fixture.settings.setMiniPlayerWidth(5000);
+            Testing::setProp(fixture.settingsObject(), "miniPlayerWidth", 5000);
             QCOMPARE(mini->width(), maximum);
-            fixture.settings.setMiniPlayerWidth(50);
+            Testing::setProp(fixture.settingsObject(), "miniPlayerWidth", 50);
             QCOMPARE(mini->width(), minimum);
         }
     }
@@ -423,13 +419,13 @@ private Q_SLOTS:
             QTRY_VERIFY(mini->isVisible());
             mini->setPosition(30, 40);
             QTest::qWait(700);
-            QVERIFY(!fixture.settings.miniPlayerHasPosition());
+            QVERIFY(!Testing::prop<bool>(fixture.settingsObject(), "miniPlayerHasPosition"));
 
             // The test sets the platform check. Now a move is stored.
             QVERIFY(mini->setProperty("positionRemembered", true));
             mini->setPosition(60, 80);
-            QTRY_VERIFY_WITH_TIMEOUT(fixture.settings.miniPlayerHasPosition(), 3000);
-            QCOMPARE(fixture.settings.miniPlayerPosition(), QPoint(60, 80));
+            QTRY_VERIFY_WITH_TIMEOUT(Testing::prop<bool>(fixture.settingsObject(), "miniPlayerHasPosition"), 3000);
+            QCOMPARE(Testing::prop<QPoint>(fixture.settingsObject(), "miniPlayerPosition"), QPoint(60, 80));
             mini->close(); // The next start has no open window.
         }
         {
@@ -443,7 +439,7 @@ private Q_SLOTS:
 
             // A position outside every screen is not used.
             mini->close();
-            fixture.settings.setMiniPlayerPosition(QPoint(90'000, 90'000));
+            Testing::setProp(fixture.settingsObject(), "miniPlayerPosition", QPoint(90'000, 90'000));
             mini->setPosition(10, 20);
             QVERIFY(toggle(fixture.window));
             QTRY_VERIFY(mini->isVisible());
@@ -459,7 +455,7 @@ private Q_SLOTS:
         QQuickWindow *mini = miniPlayer(fixture.window);
         QVERIFY(toggle(fixture.window));
         QTRY_VERIFY(mini->isVisible());
-        PlaybackController *controller = fixture.playback.controller();
+        QObject *controller = fixture.controllerObject();
 
         QQuickItem *previous = itemNamed(mini, QStringLiteral("previousButton"));
         QQuickItem *playPause = itemNamed(mini, QStringLiteral("playPauseButton"));
@@ -478,7 +474,7 @@ private Q_SLOTS:
         QVERIFY(text(artist).isEmpty());
 
         playAlbum(fixture);
-        QTRY_VERIFY_WITH_TIMEOUT(controller->isPlaying(), 15'000);
+        QTRY_VERIFY_WITH_TIMEOUT(Testing::prop<bool>(controller, "playing"), 15'000);
         QTRY_VERIFY(playPause->isEnabled());
         QVERIFY(next->isEnabled());
         QVERIFY(previous->isEnabled());
@@ -488,22 +484,22 @@ private Q_SLOTS:
         QVERIFY(heart->isVisible());
 
         click(mini, playPause);
-        QVERIFY(!controller->isPlaying());
+        QVERIFY(!Testing::prop<bool>(controller, "playing"));
         QCOMPARE(text(playPause), QStringLiteral("Play"));
         click(mini, playPause);
-        QVERIFY(controller->isPlaying());
+        QVERIFY(Testing::prop<bool>(controller, "playing"));
         QCOMPARE(text(playPause), QStringLiteral("Pause"));
 
-        const int first = fixture.playback.queue()->currentIndex();
+        const int first = Testing::prop<int>(fixture.queueObject(), "currentIndex");
         click(mini, next);
-        QCOMPARE(fixture.playback.queue()->currentIndex(), first + 1);
+        QCOMPARE(Testing::prop<int>(fixture.queueObject(), "currentIndex"), first + 1);
         QTRY_COMPARE(text(title), currentSong(controller).title);
         click(mini, previous);
-        QTRY_COMPARE(fixture.playback.queue()->currentIndex(), first);
+        QTRY_COMPARE(Testing::prop<int>(fixture.queueObject(), "currentIndex"), first);
         QTRY_COMPARE(text(title), currentSong(controller).title);
 
         // The seek slider shows the logical position of the controller, like the bar of the main window.
-        QTRY_VERIFY_WITH_TIMEOUT(controller->positionMs() > 600, 15'000);
+        QTRY_VERIFY_WITH_TIMEOUT(Testing::prop<int>(controller, "positionMs") > 600, 15'000);
         auto sliders = itemNamed(mini, QStringLiteral("miniSeekBar"))->findChildren<QQuickItem *>();
         QQuickItem *slider = nullptr;
         for (QQuickItem *candidate : std::as_const(sliders)) {
@@ -513,15 +509,15 @@ private Q_SLOTS:
         }
         QVERIFY(slider);
         QTRY_VERIFY(slider->property("value").toInt() > 0);
-        QCOMPARE(slider->property("to").toInt(), controller->durationMs());
+        QCOMPARE(slider->property("to").toInt(), Testing::prop<int>(controller, "durationMs"));
         // A click at a tenth of the slider seeks to about 20 s. The fake songs are 200 s long, but the audio file has 30 s only,
         // so the position must be inside the file.
-        const int before = controller->positionMs();
+        const int before = Testing::prop<int>(controller, "positionMs");
         const QPoint tenth = slider->mapToScene(QPointF(slider->width() / 10, slider->height() / 2)).toPoint();
         QTest::mouseClick(mini, Qt::LeftButton, Qt::NoModifier, tenth);
-        const int target = controller->durationMs() / 10;
-        QVERIFY2(qAbs(controller->positionMs() - target) < controller->durationMs() / 20, qPrintable(QString::number(controller->positionMs())));
-        QVERIFY(controller->positionMs() > before);
+        const int target = Testing::prop<int>(controller, "durationMs") / 10;
+        QVERIFY2(qAbs(Testing::prop<int>(controller, "positionMs") - target) < Testing::prop<int>(controller, "durationMs") / 20, qPrintable(QString::number(Testing::prop<int>(controller, "positionMs"))));
+        QVERIFY(Testing::prop<int>(controller, "positionMs") > before);
 
         // The heart of the song marks it as a favorite on the server.
         const QString songId = currentSong(controller).id;
@@ -530,7 +526,7 @@ private Q_SLOTS:
         QTRY_VERIFY_WITH_TIMEOUT(fixture.server.starredIds.contains(songId) != wasStarred, 15'000);
 
         // The queue ends: the controls are off again and the text is empty.
-        fixture.playback.queue()->clear();
+        Testing::invoke(fixture.queueObject(), "clear");
         QTRY_VERIFY(!playPause->isEnabled());
         QVERIFY(!previous->isEnabled());
         QVERIFY(!next->isEnabled());
@@ -613,13 +609,13 @@ private Q_SLOTS:
         QVERIFY(toggle(fixture.window));
         QTRY_VERIFY(mini->isVisible());
         playAlbum(fixture);
-        QTRY_VERIFY_WITH_TIMEOUT(fixture.playback.controller()->positionMs() > 300, 15'000);
-        fixture.playback.controller()->next();
+        QTRY_VERIFY_WITH_TIMEOUT(Testing::prop<int>(fixture.controllerObject(), "positionMs") > 300, 15'000);
+        Testing::invoke(fixture.controllerObject(), "next");
         mini->resize(mini->maximumWidth(), mini->height());
         QTest::qWait(300);
         mini->close();
         QVERIFY(toggle(fixture.window));
-        fixture.playback.queue()->clear();
+        Testing::invoke(fixture.queueObject(), "clear");
         QTest::qWait(300);
         QVERIFY2(g_warnings.isEmpty(), qPrintable(g_warnings.join(QLatin1Char('\n'))));
     }
@@ -644,9 +640,9 @@ private Q_SLOTS:
         }
 
         playAlbum(fixture);
-        QTRY_VERIFY_WITH_TIMEOUT(fixture.playback.controller()->positionMs() > 600, 15'000);
-        fixture.annotations->setStarred(fixture.playback.queue()->item(fixture.playback.queue()->currentIndex()), true);
-        QTRY_VERIFY_WITH_TIMEOUT(fixture.server.starredIds.contains(currentSong(fixture.playback.controller()).id), 15'000);
+        QTRY_VERIFY_WITH_TIMEOUT(Testing::prop<int>(fixture.controllerObject(), "positionMs") > 600, 15'000);
+        Testing::invoke(fixture.annotationsObject(), "setStarred", Testing::invokeR<QVariant>(fixture.queueObject(), "item", Testing::prop<int>(fixture.queueObject(), "currentIndex")), true);
+        QTRY_VERIFY_WITH_TIMEOUT(fixture.server.starredIds.contains(currentSong(fixture.controllerObject()).id), 15'000);
         const QString shortTitle = text(title);
         const QString shortArtist = text(itemNamed(mini, QStringLiteral("miniArtist")));
         for (int width : {300, 360, 600}) {

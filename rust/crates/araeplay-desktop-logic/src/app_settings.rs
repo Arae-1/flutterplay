@@ -1499,23 +1499,34 @@ impl AppSettings {
 
     /// Reset the options of the Playback page back to their default values.
     pub fn reset_playback(&mut self) -> ResetChanges {
+        // The Scrobbler, the LyricsController and the Playback objects change their own values.
+        // This cache can be stale, so the reset sends every value, as the C++ reset does.
+        self.set_scrobble_enabled(true);
+        self.set_scrobble_private_mode(false);
+        self.set_lookup_on_lrclib(false);
+        self.set_queue_write_interval(DEFAULT_QUEUE_WRITE_INTERVAL);
         ResetChanges {
-            scrobble_enabled: self.set_scrobble_enabled(true),
-            scrobble_private_mode: self.set_scrobble_private_mode(false),
-            lookup_on_lrclib: self.set_lookup_on_lrclib(false),
+            scrobble_enabled: true,
+            scrobble_private_mode: true,
+            lookup_on_lrclib: true,
             notify_on_song_change: self.set_notify_on_song_change(true),
             notify_group_events: self.set_notify_group_events(true),
-            queue_write_interval: self.set_queue_write_interval(DEFAULT_QUEUE_WRITE_INTERVAL),
+            queue_write_interval: true,
             ..ResetChanges::default()
         }
     }
 
     /// Reset the options of the Audio page back to their default values.
     pub fn reset_audio(&mut self) -> ResetChanges {
+        // The Playback and ReplayGain objects change their own values.
+        // This cache can be stale, so the reset sends every value, as the C++ reset does.
+        self.set_max_stream_bit_rate(0);
+        self.set_crossfade_seconds(0);
+        self.set_replay_gain(ReplayGainSettings::default());
         ResetChanges {
-            max_stream_bit_rate: self.set_max_stream_bit_rate(0),
-            crossfade_seconds: self.set_crossfade_seconds(0),
-            replay_gain: self.set_replay_gain(ReplayGainSettings::default()),
+            max_stream_bit_rate: true,
+            crossfade_seconds: true,
+            replay_gain: true,
             ..ResetChanges::default()
         }
     }

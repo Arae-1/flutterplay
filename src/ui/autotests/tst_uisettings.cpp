@@ -69,6 +69,21 @@ private:
         return window->findChild<QQuickWindow *>(QStringLiteral("settingsWindow"));
     }
 
+    /// The quality of the offline downloads, as the offline page of the settings shows it: format "original" or a format and a bit rate.
+    static bool offlineQualityIsOriginal(UiFixture &fixture)
+    {
+        return Testing::prop<QString>(fixture.offlineControllerObject(), "format") == QStringLiteral("original");
+    }
+
+    static QString offlineQualityKey(UiFixture &fixture)
+    {
+        if (offlineQualityIsOriginal(fixture)) {
+            return QStringLiteral("original");
+        }
+        return Testing::prop<QString>(fixture.offlineControllerObject(), "format") + QLatin1Char('@')
+            + QString::number(Testing::prop<int>(fixture.offlineControllerObject(), "bitRate"));
+    }
+
     static bool openSettings(QQuickWindow *window, const QString &category)
     {
         return QMetaObject::invokeMethod(window, "openSettings", Q_ARG(QString, category));
@@ -207,7 +222,7 @@ private Q_SLOTS:
         QTRY_VERIFY(entryVisible());
         QVERIFY(openSettings(fixture.window, QStringLiteral("server")));
         QCOMPARE(settings->property("currentCategory").toString(), QStringLiteral("server"));
-        fixture.session.forgetServer();
+        Testing::invoke(fixture.sessionObject(), "forgetServer");
         QTRY_COMPARE(settings->property("currentCategory").toString(), QStringLiteral("general"));
         QTRY_VERIFY(!entryVisible());
 
@@ -215,7 +230,7 @@ private Q_SLOTS:
         QVERIFY(fixture.connectToServer());
         QVERIFY(openSettings(fixture.window, QStringLiteral("offline")));
         QCOMPARE(settings->property("currentCategory").toString(), QStringLiteral("offline"));
-        fixture.session.forgetServer();
+        Testing::invoke(fixture.sessionObject(), "forgetServer");
         QTRY_COMPARE(settings->property("currentCategory").toString(), QStringLiteral("general"));
     }
 
@@ -234,30 +249,30 @@ private Q_SLOTS:
         QVERIFY(!currentPage(settings)->property("resettable").toBool());
 
         // The default is the original file. The bit rate does not apply to it.
-        QVERIFY(fixture.settings.offlineSettings().quality.isOriginal());
+        QVERIFY(offlineQualityIsOriginal(fixture));
         QCOMPARE(format->property("currentText").toString(), QStringLiteral("Original file"));
         QVERIFY(!bitRate->isEnabled());
 
         // The first choice of a format uses 192 kbit/s. The list is original, mp3, opus, aac.
         QVERIFY(QMetaObject::invokeMethod(format, "activated", Q_ARG(int, 1)));
-        QCOMPARE(fixture.settings.offlineSettings().quality.key(), QStringLiteral("mp3@192"));
+        QCOMPARE(offlineQualityKey(fixture), QStringLiteral("mp3@192"));
         QTRY_VERIFY(bitRate->isEnabled());
         QTRY_COMPARE(format->property("currentText").toString(), QStringLiteral("MP3"));
         QTRY_COMPARE(bitRate->property("currentText").toString(), QStringLiteral("192 kbit/s"));
 
         // The list of bit rates is 64, 96, 128, 192, 256, 320.
         QVERIFY(QMetaObject::invokeMethod(bitRate, "activated", Q_ARG(int, 4)));
-        QCOMPARE(fixture.settings.offlineSettings().quality.key(), QStringLiteral("mp3@256"));
+        QCOMPARE(offlineQualityKey(fixture), QStringLiteral("mp3@256"));
         QTRY_COMPARE(bitRate->property("currentText").toString(), QStringLiteral("256 kbit/s"));
 
         // Another format keeps the bit rate.
         QVERIFY(QMetaObject::invokeMethod(format, "activated", Q_ARG(int, 2)));
-        QCOMPARE(fixture.settings.offlineSettings().quality.key(), QStringLiteral("opus@256"));
+        QCOMPARE(offlineQualityKey(fixture), QStringLiteral("opus@256"));
         QTRY_COMPARE(format->property("currentText").toString(), QStringLiteral("Opus"));
 
         // Back to the original file.
         QVERIFY(QMetaObject::invokeMethod(format, "activated", Q_ARG(int, 0)));
-        QVERIFY(fixture.settings.offlineSettings().quality.isOriginal());
+        QVERIFY(offlineQualityIsOriginal(fixture));
         QTRY_VERIFY(!bitRate->isEnabled());
     }
 
@@ -270,14 +285,14 @@ private Q_SLOTS:
         QQuickItem *box = nullptr;
         QTRY_VERIFY((box = itemNamed(settings, QStringLiteral("restoreQueueBox"))) != nullptr);
         QVERIFY(box->property("checked").toBool());
-        QVERIFY(fixture.playback.restoreQueue());
+        QVERIFY(Testing::prop<bool>(fixture.playbackObject(), "restoreQueue"));
         click(settings, box);
-        QVERIFY(!fixture.playback.restoreQueue());
+        QVERIFY(!Testing::prop<bool>(fixture.playbackObject(), "restoreQueue"));
         QVERIFY(!box->property("checked").toBool());
 
         // The reset asks first and then sets the default.
         confirmReset(settings);
-        QVERIFY(fixture.playback.restoreQueue());
+        QVERIFY(Testing::prop<bool>(fixture.playbackObject(), "restoreQueue"));
         QTRY_VERIFY(box->property("checked").toBool());
     }
 
@@ -292,12 +307,12 @@ private Q_SLOTS:
         QVERIFY(box->property("checked").toBool());
 
         click(settings, box);
-        QVERIFY(!fixture.settings.notifyOnSongChange());
+        QVERIFY(!Testing::prop<bool>(fixture.settingsObject(), "notifyOnSongChange"));
         QVERIFY(!box->property("checked").toBool());
 
         // The reset asks first and then sets the default.
         confirmReset(settings);
-        QVERIFY(fixture.settings.notifyOnSongChange());
+        QVERIFY(Testing::prop<bool>(fixture.settingsObject(), "notifyOnSongChange"));
         QTRY_VERIFY(box->property("checked").toBool());
     }
 
@@ -313,17 +328,17 @@ private Q_SLOTS:
             QTRY_VERIFY((box = itemNamed(settings, QStringLiteral("lyricsLookupBox"))) != nullptr);
             // The lookup is off by default.
             QVERIFY(!box->property("checked").toBool());
-            QVERIFY(!fixture.lyrics->lookupOnLrclib());
+            QVERIFY(!Testing::prop<bool>(fixture.lyricsObject(), "lookupOnLrclib"));
 
             click(settings, box);
-            QVERIFY(fixture.lyrics->lookupOnLrclib());
+            QVERIFY(Testing::prop<bool>(fixture.lyricsObject(), "lookupOnLrclib"));
             QVERIFY(box->property("checked").toBool());
         }
         {
             // The next start reads the stored value.
             UiFixture fixture(file);
             QVERIFY(fixture.load());
-            QVERIFY(fixture.lyrics->lookupOnLrclib());
+            QVERIFY(Testing::prop<bool>(fixture.lyricsObject(), "lookupOnLrclib"));
             QVERIFY(openSettings(fixture.window, QStringLiteral("playback")));
             QQuickWindow *settings = settingsWindow(fixture.window);
             QQuickItem *box = nullptr;
@@ -332,7 +347,7 @@ private Q_SLOTS:
 
             // The reset asks first and then sets the default.
             confirmReset(settings);
-            QVERIFY(!fixture.lyrics->lookupOnLrclib());
+            QVERIFY(!Testing::prop<bool>(fixture.lyricsObject(), "lookupOnLrclib"));
             QTRY_VERIFY(!box->property("checked").toBool());
         }
     }
@@ -348,10 +363,10 @@ private Q_SLOTS:
         QVERIFY(box->property("checked").toBool());
 
         click(settings, box);
-        QVERIFY(!fixture.settings.notifyGroupEvents());
+        QVERIFY(!Testing::prop<bool>(fixture.settingsObject(), "notifyGroupEvents"));
 
         confirmReset(settings);
-        QVERIFY(fixture.settings.notifyGroupEvents());
+        QVERIFY(Testing::prop<bool>(fixture.settingsObject(), "notifyGroupEvents"));
         QTRY_VERIFY(box->property("checked").toBool());
     }
 
@@ -365,15 +380,15 @@ private Q_SLOTS:
         QTRY_VERIFY((box = itemNamed(settings, QStringLiteral("closeToTrayBox"))) != nullptr);
         QVERIFY(box->isEnabled());
         QVERIFY(!box->property("checked").toBool());
-        QVERIFY(!fixture.settings.closeToTray());
+        QVERIFY(!Testing::prop<bool>(fixture.settingsObject(), "closeToTray"));
 
         click(settings, box);
-        QVERIFY(fixture.settings.closeToTray());
+        QVERIFY(Testing::prop<bool>(fixture.settingsObject(), "closeToTray"));
         QVERIFY(box->property("checked").toBool());
 
         // The reset asks first and then sets the default.
         confirmReset(settings);
-        QVERIFY(!fixture.settings.closeToTray());
+        QVERIFY(!Testing::prop<bool>(fixture.settingsObject(), "closeToTray"));
         QTRY_VERIFY(!box->property("checked").toBool());
     }
 
@@ -386,14 +401,14 @@ private Q_SLOTS:
         QQuickItem *box = nullptr;
         QTRY_VERIFY((box = itemNamed(settings, QStringLiteral("artistImagesBox"))) != nullptr);
         QVERIFY(!box->property("checked").toBool());
-        QVERIFY(!fixture.settings.artistImages());
+        QVERIFY(!Testing::prop<bool>(fixture.settingsObject(), "artistImages"));
 
         click(settings, box);
-        QVERIFY(fixture.settings.artistImages());
+        QVERIFY(Testing::prop<bool>(fixture.settingsObject(), "artistImages"));
         QVERIFY(box->property("checked").toBool());
 
         confirmReset(settings);
-        QVERIFY(!fixture.settings.artistImages());
+        QVERIFY(!Testing::prop<bool>(fixture.settingsObject(), "artistImages"));
         QTRY_VERIFY(!box->property("checked").toBool());
     }
 
@@ -407,17 +422,17 @@ private Q_SLOTS:
         QTRY_VERIFY((box = itemNamed(settings, QStringLiteral("artistInfoBox"))) != nullptr);
         // The option is off at first, and it has its own switch next to the one of the images.
         QVERIFY(!box->property("checked").toBool());
-        QVERIFY(!fixture.settings.artistInfo());
+        QVERIFY(!Testing::prop<bool>(fixture.settingsObject(), "artistInfo"));
         QCOMPARE(box->property("text").toString(), QStringLiteral("Show artist info"));
         QVERIFY(itemNamed(settings, QStringLiteral("artistImagesBox")) != box);
 
         click(settings, box);
-        QVERIFY(fixture.settings.artistInfo());
-        QVERIFY(!fixture.settings.artistImages());
+        QVERIFY(Testing::prop<bool>(fixture.settingsObject(), "artistInfo"));
+        QVERIFY(!Testing::prop<bool>(fixture.settingsObject(), "artistImages"));
         QVERIFY(box->property("checked").toBool());
 
         confirmReset(settings);
-        QVERIFY(!fixture.settings.artistInfo());
+        QVERIFY(!Testing::prop<bool>(fixture.settingsObject(), "artistInfo"));
         QTRY_VERIFY(!box->property("checked").toBool());
     }
 
@@ -425,7 +440,7 @@ private Q_SLOTS:
     {
         UiFixture fixture(configFile("notray"));
         QVERIFY(fixture.load());
-        fixture.trayItem->setAvailable(false);
+        fixture.setTrayAvailable(false);
         QVERIFY(openSettings(fixture.window, QStringLiteral("general")));
         QQuickWindow *settings = settingsWindow(fixture.window);
         QQuickItem *box = nullptr;
@@ -438,10 +453,10 @@ private Q_SLOTS:
 
         // A click does nothing.
         click(settings, box);
-        QVERIFY(!fixture.settings.closeToTray());
+        QVERIFY(!Testing::prop<bool>(fixture.settingsObject(), "closeToTray"));
 
         // The switch follows the tray.
-        fixture.trayItem->setAvailable(true);
+        fixture.setTrayAvailable(true);
         QTRY_VERIFY(box->isEnabled());
         QVERIFY(row->property("hint").toString() != QStringLiteral("No system tray available"));
     }
@@ -454,18 +469,18 @@ private Q_SLOTS:
         QQuickWindow *settings = settingsWindow(fixture.window);
         QQuickItem *box = nullptr;
         QTRY_VERIFY((box = itemNamed(settings, QStringLiteral("queueWriteIntervalBox"))) != nullptr);
-        QCOMPARE(fixture.playback.queueWriteInterval(), 15);
+        QCOMPARE(Testing::prop<int>(fixture.playbackObject(), "queueWriteInterval"), 15);
         QCOMPARE(box->property("currentText").toString(), QStringLiteral("15 seconds"));
 
         // The list is 5, 10, 15, 30, 60.
         QVERIFY(QMetaObject::invokeMethod(box, "activated", Q_ARG(int, 3)));
-        QCOMPARE(fixture.playback.queueWriteInterval(), 30);
+        QCOMPARE(Testing::prop<int>(fixture.playbackObject(), "queueWriteInterval"), 30);
         QTRY_COMPARE(box->property("currentText").toString(), QStringLiteral("30 seconds"));
 
-        fixture.scrobbler->setPrivateMode(true);
+        Testing::setProp(fixture.scrobblerObject(), "privateMode", true);
         confirmReset(settings);
-        QCOMPARE(fixture.playback.queueWriteInterval(), 15);
-        QVERIFY(!fixture.scrobbler->isPrivateMode());
+        QCOMPARE(Testing::prop<int>(fixture.playbackObject(), "queueWriteInterval"), 15);
+        QVERIFY(!Testing::prop<bool>(fixture.scrobblerObject(), "privateMode"));
     }
 
     void theAudioCategoryGoesBackToItsDefaults()
@@ -482,15 +497,16 @@ private Q_SLOTS:
 
         crossfadeBox->setProperty("value", 5);
         QVERIFY(QMetaObject::invokeMethod(crossfadeBox, "valueModified"));
-        QCOMPARE(fixture.playback.crossfadeSeconds(), 5);
+        QCOMPARE(Testing::prop<int>(fixture.playbackObject(), "crossfadeSeconds"), 5);
         QTRY_COMPARE(crossfadeBox->property("displayText").toString(), QStringLiteral("5 seconds"));
 
-        fixture.playback.setMaxStreamBitRate(192);
-        fixture.playback.replayGain()->setMode(0);
+        Testing::setProp(fixture.playbackObject(), "maxStreamBitRate", 192);
+        Testing::setProp(fixture.replayGainObject(), "mode", 0);
         confirmReset(settings);
-        QCOMPARE(fixture.playback.maxStreamBitRate(), 0);
-        QCOMPARE(fixture.playback.crossfadeSeconds(), 0);
-        QCOMPARE(fixture.playback.replayGain()->mode(), static_cast<int>(ReplayGainSettings::Mode::Auto));
+        QCOMPARE(Testing::prop<int>(fixture.playbackObject(), "maxStreamBitRate"), 0);
+        QCOMPARE(Testing::prop<int>(fixture.playbackObject(), "crossfadeSeconds"), 0);
+        // The mode Auto is the fourth value of the mode list (0 Off, 1 Track, 2 Album, 3 Auto).
+        QCOMPARE(Testing::prop<int>(fixture.replayGainObject(), "mode"), 3);
         QTRY_COMPARE(crossfadeBox->property("value").toInt(), 0);
         QTRY_COMPARE(crossfadeBox->property("displayText").toString(), QStringLiteral("Off"));
     }
@@ -500,7 +516,7 @@ private Q_SLOTS:
         UiFixture fixture(configFile("library"));
         QVERIFY(fixture.load());
         QVERIFY(fixture.connectToServer());
-        QTRY_VERIFY(fixture.session.lastSyncTime().isValid());
+        QTRY_VERIFY(Testing::prop<QDateTime>(fixture.sessionObject(), "lastSyncTime").isValid());
         QVERIFY(openSettings(fixture.window, QStringLiteral("library")));
         QQuickWindow *settings = settingsWindow(fixture.window);
         QQuickItem *label = nullptr;
@@ -514,7 +530,7 @@ private Q_SLOTS:
         const int hits = fixture.server.hits(QStringLiteral("/rest/getArtists"));
         click(settings, button);
         QTRY_VERIFY_WITH_TIMEOUT(fixture.server.hits(QStringLiteral("/rest/getArtists")) > hits, 15'000);
-        QTRY_VERIFY_WITH_TIMEOUT(!fixture.session.isSyncing(), 30'000);
+        QTRY_VERIFY_WITH_TIMEOUT(!Testing::prop<bool>(fixture.sessionObject(), "syncing"), 30'000);
         QTRY_VERIFY(button->isEnabled());
     }
 
@@ -544,15 +560,15 @@ private Q_SLOTS:
         QQuickItem *box = nullptr;
         QTRY_VERIFY((box = itemNamed(settings, QStringLiteral("dynamicThemeBox"))) != nullptr);
         QVERIFY(!box->property("checked").toBool());
-        QVERIFY(!fixture.settings.dynamicTheme());
+        QVERIFY(!Testing::prop<bool>(fixture.settingsObject(), "dynamicTheme"));
 
         click(settings, box);
-        QVERIFY(fixture.settings.dynamicTheme());
+        QVERIFY(Testing::prop<bool>(fixture.settingsObject(), "dynamicTheme"));
         QVERIFY(box->property("checked").toBool());
 
         // The reset sets the option back to off.
         confirmReset(settings);
-        QVERIFY(!fixture.settings.dynamicTheme());
+        QVERIFY(!Testing::prop<bool>(fixture.settingsObject(), "dynamicTheme"));
         QTRY_VERIFY(!box->property("checked").toBool());
     }
 
@@ -570,11 +586,11 @@ private Q_SLOTS:
         QTRY_VERIFY((idField = itemNamed(settings, QStringLiteral("discordIdField"))) != nullptr);
 
         // Off by default, with no ID, and the switch is disabled.
-        QVERIFY(!fixture.discord->enabled());
+        QVERIFY(!Testing::prop<bool>(fixture.discordObject(), "enabled"));
         QVERIFY(!box->isEnabled());
         QVERIFY(!box->property("checked").toBool());
         QVERIFY(idField->property("text").toString().isEmpty());
-        QCOMPARE(fixture.discord->connectionState(), static_cast<int>(DiscordClient::State::Stopped));
+        QCOMPARE(Testing::prop<int>(fixture.discordObject(), "connectionState"), static_cast<int>(DiscordClient::State::Stopped));
 
         // A wrong ID leaves the switch disabled. A valid ID enables it.
         idField->setProperty("text", QStringLiteral("12ab"));
@@ -583,10 +599,10 @@ private Q_SLOTS:
         idField->setProperty("text", QStringLiteral("700000000000000001"));
         QVERIFY(QMetaObject::invokeMethod(idField, "editingFinished"));
         QTRY_VERIFY(box->isEnabled());
-        QVERIFY(!fixture.discord->enabled());
+        QVERIFY(!Testing::prop<bool>(fixture.discordObject(), "enabled"));
 
         click(settings, box);
-        QVERIFY(fixture.discord->enabled());
+        QVERIFY(Testing::prop<bool>(fixture.discordObject(), "enabled"));
         QTRY_VERIFY(box->property("checked").toBool());
         QQuickItem *status = nullptr;
         QTRY_VERIFY((status = itemNamed(settings, QStringLiteral("discordStatusLabel"))) != nullptr);
@@ -595,7 +611,7 @@ private Q_SLOTS:
         // A change of the ID to a wrong one switches the feature off again.
         idField->setProperty("text", QString());
         QVERIFY(QMetaObject::invokeMethod(idField, "editingFinished"));
-        QVERIFY(!fixture.discord->enabled());
+        QVERIFY(!Testing::prop<bool>(fixture.discordObject(), "enabled"));
         QTRY_VERIFY(!box->isEnabled());
     }
 
@@ -614,18 +630,18 @@ private Q_SLOTS:
         // No server and no song: the card shows the template.
         QCOMPARE(preview->property("text").toString(), QStringLiteral("{title}"));
 
-        fixture.discord->setPlayingDetails(QStringLiteral("{title} / {nope}"));
+        Testing::setProp(fixture.discordObject(), "playingDetails", QStringLiteral("{title} / {nope}"));
         QTRY_COMPARE(preview->property("text").toString(), QStringLiteral("{title} / {nope}"));
         QTRY_COMPARE(field->property("text").toString(), QStringLiteral("{title} / {nope}"));
-        fixture.discord->setPlayingState(QStringLiteral("   "));
+        Testing::setProp(fixture.discordObject(), "playingState", QStringLiteral("   "));
         QTRY_VERIFY(!statePreview->isVisible());
 
         // The ID stays when the page goes back to its defaults.
-        fixture.discord->setApplicationId(QStringLiteral("700000000000000001"));
+        Testing::setProp(fixture.discordObject(), "applicationId", QStringLiteral("700000000000000001"));
         confirmReset(settings);
-        QCOMPARE(fixture.discord->playingDetails(), QStringLiteral("{title}"));
-        QCOMPARE(fixture.discord->playingState(), QStringLiteral("{artist}"));
-        QCOMPARE(fixture.discord->applicationId(), QStringLiteral("700000000000000001"));
+        QCOMPARE(Testing::prop<QString>(fixture.discordObject(), "playingDetails"), QStringLiteral("{title}"));
+        QCOMPARE(Testing::prop<QString>(fixture.discordObject(), "playingState"), QStringLiteral("{artist}"));
+        QCOMPARE(Testing::prop<QString>(fixture.discordObject(), "applicationId"), QStringLiteral("700000000000000001"));
         QTRY_COMPARE(field->property("text").toString(), QStringLiteral("{title}"));
     }
 
@@ -640,24 +656,24 @@ private Q_SLOTS:
         QQuickItem *paused = nullptr;
         QTRY_VERIFY((playing = itemNamed(settings, QStringLiteral("playingPreviewCardDetails"))) != nullptr);
         QTRY_VERIFY((paused = itemNamed(settings, QStringLiteral("pausedPreviewCardState"))) != nullptr);
-        fixture.discord->setPlayingDetails(QStringLiteral("{title}"));
-        fixture.discord->setPausedState(QStringLiteral("Paused · {artist}"));
+        Testing::setProp(fixture.discordObject(), "playingDetails", QStringLiteral("{title}"));
+        Testing::setProp(fixture.discordObject(), "pausedState", QStringLiteral("Paused · {artist}"));
 
         // Nothing plays: the first song of the library.
         QTRY_COMPARE(playing->property("text").toString(), QStringLiteral("Song 0000-0-00"));
         QCOMPARE(paused->property("text").toString(), QStringLiteral("Paused · Artist 0000"));
 
         // A song plays: both cards use it.
-        fixture.playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 2);
+        Testing::invoke(fixture.playbackObject(), "play", QVariantMap{{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 2);
         QTRY_COMPARE(playing->property("text").toString(), QStringLiteral("Song 0000-0-02"));
         QCOMPARE(paused->property("text").toString(), QStringLiteral("Paused · Artist 0000"));
 
         // The song changes: the cards change.
-        fixture.playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 3);
+        Testing::invoke(fixture.playbackObject(), "play", QVariantMap{{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 3);
         QTRY_COMPARE(playing->property("text").toString(), QStringLiteral("Song 0000-0-03"));
 
         // The song is paused: the cards keep it.
-        fixture.playback.controller()->pause();
+        Testing::invoke(fixture.controllerObject(), "pause");
         QCOMPARE(playing->property("text").toString(), QStringLiteral("Song 0000-0-03"));
     }
 

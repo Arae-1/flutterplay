@@ -281,6 +281,17 @@ public:
     /// The fake registry of the global shortcuts. Null before load(). A test uses it to act as the desktop service.
     Testing::FakeShortcutRegistry &cppOnlyShortcutRegistry() { return *shortcutRegistry; }
 
+    // The desktop services of the test. A test calls these and does not touch the fake objects. The Rust window has the same calls.
+    void setTrayAvailable(bool available) { trayItem->setAvailable(available); }
+    void triggerTrayMenu(const QString &id) { trayItem->action(id)->trigger(); }
+    void triggerGlobalShortcut(const QString &id) { shortcuts->action(id)->trigger(); }
+    void simulateGlobalShortcutChanged(const QString &id, const QString &sequence)
+    {
+        shortcutRegistry->simulateShortcutChanged(shortcuts->action(id), QKeySequence(sequence));
+    }
+    /// The free space that the offline downloader reports, in bytes.
+    void setFreeSpaceBytes(qint64 bytes) { offline.downloader()->setFreeSpaceFunction([bytes](const QString &) { return bytes; }); }
+
     /// Sign in to the fake server and wait until the library is there.
     bool connectToServer()
     {
@@ -414,6 +425,7 @@ public:
         settings.bindCore();
         settings.bindPlayback(&playback);
         settings.bindLyrics(&lyrics);
+        settings.bindScrobbler(&scrobbler);
         AppSettingsRustForeign::instance = &settings;
         QObject::connect(&playback, &Rust::Playback::restoreQueueChanged, &settings, [this]() {
             settings.setRestoreQueue(playback.restoreQueueValue());
@@ -525,10 +537,18 @@ public:
     QObject *offlineControllerObject() { return &offline; }
     QObject *dynamicThemeObject() { return &theme; }
     QObject *sleepTimerObject() { return &sleepTimer; }
+    QObject *discordObject() { return discord; }
     QObject *trayObject() { return &tray; }
     QObject *shortcutsObject() { return &shortcuts; }
     QObject *appShortcutsObject() { return appShortcuts; }
     QObject *groupNotifierObject() { return &groupNotifier; }
+    // The desktop services of the test. A test calls these and does not touch the fake objects. The C++ window has the same calls.
+    void setTrayAvailable(bool available) { tray.fakeSetAvailable(available); }
+    void triggerTrayMenu(const QString &id) { tray.fakeTriggerMenu(id); }
+    void triggerGlobalShortcut(const QString &id) { shortcuts.fakeTrigger(id, true); }
+    void simulateGlobalShortcutChanged(const QString &id, const QString &sequence) { shortcuts.fakeSimulateChanged(id, sequence); }
+    /// The free space that the offline downloader reports, in bytes.
+    void setFreeSpaceBytes(qint64 bytes) { Testing::offline_test_free_bytes(bytes); }
     // The parts of the playback object. QML reaches them with the properties of the same name.
     QObject *controllerObject() { return playback.getController(); }
     QObject *queueObject() { return playback.getQueue(); }

@@ -481,16 +481,33 @@ impl PlaybackController {
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(receiver);
     }
 
-    fn play(self: Pin<&mut Self>) {
+    fn play(mut self: Pin<&mut Self>) {
+        if self.rust().state.song.is_some() {
+            self.as_mut().show_playing(true);
+        }
         self.send_command(Some(Command::Resume));
     }
 
-    fn pause(self: Pin<&mut Self>) {
+    fn pause(mut self: Pin<&mut Self>) {
+        self.as_mut().show_playing(false);
         self.send_command(Some(Command::Pause));
     }
 
-    fn toggle_play_pause(self: Pin<&mut Self>) {
+    fn toggle_play_pause(mut self: Pin<&mut Self>) {
+        if self.rust().state.playing {
+            self.as_mut().show_playing(false);
+        } else if self.rust().state.song.is_some() {
+            self.as_mut().show_playing(true);
+        }
         self.send_command(Some(Command::TogglePlayPause));
+    }
+
+    /// Show the playing state at once, as the C++ controller does. The core answer corrects it only when the core changes its state.
+    fn show_playing(mut self: Pin<&mut Self>, playing: bool) {
+        if self.rust().state.playing != playing {
+            self.as_mut().rust_mut().get_mut().state.playing = playing;
+            self.as_mut().playing_changed();
+        }
     }
 
     fn stop(self: Pin<&mut Self>) {

@@ -145,8 +145,10 @@ int main(int argc, char *argv[])
     rustSettings.bindCore();
     rustSettings.bindPlayback(&rustPlayback);
     rustSettings.bindLyrics(&rustLyrics);
+    rustSettings.bindScrobbler(&rustScrobbler);
     QObject::connect(&rustPlayback, &QObject::destroyed, &rustSettings, &Araeplay::Rust::AppSettings::unbindPlayback);
     QObject::connect(&rustLyrics, &QObject::destroyed, &rustSettings, &Araeplay::Rust::AppSettings::unbindLyrics);
+    QObject::connect(&rustScrobbler, &QObject::destroyed, &rustSettings, &Araeplay::Rust::AppSettings::unbindScrobbler);
     AppSettingsRustForeign::instance = &rustSettings;
     QObject::connect(&rustPlayback, &Araeplay::Rust::Playback::restoreQueueChanged, &rustSettings, [&rustSettings, &rustPlayback]() {
         rustSettings.setRestoreQueue(rustPlayback.restoreQueueValue());

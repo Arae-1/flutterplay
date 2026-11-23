@@ -57,7 +57,10 @@ pub fn controller_delta(update: &Update) -> Option<ControllerDelta> {
 /// The values of the view.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ControllerState {
+    /// The playing state. A play or a pause that the view sets at once stays until the core changes its state (see `core_playing`).
     pub playing: bool,
+    /// The playing state of the last update of the core. An update that repeats it does not change `playing`.
+    pub core_playing: bool,
     pub loading: bool,
     /// The song. A mark of the user changes it at once (see `apply_mark`).
     pub song: Option<Song>,
@@ -118,7 +121,10 @@ fn apply_player<H: ControllerHost>(host: &mut H, state: &PlayerState) {
     let before = host.controller_state().clone();
     {
         let view = host.controller_state_mut();
-        view.playing = state.playing;
+        if state.playing != view.core_playing {
+            view.playing = state.playing;
+        }
+        view.core_playing = state.playing;
         view.loading = state.loading;
         if !same_optional_song(&view.core_song, &state.song) {
             view.song = state.song.clone();

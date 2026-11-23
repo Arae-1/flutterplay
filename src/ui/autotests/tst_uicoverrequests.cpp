@@ -25,11 +25,24 @@ using Testing::setProp;
 
 namespace
 {
+#if ARAEPLAY_UI_RUST
+using CoverProviderBase = CoverArtProvider; // The shim of the Rust window (ui/shim/coverprovider.h).
+#else
+using CoverProviderBase = CoverArtImageProvider;
+#endif
+
 /// Counts the requests and gives them to the real provider.
-class CountingProvider : public CoverArtImageProvider
+class CountingProvider : public CoverProviderBase
 {
 public:
-    using CoverArtImageProvider::CoverArtImageProvider;
+#if ARAEPLAY_UI_RUST
+    CountingProvider() = default;
+#else
+    explicit CountingProvider(Session *session)
+        : CoverProviderBase(session)
+    {
+    }
+#endif
 
     QQuickImageResponse *requestImageResponse(const QString &id, const QSize &requestedSize) override
     {
@@ -37,7 +50,7 @@ public:
             const QMutexLocker locker(&m_mutex);
             m_requests.append({id, requestedSize});
         }
-        return CoverArtImageProvider::requestImageResponse(id, requestedSize);
+        return CoverProviderBase::requestImageResponse(id, requestedSize);
     }
 
     QList<QPair<QString, QSize>> requests() const
@@ -106,6 +119,16 @@ int artistRequests(const QList<QPair<QString, QSize>> &requests)
     }
     return count;
 }
+
+/// A counting provider for the window of the fixture. The C++ provider needs the session of the fixture.
+CountingProvider *newCountingProvider(UiFixture &fixture)
+{
+#if ARAEPLAY_UI_RUST
+    return new CountingProvider;
+#else
+    return new CountingProvider(&fixture.cppOnlySession());
+#endif
+}
 } // namespace
 
 class TestUiCoverRequests : public QObject
@@ -131,7 +154,7 @@ private Q_SLOTS:
     void layoutChangesDoNotRequestAgain()
     {
         UiFixture fixture(m_config.filePath(QStringLiteral("araeplayrc")));
-        auto *provider = new CountingProvider(&fixture.cppOnlySession());
+        auto *provider = newCountingProvider(fixture);
         QVERIFY(fixture.load(provider));
         QVERIFY(fixture.connectToServer());
         QQuickWindow *window = fixture.window;
@@ -167,7 +190,7 @@ private Q_SLOTS:
     void artistImagesAreNotRequestedWhileTheSettingIsOff()
     {
         UiFixture fixture(m_config.filePath(QStringLiteral("araeplayrc-artists-off")));
-        auto *provider = new CountingProvider(&fixture.cppOnlySession());
+        auto *provider = newCountingProvider(fixture);
         QVERIFY(fixture.load(provider));
         QVERIFY(fixture.connectToServer());
         QVERIFY(!prop<bool>(fixture.settingsObject(), "artistImages"));
@@ -188,7 +211,7 @@ private Q_SLOTS:
     {
         UiFixture fixture(m_config.filePath(QStringLiteral("araeplayrc-artists-on")));
         fixture.server.artistsWithoutImage.insert(2);
-        auto *provider = new CountingProvider(&fixture.cppOnlySession());
+        auto *provider = newCountingProvider(fixture);
         QVERIFY(fixture.load(provider));
         QVERIFY(fixture.connectToServer());
         setProp(fixture.settingsObject(), "artistImages", true);
@@ -222,7 +245,7 @@ private Q_SLOTS:
     void theArtistPageShowsTheImageInItsHead()
     {
         UiFixture fixture(m_config.filePath(QStringLiteral("araeplayrc-artist-page")));
-        auto *provider = new CountingProvider(&fixture.cppOnlySession());
+        auto *provider = newCountingProvider(fixture);
         QVERIFY(fixture.load(provider));
         QVERIFY(fixture.connectToServer());
         fixture.window->resize(1000, 700);
@@ -246,10 +269,8 @@ private Q_SLOTS:
     {
         UiFixture fixture(m_config.filePath(QStringLiteral("araeplayrc-popup")));
         fixture.server.serveSongFiles = true;
-        fixture.cppOnlyOffline().downloader()->setFreeSpaceFunction([](const QString &) {
-            return 100LL * 1024 * 1024 * 1024;
-        });
-        auto *provider = new CountingProvider(&fixture.cppOnlySession());
+        fixture.setFreeSpaceBytes(100LL * 1024 * 1024 * 1024);
+        auto *provider = newCountingProvider(fixture);
         QVERIFY(fixture.load(provider));
         QVERIFY(fixture.connectToServer());
         QObject *controller = fixture.offlineControllerObject();

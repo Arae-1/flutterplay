@@ -180,7 +180,7 @@ private Q_SLOTS:
         QCOMPARE(invokeR<QString>(fixture.shortcutsObject(), "sequence", QStringLiteral("playPause")), QStringLiteral("Meta+P"));
         QTRY_COMPARE(globalPlayButton->property("text").toString(), QStringLiteral("Meta+P"));
 
-        fixture.cppOnlyShortcutRegistry().simulateShortcutChanged(fixture.cppOnlyGlobalShortcuts().action(QStringLiteral("playPause")), QKeySequence(QStringLiteral("Meta+O")));
+        fixture.simulateGlobalShortcutChanged(QStringLiteral("playPause"), QStringLiteral("Meta+O"));
         QTRY_COMPARE(globalPlayButton->property("text").toString(), QStringLiteral("Meta+O"));
 
         // Reset to defaults restores all application shortcuts and clears global shortcuts.

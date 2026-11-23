@@ -33,6 +33,7 @@ use crate::playback::Playback as RustPlayback;
 use crate::qt_support::dispatcher::subscribe;
 use crate::replay_gain::ReplayGain as RustReplayGain;
 use crate::runtime;
+use crate::scrobbler::Scrobbler as RustScrobbler;
 use crate::sort_spec::SortSpec;
 
 #[cxx_qt::bridge]
@@ -59,6 +60,9 @@ pub(crate) mod ffi {
         include!("araeplay_desktop/src/lyrics.cxxqt.h");
         #[namespace = "Araeplay::Rust"]
         type LyricsController;
+        include!("araeplay_desktop/src/scrobbler.cxxqt.h");
+        #[namespace = "Araeplay::Rust"]
+        type Scrobbler;
         include!("araeplay_desktop/src/equalizer.cxxqt.h");
         #[namespace = "Araeplay::Rust"]
         type Equalizer;
@@ -199,6 +203,13 @@ pub(crate) mod ffi {
         unsafe fn bind_lyrics(self: Pin<&mut AppSettings>, lyrics: *mut LyricsController);
         /// Clear the bound `LyricsController` pointer.
         fn unbind_lyrics(self: Pin<&mut AppSettings>);
+        /// Bind the `Scrobbler` object so resets update it at once, as the C++ reset does.
+        ///
+        /// # Safety
+        /// `scrobbler` must be null or point at a live `Scrobbler` object until `unbindScrobbler` runs.
+        unsafe fn bind_scrobbler(self: Pin<&mut AppSettings>, scrobbler: *mut Scrobbler);
+        /// Clear the bound `Scrobbler` pointer.
+        fn unbind_scrobbler(self: Pin<&mut AppSettings>);
         /// Read user presets from `equalizer` and schedule a debounced file write.
         ///
         /// # Safety
@@ -279,6 +290,7 @@ pub struct AppSettingsRust {
     awaiting_group_latency: bool,
     playback: *mut ffi::Playback,
     lyrics: *mut ffi::LyricsController,
+    scrobbler: *mut ffi::Scrobbler,
     debounce: Option<Arc<(Mutex<DebounceState>, Condvar)>>,
 }
 
@@ -305,6 +317,7 @@ impl Default for AppSettingsRust {
             awaiting_group_latency: false,
             playback: std::ptr::null_mut(),
             lyrics: std::ptr::null_mut(),
+            scrobbler: std::ptr::null_mut(),
             debounce: None,
         }
     }
@@ -867,15 +880,33 @@ impl AppSettings {
     }
 
     fn reset_playback(mut self: Pin<&mut Self>) {
-        let (changes, playback_ptr, lyrics_ptr) = {
+        let (changes, playback_ptr, lyrics_ptr, scrobbler_ptr) = {
             let state = self.as_mut().rust_mut().get_mut();
-            (state.logic.reset_playback(), state.playback, state.lyrics)
+            (
+                state.logic.reset_playback(),
+                state.playback,
+                state.lyrics,
+                state.scrobbler,
+            )
         };
-        if changes.scrobble_enabled {
-            send(Command::SetScrobbleEnabled(true));
-        }
-        if changes.scrobble_private_mode {
-            send(Command::SetPrivateMode(false));
+        if !scrobbler_ptr.is_null() {
+            // SAFETY: caller keeps bound Scrobbler alive until unbindScrobbler runs.
+            let mut scrobbler =
+                unsafe { Pin::new_unchecked(&mut *(scrobbler_ptr as *mut RustScrobbler)) };
+            // The object shows the values at once and sends them to the core.
+            if changes.scrobble_enabled {
+                scrobbler.as_mut().set_enabled(true);
+            }
+            if changes.scrobble_private_mode {
+                scrobbler.as_mut().set_private_mode(false);
+            }
+        } else {
+            if changes.scrobble_enabled {
+                send(Command::SetScrobbleEnabled(true));
+            }
+            if changes.scrobble_private_mode {
+                send(Command::SetPrivateMode(false));
+            }
         }
         if changes.lookup_on_lrclib {
             send(Command::SetLookupOnLrclib(false));
@@ -1248,6 +1279,14 @@ impl AppSettings {
 
     fn unbind_lyrics(mut self: Pin<&mut Self>) {
         self.as_mut().rust_mut().get_mut().lyrics = std::ptr::null_mut();
+    }
+
+    unsafe fn bind_scrobbler(mut self: Pin<&mut Self>, scrobbler: *mut ffi::Scrobbler) {
+        self.as_mut().rust_mut().get_mut().scrobbler = scrobbler;
+    }
+
+    fn unbind_scrobbler(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().get_mut().scrobbler = std::ptr::null_mut();
     }
 
     unsafe fn sync_equalizer_presets(mut self: Pin<&mut Self>, equalizer: *mut ffi::Equalizer) {
