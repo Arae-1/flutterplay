@@ -30,6 +30,8 @@ use araeplay_queue::ShuffleStyle;
 use araeplay_store::SortSpec;
 use araeplay_types::Song;
 use cxx_qt::{CxxQtType, Threading};
+use crate::play_queue_model::PlayQueueModel as PlayQueueModelRust;
+use crate::playback_controller::PlaybackController as PlaybackControllerRust;
 use cxx_qt_lib::{QList, QMetaTypeType, QString, QVariant};
 use rand::SeedableRng;
 use rand::rngs::StdRng;
@@ -104,11 +106,7 @@ pub(crate) mod ffi {
         #[rust_name = "make_playback_controller"]
         unsafe fn makePlaybackController(parent: *mut Playback) -> *mut PlaybackController;
         #[rust_name = "make_play_queue_model"]
-        unsafe fn makePlayQueueModel(
-            parent: *mut Playback,
-            modes: *mut PlaybackModes,
-            controller: *mut PlaybackController,
-        ) -> *mut PlayQueueModel;
+        unsafe fn makePlayQueueModel(parent: *mut Playback, modes: *mut PlaybackModes) -> *mut PlayQueueModel;
         #[rust_name = "make_playback_modes"]
         unsafe fn makePlaybackModes(parent: *mut Playback) -> *mut PlaybackModes;
         #[rust_name = "make_equalizer"]
@@ -190,10 +188,6 @@ pub(crate) mod ffi {
         fn max_stream_bit_rate_changed(self: Pin<&mut Playback>);
         #[qsignal]
         fn restore_queue_changed(self: Pin<&mut Playback>);
-        /// A play of songs starts at this row of the queue, with the song of the row. The shim connects it: the queue shows the row and
-        /// the controller shows the song at once (the C++ playback sets both when the call returns).
-        #[qsignal]
-        fn play_requested(self: Pin<&mut Playback>, row: i32, song: QVariant);
         #[qsignal]
         fn queue_write_interval_changed(self: Pin<&mut Playback>);
         #[qsignal]
@@ -510,7 +504,7 @@ fn field_in(fields: &VariantMap, name: &str) -> Option<FieldIn> {
 }
 
 /// The song of a Song value (the gadget of the library). The caller checks it with `is_song` first.
-pub(crate) fn song_of(value: &QVariant) -> Song {
+fn song_of(value: &QVariant) -> Song {
     let mut fields = VariantMap::default();
     ffi::song_fields_of(value, &mut fields);
     song_from_fields(|name| field_in(&fields, name))
@@ -744,15 +738,29 @@ impl Playback {
         if records.is_empty() {
             return;
         }
-        let requested = indexes
-            .get(start)
-            .map(|&index| values[index].clone())
-            .unwrap_or_default();
-        self.as_mut().play_requested(start as i32, requested);
+        self.show_play(start, records.get(start).cloned());
         send(Command::PlaySongs {
             songs: records,
             start,
         });
+    }
+
+    /// Show the row and the song of a play at once, as the C++ playback does. The queue shows the row, and the controller shows the
+    /// song. The core answers later.
+    fn show_play(&self, row: usize, song: Option<Song>) {
+        // The pointers of this module name the C++ classes. The Rust types of the children have the methods.
+        let queue = self.rust().queue as *mut PlayQueueModelRust;
+        if !queue.is_null() {
+            // SAFETY: the playback object owns the queue and the controller. They are not borrowed here.
+            let queue = unsafe { Pin::new_unchecked(&mut *queue) };
+            queue.show_current_index(row as i32);
+        }
+        let controller = self.rust().controller as *mut PlaybackControllerRust;
+        if !controller.is_null() {
+            // SAFETY: as above.
+            let controller = unsafe { Pin::new_unchecked(&mut *controller) };
+            controller.offer_current_song(song);
+        }
     }
 
     fn play_song_list(self: Pin<&mut Self>, songs: &QList<QVariant>) {
@@ -761,9 +769,10 @@ impl Playback {
 
     fn play_song(mut self: Pin<&mut Self>, song: &QVariant) {
         if ffi::is_song(song) {
-            self.as_mut().play_requested(0, song.clone());
+            let record = song_of(song);
+            self.show_play(0, Some(record.clone()));
             send(Command::PlaySongs {
-                songs: vec![song_of(song)],
+                songs: vec![record],
                 start: 0,
             });
         }
@@ -845,7 +854,12 @@ impl cxx_qt::Initialize for Playback {
         let (controller, queue, schedule, sharing, equalizer, replay_gain, current_links, group) = unsafe {
             let modes = make_playback_modes(this);
             let controller = make_playback_controller(this);
-            let queue = make_play_queue_model(this, modes, controller);
+            let queue = make_play_queue_model(this, modes);
+            // The controller and the queue show each other's changes at once. Both are new, and the playback object owns them.
+            let controller_rust = controller as *mut PlaybackControllerRust;
+            let queue_rust = queue as *mut PlayQueueModelRust;
+            Pin::new_unchecked(&mut *controller_rust).set_queue(queue_rust);
+            Pin::new_unchecked(&mut *queue_rust).set_controller(controller_rust);
             (
                 controller,
                 queue,

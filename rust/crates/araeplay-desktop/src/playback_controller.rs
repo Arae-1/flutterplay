@@ -31,8 +31,7 @@ use cxx_qt_lib::{QString, QVariant};
 use araeplay_desktop_logic::fields::FieldValue;
 
 use crate::library_model::song_gadget;
-use crate::play_queue_model::repeat_index;
-use crate::playback::song_of;
+use crate::play_queue_model::PlayQueueModel;
 use crate::qt_support::cleared::{self, ClearRegistration};
 use crate::qt_support::dispatcher::subscribe;
 use crate::qt_support::marks::{self, MarkRegistration};
@@ -90,12 +89,6 @@ mod ffi {
         #[qproperty(f64, speed_step, READ = speed_step_value, CONSTANT)]
         type PlaybackController = super::PlaybackControllerRust;
 
-        /// The repeat mode was set. The shim connects it to the queue, which shows the mode at once (index: `repeat_index`).
-        #[qsignal]
-        fn repeat_requested(self: Pin<&mut PlaybackController>, repeat: i32);
-        /// The shuffle switch was set. The shim connects it to the queue, which shows it at once.
-        #[qsignal]
-        fn shuffle_requested(self: Pin<&mut PlaybackController>, shuffle: bool);
         #[qsignal]
         fn playing_changed(self: Pin<&mut PlaybackController>);
         #[qsignal]
@@ -172,9 +165,6 @@ mod ffi {
         fn set_repeat(self: Pin<&mut PlaybackController>, repeat: PlaybackControllerRepeatMode);
         #[qinvokable]
         fn set_shuffle(self: Pin<&mut PlaybackController>, shuffle: bool);
-        /// The queue offers the song of its current row. The controller shows it at once (see the shim).
-        #[qinvokable]
-        fn offer_current_song(self: Pin<&mut PlaybackController>, song: &QVariant);
         #[qinvokable]
         fn step_speed(self: Pin<&mut PlaybackController>, steps: i32);
         #[qinvokable]
@@ -195,6 +185,9 @@ pub struct PlaybackControllerRust {
     marks: Option<MarkRegistration>,
     /// The clears of the queue: the current song goes at once. It exists once `follow_updates` ran.
     cleared: Option<ClearRegistration>,
+    /// The queue of the playback object. The controller shows the repeat mode and the shuffle switch on it at once. Null until it
+    /// is linked.
+    queue: *mut PlayQueueModel,
 }
 
 impl Default for PlaybackControllerRust {
@@ -211,6 +204,7 @@ impl Default for PlaybackControllerRust {
             registration: None,
             marks: None,
             cleared: None,
+            queue: std::ptr::null_mut(),
         }
     }
 }
@@ -522,23 +516,38 @@ impl PlaybackController {
         self.send_command(Some(Command::Seek { position_ms }));
     }
 
-    fn set_repeat(mut self: Pin<&mut Self>, repeat: ffi::PlaybackControllerRepeatMode) {
+    fn set_repeat(self: Pin<&mut Self>, repeat: ffi::PlaybackControllerRepeatMode) {
         let repeat = to_queue_mode(repeat);
-        // The queue shows the mode at once: the C++ controller sets it on its queue the same way. The signal is a direct connection.
-        self.as_mut().repeat_requested(repeat_index(repeat));
+        // The queue shows the mode at once: the C++ controller sets it on its queue the same way.
+        let queue = self.rust().queue;
+        if !queue.is_null() {
+            // SAFETY: the playback object links the queue and the controller, and both live as long as it does. The queue is not
+            // borrowed here.
+            let queue = unsafe { Pin::new_unchecked(&mut *queue) };
+            queue.show_repeat_mode(repeat);
+        }
         self.send_command(Some(repeat_command(repeat)));
     }
 
-    fn set_shuffle(mut self: Pin<&mut Self>, shuffle: bool) {
-        self.as_mut().shuffle_requested(shuffle);
+    fn set_shuffle(self: Pin<&mut Self>, shuffle: bool) {
+        let queue = self.rust().queue;
+        if !queue.is_null() {
+            // SAFETY: as in `set_repeat`.
+            let queue = unsafe { Pin::new_unchecked(&mut *queue) };
+            queue.show_shuffle_mode(shuffle);
+        }
         self.send_command(Some(Command::SetShuffle(shuffle)));
     }
 
-    fn offer_current_song(self: Pin<&mut Self>, song: &QVariant) {
-        // A value without a song id is no song.
-        let song = song_of(song);
-        let song = (!song.id.is_empty()).then_some(song);
+    /// The queue offers the song of its current row, or none. The controller shows it at once, as the C++ controller reads it from
+    /// the queue.
+    pub(crate) fn offer_current_song(self: Pin<&mut Self>, song: Option<araeplay_types::Song>) {
         apply_offered_song(&mut ControllerRows(self), song);
+    }
+
+    /// Link the queue of the playback object. Called once, before the first update.
+    pub(crate) unsafe fn set_queue(mut self: Pin<&mut Self>, queue: *mut PlayQueueModel) {
+        self.as_mut().rust_mut().get_mut().queue = queue;
     }
 
     fn step_speed(self: Pin<&mut Self>, steps: i32) {
