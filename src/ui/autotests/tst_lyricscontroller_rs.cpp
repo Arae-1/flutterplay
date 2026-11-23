@@ -47,14 +47,17 @@ const QString kLyricsRoute = QStringLiteral("/rest/getLyricsBySongId");
     return ::rust::Str(text.constData(), static_cast<size_t>(text.size()));
 }
 
-/// A song value of the fake server (album al0-0), as the scrobbling test plays it. The core takes the rest from its library cache.
+/// The record of a song of the fake server (album al0-0), as the library gives it. The UI sends this record on a play, and
+/// the lyrics lookup of lrclib needs the artist and the title.
 Song songOf(int index)
 {
     Song result;
     result.id = QStringLiteral("s0-0-%1").arg(index);
-    result.title = result.id;
+    result.title = QStringLiteral("Song 0000-0-%1").arg(index, 2, 10, QLatin1Char('0'));
+    result.artistName = QStringLiteral("Artist 0000");
     result.albumId = QStringLiteral("al0-0");
-    result.durationMs = 200'000;
+    result.albumName = QStringLiteral("Album 0000-0");
+    result.durationMs = 200'440;
     return result;
 }
 
