@@ -8,7 +8,7 @@
 use araeplay_core::{Command, PlayerState};
 use araeplay_platform::{GLOBAL_ACTIONS, ShortcutActivation, ShortcutBinding, Shortcuts};
 
-use crate::playback_controller::{step_speed_command, step_volume_command};
+use crate::playback_controller::step_speed_command;
 
 /// The role number for the action identifier (`Qt::UserRole + 1`).
 pub const ID_ROLE: i32 = 257;
@@ -57,6 +57,8 @@ pub enum ShortcutAction {
     ShowApp,
     /// Open or toggle the mini player window.
     ShowMiniPlayer,
+    /// Step the volume of the controller by this many steps. The controller shows the new volume at once.
+    StepVolume(i32),
 }
 
 /// Result of calling `set_global_shortcut`.
@@ -86,8 +88,8 @@ pub fn dispatch_action(action_id: &str, player: &PlayerState) -> Option<Shortcut
         "next" => Some(ShortcutAction::Core(Command::Next)),
         "previous" => Some(ShortcutAction::Core(Command::Previous)),
         "stop" => Some(ShortcutAction::Core(Command::Stop)),
-        "volumeUp" => step_volume_command(player.volume, 1).map(ShortcutAction::Core),
-        "volumeDown" => step_volume_command(player.volume, -1).map(ShortcutAction::Core),
+        "volumeUp" => Some(ShortcutAction::StepVolume(1)),
+        "volumeDown" => Some(ShortcutAction::StepVolume(-1)),
         "speedUp" => {
             step_speed_command(player.speed, player.speed_locked, 1).map(ShortcutAction::Core)
         }
@@ -273,8 +275,7 @@ impl GlobalShortcutsModel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::playback_controller::VOLUME_STEP;
-    use crate::tray::scroll_volume_command;
+    use crate::playback_controller::{VOLUME_STEP, step_volume_command};
     use std::collections::BTreeMap;
     use std::sync::{Arc, Mutex};
 
@@ -478,61 +479,35 @@ mod tests {
         assert_eq!(dispatch_action("speedDown", &locked), None);
     }
 
-    // Port of `theVolumeActionsStepAndClamp`.
+    // Port of `theVolumeActionsStepAndClamp`. The controller steps and clamps the volume (see `step_volume_command`).
     #[test]
     fn the_volume_actions_step_and_clamp() {
-        let mid = PlayerState {
-            volume: 50,
-            ..PlayerState::default()
-        };
+        let player = PlayerState::default();
         assert_eq!(
-            dispatch_action("volumeUp", &mid),
-            Some(ShortcutAction::Core(Command::SetVolume(55)))
+            dispatch_action("volumeUp", &player),
+            Some(ShortcutAction::StepVolume(1))
         );
         assert_eq!(
-            dispatch_action("volumeDown", &mid),
-            Some(ShortcutAction::Core(Command::SetVolume(45)))
+            dispatch_action("volumeDown", &player),
+            Some(ShortcutAction::StepVolume(-1))
         );
-
-        let near_max = PlayerState {
-            volume: 98,
-            ..PlayerState::default()
-        };
-        assert_eq!(
-            dispatch_action("volumeUp", &near_max),
-            Some(ShortcutAction::Core(Command::SetVolume(100)))
-        );
-
-        let near_min = PlayerState {
-            volume: 3,
-            ..PlayerState::default()
-        };
-        assert_eq!(
-            dispatch_action("volumeDown", &near_min),
-            Some(ShortcutAction::Core(Command::SetVolume(0)))
-        );
-
-        let at_min = PlayerState {
-            volume: 0,
-            ..PlayerState::default()
-        };
-        assert_eq!(dispatch_action("volumeDown", &at_min), None);
+        assert_eq!(step_volume_command(50, 1), Some(Command::SetVolume(55)));
+        assert_eq!(step_volume_command(50, -1), Some(Command::SetVolume(45)));
+        assert_eq!(step_volume_command(98, 1), Some(Command::SetVolume(100)));
+        assert_eq!(step_volume_command(3, -1), Some(Command::SetVolume(0)));
+        assert_eq!(step_volume_command(0, -1), None);
     }
 
     // Port of `theVolumeStepIsTheStepOfTheTray`.
     #[test]
     fn the_volume_step_is_the_step_of_the_tray() {
-        let player = PlayerState {
-            volume: 50,
-            ..PlayerState::default()
-        };
         assert_eq!(
-            scroll_volume_command(50, 120),
+            step_volume_command(50, 1),
             Some(Command::SetVolume(50 + VOLUME_STEP))
         );
         assert_eq!(
-            dispatch_action("volumeUp", &player),
-            Some(ShortcutAction::Core(Command::SetVolume(50 + VOLUME_STEP)))
+            dispatch_action("volumeUp", &PlayerState::default()),
+            Some(ShortcutAction::StepVolume(1))
         );
     }
 
@@ -591,13 +566,9 @@ mod tests {
         assert_eq!(model.row_count(), 11);
 
         // Actions still dispatch when the global service is absent.
-        let player = PlayerState {
-            volume: 50,
-            ..PlayerState::default()
-        };
         assert_eq!(
-            dispatch_action("volumeUp", &player),
-            Some(ShortcutAction::Core(Command::SetVolume(55)))
+            dispatch_action("volumeUp", &PlayerState::default()),
+            Some(ShortcutAction::StepVolume(1))
         );
     }
 

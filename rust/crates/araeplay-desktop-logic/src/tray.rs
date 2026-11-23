@@ -7,8 +7,6 @@
 use araeplay_core::{Command, PlayerState};
 use araeplay_platform::{TrayEvent, TrayMenuEntry, TrayMenuItem};
 
-use crate::playback_controller::step_volume_command;
-
 /// The name of the application for the empty tooltip.
 pub const APPLICATION_NAME: &str = "araeplay";
 
@@ -150,6 +148,8 @@ pub enum TrayReaction {
     QuitRequested,
     /// Send a command to the playback core.
     Core(Command),
+    /// Step the volume of the controller by this many steps. The controller shows the new volume at once.
+    StepVolume(i32),
 }
 
 /// Build the tray menu entries from the player state and the window state.
@@ -222,13 +222,13 @@ pub fn tooltip(player: &PlayerState, texts: &impl TrayTexts) -> TrayTooltip {
     }
 }
 
-/// Calculate the volume command for a tray scroll delta.
-pub fn scroll_volume_command(current_volume: i32, delta: i32) -> Option<Command> {
-    if delta == 0 {
-        return None;
+/// The volume steps of a tray scroll delta: one step up or down. None for no scroll.
+pub fn scroll_steps(delta: i32) -> Option<i32> {
+    match delta {
+        0 => None,
+        delta if delta > 0 => Some(1),
+        _ => Some(-1),
     }
-    let steps = if delta > 0 { 1 } else { -1 };
-    step_volume_command(current_volume, steps)
 }
 
 /// Holds the tracked state of the tray logic.
@@ -304,8 +304,8 @@ impl TrayState {
             TrayEvent::SecondaryActivateRequested => {
                 vec![TrayReaction::Core(Command::TogglePlayPause)]
             }
-            TrayEvent::ScrollRequested(delta) => scroll_volume_command(self.player.volume, delta)
-                .map(TrayReaction::Core)
+            TrayEvent::ScrollRequested(delta) => scroll_steps(delta)
+                .map(TrayReaction::StepVolume)
                 .into_iter()
                 .collect(),
             TrayEvent::MenuTriggered(id) => self.handle_menu_trigger(&id).into_iter().collect(),
@@ -663,50 +663,16 @@ mod tests {
             volume: 50,
             ..PlayerState::default()
         });
+        // The controller computes the volume and keeps it between 0 and 100, as the C++ tray calls stepVolume.
         assert_eq!(
             tray.handle_event(TrayEvent::ScrollRequested(120)),
-            vec![TrayReaction::Core(Command::SetVolume(55))]
+            vec![TrayReaction::StepVolume(1)]
         );
         assert_eq!(
             tray.handle_event(TrayEvent::ScrollRequested(-120)),
-            vec![TrayReaction::Core(Command::SetVolume(45))]
+            vec![TrayReaction::StepVolume(-1)]
         );
         assert!(tray.handle_event(TrayEvent::ScrollRequested(0)).is_empty());
-
-        // The volume stays between 0 and 100.
-        tray.set_player(PlayerState {
-            volume: 98,
-            ..PlayerState::default()
-        });
-        assert_eq!(
-            tray.handle_event(TrayEvent::ScrollRequested(120)),
-            vec![TrayReaction::Core(Command::SetVolume(100))]
-        );
-        tray.set_player(PlayerState {
-            volume: 100,
-            ..PlayerState::default()
-        });
-        assert!(
-            tray.handle_event(TrayEvent::ScrollRequested(120))
-                .is_empty()
-        );
-
-        tray.set_player(PlayerState {
-            volume: 2,
-            ..PlayerState::default()
-        });
-        assert_eq!(
-            tray.handle_event(TrayEvent::ScrollRequested(-120)),
-            vec![TrayReaction::Core(Command::SetVolume(0))]
-        );
-        tray.set_player(PlayerState {
-            volume: 0,
-            ..PlayerState::default()
-        });
-        assert!(
-            tray.handle_event(TrayEvent::ScrollRequested(-120))
-                .is_empty()
-        );
     }
 
     // Port of `clickTogglesTheWindowAndTheMenuText`.

@@ -211,6 +211,15 @@ impl Default for PlaybackControllerRust {
 }
 
 impl PlaybackControllerRust {
+    /// The cover key of the song that the controller shows. None without a song or without a cover key.
+    pub(crate) fn current_cover_key(&self) -> Option<String> {
+        self.state
+            .song
+            .as_ref()
+            .map(|song| song.cover_art_key().to_owned())
+            .filter(|key| !key.is_empty())
+    }
+
     /// Set the sender of the commands. The playback object calls it through the Rust side; the QML pages never do.
     pub(crate) fn set_command_sender(&mut self, sender: CommandSender) {
         self.command_sender = Some(sender);
@@ -397,7 +406,9 @@ impl PlaybackController {
     /// Send a volume command. The new volume shows at once, as the C++ controller shows it. The core answer keeps it.
     fn send_volume_command(mut self: Pin<&mut Self>, command: Option<Command>) {
         if let Some(Command::SetVolume(volume)) = command {
-            self.as_mut().rust_mut().get_mut().state.volume = volume;
+            let state = &mut self.as_mut().rust_mut().get_mut().state;
+            state.volume = volume;
+            state.volume_sent.push(volume);
             self.as_mut().volume_changed();
         }
         self.send_command(command);
@@ -594,7 +605,7 @@ impl PlaybackController {
         self.send_speed_command(command);
     }
 
-    fn step_volume(self: Pin<&mut Self>, steps: i32) {
+    pub(crate) fn step_volume(self: Pin<&mut Self>, steps: i32) {
         let current = self.rust().state.volume;
         self.send_volume_command(step_volume_command(current, steps));
     }

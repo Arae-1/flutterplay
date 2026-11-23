@@ -166,6 +166,8 @@ private:
         f.session = std::make_unique<Backend>();
         f.playback = std::make_unique<Rust::Playback>();
         f.playback->setRestoreQueue(false);
+        // The volume shortcuts step the controller, as the C++ shortcuts do (their constructor takes the controller).
+        f.shortcuts->bindController(f.playback->getController());
         f.session->start();
         f.session->connectToServer(QString(), server.url().toString(), server.user, server.password);
         f.session->confirmPlainHttp();
@@ -356,6 +358,7 @@ private Q_SLOTS:
 
         Rust::TrayIcon tray;
         tray.fakeUse(true);
+        tray.bindController(f.playback->getController());
 
         const auto setAndWaitVolume = [&](int target) {
             controllerOf(f).setVolume(target);

@@ -15,6 +15,7 @@ use araeplay_platform_linux::tray::{SniTray, TrayConfig};
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QString, QStringList};
 
+use crate::playback_controller::PlaybackController as PlaybackControllerRust;
 use crate::qt_support::dispatcher::subscribe;
 use crate::runtime;
 
@@ -27,6 +28,9 @@ pub(crate) mod ffi {
         type QStringList = cxx_qt_lib::QStringList;
         include!(<QtGui/QWindow>);
         type QWindow;
+        include!("araeplay_desktop/src/playback_controller.cxxqt.h");
+        #[namespace = "Araeplay::Rust"]
+        type PlaybackController;
     }
 
     // Translated menu labels and tooltip strings (src/ui/shim/texts.h).
@@ -130,6 +134,11 @@ pub(crate) mod ffi {
         /// # Safety
         /// `window` must be null or point at a live `QWindow` until changed or destroyed.
         unsafe fn set_window(self: Pin<&mut TrayIcon>, window: *mut QWindow);
+        /// Bind the `PlaybackController` object. A tray scroll steps its volume, and the volume shows at once.
+        ///
+        /// # Safety
+        /// `controller` must be null or point at a live `PlaybackController` until it is replaced or the tray is destroyed.
+        unsafe fn bind_controller(self: Pin<&mut TrayIcon>, controller: *mut PlaybackController);
         /// Return true when the tracked main window is visible and not minimized.
         fn is_window_shown(self: &TrayIcon) -> bool;
         /// Show, raise, and activate the tracked main window.
@@ -362,6 +371,7 @@ pub struct TrayIconRust {
     logic: TrayState,
     last_player: PlayerState,
     window: *mut ffi::QWindow,
+    controller: *mut PlaybackControllerRust,
     backend: TrayBackend,
     error_message: QString,
     registration: Option<Registration>,
@@ -373,6 +383,7 @@ impl Default for TrayIconRust {
             logic: TrayState::new(false),
             last_player: PlayerState::default(),
             window: std::ptr::null_mut(),
+            controller: std::ptr::null_mut(),
             backend: TrayBackend::None,
             error_message: QString::default(),
             registration: None,
@@ -460,6 +471,21 @@ impl TrayIcon {
 
     fn is_available(&self) -> bool {
         self.rust().logic.is_available()
+    }
+
+    unsafe fn bind_controller(mut self: Pin<&mut Self>, controller: *mut ffi::PlaybackController) {
+        self.as_mut().rust_mut().get_mut().controller = controller as *mut PlaybackControllerRust;
+    }
+
+    /// Step the volume of the bound controller. Nothing happens without a bound controller.
+    fn step_volume(self: Pin<&mut Self>, steps: i32) {
+        let controller = self.rust().controller;
+        if controller.is_null() {
+            return;
+        }
+        // SAFETY: `bind_controller` promises a live controller until it is replaced or the tray is destroyed.
+        let controller = unsafe { Pin::new_unchecked(&mut *controller) };
+        controller.step_volume(steps);
     }
 
     unsafe fn set_window(mut self: Pin<&mut Self>, window: *mut ffi::QWindow) {
@@ -613,6 +639,9 @@ impl TrayIcon {
                     if let Some(core) = runtime::core() {
                         core.send(command);
                     }
+                }
+                TrayReaction::StepVolume(steps) => {
+                    self.as_mut().step_volume(steps);
                 }
             }
         }

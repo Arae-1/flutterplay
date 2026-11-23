@@ -129,6 +129,8 @@ private:
         f.session = std::make_unique<Backend>();
         f.playback = std::make_unique<Rust::Playback>();
         f.playback->setRestoreQueue(false);
+        // The tray steps the volume of the controller, as the C++ tray does (its constructor takes the controller).
+        f.tray->bindController(f.playback->getController());
         f.session->start();
         f.session->connectToServer(QString(), server.url().toString(), server.user, server.password);
         f.session->confirmPlainHttp();

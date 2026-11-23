@@ -90,6 +90,8 @@ pub struct ControllerState {
     pub seeks_open: u32,
     /// The play states that the user set at once and the core has not answered yet, oldest first (see `take_playing_answer`).
     pub playing_sent: Vec<bool>,
+    /// The volumes that the user set at once and the core has not answered yet, oldest first (see `take_volume_answer`).
+    pub volume_sent: Vec<i32>,
 }
 
 /// The Qt side of the view. The Qt object implements it with its signals.
@@ -145,6 +147,21 @@ fn take_playing_answer(state: &mut ControllerState, playing: bool) -> bool {
     }
 }
 
+/// Take the answer of the core for a volume. An answer of an older volume than one that the user set does not show: the core
+/// answers in order, so the answer of a volume that the user has set later comes last. An answer that is no sent volume shows.
+pub fn take_volume_answer(state: &mut ControllerState, volume: i32) -> bool {
+    match state.volume_sent.iter().position(|sent| *sent == volume) {
+        Some(position) => {
+            state.volume_sent.drain(..=position);
+            state.volume_sent.is_empty()
+        }
+        None => {
+            state.volume_sent.clear();
+            true
+        }
+    }
+}
+
 /// Show a seek at once, as the C++ controller does. The position is clamped like the core does. The core answer ends the wait.
 /// Without a song the core answers nothing, so nothing is shown.
 pub fn show_seek<H: ControllerHost>(host: &mut H, position_ms: i64) {
@@ -175,7 +192,10 @@ fn apply_player<H: ControllerHost>(host: &mut H, state: &PlayerState) {
         }
         view.core_playing = state.playing;
         view.loading = state.loading;
-        if !same_optional_song(&view.core_song, &state.song) {
+        // The core sends a bare song (no album, no artist) until it fills it. The view keeps the filled song of the same id.
+        if !same_optional_song(&view.core_song, &state.song)
+            && !core_bare_over_filled(view, &state.song)
+        {
             view.song = state.song.clone();
         }
         view.core_song = state.song.clone();
@@ -188,7 +208,7 @@ fn apply_player<H: ControllerHost>(host: &mut H, state: &PlayerState) {
             view.position_ms = state.position_ms;
         }
         view.duration_ms = state.duration_ms;
-        if state.volume != view.core_volume {
+        if state.volume != view.core_volume && take_volume_answer(view, state.volume) {
             view.volume = state.volume;
         }
         view.core_volume = state.volume;
@@ -207,7 +227,7 @@ fn apply_player<H: ControllerHost>(host: &mut H, state: &PlayerState) {
     if before.song.is_some() != song.is_some() {
         host.current_song_changed();
     }
-    if !same_optional_song(&before.song, &song) {
+    if !same_shown_song(&before.song, &song) {
         host.current_song_info_changed();
     }
     if before.has_next != host.controller_state().has_next {
@@ -259,7 +279,11 @@ pub fn apply_offered_song<H: ControllerHost>(host: &mut H, song: Option<Song>) {
         return;
     }
     let was_some = host.controller_state().song.is_some();
+    let shown_same = same_shown_song(&host.controller_state().song, &song);
     host.controller_state_mut().song = song;
+    if shown_same {
+        return;
+    }
     if was_some != host.controller_state().song.is_some() {
         host.current_song_changed();
     }
@@ -289,6 +313,29 @@ pub fn apply_mark<H: ControllerHost>(host: &mut H, mark: &MarkApplied) {
     };
     if changed {
         host.current_song_info_changed();
+    }
+}
+
+/// True when the core sends a bare song of the id of the filled song that the view shows. The view keeps the filled song then.
+fn core_bare_over_filled(view: &ControllerState, core: &Option<Song>) -> bool {
+    match (&view.song, core) {
+        (Some(shown), Some(sent)) => sent.is_bare() && !shown.is_bare() && shown.id == sent.id,
+        _ => false,
+    }
+}
+
+/// True when two songs show the same. A song with another star time shows the same when both have the same star state, so a
+/// star change shows once: the change of the user, and the core answer with its own star time do not show twice.
+fn same_shown_song(left: &Option<Song>, right: &Option<Song>) -> bool {
+    match (left, right) {
+        (Some(a), Some(b)) if a.starred_at.is_empty() == b.starred_at.is_empty() => {
+            let mut a = a.clone();
+            let mut b = b.clone();
+            a.starred_at.clear();
+            b.starred_at.clear();
+            same_optional_song(&Some(a), &Some(b))
+        }
+        _ => same_optional_song(left, right),
     }
 }
 

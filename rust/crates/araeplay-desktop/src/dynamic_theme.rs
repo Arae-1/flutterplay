@@ -15,10 +15,10 @@ use std::pin::Pin;
 use araeplay_core::{CoreError, Update};
 use araeplay_desktop_logic::dispatcher::{Delta, Registration};
 use araeplay_desktop_logic::dynamic_theme::{DynamicThemeState, LOOKUP_SIZES, REQUEST_SIZE, Step};
-use araeplay_types::Song;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 
+use crate::playback_controller::PlaybackController as PlaybackControllerRust;
 use crate::qt_support::dispatcher::subscribe;
 use crate::runtime;
 use crate::search::block_on_core;
@@ -28,6 +28,9 @@ mod ffi {
     unsafe extern "C++" {
         include!("cxx-qt-lib/qstring.h");
         type QString = cxx_qt_lib::QString;
+        include!("araeplay_desktop/src/playback_controller.cxxqt.h");
+        #[namespace = "Araeplay::Rust"]
+        type PlaybackController;
     }
 
     // The Qt parts (ui/shim/dynamictheme.cpp, compiled with this crate).
@@ -56,6 +59,14 @@ mod ffi {
 
         /// The setting "dynamicTheme" changed. Not an invokable: the C++ settings call it.
         fn set_dynamic_theme_option(self: Pin<&mut DynamicTheme>, on: bool);
+        /// Take the cover of the song that the controller shows. Not an invokable: the C++ wiring calls it on each song change.
+        ///
+        /// # Safety
+        /// `controller` must be null or point at a live `PlaybackController` object.
+        unsafe fn follow_controller(
+            self: Pin<&mut DynamicTheme>,
+            controller: *mut PlaybackController,
+        );
         /// Use the dark or the light scheme, whatever the system says.
         fn set_scheme_override(self: Pin<&mut DynamicTheme>, dark: bool);
         /// Follow the system scheme again.
@@ -90,18 +101,12 @@ impl Delta for Feeds {
     }
 }
 
+/// The cover comes from the controller, which reports each change of its song. The core only sends the server epoch here.
 fn theme_delta(update: &Update) -> Option<Feeds> {
     match update {
-        Update::Player(state) => Some(Feeds(vec![Feed::Cover(cover_key_of(state.song.as_ref()))])),
         Update::Session(session) => Some(Feeds(vec![Feed::Server(session.server_epoch)])),
         _ => None,
     }
-}
-
-/// The cover key of a song. An empty key is no key.
-fn cover_key_of(song: Option<&Song>) -> Option<String> {
-    song.map(|song| song.cover_art_key().to_owned())
-        .filter(|key| !key.is_empty())
 }
 
 /// The state of the object: the rules, the writer of the scheme, and the feed.
@@ -207,6 +212,20 @@ impl DynamicTheme {
             };
             self.as_mut().handle(step);
         }
+    }
+
+    /// Take the cover key of the song that the controller shows, at once.
+    ///
+    /// # Safety
+    /// `controller` must be null or point at a live `PlaybackController` object.
+    unsafe fn follow_controller(self: Pin<&mut Self>, controller: *mut ffi::PlaybackController) {
+        let key = if controller.is_null() {
+            None
+        } else {
+            // SAFETY: the caller guarantees a live controller. Its Rust struct is the object behind the pointer.
+            unsafe { &*(controller as *const PlaybackControllerRust) }.current_cover_key()
+        };
+        self.apply_feeds(Feeds(vec![Feed::Cover(key)]));
     }
 
     /// Act on a step: apply the scheme and emit `changed`, or fetch a cover.

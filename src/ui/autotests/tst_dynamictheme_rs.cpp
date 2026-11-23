@@ -121,6 +121,12 @@ private:
         QObject::connect(settings, &AppSettings::dynamicThemeChanged, theme, [theme, settings]() {
             theme->setDynamicThemeOption(settings->dynamicTheme());
         });
+        // The theme takes its cover from the controller, as the C++ theme does (its constructor takes the controller).
+        Rust::PlaybackController *controller = f.playback->getController();
+        theme->followController(controller);
+        QObject::connect(controller, &Rust::PlaybackController::currentSongInfoChanged, theme, [theme, controller]() {
+            theme->followController(controller);
+        });
         f.session->connectToServer(QString(), server.url().toString(), server.user, server.password);
         f.session->confirmPlainHttp();
         QTRY_COMPARE_WITH_TIMEOUT(f.session->getState(), Backend::BackendState::Ready, waitMs);

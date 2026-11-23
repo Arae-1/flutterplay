@@ -178,6 +178,11 @@ int main(int argc, char *argv[])
     QObject::connect(&rustSettings, &Araeplay::Rust::AppSettings::dynamicThemeChanged, &rustTheme, [&rustTheme, &rustSettings]() {
         rustTheme.setDynamicThemeOption(rustSettings.dynamicThemeValue());
     });
+    // The theme takes its cover from the song of the controller, at once, as the C++ theme does.
+    rustTheme.followController(rustPlayback.getController());
+    QObject::connect(rustPlayback.getController(), &Araeplay::Rust::PlaybackController::currentSongInfoChanged, &rustTheme, [&rustTheme, &rustPlayback]() {
+        rustTheme.followController(rustPlayback.getController());
+    });
 
     // Off by default: the object makes no connection to Discord until the user turns it on.
     auto *rustDiscord = Araeplay::Shim::makeDiscordController(KSharedConfig::openConfig(), QCoreApplication::instance());
@@ -196,6 +201,7 @@ int main(int argc, char *argv[])
         qWarning().noquote() << "The player runs without a system tray:" << rustTray.errorMessage();
     }
     TrayRustForeign::instance = &rustTray;
+    rustTray.bindController(rustPlayback.getController());
 
     Araeplay::Rust::GlobalShortcuts rustShortcuts;
     if (!rustShortcuts.start()) {
@@ -205,6 +211,7 @@ int main(int argc, char *argv[])
         qInfo() << "The service for global shortcuts is not available. The application runs without global shortcuts.";
     }
     GlobalShortcutsRustForeign::instance = &rustShortcuts;
+    rustShortcuts.bindController(rustPlayback.getController());
 
     AppShortcutsRustForeign::instance = Araeplay::Shim::makeAppShortcuts(KSharedConfig::openConfig(), QCoreApplication::instance());
 

@@ -22,6 +22,7 @@ use cxx_qt_lib::{
     QByteArray, QHash, QHashPair_i32_QByteArray, QList, QModelIndex, QString, QStringList, QVariant,
 };
 
+use crate::playback_controller::PlaybackController as PlaybackControllerRust;
 use crate::qt_support::dispatcher::subscribe;
 use crate::qt_support::variant::VariantMap;
 use crate::runtime;
@@ -47,6 +48,9 @@ mod ffi {
         type QVariant = cxx_qt_lib::QVariant;
         include!(<QtCore/QAbstractListModel>);
         type QAbstractListModel;
+        include!("araeplay_desktop/src/playback_controller.cxxqt.h");
+        #[namespace = "Araeplay::Rust"]
+        type PlaybackController;
         include!(<QtGui/QWindow>);
         type QWindow;
     }
@@ -118,6 +122,15 @@ mod ffi {
         /// # Safety
         /// `window` must be null or point to a live `QWindow` until changed or destroyed.
         unsafe fn set_window(self: Pin<&mut GlobalShortcuts>, window: *mut QWindow);
+
+        /// Bind the `PlaybackController` object. The volume shortcuts step its volume, and the volume shows at once.
+        ///
+        /// # Safety
+        /// `controller` must be null or point at a live `PlaybackController` until it is replaced or the object is destroyed.
+        unsafe fn bind_controller(
+            self: Pin<&mut GlobalShortcuts>,
+            controller: *mut PlaybackController,
+        );
         /// Clear the tracked main window pointer after `QObject::destroyed`.
         fn clear_window(self: Pin<&mut GlobalShortcuts>);
 
@@ -311,6 +324,7 @@ pub struct GlobalShortcutsRust {
     model: GlobalShortcutsModel,
     last_player: PlayerState,
     window: *mut ffi::QWindow,
+    controller: *mut PlaybackControllerRust,
     backend: ShortcutsBackend,
     error_message: QString,
     registration: Option<Registration>,
@@ -322,6 +336,7 @@ impl Default for GlobalShortcutsRust {
             model: GlobalShortcutsModel::default(),
             last_player: PlayerState::default(),
             window: std::ptr::null_mut(),
+            controller: std::ptr::null_mut(),
             backend: ShortcutsBackend::None,
             error_message: QString::default(),
             registration: None,
@@ -566,6 +581,21 @@ impl GlobalShortcuts {
         }
     }
 
+    unsafe fn bind_controller(mut self: Pin<&mut Self>, controller: *mut ffi::PlaybackController) {
+        self.as_mut().rust_mut().get_mut().controller = controller as *mut PlaybackControllerRust;
+    }
+
+    /// Step the volume of the bound controller. Nothing happens without a bound controller.
+    fn step_volume(self: Pin<&mut Self>, steps: i32) {
+        let controller = self.rust().controller;
+        if controller.is_null() {
+            return;
+        }
+        // SAFETY: `bind_controller` promises a live controller until it is replaced or the object is destroyed.
+        let controller = unsafe { Pin::new_unchecked(&mut *controller) };
+        controller.step_volume(steps);
+    }
+
     fn handle_activation(mut self: Pin<&mut Self>, activation: ShortcutActivation) {
         let Some(action) = dispatch_activation(&activation, &self.rust().last_player) else {
             return;
@@ -591,6 +621,9 @@ impl GlobalShortcuts {
             }
             ShortcutAction::ShowMiniPlayer => {
                 self.as_mut().mini_player_requested();
+            }
+            ShortcutAction::StepVolume(steps) => {
+                self.as_mut().step_volume(steps);
             }
         }
     }
