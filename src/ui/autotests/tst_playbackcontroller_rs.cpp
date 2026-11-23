@@ -132,8 +132,9 @@ private Q_SLOTS:
         controller.recordCommands();
         controller.setProperty("speed", 9.0);
         controller.setProperty("speed", 0.1);
+        // The step starts from the speed shown at once (0.25), as the C++ controller does: 0.25 + 0.05.
         controller.stepSpeed(1);
-        QCOMPARE(commands(), QStringLiteral("SetSpeed(4.0) | SetSpeed(0.25) | SetSpeed(1.05)"));
+        QCOMPARE(commands(), QStringLiteral("SetSpeed(4.0) | SetSpeed(0.25) | SetSpeed(0.3)"));
         QCOMPARE(controller.property("minSpeed").toDouble(), 0.25);
         QCOMPARE(controller.property("maxSpeed").toDouble(), 4.0);
         QCOMPARE(controller.property("speedStep").toDouble(), 0.05);
