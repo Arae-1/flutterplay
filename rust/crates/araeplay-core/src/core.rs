@@ -96,6 +96,8 @@ struct Inner {
     commands: mpsc::UnboundedSender<Msg>,
     handle: Handle,
     shared: Arc<Shared>,
+    /// The clock of the sleep timer. A start command takes its time here, when the call is made.
+    sleep_clock: TrackerClockHandle,
     runtime: Mutex<Option<Runtime>>,
 }
 
@@ -509,6 +511,7 @@ impl Core {
                 commands,
                 handle,
                 shared,
+                sleep_clock: platform.sleep_clock.clone(),
                 runtime: Mutex::new(Some(runtime)),
             }),
         };
@@ -570,7 +573,15 @@ impl Core {
         if let Command::SetLookupOnLrclib(enabled) = command {
             self.inner.shared.set_lookup_on_lrclib(enabled);
         }
-        let _ = self.inner.commands.send(Msg::Command(command));
+        let message = match command {
+            // The sleep timer starts at the time of the call, as the C++ timer does. The queue can delay the command.
+            Command::StartSleepTimer { .. } | Command::ToggleSleepTimer => Msg::SleepCommand {
+                command,
+                requested_ms: self.inner.sleep_clock.monotonic_ms(),
+            },
+            command => Msg::Command(command),
+        };
+        let _ = self.inner.commands.send(message);
     }
 
     pub(crate) fn shared_handle(&self) -> Arc<Shared> {
@@ -602,6 +613,8 @@ struct Server {
 
 enum Msg {
     Command(Command),
+    /// A sleep timer start or toggle, with the sleep clock time of its call.
+    SleepCommand { command: Command, requested_ms: i64 },
     /// The program ends. The sender gets a value when the core is ready for it.
     Shutdown(oneshot::Sender<()>),
     /// The end of the scrobbles only (`Core::wait_for_scrobbles`).
@@ -1115,7 +1128,7 @@ struct Actor {
     resolving: Option<u64>,
     resolve_run: u64,
     /// The commands that came in during a lookup, in their order.
-    deferred: VecDeque<Command>,
+    deferred: VecDeque<Msg>,
 }
 
 /// The server answers fill the ids that the cache lacks. The result keeps the order of `ids`.
@@ -2162,8 +2175,23 @@ impl Actor {
     fn handle_message(&mut self, message: Msg) {
         match message {
             // A lookup of songs holds the later commands, so that they keep their order.
-            Msg::Command(command) if self.resolving.is_some() => self.deferred.push_back(command),
+            Msg::Command(command) if self.resolving.is_some() => {
+                self.deferred.push_back(Msg::Command(command));
+            }
             Msg::Command(command) => self.command(command),
+            Msg::SleepCommand {
+                command,
+                requested_ms,
+            } if self.resolving.is_some() => {
+                self.deferred.push_back(Msg::SleepCommand {
+                    command,
+                    requested_ms,
+                });
+            }
+            Msg::SleepCommand {
+                command,
+                requested_ms,
+            } => self.sleep_command(command, requested_ms),
             Msg::SongsFetched {
                 epoch,
                 run,
@@ -2768,13 +2796,8 @@ impl Actor {
             Command::PlaySimilar { id, seed } => self.play_similar(id, seed),
             // The view shows a sleep timer command at once. So each command gets an answer with the state, even when the state
             // did not change (a refused command): `sleep_sent` is cleared to send it.
-            Command::StartSleepTimer { minutes } => {
-                self.sleep.start_minutes(
-                    minutes,
-                    self.sleep_clock.monotonic_ms(),
-                    self.controller.lock().is_playing(),
-                );
-                self.sleep_sent = None;
+            Command::StartSleepTimer { .. } | Command::ToggleSleepTimer => {
+                self.sleep_command(command, self.sleep_clock.monotonic_ms());
             }
             Command::StartSleepTimerAtEnd(mode) => {
                 self.sleep
@@ -2783,13 +2806,6 @@ impl Actor {
             }
             Command::CancelSleepTimer => {
                 self.sleep.cancel();
-                self.sleep_sent = None;
-            }
-            Command::ToggleSleepTimer => {
-                self.sleep.toggle(
-                    self.sleep_clock.monotonic_ms(),
-                    self.controller.lock().is_playing(),
-                );
                 self.sleep_sent = None;
             }
             Command::SetCrossfadeSeconds(seconds) => {
@@ -2935,13 +2951,26 @@ impl Actor {
         });
     }
 
+    /// Start or toggle the sleep timer at `requested_ms`, the sleep clock time of the call. The other commands do nothing here.
+    fn sleep_command(&mut self, command: Command, requested_ms: i64) {
+        let is_playing = self.controller.lock().is_playing();
+        match command {
+            Command::StartSleepTimer { minutes } => {
+                self.sleep.start_minutes(minutes, requested_ms, is_playing);
+            }
+            Command::ToggleSleepTimer => self.sleep.toggle(requested_ms, is_playing),
+            _ => return,
+        }
+        self.sleep_sent = None;
+    }
+
     /// Run the commands that waited for a lookup, in their order. A command that starts a lookup ends the run.
     fn run_deferred(&mut self) {
         while self.resolving.is_none() {
-            let Some(command) = self.deferred.pop_front() else {
+            let Some(message) = self.deferred.pop_front() else {
                 break;
             };
-            self.command(command);
+            self.handle_message(message);
         }
     }
 

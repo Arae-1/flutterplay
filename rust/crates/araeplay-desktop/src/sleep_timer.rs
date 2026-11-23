@@ -216,7 +216,7 @@ impl SleepTimer {
 
     // The methods below show the new state at once, as the C++ class does. The core sends the exact state later.
 
-    fn start_minutes(mut self: Pin<&mut Self>, minutes: i32) {
+    fn start_minutes(self: Pin<&mut Self>, minutes: i32) {
         let current = self.rust().state;
         if !current.time_available {
             return;
@@ -235,7 +235,7 @@ impl SleepTimer {
         });
     }
 
-    fn start_at_end(mut self: Pin<&mut Self>, mode: SleepTimerMode) {
+    fn start_at_end(self: Pin<&mut Self>, mode: SleepTimerMode) {
         let current = self.rust().state;
         let mode = core_mode(mode);
         if !starts_at_end(mode) || !current.end_available {
@@ -250,13 +250,13 @@ impl SleepTimer {
         });
     }
 
-    fn cancel(mut self: Pin<&mut Self>) {
+    fn cancel(self: Pin<&mut Self>) {
         let current = self.rust().state;
         send(Command::CancelSleepTimer);
         self.apply_state(off_state(current));
     }
 
-    fn toggle(mut self: Pin<&mut Self>) {
+    fn toggle(self: Pin<&mut Self>) {
         let current = self.rust().state;
         send(Command::ToggleSleepTimer);
         if current.mode != CoreMode::Off {
