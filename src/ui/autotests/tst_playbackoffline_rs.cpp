@@ -33,8 +33,10 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QSet>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QUrlQuery>
 
 #include <memory>
 #include <string>
@@ -52,6 +54,17 @@ QByteArray contentOf(const QString &path)
 {
     QFile file(path);
     return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
+/// The number of different songs in a log of URLs. The core arms the next file more than once (set_next), and a stream URL has a new
+/// salt each time. So a stream counts by its song id and a file by its path.
+int distinctSongs(const QStringList &urls)
+{
+    QSet<QString> songs;
+    for (const QString &url : urls) {
+        songs.insert(isStreamUrl(url) ? QUrlQuery(QUrl(url)).queryItemValue(QStringLiteral("id")) : localPathOf(url));
+    }
+    return songs.size();
 }
 
 QString currentId(Rust::PlayQueueModel &queue)
@@ -275,7 +288,8 @@ private Q_SLOTS:
                 songs.append(QVariant::fromValue(songOf(id, 2000)));
             }
             f->playback->playSongList(songs, 0);
-            QTRY_COMPARE_WITH_TIMEOUT(loggedUrls().size(), 2, kLongWait);
+            // Both songs are known to the player when the log names two different songs.
+            QTRY_COMPARE_WITH_TIMEOUT(distinctSongs(loggedUrls()), 2, kLongWait);
             scripted_finish_song();
             QTRY_COMPARE_WITH_TIMEOUT(queueOf(*f).property("currentIndex").toInt(), 1, kLongWait);
             QTRY_VERIFY_WITH_TIMEOUT(controllerOf(*f).property("playing").toBool(), kLongWait);
