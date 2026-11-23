@@ -1042,7 +1042,7 @@ impl PlaybackController {
         self.set_active(true);
         let was_locked = self.prefetch_locked;
         self.prefetch_locked = true;
-        self.queue.replace(songs, start_row);
+        self.replace_queue(songs, start_row);
         self.process_queue_events();
         self.prefetch_locked = was_locked;
     }
@@ -1156,7 +1156,7 @@ impl PlaybackController {
     /// Replace the queue and restore the current song and position without starting playback.
     pub fn restore(&mut self, songs: Vec<Song>, current_row: usize, position_ms: i64) {
         self.halt();
-        self.queue.replace(songs, current_row);
+        self.replace_queue(songs, current_row);
         self.process_queue_events();
         self.pending_seek_ms = if self.has_song() {
             position_ms.max(0)
@@ -1713,6 +1713,12 @@ impl PlaybackController {
     /// True while a bare song waits for the fill of the core.
     fn waits_for_fill(&self, song: &Song) -> bool {
         song.is_bare() && !self.settled_bare.contains(&song.id)
+    }
+
+    /// Replace the songs of the queue. A bare song of the new queue waits for its own fill, so the settled ids of the old queue end.
+    fn replace_queue(&mut self, songs: Vec<Song>, row: usize) {
+        self.settled_bare.clear();
+        self.queue.replace(songs, row);
     }
 
     /// The core ended the fill of these bare songs, found or missing. A song that stays bare is armed now.
