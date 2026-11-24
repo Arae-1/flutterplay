@@ -279,7 +279,7 @@ mod role_table_tests {
     fn the_role_tables_have_the_names_and_numbers_of_the_contract_file() {
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../../src/ui/glue/autotests/contracts/LibraryModel.json"
+            "/../../../src/ui/autotests/contracts/LibraryModel.json"
         );
         let text = std::fs::read_to_string(path).expect("the contract file of LibraryModel");
         let contract: serde_json::Value = serde_json::from_str(&text).expect("valid JSON");

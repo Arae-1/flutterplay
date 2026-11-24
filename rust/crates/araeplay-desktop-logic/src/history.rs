@@ -89,7 +89,7 @@ mod tests {
     fn the_roles_have_the_names_and_numbers_of_the_contract_file() {
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../../src/ui/glue/autotests/contracts/PlayHistoryModel.json"
+            "/../../../src/ui/autotests/contracts/PlayHistoryModel.json"
         );
         let contract: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(path).expect("the contract file"))
