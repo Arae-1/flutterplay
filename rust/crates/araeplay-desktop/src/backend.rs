@@ -7,7 +7,7 @@
 //! are in `library_handle.rs`, `offline_mode.rs`, and `write_queue.rs`.
 //!
 //! NAMES. The C++ classes of the same names are still in the program until the cutover ends, so the three parts have the namespace
-//! `Araeplay::Rust`. The test `tst_backend_rs` and the contract test normalise `Araeplay::Rust::` to `Araeplay::`. The enums have unique
+//! `Araeplay::Rust`. The test `tst_backend` and the contract test normalise `Araeplay::Rust::` to `Araeplay::`. The enums have unique
 //! names in C++ (`BackendState`, `OfflineModeState`). The shim `src/ui/shim/enums.h` gives QML the bare name `State`.
 
 use std::pin::Pin;

@@ -1,5 +1,4 @@
-//! The measurement of the cost of the visualiser (the test `tst_visualisercost_rs`). It is the Rust port of the measurement in
-//! `src/ui/glue/autotests/tst_visualisercost.cpp`.
+//! The measurement of the cost of the visualiser (the test `tst_visualisercost`).
 //!
 //! A real mpv player plays a file through the null audio output. The function gives the CPU time of the process, in percent of one core,
 //! while the file plays for the time that the caller gives. The filter and the requests are switches. With the requests on, the function

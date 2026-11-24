@@ -27,112 +27,112 @@ endfunction()
 araeplay_add_ui_test(tst_qmlcontract)
 target_compile_definitions(tst_qmlcontract PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
 
-# The port of tst_session to the Rust object Backend and its parts (crate araeplay_desktop, src/backend.rs). The core runs on the fake server.
-araeplay_add_ui_test(tst_backend_rs)
-target_compile_definitions(tst_backend_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
+# Backend and its parts (crate araeplay_desktop, src/backend.rs). The core runs on the fake server.
+araeplay_add_ui_test(tst_backend)
+target_compile_definitions(tst_backend PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
 
-# The ports of the StreamFormat test and the SortOptions contract to the Rust objects (crate araeplay_desktop, modules stream_format and sort_options).
-araeplay_add_ui_test(tst_streamformat_rs)
-target_compile_definitions(tst_streamformat_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
-araeplay_add_ui_test(tst_librarymodel_rs)
-araeplay_add_ui_test(tst_homealbumlist_rs)
-target_compile_definitions(tst_homealbumlist_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
-araeplay_add_ui_test(tst_artistinfosource_rs)
-target_compile_definitions(tst_artistinfosource_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
-araeplay_add_ui_test(tst_search_rs)
-target_compile_definitions(tst_search_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
-araeplay_add_ui_test(tst_listeningstats_rs)
-target_compile_definitions(tst_listeningstats_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
-araeplay_add_ui_test(tst_coverprovider_rs)
-araeplay_add_ui_test(tst_playhistorymodel_rs)
-araeplay_add_ui_test(tst_equalizerobject_rs)
-target_compile_definitions(tst_equalizerobject_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
-araeplay_add_ui_test(tst_replaygainobject_rs)
-target_compile_definitions(tst_replaygainobject_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
-target_compile_definitions(tst_playhistorymodel_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
-araeplay_add_ui_test(tst_sortoptions_rs)
-target_compile_definitions(tst_sortoptions_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
+# StreamFormat and SortOptions (crate araeplay_desktop, modules stream_format and sort_options).
+araeplay_add_ui_test(tst_streamformat)
+target_compile_definitions(tst_streamformat PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
+araeplay_add_ui_test(tst_librarymodel)
+araeplay_add_ui_test(tst_homealbumlist)
+target_compile_definitions(tst_homealbumlist PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
+araeplay_add_ui_test(tst_artistinfosource)
+target_compile_definitions(tst_artistinfosource PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
+araeplay_add_ui_test(tst_search)
+target_compile_definitions(tst_search PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
+araeplay_add_ui_test(tst_listeningstats)
+target_compile_definitions(tst_listeningstats PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
+araeplay_add_ui_test(tst_coverprovider)
+araeplay_add_ui_test(tst_playhistorymodel)
+araeplay_add_ui_test(tst_equalizerobject)
+target_compile_definitions(tst_equalizerobject PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
+araeplay_add_ui_test(tst_replaygainobject)
+target_compile_definitions(tst_replaygainobject PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
+target_compile_definitions(tst_playhistorymodel PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
+araeplay_add_ui_test(tst_sortoptions)
+target_compile_definitions(tst_sortoptions PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
 
-# The port of tst_offlineerrortext: the texts of the offline cache from the Rust rules (S25).
-araeplay_add_ui_test(tst_offlineerrortext_rs)
-araeplay_add_ui_test(tst_offlinesettingsstore_rs)
+# The texts of the offline cache from the Rust rules (S25).
+araeplay_add_ui_test(tst_offlineerrortext)
+araeplay_add_ui_test(tst_offlinesettingsstore)
 
-# The port of tst_offlinecontroller to the Rust objects OfflineController and OfflinePinsModel (crate araeplay_desktop, src/offline.rs), with their contracts.
-araeplay_add_ui_test(tst_offlinecontroller_rs)
-target_compile_definitions(tst_offlinecontroller_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
+# OfflineController and OfflinePinsModel (crate araeplay_desktop, src/offline.rs), with their contracts.
+araeplay_add_ui_test(tst_offlinecontroller)
+target_compile_definitions(tst_offlinecontroller PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
 
-# The port of tst_offlineglue: the stored settings, the covers, and the stored lyrics of the offline cache in the Rust program.
-araeplay_add_ui_test(tst_offlineglue_rs)
+# The stored settings, the covers, and the stored lyrics of the offline cache in the Rust program.
+araeplay_add_ui_test(tst_offlineglue)
 
-# The port of tst_offlinemodeapp: the offline mode in the application (the state, the gate, the writes, the rules of the player).
-araeplay_add_ui_test(tst_offlinemodeapp_rs)
+# The offline mode in the application (the state, the gate, the writes, the rules of the player).
+araeplay_add_ui_test(tst_offlinemodeapp)
 
-# The port of tst_playbackoffline: the playback from the offline cache with the scripted player (the log of its URLs).
-araeplay_add_ui_test(tst_playbackoffline_rs)
+# The playback from the offline cache with the scripted player (the log of its URLs).
+araeplay_add_ui_test(tst_playbackoffline)
 
-# The port of tst_appshortcuts to the Rust object AppShortcuts (crate araeplay_desktop, src/app_shortcuts.rs), and its contract.
-araeplay_add_ui_test(tst_appshortcuts_rs)
-target_compile_definitions(tst_appshortcuts_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
+# AppShortcuts (crate araeplay_desktop, src/app_shortcuts.rs), and its contract.
+araeplay_add_ui_test(tst_appshortcuts)
+target_compile_definitions(tst_appshortcuts PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
 
-# The port of tst_appsettings to the Rust object AppSettings (crate araeplay_desktop, src/app_settings.rs), and its contract.
-araeplay_add_ui_test(tst_appsettings_rs)
-target_compile_definitions(tst_appsettings_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
+# AppSettings (crate araeplay_desktop, src/app_settings.rs), and its contract.
+araeplay_add_ui_test(tst_appsettings)
+target_compile_definitions(tst_appsettings PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
 
 # The cross test of KConfig and the Rust settings objects (rust/crates/araeplay-settings/tests/golden).
-araeplay_add_ui_test(tst_settingsgolden_rs)
-target_compile_definitions(tst_settingsgolden_rs PRIVATE
+araeplay_add_ui_test(tst_settingsgolden)
+target_compile_definitions(tst_settingsgolden PRIVATE
     ARAEPLAY_SETTINGS_GOLDEN_DIR="${CMAKE_SOURCE_DIR}/rust/crates/araeplay-settings/tests/golden")
 
-# The test of the Rust object PlaybackModes (crate araeplay_desktop, src/playback_modes.rs), with its contract.
-araeplay_add_ui_test(tst_playbackmodes_rs)
-target_compile_definitions(tst_playbackmodes_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
+# PlaybackModes (crate araeplay_desktop, src/playback_modes.rs), with its contract.
+araeplay_add_ui_test(tst_playbackmodes)
+target_compile_definitions(tst_playbackmodes PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
 
 # The view of the play queue (crate araeplay_desktop, src/play_queue_model.rs). The feed of the tests is the test hook in testing.rs.
-araeplay_add_ui_test(tst_playqueuemodel_rs)
-target_compile_definitions(tst_playqueuemodel_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
+araeplay_add_ui_test(tst_playqueuemodel)
+target_compile_definitions(tst_playqueuemodel PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
 
 # The view of the playback (crate araeplay_desktop, src/playback_controller.rs), with the omit list of its contract.
-araeplay_add_ui_test(tst_playbackcontroller_rs)
-target_compile_definitions(tst_playbackcontroller_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
+araeplay_add_ui_test(tst_playbackcontroller)
+target_compile_definitions(tst_playbackcontroller PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
 
-# The port of tst_playback to the Rust object Playback (crate araeplay_desktop, src/playback.rs), with its omit list of the contract.
-araeplay_add_ui_test(tst_playback_rs)
-araeplay_add_ui_test(tst_annotations_rs)
-target_compile_definitions(tst_annotations_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
-araeplay_add_ui_test(tst_playlists_rs)
-target_compile_definitions(tst_playlists_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
-araeplay_add_ui_test(tst_bookmarks_rs)
-target_compile_definitions(tst_bookmarks_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
-araeplay_add_ui_test(tst_radiostations_rs)
-target_compile_definitions(tst_radiostations_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
-araeplay_add_ui_test(tst_scrobbler_rs)
-target_compile_definitions(tst_scrobbler_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
-araeplay_add_ui_test(tst_sleeptimer_rs)
-araeplay_add_ui_test(tst_queueschedule_rs)
-target_compile_definitions(tst_queueschedule_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
-araeplay_add_ui_test(tst_queuesharing_rs)
-target_compile_definitions(tst_queuesharing_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
-target_compile_definitions(tst_sleeptimer_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
-# The port of tst_discordcontroller to the Rust object DiscordController (crate araeplay_desktop, src/discord.rs), and its contract.
-araeplay_add_ui_test(tst_discordcontroller_rs)
-target_compile_definitions(tst_discordcontroller_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
-# The port of tst_visualisercontroller to the Rust object VisualiserController (crate araeplay_desktop, src/visualiser.rs), and its contract.
-araeplay_add_ui_test(tst_visualisercontroller_rs)
-target_compile_definitions(tst_visualisercontroller_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
-# The port of tst_visualisergeometry to the Rust rules of the triangles (crate araeplay_desktop, src/visualiser_geometry.rs).
-araeplay_add_ui_test(tst_visualisergeometry_rs)
-# The port of tst_visualiseritem to the Rust item VisualiserItem (crate araeplay_desktop, src/visualiser_item.rs), with its contract. The item is rendered with OpenGL.
-araeplay_add_ui_test(tst_visualiseritem_rs)
-target_compile_definitions(tst_visualiseritem_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
-# The port of tst_visualisercost: a measurement of the CPU time of the visualiser with a real mpv player. It skips unless ARAEPLAY_COST is set.
-araeplay_add_ui_test(tst_visualisercost_rs)
+# Playback (crate araeplay_desktop, src/playback.rs), with its omit list of the contract.
+araeplay_add_ui_test(tst_playback)
+araeplay_add_ui_test(tst_annotations)
+target_compile_definitions(tst_annotations PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
+araeplay_add_ui_test(tst_playlists)
+target_compile_definitions(tst_playlists PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
+araeplay_add_ui_test(tst_bookmarks)
+target_compile_definitions(tst_bookmarks PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
+araeplay_add_ui_test(tst_radiostations)
+target_compile_definitions(tst_radiostations PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
+araeplay_add_ui_test(tst_scrobbler)
+target_compile_definitions(tst_scrobbler PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
+araeplay_add_ui_test(tst_sleeptimer)
+araeplay_add_ui_test(tst_queueschedule)
+target_compile_definitions(tst_queueschedule PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
+araeplay_add_ui_test(tst_queuesharing)
+target_compile_definitions(tst_queuesharing PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
+target_compile_definitions(tst_sleeptimer PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
+# DiscordController (crate araeplay_desktop, src/discord.rs), and its contract.
+araeplay_add_ui_test(tst_discordcontroller)
+target_compile_definitions(tst_discordcontroller PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
+# VisualiserController (crate araeplay_desktop, src/visualiser.rs), and its contract.
+araeplay_add_ui_test(tst_visualisercontroller)
+target_compile_definitions(tst_visualisercontroller PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
+# The Rust rules of the visualiser triangles (crate araeplay_desktop, src/visualiser_geometry.rs).
+araeplay_add_ui_test(tst_visualisergeometry)
+# VisualiserItem (crate araeplay_desktop, src/visualiser_item.rs), with its contract. The item is rendered with OpenGL.
+araeplay_add_ui_test(tst_visualiseritem)
+target_compile_definitions(tst_visualiseritem PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
+# A measurement of the CPU time of the visualiser with a real mpv player. It skips unless ARAEPLAY_COST is set.
+araeplay_add_ui_test(tst_visualisercost)
 # The Rust lyrics object (S17). The window cases stop at the window steps (slice S29).
-araeplay_add_ui_test(tst_lyricscontroller_rs)
-target_compile_definitions(tst_lyricscontroller_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
+araeplay_add_ui_test(tst_lyricscontroller)
+target_compile_definitions(tst_lyricscontroller PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
 # The Rust dynamic theme object (S17).
-araeplay_add_ui_test(tst_dynamictheme_rs)
-target_compile_definitions(tst_dynamictheme_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
-target_compile_definitions(tst_playback_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
+araeplay_add_ui_test(tst_dynamictheme)
+target_compile_definitions(tst_dynamictheme PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
+target_compile_definitions(tst_playback PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
 
 # Renders every page of the application offscreen. With ARAEPLAY_SHOT_DIR set, the test also saves the images.
 araeplay_add_ui_test(tst_uirender)
@@ -247,42 +247,42 @@ target_include_directories(tst_rustprobe PRIVATE ${CMAKE_SOURCE_DIR}/src)
 set_tests_properties(tst_rustprobe PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1;DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent")
 
-# The port of the GroupText texts to the Rust object GroupText (crate araeplay_desktop, module group_text). The C++ class had no test.
-araeplay_add_ui_test(tst_grouptext_rs)
-target_compile_definitions(tst_grouptext_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
+# GroupText (crate araeplay_desktop, module group_text).
+araeplay_add_ui_test(tst_grouptext)
+target_compile_definitions(tst_grouptext PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
 
 # The list model of the groups on the network (crate araeplay_desktop, module group_browser). The feed of the test is the hook in testing.rs.
-araeplay_add_ui_test(tst_groupbrowser_rs)
-target_compile_definitions(tst_groupbrowser_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
+araeplay_add_ui_test(tst_groupbrowser)
+target_compile_definitions(tst_groupbrowser PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
 
-# The port of tst_groupnotifier to the Rust object GroupNotifier (crate araeplay_desktop, module group_notifier). The events come from the hooks in testing.rs.
-araeplay_add_ui_test(tst_groupnotifier_rs)
-target_compile_definitions(tst_groupnotifier_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
+# GroupNotifier (crate araeplay_desktop, module group_notifier). The events come from the hooks in testing.rs.
+araeplay_add_ui_test(tst_groupnotifier)
+target_compile_definitions(tst_groupnotifier PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
 
 # The three list models of a group (crate araeplay_desktop, modules group_members_model, group_queue_model, group_suggestions_model).
-araeplay_add_ui_test(tst_groupmodels_rs)
-target_compile_definitions(tst_groupmodels_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
+araeplay_add_ui_test(tst_groupmodels)
+target_compile_definitions(tst_groupmodels PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
 
 # The Rust object GroupPlayback (crate araeplay_desktop, module group_playback): the properties, the signals, and the contract.
-araeplay_add_ui_test(tst_groupplayback_rs)
-target_compile_definitions(tst_groupplayback_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
+araeplay_add_ui_test(tst_groupplayback)
+target_compile_definitions(tst_groupplayback PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
 
-# The port of tst_groupglue to the Rust objects: the Rust device and a peer of the C++ group code (groupdevice.h).
-araeplay_add_ui_test(tst_groupglue_rs)
+# The group device glue tests (crate araeplay_desktop).
+araeplay_add_ui_test(tst_groupglue)
 
-# The ports of tst_mpris, tst_notifier, and tst_windowactivity to the Rust objects MprisLink, Notifier, and WindowActivity (S18).
-araeplay_add_ui_test(tst_mpris_rs)
-target_link_libraries(tst_mpris_rs PRIVATE Qt6::DBus)
-araeplay_add_ui_test(tst_notifier_rs)
-target_link_libraries(tst_notifier_rs PRIVATE Qt6::DBus)
-araeplay_add_ui_test(tst_windowactivity_rs)
+# MprisLink, Notifier, and WindowActivity (S18).
+araeplay_add_ui_test(tst_mpris)
+target_link_libraries(tst_mpris PRIVATE Qt6::DBus)
+araeplay_add_ui_test(tst_notifier)
+target_link_libraries(tst_notifier PRIVATE Qt6::DBus)
+araeplay_add_ui_test(tst_windowactivity)
 
-# The port of tst_trayicon to the Rust object TrayIcon and CloseToTray (S19).
-araeplay_add_ui_test(tst_trayicon_rs)
-target_compile_definitions(tst_trayicon_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
-target_link_libraries(tst_trayicon_rs PRIVATE Qt6::DBus)
+# TrayIcon and CloseToTray (S19).
+araeplay_add_ui_test(tst_trayicon)
+target_compile_definitions(tst_trayicon PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
+target_link_libraries(tst_trayicon PRIVATE Qt6::DBus)
 
-# The port of tst_globalshortcuts to the Rust object GlobalShortcuts (S20).
-araeplay_add_ui_test(tst_globalshortcuts_rs)
-target_compile_definitions(tst_globalshortcuts_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
-target_link_libraries(tst_globalshortcuts_rs PRIVATE Qt6::DBus)
+# GlobalShortcuts (S20).
+araeplay_add_ui_test(tst_globalshortcuts)
+target_compile_definitions(tst_globalshortcuts PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
+target_link_libraries(tst_globalshortcuts PRIVATE Qt6::DBus)

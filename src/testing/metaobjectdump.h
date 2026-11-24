@@ -26,16 +26,13 @@ inline QString bareEnumName(const QString &name, const QString &owner)
 }
 
 /// The name of a type in the contract. A type of the engine has the name of its meta type. An enum has its bare name ("State"), not its
-/// qualified name ("Araeplay::Session::State") and not the unique name of a Rust enum (see bareEnumName).
+/// qualified name ("Araeplay::Backend::State") and not the unique name of a Rust enum (see bareEnumName).
 inline QString contractTypeName(const QMetaType &type)
 {
     QString name = QString::fromLatin1(type.name());
-    // A Rust object that has a C++ class of the same name until the cutover ends is in the namespace Araeplay::Rust (for example
-    // Araeplay::Rust::OfflineMode). The contract names it as the C++ class: Araeplay::OfflineMode.
+    // A Rust object that had a C++ class of the same name is in the namespace Araeplay::Rust (for example
+    // Araeplay::Rust::OfflineMode). The contract names it without the Rust namespace: Araeplay::OfflineMode.
     name.replace(QLatin1String("Araeplay::Rust::"), QLatin1String("Araeplay::"));
-    // The Rust Backend takes the place of the C++ Session. A page gives its object the session, so a property of the type of the session
-    // has the type Araeplay::Backend in rust mode. The contract (Session.json) names it as the session.
-    name.replace(QLatin1String("Araeplay::Backend*"), QLatin1String("Araeplay::Session*"));
     // Rust gives 64-bit numbers as std::int64_t (Qt name "long" on this platform). C++ gives qint64 ("qlonglong"). It is the same type.
     if (name == QLatin1String("long")) {
         name = QStringLiteral("qlonglong");

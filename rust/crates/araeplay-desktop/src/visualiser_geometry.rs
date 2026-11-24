@@ -1,5 +1,5 @@
 //! The triangles of the pictures of the visualiser, for C++. The rules are in `araeplay_desktop_logic::visualiser_geometry`. The C++
-//! tests (`tst_visualisergeometry_rs`) call these functions. The item `VisualiserItem` calls the rules itself.
+//! tests (`tst_visualisergeometry`) call these functions. The item `VisualiserItem` calls the rules itself.
 //!
 //! A colour has 16 bits for each channel, as `QColor::rgba64()` gives it. The bars come as a list of 32 heights. The waveform comes as a
 //! list of pairs: the minimum and the maximum of each column, from the oldest to the newest.

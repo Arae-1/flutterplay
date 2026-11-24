@@ -1,4 +1,4 @@
-//! The platform for the C++ tests of the Rust objects (`tst_backend_rs`). The product does not use it, and it never touches the desktop
+//! The platform for the C++ tests of the Rust objects (`tst_backend`). The product does not use it, and it never touches the desktop
 //! wallet or the real directories: the test gives the directories, and the wallet is in memory.
 
 use std::collections::BTreeMap;

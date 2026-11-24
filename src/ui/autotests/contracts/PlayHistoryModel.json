@@ -27,7 +27,7 @@
         {
             "name": "session",
             "notify": "sessionChanged()",
-            "type": "Araeplay::Session*",
+            "type": "Araeplay::Backend*",
             "writable": true
         },
         {
