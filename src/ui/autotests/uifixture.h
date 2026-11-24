@@ -74,7 +74,10 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <QUrl>
+
 #include <memory>
+#include <string>
 
 /// The declared name of the enum OfflineController::Kind in a method of the glue object. The Rust enum keeps the class in its name.
 #if ARAEPLAY_UI_RUST
@@ -667,4 +670,51 @@ public:
 /// The test code uses the name "UiFixture" for the window of the running build.
 using UiFixture = RustUiApp;
 #endif
+
+// The fake lrclib service of one test. The C++ fixture reads its lrclib options in load(). The Rust core reads its address when the
+// fixture is made. So a test makes this object first, before the fixture, and calls useFor() before load(). Keep this object alive
+// until the fixture ends.
+class FakeLrclibAddress
+{
+public:
+    /// The address of the fake service. It is a local test server, so plain http is allowed.
+    explicit FakeLrclibAddress(const QUrl &address)
+#if !ARAEPLAY_UI_RUST
+        : m_address(address)
+#endif
+    {
+#if ARAEPLAY_UI_RUST
+        const std::string text = address.toString().toStdString();
+        Testing::lyrics_lrclib_address(::rust::Str(text));
+#endif
+    }
+
+    ~FakeLrclibAddress()
+    {
+#if ARAEPLAY_UI_RUST
+        // An empty address keeps the closed port, so the next test does not reach the fake service.
+        const std::string none;
+        Testing::lyrics_lrclib_address(::rust::Str(none));
+#endif
+    }
+
+    FakeLrclibAddress(const FakeLrclibAddress &) = delete;
+    FakeLrclibAddress &operator=(const FakeLrclibAddress &) = delete;
+
+    /// Use the fake service for the lookups of "fixture". Call it before load(). Rust mode reads the address in the constructor.
+    void useFor(UiFixture &fixture) const
+    {
+#if ARAEPLAY_UI_RUST
+        static_cast<void>(fixture);
+#else
+        fixture.lrclibOptions.baseUrl = m_address;
+        fixture.lrclibOptions.allowPlainHttp = true;
+#endif
+    }
+
+private:
+#if !ARAEPLAY_UI_RUST
+    QUrl m_address;
+#endif
+};
 } // namespace Araeplay
