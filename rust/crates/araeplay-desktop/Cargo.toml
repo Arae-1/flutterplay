@@ -27,6 +27,7 @@ araeplay_playback = { path = "../araeplay-playback" }
 araeplay_queue = { path = "../araeplay-queue" }
 araeplay_settings = { path = "../araeplay-settings" }
 araeplay_store = { path = "../araeplay-store" }
+araeplay_theme = { path = "../araeplay-theme" }
 araeplay_types = { path = "../araeplay-types" }
 cxx.workspace = true
 cxx-qt.workspace = true

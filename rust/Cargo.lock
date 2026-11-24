@@ -123,6 +123,7 @@ dependencies = [
  "araeplay_queue",
  "araeplay_settings",
  "araeplay_store",
+ "araeplay_theme",
  "araeplay_types",
  "cxx",
  "cxx-qt",

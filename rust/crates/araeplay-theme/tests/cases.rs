@@ -1,12 +1,15 @@
 //! The test cases of the C++ tests `tst_hct` and `tst_dynamiccolors`, ported to Rust.
 //! The C++ tests stay and call the same code through cxx.
 
+use std::collections::HashMap;
+
 use araeplay_theme::dynamic::{CONTROL_CONTRAST, MAX_DISABLED_FADE, TEXT_CONTRAST};
 use araeplay_theme::ffi::{ColorSet, Scheme};
 use araeplay_theme::hct::{blue, green, red, rgb};
 use araeplay_theme::{
-    contrast_ratio, faded_text, hct_from_rgb, meets_contrast, palette_from_image,
-    palette_from_source, relative_luminance, rgb_from_hct, source_colour, tone_of, with_contrast,
+    contrast_ratio, faded_text, hct_from_rgb, kde_file_content, kde_palette, meets_contrast,
+    palette_from_image, palette_from_source, relative_luminance, rgb_from_hct, source_colour,
+    tone_of, with_contrast,
 };
 
 fn angle_between(first: f64, second: f64) -> f64 {
@@ -445,4 +448,142 @@ fn a_broken_scheme_fails_the_check() {
     broken.disabled_fade = 0.0;
     broken.window.text = broken.window.background;
     assert!(!meets_contrast(&broken));
+}
+
+// tst_kdecolorscheme
+
+fn parse_ini(text: &str) -> HashMap<String, HashMap<String, String>> {
+    let mut sections: HashMap<String, HashMap<String, String>> = HashMap::new();
+    let mut current = String::new();
+    for line in text.lines() {
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(group) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+            current = group.to_owned();
+            sections.entry(current.clone()).or_default();
+        } else if let Some((key, value)) = line.split_once('=') {
+            sections
+                .entry(current.clone())
+                .or_default()
+                .insert(key.to_owned(), value.to_owned());
+        }
+    }
+    sections
+}
+
+#[test]
+fn file_has_every_set_and_the_effects() {
+    let palette = palette_from_source(rgb(200, 60, 40)).expect("a palette");
+    let content = kde_file_content(&palette.dark, "test");
+    let sections = parse_ini(&content);
+
+    let general = sections.get("General").expect("[General]");
+    assert_eq!(general.get("ColorScheme").map(String::as_str), Some("test"));
+    assert_eq!(general.get("Name").map(String::as_str), Some("test"));
+
+    for set in [
+        "View",
+        "Window",
+        "Button",
+        "Selection",
+        "Tooltip",
+        "Complementary",
+        "Header",
+    ] {
+        let group = format!("Colors:{set}");
+        let entries = sections
+            .get(&group)
+            .unwrap_or_else(|| panic!("missing {group}"));
+        for key in [
+            "BackgroundNormal",
+            "BackgroundAlternate",
+            "BackgroundActive",
+            "BackgroundLink",
+            "BackgroundVisited",
+            "BackgroundNegative",
+            "BackgroundNeutral",
+            "BackgroundPositive",
+            "ForegroundNormal",
+            "ForegroundInactive",
+            "ForegroundActive",
+            "ForegroundLink",
+            "ForegroundVisited",
+            "ForegroundNegative",
+            "ForegroundNeutral",
+            "ForegroundPositive",
+            "DecorationFocus",
+            "DecorationHover",
+        ] {
+            assert!(entries.contains_key(key), "{set} missing {key}");
+        }
+    }
+
+    let expected = palette.dark.window.background;
+    let expected_rgb = format!("{},{},{}", red(expected), green(expected), blue(expected));
+    assert_eq!(
+        sections["Colors:Window"]
+            .get("BackgroundNormal")
+            .map(String::as_str),
+        Some(expected_rgb.as_str())
+    );
+    let contrast_amount: f64 = sections["ColorEffects:Disabled"]["ContrastAmount"]
+        .parse()
+        .expect("ContrastAmount is a float");
+    assert!(contrast_amount > 0.0);
+    assert_eq!(
+        sections["ColorEffects:Inactive"]
+            .get("Enable")
+            .map(String::as_str),
+        Some("false")
+    );
+}
+
+#[test]
+fn same_scheme_gives_same_file() {
+    let palette = palette_from_source(rgb(30, 120, 200)).expect("a palette");
+    assert_eq!(
+        kde_file_content(&palette.light, "a"),
+        kde_file_content(&palette.light, "a")
+    );
+    assert_ne!(
+        kde_file_content(&palette.light, "a"),
+        kde_file_content(&palette.dark, "a")
+    );
+}
+
+#[test]
+fn palette_follows_the_scheme() {
+    let palette = palette_from_source(rgb(30, 120, 200)).expect("a palette");
+    let result = kde_palette(&palette.dark);
+    assert_eq!(result.window, palette.dark.window.background);
+    assert_eq!(result.window_text, palette.dark.window.text);
+    assert_eq!(result.base, palette.dark.view.background);
+    assert_eq!(
+        result.alternate_base,
+        palette.dark.view.alternate_background
+    );
+    assert_eq!(result.text, palette.dark.view.text);
+    assert_eq!(result.placeholder_text, palette.dark.view.secondary_text);
+    assert_eq!(result.button, palette.dark.button.background);
+    assert_eq!(result.button_text, palette.dark.button.text);
+    assert_eq!(result.highlight, palette.dark.selection.background);
+    assert_eq!(result.highlighted_text, palette.dark.selection.text);
+    assert_eq!(result.link, palette.dark.window.link);
+    assert_eq!(result.link_visited, palette.dark.window.visited_link);
+    assert_eq!(result.tooltip_base, palette.dark.tooltip.background);
+    assert_eq!(result.tooltip_text, palette.dark.tooltip.text);
+    assert_eq!(result.bright_text, palette.dark.window.text);
+    assert_ne!(result.disabled_window_text, result.window_text);
+    assert_ne!(result.disabled_text, result.text);
+    assert_ne!(result.disabled_button_text, result.button_text);
+    assert_eq!(
+        result.disabled_window_text,
+        faded_text(
+            palette.dark.window.text,
+            palette.dark.window.background,
+            palette.dark.disabled_fade
+        )
+    );
+    assert_eq!(result.to_array().len(), 18);
 }

@@ -40,10 +40,20 @@ mod ffi {
         type SchemeWriter;
         unsafe fn newSchemeWriter() -> *mut SchemeWriter;
         unsafe fn deleteSchemeWriter(writer: *mut SchemeWriter);
-        unsafe fn applyScheme(writer: *mut SchemeWriter, source: u32, dark: bool);
+        unsafe fn applyScheme(
+            writer: *mut SchemeWriter,
+            file_content: &[u8],
+            palette_roles: &[u32],
+        );
         unsafe fn restoreScheme(writer: *mut SchemeWriter);
         fn systemColourSchemeIsDark() -> bool;
-        fn coverSourceColour(file: &QString, data: &[u8]) -> i64;
+        fn decodeCoverSample(
+            file: &QString,
+            data: &[u8],
+            max_side: u32,
+            width: &mut u32,
+            height: &mut u32,
+        ) -> Vec<u8>;
     }
 
     #[auto_cxx_name]
@@ -290,12 +300,15 @@ impl DynamicTheme {
         if writer.is_null() {
             return;
         }
-        let dark = object.state.dark();
-        let source = object.state.palette().map(|palette| palette.source);
+        let scheme = object.state.scheme();
         // SAFETY: the writer lives as long as the object. The GUI thread uses it.
         unsafe {
-            match source {
-                Some(source) => ffi::applyScheme(writer, source, dark),
+            match scheme {
+                Some(scheme) => {
+                    let content = araeplay_theme::kde::file_content(scheme, "araeplay");
+                    let roles = araeplay_theme::kde::palette(scheme).to_array();
+                    ffi::applyScheme(writer, content.as_bytes(), &roles);
+                }
                 None => ffi::restoreScheme(writer),
             }
         }
@@ -328,6 +341,23 @@ impl DynamicTheme {
     }
 }
 
+/// Decode the cover image in Qt and score its source colour in `araeplay_theme`. -1 when the image has no clear colour.
+fn sample_source_colour(file: &QString, data: &[u8]) -> i64 {
+    let mut width = 0_u32;
+    let mut height = 0_u32;
+    let rgba = ffi::decodeCoverSample(
+        file,
+        data,
+        araeplay_theme::dynamic::SAMPLE_SIDE,
+        &mut width,
+        &mut height,
+    );
+    if rgba.is_empty() {
+        return -1;
+    }
+    araeplay_theme::source_colour(&rgba, width as usize, height as usize).map_or(-1, i64::from)
+}
+
 /// The source colour of a cover. A file of the cache is read first (the cover of a size, no request). Else one request of the core.
 /// `None` when the cover is not there.
 fn fetch_source(core: &araeplay_core::Core, key: &str) -> Option<i64> {
@@ -338,9 +368,9 @@ fn fetch_source(core: &araeplay_core::Core, key: &str) -> Option<i64> {
         .ok()
         .flatten();
         if let Some(file) = file {
-            return Some(ffi::coverSourceColour(&QString::from(file.as_str()), &[]));
+            return Some(sample_source_colour(&QString::from(file.as_str()), &[]));
         }
     }
     let bytes = block_on_core(core.cover_art(key.to_owned(), REQUEST_SIZE, true)).ok()?;
-    Some(ffi::coverSourceColour(&QString::default(), &bytes))
+    Some(sample_source_colour(&QString::default(), &bytes))
 }

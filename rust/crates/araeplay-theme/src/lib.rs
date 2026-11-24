@@ -8,6 +8,7 @@ use araeplay_cxx_unify as _;
 
 pub mod dynamic;
 pub mod hct;
+pub mod kde;
 
 pub use dynamic::{
     faded_text, meets_contrast, palette_from_image, palette_from_source, source_colour,
@@ -15,6 +16,7 @@ pub use dynamic::{
 pub use hct::{
     contrast_ratio, hct_from_rgb, relative_luminance, rgb_from_hct, tone_of, with_contrast,
 };
+pub use kde::{file_content as kde_file_content, palette as kde_palette};
 
 #[cxx::bridge(namespace = "araeplay::theme")]
 pub mod ffi {
@@ -66,6 +68,29 @@ pub mod ffi {
         pub dark: Scheme,
     }
 
+    /// The Qt application palette roles for one scheme, as 0xAARRGGBB values.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+    pub struct QtPalette {
+        pub window: u32,
+        pub window_text: u32,
+        pub base: u32,
+        pub alternate_base: u32,
+        pub text: u32,
+        pub placeholder_text: u32,
+        pub button: u32,
+        pub button_text: u32,
+        pub highlight: u32,
+        pub highlighted_text: u32,
+        pub link: u32,
+        pub link_visited: u32,
+        pub tooltip_base: u32,
+        pub tooltip_text: u32,
+        pub bright_text: u32,
+        pub disabled_window_text: u32,
+        pub disabled_text: u32,
+        pub disabled_button_text: u32,
+    }
+
     extern "Rust" {
         fn hct_from_rgb(rgb: u32) -> Hct;
         fn rgb_from_hct(hue: f64, chroma: f64, tone: f64) -> u32;
@@ -75,6 +100,8 @@ pub mod ffi {
         fn with_contrast(colour: u32, background: u32, minimum_ratio: f64) -> u32;
         fn faded_text(text: u32, background: u32, fade: f64) -> u32;
         fn meets_contrast(scheme: &Scheme) -> bool;
+        fn kde_file_content(scheme: &Scheme, name: &str) -> String;
+        fn kde_palette(scheme: &Scheme) -> QtPalette;
         /// Fill `palette` and return true, or return false when the source has no palette.
         fn palette_from_source_into(source: u32, palette: &mut Palette) -> bool;
         /// Fill `source` and return true, or return false when the image has no source colour.

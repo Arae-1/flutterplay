@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-// The Qt parts of the Rust object DynamicTheme (QML name DynamicTheme). The rules are in araeplay_desktop_logic::dynamic_theme. The
-// functions are in dynamictheme.cpp, which the crate araeplay_desktop compiles, because they use the headers that cxx-qt writes.
-//
-// The colour scheme file and the palette come from the C++ class KdeColorScheme (src/core/theme). That code moves to Rust with the
-// removal of src/core (slice S32).
+// The Qt parts of the Rust object DynamicTheme (QML name DynamicTheme). The rules are in araeplay_desktop_logic::dynamic_theme and
+// the colour scheme calculation/formatting is in araeplay_theme. The functions are in dynamictheme.cpp, which the crate
+// araeplay_desktop compiles.
 
 #include "rust/cxx.h"
 
@@ -17,8 +15,9 @@ namespace Araeplay::Shim
 {
 class SchemeWriter;
 
-/// The source colour of a cover: the file when it is set, else the image data. -1 when the image has no clear colour.
-int64_t coverSourceColour(const QString &file, ::rust::Slice<const uint8_t> data);
+/// Decode a cover image (from @p file when non-empty, else @p data), scale down to at most @p maxSide, and return RGBA8888 bytes
+/// with @p width and @p height set. Empty when the image cannot be read.
+::rust::Vec<uint8_t> decodeCoverSample(const QString &file, ::rust::Slice<const uint8_t> data, uint32_t maxSide, uint32_t &width, uint32_t &height);
 /// True when the system uses the dark colour scheme.
 bool systemColourSchemeIsDark();
 
@@ -26,8 +25,8 @@ bool systemColourSchemeIsDark();
 /// writer gives the system colours back when it is deleted.
 SchemeWriter *newSchemeWriter();
 void deleteSchemeWriter(SchemeWriter *writer);
-/// Apply the scheme of a source colour (light or dark, as the argument says).
-void applyScheme(SchemeWriter *writer, uint32_t source, bool dark);
+/// Apply a precomputed KDE `.colors` file and 18 positional ARGB palette roles (from `araeplay_theme::kde`).
+void applyScheme(SchemeWriter *writer, ::rust::Slice<const uint8_t> fileContent, ::rust::Slice<const uint32_t> paletteRoles);
 /// Give the system colours back.
 void restoreScheme(SchemeWriter *writer);
 } // namespace Araeplay::Shim
