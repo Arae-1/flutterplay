@@ -15,6 +15,7 @@
 #  - sortspec.h: the C++ value type sortSpec (data only, see the header).
 #  - streamformat.h: the field getters of Song and StreamInfo for the Rust object StreamFormat (header only).
 #  - enums.h: the enum names that QML sees (header only; used by src/ui/qmltypes.h).
+#  - groupmode.h: the enum GroupMode (header only; used by group/sessionstate.h, ui/shim/groupmeta.h, and src/ui/qmltypes.h).
 #  - shortcuts.{h,cpp}: the Qt calls of the Rust object AppShortcuts (key sequences, labels, the row map).
 #  - shortcutfile.{h,cpp} and shortcutstore.h: the group "Shortcuts" of the settings file, as the Rust object reads it.
 #  - visualiserfile.{h,cpp} and visualiserstore.h: the group "Visualiser" of the settings file, the colour parser, and the style names of the Rust object VisualiserController.

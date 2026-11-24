@@ -8,13 +8,13 @@
 #include "group/groupguesttransport.h"
 #include "group/sessionmessages.h"
 #include "group/sessionstate.h"
+#include "ui/shim/groupmode.h"
 
 #include <QMetaType>
 
 #include <cstdint>
 #include <memory>
 
-Q_DECLARE_METATYPE(Araeplay::GroupMode)
 Q_DECLARE_METATYPE(Araeplay::RepeatMode)
 Q_DECLARE_METATYPE(Araeplay::CommandResult)
 Q_DECLARE_METATYPE(Araeplay::Notice)

@@ -97,6 +97,7 @@
 #include "ui/shim/sortoptions.h"
 // The enum names that QML sees for the Rust objects.
 #include "ui/shim/enums.h"
+#include "ui/shim/groupmode.h"
 #include "core/library/librarymodel.h"
 #include "core/library/libraryservice.h"
 #include "ui/glue/annotations.h"
@@ -1276,10 +1277,7 @@ struct GroupBrowserForeign {
 };
 #endif
 
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GROUPMODE)
-// S23: the Rust class of GroupMode replaces the C++ class here.
-#else
-/// The values of the group mode (everyone controls, or the host controls). The values are the values of Araeplay::GroupMode.
+/// The values of the group mode (everyone controls, or the host controls). The values are the values of Araeplay::GroupMode (src/ui/shim/groupmode.h).
 class GroupModeValues : public QObject
 {
     Q_OBJECT
@@ -1293,7 +1291,6 @@ public:
     };
     Q_ENUM(Value)
 };
-#endif
 
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GROUPNOTIFIER)
 /// The notifier of the group events. The Rust object is the QML singleton "GroupNotifier"; the application makes it and sets it here.

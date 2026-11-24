@@ -8,6 +8,7 @@
 #include "araeplay_desktop/src/group_suggestions_model.cxxqt.h"
 
 #include "group/sessionstate.h"
+#include "ui/shim/groupmode.h"
 
 #include <QAbstractItemModel>
 

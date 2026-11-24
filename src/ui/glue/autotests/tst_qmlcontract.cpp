@@ -338,9 +338,6 @@ QSet<QString> rustTypes()
 #if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GROUPTEXT)
     names.insert(QStringLiteral("GroupText"));
 #endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GROUPMODE)
-    names.insert(QStringLiteral("GroupModeValues"));
-#endif
     return names;
 }
 } // namespace

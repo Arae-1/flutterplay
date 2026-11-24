@@ -26,7 +26,6 @@ Q_DECLARE_METATYPE(Araeplay::CommandResult)
 Q_DECLARE_METATYPE(Araeplay::Notice)
 Q_DECLARE_METATYPE(Araeplay::Suggestion)
 Q_DECLARE_METATYPE(Araeplay::SuggestionEnd)
-Q_DECLARE_METATYPE(Araeplay::GroupMode)
 
 namespace
 {
