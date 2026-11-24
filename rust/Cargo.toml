@@ -18,6 +18,10 @@ opt-level = 3
 [profile.dev.package.poly1305]
 opt-level = 3
 
+# rustc 1.100.0 panics in mono_reachable_reverse_postorder when compiling mdns-sd 0.22.0 at opt-level = 3.
+[profile.release.package.mdns-sd]
+opt-level = 2
+
 [workspace.dependencies]
 cxx = "=1.0.205"
 cxx-qt = "=0.10.0"
