@@ -250,6 +250,8 @@ private Q_SLOTS:
         QSignalSpy finished(f.timer.get(), &SleepTimer::finished);
         f.timer->start(650ms);
         QTRY_VERIFY_WITH_TIMEOUT(f.timer->isFading(), 5'000);
+        // The first step of the fade can still be at full volume. Wait for a lower step.
+        QTRY_VERIFY_WITH_TIMEOUT(!volumes.isEmpty() && volumes.last() < 70.0, 5'000);
         QVERIFY(volumes.last() < 70.0);
 
         f.playback.controller()->pause();
