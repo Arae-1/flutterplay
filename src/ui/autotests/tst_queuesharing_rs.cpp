@@ -4,26 +4,34 @@
 // names of tst_uiqueue.cpp. The core runs on the fake server, as in the application. The rules of the import are in
 // araeplay_desktop_logic::queue_sharing (with its own tests) and in the core (Core::share_lookup, with its own tests).
 //
-// The cases that use the menu, the dialog, or the clipboard of the window need the QML window in rust mode. They are QSKIP until S29.
-// The host of the group case is a device of the C++ group code (CppDevice): the Rust objects have one core in the process.
+// The cases that use the menu, the dialog, or the cover of the window use the Rust window (RustUiApp in uifixture.h). The core of such a
+// case is the core of the window. The host of the group case is a device of the C++ group code (CppDevice): the Rust objects have one core
+// in the process.
 //
 // DIFFERENCES: copyQueueCodePutsTheIdsOnTheClipboardAndShowsAMessage checks the code of the queue; the clipboard and the message are the
-// menu action of the window (S29). The Rust object answers a lookup on the Qt thread, so the checks wait (QTRY) for the state.
+// menu action of the window, which the window cases of this file check. The Rust object answers a lookup on the Qt thread, so the checks wait (QTRY) for the state.
+#include "uifixture.h"
+
 #include "araeplay_desktop/src/backend.cxxqt.h"
 #include "araeplay_desktop/src/group_playback.cxxqt.h"
 #include "ui/autotests/groupdevice.h"
 #include "araeplay_desktop/src/playback.cxxqt.h"
+#include "araeplay_desktop/src/play_queue_model.cxxqt.h"
 #include "araeplay_desktop/src/queue_sharing.cxxqt.h"
 #include "araeplay_desktop/src/testing.cxx.h"
 #include "core/queue/queuecode.h"
 #include "testing/fakenavidrome.h"
 #include "testing/metaobjectdump.h"
 
+#include <KIconTheme>
 #include <KLocalizedString>
 
+#include <QApplication>
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QQuickItem>
+#include <QQuickStyle>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -59,6 +67,16 @@ QList<QVariant> songVariants(const QList<Song> &songs)
     return list;
 }
 
+/// Songs with an id and a length, as the window case needs them: the songs "s0-0-0" to "s0-0-(count - 1)".
+QList<Song> makeSongs(int count, qint64 durationMs)
+{
+    QList<Song> songs;
+    for (int i = 0; i < count; ++i) {
+        songs.append(makeSong(i, durationMs));
+    }
+    return songs;
+}
+
 /// The code of a list of ids (the code that the queue export makes).
 QString codeOf(const QStringList &ids)
 {
@@ -90,7 +108,14 @@ class TestQueueSharingRs : public QObject
 private:
     QTemporaryDir m_data;
     QTemporaryDir m_cache;
+    QTemporaryDir m_config;
     ::rust::Box<TestWallet> m_wallet = new_test_wallet();
+
+    /// The settings file of a window case.
+    QString windowConfig(const char *name) const
+    {
+        return m_config.filePath(QString::fromLatin1(name));
+    }
 
     struct Fixture {
         std::unique_ptr<Backend> session;
@@ -138,7 +163,35 @@ private Q_SLOTS:
 
     void theQueueMenuHasTheShareEntriesAndTheyNeedASong()
     {
-        QSKIP("needs S29: the share menu is a QML menu of the window in rust mode");
+        RustUiApp fixture(windowConfig("sharemenu"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(fixture.activate());
+        fixture.window->resize(1000, 700);
+        RustWindow::showQueue(fixture);
+        QQuickItem *button = RustWindow::itemNamed(fixture.window, QStringLiteral("queueMenuButton"));
+        QVERIFY(button);
+        QObject *menu = button->findChild<QObject *>(QStringLiteral("queueShareMenu"));
+        QVERIFY(menu);
+        QObject *copy = RustWindow::menuItemNamed(fixture.engine, menu, QStringLiteral("queueCopyCodeItem"));
+        QObject *saveItem = RustWindow::menuItemNamed(fixture.engine, menu, QStringLiteral("queueSaveFileItem"));
+        QObject *load = RustWindow::menuItemNamed(fixture.engine, menu, QStringLiteral("queueLoadItem"));
+        QVERIFY(copy && saveItem && load);
+        QCOMPARE(copy->property("text").toString(), QStringLiteral("Copy queue code"));
+        QCOMPARE(saveItem->property("text").toString(), QStringLiteral("Save queue to file…"));
+        QCOMPARE(load->property("text").toString(), QStringLiteral("Load queue code or file…"));
+        QVERIFY(!copy->property("enabled").toBool());
+        QVERIFY(!saveItem->property("enabled").toBool());
+        QVERIFY(load->property("enabled").toBool());
+
+        RustWindow::feedQueue(makeSongs(3, 60'000), 0);
+        QTRY_VERIFY(copy->property("enabled").toBool());
+        QVERIFY(saveItem->property("enabled").toBool());
+
+        RustWindow::clickItem(fixture.window, button);
+        QTRY_VERIFY(menu->property("visible").toBool());
+        QTest::qWait(300);
+        QVERIFY(RustWindow::saveWindowImage(fixture.window, QStringLiteral("share-menu")));
     }
 
     void copyQueueCodePutsTheIdsOnTheClipboardAndShowsAMessage()
@@ -400,7 +453,49 @@ private Q_SLOTS:
 
     void theDialogReadsACodeShowsTheCountsAndAddsTheSongs()
     {
-        QSKIP("needs S29: the import dialog is a QML dialog of the window in rust mode");
+        RustUiApp fixture(windowConfig("sharedialog"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(fixture.activate());
+        fixture.window->resize(1000, 700);
+        RustWindow::showQueue(fixture);
+        QQuickWindow *window = fixture.window;
+        QQuickItem *button = RustWindow::itemNamed(window, QStringLiteral("queueMenuButton"));
+        QObject *menu = button->findChild<QObject *>(QStringLiteral("queueShareMenu"));
+        QObject *load = RustWindow::menuItemNamed(fixture.engine, menu, QStringLiteral("queueLoadItem"));
+        QVERIFY(QMetaObject::invokeMethod(load, "triggered"));
+        QTRY_VERIFY(RustWindow::itemNamed(window, QStringLiteral("queueCodeField")) && RustWindow::itemNamed(window, QStringLiteral("queueCodeField"))->isVisible());
+        QQuickItem *field = RustWindow::itemNamed(window, QStringLiteral("queueCodeField"));
+        QTest::qWait(600); // The dialog moves while it opens.
+
+        // A damaged code gives the error in the dialog, and the text stays.
+        field->setProperty("text", QStringLiteral("araeplay-queue:1:abcdef"));
+        QTRY_VERIFY(RustWindow::buttonWithText(window, QStringLiteral("Load")));
+        RustWindow::clickItem(window, RustWindow::buttonWithText(window, QStringLiteral("Load")));
+        QTRY_VERIFY(RustWindow::itemNamed(window, QStringLiteral("queueImportError"))->isVisible());
+        QCOMPARE(RustWindow::itemNamed(window, QStringLiteral("queueImportError"))->property("text").toString(), QStringLiteral("This queue code is damaged. Copy it again from its source."));
+        QCOMPARE(field->property("text").toString(), QStringLiteral("araeplay-queue:1:abcdef"));
+        QTest::qWait(300);
+        QVERIFY(RustWindow::saveWindowImage(window, QStringLiteral("share-load-error")));
+
+        // A good code, with line breaks and quotes from a chat.
+        QString code = codeOf({QStringLiteral("s0-0-1"), QStringLiteral("s0-0-2"), QStringLiteral("gone")});
+        code.insert(20, QLatin1String("\r\n"));
+        field->setProperty("text", QString(QLatin1String("\"") + code + QLatin1String("\"\n")));
+        RustWindow::clickItem(window, RustWindow::buttonWithText(window, QStringLiteral("Load")));
+        QTRY_VERIFY(RustWindow::itemNamed(window, QStringLiteral("queueImportSummary"))->isVisible());
+        QVERIFY(RustWindow::itemNamed(window, QStringLiteral("queueImportSummary"))->property("text").toString().startsWith(QStringLiteral("2 songs · ")));
+        QCOMPARE(RustWindow::itemNamed(window, QStringLiteral("queueImportMissing"))->property("text").toString(), QStringLiteral("1 song is not available on this server."));
+        QVERIFY(RustWindow::buttonWithText(window, QStringLiteral("Replace the queue")));
+        QVERIFY(RustWindow::buttonWithText(window, QStringLiteral("Add next")));
+        QVERIFY(RustWindow::buttonWithText(window, QStringLiteral("Add to end")));
+        QTest::qWait(300);
+        QVERIFY(RustWindow::saveWindowImage(window, QStringLiteral("share-import")));
+
+        RustWindow::clickItem(window, RustWindow::buttonWithText(window, QStringLiteral("Add to end")));
+        QTRY_COMPARE(prop<int>(fixture.queueObject(), "count"), 2);
+        QTRY_VERIFY(RustWindow::hasText(window, QStringLiteral("Added 2 songs. 1 was not available on this server.")));
+        QTRY_VERIFY(!RustWindow::itemNamed(window, QStringLiteral("queueImportSummary")) || !RustWindow::itemNamed(window, QStringLiteral("queueImportSummary"))->isVisible());
     }
 
     void inAGroupTheImportFollowsTheRulesOfTheMode()
@@ -451,7 +546,63 @@ private Q_SLOTS:
 
     void aSongInAGroupWithoutCoverIdShowsTheCoverOfItsSongId()
     {
-        QSKIP("needs S29: the case reads the queue page and the cover of the window (queueTime, queueSummary, the cover request of the page)");
+        RustUiApp fixture(windowConfig("groupcover"));
+        // The engine of the window owns the provider.
+        auto *provider = new RustWindow::CountingCoverProvider;
+        QVERIFY(fixture.load(provider));
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(fixture.activate());
+        fixture.window->resize(1000, 700);
+        MemoryCredentialStore credentials;
+        CppDevice peer(fixture.server, credentials);
+        QVERIFY(peer.waitReady());
+        QVERIFY(peer.group()->host(QStringLiteral("Sam’s group"), QStringLiteral("Sam"), Araeplay::GroupMode::HostControl));
+        Song song = makeSong(1, 123'000);
+        song.coverArtId.clear(); // The group item has no cover art id.
+        peer.group()->add(song);
+        Song other = makeSong(2, 77'000);
+        other.coverArtId.clear();
+        peer.group()->add(other);
+        QObject *group = fixture.groupObject();
+        Rust::PlayQueueModel *queue = fixture.playback.getQueue();
+        invoke(group, "join", QStringLiteral("127.0.0.1"), peer.group()->port(), peer.group()->joinKey(), QStringLiteral("Robin"));
+        QVERIFY(QTest::qWaitFor([group]() { return prop<bool>(group, "inGroup"); }, 10'000));
+        QTRY_COMPARE(prop<int>(queue, "count"), 2);
+
+        // The song of the player has the length and the cover of the id of the song.
+        const Song first = queue->item(0).value<Song>();
+        QCOMPARE(first.durationMs, 123'000);
+        QCOMPARE(first.coverArtKey(), QStringLiteral("s0-0-1"));
+
+        RustWindow::showQueue(fixture);
+        QTRY_COMPARE(RustWindow::itemsNamed(fixture.window, QStringLiteral("queueTime")).size(), 2);
+        QStringList lengths;
+        for (QQuickItem *item : RustWindow::itemsNamed(fixture.window, QStringLiteral("queueTime"))) {
+            lengths.append(item->property("text").toString());
+        }
+        lengths.sort();
+        QCOMPARE(lengths, (QStringList{QStringLiteral("1:17"), QStringLiteral("2:03")}));
+        QQuickItem *summary = RustWindow::itemNamed(fixture.window, QStringLiteral("queueSummary"));
+        QTRY_COMPARE(summary->property("text").toString(), i18np("%1 song · %2 left", "%1 songs · %2 left", 2, QStringLiteral("0:03:20")));
+
+        // The server got the request with the song id, and the cover is in the cache.
+        QTRY_VERIFY(provider->ids().contains(QStringLiteral("s0-0-1")));
+        QTRY_VERIFY(provider->ids().contains(QStringLiteral("s0-0-2")));
+        QTRY_VERIFY(QFileInfo(RustWindow::coverCachePath(QStringLiteral("s0-0-1"), 64)).exists()
+                    || QFileInfo(RustWindow::coverCachePath(QStringLiteral("s0-0-1"), 128)).exists());
+        QVERIFY(RustWindow::saveWindowImage(fixture.window, QStringLiteral("queue-group")));
+
+        // The bar shows the cover of the current song too.
+        QVERIFY(peer.group()->queue()->rowCount() == 2);
+        fixture.settings.setQueueClockTimes(true);
+        QTest::qWait(300);
+        QVERIFY(RustWindow::saveWindowImage(fixture.window, QStringLiteral("queue-group-clock")));
+        fixture.settings.setSidePanelVisible(false);
+        QTest::qWait(500);
+        fixture.settings.setColumnWidth(QStringLiteral("SidePanel"), 240);
+        fixture.settings.setSidePanelVisible(true);
+        QTest::qWait(500);
+        QVERIFY(RustWindow::saveWindowImage(fixture.window, QStringLiteral("queue-group-narrow")));
     }
 
     void theContractOfQueueSharingStaysTheSame()
@@ -466,5 +617,15 @@ private Q_SLOTS:
     }
 };
 
-QTEST_MAIN(TestQueueSharingRs)
+int main(int argc, char *argv[])
+{
+    KIconTheme::initTheme();
+    QApplication app(argc, argv);
+    std::setlocale(LC_NUMERIC, "C"); // mpv needs the numeric locale "C".
+    QQuickStyle::setStyle(QStringLiteral("org.kde.desktop"));
+    QTEST_SET_MAIN_SOURCE_PATH
+    TestQueueSharingRs test;
+    return QTest::qExec(&test, argc, argv);
+}
+
 #include "tst_queuesharing_rs.moc"

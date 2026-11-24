@@ -4,6 +4,7 @@
 // The window of the application with a fake server, for the tests of the user interface.
 // The fixture uses only the fake server. No test talks to a real server.
 
+#include "core/api/records.h"
 #include "core/player/clicktrack.h"
 #include "core/theme/dynamiccolors.h"
 #include "testing/fakediscovery.h"
@@ -68,9 +69,15 @@
 
 #include <KLocalizedQmlContext>
 
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
+#include <QJSValue>
+#include <QMutex>
+#include <QMutexLocker>
 #include <QQmlApplicationEngine>
 #include <QQmlIncubator>
+#include <QQuickItem>
 #include <QQuickWindow>
 #include <QTemporaryDir>
 #include <QTest>
@@ -736,4 +743,166 @@ inline void cppOnlySetScheduleClock(QObject *schedule, qint64 epochMs)
     }
 #endif
 }
+
+#if ARAEPLAY_UI_RUST
+// The window steps of the Rust tests. A test reads the items of the window by their object names, and it feeds the queue of the core.
+// The helpers are in the namespace RustWindow, so their names do not clash with the helpers of a test file.
+namespace RustWindow
+{
+/// The items below an item, in the order of the tree.
+inline QList<QQuickItem *> itemsBelow(QQuickItem *root)
+{
+    QList<QQuickItem *> items;
+    for (QQuickItem *child : root->childItems()) {
+        items.append(child);
+        items.append(itemsBelow(child));
+    }
+    return items;
+}
+
+/// The first item of the window with an object name, or null.
+inline QQuickItem *itemNamed(QQuickWindow *window, const QString &name)
+{
+    for (QQuickItem *item : itemsBelow(window->contentItem())) {
+        if (item->objectName() == name) {
+            return item;
+        }
+    }
+    return nullptr;
+}
+
+/// The visible items of the window with an object name.
+inline QList<QQuickItem *> itemsNamed(QQuickWindow *window, const QString &name)
+{
+    QList<QQuickItem *> result;
+    for (QQuickItem *item : itemsBelow(window->contentItem())) {
+        if (item->objectName() == name && item->isVisible()) {
+            result.append(item);
+        }
+    }
+    return result;
+}
+
+/// The visible button with a text.
+inline QQuickItem *buttonWithText(QQuickWindow *window, const QString &text)
+{
+    for (QQuickItem *item : itemsBelow(window->contentItem())) {
+        if (item->isVisible() && item->metaObject()->indexOfProperty("text") >= 0 && item->property("text").toString() == text
+            && item->metaObject()->indexOfSignal("clicked()") >= 0) {
+            return item;
+        }
+    }
+    return nullptr;
+}
+
+/// True when a visible item of the window has the text.
+inline bool hasText(QQuickWindow *window, const QString &text)
+{
+    for (QQuickItem *item : itemsBelow(window->contentItem())) {
+        if (item->isVisible() && item->property("text").toString() == text) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/// A click in the middle of an item.
+inline void clickItem(QQuickWindow *window, QQuickItem *item)
+{
+    const QPoint point = item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint();
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, point);
+}
+
+/// The item of a menu with an object name. The items of a menu are not children of the menu in the tree of objects.
+inline QObject *menuItemNamed(QQmlApplicationEngine &engine, QObject *menu, const QString &name)
+{
+    const QJSValue find = engine.evaluate(QStringLiteral(
+        "(function(menu, name) {"
+        "  for (var i = 0; i < menu.count; ++i) {"
+        "    if (menu.itemAt(i).objectName === name) { return menu.itemAt(i); }"
+        "  }"
+        "  return null;"
+        "})"));
+    return find.call({engine.newQObject(menu), name}).toQObject();
+}
+
+/// Show the queue in the side panel, as the user does.
+inline void showQueue(RustUiApp &fixture)
+{
+    fixture.settings.setSidePanelModule(QStringLiteral("queue"));
+    fixture.settings.setSidePanelVisible(true);
+    QTest::qWait(500);
+}
+
+/// Save the window as a PNG file in the folder of ARAEPLAY_SHOT_DIR. Nothing is saved when the variable is empty. Returns false on a failed save.
+inline bool saveWindowImage(QQuickWindow *window, const QString &name)
+{
+    const QString directory = qEnvironmentVariable("ARAEPLAY_SHOT_DIR");
+    if (directory.isEmpty()) {
+        return true;
+    }
+    QDir().mkpath(directory);
+    QTest::qWait(500);
+    return window->grabWindow().save(QDir(directory).filePath(name + QStringLiteral(".png")));
+}
+
+/// Show the songs in the view of the queue, with the row "current" as the current row. The feed of the core sends the songs, the current
+/// row, the shuffle, and the play order "upcoming". The default play order is the rows after the current row. Returns the play order.
+inline QList<int> feedQueue(const QList<Song> &songs, int current, bool shuffle = false, const QList<int> &upcoming = {})
+{
+    QList<int> order = upcoming;
+    if (order.isEmpty()) {
+        for (int row = current + 1; row < songs.size(); ++row) {
+            order.append(row);
+        }
+    }
+    QStringList items;
+    for (const Song &song : songs) {
+        items.append(QStringLiteral("%1:%2").arg(song.id).arg(song.durationMs));
+    }
+    const std::string spec = items.join(QLatin1Char(',')).toStdString();
+    Testing::play_queue_feed_reset(::rust::Str(spec));
+    Testing::play_queue_feed_player(current, shuffle, 0);
+    QStringList texts;
+    for (const int row : order) {
+        texts.append(QString::number(row));
+    }
+    const std::string rows = texts.join(QLatin1Char(',')).toStdString();
+    Testing::play_queue_feed_order(::rust::Str(rows));
+    return order;
+}
+
+/// The cache file of a cover for a size. The file is in the cache of the core.
+inline QString coverCachePath(const QString &id, int size)
+{
+    const QByteArray bytes = id.toUtf8();
+    const ::rust::String raw = Testing::cover_cache_path(::rust::Str(bytes.constData(), static_cast<size_t>(bytes.size())), size);
+    return QString::fromUtf8(raw.data(), static_cast<qsizetype>(raw.size()));
+}
+
+/// A cover provider that counts the requests for images, and gives them to the real provider.
+class CountingCoverProvider : public CoverArtProvider
+{
+public:
+    QQuickImageResponse *requestImageResponse(const QString &id, const QSize &requestedSize) override
+    {
+        {
+            const QMutexLocker locker(&m_mutex);
+            m_ids.append(id);
+        }
+        return CoverArtProvider::requestImageResponse(id, requestedSize);
+    }
+
+    QStringList ids() const
+    {
+        const QMutexLocker locker(&m_mutex);
+        return m_ids;
+    }
+
+private:
+    mutable QMutex m_mutex;
+    QStringList m_ids;
+};
+} // namespace RustWindow
+#endif
 } // namespace Araeplay

@@ -216,7 +216,7 @@ private Q_SLOTS:
         QVERIFY(!f.scrobbler->property("privateMode").toBool());
         f.scrobbler->setPrivateMode(true);
         f.scrobbler->setEnabled(false);
-        QSKIP("needs AppSettings: the Rust settings object (S11) does not bind the Rust scrobbler yet, so the remembered values cannot be read back");
+        QSKIP("needs AppSettings: this file has no Rust AppSettings, and the Rust bindScrobbler keeps only a pointer, so the remembered values cannot be read back");
     }
 
     void nowPlayingGoesOutWhenTheSongStartsWithTheTimeOfTheStart()

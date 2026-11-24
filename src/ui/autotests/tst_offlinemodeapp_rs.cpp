@@ -24,7 +24,8 @@
 //    cases keep the default (restore) and the first apps switch it off before the connect.
 //
 // SKIPPED PARTS (each case runs its other checks first and then ends with QSKIP):
-//  - theManualChoiceStaysAcrossARestart: the manual choice is stored in AppSettings (S11). The Rust core always starts online.
+//  - theManualChoiceStaysAcrossARestart: the manual choice is kept by the Rust AppSettings (S11). The fixture of this file has only the
+//    C++ AppSettings (offlineapp.h), so a restart cannot read the choice back.
 #include "araeplay_desktop/src/cover.cxx.h"
 #include "araeplay_desktop/src/group_playback.cxxqt.h"
 #include "araeplay_desktop/src/play_queue_model.cxxqt.h"
@@ -279,7 +280,7 @@ private Q_SLOTS:
         QVERIFY(!app->mode().getManualOffline());
         QTRY_VERIFY_WITH_TIMEOUT(server.hits(QStringLiteral("/rest/getScanStatus")) > 0, kLongWait);
 
-        QSKIP("the manual choice is stored in AppSettings (S11): the Rust core starts online, so the restart and settings.manualOffline() cannot be checked");
+        QSKIP("the manual choice is kept by the Rust AppSettings (S11): the fixture of this file has only the C++ AppSettings, so the restart cannot read the choice back");
     }
 
     void theStartWithTheServerDownUsesTheCachedLibrary()
