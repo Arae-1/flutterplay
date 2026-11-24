@@ -392,6 +392,8 @@ private Q_SLOTS:
     {
         UiFixture fixture(configFile("schedule"));
         QVERIFY(fixture.load());
+        // The core sends its own first state after it starts. The fed state must come after that state, so wait for the server first.
+        QVERIFY(fixture.connectToServer());
         QObject *schedule = scheduleOf(fixture);
         const QDateTime start(QDate(2026, 11, 7), QTime(21, 0, 0));
         cppOnlySetScheduleClock(schedule, start.toMSecsSinceEpoch());
@@ -421,6 +423,8 @@ private Q_SLOTS:
     {
         UiFixture fixture(configFile("shuffle"));
         QVERIFY(fixture.load());
+        // The core sends its own first state after it starts. The fed state must come after that state, so wait for the server first.
+        QVERIFY(fixture.connectToServer());
         QObject *schedule = scheduleOf(fixture);
         QObject *queue = fixture.queueObject();
         const QList<int> order = setViewQueue(queue, {makeSong(0, 10'000), makeSong(1, 20'000), makeSong(2, 40'000), makeSong(3, 80'000)}, 0, true,
@@ -440,6 +444,8 @@ private Q_SLOTS:
     {
         UiFixture fixture(configFile("unknown"));
         QVERIFY(fixture.load());
+        // The core sends its own first state after it starts. The fed state must come after that state, so wait for the server first.
+        QVERIFY(fixture.connectToServer());
         QObject *schedule = scheduleOf(fixture);
         setViewQueue(fixture.queueObject(), {makeSong(0, 60'000), makeSong(1, 0)}, 0);
         QTRY_VERIFY(!prop<bool>(schedule, "lengthsComplete"));
@@ -830,7 +836,8 @@ private Q_SLOTS:
             data.append(char((sum >> shift) & 0xFF));
         }
         data += qCompress(payload, 9);
-        QVERIFY(!invokeR<bool>(sharing, "load", QStringLiteral("araeplay-queue:1:") + QString::fromLatin1(data.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals))));
+        // The sum is a QString, not a QStringBuilder: the call finds the method by the type of the argument.
+        QVERIFY(!invokeR<bool>(sharing, "load", QString(QStringLiteral("araeplay-queue:1:") + QString::fromLatin1(data.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals)))));
         QCOMPARE(prop<QString>(sharing, "errorText"), QStringLiteral("This queue code contains a song that is not valid."));
         QCOMPARE(fixture.server.hits(QStringLiteral("/rest/getSong")), 0);
         // A good code after an error works.
