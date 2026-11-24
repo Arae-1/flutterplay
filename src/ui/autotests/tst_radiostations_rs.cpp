@@ -292,6 +292,8 @@ private Q_SLOTS:
 
         QVERIFY(f.session->offlineModeOf()->setManualOffline(true));
         QTRY_VERIFY_WITH_TIMEOUT(f.session->offlineModeOf()->getOffline(), 10'000);
+        // A station read that started before offline mode must reach the server first.
+        QTRY_VERIFY_WITH_TIMEOUT(!radio.property("loading").toBool(), waitMs);
         server.clearHits();
 
         QSignalSpy errors(&radio, &Rust::RadioStations::errorOccurred);
