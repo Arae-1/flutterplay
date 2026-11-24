@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/shim/records.h"
 
-#include "core/api/records.h"
-#include "core/player/streaminfo.h"
+#include "ui/shim/recordsdata.h"
+#include "ui/shim/streaminfo.h"
 
 #include <QMetaProperty>
 

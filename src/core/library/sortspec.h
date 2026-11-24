@@ -2,10 +2,9 @@
 #pragma once
 
 #include "core/api/records.h"
+#include "ui/shim/sortspec.h"
 
 #include <QList>
-#include <QMetaType>
-#include <QObject>
 #include <QString>
 #include <QStringList>
 
@@ -13,27 +12,6 @@
 
 namespace Araeplay
 {
-/// A sort order of a list: a field name and a direction. C++ and QML share this type.
-/// An empty field means "the default order". An unknown field also gives the default order of the list.
-/// The ascending order is the natural order of the field: A to Z, small to large, old to new.
-/// The items that have no value (a year of 0, no date) come last in both directions.
-/// Items that are equal in the field keep a fixed order, so a list never changes order between two reads.
-struct SortSpec {
-    Q_GADGET
-    Q_PROPERTY(QString field MEMBER field)
-    Q_PROPERTY(bool descending MEMBER descending)
-
-public:
-    QString field;
-    bool descending = false;
-
-    bool isEmpty() const
-    {
-        return field.isEmpty();
-    }
-
-    friend bool operator==(const SortSpec &, const SortSpec &) = default;
-};
 
 /// The kinds of list that keep one saved sort order each.
 enum class SortList {
@@ -102,5 +80,3 @@ SortSpec effectiveSort(SortContext context, const SortSpec &saved);
 /// the order of the library query for the same field. The field "relevance" keeps the order of the list (the descending order reverses it).
 void sortSongs(QList<Song> &songs, const SortSpec &spec);
 } // namespace Araeplay
-
-Q_DECLARE_METATYPE(Araeplay::SortSpec)

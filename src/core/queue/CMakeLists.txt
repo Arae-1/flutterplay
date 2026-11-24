@@ -6,8 +6,7 @@ araeplay_add_module(queue
         playqueuesync.cpp
         queuecode.cpp
         shuffle.cpp
-        starttrace.cpp
-    PUBLIC_LIBS Araeplay::api Qt6::Core)
+    PUBLIC_LIBS Araeplay::api Araeplay::shim Qt6::Core)
 
 if(BUILD_TESTING)
     add_subdirectory(autotests)

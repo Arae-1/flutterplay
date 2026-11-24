@@ -15,7 +15,9 @@
 #  - sortspec.h: the C++ value type sortSpec (data only, see the header).
 #  - streamformat.h: the field getters of Song and StreamInfo for the Rust object StreamFormat (header only).
 #  - enums.h: the enum names that QML sees (header only; used by src/ui/qmltypes.h).
-#  - groupmode.h: the enum GroupMode (header only; used by group/sessionstate.h, ui/shim/groupmeta.h, and src/ui/qmltypes.h).
+#  - groupmode.h and groupdata.h: the plain group types and enums (header only; used by group/ headers, ui/shim/groupmeta.h, and src/ui/qmltypes.h).
+#  - recordsdata.h, streaminfo.h, liststatsdata.h: the plain data gadgets and enums (used by core/ headers and the shims).
+#  - starttrace.{h,cpp}: the song start trace.
 #  - shortcuts.{h,cpp}: the Qt calls of the Rust object AppShortcuts (key sequences, labels, the row map).
 #  - shortcutfile.{h,cpp} and shortcutstore.h: the group "Shortcuts" of the settings file, as the Rust object reads it.
 #  - visualiserfile.{h,cpp} and visualiserstore.h: the group "Visualiser" of the settings file, the colour parser, and the style names of the Rust object VisualiserController.
@@ -64,8 +66,14 @@ araeplay_add_module(shim
         windowactions.cpp
         offlinetexts.cpp
         offlinecontrollerparts.cpp
+        starttrace.cpp
+        recordsdata.h
+        streaminfo.h
+        sortspec.h
+        liststatsdata.h
+        groupdata.h
+        groupmode.h
     PUBLIC_LIBS
-        Araeplay::queue
         Qt6::Core
         Qt6::Gui
         Qt6::Quick

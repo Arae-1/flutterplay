@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "ui/shim/groupdata.h"
 #include "ui/shim/groupmode.h"
 
 #include <QList>
@@ -12,12 +13,6 @@
 
 namespace Araeplay
 {
-enum class RepeatMode : quint8 {
-    Off = 0,
-    All = 1,
-    One = 2,
-};
-
 /// The limits of the session. The host and the codec both enforce them.
 namespace SessionLimits
 {
@@ -36,21 +31,6 @@ inline constexpr qint64 maxSongDurationMs = 100LL * 3600 * 1000; ///< the length
 /// The window for conflicting transport commands of different members, in nanoseconds (DESIGN.md section 6.13).
 inline constexpr qint64 transportDebounceNs = 500'000'000;
 
-/// The song data that the UI shows. The member does not look it up on the server.
-struct SongInfo {
-    QString songId;
-    QString title;
-    QString artist;
-    QString album;
-    /// The length of the song in milliseconds, as the server of the device that put the song in the queue gave it. 0 when it is not known.
-    /// The seek bar shows this length. The length that the player finds in a stream is only an estimate when the server transcodes the song.
-    qint64 durationMs = 0;
-
-    bool operator==(const SongInfo &) const = default;
-    /// True when the id is not empty and all fields are inside the limits.
-    bool isValid() const;
-};
-
 /// A song that the host sends in the probe at the join (DESIGN.md section 6.13). The member looks it up on its own server.
 struct ProbeSample {
     QString songId;
@@ -66,15 +46,6 @@ struct QueueItem {
     QString addedBy; ///< name of the member that put the song in the queue
 
     bool operator==(const QueueItem &) const = default;
-};
-
-struct Suggestion {
-    quint64 suggestionId = 0;
-    quint32 memberId = 0;
-    QString memberName;
-    SongInfo song;
-
-    bool operator==(const Suggestion &) const = default;
 };
 
 struct MemberInfo {

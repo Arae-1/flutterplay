@@ -5,7 +5,7 @@
 // the Rust functions of the crate araeplay_desktop (module sort_options). The shim holds no rules. Its signatures are those of the C++
 // class Araeplay::SortOptions (src/ui/glue/sortoptions.h), so the contract (SortOptions.json) is the same. The class is compiled
 // by the crate araeplay_desktop (build.rs), because it calls the functions that cxx writes.
-#include "core/library/sortspec.h"
+#include "ui/shim/sortspec.h"
 
 #include <QObject>
 #include <QString>

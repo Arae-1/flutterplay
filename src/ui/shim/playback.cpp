@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/shim/playback.h"
 
-#include "core/api/records.h"
-#include "core/library/sortspec.h"
-#include "core/queue/starttrace.h"
+#include "ui/shim/recordsdata.h"
+#include "ui/shim/sortspec.h"
+#include "ui/shim/starttrace.h"
 
 #include <KLocalizedString>
 

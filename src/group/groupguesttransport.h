@@ -2,6 +2,7 @@
 #pragma once
 
 #include "group/peerwatchdog.h"
+#include "ui/shim/groupdata.h"
 
 #include <QByteArray>
 #include <QByteArrayView>
@@ -40,25 +41,7 @@ public:
     Q_ENUM(State)
 
     /// The reason why the connection ended.
-    enum class Error {
-        None, ///< the owner closed the connection
-        WrongKey,
-        HostFull,
-        Kicked,
-        SessionEnded,
-        ConnectionLost,
-        HandshakeTimeout,
-        VersionMismatch,
-        /// The host runs the handshake of another guest.
-        HostBusy,
-        /// The host does not accept new members.
-        JoinClosed,
-        /// The host or the guest sent a message that does not fit to the handshake.
-        HandshakeFailed,
-        /// The guest cannot make a connection to the address: nobody listens there, the address is wrong, or a firewall blocks it.
-        HostUnreachable,
-    };
-    Q_ENUM(Error)
+    using Error = GroupGuest::Error;
 
     struct Config {
         /// Random 16-byte ID of this install. An empty value gives a new random ID.

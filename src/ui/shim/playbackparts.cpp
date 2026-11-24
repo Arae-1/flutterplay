@@ -12,7 +12,7 @@
 #include "araeplay_desktop/src/queue_sharing.cxxqt.h"
 #include "araeplay_desktop/src/group_playback.cxxqt.h"
 
-#include "core/api/records.h"
+#include "ui/shim/recordsdata.h"
 
 // A cxx-qt object with Initialize has no constructor with a parent, so the parent is set after the make. Each maker also gives the object
 // the forwarder of its commands (the Rust side of the playback object) and, where the object takes updates, starts to take them.

@@ -18,9 +18,9 @@ mod ffi {
     // The gadgets of the C++ core. Opaque: the fields are read through the shim getters below.
     #[namespace = "Araeplay"]
     unsafe extern "C++" {
-        include!("core/api/records.h");
+        include!("ui/shim/recordsdata.h");
         type Song;
-        include!("core/player/streaminfo.h");
+        include!("ui/shim/streaminfo.h");
         type StreamInfo;
     }
 

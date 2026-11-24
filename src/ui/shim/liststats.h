@@ -3,7 +3,7 @@
 
 // Small parts of the statistics page that Rust cannot do: the local calendar (the start of a period), the translated texts, and the
 // makers of the gadgets of the statistics (TopArtistStat, TopAlbumStat, TopSongStat, DailyPlayCount). They hold no logic.
-#include "core/library/listeningstatsstore.h"
+#include "ui/shim/liststatsdata.h"
 
 #include <cstdint>
 

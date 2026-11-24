@@ -3,8 +3,8 @@
 
 // The fields of the gadgets Song and StreamInfo that the Rust object StreamFormat reads. The shim has no logic: each function gives one
 // field. The Rust side does not copy the layout of the gadgets.
-#include "core/api/records.h"
-#include "core/player/streaminfo.h"
+#include "ui/shim/recordsdata.h"
+#include "ui/shim/streaminfo.h"
 
 #include <QString>
 

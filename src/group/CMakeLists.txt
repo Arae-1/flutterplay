@@ -34,7 +34,6 @@ araeplay_add_module(group
         synchost.cpp
         syncplayer.cpp
         synctransportlink.cpp
-        ${PROJECT_SOURCE_DIR}/src/ui/shim/groupmode.h
     PUBLIC_LIBS
         Araeplay::player
         Araeplay::queue

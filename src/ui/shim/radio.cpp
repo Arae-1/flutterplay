@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/shim/radio.h"
 
-#include "core/api/records.h"
+#include "ui/shim/recordsdata.h"
 
 #include <KLocalizedString>
 

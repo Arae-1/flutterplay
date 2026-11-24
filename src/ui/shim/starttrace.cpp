@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "core/queue/starttrace.h"
+#include "ui/shim/starttrace.h"
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
