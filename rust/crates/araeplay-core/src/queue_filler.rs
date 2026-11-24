@@ -49,6 +49,15 @@ pub(crate) fn bare_song_ids(queue: &PlayQueue) -> Vec<String> {
         .collect()
 }
 
+/// The result of `QueueFiller::begin`.
+#[derive(Default)]
+pub(crate) struct Begin {
+    /// The ids that the caller looks up now.
+    pub(crate) requested: Vec<String>,
+    /// The ids that nobody gave before. Their fill ends without a lookup.
+    pub(crate) missing: Vec<String>,
+}
+
 /// The bookkeeping of the lookups: the ids that wait for an answer, and the ids that nobody could give.
 #[derive(Default)]
 pub(crate) struct QueueFiller {
@@ -64,11 +73,18 @@ impl QueueFiller {
         self.missing.clear();
     }
 
-    /// Mark the ids that need a lookup as pending, and return them. An id that waits or that nobody gave is left out.
-    pub(crate) fn begin(&mut self, ids: Vec<String>) -> Vec<String> {
-        ids.into_iter()
-            .filter(|id| !self.missing.contains(id) && self.pending.insert(id.clone()))
-            .collect()
+    /// Sort the ids for a lookup. An id that needs a lookup becomes pending and goes to `requested`. An id that nobody gave goes to
+    /// `missing`. It needs no lookup, but its fill ends now. An id that already waits goes to neither list.
+    pub(crate) fn begin(&mut self, ids: Vec<String>) -> Begin {
+        let mut begin = Begin::default();
+        for id in ids {
+            if self.missing.contains(&id) {
+                begin.missing.push(id);
+            } else if self.pending.insert(id.clone()) {
+                begin.requested.push(id);
+            }
+        }
+        begin
     }
 
     /// The lookup of `requested` has ended. The found songs are not kept: the caller writes them into the queue.

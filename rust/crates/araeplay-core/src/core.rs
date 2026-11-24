@@ -52,7 +52,7 @@ use crate::lrclib::LrclibClient;
 use crate::lyrics::{LyricsState, OfflineLyricsFetcher};
 use crate::playlist_writes::{self, PlaylistAnswer};
 use crate::queries::fetch_songs;
-use crate::queue_filler::{QueueFiller, bare_song_ids, filled, lookup_songs};
+use crate::queue_filler::{Begin, QueueFiller, bare_song_ids, filled, lookup_songs};
 use crate::queue_sync::SyncTimers;
 use crate::quit::{QUIT_WAIT, QuitStep, QuitWait};
 #[cfg(test)]
@@ -3895,7 +3895,11 @@ impl Actor {
     /// its `contentChanged`. Without a server every song is missing.
     fn request_bare_songs(&mut self) {
         let ids = bare_song_ids(self.controller.lock().queue());
-        let requested = self.queue_filler.begin(ids);
+        let Begin { requested, missing } = self.queue_filler.begin(ids);
+        // Settle the ids that nobody gives now. A queue replace clears the settled ids, so these ids must settle again.
+        if !missing.is_empty() {
+            self.controller.lock().settle_bare_songs(&missing);
+        }
         if requested.is_empty() {
             return;
         }

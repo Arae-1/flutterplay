@@ -132,6 +132,14 @@ pub fn apply_feeds<H: ControllerHost>(host: &mut H, feeds: Vec<ControllerFeed>) 
     }
 }
 
+/// The core reports a value that did not change. The core answers in order. So the sent values before the newest one cannot
+/// arrive any more. When the newest sent value equals this value, clear the list. The core never sends answers for the old values.
+fn drop_overtaken<T: PartialEq>(sent: &mut Vec<T>, value: &T) {
+    if sent.last() == Some(value) {
+        sent.clear();
+    }
+}
+
 /// Take the answer of the core for a play state. An answer that is older than a command of the user does not show, and the answers
 /// that the user sent are taken off the list. An answer that is no sent state is a change of the core, so it shows.
 fn take_playing_answer(state: &mut ControllerState, playing: bool) -> bool {
@@ -190,6 +198,9 @@ fn apply_player<H: ControllerHost>(host: &mut H, state: &PlayerState) {
         if state.playing != view.core_playing && take_playing_answer(view, state.playing) {
             view.playing = state.playing;
         }
+        if state.playing == view.core_playing {
+            drop_overtaken(&mut view.playing_sent, &state.playing);
+        }
         view.core_playing = state.playing;
         view.loading = state.loading;
         // The core sends a bare song (no album, no artist) until it fills it. The view keeps the filled song of the same id.
@@ -210,6 +221,9 @@ fn apply_player<H: ControllerHost>(host: &mut H, state: &PlayerState) {
         view.duration_ms = state.duration_ms;
         if state.volume != view.core_volume && take_volume_answer(view, state.volume) {
             view.volume = state.volume;
+        }
+        if state.volume == view.core_volume {
+            drop_overtaken(&mut view.volume_sent, &state.volume);
         }
         view.core_volume = state.volume;
         view.crossfade_seconds = state.crossfade_seconds;
@@ -541,6 +555,51 @@ mod tests {
         apply_feeds(&mut host, vec![ControllerFeed::StreamInfo(info.clone())]);
         apply_feeds(&mut host, vec![ControllerFeed::StreamInfo(info)]);
         assert_eq!(host.log, vec!["stream"]);
+    }
+
+    #[test]
+    fn a_steady_core_state_ends_the_sent_play_states_it_matches() {
+        // The core never answered "true" and "false" again. Its steady "false" is the newest sent state, so the older
+        // "true" cannot arrive any more. A later core change to "true" must show.
+        let mut host = Recorder::default();
+        host.state.playing_sent = vec![true, false];
+        apply_feeds(
+            &mut host,
+            vec![ControllerFeed::Player(Box::new(PlayerState::default()))],
+        );
+        assert!(host.state.playing_sent.is_empty());
+        apply_feeds(
+            &mut host,
+            vec![ControllerFeed::Player(Box::new(PlayerState {
+                playing: true,
+                ..PlayerState::default()
+            }))],
+        );
+        assert!(host.state.playing);
+    }
+
+    #[test]
+    fn a_steady_core_volume_ends_the_sent_volumes_it_matches() {
+        let mut host = Recorder::default();
+        host.state.volume = 55;
+        host.state.core_volume = 55;
+        host.state.volume_sent = vec![60, 55];
+        apply_feeds(
+            &mut host,
+            vec![ControllerFeed::Player(Box::new(PlayerState {
+                volume: 55,
+                ..PlayerState::default()
+            }))],
+        );
+        assert!(host.state.volume_sent.is_empty());
+        apply_feeds(
+            &mut host,
+            vec![ControllerFeed::Player(Box::new(PlayerState {
+                volume: 60,
+                ..PlayerState::default()
+            }))],
+        );
+        assert_eq!(host.state.volume, 60);
     }
 
     #[test]
