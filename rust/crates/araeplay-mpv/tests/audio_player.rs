@@ -396,3 +396,57 @@ fn wait_for(what: impl Fn() -> bool) -> bool {
     }
     what()
 }
+
+/// The last position of the sample list, in microseconds.
+fn last_position_us(recorder: &Recorder) -> Option<i64> {
+    recorder
+        .seen
+        .lock()
+        .unwrap()
+        .iter()
+        .rev()
+        .find_map(|item| match item {
+            Seen::Position(sample) => Some(sample.media_us),
+            _ => None,
+        })
+}
+
+/// mpv shows a position before the target after a seek of a file that played a little and is paused.
+/// The engine shows the target.
+#[test]
+fn a_seek_of_a_paused_file_shows_the_target_after_a_short_play() {
+    let dir = tempfile::tempdir().unwrap();
+    let track = dir.path().join("long.wav");
+    write_click_track(&track, 30);
+    let recorder = Arc::new(Recorder::default());
+    let engine = player(&recorder);
+    engine.load(request(1, track.to_str().unwrap()));
+    assert!(recorder.wait(|seen| ready_in(seen, 0) >= 1));
+    std::thread::sleep(Duration::from_millis(100));
+    engine.set_paused(true);
+    let mark = recorder.states().len();
+    engine.seek(700);
+    engine.set_paused(true);
+    assert!(recorder.wait(|seen| ready_in(seen, mark) >= 1));
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(last_position_us(&recorder), Some(700_000));
+}
+
+#[test]
+fn the_position_follows_mpv_again_after_the_file_plays_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let track = dir.path().join("long.wav");
+    write_click_track(&track, 30);
+    let recorder = Arc::new(Recorder::default());
+    let engine = player(&recorder);
+    engine.load(request(1, track.to_str().unwrap()));
+    assert!(recorder.wait(|seen| ready_in(seen, 0) >= 1));
+    std::thread::sleep(Duration::from_millis(100));
+    engine.set_paused(true);
+    engine.seek(700);
+    std::thread::sleep(Duration::from_millis(300));
+    engine.set_paused(false);
+    assert!(wait_for(|| {
+        last_position_us(&recorder).is_some_and(|position| position > 800_000)
+    }));
+}

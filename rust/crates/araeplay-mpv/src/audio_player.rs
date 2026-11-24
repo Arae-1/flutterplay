@@ -86,6 +86,13 @@ struct Worker {
     generation: u64,
     /// The time of the last read of the seek state.
     seek_read: Option<Instant>,
+    /// True when the engine shall hold the playback paused. A load starts with the value of `start_paused`.
+    hold_paused: bool,
+    /// The target of the last seek that came while the engine was to be paused, in microseconds.
+    /// mpv counts the audio that the output has taken in, but has not played, in the position of such a seek.
+    /// The paused file then shows a position before the target. The engine reports the target instead.
+    /// The target ends with the next change of the pause state and with the next load.
+    paused_seek_us: Option<i64>,
 }
 
 impl Worker {
@@ -123,8 +130,17 @@ impl Worker {
                 self.generation = generation;
                 self.load(request);
             }
-            Command::SetPaused(paused) => self.player.set_paused(paused),
-            Command::Seek(position_ms) => self.player.seek(position_ms as f64 / 1000.0),
+            Command::SetPaused(paused) => {
+                if paused != self.hold_paused {
+                    self.hold_paused = paused;
+                    self.paused_seek_us = None;
+                }
+                self.player.set_paused(paused);
+            }
+            Command::Seek(position_ms) => {
+                self.paused_seek_us = self.hold_paused.then_some(position_ms as i64 * 1000);
+                self.player.seek(position_ms as f64 / 1000.0);
+            }
             Command::SetSpeed(speed) => self.player.set_speed(speed),
             Command::SetPitchCorrection(enabled) => self.player.set_pitch_correction(enabled),
             Command::ReadPitchCorrection(reply) => {
@@ -149,11 +165,14 @@ impl Worker {
             // The core sends an empty address to stop the player.
             self.current_token = 0;
             self.pending_start_ms = 0;
+            self.paused_seek_us = None;
             self.player.stop();
             return;
         }
         self.current_token = request.token;
         self.pending_start_ms = request.start_position_ms;
+        self.hold_paused = request.start_paused;
+        self.paused_seek_us = None;
         self.player.load(
             &request.url,
             request.start_paused,
@@ -211,9 +230,12 @@ impl Worker {
                     {
                         self.publish_seek_state();
                     }
-                    let media_seconds = self.player.audio_pts().unwrap_or(seconds);
+                    let media_us = self.paused_seek_us.unwrap_or_else(|| {
+                        let media_seconds = self.player.audio_pts().unwrap_or(seconds);
+                        (media_seconds * 1e6) as i64
+                    });
                     self.events.position(PositionSample {
-                        media_us: (media_seconds * 1e6) as i64,
+                        media_us,
                         clock_ns: monotonic_raw_ns(),
                     });
                 }
@@ -283,6 +305,8 @@ impl MpvAudioPlayer {
             shared: Arc::clone(&shared),
             generation: 0,
             seek_read: None,
+            hold_paused: false,
+            paused_seek_us: None,
         };
         let thread = std::thread::Builder::new()
             .name("araeplay-mpv".to_owned())

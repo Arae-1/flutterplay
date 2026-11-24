@@ -2724,7 +2724,9 @@ impl Actor {
                 .lock()
                 .mutate_queue(|queue| queue.set_stop_after_current(stop)),
             Command::SetAnalysisEnabled(enabled) => {
-                self.shared.analysis_enabled.store(enabled, Ordering::Relaxed);
+                self.shared
+                    .analysis_enabled
+                    .store(enabled, Ordering::Relaxed);
                 self.controller.lock().set_analysis_enabled(enabled);
             }
             Command::RequestAnalysis => self.controller.lock().request_analysis(),
