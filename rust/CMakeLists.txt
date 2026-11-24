@@ -23,11 +23,7 @@ message(STATUS "Rust toolchain of rust-toolchain.toml: ${Rust_TOOLCHAIN}")
 
 FetchContent_MakeAvailable(Corrosion CxxQt)
 
-set(_araeplay_crates araeplay_hello araeplay_theme araeplay_lyrics araeplay_group_ffi araeplay_desktop)
-if(BUILD_TESTING)
-    # The test bridge of the group crypto. Only test targets link it. The product targets never link it.
-    list(APPEND _araeplay_crates araeplay_group_ffi_testing)
-endif()
+set(_araeplay_crates araeplay_hello araeplay_theme araeplay_lyrics araeplay_desktop)
 cxx_qt_import_crate(
     MANIFEST_PATH ${CMAKE_CURRENT_SOURCE_DIR}/Cargo.toml
     CRATES ${_araeplay_crates}
@@ -46,9 +42,9 @@ if(ARAEPLAY_SQLITE3_LIB_DIR)
     target_link_directories(araeplay_desktop-static INTERFACE ${ARAEPLAY_SQLITE3_LIB_DIR})
 endif()
 
-# The desktop crate calls the C++ glue (src/ui/glue) and the shim (src/ui/shim: the translated texts). The dependency goes one way: they do not use the crate.
-# The group types of the signals of GroupPlayback (src/ui/shim/groupmeta.cpp) come from the C++ group library until it goes (S32).
-target_link_libraries(araeplay_desktop-static INTERFACE Araeplay::uiglue Araeplay::shim Araeplay::group)
+# The desktop crate calls the C++ shim (src/ui/shim: the translated texts and Qt helpers). The dependency goes one way: it does not use the crate.
+# araeplay_mpv (via libmpv2-sys) also calls libmpv, so final binaries linking the static crate need PkgConfig::MPV at link time, just as sqlite3 does.
+target_link_libraries(araeplay_desktop-static INTERFACE Araeplay::shim PkgConfig::MPV)
 
 if(NOT BUILD_TESTING)
     return()
@@ -67,14 +63,7 @@ add_test(NAME rust_cargo_fmt
     COMMAND $<TARGET_FILE:Rust::Cargo> fmt --all --check
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
-# The Rust role of the group cross test (the example grouptest of araeplay_group). The cross tests of src/group run it.
-set(ARAEPLAY_RUST_GROUPTEST ${CMAKE_CURRENT_BINARY_DIR}/cargo-test/debug/examples/grouptest CACHE INTERNAL
-    "The Rust role of the group cross test")
-add_test(NAME rust_grouptest_build
-    COMMAND $<TARGET_FILE:Rust::Cargo> build -p araeplay_group --example grouptest --locked
-    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
-set_tests_properties(rust_grouptest_build PROPERTIES FIXTURES_SETUP rust_grouptest)
-foreach(check IN ITEMS rust_cargo_test rust_cargo_clippy rust_cargo_fmt rust_grouptest_build)
+foreach(check IN ITEMS rust_cargo_test rust_cargo_clippy rust_cargo_fmt)
     # Cargo of the toolchain needs rustc in PATH.
     set_tests_properties(${check} PROPERTIES
         ENVIRONMENT "CARGO_TARGET_DIR=${CMAKE_CURRENT_BINARY_DIR}/cargo-test"

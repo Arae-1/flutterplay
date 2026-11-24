@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 add_subdirectory(shim)
-add_subdirectory(glue)
 
 # The QML module of the application. One static library holds the module. The executable and all tests of the UI link this library,
 # so the QML files are compiled one time.
@@ -140,7 +139,6 @@ endif()
 # The QML types of this module register the Rust QObjects from crate araeplay_desktop.
 target_link_libraries(araeplay_appqml PUBLIC
     araeplay_desktop
-    Araeplay::uiglue
     Qt6::Quick
     Qt6::Qml
     Qt6::QuickControls2)
@@ -161,13 +159,6 @@ if(ARAEPLAY_BENCH)
 endif()
 
 target_link_libraries(araeplay PRIVATE
-    Araeplay::api
-    Araeplay::library
-    Araeplay::queue
-    Araeplay::player
-    Araeplay::offline
-    Araeplay::scrobble
-    Araeplay::lyrics
     Araeplay::integration
     Qt6::Gui
     Qt6::Widgets
@@ -175,10 +166,6 @@ target_link_libraries(araeplay PRIVATE
     KF6::I18n
     KF6::I18nQml
     KF6::IconThemes)
-
-if(TARGET araeplay_group)
-    target_link_libraries(araeplay PRIVATE Araeplay::group)
-endif()
 
 install(TARGETS araeplay ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
 
