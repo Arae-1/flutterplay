@@ -526,13 +526,15 @@ async fn a_full_disk_stops_all_downloads_until_the_user_resumes() {
     assert!(wait_sync(|| s.downloader.stop_reason() == StopReason::DiskFull).await);
     assert!(
         wait_sync(|| {
-            s.count_events(|e| matches!(
-                e,
-                OfflineDownloaderEvent::StorageProblem {
-                    reason: StopReason::DiskFull,
-                    ..
-                }
-            )) == 1
+            s.count_events(|e| {
+                matches!(
+                    e,
+                    OfflineDownloaderEvent::StorageProblem {
+                        reason: StopReason::DiskFull,
+                        ..
+                    }
+                )
+            }) == 1
         })
         .await
     );
