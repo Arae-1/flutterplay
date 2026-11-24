@@ -13,7 +13,7 @@
 #include "araeplay_desktop/src/group_notifier.cxxqt.h"
 #include "araeplay_desktop/src/testing.cxx.h"
 #include "testing/metaobjectdump.h"
-#include "ui/glue/autotests/fakenotificationsender.h"
+#include "ui/autotests/fakenotificationsender.h"
 
 #include <KLocalizedString>
 

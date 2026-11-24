@@ -10,7 +10,7 @@
 #include "araeplay_desktop/src/playback_controller.cxxqt.h"
 #include "araeplay_desktop/src/testing.cxx.h"
 #include "testing/fakenavidrome.h"
-#include "ui/glue/autotests/fakenotificationsender.h"
+#include "ui/autotests/fakenotificationsender.h"
 #include "ui/shim/enums.h"
 
 #include <KLocalizedString>

@@ -202,7 +202,7 @@ def run_test(build):
 
 
 # The contract files of the types (the same folder as tst_qmlcontract reads).
-CONTRACT_DIR = Path(__file__).resolve().parents[1] / "ui/glue/autotests/contracts"
+CONTRACT_DIR = Path(__file__).resolve().parents[1] / "ui/autotests/contracts"
 
 # The kinds of a member and the list of a contract that holds them.
 MEMBER_LISTS = {"property": "properties", "signal": "signals", "method": "methods", "enum": "enums"}

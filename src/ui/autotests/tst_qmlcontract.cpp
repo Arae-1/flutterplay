@@ -13,7 +13,7 @@
 #include "testing/fakediscovery.h"
 #include "testing/memorycredentialstore.h"
 #include "testing/metaobjectdump.h"
-#include "ui/glue/autotests/fakeshortcutregistry.h"
+#include "ui/autotests/fakeshortcutregistry.h"
 #include "ui/glue/songlinks.h"
 #include "ui/qmltypes.h"
 

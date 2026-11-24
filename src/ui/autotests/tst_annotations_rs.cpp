@@ -5,7 +5,7 @@
 //
 // DIFFERENCES FROM tst_annotations.cpp (see the report of the slice):
 //  - The Rust objects change when the core answers, so the checks that follow a mark wait (QTRY) for the value.
-//  - The Rust controller has no playBegan signal (src/ui/glue/autotests/contracts/PlaybackController.rust-omit.json, entry playBegan).
+//  - The Rust controller has no playBegan signal (src/ui/autotests/contracts/PlaybackController.rust-omit.json, entry playBegan).
 //    The count is replaced by a proxy: the URL of the file that plays and the position stay as they were (a new start would reset the
 //    position). The check of currentSongChanged stays.
 //  - The refusal of a star and of a rating comes after a delay (latency 300 ms in aFailedStarIsRolledBackWithAMessage,

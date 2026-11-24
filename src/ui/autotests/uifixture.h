@@ -32,9 +32,9 @@
 #include "ui/glue/sleeptimer.h"
 #include "ui/glue/trayicon.h"
 #include "ui/glue/visualisercontroller.h"
-#include "ui/glue/autotests/fakenotificationsender.h"
-#include "ui/glue/autotests/fakeshortcutregistry.h"
-#include "ui/glue/autotests/faketrayitem.h"
+#include "ui/autotests/fakenotificationsender.h"
+#include "ui/autotests/fakeshortcutregistry.h"
+#include "ui/autotests/faketrayitem.h"
 #include "ui/qmltypes.h"
 #include "qmlaccess.h"
 

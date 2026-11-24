@@ -5,7 +5,7 @@
 #include "testing/memorycredentialstore.h"
 #include "ui/glue/annotations.h"
 #include "ui/glue/appsettings.h"
-#include "ui/glue/autotests/fakenotificationsender.h"
+#include "ui/autotests/fakenotificationsender.h"
 #include "ui/glue/notifier.h"
 #include "ui/glue/playback.h"
 #include "ui/glue/search.h"

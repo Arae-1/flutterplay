@@ -3,7 +3,7 @@
 #include "testing/clicktrack.h"
 #include "ui/glue/appsettings.h"
 #include "ui/glue/closetotray.h"
-#include "ui/glue/autotests/faketrayitem.h"
+#include "ui/autotests/faketrayitem.h"
 #include "ui/glue/kdetrayitem.h"
 #include "ui/glue/trayicon.h"
 

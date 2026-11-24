@@ -5,7 +5,7 @@
 #include "core/queue/playqueuemodel.h"
 #include "group/groupplayback.h"
 #include "ui/glue/appsettings.h"
-#include "ui/glue/autotests/fakenotificationsender.h"
+#include "ui/autotests/fakenotificationsender.h"
 #include "ui/glue/groupnotifier.h"
 
 #include <KConfig>
