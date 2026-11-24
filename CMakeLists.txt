@@ -10,6 +10,8 @@ if(NOT ARAEPLAY_UI_BACKEND MATCHES "^(cpp|rust)$")
     message(FATAL_ERROR "ARAEPLAY_UI_BACKEND is \"${ARAEPLAY_UI_BACKEND}\". Use cpp or rust.")
 endif()
 
+option(ARAEPLAY_BENCH "Include the benchmark QML hook for scripted runs" OFF)
+
 set(QT_MIN_VERSION "6.8.0")
 set(KF_MIN_VERSION "6.10.0")
 

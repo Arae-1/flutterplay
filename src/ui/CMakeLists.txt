@@ -133,6 +133,10 @@ ecm_target_qml_sources(araeplay_appqml SOURCES
     ${dir}/qml/VisualiserSettingsPage.qml
     ${dir}/qml/VisualiserStrip.qml)
 
+if(ARAEPLAY_BENCH)
+    ecm_target_qml_sources(araeplay_appqml SOURCES ${dir}/qml/BenchHook.qml)
+endif()
+
 # qmltypes.h reads ARAEPLAY_UI_RUST. The tests that include the header link this target, so they get the same value.
 if(ARAEPLAY_UI_BACKEND STREQUAL "rust")
     target_compile_definitions(araeplay_appqml PUBLIC ARAEPLAY_UI_RUST=1)
@@ -159,6 +163,9 @@ araeplay_link_app_qml(araeplay)
 target_sources(araeplay PRIVATE main.cpp)
 
 target_compile_definitions(araeplay PRIVATE ARAEPLAY_VERSION="${PROJECT_VERSION}")
+if(ARAEPLAY_BENCH)
+    target_compile_definitions(araeplay PRIVATE ARAEPLAY_BENCH=1)
+endif()
 
 target_link_libraries(araeplay PRIVATE
     Araeplay::api

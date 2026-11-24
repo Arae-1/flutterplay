@@ -59,6 +59,10 @@
 #endif
 #include <QIcon>
 #include <QQmlApplicationEngine>
+#ifdef ARAEPLAY_BENCH
+#include <QQmlComponent>
+#include <QVariantMap>
+#endif
 #include <QQuickStyle>
 #include <QWindow>
 
@@ -381,6 +385,29 @@ int main(int argc, char *argv[])
             mainWindow = window;
         }
     }
+
+#ifdef ARAEPLAY_BENCH
+    if (mainWindow && !qEnvironmentVariableIsEmpty("ARAEPLAY_BENCH_SCRIPT")) {
+        if (qEnvironmentVariableIsEmpty("QML_XHR_ALLOW_FILE_READ")) {
+            qputenv("QML_XHR_ALLOW_FILE_READ", "1");
+        }
+        QQmlComponent benchComponent(&engine, QStringLiteral("local.arae.araeplay.app"), QStringLiteral("BenchHook"));
+        if (benchComponent.isError()) {
+            std::fprintf(stderr, "Failed to load BenchHook: %s\n", qPrintable(benchComponent.errorString()));
+            return 1;
+        }
+        QObject *benchHook = benchComponent.createWithInitialProperties(
+            QVariantMap{
+                {QStringLiteral("window"), QVariant::fromValue(mainWindow)},
+                {QStringLiteral("scriptPath"), qEnvironmentVariable("ARAEPLAY_BENCH_SCRIPT")},
+            });
+        if (!benchHook || benchComponent.isError()) {
+            std::fprintf(stderr, "Failed to create BenchHook: %s\n", qPrintable(benchComponent.errorString()));
+            return 1;
+        }
+        benchHook->setParent(mainWindow);
+    }
+#endif
 
     // The media player interface for the desktop. When the bus or the name is not available, the player runs without it.
 #if ARAEPLAY_UI_RUST
