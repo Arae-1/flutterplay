@@ -274,8 +274,6 @@ pub struct PlaybackRust {
     replay_gain: *mut ReplayGain,
     /// The links of the current song (the artist and the album of the song for the links of the pages).
     current_links: *mut SongLinks,
-    /// True in offline mode (the offline state of the core).
-    offline: bool,
     /// The latest player state of the core. The list actions read the shuffle switch and the style from it.
     player: PlayerMirror,
     max_stream_bit_rate: i32,
@@ -301,7 +299,6 @@ impl Default for PlaybackRust {
             equalizer: std::ptr::null_mut(),
             replay_gain: std::ptr::null_mut(),
             current_links: std::ptr::null_mut(),
-            offline: false,
             player: PlayerMirror::default(),
             max_stream_bit_rate: 0,
             restore_queue: true,
@@ -332,7 +329,6 @@ pub struct PlaybackDelta(Vec<PlaybackFeed>);
 
 #[derive(Debug, Clone, PartialEq)]
 enum PlaybackFeed {
-    Offline(bool),
     /// The player state: the error of the player, the shuffle, and the style.
     Player(Box<PlayerState>),
     Notice(Notice),
@@ -347,7 +343,6 @@ impl Delta for PlaybackDelta {
 
 fn playback_delta(update: &Update) -> Option<PlaybackDelta> {
     let feed = match update {
-        Update::Offline(state) => PlaybackFeed::Offline(state.is_offline()),
         Update::Player(state) => PlaybackFeed::Player(Box::new(state.clone())),
         Update::Notice(notice) => {
             notice_action(notice)?;
@@ -362,9 +357,6 @@ fn playback_delta(update: &Update) -> Option<PlaybackDelta> {
 fn apply_feeds(mut object: Pin<&mut Playback>, delta: PlaybackDelta) {
     for feed in delta.0 {
         match feed {
-            PlaybackFeed::Offline(offline) => {
-                CxxQtType::rust_mut(object.as_mut()).get_mut().offline = offline;
-            }
             PlaybackFeed::Player(state) => {
                 let text = match &state.error {
                     Some(error) => cannot_play_text(&QString::from(error_detail(error))),
@@ -703,7 +695,7 @@ impl Playback {
         };
         let shuffle = mode == ListMode::ShufflePlay;
         let keys = list_keys_of(list, shuffle);
-        let offline = state.offline;
+        let offline = crate::offline_mode::shown_offline();
         // The switch and the style are the latest values of the core, held by this object (see `PlayerMirror`).
         let (queue_shuffles, style) = (state.player.shuffle(), state.player.shuffle_style());
         let job: ListJob = Box::new(move || {

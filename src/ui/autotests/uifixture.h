@@ -62,6 +62,7 @@
 #include "ui/shim/shortcutparts.h"
 #include "ui/shim/visualiserparts.h"
 #include "ui/shim/discordparts.h"
+#include "ui/shim/grouptexts.h"
 #endif
 
 #include <KLocalizedQmlContext>
@@ -299,6 +300,8 @@ public:
     }
     /// The free space that the offline downloader reports, in bytes.
     void setFreeSpaceBytes(qint64 bytes) { offline.downloader()->setFreeSpaceFunction([bytes](const QString &) { return bytes; }); }
+    /// The time between two probes of the server in offline mode, in milliseconds. A test changes it after load().
+    void setOfflineProbeIntervalMs(int ms) { session.offlineMode()->setProbeIntervalMs(ms); }
 
     /// Sign in to the fake server and wait until the library is there.
     bool connectToServer()
@@ -528,6 +531,10 @@ public:
         GlobalShortcutsRustForeign::instance = &shortcuts;
         AppShortcutsRustForeign::instance = appShortcuts;
         GroupNotifierRustForeign::instance = &groupNotifier;
+        // The group reports an unavailable group at once, as a signal. The notifier shows its text in the same step, as the C++ notifier does.
+        QObject::connect(playback.getGroup(), &Rust::GroupPlayback::unavailable, &groupNotifier, [this]() {
+            groupNotifier.showInWindow(Shim::groupUnavailableText());
+        });
         SleepTimerRustForeign::instance = &sleepTimer;
 
         engine.addImageProvider(QStringLiteral("cover"), coverProvider ? coverProvider : new CoverArtProvider);
@@ -588,6 +595,8 @@ public:
     void simulateGlobalShortcutChanged(const QString &id, const QString &sequence) { shortcuts.fakeSimulateChanged(id, sequence); }
     /// The free space that the offline downloader reports, in bytes.
     void setFreeSpaceBytes(qint64 bytes) { Testing::offline_test_free_bytes(bytes); }
+    /// The time between two probes of the server in offline mode, in milliseconds. A test changes it after load().
+    void setOfflineProbeIntervalMs(int ms) { Testing::offline_set_probe_interval(ms); }
     // The parts of the playback object. QML reaches them with the properties of the same name.
     QObject *controllerObject() { return playback.getController(); }
     /// The dynamic theme of the window. Its C++ only members (the count of calculations, the scheme) are read here.

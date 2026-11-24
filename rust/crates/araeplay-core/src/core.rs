@@ -278,7 +278,7 @@ impl Core {
                 let message = match event {
                     OfflineModeEvent::WentOnline => Msg::WentOnline,
                     OfflineModeEvent::StartedOffline => Msg::StartedOffline,
-                    OfflineModeEvent::GoOnlineFailed(_) => Msg::GoOnlineFailed,
+                    OfflineModeEvent::GoOnlineFailed(error) => Msg::GoOnlineFailed(error),
                     // The state and the probe flag go out with the next update.
                     OfflineModeEvent::StateChanged | OfflineModeEvent::ProbingChanged => {
                         Msg::OfflineChanged
@@ -728,7 +728,7 @@ enum Msg {
     /// The first check of the server found no server. The library cache is all that the core has.
     StartedOffline,
     /// A probe that the user started got no answer.
-    GoOnlineFailed,
+    GoOnlineFailed(ApiError),
     /// The state of the offline mode or its probe flag changed.
     OfflineChanged,
     /// The pins or the downloads changed.
@@ -1615,6 +1615,22 @@ impl Actor {
         }
     }
 
+    /// Apply a change of the offline state to the downloads, the group and the songs that can play.
+    fn offline_changed(&mut self) {
+        // No downloads in offline mode.
+        if let (Some(downloads), Some(offline)) = (&self.downloads, &self.offline) {
+            downloads.set_allowed(!offline.is_offline());
+        }
+        // A group needs the server for the songs, so it is not available in offline mode.
+        if let (Some(group), Some(offline)) = (&self.group, &self.offline) {
+            group.set_available(offline.group_available());
+        }
+        // The songs that can play depend on the offline state.
+        self.controller
+            .lock()
+            .mutate_queue(PlayQueue::refresh_playable);
+    }
+
     fn publish_offline_state(&mut self) {
         let Some(offline) = &self.offline else {
             return;
@@ -2411,21 +2427,11 @@ impl Actor {
                 self.server_reachable();
             }
             Msg::StartedOffline => self.check_cached_library(),
-            Msg::GoOnlineFailed => self.session.awaiting_server = false,
-            Msg::OfflineChanged => {
-                // No downloads in offline mode.
-                if let (Some(downloads), Some(offline)) = (&self.downloads, &self.offline) {
-                    downloads.set_allowed(!offline.is_offline());
-                }
-                // A group needs the server for the songs, so it is not available in offline mode.
-                if let (Some(group), Some(offline)) = (&self.group, &self.offline) {
-                    group.set_available(offline.group_available());
-                }
-                // The songs that can play depend on the offline state.
-                self.controller
-                    .lock()
-                    .mutate_queue(PlayQueue::refresh_playable);
+            Msg::GoOnlineFailed(error) => {
+                self.session.awaiting_server = false;
+                self.send(Update::GoOnlineFailed(error));
             }
+            Msg::OfflineChanged => self.offline_changed(),
             Msg::LocalFilesChanged(ids) => self.local_files_changed(&ids),
             Msg::DownloadsChanged => {}
             Msg::DownloadsRevision => self.downloads_revision += 1,
@@ -2588,6 +2594,9 @@ impl Actor {
                     // The offline mode refuses the manual mode while the device is in a group: the state stays as it is.
                     offline.set_manual_offline(manual);
                 }
+                // The answer of the offline mode comes later as a message. The next command can come first, so the
+                // change applies here at once, as the C++ class does.
+                self.offline_changed();
             }
             Command::SignInAgain => {
                 self.discard_server();
@@ -2596,6 +2605,11 @@ impl Actor {
             }
             Command::ForgetServer => self.forget_server(),
             Command::ClearPlays => self.clear_plays(),
+            Command::SetOfflineProbeInterval(ms) => {
+                if let Some(offline) = &self.offline {
+                    offline.set_probe_interval_ms(ms);
+                }
+            }
             Command::NotifyLibraryChanged => self.touch_library(async {}),
             Command::Play { song_ids, start } => {
                 self.start_songs(SongsAction::Play { start }, song_ids);

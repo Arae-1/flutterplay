@@ -202,6 +202,8 @@ mod ffi {
         fn offline_test_hooks(fast_retry: bool, probe_interval_ms: i64);
         /// The free space of the folder for the next downloads. A negative value is the real free space.
         fn offline_test_free_bytes(bytes: i64);
+        /// The time between two probes of the running application in offline mode, in milliseconds. A test changes it after the start.
+        fn offline_set_probe_interval(ms: i64);
         /// The number of syncs that started since the test application started.
         fn offline_sync_starts() -> i32;
         /// The number of pinned songs whose file is on the disk. -1 when the library cannot be read.
@@ -1618,6 +1620,12 @@ fn offline_test_hooks(fast_retry: bool, probe_interval_ms: i64) {
 
 fn offline_test_free_bytes(bytes: i64) {
     OFFLINE_FREE_BYTES.store(bytes, Ordering::SeqCst);
+}
+
+fn offline_set_probe_interval(ms: i64) {
+    if let Some(core) = runtime::core() {
+        core.send(Command::SetOfflineProbeInterval(ms.max(0) as u64));
+    }
 }
 
 fn offline_sync_starts() -> i32 {

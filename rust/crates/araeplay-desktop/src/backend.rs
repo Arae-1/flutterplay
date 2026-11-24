@@ -44,6 +44,15 @@ pub mod ffi {
         type WriteKind;
     }
 
+    // The make of an ApiError from the Rust error (src/ui/shim/backendparts.cpp). The signals of the parts take the C++ ApiError.
+    #[namespace = "Araeplay::Shim"]
+    unsafe extern "C++" {
+        include!("ui/shim/backendparts.h");
+        /// `kind` is a value of `ApiError::Kind`. Zero is `None`.
+        #[rust_name = "make_api_error"]
+        fn makeApiError(kind: i32, detail: &QString, code: i32) -> UniquePtr<ApiError>;
+    }
+
     // The enums have unique names in C++. See the comment at the top of the file.
     #[qenum(Backend)]
     enum BackendState {

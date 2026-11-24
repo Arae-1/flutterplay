@@ -803,6 +803,8 @@ pub enum Update {
     /// The server refused the request for similar songs. The queue stays as it is.
     SimilarSongsFailed(CoreError),
     Offline(OfflineState),
+    /// A probe that the user started with `goOnline` got no answer from the server. The state stays as it is.
+    GoOnlineFailed(ApiError),
     Downloads(DownloadsState),
     PinFailed(PinFailure),
     /// The settings of the offline files changed in the core (the user chose a folder, or a move ended). The UI shall store them.
@@ -856,6 +858,8 @@ pub enum Command {
     ClearPlays,
     /// Raise `Update::LibraryChanged` without a write. For a library file that changed outside the core (a test writes it directly).
     NotifyLibraryChanged,
+    /// Test hook: set the time between two probes of the server in offline mode, in milliseconds. The product never sends it.
+    SetOfflineProbeInterval(u64),
     /// Replace the queue with the songs (ids of the library cache) and play the song at `start`.
     Play {
         song_ids: Vec<String>,

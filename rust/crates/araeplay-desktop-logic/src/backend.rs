@@ -362,6 +362,41 @@ pub fn parse_utc_ms(text: &str) -> Option<i64> {
     Some(((days * 24 + hour) * 60 + minute) * 60_000 + second * 1000)
 }
 
+/// The offline state that the object shows at once after the user chose the manual mode (`manual`) or left it. It is the rule of the
+/// C++ class `OfflineMode`: `setManualOffline` makes the manual state at once, and `goOnline` leaves it for the automatic state. The
+/// probe of the server runs in the core and sends the answer later.
+pub fn manual_choice(old: OfflineState, manual: bool) -> OfflineState {
+    let kind = if manual {
+        OfflineKind::Manual
+    } else if old.kind == OfflineKind::Manual {
+        OfflineKind::Automatic
+    } else {
+        old.kind
+    };
+    OfflineState {
+        kind,
+        probing: old.probing,
+    }
+}
+
+/// The value of the enum `ApiError::Kind` of the C++ class for a kind of the Rust error. Zero is the C++ kind `None`, which has no
+/// Rust kind. The order must match `src/core/api/apierror.h`.
+pub fn api_error_kind_code(kind: ErrorKind) -> i32 {
+    match kind {
+        ErrorKind::Network => 1,
+        ErrorKind::Certificate => 2,
+        ErrorKind::NotTls => 3,
+        ErrorKind::TlsFailed => 4,
+        ErrorKind::NeedsTls => 5,
+        ErrorKind::Http => 6,
+        ErrorKind::Auth => 7,
+        ErrorKind::Server => 8,
+        ErrorKind::Parse => 9,
+        ErrorKind::Storage => 10,
+        ErrorKind::Offline => 11,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -545,5 +580,44 @@ mod tests {
         assert_eq!(parse_utc_ms("2026-11-20 10:00:00"), None);
         assert_eq!(parse_utc_ms("2026-13-20T10:00:00Z"), None);
         assert_eq!(parse_utc_ms(""), None);
+    }
+
+    #[test]
+    fn a_manual_choice_shows_at_once_and_leaving_it_goes_automatic() {
+        let online = OfflineState {
+            kind: OfflineKind::Online,
+            probing: false,
+        };
+        let manual = manual_choice(online, true);
+        assert_eq!(manual.kind, OfflineKind::Manual);
+        // Leaving the manual mode goes to the automatic state, as the C++ class does, until the probe answers.
+        assert_eq!(manual_choice(manual, false).kind, OfflineKind::Automatic);
+        // A choice that changes nothing keeps the state.
+        assert_eq!(manual_choice(manual, true).kind, OfflineKind::Manual);
+        assert_eq!(manual_choice(online, false).kind, OfflineKind::Online);
+        let automatic = OfflineState {
+            kind: OfflineKind::Automatic,
+            probing: true,
+        };
+        assert_eq!(manual_choice(automatic, false), automatic);
+    }
+
+    #[test]
+    fn the_error_kind_codes_follow_the_order_of_the_cxx_enum() {
+        let codes = [
+            ErrorKind::Network,
+            ErrorKind::Certificate,
+            ErrorKind::NotTls,
+            ErrorKind::TlsFailed,
+            ErrorKind::NeedsTls,
+            ErrorKind::Http,
+            ErrorKind::Auth,
+            ErrorKind::Server,
+            ErrorKind::Parse,
+            ErrorKind::Storage,
+            ErrorKind::Offline,
+        ]
+        .map(api_error_kind_code);
+        assert_eq!(codes, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
     }
 }

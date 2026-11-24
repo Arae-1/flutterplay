@@ -2,20 +2,36 @@
 //! (`src/core/offline/offlinemode.h`). The state machine (the failure count, the probe, the switch) is in the core. The object shows the
 //! state of `Update::Offline` and sends `Command::SetOfflineMode`.
 //!
-//! The C++ class sent `manualOfflineChanged`, `wentOnline`, and `wentOffline` itself. The core gives no event for them, so the object makes
-//! them from the change of the state (`offline_signals`). It never sends `startedOffline` and `goOnlineFailed`: the core does not tell them.
+//! The C++ class changes its state at once when the user chooses the manual mode or leaves it. The object does the same: it shows the
+//! new state before the core answers, and the core sends the probe result later. The C++ class sent `manualOfflineChanged`,
+//! `wentOnline`, and `wentOffline` itself. The object makes them from the change of the state (`offline_signals`). It sends
+//! `goOnlineFailed` when the core reports a failed probe of `goOnline`. It never sends `startedOffline`: the core does not tell it.
 //! A device in a group cannot choose the manual offline mode (the C++ class returned false): the object follows the group state and refuses.
 
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use araeplay_core::{Command, OfflineKind, OfflineState, Update};
-use araeplay_desktop_logic::backend::{OfflineSignals, offline_signals};
+use araeplay_desktop_logic::backend::{
+    OfflineSignals, api_error_kind_code, manual_choice, offline_signals,
+};
 use araeplay_desktop_logic::dispatcher::{Delta, Registration};
 use cxx_qt::{CxxQtType, Threading};
+use cxx_qt_lib::QString;
 
+use crate::backend::ffi::make_api_error;
 use crate::backend::{OfflineMode, OfflineModeState};
 use crate::qt_support::dispatcher::subscribe;
 use crate::runtime;
+
+/// True while the offline state that the object shows is offline. The playback reads it, so a song list that the user starts
+/// right after a choice of the offline mode is read in that mode, as the C++ classes do (their state changes at once).
+static SHOWN_OFFLINE: AtomicBool = AtomicBool::new(false);
+
+/// True while the offline state that the object shows is offline. See `SHOWN_OFFLINE`.
+pub fn shown_offline() -> bool {
+    SHOWN_OFFLINE.load(Ordering::SeqCst)
+}
 
 /// The state of `OfflineMode`.
 pub struct OfflineModeRust {
@@ -26,8 +42,11 @@ pub struct OfflineModeRust {
     pub(crate) probing: bool,
     /// True while the device is in a group. A group needs the server, so the manual offline mode is refused.
     in_group: bool,
-    /// The last state of the core that the object showed.
+    /// The last state that the object showed. It holds the state of the user choice too, until the core answers.
     shown: OfflineState,
+    /// The user choice that the core has not answered yet: `Some(true)` waits for the manual state, `Some(false)` waits for the
+    /// state that is not manual. A state of the core that does not match is an older one, and it is not shown.
+    pending_manual: Option<bool>,
     registration: Option<Registration>,
 }
 
@@ -41,16 +60,19 @@ impl Default for OfflineModeRust {
             probing: false,
             in_group: false,
             shown: OfflineState::default(),
+            pending_manual: None,
             registration: None,
         }
     }
 }
 
-/// The newest state of the offline mode and the newest group flag. A value that came later replaces an earlier one.
+/// The newest state of the offline mode and the newest group flag. A value that came later replaces an earlier one. Every failed
+/// probe of `goOnline` is kept, in order.
 #[derive(Default)]
 struct Offline {
     state: Option<OfflineState>,
     in_group: Option<bool>,
+    go_online_failures: Vec<araeplay_types::ApiError>,
 }
 
 impl Delta for Offline {
@@ -58,6 +80,7 @@ impl Delta for Offline {
         // The signals compare the shown state with the newest state, so an older state in between does not matter.
         self.state = newer.state.or(self.state);
         self.in_group = newer.in_group.or(self.in_group);
+        self.go_online_failures.extend(newer.go_online_failures);
     }
 }
 
@@ -68,11 +91,15 @@ impl cxx_qt::Initialize for OfflineMode {
             |update| match update {
                 Update::Offline(state) => Some(Offline {
                     state: Some(*state),
-                    in_group: None,
+                    ..Offline::default()
+                }),
+                Update::GoOnlineFailed(error) => Some(Offline {
+                    go_online_failures: vec![error.clone()],
+                    ..Offline::default()
                 }),
                 Update::Group(group) => Some(Offline {
-                    state: None,
                     in_group: Some(group.in_group),
+                    ..Offline::default()
                 }),
                 _ => None,
             },
@@ -87,10 +114,25 @@ impl OfflineMode {
         if let Some(in_group) = offline.in_group {
             self.as_mut().rust_mut().get_mut().in_group = in_group;
         }
-        let Some(new) = offline.state else {
-            return;
-        };
+        if let Some(new) = offline.state {
+            let answers_choice = match self.rust().pending_manual {
+                Some(manual) => (new.kind == OfflineKind::Manual) == manual,
+                None => true,
+            };
+            if answers_choice {
+                self.as_mut().rust_mut().get_mut().pending_manual = None;
+                self.as_mut().show(new);
+            }
+        }
+        for error in &offline.go_online_failures {
+            self.as_mut().report_go_online_failed(error);
+        }
+    }
+
+    /// Show a state. The signals follow the change from the state that was shown before.
+    fn show(mut self: Pin<&mut Self>, new: OfflineState) {
         let signals = offline_signals(self.rust().shown, new);
+        SHOWN_OFFLINE.store(new.is_offline(), Ordering::SeqCst);
         {
             let shown = self.as_mut().rust_mut().get_mut();
             shown.shown = new;
@@ -125,18 +167,42 @@ impl OfflineMode {
         }
     }
 
-    pub(crate) fn set_manual_offline(self: Pin<&mut Self>, manual: bool) -> bool {
+    /// Send the error of a failed probe as the `ApiError` of the signal `goOnlineFailed`.
+    fn report_go_online_failed(mut self: Pin<&mut Self>, error: &araeplay_types::ApiError) {
+        let detail = QString::from(error.detail.as_str());
+        let made = make_api_error(api_error_kind_code(error.kind), &detail, error.code);
+        if let Some(made) = made.as_ref() {
+            self.as_mut().go_online_failed(made);
+        }
+    }
+
+    /// Choose offline mode (true) or leave it (false). The state changes at once, as in the C++ class.
+    pub(crate) fn set_manual_offline(mut self: Pin<&mut Self>, manual: bool) -> bool {
+        if !manual {
+            self.go_online();
+            return true;
+        }
         // A group needs the server for the songs, so the device does not go offline by choice while it is in a group.
-        if manual && self.rust().in_group {
+        if self.rust().in_group {
             return false;
         }
+        let new = manual_choice(self.rust().shown, true);
+        self.as_mut().rust_mut().get_mut().pending_manual = Some(true);
+        self.as_mut().show(new);
         if let Some(core) = runtime::core() {
-            core.send(Command::SetOfflineMode(manual));
+            core.send(Command::SetOfflineMode(true));
         }
         true
     }
 
-    pub(crate) fn go_online(self: Pin<&mut Self>) {
+    /// Leave an offline state. The state changes at once. The core probes the server.
+    pub(crate) fn go_online(mut self: Pin<&mut Self>) {
+        if self.rust().shown.kind == OfflineKind::Online {
+            return;
+        }
+        let new = manual_choice(self.rust().shown, false);
+        self.as_mut().rust_mut().get_mut().pending_manual = Some(false);
+        self.as_mut().show(new);
         if let Some(core) = runtime::core() {
             core.send(Command::SetOfflineMode(false));
         }

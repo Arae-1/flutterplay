@@ -461,7 +461,9 @@ impl GroupPlayback {
     /// The events of the core are the signals of the C++ class.
     fn apply_event(mut self: Pin<&mut Self>, event: GroupEvent) {
         match event {
-            GroupEvent::Unavailable => self.as_mut().unavailable(),
+            // The notifier shows the text of this event from `Update::GroupEvent`. The signal `unavailable` is the local refusal
+            // (`may_start`), which the notifier connects to. Emitting it here too would show the text twice.
+            GroupEvent::Unavailable => {}
             GroupEvent::Reconnected => self.as_mut().reconnected(),
             GroupEvent::MemberJoined(name) => self.as_mut().member_joined(&QString::from(name)),
             GroupEvent::MemberLeft(name) => self.as_mut().member_left(&QString::from(name)),

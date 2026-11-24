@@ -4,6 +4,8 @@
 use araeplay_types::{ErrorKind, ItemKind};
 
 use super::Harness;
+use std::sync::Arc;
+
 use crate::testing::RecordingTransport;
 use crate::{Command, CoreError, ErrorCode, OfflineKind, SessionPhase, SessionState};
 
@@ -61,4 +63,19 @@ fn a_refused_login_in_the_sync_needs_a_new_sign_in() {
     assert!(!state.sync_needs_sign_in());
     state.sync_error = Some(CoreError::new(ErrorCode::Api(ErrorKind::Auth), ""));
     assert!(state.sync_needs_sign_in());
+}
+
+#[test]
+fn a_go_online_that_finds_no_server_sends_the_failure_and_stays_automatic() {
+    let transport = RecordingTransport::ok();
+    let mut harness = Harness::connected(Arc::clone(&transport));
+    harness.until("the end of the wait", |h| !h.session.awaiting_server);
+    harness.core.send(Command::SetOfflineMode(true));
+    harness.until("the manual state", |h| {
+        h.offline.kind == OfflineKind::Manual
+    });
+    transport.fail_endpoint("ping", true);
+    harness.core.send(Command::SetOfflineMode(false));
+    harness.until("the failure", |h| h.go_online_failures == 1);
+    assert_eq!(harness.offline.kind, OfflineKind::Automatic);
 }

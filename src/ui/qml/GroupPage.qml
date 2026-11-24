@@ -52,7 +52,7 @@ Kirigami.ScrollablePage {
                     Layout.fillWidth: true
                     icon.name: "network-wireless"
                     text: i18nc("@action:button", "Host a group…")
-                    enabled: page.group.available
+                    enabled: Backend.offlineMode.groupAvailable
                     onClicked: hostDialog.open()
                 }
                 QQC2.Button {
@@ -60,13 +60,13 @@ Kirigami.ScrollablePage {
                     Layout.fillWidth: true
                     icon.name: "list-add-user"
                     text: i18nc("@action:button", "Join a group…")
-                    enabled: page.group.available
+                    enabled: Backend.offlineMode.groupAvailable
                     onClicked: joinDialog.open()
                 }
                 QQC2.Label {
                     objectName: "groupUnavailableLabel"
                     Layout.alignment: Qt.AlignHCenter
-                    visible: !page.group.available
+                    visible: !Backend.offlineMode.groupAvailable
                     text: i18nc("@info", "Not available in offline mode")
                     opacity: 0.7
                 }

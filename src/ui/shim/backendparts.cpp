@@ -26,4 +26,13 @@ Rust::WriteQueue *makeWriteQueue(Backend *parent)
     part->setParent(parent);
     return part;
 }
+
+std::unique_ptr<ApiError> makeApiError(int kind, const QString &detail, int code)
+{
+    auto error = std::make_unique<ApiError>();
+    error->kind = static_cast<ApiError::Kind>(kind);
+    error->detail = detail;
+    error->code = code;
+    return error;
+}
 } // namespace Araeplay::Shim

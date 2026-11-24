@@ -148,6 +148,7 @@ impl Client {
                     | Update::Seeked(_)
                     | Update::EngineSpeedChanged(_)
                     | Update::Offline(_)
+                    | Update::GoOnlineFailed(_)
                     | Update::Downloads(_)
                     | Update::PinFailed(_)
                     | Update::OfflineSettings(_)

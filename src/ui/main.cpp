@@ -9,6 +9,7 @@
 #include "ui/shim/closetotray.h"
 #include "ui/shim/coverprovider.h"
 #include "ui/shim/discordparts.h"
+#include "ui/shim/grouptexts.h"
 #include "ui/shim/rustofflinesettingsstore.h"
 #include "ui/shim/shortcutparts.h"
 #include "ui/shim/visualiserparts.h"
@@ -236,6 +237,10 @@ int main(int argc, char *argv[])
         rustGroupNotifier.setNotifyGroupEvents(rustSettings.notifyGroupEventsValue());
     });
     GroupNotifierRustForeign::instance = &rustGroupNotifier;
+    // The group reports an unavailable group at once, as a signal. The notifier shows its text in the same step, as the C++ notifier does.
+    QObject::connect(rustPlayback.getGroup(), &Araeplay::Rust::GroupPlayback::unavailable, &rustGroupNotifier, [&rustGroupNotifier]() {
+        rustGroupNotifier.showInWindow(Araeplay::Shim::groupUnavailableText());
+    });
 
     Araeplay::Rust::SleepTimer rustSleepTimer;
     SleepTimerRustForeign::instance = &rustSleepTimer;

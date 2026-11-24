@@ -126,23 +126,138 @@ void saveImage(QQuickWindow *window, const QString &name)
     QVERIFY(image.save(QDir(directory).filePath(name + QStringLiteral(".png"))));
 }
 
+/// The offline controller as QML sees it. The test reads the properties and calls the invokable methods, so the same test runs with
+/// the C++ object and with the Rust object.
+class OfflineView
+{
+public:
+    explicit OfflineView(QObject *object)
+        : m_object(object)
+    {
+    }
+
+    QObject *object() const { return m_object; }
+    bool storageChosen() const { return Testing::prop<bool>(m_object, "storageChosen"); }
+    QString storageDirectory() const { return Testing::prop<QString>(m_object, "storageDirectory"); }
+    bool hasPins() const { return Testing::prop<bool>(m_object, "hasPins"); }
+    int waitingCount() const { return Testing::prop<int>(m_object, "waitingCount"); }
+    bool isDownloading() const { return Testing::prop<bool>(m_object, "downloading"); }
+    bool isPaused() const { return Testing::prop<bool>(m_object, "paused"); }
+    int batchDone() const { return Testing::prop<int>(m_object, "batchDone"); }
+    /// The value of the enum OfflineController::Problem.
+    int problem() const { return Testing::prop<QVariant>(m_object, "problem").toInt(); }
+    QString problemText() const { return Testing::prop<QString>(m_object, "problemText"); }
+    QString usedText() const { return Testing::prop<QString>(m_object, "usedText"); }
+
+    bool isPinned(OfflineController::Kind kind, const QString &id) const
+    {
+        return Testing::invokeR<bool>(m_object, "isPinned", Testing::EnumArg{offlineKindTypeName, kind}, id);
+    }
+    OfflineController::ItemState songState(const QString &id) const
+    {
+        return Testing::invokeEnum<OfflineController::ItemState>(m_object, "songState", id);
+    }
+    OfflineController::ItemState albumState(const QString &id) const
+    {
+        return Testing::invokeEnum<OfflineController::ItemState>(m_object, "albumState", id);
+    }
+    OfflineController::ItemState playlistState(const QString &id) const
+    {
+        return Testing::invokeEnum<OfflineController::ItemState>(m_object, "playlistState", id);
+    }
+    void setPinned(OfflineController::Kind kind, const QString &id, const QString &name, bool pinned)
+    {
+        Testing::invoke(m_object, "setPinned", Testing::EnumArg{offlineKindTypeName, kind}, id, name, pinned);
+    }
+    void confirmFolder(const QString &directory) { Testing::invoke(m_object, "confirmFolder", directory); }
+    void changeFolder(const QString &directory) { Testing::invoke(m_object, "changeFolder", directory); }
+    void resume() { Testing::invoke(m_object, "resume"); }
+
+private:
+    QObject *m_object;
+};
+
+/// A spy on the signal "name" of "object". The signal is found by its name, so the same test runs with the C++ and the Rust object.
+QSignalSpy signalSpy(const QObject *object, const char *name)
+{
+    const QMetaObject *meta = object->metaObject();
+    for (int i = 0; i < meta->methodCount(); ++i) {
+        const QMetaMethod method = meta->method(i);
+        if (method.methodType() == QMetaMethod::Signal && method.name() == name) {
+            return QSignalSpy(object, method);
+        }
+    }
+    return QSignalSpy(object, QMetaMethod());
+}
+
+/// The object of the offline mode. It is the property "offlineMode" of the session.
+QObject *offlineModeOf(UiFixture &fixture)
+{
+    return Testing::child(fixture.sessionObject(), "offlineMode");
+}
+
+bool offlineFlag(UiFixture &fixture, const char *name)
+{
+    return Testing::prop<bool>(offlineModeOf(fixture), name);
+}
+
+/// The value of the enum OfflineMode::State.
+int offlineModeState(UiFixture &fixture)
+{
+    return Testing::prop<QVariant>(offlineModeOf(fixture), "state").toInt();
+}
+
+bool setManualOffline(UiFixture &fixture, bool manual)
+{
+    return Testing::invokeR<bool>(offlineModeOf(fixture), "setManualOffline", manual);
+}
+
+void goOnline(UiFixture &fixture)
+{
+    Testing::invoke(offlineModeOf(fixture), "goOnline");
+}
+
+/// The number of changes that wait for the server. It is the property "pendingCount" of the write queue of the session.
+int pendingWrites(UiFixture &fixture)
+{
+    return Testing::prop<int>(Testing::child(fixture.sessionObject(), "writeQueue"), "pendingCount");
+}
+
+/// The group of the playback object.
+QObject *groupOf(UiFixture &fixture)
+{
+    return Testing::child(fixture.playbackObject(), "group");
+}
+
+/// The value of the enum Search::State.
+int searchState(UiFixture &fixture)
+{
+    return Testing::prop<QVariant>(fixture.searchObject(), "state").toInt();
+}
+
+/// The id of the song of a row in the queue.
+QString songIdAt(UiFixture &fixture, int row)
+{
+    return Testing::invokeR<QVariant>(fixture.queueObject(), "item", row).value<Song>().id;
+}
+
 /// Choose the folder and wait until all files of the pins are on the disk.
 bool pinAndWait(UiFixture &fixture, OfflineController::Kind kind, const QString &id)
 {
-    OfflineController *controller = fixture.offlineController.get();
-    if (!controller->storageChosen()) {
-        controller->confirmFolder(fixture.data.filePath(QStringLiteral("offline-files")));
-        if (!QTest::qWaitFor([controller]() { return controller->storageChosen(); }, 5'000)) {
+    OfflineView controller(fixture.offlineControllerObject());
+    if (!controller.storageChosen()) {
+        controller.confirmFolder(fixture.data.filePath(QStringLiteral("offline-files")));
+        if (!QTest::qWaitFor([&controller]() { return controller.storageChosen(); }, 5'000)) {
             return false;
         }
     }
-    controller->setPinned(kind, id, id, true);
+    controller.setPinned(kind, id, id, true);
     return QTest::qWaitFor(
-        [controller, kind, id]() {
-            return controller->isPinned(kind, id) && controller->hasPins() && controller->waitingCount() == 0
-                && (kind == OfflineController::Song ? controller->songState(id) == OfflineController::Ready
-                    : kind == OfflineController::Album ? controller->albumState(id) == OfflineController::Ready
-                                                      : controller->playlistState(id) == OfflineController::Ready);
+        [&controller, kind, id]() {
+            return controller.isPinned(kind, id) && controller.hasPins() && controller.waitingCount() == 0
+                && (kind == OfflineController::Song ? controller.songState(id) == OfflineController::Ready
+                    : kind == OfflineController::Album ? controller.albumState(id) == OfflineController::Ready
+                                                      : controller.playlistState(id) == OfflineController::Ready);
         },
         30'000);
 }
@@ -164,9 +279,7 @@ private:
     static bool prepare(UiFixture &fixture)
     {
         fixture.server.serveSongFiles = true;
-        fixture.offline.downloader()->setFreeSpaceFunction([](const QString &) {
-            return kPlentyOfSpace;
-        });
+        fixture.setFreeSpaceBytes(kPlentyOfSpace);
         return fixture.load() && fixture.connectToServer() && fixture.activate();
     }
 
@@ -192,16 +305,15 @@ private:
         QMetaObject::invokeMethod(menu, "close");
     }
 
-    /// Make three API requests that fail. The third one switches the mode to OfflineAutomatic.
-    static void failThreeRequests(UiFixture &fixture)
+    /// Make API requests fail until the mode switches to OfflineAutomatic. Each refresh reaches the stopped server, and a failed sync
+    /// counts as a failure of the requests.
+    static void failRequests(UiFixture &fixture)
     {
-        for (int i = 0; i < OfflineMode::kFailuresBeforeOffline; ++i) {
-            bool done = false;
-            fixture.session.subsonic()->getGenres(&fixture.session, [&done](ApiResult<QList<Genre>>) {
-                done = true;
-            });
-            QTRY_VERIFY_WITH_TIMEOUT(done, 30'000);
+        for (int i = 0; i < 6 && offlineModeState(fixture) != OfflineMode::OfflineAutomatic; ++i) {
+            Testing::invoke(fixture.sessionObject(), "refresh", true);
+            QTest::qWait(250);
         }
+        QTRY_COMPARE_WITH_TIMEOUT(offlineModeState(fixture), int(OfflineMode::OfflineAutomatic), 30'000);
     }
 
     static QQuickWindow *settingsWindow(UiFixture &fixture)
@@ -253,6 +365,7 @@ private Q_SLOTS:
     {
         UiFixture fixture(configFile("album"));
         QVERIFY(prepare(fixture));
+        OfflineView controller(fixture.offlineControllerObject());
         QVERIFY(QMetaObject::invokeMethod(fixture.window, "openPage", Q_ARG(QString, QStringLiteral("AlbumsPage"))));
         QTRY_VERIFY(itemNamed(fixture.window, QStringLiteral("albumGrid")) != nullptr);
 
@@ -263,27 +376,27 @@ private Q_SLOTS:
         QVERIFY(!item->property("checked").toBool());
         QCOMPARE(item->property("text").toString(), QStringLiteral("Available offline"));
 
-        QSignalSpy needed(fixture.offlineController.get(), &OfflineController::folderChoiceNeeded);
+        QSignalSpy needed = signalSpy(controller.object(), "folderChoiceNeeded");
         QVERIFY(QMetaObject::invokeMethod(item, "triggered"));
         QTRY_COMPARE(needed.count(), 1);
         QObject *dialog = folderDialog(fixture);
         QVERIFY(dialog);
         QTRY_VERIFY(dialog->property("visible").toBool());
         // No pin exists before the user chooses the folder.
-        QVERIFY(!fixture.offlineController->storageChosen());
-        QVERIFY(!fixture.offlineController->hasPins());
+        QVERIFY(!controller.storageChosen());
+        QVERIFY(!controller.hasPins());
         // The dialog sets the folder when it has opened.
         QTRY_VERIFY(!dialog->property("directory").toString().isEmpty());
-        QCOMPARE(dialog->property("directory").toString(), fixture.offlineController->storageDirectory());
+        QCOMPARE(dialog->property("directory").toString(), controller.storageDirectory());
 
         QObject *confirm = footerAction(dialog, QStringLiteral("offlineFolderConfirmAction"));
         QVERIFY(confirm);
         QVERIFY(confirm->property("enabled").toBool());
         QVERIFY(QMetaObject::invokeMethod(confirm, "trigger"));
         QTRY_VERIFY(!dialog->property("visible").toBool());
-        QTRY_VERIFY(fixture.offlineController->storageChosen());
-        QTRY_VERIFY(fixture.offlineController->isPinned(OfflineController::Album, kAlbum));
-        QTRY_VERIFY(fixture.offlineController->hasPins());
+        QTRY_VERIFY(controller.storageChosen());
+        QTRY_VERIFY(controller.isPinned(OfflineController::Album, kAlbum));
+        QTRY_VERIFY(controller.hasPins());
 
         // The next open of the menu shows the check mark.
         closeMenu(menu);
@@ -298,6 +411,7 @@ private Q_SLOTS:
     {
         UiFixture fixture(configFile("cancel"));
         QVERIFY(prepare(fixture));
+        OfflineView controller(fixture.offlineControllerObject());
         QVERIFY(QMetaObject::invokeMethod(fixture.window, "openPage", Q_ARG(QString, QStringLiteral("AlbumsPage"))));
         QTRY_VERIFY(itemNamed(fixture.window, QStringLiteral("albumGrid")) != nullptr);
 
@@ -311,9 +425,9 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
         QTRY_VERIFY(!dialog->property("visible").toBool());
 
-        QVERIFY(!fixture.offlineController->storageChosen());
-        QVERIFY(!fixture.offlineController->isPinned(OfflineController::Album, kOtherAlbum));
-        QVERIFY(!fixture.offlineController->hasPins());
+        QVERIFY(!controller.storageChosen());
+        QVERIFY(!controller.isPinned(OfflineController::Album, kOtherAlbum));
+        QVERIFY(!controller.hasPins());
         closeMenu(menu);
         QObject *again = nullptr;
         QTRY_VERIFY((again = openAlbumMenu(fixture, kOtherAlbum)) != nullptr);
@@ -326,9 +440,10 @@ private Q_SLOTS:
     {
         UiFixture fixture(configFile("menus"));
         QVERIFY(prepare(fixture));
+        OfflineView controller(fixture.offlineControllerObject());
         // The folder is chosen, so a pin starts at once.
-        fixture.offlineController->confirmFolder(fixture.data.filePath(QStringLiteral("offline-files")));
-        QTRY_VERIFY(fixture.offlineController->storageChosen());
+        controller.confirmFolder(fixture.data.filePath(QStringLiteral("offline-files")));
+        QTRY_VERIFY(controller.storageChosen());
 
         QVERIFY(QMetaObject::invokeMethod(fixture.window, "openPage", Q_ARG(QString, QStringLiteral("SongsPage"))));
         QQuickItem *list = nullptr;
@@ -346,11 +461,11 @@ private Q_SLOTS:
         QVERIFY(!songItem->property("checked").toBool());
 
         QVERIFY(QMetaObject::invokeMethod(songItem, "triggered"));
-        QTRY_VERIFY(fixture.offlineController->isPinned(OfflineController::Song, kSong));
+        QTRY_VERIFY(controller.isPinned(OfflineController::Song, kSong));
         QTRY_VERIFY(songItem->property("checked").toBool());
         // A second click removes the pin, and the check mark goes away.
         QVERIFY(QMetaObject::invokeMethod(songItem, "triggered"));
-        QTRY_VERIFY(!fixture.offlineController->isPinned(OfflineController::Song, kSong));
+        QTRY_VERIFY(!controller.isPinned(OfflineController::Song, kSong));
         QTRY_VERIFY(!songItem->property("checked").toBool());
         closeMenu(songMenu);
 
@@ -365,7 +480,7 @@ private Q_SLOTS:
         QObject *playlistItem = menuItemNamed(fixture.engine, playlistMenu, QStringLiteral("offlineMenuItem"));
         QVERIFY(playlistItem);
         QVERIFY(!playlistItem->property("checked").toBool());
-        fixture.offlineController->setPinned(OfflineController::Playlist, kPlaylist, QStringLiteral("Favourites mix"), true);
+        controller.setPinned(OfflineController::Playlist, kPlaylist, QStringLiteral("Favourites mix"), true);
         QTRY_VERIFY(playlistItem->property("checked").toBool());
         closeMenu(playlistMenu);
     }
@@ -375,10 +490,11 @@ private Q_SLOTS:
     {
         UiFixture fixture(configFile("action"));
         QVERIFY(prepare(fixture));
-        fixture.offlineController->confirmFolder(fixture.data.filePath(QStringLiteral("offline-files")));
-        QTRY_VERIFY(fixture.offlineController->storageChosen());
-        fixture.offlineController->setPinned(OfflineController::Album, kAlbum, kAlbum, true);
-        QTRY_VERIFY(fixture.offlineController->hasPins());
+        OfflineView controller(fixture.offlineControllerObject());
+        controller.confirmFolder(fixture.data.filePath(QStringLiteral("offline-files")));
+        QTRY_VERIFY(controller.storageChosen());
+        controller.setPinned(OfflineController::Album, kAlbum, kAlbum, true);
+        QTRY_VERIFY(controller.hasPins());
 
         const QVariantMap properties{{QStringLiteral("albumId"), kAlbum}, {QStringLiteral("title"), kAlbum}};
         QVERIFY(QMetaObject::invokeMethod(fixture.window, "pushPage", Q_ARG(QString, QStringLiteral("SongsPage")), Q_ARG(QVariant, properties)));
@@ -390,7 +506,7 @@ private Q_SLOTS:
         QTRY_VERIFY(action->property("checked").toBool());
 
         QVERIFY(QMetaObject::invokeMethod(action, "trigger"));
-        QTRY_VERIFY(!fixture.offlineController->isPinned(OfflineController::Album, kAlbum));
+        QTRY_VERIFY(!controller.isPinned(OfflineController::Album, kAlbum));
         QTRY_VERIFY(!action->property("checked").toBool());
     }
 
@@ -412,8 +528,9 @@ private Q_SLOTS:
     {
         UiFixture fixture(configFile("failed"));
         QVERIFY(prepare(fixture));
-        fixture.offlineController->confirmFolder(fixture.data.filePath(QStringLiteral("offline-files")));
-        QTRY_VERIFY(fixture.offlineController->storageChosen());
+        OfflineView controller(fixture.offlineControllerObject());
+        controller.confirmFolder(fixture.data.filePath(QStringLiteral("offline-files")));
+        QTRY_VERIFY(controller.storageChosen());
 
         QVERIFY(QMetaObject::invokeMethod(fixture.window, "openPage", Q_ARG(QString, QStringLiteral("SongsPage"))));
         QQuickItem *list = nullptr;
@@ -429,13 +546,13 @@ private Q_SLOTS:
 
         // The server does not have the song any more: the pin fails with "not found".
         fixture.server.removedSongs.insert(kSong);
-        QSignalSpy messages(fixture.offlineController.get(), &OfflineController::message);
+        QSignalSpy messages = signalSpy(controller.object(), "message");
         QVERIFY(QMetaObject::invokeMethod(item, "triggered"));
         QTRY_COMPARE(messages.count(), 1);
         QVERIFY(messages.constFirst().constFirst().toString().contains(QStringLiteral("Lost song")));
-        QTRY_VERIFY(!fixture.offlineController->isPinned(OfflineController::Song, kSong));
+        QTRY_VERIFY(!controller.isPinned(OfflineController::Song, kSong));
         QTRY_VERIFY(!item->property("checked").toBool());
-        QVERIFY(!fixture.offlineController->hasPins());
+        QVERIFY(!controller.hasPins());
         closeMenu(songMenu);
     }
 
@@ -444,6 +561,7 @@ private Q_SLOTS:
     {
         UiFixture fixture(configFile("badge"));
         QVERIFY(prepare(fixture));
+        OfflineView controller(fixture.offlineControllerObject());
         QVERIFY(QMetaObject::invokeMethod(fixture.window, "openPage", Q_ARG(QString, QStringLiteral("AlbumsPage"))));
         QTRY_VERIFY(itemNamed(fixture.window, QStringLiteral("albumGrid")) != nullptr);
         QTRY_VERIFY(!itemsNamed(fixture.window, QStringLiteral("albumOfflineIcon")).isEmpty());
@@ -458,7 +576,7 @@ private Q_SLOTS:
         QVERIFY(!badge->property("stateText").toString().isEmpty());
         saveImage(fixture.window, QStringLiteral("offline-album-badge"));
 
-        fixture.offlineController->setPinned(OfflineController::Album, kAlbum, kAlbum, false);
+        controller.setPinned(OfflineController::Album, kAlbum, kAlbum, false);
         QTRY_VERIFY(visibleItemsNamed(fixture.window, QStringLiteral("albumOfflineIcon")).isEmpty());
     }
 
@@ -512,11 +630,11 @@ private Q_SLOTS:
         QVERIFY(pinAndWait(fixture, OfflineController::Song, kSong));
         // The search matches the names. The albums are named "Album ...", and the songs "Song ...".
         QVERIFY(QMetaObject::invokeMethod(fixture.window, "search", Q_ARG(QString, QStringLiteral("Album"))));
-        QTRY_VERIFY(fixture.search.state() == Search::Done);
+        QTRY_VERIFY(searchState(fixture) == int(Search::Done));
         QTRY_VERIFY(!visibleItemsNamed(fixture.window, QStringLiteral("albumOfflineIcon")).isEmpty());
         saveImage(fixture.window, QStringLiteral("offline-search-albums"));
         QVERIFY(QMetaObject::invokeMethod(fixture.window, "search", Q_ARG(QString, QStringLiteral("Song"))));
-        QTRY_VERIFY(fixture.search.state() == Search::Done);
+        QTRY_VERIFY(searchState(fixture) == int(Search::Done));
         QTRY_VERIFY(!visibleItemsNamed(fixture.window, QStringLiteral("songOfflineIcon")).isEmpty());
         saveImage(fixture.window, QStringLiteral("offline-search-songs"));
     }
@@ -526,6 +644,7 @@ private Q_SLOTS:
     {
         UiFixture fixture(configFile("button"));
         QVERIFY(prepare(fixture));
+        OfflineView controller(fixture.offlineControllerObject());
         QQuickItem *button = itemNamed(fixture.window, QStringLiteral("offlineButton"));
         QVERIFY(button);
         QVERIFY(!button->isVisible());
@@ -540,7 +659,7 @@ private Q_SLOTS:
         QVERIFY(!mark->isVisible());
         saveImage(fixture.window, QStringLiteral("offline-button"));
 
-        fixture.offlineController->setPinned(OfflineController::Album, kAlbum, kAlbum, false);
+        controller.setPinned(OfflineController::Album, kAlbum, kAlbum, false);
         QTRY_VERIFY(!button->isVisible());
     }
 
@@ -549,13 +668,13 @@ private Q_SLOTS:
     {
         UiFixture fixture(configFile("popup"));
         QVERIFY(prepare(fixture));
-        OfflineController *controller = fixture.offlineController.get();
-        controller->confirmFolder(fixture.data.filePath(QStringLiteral("offline-files")));
-        QTRY_VERIFY(controller->storageChosen());
+        OfflineView controller(fixture.offlineControllerObject());
+        controller.confirmFolder(fixture.data.filePath(QStringLiteral("offline-files")));
+        QTRY_VERIFY(controller.storageChosen());
 
         fixture.server.latencyMs = 1'000;
-        controller->setPinned(OfflineController::Album, kAlbum, kAlbum, true);
-        QTRY_VERIFY_WITH_TIMEOUT(controller->isDownloading(), 30'000);
+        controller.setPinned(OfflineController::Album, kAlbum, kAlbum, true);
+        QTRY_VERIFY_WITH_TIMEOUT(controller.isDownloading(), 30'000);
         QQuickItem *button = itemNamed(fixture.window, QStringLiteral("offlineButton"));
         QVERIFY(button);
         QTRY_VERIFY(button->isVisible());
@@ -590,19 +709,19 @@ private Q_SLOTS:
         QQuickItem *buttonBar = itemNamed(fixture.window, QStringLiteral("offlineButtonProgress"));
         QVERIFY(buttonBar && buttonBar->isVisible());
         // The image shows the bars with a part of the work done.
-        QTRY_VERIFY_WITH_TIMEOUT(controller->batchDone() >= 2, 30'000);
-        QVERIFY(controller->isDownloading());
+        QTRY_VERIFY_WITH_TIMEOUT(controller.batchDone() >= 2, 30'000);
+        QVERIFY(controller.isDownloading());
         saveImage(fixture.window, QStringLiteral("offline-popup-downloading"));
 
         // The pause button pauses and resumes.
         QQuickItem *pause = itemNamed(fixture.window, QStringLiteral("offlinePauseButton"));
         QVERIFY(pause && pause->isVisible());
         QVERIFY(QMetaObject::invokeMethod(pause, "clicked"));
-        QTRY_VERIFY(controller->isPaused());
+        QTRY_VERIFY(controller.isPaused());
         QTRY_VERIFY(run->property("text").toString().startsWith(QStringLiteral("Paused: ")));
         QVERIFY(!runBar->isVisible());
         QVERIFY(QMetaObject::invokeMethod(pause, "clicked"));
-        QTRY_VERIFY(!controller->isPaused());
+        QTRY_VERIFY(!controller.isPaused());
         QTRY_VERIFY(run->property("text").toString().startsWith(QStringLiteral("Downloading ")));
 
         // A click on the button closes the popup, and the content goes away.
@@ -611,7 +730,7 @@ private Q_SLOTS:
         QTRY_VERIFY(itemsNamed(fixture.window, QStringLiteral("offlinePinList")).isEmpty());
 
         fixture.server.latencyMs = 0;
-        QTRY_VERIFY_WITH_TIMEOUT(controller->waitingCount() == 0, 60'000);
+        QTRY_VERIFY_WITH_TIMEOUT(controller.waitingCount() == 0, 60'000);
     }
 
     // Case 6: the footer shows the space, and the button of the settings opens the settings window and closes the popup.
@@ -619,6 +738,7 @@ private Q_SLOTS:
     {
         UiFixture fixture(configFile("popupsettings"));
         QVERIFY(prepare(fixture));
+        OfflineView controller(fixture.offlineControllerObject());
         QVERIFY(pinAndWait(fixture, OfflineController::Song, kSong));
         QQuickItem *button = itemNamed(fixture.window, QStringLiteral("offlineButton"));
         QVERIFY(button);
@@ -629,7 +749,7 @@ private Q_SLOTS:
         QQuickItem *space = nullptr;
         QTRY_VERIFY((space = itemNamed(fixture.window, QStringLiteral("offlineSpaceLabel"))) != nullptr);
         QVERIFY(!space->property("text").toString().isEmpty());
-        QCOMPARE(space->property("text").toString().contains(fixture.offlineController->usedText()), true);
+        QCOMPARE(space->property("text").toString().contains(controller.usedText()), true);
 
         // The button opens the settings category "Offline".
         QQuickItem *settingsButton = itemNamed(fixture.window, QStringLiteral("offlineSettingsButton"));
@@ -647,15 +767,13 @@ private Q_SLOTS:
     {
         UiFixture fixture(configFile("problem"));
         QVERIFY(prepare(fixture));
-        OfflineController *controller = fixture.offlineController.get();
+        OfflineView controller(fixture.offlineControllerObject());
         // The disk has no room.
-        fixture.offline.downloader()->setFreeSpaceFunction([](const QString &) {
-            return qint64(0);
-        });
-        controller->confirmFolder(fixture.data.filePath(QStringLiteral("offline-files")));
-        QTRY_VERIFY(controller->storageChosen());
-        controller->setPinned(OfflineController::Album, kAlbum, kAlbum, true);
-        QTRY_COMPARE_WITH_TIMEOUT(controller->problem(), OfflineController::DiskFull, 30'000);
+        fixture.setFreeSpaceBytes(0);
+        controller.confirmFolder(fixture.data.filePath(QStringLiteral("offline-files")));
+        QTRY_VERIFY(controller.storageChosen());
+        controller.setPinned(OfflineController::Album, kAlbum, kAlbum, true);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.problem(), int(OfflineController::DiskFull), 30'000);
 
         QQuickItem *button = itemNamed(fixture.window, QStringLiteral("offlineButton"));
         QVERIFY(button);
@@ -666,18 +784,16 @@ private Q_SLOTS:
         QQuickItem *message = nullptr;
         QTRY_VERIFY((message = itemNamed(fixture.window, QStringLiteral("offlineProblemMessage"))) != nullptr);
         QTRY_VERIFY(message->isVisible());
-        QCOMPARE(message->property("text").toString(), controller->problemText());
+        QCOMPARE(message->property("text").toString(), controller.problemText());
         QVERIFY(!message->property("text").toString().isEmpty());
         saveImage(fixture.window, QStringLiteral("offline-popup-problem"));
 
         // "Try again" asks the downloader to go on. With room on the disk the problem goes away.
-        fixture.offline.downloader()->setFreeSpaceFunction([](const QString &) {
-            return kPlentyOfSpace;
-        });
-        controller->resume();
-        QTRY_COMPARE_WITH_TIMEOUT(controller->problem(), OfflineController::NoProblem, 30'000);
+        fixture.setFreeSpaceBytes(kPlentyOfSpace);
+        controller.resume();
+        QTRY_COMPARE_WITH_TIMEOUT(controller.problem(), int(OfflineController::NoProblem), 30'000);
         QTRY_VERIFY(!message->isVisible());
-        QTRY_VERIFY_WITH_TIMEOUT(controller->waitingCount() == 0, 30'000);
+        QTRY_VERIFY_WITH_TIMEOUT(controller.waitingCount() == 0, 30'000);
     }
 
     /// Open the popup and return the row of a pin.
@@ -706,7 +822,7 @@ private Q_SLOTS:
     {
         UiFixture fixture(configFile("remove"));
         QVERIFY(prepare(fixture));
-        OfflineController *controller = fixture.offlineController.get();
+        OfflineView controller(fixture.offlineControllerObject());
         QVERIFY(pinAndWait(fixture, OfflineController::Album, kAlbum));
         QVERIFY(pinAndWait(fixture, OfflineController::Song, kSong));
 
@@ -727,12 +843,12 @@ private Q_SLOTS:
         QVERIFY(albumRemove);
         QVERIFY(QMetaObject::invokeMethod(albumRemove, "clicked"));
         QTRY_VERIFY(dialog->property("visible").toBool());
-        QVERIFY(controller->isPinned(OfflineController::Album, kAlbum));
+        QVERIFY(controller.isPinned(OfflineController::Album, kAlbum));
         QVERIFY(!albumRow->property("name").toString().isEmpty());
         QVERIFY(dialog->property("subtitle").toString().contains(albumRow->property("name").toString()));
         QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
         QTRY_VERIFY(!dialog->property("visible").toBool());
-        QVERIFY(controller->isPinned(OfflineController::Album, kAlbum));
+        QVERIFY(controller.isPinned(OfflineController::Album, kAlbum));
         QCOMPARE(itemsNamed(fixture.window, QStringLiteral("offlinePinRow")).size(), 2);
 
         // The song: no dialog, the pin goes at once.
@@ -742,7 +858,7 @@ private Q_SLOTS:
         QVERIFY(songRemove);
         QVERIFY(QMetaObject::invokeMethod(songRemove, "clicked"));
         QVERIFY(!dialog->property("visible").toBool());
-        QTRY_VERIFY(!controller->isPinned(OfflineController::Song, kSong));
+        QTRY_VERIFY(!controller.isPinned(OfflineController::Song, kSong));
         QTRY_COMPARE(itemsNamed(fixture.window, QStringLiteral("offlinePinRow")).size(), 1);
 
         // The album again, and now the user confirms.
@@ -754,9 +870,9 @@ private Q_SLOTS:
         QVERIFY(confirm);
         QVERIFY(QMetaObject::invokeMethod(confirm, "trigger"));
         QTRY_VERIFY(!dialog->property("visible").toBool());
-        QTRY_VERIFY(!controller->isPinned(OfflineController::Album, kAlbum));
+        QTRY_VERIFY(!controller.isPinned(OfflineController::Album, kAlbum));
         QTRY_COMPARE(itemsNamed(fixture.window, QStringLiteral("offlinePinRow")).size(), 0);
-        QTRY_VERIFY(!controller->hasPins());
+        QTRY_VERIFY(!controller.hasPins());
     }
 
     // Case 8: a click on an album row opens the album page and closes the popup. A click on a song row does nothing.
@@ -802,8 +918,8 @@ private Q_SLOTS:
         UiFixture fixture(configFile("queuedim"));
         QVERIFY(prepare(fixture));
         QVERIFY(pinAndWait(fixture, OfflineController::Song, kSong));
-        fixture.settings.setSidePanelModule(QStringLiteral("queue"));
-        fixture.settings.setSidePanelVisible(true);
+        Testing::setProp(fixture.settingsObject(), "sidePanelModule", QStringLiteral("queue"));
+        Testing::setProp(fixture.settingsObject(), "sidePanelVisible", true);
 
         const QString other = QStringLiteral("s1-0-1");
         Song ready;
@@ -814,8 +930,8 @@ private Q_SLOTS:
         notReady.id = other;
         notReady.title = QStringLiteral("Other song");
         notReady.durationMs = 30'000;
-        fixture.playback.controller()->playSongs({ready, notReady}, 0);
-        fixture.playback.controller()->setVolume(0);
+        Testing::invoke(fixture.playbackObject(), "playSongList", QVariantList{QVariant::fromValue(ready), QVariant::fromValue(notReady)}, 0);
+        Testing::setProp(fixture.controllerObject(), "volume", 0);
         QTRY_COMPARE(itemsNamed(fixture.window, QStringLiteral("queueTime")).size(), 2);
 
         auto rowOpacity = [&fixture](int row) {
@@ -825,8 +941,8 @@ private Q_SLOTS:
         QCOMPARE(rowOpacity(0), 1.0);
         QCOMPARE(rowOpacity(1), 1.0);
 
-        QVERIFY(fixture.session.offlineMode()->setManualOffline(true));
-        QTRY_VERIFY(fixture.session.offlineMode()->isOffline());
+        QVERIFY(setManualOffline(fixture, true));
+        QTRY_VERIFY(offlineFlag(fixture, "offline"));
         QTRY_COMPARE(itemsNamed(fixture.window, QStringLiteral("queueTime")).size(), 2);
         QCOMPARE(rowOpacity(0), 1.0);
         QCOMPARE(rowOpacity(1), 0.5);
@@ -850,7 +966,7 @@ private Q_SLOTS:
         QVERIFY(box->isEnabled());
         QVERIFY(!box->property("checked").toBool());
         click(settings, box);
-        QVERIFY(fixture.session.offlineMode()->isManualOffline());
+        QVERIFY(offlineFlag(fixture, "manualOffline"));
         QTRY_VERIFY(bar->isVisible());
         QVERIFY(box->property("checked").toBool());
         QCOMPARE(bar->property("type").toInt(), kInformation);
@@ -864,15 +980,15 @@ private Q_SLOTS:
         saveImage(fixture.window, QStringLiteral("offline-bar-manual"));
 
         QVERIFY(QMetaObject::invokeMethod(action, "trigger"));
-        QTRY_VERIFY(!fixture.session.offlineMode()->isOffline());
+        QTRY_VERIFY(!offlineFlag(fixture, "offline"));
         QTRY_VERIFY(!bar->isVisible());
         QTRY_VERIFY(!box->property("checked").toBool());
 
         // The box switches the manual choice off again.
         click(settings, box);
-        QTRY_VERIFY(fixture.session.offlineMode()->isManualOffline());
+        QTRY_VERIFY(offlineFlag(fixture, "manualOffline"));
         click(settings, box);
-        QTRY_VERIFY(!fixture.session.offlineMode()->isManualOffline());
+        QTRY_VERIFY(!offlineFlag(fixture, "manualOffline"));
         QTRY_VERIFY(!bar->isVisible());
     }
 
@@ -885,17 +1001,16 @@ private Q_SLOTS:
         QVERIFY(bar);
         QVERIFY(!bar->isVisible());
 
-        fixture.session.offlineMode()->setProbeIntervalMs(250);
+        fixture.setOfflineProbeIntervalMs(250);
         fixture.server.http().stop();
-        failThreeRequests(fixture);
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.session.offlineMode()->state(), OfflineMode::OfflineAutomatic, 30'000);
+        failRequests(fixture);
         QTRY_VERIFY(bar->isVisible());
         QCOMPARE(bar->property("type").toInt(), kWarning);
         QVERIFY(bar->property("text").toString().startsWith(QStringLiteral("The server cannot be reached. The application is offline.")));
         saveImage(fixture.window, QStringLiteral("offline-bar-automatic"));
 
         QVERIFY(fixture.server.http().start());
-        QTRY_VERIFY_WITH_TIMEOUT(!fixture.session.offlineMode()->isOffline(), 30'000);
+        QTRY_VERIFY_WITH_TIMEOUT(!offlineFlag(fixture, "offline"), 30'000);
         QTRY_VERIFY(!bar->isVisible());
     }
 
@@ -906,11 +1021,11 @@ private Q_SLOTS:
         QVERIFY(prepare(fixture));
         QQuickItem *bar = itemNamed(fixture.window, QStringLiteral("offlineBar"));
         QVERIFY(bar);
-        QVERIFY(fixture.session.offlineMode()->setManualOffline(true));
+        QVERIFY(setManualOffline(fixture, true));
         QTRY_VERIFY(bar->isVisible());
         fixture.server.http().stop();
-        fixture.session.offlineMode()->setProbeIntervalMs(60'000);
-        QSignalSpy failed(fixture.session.offlineMode(), &OfflineMode::goOnlineFailed);
+        fixture.setOfflineProbeIntervalMs(60'000);
+        QSignalSpy failed = signalSpy(offlineModeOf(fixture), "goOnlineFailed");
         QObject *action = bar->findChild<QObject *>(QStringLiteral("goOnlineAction"));
         QVERIFY(action);
         QVERIFY(QMetaObject::invokeMethod(action, "trigger"));
@@ -928,20 +1043,20 @@ private Q_SLOTS:
         QVERIFY(prepare(fixture));
         QQuickItem *bar = itemNamed(fixture.window, QStringLiteral("offlineBar"));
         QVERIFY(bar);
-        QVERIFY(fixture.session.offlineMode()->setManualOffline(true));
+        QVERIFY(setManualOffline(fixture, true));
         QTRY_VERIFY(bar->isVisible());
         QCOMPARE(bar->property("text").toString(), QStringLiteral("Offline mode is on."));
 
         Song song;
         song.id = kFirstSong;
         song.title = QStringLiteral("First");
-        fixture.annotations->setStarred(QVariant::fromValue(song), true);
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.session.writeQueue()->pendingCount(), 1, 15'000);
+        Testing::invoke(fixture.annotationsObject(), "setStarred", QVariant::fromValue(song), true);
+        QTRY_COMPARE_WITH_TIMEOUT(pendingWrites(fixture), 1, 15'000);
         QTRY_COMPARE(bar->property("text").toString(), QStringLiteral("Offline mode is on. 1 change waits for the server."));
 
         song.id = kSong;
-        fixture.annotations->setStarred(QVariant::fromValue(song), true);
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.session.writeQueue()->pendingCount(), 2, 15'000);
+        Testing::invoke(fixture.annotationsObject(), "setStarred", QVariant::fromValue(song), true);
+        QTRY_COMPARE_WITH_TIMEOUT(pendingWrites(fixture), 2, 15'000);
         QTRY_COMPARE(bar->property("text").toString(), QStringLiteral("Offline mode is on. 2 changes wait for the server."));
     }
 
@@ -952,13 +1067,13 @@ private Q_SLOTS:
         QVERIFY(prepare(fixture));
         QQuickItem *bar = itemNamed(fixture.window, QStringLiteral("offlineBar"));
         QVERIFY(bar);
-        QVERIFY(fixture.session.offlineMode()->setManualOffline(true));
+        QVERIFY(setManualOffline(fixture, true));
         QTRY_VERIFY(bar->isVisible());
         Song song;
         song.id = kFirstSong;
         song.title = QStringLiteral("First");
-        fixture.annotations->setStarred(QVariant::fromValue(song), true);
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.session.writeQueue()->pendingCount(), 1, 15'000);
+        Testing::invoke(fixture.annotationsObject(), "setStarred", QVariant::fromValue(song), true);
+        QTRY_COMPARE_WITH_TIMEOUT(pendingWrites(fixture), 1, 15'000);
         QTRY_VERIFY(bar->property("text").toString().contains(QStringLiteral("waits")));
         QTRY_VERIFY(bar->height() > 0);
         const qreal wideHeight = bar->height();
@@ -995,7 +1110,7 @@ private Q_SLOTS:
         QTRY_VERIFY((grid = itemNamed(fixture.window, QStringLiteral("albumGrid"))) != nullptr);
         QTRY_COMPARE(grid->property("count").toInt(), 18);
 
-        QVERIFY(fixture.session.offlineMode()->setManualOffline(true));
+        QVERIFY(setManualOffline(fixture, true));
         QTRY_COMPARE(grid->property("count").toInt(), 1);
 
         const QVariantMap properties{{QStringLiteral("albumId"), kAlbum}, {QStringLiteral("title"), kAlbum}};
@@ -1004,14 +1119,14 @@ private Q_SLOTS:
         QTRY_VERIFY((list = itemNamed(fixture.window, QStringLiteral("songList"))) != nullptr);
         QTRY_COMPARE(list->property("count").toInt(), 2);
 
-        fixture.playback.play(QVariantMap{{QStringLiteral("albumId"), kAlbum}});
-        QTRY_COMPARE(fixture.playback.queue()->count(), 2);
-        QCOMPARE(fixture.playback.queue()->songAt(0).id, QStringLiteral("s0-0-1"));
-        QCOMPARE(fixture.playback.queue()->songAt(1).id, QStringLiteral("s0-0-3"));
+        Testing::invoke(fixture.playbackObject(), "play", QVariantMap{{QStringLiteral("albumId"), kAlbum}});
+        QTRY_COMPARE(Testing::prop<int>(fixture.queueObject(), "count"), 2);
+        QCOMPARE(songIdAt(fixture, 0), QStringLiteral("s0-0-1"));
+        QCOMPARE(songIdAt(fixture, 1), QStringLiteral("s0-0-3"));
 
         // Online again: the page shows the five songs.
-        fixture.session.offlineMode()->goOnline();
-        QTRY_VERIFY(!fixture.session.offlineMode()->isOffline());
+        goOnline(fixture);
+        QTRY_VERIFY(!offlineFlag(fixture, "offline"));
         QTRY_COMPARE(list->property("count").toInt(), 5);
     }
 
@@ -1040,7 +1155,7 @@ private Q_SLOTS:
             QVERIFY2(control->property("enabled").toBool(), qPrintable(control->objectName()));
         }
 
-        QVERIFY(fixture.session.offlineMode()->setManualOffline(true));
+        QVERIFY(setManualOffline(fixture, true));
         QTRY_VERIFY(!newPlaylist->property("enabled").toBool());
         for (QObject *control : {newPlaylist, importPlaylist, refresh, addMenu, rename, remove}) {
             QVERIFY2(!control->property("enabled").toBool(), qPrintable(control->objectName()));
@@ -1068,12 +1183,12 @@ private Q_SLOTS:
         Song song;
         song.id = kFirstSong;
         song.title = QStringLiteral("First");
-        fixture.annotations->setStarred(QVariant::fromValue(song), true);
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.session.writeQueue()->pendingCount(), 1, 15'000);
+        Testing::invoke(fixture.annotationsObject(), "setStarred", QVariant::fromValue(song), true);
+        QTRY_COMPARE_WITH_TIMEOUT(pendingWrites(fixture), 1, 15'000);
 
         // Online again: all is on.
-        fixture.session.offlineMode()->goOnline();
-        QTRY_VERIFY(!fixture.session.offlineMode()->isOffline());
+        goOnline(fixture);
+        QTRY_VERIFY(!offlineFlag(fixture, "offline"));
         QTRY_VERIFY(host->isEnabled());
         QTRY_VERIFY(groupAction->property("enabled").toBool());
         QVERIFY(!label->isVisible());
@@ -1104,7 +1219,7 @@ private Q_SLOTS:
         QVERIFY(rename);
         QTRY_VERIFY(rename->property("enabled").toBool());
 
-        QVERIFY(fixture.session.offlineMode()->setManualOffline(true));
+        QVERIFY(setManualOffline(fixture, true));
         QTRY_VERIFY(!list->property("editablePlaylist").toBool());
         QTRY_VERIFY(!rename->property("enabled").toBool());
     }
@@ -1120,7 +1235,7 @@ private Q_SLOTS:
         QTRY_COMPARE(grid->property("count").toInt(), 18);
 
         // Nothing is ready: the list is empty in offline mode.
-        QVERIFY(fixture.session.offlineMode()->setManualOffline(true));
+        QVERIFY(setManualOffline(fixture, true));
         QTRY_COMPARE(grid->property("count").toInt(), 0);
         auto placeholderText = [&fixture]() {
             for (QQuickItem *item : itemsBelow(fixture.window->contentItem())) {
@@ -1143,8 +1258,8 @@ private Q_SLOTS:
         saveImage(fixture.window, QStringLiteral("offline-placeholder"));
 
         // Online the plain texts come back.
-        fixture.session.offlineMode()->goOnline();
-        QTRY_VERIFY(!fixture.session.offlineMode()->isOffline());
+        goOnline(fixture);
+        QTRY_VERIFY(!offlineFlag(fixture, "offline"));
         QTRY_VERIFY(placeholderText().isEmpty());
     }
 
@@ -1155,7 +1270,7 @@ private Q_SLOTS:
         QVERIFY(prepare(fixture));
         const QString text = QStringLiteral("Two songs cannot play offline.");
         QVERIFY(!textShown(fixture, text));
-        Q_EMIT fixture.playback.offlineNotice(text);
+        QVERIFY(QMetaObject::invokeMethod(fixture.playbackObject(), "offlineNotice", Q_ARG(QString, text)));
         QTRY_VERIFY(textShown(fixture, text));
     }
 
@@ -1164,6 +1279,7 @@ private Q_SLOTS:
     {
         UiFixture fixture(configFile("redownload"));
         QVERIFY(prepare(fixture));
+        OfflineView controller(fixture.offlineControllerObject());
         QQuickWindow *settings = nullptr;
         QQuickItem *button = nullptr;
 
@@ -1180,7 +1296,7 @@ private Q_SLOTS:
         QObject *confirm = page->findChild<QObject *>(QStringLiteral("redownloadConfirmAction"));
         QVERIFY(dialog && confirm);
         QVERIFY(!dialog->property("visible").toBool());
-        QSignalSpy messages(fixture.offlineController.get(), &OfflineController::message);
+        QSignalSpy messages = signalSpy(controller.object(), "message");
 
         // The click asks. Cancel leaves all as it is.
         click(settings, button);
@@ -1208,10 +1324,10 @@ private Q_SLOTS:
         QTRY_COMPARE_WITH_TIMEOUT(messages.count(), 2, 15'000);
         QCOMPARE(messages.at(1).constFirst().toString(), QStringLiteral("5 songs are queued for a new download."));
         saveImage(settings, QStringLiteral("offline-settings-quality"));
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.offlineController->waitingCount(), 0, 60'000);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.waitingCount(), 0, 60'000);
 
         // The button is off in offline mode, with a tooltip.
-        QVERIFY(fixture.session.offlineMode()->setManualOffline(true));
+        QVERIFY(setManualOffline(fixture, true));
         QTRY_VERIFY(!button->isEnabled());
     }
 
@@ -1220,6 +1336,7 @@ private Q_SLOTS:
     {
         UiFixture fixture(configFile("changefolder"));
         QVERIFY(prepare(fixture));
+        OfflineView controller(fixture.offlineControllerObject());
         QVERIFY(pinAndWait(fixture, OfflineController::Song, kSong));
         QQuickWindow *settings = openOfflineSettings(fixture);
         QVERIFY(settings);
@@ -1236,8 +1353,8 @@ private Q_SLOTS:
         saveImage(settings, QStringLiteral("offline-settings"));
 
         // A nested folder is refused, and the page tells why.
-        QSignalSpy finished(fixture.offlineController.get(), &OfflineController::moveFinished);
-        fixture.offlineController->changeFolder(oldFolder + QStringLiteral("/inside"));
+        QSignalSpy finished = signalSpy(controller.object(), "moveFinished");
+        controller.changeFolder(oldFolder + QStringLiteral("/inside"));
         QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 15'000);
         QVERIFY(!finished.constFirst().at(0).toBool());
         QTRY_VERIFY(message->isVisible());
@@ -1248,22 +1365,22 @@ private Q_SLOTS:
 
         // A good folder: the files move. The message goes, and the label shows the new folder.
         const QString newFolder = fixture.data.filePath(QStringLiteral("moved-files"));
-        fixture.offlineController->changeFolder(newFolder);
+        controller.changeFolder(newFolder);
         QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 2, 30'000);
         QVERIFY(finished.at(1).at(0).toBool());
         QVERIFY(finished.at(1).at(2).toString().isEmpty());
         QTRY_COMPARE(label->property("text").toString(), newFolder);
         QTRY_VERIFY(!message->isVisible());
-        QVERIFY(fixture.offlineController->songState(kSong) == OfflineController::Ready);
+        QVERIFY(controller.songState(kSong) == OfflineController::Ready);
         QVERIFY(change->isEnabled());
 
         // The close button of a message hides it, and a later message shows again.
-        fixture.offlineController->changeFolder(newFolder + QStringLiteral("/inside"));
+        controller.changeFolder(newFolder + QStringLiteral("/inside"));
         QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 3, 15'000);
         QTRY_VERIFY(message->isVisible());
         message->setVisible(false);
         QTRY_VERIFY(!message->isVisible());
-        fixture.offlineController->changeFolder(newFolder + QStringLiteral("/inside"));
+        controller.changeFolder(newFolder + QStringLiteral("/inside"));
         QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 4, 15'000);
         QTRY_VERIFY(message->isVisible());
     }
@@ -1273,15 +1390,16 @@ private Q_SLOTS:
     {
         UiFixture fixture(configFile("groupoffline"));
         QVERIFY(prepare(fixture));
-        GroupPlayback *group = fixture.playback.group();
-        QVERIFY(group->host(QStringLiteral("Evening"), QStringLiteral("Evening"), GroupMode::Equal));
-        QTRY_VERIFY(group->inGroup());
-        QVERIFY(!fixture.session.offlineMode()->setManualOffline(true));
-        QVERIFY(!fixture.session.offlineMode()->isOffline());
+        QObject *group = groupOf(fixture);
+        QVERIFY(group);
+        QVERIFY(Testing::invokeR<bool>(group, "host", QStringLiteral("Evening"), QStringLiteral("Evening"), Testing::EnumArg{groupModeTypeName, GroupMode::Equal}));
+        QTRY_VERIFY(Testing::prop<bool>(group, "inGroup"));
+        QVERIFY(!setManualOffline(fixture, true));
+        QVERIFY(!offlineFlag(fixture, "offline"));
         QObject *groupAction = fixture.window->findChild<QObject *>(QStringLiteral("groupAction"));
         QVERIFY(groupAction);
         QVERIFY(groupAction->property("enabled").toBool());
-        QVERIFY(group->isAvailable());
+        QVERIFY(Testing::prop<bool>(group, "available"));
 
         // The check box "Work offline" is off in a group, with a tooltip. A click changes nothing.
         QQuickWindow *settings = openOfflineSettings(fixture);
@@ -1292,16 +1410,16 @@ private Q_SLOTS:
         QTRY_VERIFY(!box->isEnabled());
         QCOMPARE(row->property("hint").toString(), QStringLiteral("Not available while you are in a group"));
         click(settings, box);
-        QVERIFY(!fixture.session.offlineMode()->isOffline());
+        QVERIFY(!offlineFlag(fixture, "offline"));
         QVERIFY(!box->property("checked").toBool());
 
         // A request to host in offline mode (before the group) gives the message of the notifier.
-        group->leave();
-        QTRY_VERIFY(!group->inGroup());
-        QVERIFY(fixture.session.offlineMode()->setManualOffline(true));
-        QTRY_VERIFY(!group->isAvailable());
-        QSignalSpy messages(fixture.groupNotifier.get(), &GroupNotifier::message);
-        QVERIFY(!group->host(QStringLiteral("Evening"), QStringLiteral("Evening"), GroupMode::Equal));
+        Testing::invoke(group, "leave");
+        QTRY_VERIFY(!Testing::prop<bool>(group, "inGroup"));
+        QVERIFY(setManualOffline(fixture, true));
+        QTRY_VERIFY(!Testing::prop<bool>(group, "available"));
+        QSignalSpy messages = signalSpy(fixture.groupNotifierObject(), "message");
+        QVERIFY(!Testing::invokeR<bool>(group, "host", QStringLiteral("Evening"), QStringLiteral("Evening"), Testing::EnumArg{groupModeTypeName, GroupMode::Equal}));
         QCOMPARE(messages.count(), 1);
         QCOMPARE(messages.constFirst().constFirst().toString(), QStringLiteral("Listen together is not available in offline mode."));
     }
