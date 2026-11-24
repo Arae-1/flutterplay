@@ -3,8 +3,8 @@
 
 // A NotificationSender for tests. It shows nothing and records the calls.
 
-#include "ui/glue/notificationsender.h"
-#include "ui/glue/windowstate.h"
+#include "ui/shim/notificationsender.h"
+#include "ui/shim/windowstate.h"
 
 #include <QList>
 

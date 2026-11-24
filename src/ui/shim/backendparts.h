@@ -6,7 +6,7 @@
 
 #include <QString>
 
-#include "testing/apierror.h"
+#include "ui/shim/apierror.h"
 
 // The make of the parts of the Rust object Backend. cxx-qt cannot make a QObject from Rust, so Rust calls these three functions.
 // The header only declares them. The classes come from the header that cxx-qt writes (see backendparts.cpp).

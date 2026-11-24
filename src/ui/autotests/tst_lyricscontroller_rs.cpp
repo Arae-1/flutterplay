@@ -13,10 +13,9 @@
 #include "araeplay_desktop/src/playback_controller.cxxqt.h"
 #include "araeplay_desktop/src/testing.cxx.h"
 #include "testing/fakenavidrome.h"
-#include "core/api/records.h"
 #include "testing/metaobjectdump.h"
 #include "testing/mockhttpserver.h"
-#include "ui/glue/lyricscontroller.h"
+#include "ui/shim/recordsdata.h"
 
 #include <KIconTheme>
 #include <KLocalizedString>
@@ -52,6 +51,7 @@ constexpr int kLines = 40;
 const QString kLyricsRoute = QStringLiteral("/rest/getLyricsBySongId");
 // The roles of the lines in both modes: Qt::UserRole + 1 and the three roles after it.
 constexpr int kTextRole = 257;
+constexpr int kStartMsRole = 258;
 constexpr int kCuesRole = 259;
 constexpr int kHasCuesRole = 260;
 
@@ -717,15 +717,11 @@ private Q_SLOTS:
     {
         Rust::LyricsModel model;
         const auto names = model.roleNames();
-        QCOMPARE(names.value(LyricsModel::TextRole), QByteArray("text"));
-        QCOMPARE(names.value(LyricsModel::StartMsRole), QByteArray("startMs"));
-        QCOMPARE(names.value(LyricsModel::CuesRole), QByteArray("cues"));
-        QCOMPARE(names.value(LyricsModel::HasCuesRole), QByteArray("hasCues"));
+        QCOMPARE(names.value(kTextRole), QByteArray("text"));
+        QCOMPARE(names.value(kStartMsRole), QByteArray("startMs"));
+        QCOMPARE(names.value(kCuesRole), QByteArray("cues"));
+        QCOMPARE(names.value(kHasCuesRole), QByteArray("hasCues"));
         QCOMPARE(int(names.size()), 4);
-        // The constants of the cases have the numbers of the roles.
-        QCOMPARE(int(LyricsModel::TextRole), kTextRole);
-        QCOMPARE(int(LyricsModel::CuesRole), kCuesRole);
-        QCOMPARE(int(LyricsModel::HasCuesRole), kHasCuesRole);
     }
 };
 

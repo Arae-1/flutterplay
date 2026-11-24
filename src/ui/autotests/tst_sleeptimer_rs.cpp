@@ -24,7 +24,7 @@
 #include "araeplay_desktop/src/playback_modes.cxxqt.h"
 #include "araeplay_desktop/src/sleep_timer.cxxqt.h"
 #include "araeplay_desktop/src/testing.cxx.h"
-#include "core/api/records.h"
+#include "ui/shim/recordsdata.h"
 #include "testing/fakenavidrome.h"
 #include "testing/metaobjectdump.h"
 #include "ui/shim/enums.h"

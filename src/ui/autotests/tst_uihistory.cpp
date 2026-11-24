@@ -4,7 +4,9 @@
 // The plays go straight into the library cache of the fixture, because a real play of 100 seconds is too long for a test (tst_scrobbler plays songs).
 #include "uifixture.h"
 
+#if !ARAEPLAY_UI_RUST
 #include "core/library/playhistorystore.h"
+#endif
 
 #include <KIconTheme>
 #include <KLocalizedString>
@@ -25,6 +27,11 @@ using Testing::child;
 using Testing::invoke;
 using Testing::invokeR;
 using Testing::prop;
+#if ARAEPLAY_UI_RUST
+namespace TestSortField = Testing::SortField;
+#else
+namespace TestSortField = Araeplay::SortField;
+#endif
 
 class TestUiHistory : public QObject
 {
@@ -289,7 +296,7 @@ private Q_SLOTS:
         // The rows lose their day groups.
         box->forceActiveFocus();
         QTest::keyClick(fixture.window, Qt::Key_Down);
-        QTRY_COMPARE(prop<SortSpec>(fixture.settingsObject(), "historySort"), (SortSpec{SortField::Title, true}));
+        QTRY_COMPARE(prop<SortSpec>(fixture.settingsObject(), "historySort"), (SortSpec{TestSortField::Title, true}));
         QTRY_COMPARE(idsOf(list), (QStringList{QStringLiteral("s0-0-2"), QStringLiteral("s0-0-1"), QStringLiteral("s0-0-0")}));
         QVERIFY(!modelOf(list)->property("grouped").toBool());
         QTRY_VERIFY(visibleTexts(list, {QStringLiteral("Today")}).isEmpty());
@@ -302,7 +309,7 @@ private Q_SLOTS:
         QQuickItem *direction = itemNamed(currentPage(fixture.window), QStringLiteral("sortDirectionButton"));
         QVERIFY(direction);
         click(fixture.window, direction);
-        QTRY_COMPARE(prop<SortSpec>(fixture.settingsObject(), "historySort"), (SortSpec{SortField::Title, false}));
+        QTRY_COMPARE(prop<SortSpec>(fixture.settingsObject(), "historySort"), (SortSpec{TestSortField::Title, false}));
         QTRY_COMPARE(idsOf(list), (QStringList{QStringLiteral("s0-0-0"), QStringLiteral("s0-0-1"), QStringLiteral("s0-0-2")}));
     }
 

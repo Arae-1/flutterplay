@@ -23,7 +23,7 @@
 #include "araeplay_desktop/src/group_playback.cxxqt.h"
 #include "araeplay_desktop/src/play_queue_model.cxxqt.h"
 #include "araeplay_desktop/src/playback_controller.cxxqt.h"
-#include "core/api/records.h"
+#include "ui/shim/recordsdata.h"
 #include "testing/clicktrack.h"
 #include "offlineapp.h"
 #include "testing/fakenavidrome.h"
@@ -93,7 +93,7 @@ private:
     {
         m_root = folder.isEmpty() ? m_data.filePath(QStringLiteral("offline")) : folder;
         auto app = std::make_unique<OfflineApp>(OfflineApp::Dirs{m_data.path(), m_cache.path(), m_config.path(), &m_wallet},
-                                                OfflineSettings::fromStored(m_root, quality, true), true);
+                                                OfflineSettingsSpec::fromStored(m_root, quality, true), true);
         app->playback->setRestoreQueue(false);
         app->connectToServer(server);
         return app;
@@ -426,7 +426,7 @@ private Q_SLOTS:
         prepare(server);
         QVERIFY(server.start());
         auto app = std::make_unique<OfflineApp>(OfflineApp::Dirs{m_data.path(), m_cache.path(), m_config.path(), &m_wallet},
-                                                OfflineSettings::fromStored(m_data.filePath(QStringLiteral("offline")), QStringLiteral("original"), true), true);
+                                                OfflineSettingsSpec::fromStored(m_data.filePath(QStringLiteral("offline")), QStringLiteral("original"), true), true);
         app->session->connectToServer(QString(), server.url().toString(), server.user, server.password);
         app->session->confirmPlainHttp();
         // The sync of the pins starts once, and the library has synced by then.

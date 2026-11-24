@@ -19,7 +19,6 @@
 #include "araeplay_desktop/src/play_queue_model.cxxqt.h"
 #include "araeplay_desktop/src/queue_sharing.cxxqt.h"
 #include "araeplay_desktop/src/testing.cxx.h"
-#include "core/queue/queuecode.h"
 #include "testing/fakenavidrome.h"
 #include "testing/metaobjectdump.h"
 
@@ -82,7 +81,12 @@ QList<Song> makeSongs(int count, qint64 durationMs)
 /// The code of a list of ids (the code that the queue export makes).
 QString codeOf(const QStringList &ids)
 {
-    return QueueCode::encode(ids);
+    ::rust::Vec<::rust::String> raw;
+    for (const QString &id : ids) {
+        raw.push_back(::rust::String(id.toStdString()));
+    }
+    const auto encoded = Testing::queue_code_encode(raw);
+    return QString::fromUtf8(encoded.data(), static_cast<qsizetype>(encoded.size()));
 }
 
 /// The ids of the songs of the queue, in order.
@@ -211,9 +215,13 @@ private Q_SLOTS:
         QTRY_VERIFY(!f.sharing->queueCode().isEmpty());
         const QString code = f.sharing->queueCode();
         QVERIFY(code.startsWith(QLatin1String("araeplay-queue:1:")));
-        const QueueCode::Decoded decoded = QueueCode::decode(code);
-        QVERIFY(decoded.ok());
-        QCOMPARE(decoded.ids, (QStringList{QStringLiteral("s0-0-0"), QStringLiteral("s0-0-1"), QStringLiteral("s0-0-2"), QStringLiteral("s0-0-0")}));
+        const std::string rawCode = code.toStdString();
+        QVERIFY(Testing::queue_code_decode_ok(::rust::Str(rawCode)));
+        QStringList decodedIds;
+        for (const auto &id : Testing::queue_code_decode_ids(::rust::Str(rawCode))) {
+            decodedIds.append(QString::fromUtf8(id.data(), static_cast<qsizetype>(id.size())));
+        }
+        QCOMPARE(decodedIds, (QStringList{QStringLiteral("s0-0-0"), QStringLiteral("s0-0-1"), QStringLiteral("s0-0-2"), QStringLiteral("s0-0-0")}));
         // The code holds the ids and nothing else.
         QVERIFY(!code.contains(server.user));
         QVERIFY(!code.contains(QStringLiteral("127.0.0.1")));
@@ -407,7 +415,7 @@ private Q_SLOTS:
         // The ids of a code with a bad id never reach the server.
         QByteArray payload("s0-0-1\n../../x");
         QByteArray data;
-        const quint32 sum = QueueCode::crc32(payload);
+        const quint32 sum = Testing::queue_code_crc32(::rust::Slice<const std::uint8_t>(reinterpret_cast<const std::uint8_t *>(payload.constData()), static_cast<std::size_t>(payload.size())));
         for (int shift = 24; shift >= 0; shift -= 8) {
             data.append(char((sum >> shift) & 0xFF));
         }
@@ -451,7 +459,7 @@ private Q_SLOTS:
         QCOMPARE(sharing.errorTextValue(), QStringLiteral("The file cannot be read."));
         QFile big(dir.filePath(QStringLiteral("big")));
         QVERIFY(big.open(QIODevice::WriteOnly));
-        big.write(QByteArray(QueueCode::kMaxFileBytes + 1, 'a'));
+        big.write(QByteArray(static_cast<qsizetype>(Testing::queue_code_max_file_bytes()) + 1, 'a'));
         big.close();
         QVERIFY(!sharing.loadFile(QUrl::fromLocalFile(big.fileName())));
         QCOMPARE(sharing.errorTextValue(), QStringLiteral("This queue code is too large."));
@@ -519,7 +527,7 @@ private Q_SLOTS:
         MemoryCredentialStore hostCredentials;
         CppDevice peer(server, hostCredentials);
         QVERIFY(peer.waitReady());
-        GroupPlayback *host = peer.group();
+        auto *host = peer.group();
         QVERIFY(host->host(QStringLiteral("Mode 1"), QStringLiteral("Mode 1"), Araeplay::GroupMode::Equal));
         host->add(makeSong(0, 60'000));
         Rust::GroupPlayback *group = f.playback->getGroup();

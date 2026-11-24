@@ -23,7 +23,7 @@
 #include "araeplay_desktop/src/playback.cxxqt.h"
 #include "araeplay_desktop/src/playback_controller.cxxqt.h"
 #include "araeplay_desktop/src/testing.cxx.h"
-#include "core/api/records.h"
+#include "ui/shim/recordsdata.h"
 #include "ui/autotests/groupdevice.h"
 
 #include <KLocalizedString>

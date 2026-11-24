@@ -3,8 +3,7 @@
 // The sockets are in a temporary folder: no test talks to a real Discord. The case names are the names of tst_discordcontroller.cpp.
 #include "araeplay_desktop/src/discord.cxxqt.h"
 #include "araeplay_desktop/src/testing.cxx.h"
-#include "core/discord/autotests/fakediscord.h"
-#include "core/discord/discordclient.h"
+#include "testing/fakediscord.h"
 #include "testing/metaobjectdump.h"
 #include "ui/shim/discordparts.h"
 #include "ui/shim/discordstore.h"
@@ -24,7 +23,14 @@
 
 using namespace Araeplay;
 using namespace Araeplay::Testing;
-using State = DiscordClient::State;
+namespace State
+{
+constexpr int Stopped = 0;
+constexpr int NotFound = 1;
+constexpr int Connecting = 2;
+constexpr int Connected = 3;
+constexpr int Rejected = 4;
+} // namespace State
 
 namespace
 {

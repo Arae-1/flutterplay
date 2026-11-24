@@ -6,19 +6,22 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicUsize, Ordering}
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use araeplay_core::{
-    Command, CoreConfig, ListDiff, OfflineHooks, PageRequest, Platform, PlayerFactory, PlayerState,
-    TrackerClock, TrackerClockHandle, Update, WriteTimings,
+    Command, Core, CoreConfig, GroupEvent, GroupMode, GroupPlatform, GroupState, ListDiff,
+    OfflineHooks, PageRequest, Platform, PlayerFactory, PlayerState, SessionPhase, TrackerClock,
+    TrackerClockHandle, Update, WriteTimings, system_tracker_clock,
 };
 use araeplay_offline::{OfflineStorage, OfflineStore};
 use araeplay_platform::{BoxFuture, Paths, SecretError, SecretStore};
-use araeplay_queue::{QueueEntry, RepeatMode, ShuffleStyle};
+use araeplay_queue::{QueueCode, QueueEntry, RepeatMode, ShuffleStyle};
 use araeplay_store::{
-    HomeListStore, LibraryQuery, LibraryStore, PlayHistoryStore, PlayQueueCopyStore, SortSpec,
-    sort_field,
+    HomeListStore, LibraryEntity, LibraryQuery, LibraryStore, PlayHistoryStore, PlayQueueCopyStore,
+    SortSpec, sort_field,
 };
 use araeplay_types::{Album, ItemKind, Playlist, Song};
 use cxx_qt_lib::QVariant;
 use std::path::PathBuf;
+use std::sync::Condvar;
+use std::time::{Duration, Instant};
 
 use crate::play_history_model::song_variant_of;
 use crate::qt_support::dispatcher::global;
@@ -316,6 +319,76 @@ mod ffi {
         /// result), "unavailable", "suggested" (number: count), "reconnected", "sessionEnded" (number: reason), "joinFailed" (number: reason).
         /// Returns false for an unknown kind.
         fn group_feed_event(kind: &str, first: &str, second: &str, number: i32) -> bool;
+
+        /// Queue code helpers for tests (`araeplay_queue::QueueCode`).
+        fn queue_code_encode(ids: Vec<String>) -> String;
+        fn queue_code_decode_ok(text: &str) -> bool;
+        fn queue_code_decode_name(text: &str) -> String;
+        fn queue_code_decode_ids(text: &str) -> Vec<String>;
+        fn queue_code_crc32(bytes: &[u8]) -> u32;
+        fn queue_code_max_file_bytes() -> usize;
+
+        /// Theme colour helpers for tests (`araeplay_theme`).
+        fn theme_contrast_ratio(first: u32, second: u32) -> f64;
+        fn theme_hct_hue(rgb: u32) -> f64;
+        fn theme_hct_chroma(rgb: u32) -> f64;
+        fn theme_palette_light_colours(source: u32) -> Vec<u32>;
+        fn theme_palette_dark_colours(source: u32) -> Vec<u32>;
+        fn theme_palette_disabled_fade(source: u32, dark: bool) -> f64;
+
+        /// An independent Rust core instance for group peer tests.
+        type TestGroupPeer;
+
+        fn new_test_group_peer(data_dir: &str, cache_dir: &str) -> Box<TestGroupPeer>;
+        fn connect_to_server(self: &TestGroupPeer, url: &str, user: &str, password: &str);
+        fn is_ready(self: &TestGroupPeer) -> bool;
+        fn host(
+            self: &TestGroupPeer,
+            group_name: &str,
+            display_name: &str,
+            mode: i32,
+            port: u16,
+        ) -> bool;
+        fn join(self: &TestGroupPeer, address: &str, port: u16, key: &str, name: &str);
+        fn leave(self: &TestGroupPeer);
+        fn set_mode(self: &TestGroupPeer, mode: i32);
+        fn kick(self: &TestGroupPeer, member_id: u32);
+        fn add_song(
+            self: &TestGroupPeer,
+            id: &str,
+            title: &str,
+            artist: &str,
+            album: &str,
+            cover_art_id: &str,
+            duration_ms: i64,
+        );
+        fn suggest_song(
+            self: &TestGroupPeer,
+            id: &str,
+            title: &str,
+            artist: &str,
+            album: &str,
+            duration_ms: i64,
+        );
+        fn play_item(self: &TestGroupPeer, item_id: u64);
+        fn play_album(self: &TestGroupPeer, album_id: &str, start: usize);
+        fn in_group(self: &TestGroupPeer) -> bool;
+        fn port(self: &TestGroupPeer) -> u16;
+        fn join_key(self: &TestGroupPeer) -> String;
+        fn group_name(self: &TestGroupPeer) -> String;
+        fn mode(self: &TestGroupPeer) -> i32;
+        fn member_count(self: &TestGroupPeer) -> usize;
+        fn member_id_at(self: &TestGroupPeer, row: usize) -> u32;
+        fn member_name_at(self: &TestGroupPeer, row: usize) -> String;
+        fn queue_count(self: &TestGroupPeer) -> usize;
+        fn queue_item_id_at(self: &TestGroupPeer, row: usize) -> u64;
+        fn suggestion_count(self: &TestGroupPeer) -> usize;
+        fn current_song_id(self: &TestGroupPeer) -> String;
+        fn current_song_title(self: &TestGroupPeer) -> String;
+        fn current_song_artist(self: &TestGroupPeer) -> String;
+        fn current_song_album(self: &TestGroupPeer) -> String;
+        fn take_ended_errors(self: &TestGroupPeer) -> Vec<i32>;
+        fn take_rotated_keys(self: &TestGroupPeer) -> Vec<String>;
     }
 }
 
@@ -1783,4 +1856,450 @@ fn song_play_count(song_id: &str) -> i64 {
         .ok()
         .and_then(|songs| songs.first().map(|song| song.play_count))
         .unwrap_or(-1)
+}
+
+fn queue_code_encode(ids: Vec<String>) -> String {
+    QueueCode::encode(&ids).unwrap_or_default()
+}
+
+fn queue_code_decode_ok(text: &str) -> bool {
+    QueueCode::decode(text).is_ok()
+}
+
+fn queue_code_decode_name(text: &str) -> String {
+    QueueCode::decode(text)
+        .map(|decoded| decoded.name)
+        .unwrap_or_default()
+}
+
+fn queue_code_decode_ids(text: &str) -> Vec<String> {
+    QueueCode::decode(text)
+        .map(|decoded| decoded.ids)
+        .unwrap_or_default()
+}
+
+fn queue_code_crc32(bytes: &[u8]) -> u32 {
+    QueueCode::crc32(bytes)
+}
+
+fn queue_code_max_file_bytes() -> usize {
+    QueueCode::MAX_FILE_BYTES
+}
+
+fn theme_contrast_ratio(first: u32, second: u32) -> f64 {
+    araeplay_theme::contrast_ratio(first, second)
+}
+
+fn theme_hct_hue(rgb: u32) -> f64 {
+    araeplay_theme::hct_from_rgb(rgb).hue
+}
+
+fn theme_hct_chroma(rgb: u32) -> f64 {
+    araeplay_theme::hct_from_rgb(rgb).chroma
+}
+
+fn flat_scheme(scheme: &araeplay_theme::ffi::Scheme) -> Vec<u32> {
+    [
+        &scheme.window,
+        &scheme.view,
+        &scheme.button,
+        &scheme.header,
+        &scheme.selection,
+        &scheme.tooltip,
+    ]
+    .into_iter()
+    .flat_map(|set| {
+        [
+            set.background,
+            set.alternate_background,
+            set.text,
+            set.secondary_text,
+            set.link,
+            set.visited_link,
+            set.negative_text,
+            set.neutral_text,
+            set.positive_text,
+            set.accent,
+        ]
+    })
+    .collect()
+}
+
+fn theme_palette_light_colours(source: u32) -> Vec<u32> {
+    araeplay_theme::palette_from_source(source)
+        .map(|palette| flat_scheme(&palette.light))
+        .unwrap_or_default()
+}
+
+fn theme_palette_dark_colours(source: u32) -> Vec<u32> {
+    araeplay_theme::palette_from_source(source)
+        .map(|palette| flat_scheme(&palette.dark))
+        .unwrap_or_default()
+}
+
+fn theme_palette_disabled_fade(source: u32, dark: bool) -> f64 {
+    araeplay_theme::palette_from_source(source).map_or(0.0, |palette| {
+        if dark {
+            palette.dark.disabled_fade
+        } else {
+            palette.light.disabled_fade
+        }
+    })
+}
+
+#[derive(Default)]
+struct PeerSnapshot {
+    ready: bool,
+    syncing: bool,
+    group: GroupState,
+    current_song: Option<Song>,
+    ended_errors: Vec<i32>,
+    rotated_keys: Vec<String>,
+    host_failed: bool,
+}
+
+struct TestGroupPeer {
+    core: Option<Core>,
+    state: Arc<(Mutex<PeerSnapshot>, Condvar)>,
+    listener: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Drop for TestGroupPeer {
+    fn drop(&mut self) {
+        self.core.take();
+        if let Some(handle) = self.listener.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+fn new_test_group_peer(data_dir: &str, cache_dir: &str) -> Box<TestGroupPeer> {
+    let clock = system_tracker_clock();
+    let sleep_clock = Arc::clone(&clock);
+    let paths = Arc::new(TestPaths {
+        data: data_dir.to_owned(),
+        cache: cache_dir.to_owned(),
+    });
+    let secrets = Arc::new(WalletStore(Arc::new(WalletState::default())));
+    let group = GroupPlatform {
+        clock: Arc::new(araeplay_platform_linux::discovery::MonotonicRawClock),
+        publisher: Some(Arc::new(TestPublisher)),
+        browser: Some(Arc::new(TestBrowser::default())),
+    };
+    let (core, mut updates) = Core::start(
+        CoreConfig::default(),
+        Platform {
+            paths,
+            secrets,
+            player: null_audio_factory(),
+            secondary_player: None,
+            transport: None,
+            group: Some(group),
+            tracker_clock: clock,
+            sleep_clock,
+        },
+    );
+    let state = Arc::new((Mutex::new(PeerSnapshot::default()), Condvar::new()));
+    let shared = Arc::clone(&state);
+    let listener = std::thread::spawn(move || {
+        while let Some(update) = updates.blocking_recv() {
+            let mut guard = lock(&shared.0);
+            match update {
+                Update::Session(session) => {
+                    guard.ready = session.phase == SessionPhase::Ready;
+                    guard.syncing = session.syncing;
+                }
+                Update::Player(player) => {
+                    guard.current_song = player.song;
+                }
+                Update::Group(group) => {
+                    guard.group = group;
+                }
+                Update::GroupEvent(event) => match event {
+                    GroupEvent::SessionEnded(error) => {
+                        guard
+                            .ended_errors
+                            .push(araeplay_desktop_logic::group_notifier::error_number(error));
+                    }
+                    GroupEvent::JoinKeyRotated(key) => {
+                        guard.rotated_keys.push(key);
+                    }
+                    GroupEvent::HostFailed | GroupEvent::Unavailable => {
+                        guard.host_failed = true;
+                    }
+                    _ => {}
+                },
+                _ => {}
+            }
+            shared.1.notify_all();
+        }
+    });
+    Box::new(TestGroupPeer {
+        core: Some(core),
+        state,
+        listener: Some(listener),
+    })
+}
+
+impl TestGroupPeer {
+    fn connect_to_server(&self, url: &str, user: &str, password: &str) {
+        if let Some(core) = &self.core {
+            core.send(Command::Connect {
+                name: String::new(),
+                url: url.to_owned(),
+                user_name: user.to_owned(),
+                password: password.to_owned(),
+            });
+            core.send(Command::ConfirmPlainHttp);
+        }
+    }
+
+    fn is_ready(&self) -> bool {
+        let guard = lock(&self.state.0);
+        guard.ready && !guard.syncing
+    }
+
+    fn host(&self, group_name: &str, display_name: &str, mode: i32, port: u16) -> bool {
+        let Some(core) = &self.core else {
+            return false;
+        };
+        lock(&self.state.0).host_failed = false;
+        core.send(Command::GroupHost {
+            group_name: group_name.to_owned(),
+            display_name: display_name.to_owned(),
+            mode: group_mode_of(mode),
+            port,
+        });
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut guard = lock(&self.state.0);
+        while !(guard.group.in_group && guard.group.port > 0 && !guard.group.join_key.is_empty())
+            && !guard.host_failed
+        {
+            let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+                break;
+            };
+            let (next, timeout) = self
+                .state
+                .1
+                .wait_timeout(guard, remaining)
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            guard = next;
+            if timeout.timed_out() {
+                break;
+            }
+        }
+        guard.group.in_group && guard.group.port > 0
+    }
+
+    fn join(&self, address: &str, port: u16, key: &str, name: &str) {
+        if let Some(core) = &self.core {
+            core.send(Command::GroupJoin {
+                address: address.to_owned(),
+                port,
+                key: key.to_owned(),
+                name: name.to_owned(),
+            });
+        }
+    }
+
+    fn leave(&self) {
+        let Some(core) = &self.core else {
+            return;
+        };
+        core.send(Command::GroupLeave);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut guard = lock(&self.state.0);
+        while guard.group.in_group {
+            let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+                break;
+            };
+            let (next, timeout) = self
+                .state
+                .1
+                .wait_timeout(guard, remaining)
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            guard = next;
+            if timeout.timed_out() {
+                break;
+            }
+        }
+    }
+
+    fn set_mode(&self, mode: i32) {
+        if let Some(core) = &self.core {
+            core.send(Command::GroupSetMode(group_mode_of(mode)));
+        }
+    }
+
+    fn kick(&self, member_id: u32) {
+        if let Some(core) = &self.core {
+            core.send(Command::GroupKick { member_id });
+        }
+    }
+
+    fn add_song(
+        &self,
+        id: &str,
+        title: &str,
+        artist: &str,
+        album: &str,
+        cover_art_id: &str,
+        duration_ms: i64,
+    ) {
+        if let Some(core) = &self.core {
+            core.send(Command::QueueAppendSongs {
+                songs: vec![Song {
+                    id: id.to_owned(),
+                    title: title.to_owned(),
+                    artist_name: artist.to_owned(),
+                    album_name: album.to_owned(),
+                    cover_art_id: cover_art_id.to_owned(),
+                    duration_ms,
+                    ..Song::default()
+                }],
+            });
+        }
+    }
+
+    fn suggest_song(&self, id: &str, title: &str, artist: &str, album: &str, duration_ms: i64) {
+        if let Some(core) = &self.core {
+            core.send(Command::GroupSuggest {
+                song: Box::new(Song {
+                    id: id.to_owned(),
+                    title: title.to_owned(),
+                    artist_name: artist.to_owned(),
+                    album_name: album.to_owned(),
+                    duration_ms,
+                    ..Song::default()
+                }),
+            });
+        }
+    }
+
+    fn play_item(&self, item_id: u64) {
+        if let Some(core) = &self.core {
+            core.send(Command::GroupPlayItem { item_id });
+        }
+    }
+
+    fn play_album(&self, album_id: &str, start: usize) {
+        let Some(core) = &self.core else {
+            return;
+        };
+        let query = LibraryQuery {
+            entity: LibraryEntity::Song,
+            album_id: album_id.to_owned(),
+            ..LibraryQuery::default()
+        };
+        if let Ok(page) = crate::search::block_on_core(core.songs(
+            query,
+            PageRequest {
+                offset: 0,
+                limit: 1000,
+            },
+        )) {
+            let song_ids = page.items.into_iter().map(|song| song.id).collect();
+            core.send(Command::Play { song_ids, start });
+        }
+    }
+
+    fn in_group(&self) -> bool {
+        lock(&self.state.0).group.in_group
+    }
+
+    fn port(&self) -> u16 {
+        lock(&self.state.0).group.port
+    }
+
+    fn join_key(&self) -> String {
+        lock(&self.state.0).group.join_key.clone()
+    }
+
+    fn group_name(&self) -> String {
+        lock(&self.state.0).group.group_name.clone()
+    }
+
+    fn mode(&self) -> i32 {
+        match lock(&self.state.0).group.mode {
+            GroupMode::Equal => 1,
+            GroupMode::HostControl => 2,
+        }
+    }
+
+    fn member_count(&self) -> usize {
+        lock(&self.state.0).group.members.len()
+    }
+
+    fn member_id_at(&self, row: usize) -> u32 {
+        lock(&self.state.0)
+            .group
+            .members
+            .get(row)
+            .map_or(0, |member| member.member_id)
+    }
+
+    fn member_name_at(&self, row: usize) -> String {
+        lock(&self.state.0)
+            .group
+            .members
+            .get(row)
+            .map(|member| member.name.clone())
+            .unwrap_or_default()
+    }
+
+    fn queue_count(&self) -> usize {
+        lock(&self.state.0).group.queue.len()
+    }
+
+    fn queue_item_id_at(&self, row: usize) -> u64 {
+        lock(&self.state.0)
+            .group
+            .queue
+            .get(row)
+            .map_or(0, |item| item.item_id)
+    }
+
+    fn suggestion_count(&self) -> usize {
+        lock(&self.state.0).group.suggestions.len()
+    }
+
+    fn current_song_id(&self) -> String {
+        lock(&self.state.0)
+            .current_song
+            .as_ref()
+            .map(|song| song.id.clone())
+            .unwrap_or_default()
+    }
+
+    fn current_song_title(&self) -> String {
+        lock(&self.state.0)
+            .current_song
+            .as_ref()
+            .map(|song| song.title.clone())
+            .unwrap_or_default()
+    }
+
+    fn current_song_artist(&self) -> String {
+        lock(&self.state.0)
+            .current_song
+            .as_ref()
+            .map(|song| song.artist_name.clone())
+            .unwrap_or_default()
+    }
+
+    fn current_song_album(&self) -> String {
+        lock(&self.state.0)
+            .current_song
+            .as_ref()
+            .map(|song| song.album_name.clone())
+            .unwrap_or_default()
+    }
+
+    fn take_ended_errors(&self) -> Vec<i32> {
+        std::mem::take(&mut lock(&self.state.0).ended_errors)
+    }
+
+    fn take_rotated_keys(&self) -> Vec<String> {
+        std::mem::take(&mut lock(&self.state.0).rotated_keys)
+    }
 }

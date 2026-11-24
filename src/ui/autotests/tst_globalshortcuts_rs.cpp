@@ -8,11 +8,10 @@
 #include "araeplay_desktop/src/playback_controller.cxxqt.h"
 #include "araeplay_desktop/src/testing.cxx.h"
 #include "araeplay_desktop/src/tray.cxxqt.h"
-#include "core/api/records.h"
-#include "core/player/playbackcontroller.h"
 #include "testing/fakenavidrome.h"
 #include "testing/metaobjectdump.h"
 #include "ui/shim/enums.h"
+#include "ui/shim/recordsdata.h"
 
 #include <KLocalizedString>
 
@@ -45,6 +44,7 @@ using namespace Qt::StringLiterals;
 namespace
 {
 constexpr int waitMs = 15'000;
+constexpr int kVolumeStep = 5;
 
 Song song(int index)
 {
@@ -368,7 +368,7 @@ private Q_SLOTS:
 
         setAndWaitVolume(50);
         tray.fakeScroll(120);
-        QTRY_COMPARE_WITH_TIMEOUT(controllerOf(f).property("volume").toInt(), 50 + PlaybackController::kVolumeStep, waitMs);
+        QTRY_COMPARE_WITH_TIMEOUT(controllerOf(f).property("volume").toInt(), 50 + kVolumeStep, waitMs);
         const int afterScroll = controllerOf(f).property("volume").toInt();
 
         setAndWaitVolume(50);

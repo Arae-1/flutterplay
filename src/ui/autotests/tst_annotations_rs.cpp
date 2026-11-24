@@ -23,7 +23,7 @@
 #include "araeplay_desktop/src/playback_controller.cxxqt.h"
 #include "araeplay_desktop/src/search.cxxqt.h"
 #include "araeplay_desktop/src/testing.cxx.h"
-#include "core/api/records.h"
+#include "ui/shim/recordsdata.h"
 #include "testing/fakenavidrome.h"
 #include "testing/metaobjectdump.h"
 #include "ui/autotests/groupdevice.h"

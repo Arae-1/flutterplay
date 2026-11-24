@@ -12,11 +12,10 @@
 #include "araeplay_desktop/src/replay_gain.cxxqt.h"
 #include "araeplay_desktop/src/scrobbler.cxxqt.h"
 #include "araeplay_desktop/src/testing.cxx.h"
-#include "core/library/sortspec.h"
-#include "core/player/replaygain.h"
 #include "testing/metaobjectdump.h"
 #include "ui/shim/enums.h"
 #include "ui/shim/sortoptions.h"
+#include "ui/shim/sortspec.h"
 
 #include <KConfigGroup>
 #include <KLocalizedString>
@@ -43,6 +42,11 @@ using ShuffleStyle = Rust::PlaybackModes::PlaybackModesShuffleStyle;
 
 namespace
 {
+constexpr int kReplayGainOff = 0;
+constexpr int kReplayGainAlbum = 2;
+constexpr int kReplayGainAuto = 3;
+constexpr double kMaxPreampDb = 15.0;
+constexpr double kMinFallbackDb = -15.0;
 constexpr int kWaitMs = 15'000;
 } // namespace
 
@@ -654,7 +658,7 @@ private Q_SLOTS:
         startCoreApp(app, dir.filePath(QStringLiteral("rc")));
 
         auto *rg = app.playback->getReplayGain();
-        QCOMPARE(rg->modeValue(), static_cast<int>(ReplayGainSettings::Mode::Auto));
+        QCOMPARE(rg->modeValue(), kReplayGainAuto);
         QCOMPARE(rg->preampValue(), 0.0);
         QCOMPARE(rg->fallbackValue(), 0.0);
         QVERIFY(rg->preventValue());
@@ -672,7 +676,7 @@ private Q_SLOTS:
         }
         CoreApp app;
         startCoreApp(app, file);
-        QCOMPARE(app.playback->getReplayGain()->modeValue(), static_cast<int>(ReplayGainSettings::Mode::Off));
+        QCOMPARE(app.playback->getReplayGain()->modeValue(), kReplayGainOff);
     }
 
     void queueOptionsKeepTheirDefaultsWithoutAFile()
@@ -776,7 +780,7 @@ private Q_SLOTS:
             app.settings->resetAudio();
             QCOMPARE(app.playback->maxStreamBitRateValue(), 0);
             QCOMPARE(app.playback->crossfadeSecondsValue(), 0);
-            QCOMPARE(app.playback->getReplayGain()->modeValue(), static_cast<int>(ReplayGainSettings::Mode::Auto));
+            QCOMPARE(app.playback->getReplayGain()->modeValue(), kReplayGainAuto);
             QCOMPARE(app.playback->getReplayGain()->preampValue(), 0.0);
         }
         // The defaults are in the file too.
@@ -786,7 +790,7 @@ private Q_SLOTS:
         QCOMPARE(app.playback->queueWriteIntervalValue(), 15);
         QCOMPARE(app.playback->maxStreamBitRateValue(), 0);
         QCOMPARE(app.playback->crossfadeSecondsValue(), 0);
-        QCOMPARE(app.playback->getReplayGain()->modeValue(), static_cast<int>(ReplayGainSettings::Mode::Auto));
+        QCOMPARE(app.playback->getReplayGain()->modeValue(), kReplayGainAuto);
     }
 
     void remembersReplayGain()
@@ -798,7 +802,7 @@ private Q_SLOTS:
             CoreApp app;
             startCoreApp(app, file);
             auto *rg = app.playback->getReplayGain();
-            rg->setMode(static_cast<int>(ReplayGainSettings::Mode::Auto));
+            rg->setMode(kReplayGainAuto);
             rg->setPreampDb(-2.5);
             rg->setFallbackDb(-7.0);
             rg->setPreventClipping(false);
@@ -810,7 +814,7 @@ private Q_SLOTS:
         CoreApp app;
         startCoreApp(app, file);
         auto *rg = app.playback->getReplayGain();
-        QCOMPARE(rg->modeValue(), static_cast<int>(ReplayGainSettings::Mode::Auto));
+        QCOMPARE(rg->modeValue(), kReplayGainAuto);
         QCOMPARE(rg->preampValue(), -2.5);
         QCOMPARE(rg->fallbackValue(), -7.0);
         QVERIFY(!rg->preventValue());
@@ -823,7 +827,7 @@ private Q_SLOTS:
         const QString file = dir.filePath(QStringLiteral("rc"));
         CoreApp app;
         startCoreApp(app, file);
-        app.playback->getReplayGain()->setMode(static_cast<int>(ReplayGainSettings::Mode::Album));
+        app.playback->getReplayGain()->setMode(kReplayGainAlbum);
         QTRY_VERIFY_WITH_TIMEOUT(app.settings->hasPendingWrites(), kWaitMs);
         KSharedConfig::Ptr second = KSharedConfig::openConfig(file, KConfig::SimpleConfig);
         QTRY_VERIFY_WITH_TIMEOUT((second->reparseConfiguration(), KConfigGroup(second, QStringLiteral("ReplayGain")).readEntry("Mode", QString()) == QStringLiteral("album")), 5000);
@@ -845,9 +849,9 @@ private Q_SLOTS:
         CoreApp app;
         startCoreApp(app, file);
         auto *rg = app.playback->getReplayGain();
-        QCOMPARE(rg->modeValue(), static_cast<int>(ReplayGainSettings::Mode::Off));
-        QCOMPARE(rg->preampValue(), ReplayGainSettings::kMaxPreampDb);
-        QCOMPARE(rg->fallbackValue(), ReplayGainSettings::kMinFallbackDb);
+        QCOMPARE(rg->modeValue(), kReplayGainOff);
+        QCOMPARE(rg->preampValue(), kMaxPreampDb);
+        QCOMPARE(rg->fallbackValue(), kMinFallbackDb);
     }
 
     void defaults()
@@ -911,27 +915,27 @@ private Q_SLOTS:
             QVERIFY(settings.getHistorySort().isEmpty());
             QSignalSpy albums(&settings, &Settings::albumsSortChanged);
             QSignalSpy songs(&settings, &Settings::songsSortChanged);
-            settings.setAlbumsSort(SortSpec{SortField::Year, true});
-            settings.setAlbumsSort(SortSpec{SortField::Year, true});
-            settings.setArtistsSort(SortSpec{SortField::Plays, false});
-            settings.setSongsSort(SortSpec{SortField::Duration, true});
-            settings.setPlaylistsSort(SortSpec{SortField::Changed, true});
+            settings.setAlbumsSort(SortSpec{QStringLiteral("year"), true});
+            settings.setAlbumsSort(SortSpec{QStringLiteral("year"), true});
+            settings.setArtistsSort(SortSpec{QStringLiteral("plays"), false});
+            settings.setSongsSort(SortSpec{QStringLiteral("duration"), true});
+            settings.setPlaylistsSort(SortSpec{QStringLiteral("changed"), true});
             QSignalSpy history(&settings, &Settings::historySortChanged);
-            settings.setHistorySort(SortSpec{SortField::Time, false});
-            settings.setHistorySort(SortSpec{SortField::Time, false});
+            settings.setHistorySort(SortSpec{QStringLiteral("time"), false});
+            settings.setHistorySort(SortSpec{QStringLiteral("time"), false});
             QCOMPARE(history.size(), 1);
             QCOMPARE(albums.size(), 1);
             QCOMPARE(songs.size(), 1);
-            QCOMPARE(settings.getSongsSort(), (SortSpec{SortField::Duration, true}));
-            QCOMPARE(settings.getAlbumsSort(), (SortSpec{SortField::Year, true}));
+            QCOMPARE(settings.getSongsSort(), (SortSpec{QStringLiteral("duration"), true}));
+            QCOMPARE(settings.getAlbumsSort(), (SortSpec{QStringLiteral("year"), true}));
         }
         Settings settings;
         initSettings(settings, file);
-        QCOMPARE(settings.getAlbumsSort(), (SortSpec{SortField::Year, true}));
-        QCOMPARE(settings.getArtistsSort(), (SortSpec{SortField::Plays, false}));
-        QCOMPARE(settings.getSongsSort(), (SortSpec{SortField::Duration, true}));
-        QCOMPARE(settings.getPlaylistsSort(), (SortSpec{SortField::Changed, true}));
-        QCOMPARE(settings.getHistorySort(), (SortSpec{SortField::Time, false}));
+        QCOMPARE(settings.getAlbumsSort(), (SortSpec{QStringLiteral("year"), true}));
+        QCOMPARE(settings.getArtistsSort(), (SortSpec{QStringLiteral("plays"), false}));
+        QCOMPARE(settings.getSongsSort(), (SortSpec{QStringLiteral("duration"), true}));
+        QCOMPARE(settings.getPlaylistsSort(), (SortSpec{QStringLiteral("changed"), true}));
+        QCOMPARE(settings.getHistorySort(), (SortSpec{QStringLiteral("time"), false}));
     }
 
     /// The Rust object has the contract of the C++ class (AppSettings.json).

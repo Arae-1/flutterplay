@@ -8,7 +8,7 @@
 #include "araeplay_desktop/src/play_queue_model.cxxqt.h"
 #include "araeplay_desktop/src/playback_modes.cxxqt.h"
 #include "araeplay_desktop/src/testing.cxx.h"
-#include "core/api/records.h"
+#include "ui/shim/recordsdata.h"
 #include "testing/metaobjectdump.h"
 #include "ui/shim/enums.h"
 

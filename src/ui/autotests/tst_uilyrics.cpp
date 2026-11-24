@@ -3,7 +3,7 @@
 
 #include "uifixture.h"
 
-#include "core/api/records.h"
+#include "ui/shim/recordsdata.h"
 #include "testing/mockhttpserver.h"
 
 #include <KIconTheme>

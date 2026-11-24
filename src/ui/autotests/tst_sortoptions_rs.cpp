@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The proof of the QObject SortOptions as a thin shim over the Rust rules (src/ui/shim/sortoptions.h, crate araeplay_desktop, module
-// sort_options). The C++ class Araeplay::SortOptions is still linked, so each answer of the shim is compared with the answer of the C++
-// class: every context, every field, and names that are not a context or a field. The contract (SortOptions.json) is compared too.
-#include "core/library/sortspec.h"
+// sort_options). The contract (SortOptions.json) is compared too.
 #include "testing/metaobjectdump.h"
-#include "ui/glue/sortoptions.h"
 #include "ui/shim/sortoptions.h"
 
 #include <KLocalizedString>
@@ -20,63 +17,82 @@ class TestSortOptionsRs : public QObject
 {
     Q_OBJECT
 
-private:
-    /// The names of the contexts, and some names that are not a context.
-    static QStringList contextNames()
-    {
-        return {QStringLiteral("albums"),   QStringLiteral("artistAlbums"), QStringLiteral("artists"),  QStringLiteral("songs"),
-                QStringLiteral("albumSongs"), QStringLiteral("playlistSongs"), QStringLiteral("searchSongs"), QStringLiteral("playlists"),
-                QStringLiteral("history"),  QStringLiteral("nope"),         QString()};
-    }
-    /// The names of the fields, and some names that are not a field.
-    static QStringList fieldNames()
-    {
-        return {QStringLiteral("name"),  QStringLiteral("time"),    QStringLiteral("title"),    QStringLiteral("artist"),
-                QStringLiteral("album"), QStringLiteral("year"),    QStringLiteral("added"),    QStringLiteral("plays"),
-                QStringLiteral("rating"), QStringLiteral("albums"), QStringLiteral("songs"),    QStringLiteral("duration"),
-                QStringLiteral("changed"), QStringLiteral("order"), QStringLiteral("relevance"), QStringLiteral("random"),
-                QStringLiteral("nope"),  QString()};
-    }
-
 private Q_SLOTS:
     void initTestCase()
     {
         KLocalizedString::setApplicationDomain("araeplay");
     }
 
-    void fieldsAndListNamesAreTheSame()
+    void fieldsAndListNamesMatchEachContext()
     {
-        for (const QString &context : contextNames()) {
-            QCOMPARE(Rust::SortOptions::fields(context), SortOptions::fields(context));
-            QCOMPARE(Rust::SortOptions::listName(context), SortOptions::listName(context));
-        }
+        QCOMPARE(Rust::SortOptions::fields(QStringLiteral("albums")),
+                 (QStringList{QStringLiteral("name"), QStringLiteral("artist"), QStringLiteral("year"), QStringLiteral("added"),
+                              QStringLiteral("plays"), QStringLiteral("rating")}));
+        QCOMPARE(Rust::SortOptions::fields(QStringLiteral("artistAlbums")),
+                 (QStringList{QStringLiteral("name"), QStringLiteral("year"), QStringLiteral("added"), QStringLiteral("plays"), QStringLiteral("rating")}));
+        QCOMPARE(Rust::SortOptions::fields(QStringLiteral("artists")),
+                 (QStringList{QStringLiteral("name"), QStringLiteral("albums"), QStringLiteral("plays"), QStringLiteral("rating")}));
+        QCOMPARE(Rust::SortOptions::fields(QStringLiteral("songs")),
+                 (QStringList{QStringLiteral("title"), QStringLiteral("artist"), QStringLiteral("album"), QStringLiteral("year"),
+                              QStringLiteral("duration"), QStringLiteral("added"), QStringLiteral("plays"), QStringLiteral("rating")}));
+        QCOMPARE(Rust::SortOptions::fields(QStringLiteral("albumSongs")),
+                 (QStringList{QStringLiteral("order"), QStringLiteral("title"), QStringLiteral("artist"), QStringLiteral("duration"),
+                              QStringLiteral("plays"), QStringLiteral("rating")}));
+        QCOMPARE(Rust::SortOptions::fields(QStringLiteral("playlistSongs")),
+                 (QStringList{QStringLiteral("order"), QStringLiteral("title"), QStringLiteral("artist"), QStringLiteral("album"),
+                              QStringLiteral("year"), QStringLiteral("duration"), QStringLiteral("added"), QStringLiteral("plays"),
+                              QStringLiteral("rating")}));
+        QCOMPARE(Rust::SortOptions::fields(QStringLiteral("searchSongs")),
+                 (QStringList{QStringLiteral("relevance"), QStringLiteral("title"), QStringLiteral("artist"), QStringLiteral("album"),
+                              QStringLiteral("year"), QStringLiteral("duration"), QStringLiteral("plays"), QStringLiteral("rating")}));
+        QCOMPARE(Rust::SortOptions::fields(QStringLiteral("playlists")),
+                 (QStringList{QStringLiteral("name"), QStringLiteral("songs"), QStringLiteral("duration"), QStringLiteral("changed")}));
+        QCOMPARE(Rust::SortOptions::fields(QStringLiteral("history")),
+                 (QStringList{QStringLiteral("time"), QStringLiteral("title"), QStringLiteral("artist"), QStringLiteral("album"),
+                              QStringLiteral("year"), QStringLiteral("duration")}));
+        QVERIFY(Rust::SortOptions::fields(QStringLiteral("nope")).isEmpty());
+        QVERIFY(Rust::SortOptions::fields(QString()).isEmpty());
+
+        QCOMPARE(Rust::SortOptions::listName(QStringLiteral("albums")), QStringLiteral("albums"));
+        QCOMPARE(Rust::SortOptions::listName(QStringLiteral("artistAlbums")), QStringLiteral("albums"));
+        QCOMPARE(Rust::SortOptions::listName(QStringLiteral("artists")), QStringLiteral("artists"));
+        QCOMPARE(Rust::SortOptions::listName(QStringLiteral("songs")), QStringLiteral("songs"));
+        QCOMPARE(Rust::SortOptions::listName(QStringLiteral("albumSongs")), QStringLiteral("songs"));
+        QCOMPARE(Rust::SortOptions::listName(QStringLiteral("playlistSongs")), QStringLiteral("songs"));
+        QCOMPARE(Rust::SortOptions::listName(QStringLiteral("searchSongs")), QStringLiteral("songs"));
+        QCOMPARE(Rust::SortOptions::listName(QStringLiteral("playlists")), QStringLiteral("playlists"));
+        QCOMPARE(Rust::SortOptions::listName(QStringLiteral("history")), QStringLiteral("history"));
+        QCOMPARE(Rust::SortOptions::listName(QStringLiteral("nope")), QString());
+        QCOMPARE(Rust::SortOptions::listName(QString()), QString());
     }
 
-    void labelsAreTheSame()
+    void labelsCoverAllFieldsAndContexts()
     {
-        for (const QString &context : contextNames()) {
-            for (const QString &field : fieldNames()) {
-                QCOMPARE(Rust::SortOptions::label(context, field), SortOptions::label(context, field));
+        QCOMPARE(Rust::SortOptions::label(QStringLiteral("albumSongs"), QStringLiteral("order")), QStringLiteral("Album order"));
+        QCOMPARE(Rust::SortOptions::label(QStringLiteral("playlistSongs"), QStringLiteral("order")), QStringLiteral("Playlist order"));
+        QCOMPARE(Rust::SortOptions::label(QStringLiteral("searchSongs"), QStringLiteral("relevance")), QStringLiteral("Best match"));
+        QCOMPARE(Rust::SortOptions::label(QStringLiteral("albums"), QStringLiteral("nope")), QStringLiteral("nope"));
+        QCOMPARE(Rust::SortOptions::label(QStringLiteral("albums"), QString()), QString());
+
+        for (const QString &context : {QStringLiteral("albums"), QStringLiteral("artistAlbums"), QStringLiteral("artists"), QStringLiteral("songs"),
+                                       QStringLiteral("albumSongs"), QStringLiteral("playlistSongs"), QStringLiteral("searchSongs"),
+                                       QStringLiteral("playlists"), QStringLiteral("history")}) {
+            for (const QString &field : Rust::SortOptions::fields(context)) {
+                QVERIFY2(!Rust::SortOptions::label(context, field).isEmpty(), qPrintable(context + QLatin1Char(':') + field));
             }
         }
     }
 
-    void effectiveAndMakeAreTheSame()
+    void effectiveAndMakeFollowContextRules()
     {
-        for (const QString &field : fieldNames()) {
-            for (const bool descending : {false, true}) {
-                const SortSpec expectedMade = SortOptions::make(field, descending);
-                const SortSpec actualMade = Rust::SortOptions::make(field, descending);
-                QCOMPARE(actualMade.field, expectedMade.field);
-                QCOMPARE(actualMade.descending, expectedMade.descending);
-                for (const QString &context : contextNames()) {
-                    const SortSpec expected = SortOptions::effective(context, expectedMade);
-                    const SortSpec actual = Rust::SortOptions::effective(context, expectedMade);
-                    QCOMPARE(actual.field, expected.field);
-                    QCOMPARE(actual.descending, expected.descending);
-                }
-            }
-        }
+        const SortSpec made = Rust::SortOptions::make(QStringLiteral("year"), true);
+        QCOMPARE(made.field, QStringLiteral("year"));
+        QVERIFY(made.descending);
+
+        QCOMPARE(Rust::SortOptions::effective(QStringLiteral("albums"), made), made);
+        QCOMPARE(Rust::SortOptions::effective(QStringLiteral("artists"), made), (SortSpec{QStringLiteral("name"), false}));
+        QCOMPARE(Rust::SortOptions::effective(QStringLiteral("artistAlbums"), SortSpec()), (SortSpec{QStringLiteral("year"), true}));
+        QCOMPARE(Rust::SortOptions::effective(QStringLiteral("nope"), made), SortSpec());
     }
 
     /// The shim has the contract of the C++ class (the file of the type). The registration is in qmltypes.h and tst_qmlcontract.

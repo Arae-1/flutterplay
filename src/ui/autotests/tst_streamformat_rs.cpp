@@ -3,8 +3,8 @@
 // The cases and their names are the same. The methods are instance methods of the Rust object here.
 #include "araeplay_desktop/src/stream_format.cxxqt.h"
 
-#include "core/api/records.h"
-#include "core/player/streaminfo.h"
+#include "ui/shim/recordsdata.h"
+#include "ui/shim/streaminfo.h"
 #include "testing/metaobjectdump.h"
 
 #include <KLocalizedString>

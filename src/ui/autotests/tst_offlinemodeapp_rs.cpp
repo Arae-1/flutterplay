@@ -30,7 +30,7 @@
 #include "araeplay_desktop/src/scrobbler.cxxqt.h"
 #include "araeplay_desktop/src/search.cxxqt.h"
 #include "araeplay_desktop/src/annotations.cxxqt.h"
-#include "core/api/records.h"
+#include "ui/shim/recordsdata.h"
 #include "testing/clicktrack.h"
 #include "offlineapp.h"
 #include "testing/fakenavidrome.h"
@@ -130,7 +130,7 @@ private:
     struct ModeApp {
         ModeApp(TestOfflineModeAppRs *test, bool restoreQueue)
             : app(OfflineApp::Dirs{test->m_data.path(), test->m_cache.path(), test->m_config.path(), &test->m_wallet},
-                  OfflineSettings::fromStored(test->root(), QStringLiteral("original"), true), true)
+                  OfflineSettingsSpec::fromStored(test->root(), QStringLiteral("original"), true), true)
         {
             app.playback->setRestoreQueue(restoreQueue);
         }
@@ -167,10 +167,10 @@ private:
             store = std::make_unique<Shim::RustOfflineSettingsStore>(settings.get());
             session = std::make_unique<Backend>();
             playback = std::make_unique<Rust::Playback>();
-            playback->setRestoreQueue(false);
             controller = std::make_unique<Rust::OfflineController>();
             controller->setSettingsStore(store.get());
             settings->bindPlayback(playback.get());
+            playback->setRestoreQueue(false);
             playback->getGroup()->linkOfflineMode(session->offlineModeOf());
 
             session->start();

@@ -14,7 +14,7 @@
 #include "araeplay_desktop/src/group_playback.cxxqt.h"
 #include "araeplay_desktop/src/testing.cxx.h"
 #include "ui/autotests/groupdevice.h"
-#include "core/api/records.h"
+#include "ui/shim/recordsdata.h"
 #include "testing/fakenavidrome.h"
 #include "testing/metaobjectdump.h"
 

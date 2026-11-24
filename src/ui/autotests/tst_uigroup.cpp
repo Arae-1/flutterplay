@@ -3,16 +3,19 @@
 // One test device is a second playback object in the same process. The two devices talk through localhost.
 #include "uifixture.h"
 
+#if !ARAEPLAY_UI_RUST
 #include "group/discoveryrecord.h"
 #include "group/groupbrowser.h"
 #include "group/groupplayback.h"
 #include "ui/glue/groupnotifier.h"
 #include "ui/glue/grouptext.h"
-
-#if ARAEPLAY_UI_RUST
+#else
 #include "araeplay_desktop/src/group_playback.cxxqt.h"
 #include "araeplay_desktop/src/group_queue_model.cxxqt.h"
 #include "araeplay_desktop/src/testing.cxx.h"
+#include "groupdevice.h"
+#include "ui/shim/groupmeta.h"
+#include "ui/shim/groupmode.h"
 #endif
 
 #include <KConfigGroup>
@@ -41,6 +44,36 @@ using namespace Araeplay;
 
 namespace
 {
+#if ARAEPLAY_UI_RUST
+using GroupRole = GroupPlaybackEnums::Role;
+constexpr int kGroupNoticeIntervalMs = 1000;
+
+/// The second device of a test: an independent Rust core instance with no window.
+struct Peer {
+    Peer(const QTemporaryDir &directory, Testing::FakeNavidrome &server)
+        : device(server, credentials)
+    {
+        Q_UNUSED(directory)
+    }
+
+    bool start()
+    {
+        return device.waitReady();
+    }
+
+    Testing::CppDevice::GroupProxy *group()
+    {
+        return device.group();
+    }
+
+    Testing::MemoryCredentialStore credentials;
+    Testing::CppDevice device;
+    Testing::CppDevice::PlaybackProxy &playback = device.playback;
+};
+#else
+using GroupRole = GroupPlayback::Role;
+constexpr int kGroupNoticeIntervalMs = GroupNotifier::kIntervalMs;
+
 /// The second device of a test: a session and a playback object that have no window.
 struct Peer {
     Peer(const QTemporaryDir &directory, Testing::FakeNavidrome &server)
@@ -77,6 +110,7 @@ struct Peer {
     Playback playback;
     Testing::FakeNavidrome &fakeServer;
 };
+#endif
 
 Song makeSong(int number)
 {
@@ -88,6 +122,7 @@ Song makeSong(int number)
     return song;
 }
 
+#if !ARAEPLAY_UI_RUST
 [[maybe_unused]] Discovery::TxtMap record(const QString &name, int members, bool locked, int version = Discovery::recordVersion)
 {
     Discovery::GroupRecord groupRecord;
@@ -98,6 +133,7 @@ Song makeSong(int number)
     groupRecord.locked = locked;
     return Discovery::toTxt(groupRecord).value();
 }
+#endif
 
 #if ARAEPLAY_UI_RUST
 using TypedGroup = Rust::GroupPlayback;
@@ -128,9 +164,9 @@ public:
     {
         return Testing::prop<bool>(m_object, "inGroup");
     }
-    GroupPlayback::Role role() const
+    GroupRole role() const
     {
-        return static_cast<GroupPlayback::Role>(Testing::prop<int>(m_object, "role"));
+        return static_cast<GroupRole>(Testing::prop<int>(m_object, "role"));
     }
     GroupMode mode() const
     {
@@ -291,13 +327,21 @@ quint64 itemIdAt(QAbstractItemModel *model, int row)
     if (auto *queue = qobject_cast<Rust::GroupQueueModel *>(model)) {
         return queue->itemIdAt(row);
     }
-#endif
+#else
     if (auto *queue = qobject_cast<GroupQueueModel *>(model)) {
         return queue->itemIdAt(row);
     }
+#endif
     // Neither model: the next check of the test fails.
     return 0;
 }
+
+#if ARAEPLAY_UI_RUST
+quint64 itemIdAt(Testing::CppDevice::QueueProxy *model, int row)
+{
+    return model ? model->itemIdAt(row) : 0;
+}
+#endif
 
 /// The song that the playback object of the window plays now.
 Song currentSongOf(UiFixture &fixture)
@@ -567,7 +611,7 @@ private Q_SLOTS:
         save(window, QStringLiteral("host-dialog"));
         QVERIFY(QMetaObject::invokeMethod(start, "trigger"));
         QVERIFY(GroupView(fixture.groupObject())->inGroup());
-        QCOMPARE(GroupView(fixture.groupObject())->role(), GroupPlayback::Role::Host);
+        QCOMPARE(GroupView(fixture.groupObject())->role(), GroupRole::Host);
         QCOMPARE(GroupView(fixture.groupObject())->groupName(), QStringLiteral("Evening"));
         QCOMPARE(GroupView(fixture.groupObject())->firstMemberName(), QStringLiteral("Alex"));
         QCOMPARE(GroupView(fixture.groupObject())->mode(), GroupMode::Equal);
@@ -604,8 +648,13 @@ private Q_SLOTS:
         QTRY_VERIFY(visible(window, "joinGroupButton"));
 
         const QHostAddress address(QStringLiteral("127.0.0.1"));
-        addGroupToNetwork(fixture, QStringLiteral("a"), QStringLiteral("alpha.local"), address, 4001, QStringLiteral("Open group"), 2, false, Discovery::recordVersion);
-        addGroupToNetwork(fixture, QStringLiteral("b"), QStringLiteral("beta.local"), address, 4002, QStringLiteral("Closed group"), 3, true, Discovery::recordVersion);
+#if ARAEPLAY_UI_RUST
+        constexpr int kRecordVersion = 3;
+#else
+        constexpr int kRecordVersion = Discovery::recordVersion;
+#endif
+        addGroupToNetwork(fixture, QStringLiteral("a"), QStringLiteral("alpha.local"), address, 4001, QStringLiteral("Open group"), 2, false, kRecordVersion);
+        addGroupToNetwork(fixture, QStringLiteral("b"), QStringLiteral("beta.local"), address, 4002, QStringLiteral("Closed group"), 3, true, kRecordVersion);
         addGroupToNetwork(fixture, QStringLiteral("c"), QStringLiteral("gamma.local"), address, 4003, QStringLiteral("Future group"), 1, false, 99);
 
         click(window, itemNamed(window, QStringLiteral("joinGroupButton")));
@@ -710,26 +759,37 @@ private Q_SLOTS:
         QTRY_VERIFY(GroupView(fixture.groupObject())->inGroup());
         QTRY_VERIFY(!dialog->property("visible").toBool());
         QTRY_VERIFY(GroupView(fixture.groupObject())->inGroup());
-        QCOMPARE(GroupView(fixture.groupObject())->role(), GroupPlayback::Role::Member);
+        QCOMPARE(GroupView(fixture.groupObject())->role(), GroupRole::Member);
         QCOMPARE(GroupView(fixture.groupObject())->mode(), GroupMode::HostControl);
     }
 
     void theTextsForTheErrorsAreInOnePlace()
     {
+#if ARAEPLAY_UI_RUST
+        using Error = GroupGuest::Error;
+        Rust::GroupText groupText;
+        auto errorText = [&groupText](int value) { return groupText.error(value); };
+        auto reconnectingText = [&groupText]() { return groupText.reconnecting(); };
+        auto refusalText = [&groupText](int result, const QString &winner) { return groupText.refusal(result, winner); };
+#else
         using Error = GroupGuestTransport::Error;
+        auto errorText = [](int value) { return GroupText::error(value); };
+        auto reconnectingText = []() { return GroupText::reconnecting(); };
+        auto refusalText = [](int result, const QString &winner) { return GroupText::refusal(result, winner); };
+#endif
         QStringList seen;
         for (Error error : {Error::WrongKey, Error::HostFull, Error::Kicked, Error::SessionEnded, Error::ConnectionLost, Error::HandshakeTimeout,
                             Error::VersionMismatch, Error::HostBusy, Error::JoinClosed, Error::HandshakeFailed, Error::HostUnreachable}) {
-            const QString text = GroupText::error(int(error));
+            const QString text = errorText(int(error));
             QVERIFY2(!text.isEmpty(), qPrintable(QString::number(int(error))));
             QVERIFY2(!seen.contains(text), qPrintable(text));
             seen.append(text);
         }
-        QVERIFY(GroupText::error(int(Error::None)).isEmpty());
-        QCOMPARE(GroupText::reconnecting(), QStringLiteral("Reconnecting…"));
-        QCOMPARE(GroupText::refusal(int(CommandResult::Stale), QStringLiteral("Sam")), QStringLiteral("Sam changed the playback first."));
-        QVERIFY(GroupText::refusal(int(CommandResult::Ok), QString()).isEmpty());
-        QVERIFY(!GroupText::refusal(int(CommandResult::NotAllowed), QString()).isEmpty());
+        QVERIFY(errorText(int(Error::None)).isEmpty());
+        QCOMPARE(reconnectingText(), QStringLiteral("Reconnecting…"));
+        QCOMPARE(refusalText(int(CommandResult::Stale), QStringLiteral("Sam")), QStringLiteral("Sam changed the playback first."));
+        QVERIFY(refusalText(int(CommandResult::Ok), QString()).isEmpty());
+        QVERIFY(!refusalText(int(CommandResult::NotAllowed), QString()).isEmpty());
     }
 
     void theHostPageShowsMembersKeyModeAndSuggestions()
@@ -913,7 +973,7 @@ private Q_SLOTS:
 
         // The window is not active: the same event is a notification of the desktop.
         fixture.windowState.active = false;
-        QTest::qWait(GroupNotifier::kIntervalMs + 100);
+        QTest::qWait(kGroupNoticeIntervalMs + 100);
         peer.group()->setMode(GroupMode::Equal);
         QTRY_COMPARE(fixture.groupSenderFake().count(NotificationSender::Kind::GroupNotice), 1);
         QCOMPARE(fixture.groupSenderFake().calls.last().text, QStringLiteral("The host switched to Everyone controls"));

@@ -4,11 +4,17 @@
 // The window of the application with a fake server, for the tests of the user interface.
 // The fixture uses only the fake server. No test talks to a real server.
 
-#include "core/api/records.h"
 #include "testing/clicktrack.h"
+#include "testing/fakenavidrome.h"
+#include "ui/autotests/fakenotificationsender.h"
+#include "ui/qmltypes.h"
+#include "ui/shim/recordsdata.h"
+#include "ui/shim/sortspec.h"
+#include "qmlaccess.h"
+
+#if !ARAEPLAY_UI_RUST
 #include "core/theme/dynamiccolors.h"
 #include "testing/fakediscovery.h"
-#include "testing/fakenavidrome.h"
 #include "testing/memorycredentialstore.h"
 #include "ui/glue/annotations.h"
 #include "ui/glue/appshortcuts.h"
@@ -32,11 +38,9 @@
 #include "ui/glue/sleeptimer.h"
 #include "ui/glue/trayicon.h"
 #include "ui/glue/visualisercontroller.h"
-#include "ui/autotests/fakenotificationsender.h"
 #include "ui/autotests/fakeshortcutregistry.h"
 #include "ui/autotests/faketrayitem.h"
-#include "ui/qmltypes.h"
-#include "qmlaccess.h"
+#endif
 
 #if ARAEPLAY_UI_RUST
 #include "araeplay_desktop/src/annotations.cxxqt.h"
@@ -378,6 +382,64 @@ public:
 #endif
 
 #if ARAEPLAY_UI_RUST
+namespace Testing
+{
+namespace SortField
+{
+inline const QString Name = QStringLiteral("name");
+inline const QString Time = QStringLiteral("time");
+inline const QString Title = QStringLiteral("title");
+inline const QString Artist = QStringLiteral("artist");
+inline const QString Album = QStringLiteral("album");
+inline const QString Year = QStringLiteral("year");
+inline const QString Added = QStringLiteral("added");
+inline const QString Plays = QStringLiteral("plays");
+inline const QString Rating = QStringLiteral("rating");
+inline const QString Albums = QStringLiteral("albums");
+inline const QString Songs = QStringLiteral("songs");
+inline const QString Duration = QStringLiteral("duration");
+inline const QString Changed = QStringLiteral("changed");
+inline const QString Order = QStringLiteral("order");
+inline const QString Relevance = QStringLiteral("relevance");
+inline const QString Random = QStringLiteral("random");
+} // namespace SortField
+
+class DynamicColors
+{
+public:
+    struct ColorSet {
+        QRgb background = 0;
+        QRgb alternateBackground = 0;
+        QRgb text = 0;
+        QRgb secondaryText = 0;
+        QRgb link = 0;
+        QRgb visitedLink = 0;
+        QRgb negativeText = 0;
+        QRgb neutralText = 0;
+        QRgb positiveText = 0;
+        QRgb accent = 0;
+
+        bool operator==(const ColorSet &other) const = default;
+    };
+
+    struct Scheme {
+        ColorSet window;
+        ColorSet view;
+        ColorSet button;
+        ColorSet header;
+        ColorSet selection;
+        ColorSet tooltip;
+        double disabledFade = 0.0;
+
+        bool operator==(const Scheme &other) const = default;
+    };
+
+    struct Contrast {
+        static constexpr double kText = 4.5;
+        static constexpr double kLargeOrControl = 3.0;
+    };
+};
+
 /// The scheme from the flat list of the Rust object (the order of scheme_colours in the Rust file). The default scheme for an empty list.
 inline DynamicColors::Scheme schemeFromFlat(const ::rust::Vec<uint32_t> &flat, double disabledFade)
 {
@@ -403,6 +465,7 @@ inline DynamicColors::Scheme schemeFromFlat(const ::rust::Vec<uint32_t> &flat, d
     scheme.disabledFade = disabledFade;
     return scheme;
 }
+} // namespace Testing
 
 /// The window of the Rust program with a fake server and the null audio output. It makes the same objects as "main" in rust mode
 /// (src/ui/main.cpp), with the test platform: a fake tray, fake global shortcuts, and a fake notification sender. The settings are in
@@ -623,7 +686,7 @@ public:
     /// The dynamic theme of the window. Its C++ only members (the count of calculations, the scheme) are read here.
     Rust::DynamicTheme &cppOnlyDynamicTheme() { return theme; }
     /// The scheme in use, read from the Rust object. The default scheme while the object is not active.
-    DynamicColors::Scheme cppOnlyDynamicScheme() const { return schemeFromFlat(theme.schemeColours(), theme.schemeDisabledFade()); }
+    Testing::DynamicColors::Scheme cppOnlyDynamicScheme() const { return Testing::schemeFromFlat(theme.schemeColours(), theme.schemeDisabledFade()); }
     QObject *queueObject() { return playback.getQueue(); }
     QObject *equalizerObject() { return playback.getEqualizer(); }
     QObject *replayGainObject() { return playback.getReplayGain(); }

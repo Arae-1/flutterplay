@@ -7,7 +7,8 @@
 #include "araeplay_desktop/src/backend.cxxqt.h"
 #include "araeplay_desktop/src/play_history_core.cxxqt.h"
 #include "araeplay_desktop/src/testing.cxx.h"
-#include "core/api/records.h"
+#include "ui/shim/recordsdata.h"
+#include "ui/shim/sortspec.h"
 #include "testing/fakenavidrome.h"
 #include "testing/metaobjectdump.h"
 #include "ui/shim/enums.h"
@@ -233,12 +234,12 @@ private Q_SLOTS:
         QVERIFY(model.getGrouped());
 
         QSignalSpy sorted(&model, &Rust::PlayHistoryCoreModel::sortChanged);
-        model.setSort(SortSpec{SortField::Title, false});
-        model.setSort(SortSpec{SortField::Title, false});
+        model.setSort(SortSpec{QStringLiteral("title"), false});
+        model.setSort(SortSpec{QStringLiteral("title"), false});
         QCOMPARE(sorted.size(), 1);
         QVERIFY(!model.getGrouped());
         QTRY_COMPARE(idsOf(model), (QStringList{QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}));
-        model.setSort(SortSpec{SortField::Time, false});
+        model.setSort(SortSpec{QStringLiteral("time"), false});
         QVERIFY(model.getGrouped());
         QTRY_COMPARE(idsOf(model), (QStringList{QStringLiteral("b"), QStringLiteral("c"), QStringLiteral("a")}));
     }

@@ -3,7 +3,7 @@
 // changes of the core, the queue of one pending change, the enum names, and the maps of the songs.
 // The probe objects get their data through the real pump thread and the real dispatcher. No server runs.
 #include "araeplay_desktop/src/probe.cxxqt.h"
-#include "core/api/records.h"
+#include "ui/shim/recordsdata.h"
 #include "testing/metaobjectdump.h"
 #include "ui/autotests/probe/probetypes.h"
 

@@ -35,12 +35,12 @@ pub mod ffi {
         type QDateTime = cxx_qt_lib::QDateTime;
     }
 
-    // The types of the C++ core that the signals of the parts name. The signals keep the signatures of the C++ classes.
+    // The types of the shim that the signals of the parts name. The signals keep the signatures of the C++ classes.
     #[namespace = "Araeplay"]
     unsafe extern "C++" {
-        include!("testing/apierror.h");
+        include!("ui/shim/apierror.h");
         type ApiError;
-        include!("core/offline/writequeuestore.h");
+        include!("ui/shim/writekind.h");
         type WriteKind;
     }
 

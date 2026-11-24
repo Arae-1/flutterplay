@@ -8,14 +8,24 @@
 //
 // ARAEPLAY_WRITE_CONTRACT=1 writes the files from the types. ARAEPLAY_CONTRACT_DUMP_DIR=<folder> writes the dump of every type to that folder
 // (the file name is the same). src/tools/qmlcontract-diff.py compares two such folders.
+#include "testing/metaobjectdump.h"
+#include "ui/qmltypes.h"
+
+#if ARAEPLAY_UI_RUST
+#include "araeplay_desktop/src/group_members_model.cxxqt.h"
+#include "araeplay_desktop/src/group_queue_model.cxxqt.h"
+#include "araeplay_desktop/src/group_suggestions_model.cxxqt.h"
+#include "araeplay_desktop/src/lyrics.cxxqt.h"
+#include "araeplay_desktop/src/song_links.cxxqt.h"
+#include "ui/shim/shortcutparts.h"
+#else
 #include "core/offline/offlinemanager.h"
 #include "group/groupmodels.h"
 #include "testing/fakediscovery.h"
 #include "testing/memorycredentialstore.h"
-#include "testing/metaobjectdump.h"
 #include "ui/autotests/fakeshortcutregistry.h"
 #include "ui/glue/songlinks.h"
-#include "ui/qmltypes.h"
+#endif
 
 #include <KLocalizedString>
 #include <KSharedConfig>
@@ -350,6 +360,14 @@ private:
     QTemporaryDir m_data;
     QTemporaryDir m_cache;
     QTemporaryDir m_config;
+#if ARAEPLAY_UI_RUST
+    Rust::AppShortcuts *m_appShortcuts = nullptr;
+    std::unique_ptr<Rust::OfflineController> m_offlineController;
+    std::unique_ptr<Rust::Bookmarks> m_bookmarks;
+    std::unique_ptr<Rust::RadioStations> m_radio;
+    std::unique_ptr<Rust::GlobalShortcuts> m_shortcuts;
+    std::unique_ptr<Rust::GroupBrowser> m_browser;
+#else
     MemoryCredentialStore m_credentials;
     FakeBrowserBackend m_browserBackend;
     std::unique_ptr<Session> m_session;
@@ -362,6 +380,7 @@ private:
     std::unique_ptr<RadioStations> m_radio;
     std::unique_ptr<GlobalShortcuts> m_shortcuts;
     std::unique_ptr<GroupBrowser> m_browser;
+#endif
     QList<Entry> m_entries;
 
     static QString contractDir()
@@ -421,6 +440,42 @@ private:
         ENTRY(GroupText, GroupTextRegistration),
         // The value type of the group mode: the class itself holds the registration.
         {QStringLiteral("GroupModeValues"), &GroupModeValues::staticMetaObject, &GroupModeValues::staticMetaObject, nullptr},
+#if ARAEPLAY_UI_RUST
+        // Types that QML reaches through a property of another type. They have no registration of their own.
+        {QStringLiteral("SongLinks"), nullptr, &Rust::SongLinks::staticMetaObject, nullptr},
+        {QStringLiteral("LyricsModel"), nullptr, &Rust::LyricsModel::staticMetaObject, nullptr},
+        {QStringLiteral("GroupMembersModel"), nullptr, &Rust::GroupMembersModel::staticMetaObject, nullptr},
+        {QStringLiteral("GroupQueueModel"), nullptr, &Rust::GroupQueueModel::staticMetaObject, nullptr},
+        {QStringLiteral("GroupSuggestionsModel"), nullptr, &Rust::GroupSuggestionsModel::staticMetaObject, nullptr},
+        };
+        // Only a model needs an object: the roles of the rows come from the object. The other members come from the class.
+        const QHash<QString, std::function<QJsonValue()>> roles{
+            {QStringLiteral("LibraryModel"),
+             [] {
+                 // The roles of the rows are the properties of the record of the entity.
+                 QJsonObject byEntity;
+                 for (const char *entity : {"album", "artist", "song", "genre", "playlist"}) {
+                     Rust::LibraryModel model;
+                     model.setEntity(QString::fromLatin1(entity));
+                     byEntity.insert(QString::fromLatin1(entity), dumpRoles(model));
+                 }
+                 return QJsonValue(byEntity);
+             }},
+            {QStringLiteral("HomeAlbumList"), [] { return rolesOfModel(Rust::HomeAlbumList()); }},
+            {QStringLiteral("PlayHistoryModel"), [] { return rolesOfModel(Rust::PlayHistoryCoreModel()); }},
+            {QStringLiteral("PlayQueueModel"), [] { return rolesOfModel(Rust::PlayQueueModel()); }},
+            {QStringLiteral("OfflinePinsModel"), [this] { return rolesOfModel(*m_offlineController->getPins()); }},
+            {QStringLiteral("Bookmarks"), [this] { return rolesOfModel(*m_bookmarks); }},
+            {QStringLiteral("RadioStations"), [this] { return rolesOfModel(*m_radio); }},
+            {QStringLiteral("GlobalShortcuts"), [this] { return rolesOfModel(*m_shortcuts); }},
+            {QStringLiteral("AppShortcuts"), [this] { return rolesOfModel(*m_appShortcuts); }},
+            {QStringLiteral("GroupBrowser"), [this] { return rolesOfModel(*m_browser); }},
+            {QStringLiteral("LyricsModel"), [] { return rolesOfModel(Rust::LyricsModel()); }},
+            {QStringLiteral("GroupMembersModel"), [] { return rolesOfModel(Rust::GroupMembersModel()); }},
+            {QStringLiteral("GroupQueueModel"), [] { return rolesOfModel(Rust::GroupQueueModel()); }},
+            {QStringLiteral("GroupSuggestionsModel"), [] { return rolesOfModel(Rust::GroupSuggestionsModel()); }},
+        };
+#else
         // Types that QML reaches through a property of another type. They have no registration of their own.
         {QStringLiteral("SongLinks"), nullptr, &SongLinks::staticMetaObject, nullptr},
         {QStringLiteral("LyricsModel"), nullptr, &LyricsModel::staticMetaObject, nullptr},
@@ -455,6 +510,7 @@ private:
             {QStringLiteral("GroupQueueModel"), [] { return rolesOfModel(GroupQueueModel()); }},
             {QStringLiteral("GroupSuggestionsModel"), [] { return rolesOfModel(GroupSuggestionsModel()); }},
         };
+#endif
         for (Entry &entry : entries) {
             entry.roles = roles.value(entry.name);
         }
@@ -481,6 +537,14 @@ private Q_SLOTS:
         KLocalizedString::setApplicationDomain("araeplay");
         // The objects are made like UiFixture makes them. No object starts a session, a player, or a connection.
         const QString config = m_config.filePath(QStringLiteral("araeplayrc"));
+#if ARAEPLAY_UI_RUST
+        m_appShortcuts = Shim::makeAppShortcuts(KSharedConfig::openConfig(config, KConfig::SimpleConfig), this);
+        m_offlineController = std::make_unique<Rust::OfflineController>();
+        m_bookmarks = std::make_unique<Rust::Bookmarks>();
+        m_radio = std::make_unique<Rust::RadioStations>();
+        m_shortcuts = std::make_unique<Rust::GlobalShortcuts>();
+        m_browser = std::make_unique<Rust::GroupBrowser>();
+#else
         m_session = std::make_unique<Session>(m_data.path(), m_cache.path(), &m_credentials);
         m_playback = std::make_unique<Playback>(m_session.get());
         m_offline = std::make_unique<OfflineManager>(m_session->transport());
@@ -491,6 +555,7 @@ private Q_SLOTS:
         m_radio = std::make_unique<RadioStations>(m_session.get(), m_playback.get());
         m_shortcuts = std::make_unique<GlobalShortcuts>(std::make_unique<FakeShortcutRegistry>(true), m_playback->controller());
         m_browser = std::make_unique<GroupBrowser>(&m_browserBackend);
+#endif
         m_entries = makeEntries();
     }
 
@@ -501,11 +566,13 @@ private Q_SLOTS:
         m_radio.reset();
         m_bookmarks.reset();
         m_offlineController.reset();
+#if !ARAEPLAY_UI_RUST
         m_appShortcuts.reset();
         m_settings.reset();
         m_offline.reset();
         m_playback.reset();
         m_session.reset();
+#endif
     }
 
     /// The omit and add file of a type. An empty object when the type has no file.

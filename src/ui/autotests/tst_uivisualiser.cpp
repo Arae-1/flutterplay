@@ -3,9 +3,12 @@
 // // on the offscreen platform. A test acts as the user does: clicks on the strip and presses keys. No test uses a real server.
 #include "uifixture.h"
 
-#include "core/queue/playqueuemodel.h"
-#include "ui/glue/visualiseritem.h"
+#if !ARAEPLAY_UI_RUST
 #include "core/theme/hct.h"
+#include "ui/glue/visualiseritem.h"
+#else
+#include "araeplay_desktop/src/testing.cxx.h"
+#endif
 
 #include <KIconTheme>
 #include <KLocalizedString>
@@ -350,8 +353,15 @@ private Q_SLOTS:
         const QColor highlight = run.evaluate(QStringLiteral("Kirigami.Theme.highlightColor")).value<QColor>();
         const QColor background = run.evaluate(QStringLiteral("Kirigami.Theme.backgroundColor")).value<QColor>();
         const QColor drawn = item->property("color").value<QColor>();
-        QVERIFY(ColorScience::contrastRatio(drawn.rgb(), background.rgb()) >= 3.0);
-        if (ColorScience::contrastRatio(highlight.rgb(), background.rgb()) >= 3.0) {
+        auto contrastRatio = [](const QColor &a, const QColor &b) -> double {
+#if ARAEPLAY_UI_RUST
+            return Testing::theme_contrast_ratio(a.rgb(), b.rgb());
+#else
+            return ColorScience::contrastRatio(a.rgb(), b.rgb());
+#endif
+        };
+        QVERIFY(contrastRatio(drawn, background) >= 3.0);
+        if (contrastRatio(highlight, background) >= 3.0) {
             QCOMPARE(drawn, highlight);
         }
         // A custom colour that has the contrast is drawn as it is. No gradient: both colours are the same.
@@ -359,7 +369,7 @@ private Q_SLOTS:
         run.fixture.visualiser->setCustomColour(QColor(0x10, 0x20, 0x60));
         QTRY_COMPARE(item->property("color").value<QColor>().isValid(), true);
         const QColor custom = item->property("color").value<QColor>();
-        QVERIFY(ColorScience::contrastRatio(custom.rgb(), background.rgb()) >= 3.0);
+        QVERIFY(contrastRatio(custom, background) >= 3.0);
         QCOMPARE(item->property("tipColor").value<QColor>(), custom);
         run.fixture.visualiser->setGradient(true);
         run.fixture.visualiser->setSecondColour(QColor(0x80, 0x10, 0x10));
@@ -381,7 +391,11 @@ private Q_SLOTS:
         const QColor after = item->property("color").value<QColor>();
         QVERIFY2(after != before, qPrintable(before.name() + QStringLiteral(" ") + after.name()));
         const QColor background = run.evaluate(QStringLiteral("Kirigami.Theme.backgroundColor")).value<QColor>();
+#if ARAEPLAY_UI_RUST
+        QVERIFY(Testing::theme_contrast_ratio(after.rgb(), background.rgb()) >= 3.0);
+#else
         QVERIFY(ColorScience::contrastRatio(after.rgb(), background.rgb()) >= 3.0);
+#endif
     }
 
     void hidingTheWindowRemovesTheFilter()

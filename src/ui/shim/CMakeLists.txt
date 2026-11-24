@@ -67,6 +67,8 @@ araeplay_add_module(shim
         offlinetexts.cpp
         offlinecontrollerparts.cpp
         starttrace.cpp
+        apierror.h
+        writekind.h
         recordsdata.h
         streaminfo.h
         sortspec.h

@@ -83,7 +83,21 @@ private:
         return fixture.load() && fixture.connectToServer() && fixture.activate();
     }
 
-    static bool pinAndWait(UiFixture &fixture, OfflineController::Kind kind, const QString &id)
+#if ARAEPLAY_UI_RUST
+    using OfflineKind = OfflineControllerEnums::Kind;
+    using OfflineItemState = OfflineControllerEnums::ItemState;
+    static constexpr OfflineKind kOfflineAlbum = OfflineControllerEnums::Album;
+    static constexpr OfflineKind kOfflinePlaylist = OfflineControllerEnums::Playlist;
+    static constexpr OfflineItemState kOfflineReady = OfflineControllerEnums::Ready;
+#else
+    using OfflineKind = OfflineController::Kind;
+    using OfflineItemState = OfflineController::ItemState;
+    static constexpr OfflineKind kOfflineAlbum = OfflineController::Album;
+    static constexpr OfflineKind kOfflinePlaylist = OfflineController::Playlist;
+    static constexpr OfflineItemState kOfflineReady = OfflineController::Ready;
+#endif
+
+    static bool pinAndWait(UiFixture &fixture, OfflineKind kind, const QString &id)
     {
         QObject *controller = fixture.offlineControllerObject();
         if (!prop<bool>(controller, "storageChosen")) {
@@ -95,8 +109,8 @@ private:
         invoke(controller, "setPinned", EnumArg{offlineKindTypeName, kind}, id, id, true);
         return QTest::qWaitFor(
             [controller, kind, id]() {
-                const auto state = invokeEnum<OfflineController::ItemState>(controller, kind == OfflineController::Album ? "albumState" : "playlistState", id);
-                return invokeR<bool>(controller, "isPinned", EnumArg{offlineKindTypeName, kind}, id) && prop<int>(controller, "waitingCount") == 0 && state == OfflineController::Ready;
+                const auto state = invokeEnum<OfflineItemState>(controller, kind == kOfflineAlbum ? "albumState" : "playlistState", id);
+                return invokeR<bool>(controller, "isPinned", EnumArg{offlineKindTypeName, kind}, id) && prop<int>(controller, "waitingCount") == 0 && state == kOfflineReady;
             },
             30'000);
     }
@@ -165,7 +179,7 @@ private Q_SLOTS:
         UiFixture fixture(m_config.filePath(QStringLiteral("headerhistory")));
         QVERIFY(prepareOffline(fixture));
         QQuickWindow *window = fixture.window;
-        QVERIFY(pinAndWait(fixture, OfflineController::Album, QStringLiteral("al0-0")));
+        QVERIFY(pinAndWait(fixture, kOfflineAlbum, QStringLiteral("al0-0")));
         const QStringList names{QStringLiteral("backButton"),
                                 QStringLiteral("homeButton"),
                                 QStringLiteral("searchField"),
@@ -208,8 +222,8 @@ private Q_SLOTS:
         UiFixture fixture(m_config.filePath(QStringLiteral("offlinepopup")));
         QVERIFY(prepareOffline(fixture));
         QQuickWindow *window = fixture.window;
-        QVERIFY(pinAndWait(fixture, OfflineController::Album, QStringLiteral("al0-0")));
-        QVERIFY(pinAndWait(fixture, OfflineController::Playlist, QStringLiteral("p1")));
+        QVERIFY(pinAndWait(fixture, kOfflineAlbum, QStringLiteral("al0-0")));
+        QVERIFY(pinAndWait(fixture, kOfflinePlaylist, QStringLiteral("p1")));
 
         QQuickItem *button = itemNamed(window->contentItem(), QStringLiteral("offlineButton"));
         QVERIFY(button);
@@ -228,7 +242,7 @@ private Q_SLOTS:
 
         // A download runs: the popup shows the label and the bar of the run.
         fixture.server.latencyMs = 1'000;
-        invoke(fixture.offlineControllerObject(), "setPinned", EnumArg{offlineKindTypeName, OfflineController::Album}, QStringLiteral("al0-1"), QStringLiteral("al0-1"), true);
+        invoke(fixture.offlineControllerObject(), "setPinned", EnumArg{offlineKindTypeName, kOfflineAlbum}, QStringLiteral("al0-1"), QStringLiteral("al0-1"), true);
         QTRY_VERIFY_WITH_TIMEOUT(prop<bool>(fixture.offlineControllerObject(), "downloading"), 30'000);
         for (const int width : {window->minimumWidth(), 800, 1400}) {
             window->resize(width, 700);
@@ -310,7 +324,7 @@ private Q_SLOTS:
     {
         UiFixture fixture(m_config.filePath(QStringLiteral("offlinesettings")));
         QVERIFY(prepareOffline(fixture));
-        QVERIFY(pinAndWait(fixture, OfflineController::Album, QStringLiteral("al0-0")));
+        QVERIFY(pinAndWait(fixture, kOfflineAlbum, QStringLiteral("al0-0")));
         QVERIFY(QMetaObject::invokeMethod(fixture.window, "openSettings", Q_ARG(QString, QStringLiteral("offline"))));
         auto *settings = fixture.window->findChild<QQuickWindow *>(QStringLiteral("settingsWindow"));
         QVERIFY(settings);

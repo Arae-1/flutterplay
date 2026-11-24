@@ -5,6 +5,7 @@
 //
 // The setting "dynamicTheme" is the C++ AppSettings (it exists in both builds). The test connects it to the Rust object as the
 // application does (main.cpp). The covers of the cache are written to the place that the core reads (cover_cache_path).
+#include "araeplay_desktop/src/app_settings.cxxqt.h"
 #include "araeplay_desktop/src/backend.cxxqt.h"
 #include "araeplay_desktop/src/dynamic_theme.cxxqt.h"
 #include "araeplay_desktop/src/playback.cxxqt.h"
@@ -13,11 +14,8 @@
 #include "araeplay_desktop/src/testing.cxx.h"
 #include "testing/fakenavidrome.h"
 #include "testing/metaobjectdump.h"
-#include "ui/glue/appsettings.h"
 
-#include <KConfig>
 #include <KLocalizedString>
-#include <KSharedConfig>
 
 #include <QApplication>
 #include <QBuffer>
@@ -91,7 +89,7 @@ private:
         QTemporaryDir config;
         std::unique_ptr<Backend> session;
         std::unique_ptr<Rust::Playback> playback;
-        std::unique_ptr<AppSettings> settings;
+        std::unique_ptr<Rust::AppSettings> settings;
         std::unique_ptr<Rust::DynamicTheme> theme;
     };
 
@@ -113,13 +111,16 @@ private:
         f.session->start();
         f.playback = std::make_unique<Rust::Playback>();
         const QString configFile = f.config.filePath(QStringLiteral("rc%1").arg(++m_configCounter));
-        f.settings = std::make_unique<AppSettings>(KSharedConfig::openConfig(configFile, KConfig::SimpleConfig));
+        f.settings = std::make_unique<Rust::AppSettings>();
+        f.settings->setConfigPath(configFile);
+        f.settings->load();
+        f.settings->bindCore();
         f.theme = std::make_unique<Rust::DynamicTheme>();
-        f.theme->setDynamicThemeOption(f.settings->dynamicTheme());
-        AppSettings *settings = f.settings.get();
+        f.theme->setDynamicThemeOption(f.settings->dynamicThemeValue());
+        Rust::AppSettings *settings = f.settings.get();
         Rust::DynamicTheme *theme = f.theme.get();
-        QObject::connect(settings, &AppSettings::dynamicThemeChanged, theme, [theme, settings]() {
-            theme->setDynamicThemeOption(settings->dynamicTheme());
+        QObject::connect(settings, &Rust::AppSettings::dynamicThemeChanged, theme, [theme, settings]() {
+            theme->setDynamicThemeOption(settings->dynamicThemeValue());
         });
         // The theme takes its cover from the controller, as the C++ theme does (its constructor takes the controller).
         Rust::PlaybackController *controller = f.playback->getController();
@@ -170,7 +171,7 @@ private Q_SLOTS:
         Fixture f;
         makeFixture(server, f);
 
-        QVERIFY(!f.settings->dynamicTheme());
+        QVERIFY(!f.settings->dynamicThemeValue());
         QVERIFY(!active(f));
         QCOMPARE(f.theme->calculations(), 0);
         QVERIFY(!schemePathSet());

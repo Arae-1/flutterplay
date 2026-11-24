@@ -21,11 +21,10 @@
 #include "araeplay_desktop/src/offline.cxxqt.h"
 #include "araeplay_desktop/src/playback.cxxqt.h"
 #include "araeplay_desktop/src/testing.cxx.h"
-#include "core/api/records.h"
 #include "offlineapp.h"
 #include "testing/fakenavidrome.h"
-#include "ui/glue/lyricscontroller.h"
 #include "ui/shim/coverprovider.h"
+#include "ui/shim/recordsdata.h"
 
 #include <KLocalizedString>
 
@@ -117,7 +116,7 @@ private Q_SLOTS:
         auto server = makeServer();
         QVERIFY(server);
         const QString root = m_data.filePath(QStringLiteral("files"));
-        OfflineApp app(dirs(), OfflineSettings::fromStored(root, QStringLiteral("mp3@128"), true));
+        OfflineApp app(dirs(), OfflineSettingsSpec::fromStored(root, QStringLiteral("mp3@128"), true));
         app.connectToServer(*server);
         auto &c = *app.controller;
         QCOMPARE(c.property("storageDirectory").toString(), root);
@@ -134,7 +133,7 @@ private Q_SLOTS:
 
         // A new quality reaches the core: the files of the old quality are queued again.
         c.setQuality(QStringLiteral("original"), 0);
-        QCOMPARE(app.settings.offlineSettings().quality.key(), QStringLiteral("original"));
+        QCOMPARE(app.settings.offlineQualityKey(), QStringLiteral("original"));
         c.redownloadAll();
         QTRY_COMPARE_WITH_TIMEOUT(messages.count(), 2, kLongWait);
         QCOMPARE(messages.last().at(0).toString(), QStringLiteral("2 songs are queued for a new download."));
@@ -144,7 +143,7 @@ private Q_SLOTS:
     {
         auto server = makeServer();
         QVERIFY(server);
-        OfflineApp app(dirs(), OfflineSettings::fromStored(m_data.filePath(QStringLiteral("files")), QStringLiteral("original"), true));
+        OfflineApp app(dirs(), OfflineSettingsSpec::fromStored(m_data.filePath(QStringLiteral("files")), QStringLiteral("original"), true));
         app.connectToServer(*server);
         QVERIFY(app.pinAndWait(Rust::OfflineController::OfflineControllerKind::Album, QStringLiteral("al0-0"), 2));
 
@@ -153,8 +152,8 @@ private Q_SLOTS:
         app.controller->changeFolder(target);
         QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, kLongWait);
         QVERIFY(finished.first().at(0).toBool());
-        QTRY_COMPARE_WITH_TIMEOUT(app.settings.offlineSettings().storageDirectory, target, kLongWait);
-        QVERIFY(app.settings.offlineSettings().storageChosen);
+        QTRY_COMPARE_WITH_TIMEOUT(app.settings.offlineStorageDirectory(), target, kLongWait);
+        QVERIFY(app.settings.offlineStorageChosen());
         QCOMPARE(app.controller->property("storageDirectory").toString(), target);
     }
 
@@ -162,7 +161,7 @@ private Q_SLOTS:
     {
         auto server = makeServer();
         QVERIFY(server);
-        OfflineApp app(dirs(), OfflineSettings::fromStored(m_data.filePath(QStringLiteral("files")), QStringLiteral("original"), true));
+        OfflineApp app(dirs(), OfflineSettingsSpec::fromStored(m_data.filePath(QStringLiteral("files")), QStringLiteral("original"), true));
         app.connectToServer(*server);
         auto &c = *app.controller;
         QVERIFY(app.pinAndWait(Rust::OfflineController::OfflineControllerKind::Album, QStringLiteral("al0-0"), 2));
@@ -185,7 +184,7 @@ private Q_SLOTS:
             QFile::remove(m_config.filePath(QStringLiteral("araeplayrc")));
             auto server = makeServer();
             QVERIFY(server);
-            OfflineApp app(dirs(), OfflineSettings::fromStored(m_data.filePath(QStringLiteral("files")), QStringLiteral("original"), chosen));
+            OfflineApp app(dirs(), OfflineSettingsSpec::fromStored(m_data.filePath(QStringLiteral("files")), QStringLiteral("original"), chosen));
             app.connectToServer(*server);
             if (chosen) {
                 QTRY_COMPARE_WITH_TIMEOUT(offline_sync_starts(), 1, kLongWait);
@@ -207,7 +206,7 @@ private Q_SLOTS:
     {
         auto server = makeServer();
         QVERIFY(server);
-        OfflineApp app(dirs(), OfflineSettings::fromStored(m_data.filePath(QStringLiteral("files")), QStringLiteral("original"), true));
+        OfflineApp app(dirs(), OfflineSettingsSpec::fromStored(m_data.filePath(QStringLiteral("files")), QStringLiteral("original"), true));
         app.connectToServer(*server);
         QVERIFY(app.pinAndWait(Rust::OfflineController::OfflineControllerKind::Album, QStringLiteral("al0-0"), 2));
         const QString file = QString::fromStdString(std::string(Cover::cover_offline_path(::rust::Str(kCoverId.toUtf8().constData()))));
@@ -232,7 +231,7 @@ private Q_SLOTS:
     {
         auto server = makeServer();
         QVERIFY(server);
-        OfflineApp app(dirs(), OfflineSettings::fromStored(m_data.filePath(QStringLiteral("files")), QStringLiteral("original"), true));
+        OfflineApp app(dirs(), OfflineSettingsSpec::fromStored(m_data.filePath(QStringLiteral("files")), QStringLiteral("original"), true));
         app.connectToServer(*server);
         QVERIFY(app.pinAndWait(Rust::OfflineController::OfflineControllerKind::Album, QStringLiteral("al0-0"), 2));
         const QString file = QString::fromStdString(std::string(Cover::cover_offline_path(::rust::Str(kCoverId.toUtf8().constData()))));
@@ -273,7 +272,7 @@ private Q_SLOTS:
         auto server = makeServer();
         QVERIFY(server);
         server->lyrics.insert(QStringLiteral("s0-0-1"), {false, 0, {{0, QStringLiteral("stored line")}}});
-        OfflineApp app(dirs(), OfflineSettings::fromStored(m_data.filePath(QStringLiteral("files")), QStringLiteral("original"), true), true);
+        OfflineApp app(dirs(), OfflineSettingsSpec::fromStored(m_data.filePath(QStringLiteral("files")), QStringLiteral("original"), true), true);
         app.connectToServer(*server);
         QVERIFY(app.pinAndWait(Rust::OfflineController::OfflineControllerKind::Album, QStringLiteral("al0-0"), 2));
 
@@ -295,7 +294,8 @@ private Q_SLOTS:
         auto *lines = app.lyrics->property("lines").value<QAbstractItemModel *>();
         QVERIFY(lines);
         QCOMPARE(lines->rowCount(), 1);
-        QCOMPARE(lines->index(0, 0).data(LyricsModel::TextRole).toString(), QStringLiteral("stored line"));
+        constexpr int kTextRole = 257;
+        QCOMPARE(lines->index(0, 0).data(kTextRole).toString(), QStringLiteral("stored line"));
     }
 };
 

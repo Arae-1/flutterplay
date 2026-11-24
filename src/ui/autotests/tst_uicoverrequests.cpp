@@ -283,12 +283,21 @@ private Q_SLOTS:
 
         // Pins change while the popup is closed. The pins model has rows, but no cover is requested for them.
         const QString album = QStringLiteral("al0-0");
+#if ARAEPLAY_UI_RUST
+        invoke(controller, "setPinned", EnumArg{offlineKindTypeName, OfflineControllerEnums::Album}, album, album, true);
+        QTRY_VERIFY_WITH_TIMEOUT(prop<bool>(controller, "hasPins") && prop<int>(controller, "waitingCount") == 0, 30'000);
+        QTRY_COMPARE(pinRows(controller), 1);
+        QTest::qWait(800);
+        const auto closed = provider->requests();
+        invoke(controller, "setPinned", EnumArg{offlineKindTypeName, OfflineControllerEnums::Playlist}, QStringLiteral("p1"), QStringLiteral("p1"), true);
+#else
         invoke(controller, "setPinned", EnumArg{offlineKindTypeName, OfflineController::Album}, album, album, true);
         QTRY_VERIFY_WITH_TIMEOUT(prop<bool>(controller, "hasPins") && prop<int>(controller, "waitingCount") == 0, 30'000);
         QTRY_COMPARE(pinRows(controller), 1);
         QTest::qWait(800);
         const auto closed = provider->requests();
         invoke(controller, "setPinned", EnumArg{offlineKindTypeName, OfflineController::Playlist}, QStringLiteral("p1"), QStringLiteral("p1"), true);
+#endif
         QTRY_COMPARE_WITH_TIMEOUT(pinRows(controller), 2, 30'000);
         QTRY_VERIFY_WITH_TIMEOUT(prop<int>(controller, "waitingCount") == 0, 30'000);
         QTest::qWait(800);

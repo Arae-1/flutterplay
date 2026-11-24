@@ -3,7 +3,9 @@
 // platform. A test acts as the user does: clicks on the button, on the slider, on the switch, and on the reset button.
 #include "uifixture.h"
 
+#if !ARAEPLAY_UI_RUST
 #include "core/player/playbackcontroller.h"
+#endif
 
 #include <KIconTheme>
 #include <KLocalizedString>

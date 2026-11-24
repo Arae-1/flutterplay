@@ -16,11 +16,10 @@
 #include "araeplay_desktop/src/playback_modes.cxxqt.h"
 #include "araeplay_desktop/src/testing.cxx.h"
 #include "araeplay_desktop/src/visualiser.cxxqt.h"
-#include "core/api/records.h"
-#include "core/theme/hct.h"
 #include "testing/fakenavidrome.h"
 #include "testing/metaobjectdump.h"
 #include "ui/shim/enums.h"
+#include "ui/shim/recordsdata.h"
 #include "ui/shim/visualiserparts.h"
 
 #include <KConfigGroup>
@@ -328,7 +327,7 @@ private Q_SLOTS:
         const QColor background(250, 250, 250);
         const QColor yellow(255, 235, 59);
         const QColor adjusted = f.visualiser->readable(yellow, background);
-        QVERIFY(ColorScience::contrastRatio(adjusted.rgb(), background.rgb()) >= 3.0);
+        QVERIFY(theme_contrast_ratio(adjusted.rgb(), background.rgb()) >= 3.0);
         QCOMPARE(f.visualiser->readable(QColor(0, 0, 0), background), QColor(0, 0, 0));
     }
 

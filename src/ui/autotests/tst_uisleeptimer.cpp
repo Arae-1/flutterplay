@@ -3,8 +3,13 @@
 // The tests use the real QML of the application with the fake server and the fake discovery, on the offscreen platform. No test uses a real server.
 #include "uifixture.h"
 
+#if !ARAEPLAY_UI_RUST
 #include "group/groupplayback.h"
 #include "group/sessionstate.h"
+#else
+#include "groupdevice.h"
+#include "ui/shim/groupmode.h"
+#endif
 
 #include <KIconTheme>
 #include <KLocalizedString>
@@ -28,6 +33,51 @@ using Testing::prop;
 
 namespace
 {
+#if ARAEPLAY_UI_RUST
+using SleepMode = SleepTimerEnums::Mode;
+constexpr SleepMode kSleepOff = SleepTimerEnums::Off;
+constexpr SleepMode kSleepTime = SleepTimerEnums::Time;
+constexpr SleepMode kSleepEndOfSong = SleepTimerEnums::EndOfSong;
+constexpr SleepMode kSleepEndOfAlbum = SleepTimerEnums::EndOfAlbum;
+constexpr SleepMode kSleepEndOfQueue = SleepTimerEnums::EndOfQueue;
+constexpr int kDefaultSleepTimerMinutes = 30;
+
+/// A second device in the same process for the group availability tests.
+struct Peer {
+    Peer(const QTemporaryDir &directory, Testing::FakeNavidrome &server)
+        : device(server, credentials)
+    {
+        Q_UNUSED(directory)
+    }
+
+    bool start()
+    {
+        return device.waitReady();
+    }
+
+    Testing::CppDevice::GroupProxy *group()
+    {
+        return device.group();
+    }
+
+    Testing::MemoryCredentialStore credentials;
+    Testing::CppDevice device;
+};
+
+/// The port of the group of the peer. The port is no property and no invokable method, so QML cannot read it.
+quint16 cppOnlyGroupPort(Peer &peer)
+{
+    return peer.group()->port();
+}
+#else
+using SleepMode = SleepTimer::Mode;
+constexpr SleepMode kSleepOff = SleepTimer::Off;
+constexpr SleepMode kSleepTime = SleepTimer::Time;
+constexpr SleepMode kSleepEndOfSong = SleepTimer::EndOfSong;
+constexpr SleepMode kSleepEndOfAlbum = SleepTimer::EndOfAlbum;
+constexpr SleepMode kSleepEndOfQueue = SleepTimer::EndOfQueue;
+constexpr int kDefaultSleepTimerMinutes = SleepTimer::kDefaultMinutes;
+
 /// A second device in the same process for the group availability tests.
 struct Peer {
     Peer(const QTemporaryDir &directory, Testing::FakeNavidrome &server)
@@ -52,6 +102,11 @@ struct Peer {
             && QTest::qWaitFor([this]() { return !session.isSyncing(); }, 30'000);
     }
 
+    GroupPlayback *group() const
+    {
+        return playback.group();
+    }
+
     Testing::MemoryCredentialStore credentials;
     Testing::FakePublisher publisher;
     Testing::FakeBrowserBackend browserBackend;
@@ -63,8 +118,9 @@ struct Peer {
 /// The port of the group of the peer. The port is no property and no invokable method, so QML cannot read it.
 quint16 cppOnlyGroupPort(Peer &peer)
 {
-    return peer.playback.group()->port();
+    return peer.group()->port();
 }
+#endif
 } // namespace
 
 class TestUiSleepTimer : public QObject
@@ -144,7 +200,7 @@ private Q_SLOTS:
         // Start the 15-minute preset.
         QObject *item15 = menuItemNamed(fixture.engine, sleepMenu, QStringLiteral("sleepTimerMinutes15"));
         QVERIFY(QMetaObject::invokeMethod(item15, "triggered"));
-        QCOMPARE(prop<SleepTimer::Mode>(fixture.sleepTimerObject(), "mode"), SleepTimer::Time);
+        QCOMPARE(prop<SleepMode>(fixture.sleepTimerObject(), "mode"), kSleepTime);
         QVERIFY(prop<bool>(fixture.sleepTimerObject(), "active"));
         QCOMPARE(prop<int>(fixture.sleepTimerObject(), "lastMinutes"), 15);
 
@@ -156,7 +212,7 @@ private Q_SLOTS:
 
         // Cancel from the menu.
         QVERIFY(QMetaObject::invokeMethod(cancelItem, "triggered"));
-        QCOMPARE(prop<SleepTimer::Mode>(fixture.sleepTimerObject(), "mode"), SleepTimer::Off);
+        QCOMPARE(prop<SleepMode>(fixture.sleepTimerObject(), "mode"), kSleepOff);
         QTRY_VERIFY(!badge->isVisible());
         QVERIFY(!cancelItem->property("enabled").toBool());
         QCOMPARE(toolTipText(modeButton), QStringLiteral("Playback mode"));
@@ -184,7 +240,7 @@ private Q_SLOTS:
 
         auto *minutesBox = dialog->findChild<QQuickItem *>(QStringLiteral("sleepTimerMinutesBox"));
         QVERIFY(minutesBox);
-        QCOMPARE(minutesBox->property("value").toInt(), SleepTimer::kDefaultMinutes);
+        QCOMPARE(minutesBox->property("value").toInt(), kDefaultSleepTimerMinutes);
         minutesBox->setProperty("value", 42);
 
         auto *startAction = dialog->findChild<QObject *>(QStringLiteral("sleepTimerStartAction"));
@@ -192,7 +248,7 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(startAction, "trigger"));
         QTRY_VERIFY(!dialog->property("visible").toBool());
 
-        QCOMPARE(prop<SleepTimer::Mode>(fixture.sleepTimerObject(), "mode"), SleepTimer::Time);
+        QCOMPARE(prop<SleepMode>(fixture.sleepTimerObject(), "mode"), kSleepTime);
         QCOMPARE(prop<int>(fixture.sleepTimerObject(), "lastMinutes"), 42);
         auto *badgeText = modeButton->findChild<QQuickItem *>(QStringLiteral("sleepTimerBadgeText"));
         QTRY_COMPARE(badgeText->property("text").toString(), QStringLiteral("42m"));
@@ -207,7 +263,7 @@ private Q_SLOTS:
         QTRY_VERIFY(minutesBox->hasActiveFocus());
         QTest::keyClick(fixture.window, Qt::Key_Return);
         QTRY_VERIFY(!dialog->property("visible").toBool());
-        QCOMPARE(prop<SleepTimer::Mode>(fixture.sleepTimerObject(), "mode"), SleepTimer::Time);
+        QCOMPARE(prop<SleepMode>(fixture.sleepTimerObject(), "mode"), kSleepTime);
         QCOMPARE(prop<int>(fixture.sleepTimerObject(), "lastMinutes"), 12);
     }
 
@@ -232,7 +288,7 @@ private Q_SLOTS:
 
         // End of song: badge visible without text, item checked.
         QVERIFY(QMetaObject::invokeMethod(songItem, "triggered"));
-        QCOMPARE(prop<SleepTimer::Mode>(fixture.sleepTimerObject(), "mode"), SleepTimer::EndOfSong);
+        QCOMPARE(prop<SleepMode>(fixture.sleepTimerObject(), "mode"), kSleepEndOfSong);
         QTRY_VERIFY(badge->isVisible());
         QVERIFY(!badgeText->isVisible());
         QVERIFY(songItem->property("checked").toBool());
@@ -242,19 +298,19 @@ private Q_SLOTS:
 
         // Triggering the active end item cancels the timer.
         QVERIFY(QMetaObject::invokeMethod(songItem, "triggered"));
-        QCOMPARE(prop<SleepTimer::Mode>(fixture.sleepTimerObject(), "mode"), SleepTimer::Off);
+        QCOMPARE(prop<SleepMode>(fixture.sleepTimerObject(), "mode"), kSleepOff);
         QVERIFY(!songItem->property("checked").toBool());
         QTRY_VERIFY(!badge->isVisible());
 
         // End of album.
         QVERIFY(QMetaObject::invokeMethod(albumItem, "triggered"));
-        QCOMPARE(prop<SleepTimer::Mode>(fixture.sleepTimerObject(), "mode"), SleepTimer::EndOfAlbum);
+        QCOMPARE(prop<SleepMode>(fixture.sleepTimerObject(), "mode"), kSleepEndOfAlbum);
         QVERIFY(albumItem->property("checked").toBool());
         QCOMPARE(toolTipText(modeButton), QStringLiteral("Playback mode\nSleep timer: stops at the end of the album"));
 
         // Switching to End of queue updates the check marks and tooltip.
         QVERIFY(QMetaObject::invokeMethod(queueItem, "triggered"));
-        QCOMPARE(prop<SleepTimer::Mode>(fixture.sleepTimerObject(), "mode"), SleepTimer::EndOfQueue);
+        QCOMPARE(prop<SleepMode>(fixture.sleepTimerObject(), "mode"), kSleepEndOfQueue);
         QVERIFY(!albumItem->property("checked").toBool());
         QVERIFY(queueItem->property("checked").toBool());
         QCOMPARE(toolTipText(modeButton), QStringLiteral("Playback mode\nSleep timer: stops at the end of the queue"));
@@ -292,8 +348,8 @@ private Q_SLOTS:
         // Join a HostControl group as a member: all timer items are disabled.
         Peer peer(m_peerDirectory, fixture.server);
         QVERIFY(peer.start());
-        QVERIFY(peer.playback.group()->host(QStringLiteral("PeerRoom"), QStringLiteral("Host"), GroupMode::HostControl));
-        invoke(child(fixture.playbackObject(), "group"), "join", QStringLiteral("127.0.0.1"), cppOnlyGroupPort(peer), prop<QString>(child(&peer.playback, "group"), "joinKey"), QStringLiteral("Guest"));
+        QVERIFY(peer.group()->host(QStringLiteral("PeerRoom"), QStringLiteral("Host"), GroupMode::HostControl));
+        invoke(child(fixture.playbackObject(), "group"), "join", QStringLiteral("127.0.0.1"), cppOnlyGroupPort(peer), peer.group()->joinKey(), QStringLiteral("Guest"));
         QTRY_VERIFY_WITH_TIMEOUT(prop<bool>(child(fixture.playbackObject(), "group"), "inGroup"), 15'000);
         QTRY_VERIFY(!prop<bool>(fixture.sleepTimerObject(), "timeAvailable"));
         QVERIFY(!prop<bool>(fixture.sleepTimerObject(), "endAvailable"));
@@ -304,7 +360,7 @@ private Q_SLOTS:
         QVERIFY(!queueItem->property("enabled").toBool());
 
         // Switch the group to Equal: time items turn on, end items stay off.
-        peer.playback.group()->setMode(GroupMode::Equal);
+        peer.group()->setMode(GroupMode::Equal);
         QTRY_VERIFY_WITH_TIMEOUT(prop<bool>(fixture.sleepTimerObject(), "timeAvailable"), 10'000);
         QVERIFY(item5->property("enabled").toBool());
         QVERIFY(customItem->property("enabled").toBool());

@@ -19,7 +19,7 @@
 #include "araeplay_desktop/src/radio.cxxqt.h"
 #include "araeplay_desktop/src/scrobbler.cxxqt.h"
 #include "araeplay_desktop/src/testing.cxx.h"
-#include "core/api/records.h"
+#include "ui/shim/recordsdata.h"
 #include "testing/fakenavidrome.h"
 #include "testing/metaobjectdump.h"
 

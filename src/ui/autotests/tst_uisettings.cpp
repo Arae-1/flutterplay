@@ -590,7 +590,11 @@ private Q_SLOTS:
         QVERIFY(!box->isEnabled());
         QVERIFY(!box->property("checked").toBool());
         QVERIFY(idField->property("text").toString().isEmpty());
+#if ARAEPLAY_UI_RUST
+        QCOMPARE(Testing::prop<int>(fixture.discordObject(), "connectionState"), 0);
+#else
         QCOMPARE(Testing::prop<int>(fixture.discordObject(), "connectionState"), static_cast<int>(DiscordClient::State::Stopped));
+#endif
 
         // A wrong ID leaves the switch disabled. A valid ID enables it.
         idField->setProperty("text", QStringLiteral("12ab"));

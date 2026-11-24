@@ -13,14 +13,13 @@
 //    it. The case aSongWithAFileThatWaitsForANewQualityIsReady shows that the new quality reaches the core.
 #include "araeplay_desktop/src/backend.cxxqt.h"
 #include "araeplay_desktop/src/offline.cxxqt.h"
+#include "araeplay_desktop/src/offline_text.cxx.h"
 #include "araeplay_desktop/src/testing.cxx.h"
 #include "offlineapp.h"
 #include "testing/fakenavidrome.h"
 #include "testing/metaobjectdump.h"
-#include "ui/glue/appsettings.h"
-#include "ui/glue/offlineerrortext.h"
-#include "ui/glue/offlinesettingsstore.h"
 #include "ui/shim/enums.h"
+#include "ui/shim/offlinetexts.h"
 
 #include <KLocalizedString>
 
@@ -70,7 +69,7 @@ private:
     struct App : OfflineApp {
         explicit App(TestOfflineControllerRs *test, bool folderChosen = true)
             : OfflineApp(test->dirs(),
-                         folderChosen ? std::optional<OfflineSettings>(OfflineSettings::fromStored(test->m_data.filePath(QStringLiteral("offline")), QStringLiteral("original"), true))
+                         folderChosen ? std::optional<OfflineSettingsSpec>(OfflineSettingsSpec::fromStored(test->m_data.filePath(QStringLiteral("offline")), QStringLiteral("original"), true))
                                       : std::nullopt)
         {
         }
@@ -173,15 +172,15 @@ private Q_SLOTS:
         QTest::qWait(300);
         QCOMPARE(server->hits(QStringLiteral("/rest/getAlbum")), 0);
         QVERIFY(!boolOf(c, "hasPins"));
-        QVERIFY(!app.settings.offlineSettings().storageChosen);
+        QVERIFY(!app.settings.offlineStorageChosen());
         QCOMPARE(offline_sync_starts(), 0);
 
         const QString folder = m_data.filePath(QStringLiteral("chosen"));
         c.confirmFolder(folder);
         QVERIFY(boolOf(c, "storageChosen"));
         QCOMPARE(c.property("storageDirectory").toString(), folder);
-        QVERIFY(app.settings.offlineSettings().storageChosen);
-        QCOMPARE(app.settings.offlineSettings().storageDirectory, folder);
+        QVERIFY(app.settings.offlineStorageChosen());
+        QCOMPARE(app.settings.offlineStorageDirectory(), folder);
         QTRY_COMPARE_WITH_TIMEOUT(offline_sync_starts(), 1, kLongWait);
         QTRY_VERIFY_WITH_TIMEOUT(boolOf(c, "hasPins"), kLongWait);
         QTRY_COMPARE_WITH_TIMEOUT(offline_ready_files(), 3, kLongWait);
@@ -233,8 +232,8 @@ private Q_SLOTS:
         QCOMPARE(messages.count(), 1);
         QVERIFY(!messages.first().at(0).toString().isEmpty());
         QVERIFY(!boolOf(c, "storageChosen"));
-        QVERIFY(!app.settings.offlineSettings().storageChosen);
-        QVERIFY(app.settings.offlineSettings().storageDirectory.isEmpty());
+        QVERIFY(!app.settings.offlineStorageChosen());
+        QVERIFY(app.settings.offlineStorageDirectory().isEmpty());
         c.confirmFolder(QStringLiteral("relative/path"));
         QCOMPARE(messages.count(), 2);
         QVERIFY(!boolOf(c, "storageChosen"));
@@ -481,24 +480,24 @@ private Q_SLOTS:
         QCOMPARE(c.property("format").toString(), QStringLiteral("original"));
         QCOMPARE(intOf(c, "bitRate"), 0);
         QCOMPARE(c.property("formats").toStringList(), (QStringList{QStringLiteral("original"), QStringLiteral("mp3"), QStringLiteral("opus"), QStringLiteral("aac")}));
-        QCOMPARE(c.property("bitRates").value<QList<int>>(), OfflineQuality::allowedBitRates());
+        QCOMPARE(c.property("bitRates").value<QList<int>>(), (QList<int>{64, 96, 128, 192, 256, 320}));
 
         QSignalSpy changed(&c, &Rust::OfflineController::qualityChanged);
         c.setQuality(QStringLiteral("opus"), 96);
-        QCOMPARE(app.settings.offlineSettings().quality.key(), QStringLiteral("opus@96"));
+        QCOMPARE(app.settings.offlineQualityKey(), QStringLiteral("opus@96"));
         QCOMPARE(c.property("format").toString(), QStringLiteral("opus"));
         QCOMPARE(intOf(c, "bitRate"), 96);
         QCOMPARE(changed.count(), 1);
         // The folder and the choice stay.
-        QVERIFY(app.settings.offlineSettings().storageChosen);
+        QVERIFY(app.settings.offlineStorageChosen());
 
         c.setQuality(QStringLiteral("opus"), 100);
         c.setQuality(QStringLiteral("flac"), 96);
-        QCOMPARE(app.settings.offlineSettings().quality.key(), QStringLiteral("opus@96"));
+        QCOMPARE(app.settings.offlineQualityKey(), QStringLiteral("opus@96"));
         QCOMPARE(changed.count(), 1);
 
         c.setQuality(QStringLiteral("original"), 0);
-        QCOMPARE(app.settings.offlineSettings().quality.key(), QStringLiteral("original"));
+        QCOMPARE(app.settings.offlineQualityKey(), QStringLiteral("original"));
         QCOMPARE(c.property("format").toString(), QStringLiteral("original"));
         QCOMPARE(changed.count(), 2);
     }
@@ -604,7 +603,7 @@ private Q_SLOTS:
         QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, kLongWait);
         QCOMPARE(finished.first().at(0).toBool(), false);
         QCOMPARE(finished.first().at(1).toBool(), false);
-        QCOMPARE(finished.first().at(2).toString(), offlineMoveErrorText(StorageMoveError::Nested));
+        QCOMPARE(finished.first().at(2).toString(), Shim::offlineText(Araeplay::OfflineRules::move_error_text(3), 0));
         QCOMPARE(c.property("storageDirectory").toString(), target);
         QVERIFY(!boolOf(c, "moving"));
     }

@@ -5,7 +5,8 @@
 #include "araeplay_desktop/src/backend.cxxqt.h"
 #include "araeplay_desktop/src/search.cxxqt.h"
 #include "araeplay_desktop/src/testing.cxx.h"
-#include "core/api/records.h"
+#include "ui/shim/recordsdata.h"
+#include "ui/shim/sortspec.h"
 #include "testing/fakenavidrome.h"
 #include "testing/metaobjectdump.h"
 #include "ui/shim/enums.h"
@@ -193,7 +194,7 @@ private Q_SLOTS:
         QCOMPARE(search.getSongSort(), SortSpec());
         QSignalSpy changes(&search, &Rust::Search::resultsChanged);
 
-        search.setSongSort(SortSpec{SortField::Title, true});
+        search.setSongSort(SortSpec{QStringLiteral("title"), true});
         QStringList descending = serverOrder;
         std::sort(descending.begin(), descending.end(), std::greater<QString>());
         QCOMPARE(ids(), descending);
@@ -201,7 +202,7 @@ private Q_SLOTS:
         // The sort sends no new request.
         QCOMPARE(server.hits(QStringLiteral("/rest/search3")), 1);
 
-        search.setSongSort(SortSpec{SortField::Relevance, false});
+        search.setSongSort(SortSpec{QStringLiteral("relevance"), false});
         QCOMPARE(ids(), serverOrder);
     }
 

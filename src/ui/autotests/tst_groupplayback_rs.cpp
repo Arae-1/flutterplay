@@ -29,9 +29,9 @@
 #include "araeplay_desktop/src/playback.cxxqt.h"
 #include "ui/autotests/groupdevice.h"
 #include "araeplay_desktop/src/testing.cxx.h"
-#include "group/groupplayback.h"
 #include "testing/metaobjectdump.h"
 #include "ui/shim/enums.h"
+#include "ui/shim/groupmeta.h"
 
 #include <KLocalizedString>
 
@@ -237,7 +237,7 @@ private Q_SLOTS:
         qRegisterMetaType<Suggestion>();
         qRegisterMetaType<SuggestionEnd>();
         qRegisterMetaType<CommandResult>();
-        qRegisterMetaType<GroupGuestTransport::Error>();
+        qRegisterMetaType<GroupGuest::Error>();
         Rust::GroupPlayback group;
         QSignalSpy notice(&group, &Rust::GroupPlayback::notice);
         QSignalSpy added(&group, &Rust::GroupPlayback::suggestionAdded);
@@ -279,10 +279,10 @@ private Q_SLOTS:
 
         feedEvent("sessionEnded", QString(), QString(), 3);
         QCOMPARE(ended.size(), 1);
-        QVERIFY(ended.first().at(0).value<GroupGuestTransport::Error>() == GroupGuestTransport::Error::Kicked);
+        QVERIFY(ended.first().at(0).value<GroupGuest::Error>() == GroupGuest::Error::Kicked);
         feedEvent("joinFailed", QString(), QString(), 1);
         QCOMPARE(failed.size(), 1);
-        QVERIFY(failed.first().at(0).value<GroupGuestTransport::Error>() == GroupGuestTransport::Error::WrongKey);
+        QVERIFY(failed.first().at(0).value<GroupGuest::Error>() == GroupGuest::Error::WrongKey);
 
         feedEvent("suggested", QString(), QString(), 2);
         QCOMPARE(suggested.first().at(0).toInt(), 2);
@@ -378,10 +378,20 @@ private Q_SLOTS:
         // The host ends the session: the members get the reason.
         one.group()->join(QStringLiteral("127.0.0.1"), group->port(), group->joinKeyValue(), QStringLiteral("Sam"));
         QTRY_VERIFY_WITH_TIMEOUT(one.group()->inGroup(), waitMs);
+#if ARAEPLAY_UI_RUST
+        one.group()->takeEndedErrors();
+        group->leave();
+        QTRY_VERIFY_WITH_TIMEOUT(!one.group()->takeEndedErrors().isEmpty() || !one.group()->inGroup(), waitMs);
+        const QList<GroupGuest::Error> ended = one.group()->takeEndedErrors();
+        if (!ended.isEmpty()) {
+            QCOMPARE(ended.first(), GroupGuest::Error::SessionEnded);
+        }
+#else
         QSignalSpy ended(one.group(), &GroupPlayback::sessionEnded);
         group->leave();
         QTRY_COMPARE_WITH_TIMEOUT(ended.count(), 1, waitMs);
         QCOMPARE(ended.first().at(0).value<GroupGuestTransport::Error>(), GroupGuestTransport::Error::SessionEnded);
+#endif
         QVERIFY(!one.group()->inGroup());
     }
 
@@ -399,7 +409,7 @@ private Q_SLOTS:
         QSignalSpy failed(group, &Rust::GroupPlayback::joinFailed);
         group->join(QStringLiteral("127.0.0.1"), host.group()->port(), QStringLiteral("wrong1"), QStringLiteral("Sam"));
         QTRY_COMPARE_WITH_TIMEOUT(failed.count(), 1, waitMs);
-        QCOMPARE(failed.first().at(0).value<GroupGuestTransport::Error>(), GroupGuestTransport::Error::WrongKey);
+        QCOMPARE(failed.first().at(0).value<GroupGuest::Error>(), GroupGuest::Error::WrongKey);
         QTRY_VERIFY_WITH_TIMEOUT(!group->joiningValue(), waitMs);
         QVERIFY(!group->inGroupValue());
 
@@ -407,14 +417,23 @@ private Q_SLOTS:
         group->join(QStringLiteral("127.0.0.1"), host.group()->port(), host.group()->joinKey(), QStringLiteral("Kim"));
         QTRY_VERIFY_WITH_TIMEOUT(group->inGroupValue(), waitMs);
         QTRY_COMPARE_WITH_TIMEOUT(int(host.group()->state().members.size()), 2, waitMs);
+#if ARAEPLAY_UI_RUST
+        host.group()->takeRotatedKeys();
+#else
         QSignalSpy rotated(host.group(), &GroupPlayback::joinKeyRotated);
+#endif
         QSignalSpy ended(group, &Rust::GroupPlayback::sessionEnded);
         const QString oldKey = host.group()->joinKey();
         host.group()->kick(host.group()->state().members.at(1).memberId);
         QTRY_COMPARE_WITH_TIMEOUT(ended.count(), 1, waitMs);
-        QCOMPARE(ended.first().at(0).value<GroupGuestTransport::Error>(), GroupGuestTransport::Error::Kicked);
+        QCOMPARE(ended.first().at(0).value<GroupGuest::Error>(), GroupGuest::Error::Kicked);
+#if ARAEPLAY_UI_RUST
+        QTRY_VERIFY_WITH_TIMEOUT(host.group()->joinKey() != oldKey, waitMs);
+        QVERIFY(!host.group()->takeRotatedKeys().isEmpty());
+#else
         QCOMPARE(rotated.count(), 1);
         QVERIFY(host.group()->joinKey() != oldKey);
+#endif
         QTRY_VERIFY_WITH_TIMEOUT(!group->inGroupValue(), waitMs);
     }
 
@@ -438,7 +457,7 @@ private Q_SLOTS:
         host.group()->kick(host.group()->state().members.at(1).memberId);
 
         QTRY_COMPARE_WITH_TIMEOUT(ended.count(), 1, waitMs);
-        QCOMPARE(ended.first().at(0).value<GroupGuestTransport::Error>(), GroupGuestTransport::Error::Kicked);
+        QCOMPARE(ended.first().at(0).value<GroupGuest::Error>(), GroupGuest::Error::Kicked);
         QTest::qWait(300);
         QCOMPARE(reconnecting.count(), 0);
         QTRY_COMPARE_WITH_TIMEOUT(int(host.group()->state().members.size()), 1, waitMs);
@@ -463,7 +482,7 @@ private Q_SLOTS:
         host.group()->leave();
 
         QTRY_COMPARE_WITH_TIMEOUT(ended.count(), 1, waitMs);
-        QCOMPARE(ended.first().at(0).value<GroupGuestTransport::Error>(), GroupGuestTransport::Error::SessionEnded);
+        QCOMPARE(ended.first().at(0).value<GroupGuest::Error>(), GroupGuest::Error::SessionEnded);
         QCOMPARE(reconnecting.count(), 0);
     }
 

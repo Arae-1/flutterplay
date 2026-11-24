@@ -3,6 +3,7 @@
 
 // A ShortcutRegistry for tests. It registers nothing at a desktop service. A test inspects the registered actions and shortcuts.
 
+#if !defined(ARAEPLAY_UI_RUST) || !ARAEPLAY_UI_RUST
 #include "ui/glue/shortcutregistry.h"
 
 #include <QHash>
@@ -67,3 +68,4 @@ private:
     ChangeCallback m_callback;
 };
 } // namespace Araeplay::Testing
+#endif

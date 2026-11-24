@@ -5,7 +5,7 @@
 #include "araeplay_desktop/src/backend.cxxqt.h"
 #include "araeplay_desktop/src/home_album_list.cxxqt.h"
 #include "araeplay_desktop/src/testing.cxx.h"
-#include "core/api/records.h"
+#include "ui/shim/recordsdata.h"
 #include "testing/fakenavidrome.h"
 #include "testing/metaobjectdump.h"
 

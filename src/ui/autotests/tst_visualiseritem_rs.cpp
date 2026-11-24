@@ -8,10 +8,9 @@
 //  - The controller is the Rust object. It has no player here: the cases give the levels with applyFrame.
 //  - The QSKIP of the C++ test stay (no OpenGL context, ARAEPLAY_SHOT_DIR). One case is new: the item clears its source when the
 //    controller ends, and the contract of the type.
+#include "araeplay_desktop/src/testing.cxx.h"
 #include "araeplay_desktop/src/visualiser.cxxqt.h"
 #include "araeplay_desktop/src/visualiser_item.cxxqt.h"
-#include "core/theme/dynamiccolors.h"
-#include "core/theme/hct.h"
 #include "testing/metaobjectdump.h"
 #include "ui/shim/visualiserparts.h"
 
@@ -410,10 +409,13 @@ private Q_SLOTS:
         QList<Mode> modes;
         modes.append({QStringLiteral("system-light"), QColor(0xef, 0xf0, 0xf1), QColor(0x3d, 0xae, 0xe9), std::nullopt});
         modes.append({QStringLiteral("system-dark"), QColor(0x2a, 0x2e, 0x32), QColor(0x3d, 0xae, 0xe9), std::nullopt});
-        const auto palette = DynamicColors::fromSource(qRgb(200, 50, 40));
-        QVERIFY(palette);
-        modes.append({QStringLiteral("dynamic-light"), QColor::fromRgb(palette->light.window.background), QColor::fromRgb(palette->light.selection.background), std::nullopt});
-        modes.append({QStringLiteral("dynamic-dark"), QColor::fromRgb(palette->dark.window.background), QColor::fromRgb(palette->dark.selection.background), std::nullopt});
+        const auto lightColours = Testing::theme_palette_light_colours(qRgb(200, 50, 40));
+        const auto darkColours = Testing::theme_palette_dark_colours(qRgb(200, 50, 40));
+        QCOMPARE(lightColours.size(), 60);
+        QCOMPARE(darkColours.size(), 60);
+        // Set 0 = window, set 4 = selection; index 0 in a set = background.
+        modes.append({QStringLiteral("dynamic-light"), QColor::fromRgb(lightColours[0]), QColor::fromRgb(lightColours[40]), std::nullopt});
+        modes.append({QStringLiteral("dynamic-dark"), QColor::fromRgb(darkColours[0]), QColor::fromRgb(darkColours[40]), std::nullopt});
         modes.append({QStringLiteral("custom-light"), QColor(0xef, 0xf0, 0xf1), QColor(0x2a, 0x6f, 0xdb), QColor(0xd9, 0x4a, 0x1e)});
         modes.append({QStringLiteral("custom-dark"), QColor(0x2a, 0x2e, 0x32), QColor(0x2a, 0x6f, 0xdb), QColor(0xf0, 0x8a, 0x30)});
         const QStringList styles{QStringLiteral("bars"), QStringLiteral("waveform"), QStringLiteral("mirrored")};
@@ -425,7 +427,7 @@ private Q_SLOTS:
             for (const Mode &mode : modes) {
                 const QColor base = f->visualiser->readable(mode.accent, mode.background);
                 const QColor tip = mode.second ? f->visualiser->readable(*mode.second, mode.background) : base;
-                QVERIFY(ColorScience::contrastRatio(base.rgb(), mode.background.rgb()) >= 3.0);
+                QVERIFY(Testing::theme_contrast_ratio(base.rgb(), mode.background.rgb()) >= 3.0);
                 for (int style = 0; style < kStyleCount; ++style) {
                     Scene scene;
                     if (!scene.start(size, f->visualiser, mode.background)) {

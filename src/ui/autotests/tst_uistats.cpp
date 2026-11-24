@@ -3,7 +3,9 @@
 #include "uifixture.h"
 
 #include "araeplay_desktop/src/play_history_model.cxxqt.h"
+#if !ARAEPLAY_UI_RUST
 #include "core/library/playhistorystore.h"
+#endif
 
 #include <KIconTheme>
 #include <KLocalizedString>
@@ -225,7 +227,11 @@ private Q_SLOTS:
         QVERIFY(periodBox);
         periodBox->setProperty("currentIndex", 1);
         QVERIFY(QMetaObject::invokeMethod(periodBox, "activated", Q_ARG(int, 1)));
+#if ARAEPLAY_UI_RUST
+        QTRY_COMPARE(prop<int>(fixture.listeningStatsObject(), "period"), static_cast<int>(ListeningStatsEnums::Last7Days));
+#else
         QTRY_COMPARE(prop<int>(fixture.listeningStatsObject(), "period"), static_cast<int>(ListeningStats::Last7Days));
+#endif
         QTRY_COMPARE(totalPlaysLabel->property("text").toString(), QStringLiteral("2"));
         QCOMPARE(itemsNamed(page, QStringLiteral("dailyBarItem")).size(), 7);
 

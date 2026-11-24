@@ -3,10 +3,15 @@
 // The test reads and drives the window through properties, invokable methods and signals. It runs in C++ mode and in Rust mode.
 #include "uifixture.h"
 
+#if !ARAEPLAY_UI_RUST
 #include "core/library/libraryservice.h"
 #include "core/library/librarystore.h"
 #include "core/queue/queuecode.h"
 #include "group/groupplayback.h"
+#else
+#include "araeplay_desktop/src/queue_sharing.cxxqt.h"
+#include "araeplay_desktop/src/testing.cxx.h"
+#endif
 #include "groupdevice.h"
 
 #include <KIconTheme>
@@ -228,9 +233,25 @@ bool emptyLibraryCache(UiFixture &fixture)
 #endif
 }
 
+#if ARAEPLAY_UI_RUST
+using Sharing = Rust::QueueSharing;
+#else
+using Sharing = QueueSharing;
+#endif
+
 QString codeOf(const QStringList &ids)
 {
+#if ARAEPLAY_UI_RUST
+    ::rust::Vec<::rust::String> raw;
+    for (const QString &id : ids) {
+        const QByteArray utf8 = id.toUtf8();
+        raw.push_back(::rust::String(utf8.constData(), static_cast<size_t>(utf8.size())));
+    }
+    const ::rust::String encoded = Testing::queue_code_encode(raw);
+    return QString::fromUtf8(encoded.data(), static_cast<qsizetype>(encoded.size()));
+#else
     return QueueCode::encode(ids);
+#endif
 }
 
 QString clockText(const QDateTime &start, qint64 offsetMs)
@@ -641,9 +662,20 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(copy, "triggered"));
         QTRY_VERIFY(QGuiApplication::clipboard()->text().startsWith(QLatin1String("araeplay-queue:1:")));
         QTRY_VERIFY(hasText(fixture.window, QStringLiteral("Queue code copied")));
+#if ARAEPLAY_UI_RUST
+        const QByteArray codeUtf8 = QGuiApplication::clipboard()->text().toUtf8();
+        const ::rust::Str codeStr(codeUtf8.constData(), static_cast<size_t>(codeUtf8.size()));
+        QVERIFY(Testing::queue_code_decode_ok(codeStr));
+        QStringList decodedIds;
+        for (const auto &rawId : Testing::queue_code_decode_ids(codeStr)) {
+            decodedIds.append(QString::fromUtf8(rawId.data(), static_cast<qsizetype>(rawId.size())));
+        }
+        QCOMPARE(decodedIds, (QStringList{QStringLiteral("s0-0-0"), QStringLiteral("s0-0-1"), QStringLiteral("s0-0-2"), QStringLiteral("s0-0-0")}));
+#else
         const QueueCode::Decoded decoded = QueueCode::decode(QGuiApplication::clipboard()->text());
         QVERIFY(decoded.ok());
         QCOMPARE(decoded.ids, (QStringList{QStringLiteral("s0-0-0"), QStringLiteral("s0-0-1"), QStringLiteral("s0-0-2"), QStringLiteral("s0-0-0")}));
+#endif
         // The code holds the ids and nothing else.
         QVERIFY(!QGuiApplication::clipboard()->text().contains(fixture.server.user));
         QVERIFY(!QGuiApplication::clipboard()->text().contains(QStringLiteral("127.0.0.1")));
@@ -657,7 +689,7 @@ private Q_SLOTS:
         QObject *sharing = sharingOf(fixture);
         fixture.server.clearHits();
         QVERIFY(invokeR<bool>(sharing, "load", codeOf({QStringLiteral("s0-0-1"), QStringLiteral("nope"), QStringLiteral("s0-0-2"), QStringLiteral("s0-0-1")})));
-        QTRY_COMPARE(sharingState(sharing), static_cast<int>(QueueSharing::State::Ready));
+        QTRY_COMPARE(sharingState(sharing), static_cast<int>(Sharing::State::Ready));
         QCOMPARE(prop<int>(sharing, "found"), 3);
         QCOMPARE(prop<int>(sharing, "missing"), 1);
         QCOMPARE(prop<int>(sharing, "total"), 3);
@@ -680,14 +712,14 @@ private Q_SLOTS:
         }
         fixture.server.clearHits();
         QVERIFY(invokeR<bool>(sharing, "load", codeOf(ids)));
-        QCOMPARE(sharingState(sharing), static_cast<int>(QueueSharing::State::Resolving));
-        QTRY_COMPARE(sharingState(sharing), static_cast<int>(QueueSharing::State::Ready));
+        QCOMPARE(sharingState(sharing), static_cast<int>(Sharing::State::Resolving));
+        QTRY_COMPARE(sharingState(sharing), static_cast<int>(Sharing::State::Ready));
         QCOMPARE(fixture.server.hits(QStringLiteral("/rest/getSong")), 17);
         QCOMPARE(prop<int>(sharing, "resolved"), 17);
         QCOMPARE(prop<int>(sharing, "found"), 2);
         QCOMPARE(prop<int>(sharing, "missing"), 15);
         // The songs keep the order of the code, and they are complete songs.
-        const QString message = invokeR<QString>(sharing, "apply", EnumArg{"Mode", QueueSharing::Mode::AddToEnd});
+        const QString message = invokeR<QString>(sharing, "apply", EnumArg{"Mode", Sharing::Mode::AddToEnd});
         QVERIFY(message.contains(QStringLiteral("Added 2 songs.")));
         QObject *queue = fixture.queueObject();
         QTRY_COMPARE(prop<int>(queue, "count"), 2);
@@ -715,7 +747,7 @@ private Q_SLOTS:
         fixture.server.clearHits();
         QObject *sharing = sharingOf(fixture);
         QVERIFY(invokeR<bool>(sharing, "load", codeOf(ids)));
-        QTRY_COMPARE_WITH_TIMEOUT(sharingState(sharing), static_cast<int>(QueueSharing::State::Ready), 30'000);
+        QTRY_COMPARE_WITH_TIMEOUT(sharingState(sharing), static_cast<int>(Sharing::State::Ready), 30'000);
         QCOMPARE(fixture.server.hits(QStringLiteral("/rest/getSong")), kShareMaxLookups);
         QCOMPARE(prop<int>(sharing, "found"), kShareMaxLookups);
         // The ids beyond the limit count as not available.
@@ -735,7 +767,7 @@ private Q_SLOTS:
         fixture.server.clearHits();
         QObject *sharing = sharingOf(fixture);
         QVERIFY(invokeR<bool>(sharing, "load", codeOf(ids)));
-        QTRY_COMPARE(sharingState(sharing), static_cast<int>(QueueSharing::State::Ready));
+        QTRY_COMPARE(sharingState(sharing), static_cast<int>(Sharing::State::Ready));
         const int requests = fixture.server.hits(QStringLiteral("/rest/getSong"));
         QVERIFY2(requests >= kShareMaxFailuresInRow, qPrintable(QString::number(requests)));
         QVERIFY2(requests < kShareMaxFailuresInRow + kShareMaxParallel, qPrintable(QString::number(requests)));
@@ -753,7 +785,7 @@ private Q_SLOTS:
         fixture.server.offline = true;
         QObject *sharing = sharingOf(fixture);
         QVERIFY(invokeR<bool>(sharing, "load", codeOf({QStringLiteral("s0-0-1")})));
-        QTRY_COMPARE(sharingState(sharing), static_cast<int>(QueueSharing::State::Failed));
+        QTRY_COMPARE(sharingState(sharing), static_cast<int>(Sharing::State::Failed));
         QVERIFY(!prop<QString>(sharing, "errorText").isEmpty());
     }
 
@@ -771,25 +803,25 @@ private Q_SLOTS:
         const QString code = codeOf({QStringLiteral("s1-0-0"), QStringLiteral("gone"), QStringLiteral("s1-0-1")});
 
         QVERIFY(invokeR<bool>(sharing, "load", code));
-        QTRY_COMPARE(sharingState(sharing), static_cast<int>(QueueSharing::State::Ready));
-        QCOMPARE(invokeR<QString>(sharing, "apply", EnumArg{"Mode", QueueSharing::Mode::AddToEnd}), QStringLiteral("Added 2 songs. 1 was not available on this server."));
-        QCOMPARE(sharingState(sharing), static_cast<int>(QueueSharing::State::Idle));
+        QTRY_COMPARE(sharingState(sharing), static_cast<int>(Sharing::State::Ready));
+        QCOMPARE(invokeR<QString>(sharing, "apply", EnumArg{"Mode", Sharing::Mode::AddToEnd}), QStringLiteral("Added 2 songs. 1 was not available on this server."));
+        QCOMPARE(sharingState(sharing), static_cast<int>(Sharing::State::Idle));
         QTRY_COMPARE(idsOf(queue), (QStringList{QStringLiteral("s0-0-0"), QStringLiteral("s0-0-1"), QStringLiteral("s0-0-2"), QStringLiteral("s1-0-0"), QStringLiteral("s1-0-1")}));
 
         playSongsFromList(playback, {makeSong(0, 1000), makeSong(1, 1000), makeSong(2, 1000)}, 0);
         QTRY_COMPARE(idsOf(queue), seeded);
         QVERIFY(invokeR<bool>(sharing, "load", code));
-        QTRY_COMPARE(sharingState(sharing), static_cast<int>(QueueSharing::State::Ready));
-        QVERIFY(!invokeR<QString>(sharing, "apply", EnumArg{"Mode", QueueSharing::Mode::AddNext}).isEmpty());
+        QTRY_COMPARE(sharingState(sharing), static_cast<int>(Sharing::State::Ready));
+        QVERIFY(!invokeR<QString>(sharing, "apply", EnumArg{"Mode", Sharing::Mode::AddNext}).isEmpty());
         QTRY_COMPARE(idsOf(queue), (QStringList{QStringLiteral("s0-0-0"), QStringLiteral("s1-0-0"), QStringLiteral("s1-0-1"), QStringLiteral("s0-0-1"), QStringLiteral("s0-0-2")}));
 
         QVERIFY(invokeR<bool>(sharing, "load", codeOf({QStringLiteral("s2-0-0")})));
-        QTRY_COMPARE(sharingState(sharing), static_cast<int>(QueueSharing::State::Ready));
-        QCOMPARE(invokeR<QString>(sharing, "apply", EnumArg{"Mode", QueueSharing::Mode::Replace}), QStringLiteral("Added 1 song."));
+        QTRY_COMPARE(sharingState(sharing), static_cast<int>(Sharing::State::Ready));
+        QCOMPARE(invokeR<QString>(sharing, "apply", EnumArg{"Mode", Sharing::Mode::Replace}), QStringLiteral("Added 1 song."));
         QTRY_COMPARE(idsOf(queue), (QStringList{QStringLiteral("s2-0-0")}));
 
         // Nothing happens when the state is not Ready.
-        QVERIFY(invokeR<QString>(sharing, "apply", EnumArg{"Mode", QueueSharing::Mode::AddToEnd}).isEmpty());
+        QVERIFY(invokeR<QString>(sharing, "apply", EnumArg{"Mode", Sharing::Mode::AddToEnd}).isEmpty());
         QCOMPARE(prop<int>(queue, "count"), 1);
     }
 
@@ -800,9 +832,9 @@ private Q_SLOTS:
         QVERIFY(fixture.connectToServer());
         QObject *sharing = sharingOf(fixture);
         QVERIFY(invokeR<bool>(sharing, "load", codeOf({QStringLiteral("nope"), QStringLiteral("nada")})));
-        QTRY_COMPARE(sharingState(sharing), static_cast<int>(QueueSharing::State::Ready));
+        QTRY_COMPARE(sharingState(sharing), static_cast<int>(Sharing::State::Ready));
         QCOMPARE(prop<int>(sharing, "found"), 0);
-        QVERIFY(invokeR<QString>(sharing, "apply", EnumArg{"Mode", QueueSharing::Mode::AddToEnd}).isEmpty());
+        QVERIFY(invokeR<QString>(sharing, "apply", EnumArg{"Mode", Sharing::Mode::AddToEnd}).isEmpty());
         QCOMPARE(prop<int>(fixture.queueObject(), "count"), 0);
     }
 
@@ -821,7 +853,7 @@ private Q_SLOTS:
         damaged[damaged.size() - 3] = damaged.at(damaged.size() - 3) == QLatin1Char('A') ? QLatin1Char('B') : QLatin1Char('A');
         for (const QString &text : {QStringLiteral("hello"), newer, damaged, QString(QStringLiteral("araeplay-queue:1:") + QString(3'000'000, QLatin1Char('A')))}) {
             QVERIFY(!invokeR<bool>(sharing, "load", text));
-            QCOMPARE(sharingState(sharing), static_cast<int>(QueueSharing::State::Failed));
+            QCOMPARE(sharingState(sharing), static_cast<int>(Sharing::State::Failed));
             QVERIFY(!prop<QString>(sharing, "errorText").isEmpty());
             texts.append(prop<QString>(sharing, "errorText"));
         }
@@ -831,7 +863,12 @@ private Q_SLOTS:
         // The ids of a code with a bad id never reach the server.
         QByteArray payload("s0-0-1\n../../x");
         QByteArray data;
+#if ARAEPLAY_UI_RUST
+        const quint32 sum = Testing::queue_code_crc32(
+            ::rust::Slice<const std::uint8_t>(reinterpret_cast<const std::uint8_t *>(payload.constData()), static_cast<size_t>(payload.size())));
+#else
         const quint32 sum = QueueCode::crc32(payload);
+#endif
         for (int shift = 24; shift >= 0; shift -= 8) {
             data.append(char((sum >> shift) & 0xFF));
         }
@@ -842,7 +879,7 @@ private Q_SLOTS:
         QCOMPARE(fixture.server.hits(QStringLiteral("/rest/getSong")), 0);
         // A good code after an error works.
         QVERIFY(invokeR<bool>(sharing, "load", good));
-        QTRY_COMPARE(sharingState(sharing), static_cast<int>(QueueSharing::State::Ready));
+        QTRY_COMPARE(sharingState(sharing), static_cast<int>(Sharing::State::Ready));
     }
 
     void theQueueSavesToAFileAndLoadsFromIt()
@@ -870,13 +907,17 @@ private Q_SLOTS:
 
         setViewQueue(queue, {makeSong(7, 1000)}, 0);
         QVERIFY(invokeR<bool>(sharing, "loadFile", file));
-        QTRY_COMPARE(sharingState(sharing), static_cast<int>(QueueSharing::State::Ready));
+        QTRY_COMPARE(sharingState(sharing), static_cast<int>(Sharing::State::Ready));
         QCOMPARE(prop<int>(sharing, "found"), 3);
         QVERIFY(!invokeR<bool>(sharing, "loadFile", QUrl::fromLocalFile(dir.filePath(QStringLiteral("missing")))));
         QCOMPARE(prop<QString>(sharing, "errorText"), QStringLiteral("The file cannot be read."));
         QFile big(dir.filePath(QStringLiteral("big")));
         QVERIFY(big.open(QIODevice::WriteOnly));
+#if ARAEPLAY_UI_RUST
+        big.write(QByteArray(static_cast<qsizetype>(Testing::queue_code_max_file_bytes() + 1), 'a'));
+#else
         big.write(QByteArray(QueueCode::kMaxFileBytes + 1, 'a'));
+#endif
         big.close();
         QVERIFY(!invokeR<bool>(sharing, "loadFile", QUrl::fromLocalFile(big.fileName())));
         QCOMPARE(prop<QString>(sharing, "errorText"), QStringLiteral("This queue code is too large."));
@@ -938,7 +979,7 @@ private Q_SLOTS:
         Testing::MemoryCredentialStore credentials;
         Testing::CppDevice peer(fixture.server, credentials);
         QVERIFY(peer.waitReady());
-        GroupPlayback *host = peer.group();
+        auto *host = peer.group();
         QVERIFY(host->host(QStringLiteral("Mode 1"), QStringLiteral("Mode 1"), GroupMode::Equal));
         host->add(makeSong(0, 60'000));
         QObject *group = groupOf(fixture);
@@ -951,12 +992,12 @@ private Q_SLOTS:
         // Mode 1: a member may add and replace.
         QVERIFY(prop<bool>(sharing, "canReplace"));
         QVERIFY(invokeR<bool>(sharing, "load", codeOf({QStringLiteral("s1-0-0"), QStringLiteral("s1-0-1")})));
-        QTRY_COMPARE(sharingState(sharing), static_cast<int>(QueueSharing::State::Ready));
-        QVERIFY(!invokeR<QString>(sharing, "apply", EnumArg{"Mode", QueueSharing::Mode::AddToEnd}).isEmpty());
+        QTRY_COMPARE(sharingState(sharing), static_cast<int>(Sharing::State::Ready));
+        QVERIFY(!invokeR<QString>(sharing, "apply", EnumArg{"Mode", Sharing::Mode::AddToEnd}).isEmpty());
         QTRY_COMPARE(host->queue()->rowCount(), 3);
         QVERIFY(invokeR<bool>(sharing, "load", codeOf({QStringLiteral("s2-0-0")})));
-        QTRY_COMPARE(sharingState(sharing), static_cast<int>(QueueSharing::State::Ready));
-        QVERIFY(!invokeR<QString>(sharing, "apply", EnumArg{"Mode", QueueSharing::Mode::Replace}).isEmpty());
+        QTRY_COMPARE(sharingState(sharing), static_cast<int>(Sharing::State::Ready));
+        QVERIFY(!invokeR<QString>(sharing, "apply", EnumArg{"Mode", Sharing::Mode::Replace}).isEmpty());
         QTRY_COMPARE(host->queue()->rowCount(), 1);
 
         // Mode 2: the songs become suggestions, and the queue cannot be replaced.
@@ -965,10 +1006,10 @@ private Q_SLOTS:
         QTRY_VERIFY(!prop<bool>(sharing, "canReplace"));
         QSignalSpy suggested(group, SIGNAL(suggested(int)));
         QVERIFY(invokeR<bool>(sharing, "load", codeOf({QStringLiteral("s3-0-0"), QStringLiteral("s3-0-1")})));
-        QTRY_COMPARE(sharingState(sharing), static_cast<int>(QueueSharing::State::Ready));
-        QVERIFY(invokeR<QString>(sharing, "apply", EnumArg{"Mode", QueueSharing::Mode::Replace}).isEmpty());
-        QCOMPARE(sharingState(sharing), static_cast<int>(QueueSharing::State::Ready)); // Refused: the import stays.
-        QVERIFY(invokeR<QString>(sharing, "apply", EnumArg{"Mode", QueueSharing::Mode::AddToEnd}).isEmpty()); // The group shows its own message.
+        QTRY_COMPARE(sharingState(sharing), static_cast<int>(Sharing::State::Ready));
+        QVERIFY(invokeR<QString>(sharing, "apply", EnumArg{"Mode", Sharing::Mode::Replace}).isEmpty());
+        QCOMPARE(sharingState(sharing), static_cast<int>(Sharing::State::Ready)); // Refused: the import stays.
+        QVERIFY(invokeR<QString>(sharing, "apply", EnumArg{"Mode", Sharing::Mode::AddToEnd}).isEmpty()); // The group shows its own message.
         // The group sends the signal after the core answers.
         QTRY_COMPARE(suggested.size(), 1);
         QCOMPARE(suggested.constFirst().constFirst().toInt(), 2);

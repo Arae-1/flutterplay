@@ -8,7 +8,7 @@
 // the function visualiser_cost_measure (crate araeplay_desktop, module visualiser_cost) drives the Rust player araeplay_mpv::MpvPlayer
 // in a loop with the same rhythm: a request every 33 ms and an update of the bar levels for each answer. This is the port of the intent.
 #include "araeplay_desktop/src/visualiser_cost.cxx.h"
-#include "core/player/autotests/wavsupport.h"
+#include "testing/wavsupport.h"
 
 #include <QTemporaryDir>
 #include <QTest>

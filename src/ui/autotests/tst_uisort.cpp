@@ -3,8 +3,6 @@
 // A test acts as the user does: keys in the box of the field and clicks on the button of the direction. No test uses a real server.
 #include "uifixture.h"
 
-#include "core/library/librarymodel.h"
-
 #include <KIconTheme>
 #include <KLocalizedString>
 
@@ -23,6 +21,11 @@ using Testing::invoke;
 using Testing::invokeR;
 using Testing::prop;
 using Testing::setProp;
+#if ARAEPLAY_UI_RUST
+namespace TestSortField = Testing::SortField;
+#else
+namespace TestSortField = Araeplay::SortField;
+#endif
 
 class TestUiSort : public QObject
 {
@@ -195,17 +198,17 @@ private Q_SLOTS:
 
             // Down: the field "artist".
             nextField(window);
-            QTRY_COMPARE(prop<SortSpec>(fixture.settingsObject(), "albumsSort"), (SortSpec{SortField::Artist, false}));
+            QTRY_COMPARE(prop<SortSpec>(fixture.settingsObject(), "albumsSort"), (SortSpec{TestSortField::Artist, false}));
             QCOMPARE(fieldText(window), QStringLiteral("Artist"));
             QTRY_VERIFY(isOrdered(valuesOf(grid, &Album::artistName), false));
             // Down: the field "year".
             nextField(window);
-            QTRY_COMPARE(prop<SortSpec>(fixture.settingsObject(), "albumsSort"), (SortSpec{SortField::Year, false}));
+            QTRY_COMPARE(prop<SortSpec>(fixture.settingsObject(), "albumsSort"), (SortSpec{TestSortField::Year, false}));
             QTRY_VERIFY(isOrdered(valuesOf(grid, &Album::year), false));
             QCOMPARE(valuesOf(grid, &Album::year).first(), 1990);
             // The button of the direction.
             toggleDirection(window);
-            QTRY_COMPARE(prop<SortSpec>(fixture.settingsObject(), "albumsSort"), (SortSpec{SortField::Year, true}));
+            QTRY_COMPARE(prop<SortSpec>(fixture.settingsObject(), "albumsSort"), (SortSpec{TestSortField::Year, true}));
             QTRY_VERIFY(isOrdered(valuesOf(grid, &Album::year), true));
             QCOMPARE(valuesOf(grid, &Album::year).first(), 1992);
 
@@ -244,11 +247,11 @@ private Q_SLOTS:
         QVERIFY(isOrdered(valuesOf(grid, &Album::year), true));
 
         // The field "artist" is for the list of all albums. The list of one artist ignores it.
-        setProp(fixture.settingsObject(), "albumsSort", QVariant::fromValue(SortSpec{SortField::Artist, false}));
+        setProp(fixture.settingsObject(), "albumsSort", QVariant::fromValue(SortSpec{TestSortField::Artist, false}));
         QTRY_COMPARE(fieldText(window), QStringLiteral("Year"));
         QVERIFY(isOrdered(valuesOf(grid, &Album::year), true));
         // A field that fits both lists applies to both.
-        setProp(fixture.settingsObject(), "albumsSort", QVariant::fromValue(SortSpec{SortField::Name, true}));
+        setProp(fixture.settingsObject(), "albumsSort", QVariant::fromValue(SortSpec{TestSortField::Name, true}));
         QTRY_COMPARE(fieldText(window), QStringLiteral("Name"));
         QTRY_VERIFY(isOrdered(valuesOf(grid, &Album::name), true));
     }
@@ -275,7 +278,7 @@ private Q_SLOTS:
 
         // Down: the field "title". "Song 0000-0-120" is the 22nd song when the titles are sorted as text.
         nextField(window);
-        QTRY_COMPARE(prop<SortSpec>(fixture.settingsObject(), "songsSort"), (SortSpec{SortField::Title, false}));
+        QTRY_COMPARE(prop<SortSpec>(fixture.settingsObject(), "songsSort"), (SortSpec{TestSortField::Title, false}));
         const auto rowOfMarked = [list]() {
             int row = -1;
             QMetaObject::invokeMethod(list, "rowOfSong", Q_RETURN_ARG(int, row), Q_ARG(QString, QStringLiteral("s0-0-120")));
@@ -295,7 +298,7 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(list, "reveal", Q_ARG(QString, QStringLiteral("s0-0-120"))));
         QTRY_COMPARE(list->property("markedSongId").toString(), QStringLiteral("s0-0-120"));
         toggleDirection(window);
-        QTRY_COMPARE(prop<SortSpec>(fixture.settingsObject(), "songsSort"), (SortSpec{SortField::Title, true}));
+        QTRY_COMPARE(prop<SortSpec>(fixture.settingsObject(), "songsSort"), (SortSpec{TestSortField::Title, true}));
         QTRY_VERIFY(rowOfMarked() >= 0);
         QTRY_COMPARE(list->property("currentIndex").toInt(), rowOfMarked());
         QCOMPARE(list->property("markedSongId").toString(), QStringLiteral("s0-0-120"));
@@ -334,11 +337,11 @@ private Q_SLOTS:
         QCOMPARE(valuesOf(list, &Playlist::id), (QStringList{QStringLiteral("p2"), QStringLiteral("p1")}));
         // Down: the song count. Then the direction.
         nextField(window);
-        QTRY_COMPARE(prop<SortSpec>(fixture.settingsObject(), "playlistsSort"), (SortSpec{SortField::Songs, false}));
+        QTRY_COMPARE(prop<SortSpec>(fixture.settingsObject(), "playlistsSort"), (SortSpec{TestSortField::Songs, false}));
         QCOMPARE(fieldText(window), QStringLiteral("Song count"));
         QTRY_COMPARE(valuesOf(list, &Playlist::id), (QStringList{QStringLiteral("p2"), QStringLiteral("p1")}));
         toggleDirection(window);
-        QTRY_COMPARE(prop<SortSpec>(fixture.settingsObject(), "playlistsSort"), (SortSpec{SortField::Songs, true}));
+        QTRY_COMPARE(prop<SortSpec>(fixture.settingsObject(), "playlistsSort"), (SortSpec{TestSortField::Songs, true}));
         QTRY_COMPARE(valuesOf(list, &Playlist::id), (QStringList{QStringLiteral("p1"), QStringLiteral("p2")}));
 
         // The songs of an own playlist: the playlist order lets the user move and remove rows.
@@ -351,7 +354,7 @@ private Q_SLOTS:
         QCOMPARE(valuesOf(list, &Song::id), (QStringList{QStringLiteral("s0-0-1"), QStringLiteral("s0-0-0")}));
         // The songs sort by title. A row is then no position of the playlist, so the edits are off.
         nextField(window);
-        QTRY_COMPARE(prop<SortSpec>(fixture.settingsObject(), "songsSort"), (SortSpec{SortField::Title, false}));
+        QTRY_COMPARE(prop<SortSpec>(fixture.settingsObject(), "songsSort"), (SortSpec{TestSortField::Title, false}));
         QTRY_VERIFY(!list->property("editablePlaylist").toBool());
         QTRY_COMPARE(valuesOf(list, &Song::id), (QStringList{QStringLiteral("s0-0-0"), QStringLiteral("s0-0-1")}));
         // The order of the playlist again: the edits are on.
@@ -374,7 +377,7 @@ private Q_SLOTS:
         QCOMPARE(itemOfPage(window, QStringLiteral("sortFieldBox"))->property("count").toInt(), 4);
         QCOMPARE(fieldText(window), QStringLiteral("Name"));
         toggleDirection(window);
-        QTRY_COMPARE(prop<SortSpec>(fixture.settingsObject(), "artistsSort"), (SortSpec{SortField::Name, true}));
+        QTRY_COMPARE(prop<SortSpec>(fixture.settingsObject(), "artistsSort"), (SortSpec{TestSortField::Name, true}));
 
         QVERIFY(openPage(window, QStringLiteral("FavoritesPage")));
         QTRY_VERIFY(itemOfPage(window, QStringLiteral("sortFieldBox")) != nullptr);
@@ -405,7 +408,11 @@ private Q_SLOTS:
         QQuickWindow *window = fixture.window;
         invoke(fixture.searchObject(), "search", QStringLiteral("0001"));
         QVERIFY(openPage(window, QStringLiteral("SearchPage")));
+#if ARAEPLAY_UI_RUST
+        QTRY_COMPARE(prop<SearchEnums::State>(fixture.searchObject(), "state"), SearchEnums::Done);
+#else
         QTRY_COMPARE(prop<Search::State>(fixture.searchObject(), "state"), Search::Done);
+#endif
         QTRY_VERIFY(itemOfPage(window, QStringLiteral("sortFieldBox")) != nullptr);
         QCOMPARE(fieldText(window), QStringLiteral("Best match"));
         const int requests = fixture.server.hits(QStringLiteral("/rest/search3"));
@@ -417,10 +424,10 @@ private Q_SLOTS:
 
         // Down: the field "title". Then the direction: the last title comes first.
         nextField(window);
-        QTRY_COMPARE(prop<SortSpec>(fixture.settingsObject(), "songsSort"), (SortSpec{SortField::Title, false}));
-        QTRY_COMPARE(prop<SortSpec>(fixture.searchObject(), "songSort"), (SortSpec{SortField::Title, false}));
+        QTRY_COMPARE(prop<SortSpec>(fixture.settingsObject(), "songsSort"), (SortSpec{TestSortField::Title, false}));
+        QTRY_COMPARE(prop<SortSpec>(fixture.searchObject(), "songSort"), (SortSpec{TestSortField::Title, false}));
         toggleDirection(window);
-        QTRY_COMPARE(prop<SortSpec>(fixture.searchObject(), "songSort"), (SortSpec{SortField::Title, true}));
+        QTRY_COMPARE(prop<SortSpec>(fixture.searchObject(), "songSort"), (SortSpec{TestSortField::Title, true}));
         QStringList titles;
         for (const QVariant &song : prop<QVariantList>(fixture.searchObject(), "songs")) {
             titles.append(song.value<Song>().title);

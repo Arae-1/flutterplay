@@ -2,8 +2,9 @@
 #pragma once
 
 // The objects of the offline tests of the Rust program: the Rust backend with the core on the fake server, the Rust object
-// OfflineController, and the C++ settings with the store that gives them to the object. The tests include this header.
+// OfflineController, and the Rust settings with the shim store that gives them to the object. The tests include this header.
 
+#include "araeplay_desktop/src/app_settings.cxxqt.h"
 #include "araeplay_desktop/src/backend.cxxqt.h"
 #include "araeplay_desktop/src/group_playback.cxxqt.h"
 #include "araeplay_desktop/src/lyrics.cxxqt.h"
@@ -11,8 +12,7 @@
 #include "araeplay_desktop/src/playback.cxxqt.h"
 #include "araeplay_desktop/src/testing.cxx.h"
 #include "testing/fakenavidrome.h"
-#include "ui/glue/appsettings.h"
-#include "ui/glue/offlinesettingsstore.h"
+#include "ui/shim/rustofflinesettingsstore.h"
 
 #include <QDir>
 #include <QString>
@@ -30,6 +30,18 @@ namespace Araeplay::Testing
 /// The free space that the downloads see in the tests.
 constexpr qint64 kPlentyOfSpace = 100LL * 1024 * 1024 * 1024;
 constexpr int kOfflineWait = 30'000;
+
+/// Stored offline settings values for a test fixture.
+struct OfflineSettingsSpec {
+    QString storageDirectory;
+    QString qualityKey = QStringLiteral("original");
+    bool storageChosen = false;
+
+    static OfflineSettingsSpec fromStored(const QString &directory, const QString &quality, bool chosen)
+    {
+        return {directory, quality, chosen};
+    }
+};
 
 /// The URL that the scripted player plays now. Empty when nothing plays.
 inline QString currentUrl()
@@ -92,9 +104,8 @@ struct OfflineApp {
 
     /// "stored" is the offline setting before the objects start. No value is a first run: no folder is chosen.
     /// With "withPlayback" the app has the Rust playback object and the Rust lyrics object too.
-    OfflineApp(const Dirs &dirs, const std::optional<OfflineSettings> &stored = std::nullopt, bool withPlayback = false)
-        : settings(KSharedConfig::openConfig(QDir(dirs.config).filePath(QStringLiteral("araeplayrc")), KConfig::SimpleConfig))
-        , store(&settings)
+    OfflineApp(const Dirs &dirs, const std::optional<OfflineSettingsSpec> &stored = std::nullopt, bool withPlayback = false)
+        : store(&settings)
     {
         stop_test_app();
         offline_test_hooks(true, 100);
@@ -102,15 +113,19 @@ struct OfflineApp {
         const std::string data = dirs.data.toStdString();
         const std::string cache = dirs.cache.toStdString();
         prepare_test_app_scripted(::rust::Str(data), ::rust::Str(cache), **dirs.wallet);
+        settings.setConfigPath(QDir(dirs.config).filePath(QStringLiteral("araeplayrc")));
+        settings.load();
         if (stored) {
-            settings.setOfflineSettings(*stored);
+            settings.setOfflineSettings(stored->storageDirectory, stored->qualityKey, stored->storageChosen);
         }
         session = std::make_unique<Backend>();
         session->start();
+        settings.bindCore();
         if (withPlayback) {
             playback = std::make_unique<Rust::Playback>();
             playback->linkOfflineMode(session->offlineModeOf());
             playback->getGroup()->linkOfflineMode(session->offlineModeOf());
+            settings.bindPlayback(playback.get());
             lyrics = std::make_unique<Rust::LyricsController>();
         }
         controller = std::make_unique<Rust::OfflineController>();
@@ -119,6 +134,8 @@ struct OfflineApp {
 
     ~OfflineApp()
     {
+        settings.unbindPlayback();
+        settings.shutdown();
         controller.reset();
         lyrics.reset();
         playback.reset();
@@ -145,8 +162,8 @@ struct OfflineApp {
             kOfflineWait);
     }
 
-    AppSettings settings;
-    OfflineSettingsStore store;
+    Rust::AppSettings settings;
+    Shim::RustOfflineSettingsStore store;
     std::unique_ptr<Backend> session;
     std::unique_ptr<Rust::Playback> playback;
     std::unique_ptr<Rust::LyricsController> lyrics;

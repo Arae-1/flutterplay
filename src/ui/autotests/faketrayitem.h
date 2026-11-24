@@ -3,6 +3,7 @@
 
 // A TrayItem for tests. It shows nothing. A test sets the availability and sends the clicks.
 
+#if !defined(ARAEPLAY_UI_RUST) || !ARAEPLAY_UI_RUST
 #include "ui/glue/trayitem.h"
 
 #include <QAction>
@@ -56,3 +57,4 @@ private:
     bool m_available = true;
 };
 } // namespace Araeplay::Testing
+#endif

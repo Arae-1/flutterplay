@@ -4,8 +4,11 @@
 // No test uses a real server.
 #include "uifixture.h"
 
-#include "core/queue/playqueuemodel.h"
+#if !ARAEPLAY_UI_RUST
 #include "core/theme/hct.h"
+#else
+#include "araeplay_desktop/src/testing.cxx.h"
+#endif
 
 #include <KIconTheme>
 #include <KLocalizedString>
@@ -26,7 +29,12 @@
 #include <cmath>
 
 using namespace Araeplay;
-using Contrast = DynamicColors::Contrast;
+#if ARAEPLAY_UI_RUST
+using TestDynamicColors = Testing::DynamicColors;
+#else
+using TestDynamicColors = Araeplay::DynamicColors;
+#endif
+using Contrast = TestDynamicColors::Contrast;
 
 namespace
 {
@@ -133,6 +141,20 @@ private:
     /// desktop draws a slider with a mix of the accent colour, so the exact colour is not the colour of the scheme.
     static int countHue(const QImage &image, const QRect &area, const QColor &colour)
     {
+#if ARAEPLAY_UI_RUST
+        const double hue = Testing::theme_hct_hue(colour.rgb());
+        int count = 0;
+        for (int y = std::max(0, area.top()); y < std::min(image.height(), area.bottom()); ++y) {
+            for (int x = std::max(0, area.left()); x < std::min(image.width(), area.right()); ++x) {
+                const QRgb rgb = image.pixelColor(x, y).rgb();
+                const double pixelHue = Testing::theme_hct_hue(rgb);
+                const double pixelChroma = Testing::theme_hct_chroma(rgb);
+                const double difference = std::abs(std::fmod(pixelHue - hue + 540.0, 360.0) - 180.0);
+                count += (pixelChroma > 12.0 && difference < 15.0) ? 1 : 0;
+            }
+        }
+        return count;
+#else
         const double hue = ColorScience::hctFromRgb(colour.rgb()).hue;
         int count = 0;
         for (int y = std::max(0, area.top()); y < std::min(image.height(), area.bottom()); ++y) {
@@ -143,6 +165,7 @@ private:
             }
         }
         return count;
+#endif
     }
 
     struct Run {
@@ -242,9 +265,9 @@ private:
     }
 
     /// One scheme colour that is a background or an alternate background of some colour set.
-    static bool isSchemeBackground(const QColor &colour, const DynamicColors::Scheme &scheme)
+    static bool isSchemeBackground(const QColor &colour, const TestDynamicColors::Scheme &scheme)
     {
-        for (const DynamicColors::ColorSet *set : {&scheme.window, &scheme.view, &scheme.button, &scheme.header, &scheme.tooltip}) {
+        for (const TestDynamicColors::ColorSet *set : {&scheme.window, &scheme.view, &scheme.button, &scheme.header, &scheme.tooltip}) {
             if (near(colour, QColor::fromRgb(set->background)) || near(colour, QColor::fromRgb(set->alternateBackground))) {
                 return true;
             }
@@ -254,17 +277,21 @@ private:
 
     static double ratio(const QColor &first, const QColor &second)
     {
+#if ARAEPLAY_UI_RUST
+        return Testing::theme_contrast_ratio(first.rgb(), second.rgb());
+#else
         return ColorScience::contrastRatio(first.rgb(), second.rgb());
+#endif
     }
 
     /// The first problem in the colours that Kirigami gives for each colour set: a colour that is not the one of the scheme, or a pair
     /// of text and background that is below its limit. Empty when there is no problem.
-    static QString probeProblem(const Run &run, const DynamicColors::Scheme &scheme)
+    static QString probeProblem(const Run &run, const TestDynamicColors::Scheme &scheme)
     {
-        const DynamicColors::ColorSet *expected[kSetCount] = {&scheme.view, &scheme.window, &scheme.button, &scheme.selection, &scheme.tooltip, &scheme.tooltip, &scheme.header};
+        const TestDynamicColors::ColorSet *expected[kSetCount] = {&scheme.view, &scheme.window, &scheme.button, &scheme.selection, &scheme.tooltip, &scheme.tooltip, &scheme.header};
         for (int set = 0; set < kSetCount; ++set) {
             const SetColours c = run.colours(set);
-            const DynamicColors::ColorSet &e = *expected[set];
+            const TestDynamicColors::ColorSet &e = *expected[set];
             const QString where = QStringLiteral("set %1: ").arg(set);
             if (!near(c.background, QColor::fromRgb(e.background)) || !near(c.alternate, QColor::fromRgb(e.alternateBackground))) {
                 return where + QStringLiteral("the backgrounds are ") + c.background.name() + QLatin1Char(' ') + c.alternate.name();
@@ -390,7 +417,7 @@ private Q_SLOTS:
         for (bool dark : {true, false}) {
             run.fixture.cppOnlyDynamicTheme().setSchemeOverride(dark);
             QTest::qWait(100);
-            const DynamicColors::Scheme scheme = run.fixture.cppOnlyDynamicScheme();
+            const TestDynamicColors::Scheme scheme = run.fixture.cppOnlyDynamicScheme();
             const QString problem = probeProblem(run, scheme);
             QVERIFY2(problem.isEmpty(), qPrintable(problem));
 
@@ -460,7 +487,7 @@ private Q_SLOTS:
         QTRY_VERIFY(Testing::prop<bool>(run.fixture.dynamicThemeObject(), "active"));
         QCOMPARE(run.fixture.cppOnlyDynamicTheme().calculations(), 1);
         const int requests = run.fixture.server.hits(QStringLiteral("/rest/getCoverArt"));
-        const DynamicColors::Scheme first = run.fixture.cppOnlyDynamicScheme();
+        const TestDynamicColors::Scheme first = run.fixture.cppOnlyDynamicScheme();
 
         run.playAlbum(QStringLiteral("al0-0"), 2);
         QTRY_COMPARE(Testing::prop<QVariant>(run.fixture.controllerObject(), "currentSong").value<Song>().id, Testing::invokeR<QVariant>(run.fixture.queueObject(), "item", 2).value<Song>().id);
