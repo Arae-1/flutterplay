@@ -27,7 +27,7 @@ use ffi::{
     bookmark_deleted_text, bookmark_host_controls_text, bookmark_offline_text, bookmark_saved_text,
 };
 
-use crate::backend::translate;
+use crate::backend::{OfflineMode as OfflineModeRust, translate};
 use crate::play_history_model::song_variant_of;
 use crate::qt_support::dispatcher::subscribe;
 use crate::qt_support::variant::field_variant;
@@ -52,6 +52,12 @@ mod ffi {
         type QHash_i32_QByteArray = cxx_qt_lib::QHash<cxx_qt_lib::QHashPair_i32_QByteArray>;
         include!("cxx-qt-lib/core/qlist/qlist_QVariant.h");
         type QList_QVariant = cxx_qt_lib::QList<cxx_qt_lib::QVariant>;
+    }
+
+    unsafe extern "C++" {
+        include!("araeplay_desktop/src/backend.cxxqt.h");
+        #[namespace = "Araeplay::Rust"]
+        type OfflineMode;
     }
 
     // The texts (src/ui/shim/bookmarks.h).
@@ -95,6 +101,13 @@ mod ffi {
         fn message(self: Pin<&mut Bookmarks>, text: &QString);
         #[qsignal]
         fn error_occurred(self: Pin<&mut Bookmarks>, text: &QString);
+
+        /// Link the offline mode of the backend. Writes and refreshes read the offline state at once from it. Plain, not an
+        /// invokable. The owner calls it once after both objects exist.
+        ///
+        /// # Safety
+        /// `offline` must be null or point at a live `OfflineMode` until this object is destroyed.
+        unsafe fn link_offline_mode(self: Pin<&mut Bookmarks>, offline: *mut OfflineMode);
 
         /// Reload the bookmarks from the server.
         #[qinvokable]
@@ -189,7 +202,6 @@ impl Delta for Feeds {
 }
 
 /// The state of the model.
-#[derive(Default)]
 pub struct BookmarksRust {
     entries: Vec<Bookmark>,
     count: i32,
@@ -199,10 +211,30 @@ pub struct BookmarksRust {
     ready: bool,
     epoch: Option<u64>,
     offline: bool,
+    offline_mode: *mut ffi::OfflineMode,
     current_song: Option<Box<Song>>,
     /// Changes with each read and each clear. An answer of an older read is dropped.
     serial: u64,
     registration: Option<Registration>,
+}
+
+impl Default for BookmarksRust {
+    fn default() -> Self {
+        Self {
+            entries: Vec::new(),
+            count: 0,
+            loading: false,
+            loaded: false,
+            error_message: QString::default(),
+            ready: false,
+            epoch: None,
+            offline: false,
+            offline_mode: std::ptr::null_mut(),
+            current_song: None,
+            serial: 0,
+            registration: None,
+        }
+    }
 }
 
 impl cxx_qt::Initialize for Bookmarks {
@@ -348,9 +380,28 @@ impl Bookmarks {
         }
     }
 
+    /// Set the link to the offline mode of the backend.
+    ///
+    /// # Safety
+    /// See the declaration in the bridge.
+    unsafe fn link_offline_mode(mut self: Pin<&mut Self>, offline: *mut ffi::OfflineMode) {
+        self.as_mut().rust_mut().get_mut().offline_mode = offline;
+    }
+
+    /// True while the offline state is offline: from the linked offline mode if linked, else from the core update.
+    fn is_offline(&self) -> bool {
+        let offline = self.rust().offline_mode;
+        if offline.is_null() {
+            return self.rust().offline;
+        }
+        // SAFETY: the owner of the offline mode keeps it alive until this object is destroyed (see `link_offline_mode`).
+        let offline = unsafe { &*(offline as *const OfflineModeRust) };
+        offline.is_shown_offline()
+    }
+
     /// Read the bookmarks of the server on a thread. A write refusal of the rules does nothing here.
     fn refresh(mut self: Pin<&mut Self>) {
-        let (ready, offline) = (self.rust().ready, crate::offline_mode::shown_offline());
+        let (ready, offline) = (self.rust().ready, self.is_offline());
         if write_refusal(ready, offline).is_some() {
             return;
         }
@@ -416,7 +467,7 @@ impl Bookmarks {
 
     /// The refusal of a write: the offline text is shown, the other refusal is silent.
     fn refused_write(mut self: Pin<&mut Self>) -> bool {
-        match write_refusal(self.rust().ready, crate::offline_mode::shown_offline()) {
+        match write_refusal(self.rust().ready, self.is_offline()) {
             None => false,
             Some(WriteRefusal::NoServer) => true,
             Some(WriteRefusal::Offline) => {

@@ -29,7 +29,7 @@ use cxx_qt_lib::{QString, QVariant};
 
 use araeplay_desktop_logic::fields::FieldValue;
 
-use crate::group_playback::CONTROLS_AT_ONCE;
+use crate::group_playback::GroupPlayback;
 use crate::library_model::song_gadget;
 use crate::play_queue_model::PlayQueueModel;
 use crate::playback::CommandSender;
@@ -189,6 +189,8 @@ pub struct PlaybackControllerRust {
     /// The queue of the playback object. The controller shows the repeat mode and the shuffle switch on it at once. Null until it
     /// is linked.
     queue: *mut PlayQueueModel,
+    /// The group of the playback object. The controller checks whether it may apply seeks at once. Null until it is linked.
+    group: *mut GroupPlayback,
 }
 
 impl Default for PlaybackControllerRust {
@@ -206,6 +208,7 @@ impl Default for PlaybackControllerRust {
             marks: None,
             cleared: None,
             queue: std::ptr::null_mut(),
+            group: std::ptr::null_mut(),
         }
     }
 }
@@ -558,7 +561,7 @@ impl PlaybackController {
     fn seek(mut self: Pin<&mut Self>, position_ms: cxx_qt_lib::qint64) {
         let position_ms = i64::from(position_ms);
         // The position moves at once, as the C++ controller does. The core answer ends the wait (see `show_seek`).
-        if CONTROLS_AT_ONCE.load(std::sync::atomic::Ordering::Relaxed) {
+        if self.controls_at_once() {
             let mut host = ControllerRows(self.as_mut());
             show_seek(&mut host, position_ms);
         }
@@ -597,6 +600,23 @@ impl PlaybackController {
     /// Link the queue of the playback object. Called once, before the first update.
     pub(crate) unsafe fn set_queue(mut self: Pin<&mut Self>, queue: *mut PlayQueueModel) {
         self.as_mut().rust_mut().get_mut().queue = queue;
+    }
+
+    /// Link the group of the playback object. Called once, before the first update.
+    ///
+    /// # Safety
+    /// `group` must be null or point at a live `GroupPlayback` until this object is destroyed.
+    pub(crate) unsafe fn set_group(mut self: Pin<&mut Self>, group: *mut GroupPlayback) {
+        self.as_mut().rust_mut().get_mut().group = group;
+    }
+
+    fn controls_at_once(&self) -> bool {
+        let group = self.rust().group;
+        if group.is_null() {
+            return true;
+        }
+        // SAFETY: the playback object links the group and this controller, and both live as long as the playback object.
+        unsafe { (&*group).controls_at_once() }
     }
 
     fn step_speed(self: Pin<&mut Self>, steps: i32) {

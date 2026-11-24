@@ -5,7 +5,7 @@
 // The fixture uses only the fake server. No test talks to a real server.
 
 #include "core/api/records.h"
-#include "core/player/clicktrack.h"
+#include "testing/clicktrack.h"
 #include "core/theme/dynamiccolors.h"
 #include "testing/fakediscovery.h"
 #include "testing/fakenavidrome.h"
@@ -549,6 +549,9 @@ public:
         // The group shows a local refusal and the state of the group at once. It needs the notifier and the offline mode of the backend.
         playback.getGroup()->linkGroupNotifier(&groupNotifier);
         playback.getGroup()->linkOfflineMode(session.offlineModeOf());
+        playback.linkOfflineMode(session.offlineModeOf());
+        bookmarks.linkOfflineMode(session.offlineModeOf());
+        radioStations.linkOfflineMode(session.offlineModeOf());
         SleepTimerRustForeign::instance = &sleepTimer;
 
         engine.addImageProvider(QStringLiteral("cover"), coverProvider ? coverProvider : new CoverArtProvider);

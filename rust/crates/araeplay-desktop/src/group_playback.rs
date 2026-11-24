@@ -16,7 +16,6 @@
 //! `GroupPlaybackEnums`, and the contract gives the bare names.
 
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use araeplay_core::{Command, GroupEvent, GroupMode, GroupRole, GroupState, Update};
 use araeplay_desktop_logic::dispatcher::{Delta, Registration};
@@ -41,10 +40,6 @@ use crate::group_members_model::GroupMembersModel as GroupMembersModelRust;
 use crate::group_notifier::GroupNotifier as GroupNotifierRust;
 use crate::qt_support::dispatcher::subscribe;
 use crate::runtime;
-
-/// True when the queue may change at once (clear, next, previous): no group, or a group where this device may control the queue.
-/// A member that may not control gets the change from the group, so the queue keeps its state until the group answers.
-pub(crate) static CONTROLS_AT_ONCE: AtomicBool = AtomicBool::new(true);
 
 #[cxx_qt::bridge]
 pub(crate) mod ffi {
@@ -477,6 +472,12 @@ fn shown_mode(mode: GroupMode) -> GroupPlaybackGroupMode {
 }
 
 impl GroupPlayback {
+    /// True when the queue and the controller may change at once: outside a group, or in a group where this device may control.
+    pub(crate) fn controls_at_once(&self) -> bool {
+        let state = &self.rust().state;
+        !state.in_group || state.can_control
+    }
+
     fn apply_feeds(mut self: Pin<&mut Self>, feeds: Feeds) {
         for feed in feeds.0 {
             match feed {
@@ -489,7 +490,6 @@ impl GroupPlayback {
     /// Show the new state and emit the notify signals of the properties that changed.
     fn apply_state(mut self: Pin<&mut Self>, new: GroupState) {
         let changed = changes(&self.rust().state, &new);
-        CONTROLS_AT_ONCE.store(!new.in_group || new.can_control, Ordering::Relaxed);
         self.as_mut().rust_mut().get_mut().state = new;
         self.show_at_once();
         for change in changed {

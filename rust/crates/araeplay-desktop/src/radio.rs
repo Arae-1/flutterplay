@@ -29,7 +29,7 @@ use ffi::{
     radio_updated_text,
 };
 
-use crate::backend::translate;
+use crate::backend::{OfflineMode as OfflineModeRust, translate};
 use crate::qt_support::dispatcher::subscribe;
 use crate::runtime;
 use crate::search::block_on_core;
@@ -47,6 +47,12 @@ mod ffi {
         type QModelIndex = cxx_qt_lib::QModelIndex;
         include!("cxx-qt-lib/qhash.h");
         type QHash_i32_QByteArray = cxx_qt_lib::QHash<cxx_qt_lib::QHashPair_i32_QByteArray>;
+    }
+
+    unsafe extern "C++" {
+        include!("araeplay_desktop/src/backend.cxxqt.h");
+        #[namespace = "Araeplay::Rust"]
+        type OfflineMode;
     }
 
     // The texts and the value of a station (src/ui/shim/radio.h).
@@ -108,6 +114,13 @@ mod ffi {
         fn message(self: Pin<&mut RadioStations>, text: &QString);
         #[qsignal]
         fn error_occurred(self: Pin<&mut RadioStations>, text: &QString);
+
+        /// Link the offline mode of the backend. Writes, refreshes, and playback read the offline state at once from it. Plain,
+        /// not an invokable. The owner calls it once after both objects exist.
+        ///
+        /// # Safety
+        /// `offline` must be null or point at a live `OfflineMode` until this object is destroyed.
+        unsafe fn link_offline_mode(self: Pin<&mut RadioStations>, offline: *mut OfflineMode);
 
         /// Reload the stations from the server.
         #[qinvokable]
@@ -214,7 +227,6 @@ impl Delta for Feeds {
 }
 
 /// The state of the model.
-#[derive(Default)]
 pub struct RadioStationsRust {
     stations: Vec<InternetRadioStation>,
     count: i32,
@@ -225,9 +237,29 @@ pub struct RadioStationsRust {
     epoch: Option<u64>,
     syncing: bool,
     offline: bool,
+    offline_mode: *mut ffi::OfflineMode,
     /// Changes with each read and each clear. An answer of an older read is dropped.
     serial: u64,
     registration: Option<Registration>,
+}
+
+impl Default for RadioStationsRust {
+    fn default() -> Self {
+        Self {
+            stations: Vec::new(),
+            count: 0,
+            loading: false,
+            loaded: false,
+            error_message: QString::default(),
+            ready: false,
+            epoch: None,
+            syncing: false,
+            offline: false,
+            offline_mode: std::ptr::null_mut(),
+            serial: 0,
+            registration: None,
+        }
+    }
 }
 
 impl cxx_qt::Initialize for RadioStations {
@@ -383,9 +415,28 @@ impl RadioStations {
         }
     }
 
+    /// Set the link to the offline mode of the backend.
+    ///
+    /// # Safety
+    /// See the declaration in the bridge.
+    unsafe fn link_offline_mode(mut self: Pin<&mut Self>, offline: *mut ffi::OfflineMode) {
+        self.as_mut().rust_mut().get_mut().offline_mode = offline;
+    }
+
+    /// True while the offline state is offline: from the linked offline mode if linked, else from the core update.
+    fn is_offline(&self) -> bool {
+        let offline = self.rust().offline_mode;
+        if offline.is_null() {
+            return self.rust().offline;
+        }
+        // SAFETY: the owner of the offline mode keeps it alive until this object is destroyed (see `link_offline_mode`).
+        let offline = unsafe { &*(offline as *const OfflineModeRust) };
+        offline.is_shown_offline()
+    }
+
     /// Read the stations of the server on a thread. A refusal of the rules (no ready server, or offline) does nothing here.
     fn refresh(mut self: Pin<&mut Self>) {
-        let (ready, offline) = (self.rust().ready, crate::offline_mode::shown_offline());
+        let (ready, offline) = (self.rust().ready, self.is_offline());
         if write_refusal(ready, offline).is_some() {
             return;
         }
@@ -455,7 +506,7 @@ impl RadioStations {
 
     /// The refusal of a write: the offline text is shown, the other refusal is silent.
     fn refused_write(mut self: Pin<&mut Self>) -> bool {
-        match write_refusal(self.rust().ready, crate::offline_mode::shown_offline()) {
+        match write_refusal(self.rust().ready, self.is_offline()) {
             None => false,
             Some(WriteRefusal::NoServer) => true,
             Some(WriteRefusal::Offline) => {
@@ -576,7 +627,7 @@ impl RadioStations {
         else {
             return;
         };
-        if crate::offline_mode::shown_offline() {
+        if self.is_offline() {
             let text = radio_offline_text();
             self.as_mut().error_occurred(&text);
             return;

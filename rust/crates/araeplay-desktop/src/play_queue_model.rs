@@ -22,7 +22,7 @@ use araeplay_types::Song;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QVariant};
 
-use crate::group_playback::CONTROLS_AT_ONCE;
+use crate::group_playback::GroupPlayback;
 use crate::playback::CommandSender;
 use crate::playback_controller::PlaybackController;
 use crate::qt_support::cleared;
@@ -197,6 +197,8 @@ pub struct PlayQueueModelRust {
     modes: *mut ffi::PlaybackModes,
     /// The controller of the playback object. The queue offers the song of its current row to it. Null until it is linked.
     controller: *mut PlaybackController,
+    /// The group of the playback object. The queue checks whether it may apply changes at once. Null until it is linked.
+    group: *mut GroupPlayback,
     /// The commands of the QML calls go here. Empty until the playback object sets it.
     command_sender: Option<CommandSender>,
     /// The subscription to the updates of the core. It exists once `follow_updates` ran.
@@ -210,6 +212,7 @@ impl Default for PlayQueueModelRust {
             state: QueueState::default(),
             modes: std::ptr::null_mut(),
             controller: std::ptr::null_mut(),
+            group: std::ptr::null_mut(),
             command_sender: None,
             registration: None,
         }
@@ -323,8 +326,7 @@ impl PlayQueueModel {
     /// Show the next or previous row at once, as the C++ queue does. The core answer corrects it only when it differs.
     /// With shuffle on, the view does not hold the play order, so it waits for the core.
     pub(crate) fn show_step(self: Pin<&mut Self>, forward: bool) {
-        if self.rust().state.shuffle || !CONTROLS_AT_ONCE.load(std::sync::atomic::Ordering::Relaxed)
-        {
+        if self.rust().state.shuffle || !self.controls_at_once() {
             return;
         }
         let Ok(position) = usize::try_from(self.rust().state.current_index) else {
@@ -394,6 +396,23 @@ impl PlayQueueModel {
         controller: *mut PlaybackController,
     ) {
         self.as_mut().rust_mut().get_mut().controller = controller;
+    }
+
+    /// Link the group of the playback object. Called once, before the first update.
+    ///
+    /// # Safety
+    /// `group` must be null or point at a live `GroupPlayback` until this object is destroyed.
+    pub(crate) unsafe fn set_group(mut self: Pin<&mut Self>, group: *mut GroupPlayback) {
+        self.as_mut().rust_mut().get_mut().group = group;
+    }
+
+    fn controls_at_once(&self) -> bool {
+        let group = self.rust().group;
+        if group.is_null() {
+            return true;
+        }
+        // SAFETY: the playback object links the group and this queue, and both live as long as the playback object.
+        unsafe { (&*group).controls_at_once() }
     }
 
     fn set_command_forwarder(self: Pin<&mut Self>) {
@@ -475,7 +494,7 @@ impl PlayQueueModel {
     /// Clear the rows at once, as the C++ queue does. The core sends the empty queue later.
     fn clear(mut self: Pin<&mut Self>) {
         // A member that may not control the queue waits for the group, so it does not clear the rows here.
-        if CONTROLS_AT_ONCE.load(std::sync::atomic::Ordering::Relaxed) {
+        if self.controls_at_once() {
             let mut host = QueueRows(self.as_mut());
             clear_at_once(&mut host);
             cleared::publish();

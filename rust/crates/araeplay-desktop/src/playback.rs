@@ -35,14 +35,15 @@ use cxx_qt_lib::{QList, QMetaTypeType, QString, QVariant};
 use rand::SeedableRng;
 use rand::rngs::StdRng;
 
-use crate::backend::translate;
+use crate::backend::{OfflineMode as OfflineModeRust, translate};
+use crate::group_playback::GroupPlayback as GroupPlaybackRust;
 use crate::qt_support::dispatcher::subscribe;
 use crate::qt_support::variant::VariantMap;
 use crate::runtime;
 use crate::search::block_on_core;
 use ffi::{
-    Equalizer, GroupPlayback, PlayQueueModel, PlaybackController, QueueSchedule, QueueSharing,
-    ReplayGain, SongLinks, cannot_play_text, make_equalizer, make_group_playback,
+    Equalizer, GroupPlayback, OfflineMode, PlayQueueModel, PlaybackController, QueueSchedule,
+    QueueSharing, ReplayGain, SongLinks, cannot_play_text, make_equalizer, make_group_playback,
     make_play_queue_model, make_playback_controller, make_playback_modes, make_queue_schedule,
     make_queue_sharing, make_replay_gain, make_song_links, no_similar_songs_text,
     no_song_can_play_text, not_available_offline_text, offline_skipped_text,
@@ -96,6 +97,9 @@ pub(crate) mod ffi {
         /// True when this device hosts the group (the quit then needs a confirmation).
         #[cxx_name = "isHost"]
         fn is_host(self: &GroupPlayback) -> bool;
+        include!("araeplay_desktop/src/backend.cxxqt.h");
+        #[namespace = "Araeplay::Rust"]
+        type OfflineMode;
     }
 
     // The functions of the C++ shim (ui/shim/playback.h): the makers of the children, the texts, and the song values.
@@ -209,6 +213,13 @@ pub(crate) mod ffi {
         fn set_queue_write_interval(self: Pin<&mut Playback>, seconds: i32);
         fn set_crossfade_seconds(self: Pin<&mut Playback>, seconds: i32);
 
+        /// Link the offline mode of the backend. List actions read the offline state at once from it. Plain, not an invokable.
+        /// The owner calls it once after both objects exist.
+        ///
+        /// # Safety
+        /// `offline` must be null or point at a live `OfflineMode` until this object is destroyed.
+        unsafe fn link_offline_mode(self: Pin<&mut Playback>, offline: *mut OfflineMode);
+
         /// Replace the queue with a list and play from its first song.
         #[qinvokable]
         #[cxx_name = "play"]
@@ -274,6 +285,8 @@ pub struct PlaybackRust {
     replay_gain: *mut ReplayGain,
     /// The links of the current song (the artist and the album of the song for the links of the pages).
     current_links: *mut SongLinks,
+    /// The offline mode of the backend. Null until it is linked.
+    offline: *mut OfflineMode,
     /// The latest player state of the core. The list actions read the shuffle switch and the style from it.
     player: PlayerMirror,
     max_stream_bit_rate: i32,
@@ -299,6 +312,7 @@ impl Default for PlaybackRust {
             equalizer: std::ptr::null_mut(),
             replay_gain: std::ptr::null_mut(),
             current_links: std::ptr::null_mut(),
+            offline: std::ptr::null_mut(),
             player: PlayerMirror::default(),
             max_stream_bit_rate: 0,
             restore_queue: true,
@@ -687,6 +701,25 @@ impl Playback {
         self.as_mut().crossfade_seconds_changed();
     }
 
+    /// Set the link to the offline mode of the backend.
+    ///
+    /// # Safety
+    /// See the declaration in the bridge.
+    unsafe fn link_offline_mode(mut self: Pin<&mut Self>, offline: *mut OfflineMode) {
+        CxxQtType::rust_mut(self.as_mut()).get_mut().offline = offline;
+    }
+
+    /// True while the linked offline mode shows offline. False when unlinked.
+    fn is_offline(&self) -> bool {
+        let offline = self.rust().offline;
+        if offline.is_null() {
+            return false;
+        }
+        // SAFETY: the owner of the offline mode keeps it alive until this object is destroyed (see `link_offline_mode`).
+        let offline = unsafe { &*(offline as *const OfflineModeRust) };
+        offline.is_shown_offline()
+    }
+
     /// Start a list action. The count and the songs are read on the list thread; the command follows them.
     fn start_list(&self, list: &VariantMap, row: i32, mode: ListMode) {
         let state = self.rust();
@@ -695,7 +728,7 @@ impl Playback {
         };
         let shuffle = mode == ListMode::ShufflePlay;
         let keys = list_keys_of(list, shuffle);
-        let offline = crate::offline_mode::shown_offline();
+        let offline = self.is_offline();
         // The switch and the style are the latest values of the core, held by this object (see `PlayerMirror`).
         let (queue_shuffles, style) = (state.player.shuffle(), state.player.shuffle_style());
         let job: ListJob = Box::new(move || {
@@ -857,11 +890,15 @@ impl cxx_qt::Initialize for Playback {
             let modes = make_playback_modes(this);
             let controller = make_playback_controller(this);
             let queue = make_play_queue_model(this, modes);
-            // The controller and the queue show each other's changes at once. Both are new, and the playback object owns them.
+            let group = make_group_playback(this);
+            // The controller, the queue, and the group show each other's changes at once. All are new, and the playback object owns them.
             let controller_rust = controller as *mut PlaybackControllerRust;
             let queue_rust = queue as *mut PlayQueueModelRust;
+            let group_rust = group as *mut GroupPlaybackRust;
             Pin::new_unchecked(&mut *controller_rust).set_queue(queue_rust);
+            Pin::new_unchecked(&mut *controller_rust).set_group(group_rust);
             Pin::new_unchecked(&mut *queue_rust).set_controller(controller_rust);
+            Pin::new_unchecked(&mut *queue_rust).set_group(group_rust);
             (
                 controller,
                 queue,
@@ -870,7 +907,7 @@ impl cxx_qt::Initialize for Playback {
                 make_equalizer(this),
                 make_replay_gain(this),
                 make_song_links(this, controller),
-                make_group_playback(this),
+                group,
             )
         };
         let registration = subscribe(self.qt_thread(), playback_delta, apply_feeds);

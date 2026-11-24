@@ -123,6 +123,7 @@ private:
         fixture.session = std::make_unique<Backend>();
         fixture.session->start();
         fixture.playback = std::make_unique<Rust::Playback>();
+        fixture.playback->linkOfflineMode(fixture.session->offlineModeOf());
         fixture.playback->setRestoreQueue(restoreQueue);
         fixture.session->connectToServer(QString(), server.url().toString(), server.user, server.password);
         fixture.session->confirmPlainHttp();

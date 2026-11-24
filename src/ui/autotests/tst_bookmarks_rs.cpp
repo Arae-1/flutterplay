@@ -66,7 +66,9 @@ private:
         f.session = std::make_unique<Backend>();
         f.session->start();
         f.playback = std::make_unique<Rust::Playback>();
+        f.playback->linkOfflineMode(f.session->offlineModeOf());
         f.bookmarks = std::make_unique<Rust::Bookmarks>();
+        f.bookmarks->linkOfflineMode(f.session->offlineModeOf());
         f.session->connectToServer(QString(), server.url().toString(), server.user, server.password);
         f.session->confirmPlainHttp();
         QTRY_COMPARE_WITH_TIMEOUT(f.session->getState(), Backend::BackendState::Ready, waitMs);

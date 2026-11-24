@@ -5,6 +5,7 @@
 // OfflineController, and the C++ settings with the store that gives them to the object. The tests include this header.
 
 #include "araeplay_desktop/src/backend.cxxqt.h"
+#include "araeplay_desktop/src/group_playback.cxxqt.h"
 #include "araeplay_desktop/src/lyrics.cxxqt.h"
 #include "araeplay_desktop/src/offline.cxxqt.h"
 #include "araeplay_desktop/src/playback.cxxqt.h"
@@ -108,6 +109,8 @@ struct OfflineApp {
         session->start();
         if (withPlayback) {
             playback = std::make_unique<Rust::Playback>();
+            playback->linkOfflineMode(session->offlineModeOf());
+            playback->getGroup()->linkOfflineMode(session->offlineModeOf());
             lyrics = std::make_unique<Rust::LyricsController>();
         }
         controller = std::make_unique<Rust::OfflineController>();

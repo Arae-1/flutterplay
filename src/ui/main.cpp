@@ -240,6 +240,9 @@ int main(int argc, char *argv[])
     // The group needs the notifier and the offline mode. It uses them at once.
     rustPlayback.getGroup()->linkGroupNotifier(&rustGroupNotifier);
     rustPlayback.getGroup()->linkOfflineMode(backend.offlineModeOf());
+    rustPlayback.linkOfflineMode(backend.offlineModeOf());
+    rustBookmarks.linkOfflineMode(backend.offlineModeOf());
+    rustRadio.linkOfflineMode(backend.offlineModeOf());
 
     Araeplay::Rust::SleepTimer rustSleepTimer;
     SleepTimerRustForeign::instance = &rustSleepTimer;

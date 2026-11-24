@@ -9,7 +9,6 @@
 //! A device in a group cannot choose the manual offline mode (the C++ class returned false): the object follows the group state and refuses.
 
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use araeplay_core::{Command, OfflineKind, OfflineState, Update};
 use araeplay_desktop_logic::backend::{
@@ -23,15 +22,6 @@ use crate::backend::ffi::make_api_error;
 use crate::backend::{OfflineMode, OfflineModeState};
 use crate::qt_support::dispatcher::subscribe;
 use crate::runtime;
-
-/// True while the offline state that the object shows is offline. The playback reads it, so a song list that the user starts
-/// right after a choice of the offline mode is read in that mode, as the C++ classes do (their state changes at once).
-static SHOWN_OFFLINE: AtomicBool = AtomicBool::new(false);
-
-/// True while the offline state that the object shows is offline. See `SHOWN_OFFLINE`.
-pub fn shown_offline() -> bool {
-    SHOWN_OFFLINE.load(Ordering::SeqCst)
-}
 
 /// The state of `OfflineMode`.
 pub struct OfflineModeRust {
@@ -110,6 +100,11 @@ impl cxx_qt::Initialize for OfflineMode {
 }
 
 impl OfflineMode {
+    /// True while the offline state that the object shows is offline.
+    pub(crate) fn is_shown_offline(&self) -> bool {
+        self.rust().offline
+    }
+
     fn apply_state(mut self: Pin<&mut Self>, offline: Offline) {
         if let Some(in_group) = offline.in_group {
             self.as_mut().rust_mut().get_mut().in_group = in_group;
@@ -132,7 +127,6 @@ impl OfflineMode {
     /// Show a state. The signals follow the change from the state that was shown before.
     fn show(mut self: Pin<&mut Self>, new: OfflineState) {
         let signals = offline_signals(self.rust().shown, new);
-        SHOWN_OFFLINE.store(new.is_offline(), Ordering::SeqCst);
         {
             let shown = self.as_mut().rust_mut().get_mut();
             shown.shown = new;
