@@ -67,6 +67,7 @@ QList<QVariant> songVariants(const QList<Song> &songs)
     return list;
 }
 
+#if ARAEPLAY_UI_RUST
 /// Songs with an id and a length, as the window case needs them: the songs "s0-0-0" to "s0-0-(count - 1)".
 QList<Song> makeSongs(int count, qint64 durationMs)
 {
@@ -76,6 +77,7 @@ QList<Song> makeSongs(int count, qint64 durationMs)
     }
     return songs;
 }
+#endif
 
 /// The code of a list of ids (the code that the queue export makes).
 QString codeOf(const QStringList &ids)
@@ -163,6 +165,7 @@ private Q_SLOTS:
 
     void theQueueMenuHasTheShareEntriesAndTheyNeedASong()
     {
+#if ARAEPLAY_UI_RUST
         RustUiApp fixture(windowConfig("sharemenu"));
         QVERIFY(fixture.load());
         QVERIFY(fixture.connectToServer());
@@ -192,6 +195,9 @@ private Q_SLOTS:
         QTRY_VERIFY(menu->property("visible").toBool());
         QTest::qWait(300);
         QVERIFY(RustWindow::saveWindowImage(fixture.window, QStringLiteral("share-menu")));
+#else
+        QSKIP("RustUiApp window checks run only in the Rust UI backend build.");
+#endif
     }
 
     void copyQueueCodePutsTheIdsOnTheClipboardAndShowsAMessage()
@@ -453,6 +459,7 @@ private Q_SLOTS:
 
     void theDialogReadsACodeShowsTheCountsAndAddsTheSongs()
     {
+#if ARAEPLAY_UI_RUST
         RustUiApp fixture(windowConfig("sharedialog"));
         QVERIFY(fixture.load());
         QVERIFY(fixture.connectToServer());
@@ -496,6 +503,9 @@ private Q_SLOTS:
         QTRY_COMPARE(prop<int>(fixture.queueObject(), "count"), 2);
         QTRY_VERIFY(RustWindow::hasText(window, QStringLiteral("Added 2 songs. 1 was not available on this server.")));
         QTRY_VERIFY(!RustWindow::itemNamed(window, QStringLiteral("queueImportSummary")) || !RustWindow::itemNamed(window, QStringLiteral("queueImportSummary"))->isVisible());
+#else
+        QSKIP("RustUiApp window checks run only in the Rust UI backend build.");
+#endif
     }
 
     void inAGroupTheImportFollowsTheRulesOfTheMode()
@@ -546,6 +556,7 @@ private Q_SLOTS:
 
     void aSongInAGroupWithoutCoverIdShowsTheCoverOfItsSongId()
     {
+#if ARAEPLAY_UI_RUST
         RustUiApp fixture(windowConfig("groupcover"));
         // The engine of the window owns the provider.
         auto *provider = new RustWindow::CountingCoverProvider;
@@ -603,6 +614,9 @@ private Q_SLOTS:
         fixture.settings.setSidePanelVisible(true);
         QTest::qWait(500);
         QVERIFY(RustWindow::saveWindowImage(fixture.window, QStringLiteral("queue-group-narrow")));
+#else
+        QSKIP("RustUiApp window checks run only in the Rust UI backend build.");
+#endif
     }
 
     void theContractOfQueueSharingStaysTheSame()
