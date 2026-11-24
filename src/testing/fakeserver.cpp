@@ -2,7 +2,7 @@
 // A fake Navidrome server with a generated library. It is a tool for tests. It is not a real server.
 // The user name is "ann" and the password is "correct horse". The text on the output is the base URL.
 
-#include "core/player/clicktrack.h"
+#include "testing/clicktrack.h"
 #include "testing/fakenavidrome.h"
 #include "testing/silentmp3.h"
 

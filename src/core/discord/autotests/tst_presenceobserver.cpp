@@ -2,7 +2,7 @@
 // The tests use a real controller on the null audio output (click tracks in a temporary folder) and a fake Discord on a local socket.
 #include "core/discord/autotests/fakediscord.h"
 #include "core/discord/presenceobserver.h"
-#include "core/player/clicktrack.h"
+#include "testing/clicktrack.h"
 #include "core/player/mpvplayer.h"
 #include "core/player/playbackcontroller.h"
 

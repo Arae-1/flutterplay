@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // These tests use a private session bus (a dbus-daemon that the test starts) and the fake server only.
 // When no private bus can start, the tests skip.
-#include "core/player/clicktrack.h"
+#include "testing/clicktrack.h"
 #include "testing/fakenavidrome.h"
 #include "testing/memorycredentialstore.h"
 #include "ui/glue/mpris.h"

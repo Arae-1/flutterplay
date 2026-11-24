@@ -3,7 +3,6 @@ araeplay_add_module(player
     SOURCES
         audioanalysis.cpp
         barlevels.cpp
-        clicktrack.cpp
         equalizer.cpp
         logredaction.cpp
         playbackcontroller.cpp

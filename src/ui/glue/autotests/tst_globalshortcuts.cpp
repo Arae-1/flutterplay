@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Tests of the global shortcuts. The registry is a fake one. The audio output is the null output.
-#include "core/player/clicktrack.h"
+#include "testing/clicktrack.h"
 #include "core/player/mpvplayer.h"
 #include "core/player/playbackcontroller.h"
 #include "core/queue/playqueuemodel.h"

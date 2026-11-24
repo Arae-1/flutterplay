@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // These tests use the fake server, a fake sender, and a fake window state. No notification daemon is needed.
-#include "core/player/clicktrack.h"
+#include "testing/clicktrack.h"
 #include "testing/fakenavidrome.h"
 #include "testing/memorycredentialstore.h"
 #include "ui/glue/annotations.h"

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // These tests check that the fake server answers like the real server that it copies.
-#include "core/api/subsonicauth.h"
+#include "testing/subsonicauth.h"
 #include "testing/fakenavidrome.h"
 
 #include <QEventLoop>

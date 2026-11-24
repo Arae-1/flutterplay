@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // These tests use the fake server only. No test talks to a real server.
 #include "core/library/librarymodel.h"
-#include "core/player/clicktrack.h"
+#include "testing/clicktrack.h"
 #include "testing/fakenavidrome.h"
 #include "testing/memorycredentialstore.h"
 #include "ui/glue/annotations.h"

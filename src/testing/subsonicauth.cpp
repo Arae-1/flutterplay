@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "core/api/subsonicauth.h"
+#include "testing/subsonicauth.h"
 
 #include <QByteArray>
 #include <QCryptographicHash>

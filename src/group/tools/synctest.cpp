@@ -4,7 +4,7 @@
 // Each instance has its own mpv core with the audio output "null" (or another output) and its own clock.
 // The tool prints how far each guest is from the host. The messages do not use the real network.
 
-#include "core/player/clicktrack.h"
+#include "testing/clicktrack.h"
 #include "core/player/mpvplayer.h"
 #include "group/clock.h"
 #include "group/mpvsyncplayer.h"

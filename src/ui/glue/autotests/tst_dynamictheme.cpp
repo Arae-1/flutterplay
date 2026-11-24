@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Tests of DynamicTheme with the fake server and temporary cover files.
 #include "core/library/coverartcache.h"
-#include "core/player/clicktrack.h"
+#include "testing/clicktrack.h"
 #include "testing/fakenavidrome.h"
 #include "testing/memorycredentialstore.h"
 #include "ui/glue/appsettings.h"

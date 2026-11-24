@@ -2,7 +2,7 @@
 // The tests play real audio files on the null output with the fake server. The clock of the play time is a fake clock
 // that the test moves, so that a song of 200 seconds counts in a moment. No test talks to a real server.
 #include "core/library/playhistorystore.h"
-#include "core/player/clicktrack.h"
+#include "testing/clicktrack.h"
 #include "testing/fakenavidrome.h"
 #include "testing/memorycredentialstore.h"
 #include "ui/glue/appsettings.h"

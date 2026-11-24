@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The trace of the start of a song: the lines for a start with the fake server, and no line when the category is off.
-#include "core/api/subsonicauth.h"
+#include "testing/subsonicauth.h"
 #include "core/api/subsonicclient.h"
-#include "core/player/clicktrack.h"
+#include "testing/clicktrack.h"
 #include "core/player/mpvplayer.h"
 #include "core/player/playbackcontroller.h"
 #include "testing/fakenavidrome.h"

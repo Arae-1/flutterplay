@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Crossfade playback of the controller with two real mpv cores on the null audio output.
-#include "core/player/clicktrack.h"
+#include "testing/clicktrack.h"
 #include "core/player/mpvplayer.h"
 #include "core/player/playbackcontroller.h"
 

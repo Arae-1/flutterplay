@@ -38,7 +38,7 @@ pub mod ffi {
     // The types of the C++ core that the signals of the parts name. The signals keep the signatures of the C++ classes.
     #[namespace = "Araeplay"]
     unsafe extern "C++" {
-        include!("core/api/apierror.h");
+        include!("testing/apierror.h");
         type ApiError;
         include!("core/offline/writequeuestore.h");
         type WriteKind;

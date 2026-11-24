@@ -13,7 +13,7 @@
 // The host also prints "JOIN key=<key> address=<address>:<port>" when it listens.
 // Exit codes: 0 ok, 2 wrong arguments, 3 the join failed or the group did not form, 4 the connection was lost.
 
-#include "core/api/subsonicauth.h"
+#include "testing/subsonicauth.h"
 #include "core/player/mpvplayer.h"
 #include "core/player/playbackcontroller.h"
 #include "core/queue/playqueuemodel.h"

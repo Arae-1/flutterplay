@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include "group/discoverybackend.h"
+#include "group/discoveryrecord.h"
+#include "testing/discoverybackend.h"
 
 #include <QAbstractListModel>
 #include <QByteArray>

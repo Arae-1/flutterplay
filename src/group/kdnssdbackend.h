@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include "group/discoverybackend.h"
+#include "testing/discoverybackend.h"
 
 #include <KDNSSD/PublicService>
 #include <KDNSSD/ServiceBrowser>

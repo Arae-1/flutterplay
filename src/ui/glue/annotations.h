@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include "core/api/apierror.h"
+#include "testing/apierror.h"
 #include "core/api/records.h"
 
 #include <QObject>

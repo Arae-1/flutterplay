@@ -9,10 +9,9 @@ araeplay_add_module(api
         records.h
         redaction.cpp
         serverprofile.cpp
-        subsonicauth.cpp
         subsonicclient.cpp
         subsonicparser.cpp
-    PUBLIC_LIBS Qt6::Core Qt6::Network)
+    PUBLIC_LIBS Araeplay::testing Qt6::Core Qt6::Network)
 
 if(BUILD_TESTING)
     add_subdirectory(autotests)

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core/api/httptransport.h"
-#include "core/api/subsonicauth.h"
+#include "testing/subsonicauth.h"
 #include "core/api/subsonicclient.h"
 #include "testing/capture.h"
 #include "testing/mockhttpserver.h"

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // End to end: mpv plays the stream address from SubsonicClient and reads it from the fake server.
-#include "core/api/subsonicauth.h"
+#include "testing/subsonicauth.h"
 #include "core/api/subsonicclient.h"
-#include "core/player/clicktrack.h"
+#include "testing/clicktrack.h"
 #include "core/player/mpvplayer.h"
 #include "core/player/playbackcontroller.h"
 #include "testing/fakenavidrome.h"

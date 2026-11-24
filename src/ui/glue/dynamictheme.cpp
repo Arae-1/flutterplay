@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/glue/dynamictheme.h"
 
-#include "core/api/apierror.h"
+#include "testing/apierror.h"
 #include "core/library/coverartcache.h"
 #include "core/library/song.h"
 #include "core/player/playbackcontroller.h"

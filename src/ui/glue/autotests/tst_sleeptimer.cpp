@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Tests of the sleep timer. The tests use the fake server, local WAV files, and the null audio output.
-#include "core/player/clicktrack.h"
+#include "testing/clicktrack.h"
 #include "testing/fakediscovery.h"
 #include "testing/fakenavidrome.h"
 #include "testing/memorycredentialstore.h"

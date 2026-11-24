@@ -380,7 +380,7 @@ pub fn manual_choice(old: OfflineState, manual: bool) -> OfflineState {
 }
 
 /// The value of the enum `ApiError::Kind` of the C++ class for a kind of the Rust error. Zero is the C++ kind `None`, which has no
-/// Rust kind. The order must match `src/core/api/apierror.h`.
+/// Rust kind. The order must match `src/testing/apierror.h`.
 pub fn api_error_kind_code(kind: ErrorKind) -> i32 {
     match kind {
         ErrorKind::Network => 1,

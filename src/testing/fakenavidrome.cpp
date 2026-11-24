@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "testing/fakenavidrome.h"
 
-#include "core/api/subsonicauth.h"
+#include "testing/subsonicauth.h"
 #include "testing/silentmp3.h"
 
 #include <QDateTime>

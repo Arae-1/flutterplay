@@ -3,13 +3,13 @@
 // The audio of a real sound card is not part of these tests. The positions are the positions that mpv reports.
 // The server tests use the fake server only. No test talks to a real server.
 #include "core/api/httptransport.h"
-#include "core/player/clicktrack.h"
+#include "testing/clicktrack.h"
 #include "core/player/mpvplayer.h"
 #include "core/player/playbackcontroller.h"
 #include "core/queue/playqueuesync.h"
 #include "core/scrobble/playtracker.h"
 #include "group/clock.h"
-#include "group/discoverybackend.h"
+#include "testing/discoverybackend.h"
 #include "group/groupbrowser.h"
 #include "group/groupplayback.h"
 #include "group/syncmath.h"

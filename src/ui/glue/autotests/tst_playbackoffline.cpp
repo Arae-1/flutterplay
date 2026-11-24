@@ -2,7 +2,7 @@
 // Playback from the offline cache. These tests use the fake server and temporary folders only. The server holds WAV files that mpv
 // can play, so a song that the server streams and a song from the cache sound the same. The tests count the requests of "stream".
 #include "core/offline/offlinemanager.h"
-#include "core/player/clicktrack.h"
+#include "testing/clicktrack.h"
 #include "testing/fakediscovery.h"
 #include "testing/fakenavidrome.h"
 #include "testing/memorycredentialstore.h"

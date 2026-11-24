@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "group/discoverybackend.h"
+#include "testing/discoverybackend.h"
 #include "group/discoveryrecord.h"
 #include "group/groupadvertiser.h"
 #include "group/groupbrowser.h"

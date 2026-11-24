@@ -3,7 +3,7 @@
 // and temporary folders only. A stopped server models a lost connection.
 #include "core/library/playqueuecopystore.h"
 #include "core/offline/offlinemanager.h"
-#include "core/player/clicktrack.h"
+#include "testing/clicktrack.h"
 #include "testing/fakediscovery.h"
 #include "testing/fakenavidrome.h"
 #include "testing/memorycredentialstore.h"

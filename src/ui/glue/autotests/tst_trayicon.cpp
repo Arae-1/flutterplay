@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Tests of the tray icon and of the close of the main window. The tray item is a fake one. The audio output is the null output.
-#include "core/player/clicktrack.h"
+#include "testing/clicktrack.h"
 #include "ui/glue/appsettings.h"
 #include "ui/glue/closetotray.h"
 #include "ui/glue/autotests/faketrayitem.h"

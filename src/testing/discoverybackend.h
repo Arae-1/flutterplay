@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include "group/discoveryrecord.h"
-
+#include <QByteArray>
 #include <QHostAddress>
 #include <QList>
+#include <QMap>
 #include <QObject>
 #include <QString>
 
 namespace Araeplay
 {
+namespace Discovery
+{
+using TxtMap = QMap<QString, QByteArray>;
+} // namespace Discovery
 /// A service that a browser backend found and resolved.
 struct DiscoveredService {
     /// A key that is unique for the service on the network. A removal uses the same key.

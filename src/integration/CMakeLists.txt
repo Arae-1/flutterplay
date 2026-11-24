@@ -4,8 +4,6 @@ araeplay_add_module(integration
         actionids.cpp
         credentialstore.cpp
     PUBLIC_LIBS
-        Araeplay::player
-        Araeplay::queue
         Qt6::Core
         Qt6::DBus
         KF6::GlobalAccel

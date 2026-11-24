@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // These tests use the fake server and fake group discovery only. No test talks to a real server.
-#include "core/player/clicktrack.h"
+#include "testing/clicktrack.h"
 #include "group/groupplayback.h"
 #include "testing/fakediscovery.h"
 #include "testing/fakenavidrome.h"

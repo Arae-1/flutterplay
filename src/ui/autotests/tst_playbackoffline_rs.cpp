@@ -24,7 +24,7 @@
 #include "araeplay_desktop/src/play_queue_model.cxxqt.h"
 #include "araeplay_desktop/src/playback_controller.cxxqt.h"
 #include "core/api/records.h"
-#include "core/player/clicktrack.h"
+#include "testing/clicktrack.h"
 #include "offlineapp.h"
 #include "testing/fakenavidrome.h"
 

@@ -3,7 +3,7 @@
 // A gap in the audio cannot be measured here. The tests check the events of mpv and the state of the controller:
 // when mpv goes on with the next file by itself, the player never shows the state Stopped or Loading between two songs,
 // and the controller never leaves "playing".
-#include "core/player/clicktrack.h"
+#include "testing/clicktrack.h"
 #include "core/player/mpvplayer.h"
 #include "core/player/playbackcontroller.h"
 

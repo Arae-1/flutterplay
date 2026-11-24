@@ -9,7 +9,6 @@ araeplay_add_module(group
         cpacesession.cpp
         delayedchannel.cpp
         delaymodel.cpp
-        discoverybackend.cpp
         discoveryrecord.cpp
         driftcontroller.cpp
         groupadvertiser.cpp
@@ -39,6 +38,7 @@ araeplay_add_module(group
     PUBLIC_LIBS
         Araeplay::player
         Araeplay::queue
+        Araeplay::testing
         Qt6::Core
         Qt6::Network
         Qt6::WebSockets
@@ -46,7 +46,7 @@ araeplay_add_module(group
     PRIVATE_LIBS PkgConfig::SODIUM araeplay_group_ffi)
 
 add_executable(araeplay-synctest tools/synctest.cpp)
-target_link_libraries(araeplay-synctest PRIVATE Araeplay::group Araeplay::player Qt6::Core)
+target_link_libraries(araeplay-synctest PRIVATE Araeplay::group Araeplay::player Araeplay::testing Qt6::Core)
 
 if(BUILD_TESTING)
     # The tool streams from araeplay-fakeserver and uses its token function. It is a test tool.

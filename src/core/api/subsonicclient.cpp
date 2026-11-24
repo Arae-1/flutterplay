@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core/api/subsonicclient.h"
 
-#include "core/api/subsonicauth.h"
+#include "testing/subsonicauth.h"
 #include "core/api/subsonicparser.h"
 
 #include <QNetworkReply>
