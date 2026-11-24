@@ -270,6 +270,10 @@ public:
     QObject *groupNotifierObject() { return groupNotifier.get(); }
     // The parts of the playback object. QML reaches them with the properties of the same name.
     QObject *controllerObject() { return Testing::child(&playback, "controller"); }
+    /// The group of the playback object, as a QObject. The C++ and the Rust object have the same properties and invokable methods.
+    QObject *groupObject() { return playback.group(); }
+    /// The fake sender of the group notices.
+    Testing::FakeNotificationSender &groupSenderFake() { return *groupSender; }
     QObject *queueObject() { return Testing::child(&playback, "queue"); }
     QObject *equalizerObject() { return Testing::child(&playback, "equalizer"); }
     QObject *replayGainObject() { return Testing::child(&playback, "replayGain"); }
@@ -531,10 +535,9 @@ public:
         GlobalShortcutsRustForeign::instance = &shortcuts;
         AppShortcutsRustForeign::instance = appShortcuts;
         GroupNotifierRustForeign::instance = &groupNotifier;
-        // The group reports an unavailable group at once, as a signal. The notifier shows its text in the same step, as the C++ notifier does.
-        QObject::connect(playback.getGroup(), &Rust::GroupPlayback::unavailable, &groupNotifier, [this]() {
-            groupNotifier.showInWindow(Shim::groupUnavailableText());
-        });
+        // The group shows a local refusal and the state of the group at once. It needs the notifier and the offline mode of the backend.
+        playback.getGroup()->linkGroupNotifier(&groupNotifier);
+        playback.getGroup()->linkOfflineMode(session.offlineModeOf());
         SleepTimerRustForeign::instance = &sleepTimer;
 
         engine.addImageProvider(QStringLiteral("cover"), coverProvider ? coverProvider : new CoverArtProvider);
@@ -599,6 +602,10 @@ public:
     void setOfflineProbeIntervalMs(int ms) { Testing::offline_set_probe_interval(ms); }
     // The parts of the playback object. QML reaches them with the properties of the same name.
     QObject *controllerObject() { return playback.getController(); }
+    /// The group of the playback object, as a QObject. The C++ and the Rust object have the same properties and invokable methods.
+    QObject *groupObject() { return playback.getGroup(); }
+    /// The fake sender of the group notices.
+    Testing::FakeNotificationSender &groupSenderFake() { return groupSender; }
     /// The dynamic theme of the window. Its C++ only members (the count of calculations, the scheme) are read here.
     Rust::DynamicTheme &cppOnlyDynamicTheme() { return theme; }
     /// The scheme in use, read from the Rust object. The default scheme while the object is not active.

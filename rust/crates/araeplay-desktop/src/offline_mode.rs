@@ -176,6 +176,11 @@ impl OfflineMode {
         }
     }
 
+    /// Tell that the device is in a group, or leaves it. The group object calls it at once. The C++ class has `setGroupActive`.
+    pub(crate) fn set_group_active(mut self: Pin<&mut Self>, active: bool) {
+        self.as_mut().rust_mut().get_mut().in_group = active;
+    }
+
     /// Choose offline mode (true) or leave it (false). The state changes at once, as in the C++ class.
     pub(crate) fn set_manual_offline(mut self: Pin<&mut Self>, manual: bool) -> bool {
         if !manual {

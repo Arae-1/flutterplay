@@ -237,10 +237,9 @@ int main(int argc, char *argv[])
         rustGroupNotifier.setNotifyGroupEvents(rustSettings.notifyGroupEventsValue());
     });
     GroupNotifierRustForeign::instance = &rustGroupNotifier;
-    // The group reports an unavailable group at once, as a signal. The notifier shows its text in the same step, as the C++ notifier does.
-    QObject::connect(rustPlayback.getGroup(), &Araeplay::Rust::GroupPlayback::unavailable, &rustGroupNotifier, [&rustGroupNotifier]() {
-        rustGroupNotifier.showInWindow(Araeplay::Shim::groupUnavailableText());
-    });
+    // The group needs the notifier and the offline mode. It uses them at once.
+    rustPlayback.getGroup()->linkGroupNotifier(&rustGroupNotifier);
+    rustPlayback.getGroup()->linkOfflineMode(backend.offlineModeOf());
 
     Araeplay::Rust::SleepTimer rustSleepTimer;
     SleepTimerRustForeign::instance = &rustSleepTimer;

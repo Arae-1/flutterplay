@@ -43,6 +43,11 @@ QAbstractItemModel *makeGroupSuggestionsModel(Rust::GroupPlayback *parent)
     return model;
 }
 
+Rust::GroupMembersModel *groupMembersModelOf(QAbstractItemModel *model)
+{
+    return qobject_cast<Rust::GroupMembersModel *>(model);
+}
+
 Rust::GroupBrowser *makeGroupBrowser(Rust::GroupPlayback *parent)
 {
     auto *browser = new Rust::GroupBrowser();

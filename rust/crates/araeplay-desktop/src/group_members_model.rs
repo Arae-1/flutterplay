@@ -8,6 +8,7 @@
 
 use std::pin::Pin;
 
+use araeplay_core::GroupState;
 use araeplay_desktop_logic::dispatcher::Registration;
 use araeplay_desktop_logic::group_models::{MEMBER_ROLES, MembersView, member_value};
 use cxx_qt::{CxxQtType, Threading};
@@ -75,9 +76,13 @@ impl cxx_qt::Initialize for GroupMembersModel {
 }
 
 impl GroupMembersModel {
-    /// Show the new state. The model resets only when what the roles show changed.
-    fn apply_state(mut self: Pin<&mut Self>, newest: Newest) {
-        let view = MembersView::of(&newest.0);
+    fn apply_state(self: Pin<&mut Self>, newest: Newest) {
+        self.show_state(&newest.0);
+    }
+
+    /// Show the new state at once. The group object calls it. The model resets only when the roles show a change.
+    pub(crate) fn show_state(mut self: Pin<&mut Self>, state: &GroupState) {
+        let view = MembersView::of(state);
         if view == self.rust().view {
             return;
         }

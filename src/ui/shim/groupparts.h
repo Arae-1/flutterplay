@@ -11,6 +11,7 @@ namespace Araeplay::Rust
 {
 class GroupPlayback;
 class GroupBrowser;
+class GroupMembersModel;
 } // namespace Araeplay::Rust
 
 namespace Araeplay::Shim
@@ -22,4 +23,6 @@ QAbstractItemModel *makeGroupMembersModel(Rust::GroupPlayback *parent);
 QAbstractItemModel *makeGroupQueueModel(Rust::GroupPlayback *parent);
 QAbstractItemModel *makeGroupSuggestionsModel(Rust::GroupPlayback *parent);
 Rust::GroupBrowser *makeGroupBrowser(Rust::GroupPlayback *parent);
+/// The members model of the group as its own type, or null when the model is not one. The group object shows the members with it.
+Rust::GroupMembersModel *groupMembersModelOf(QAbstractItemModel *model);
 } // namespace Araeplay::Shim

@@ -265,12 +265,15 @@ mod ffi {
         fn library_playlist_songs(playlist_id: &str) -> String;
 
         /// A group on the network appears for the browser of the test platform (the discovery of the test platform is a fake). The row
-        /// is "key|name|hostName|address|port|memberCount|locked" (locked: 0 or 1). A key that is there already gives a new value.
+        /// is "key|name|hostName|address|port|memberCount|locked" (locked: 0 or 1), and an optional eighth field gives the record version.
+        /// A key that is there already gives a new value.
         fn group_browser_find(row: &str) -> bool;
         /// The group with the key leaves the network.
         fn group_browser_remove(key: &str);
         /// The number of times that the core started the search of the test platform since the last call of `group_browser_starts`.
         fn group_browser_starts() -> i32;
+        /// Whether the search of the test platform runs. It starts with the start of the browser and ends with its stop.
+        fn group_browser_running() -> bool;
         /// Send the list of the groups on the network, as the core does. Each row is
         /// "key|name|hostName|address;address|port|memberCount|status|version" (status: 0 joinable, 1 version mismatch, 2 locked).
         fn group_feed_found(rows: Vec<String>);
@@ -1018,15 +1021,19 @@ type BrowserListener = Arc<dyn Fn(araeplay_platform::DiscoveryEvent) + Send + Sy
 struct TestBrowser {
     listener: Mutex<Option<BrowserListener>>,
     starts: std::sync::atomic::AtomicI32,
+    running: AtomicBool,
 }
 
 impl araeplay_platform::DiscoveryBrowser for TestBrowser {
     fn start(&self) -> bool {
         self.starts.fetch_add(1, Ordering::SeqCst);
+        self.running.store(true, Ordering::SeqCst);
         true
     }
 
-    fn stop(&self) {}
+    fn stop(&self) {
+        self.running.store(false, Ordering::SeqCst);
+    }
 
     fn set_listener(&self, listener: Option<BrowserListener>) {
         *lock(&self.listener) = listener;
@@ -1063,11 +1070,19 @@ fn group_browser_send(event: araeplay_platform::DiscoveryEvent) -> bool {
 
 fn group_browser_find(row: &str) -> bool {
     let part: Vec<&str> = row.split('|').collect();
-    let [key, name, host_name, address, port, members, locked] = part[..] else {
+    let version = match part.len() {
+        7 => araeplay_group_discovery::RECORD_VERSION,
+        8 => match part[7].parse() {
+            Ok(version) => version,
+            Err(_) => return false,
+        },
+        _ => return false,
+    };
+    let [key, name, host_name, address, port, members, locked, ..] = part[..] else {
         return false;
     };
     let record = araeplay_group_discovery::GroupRecord {
-        version: araeplay_group_discovery::RECORD_VERSION,
+        version,
         name: name.to_owned(),
         group_id: key.as_bytes().to_vec(),
         member_count: members.parse().unwrap_or(1),
@@ -1095,6 +1110,12 @@ fn group_browser_remove(key: &str) {
     group_browser_send(araeplay_platform::DiscoveryEvent::ServiceRemoved(
         key.to_owned(),
     ));
+}
+
+fn group_browser_running() -> bool {
+    lock(&TEST_BROWSER)
+        .as_ref()
+        .is_some_and(|browser| browser.running.load(Ordering::SeqCst))
 }
 
 fn group_browser_starts() -> i32 {

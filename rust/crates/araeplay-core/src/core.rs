@@ -581,6 +581,36 @@ impl Core {
         }
     }
 
+    /// Start a group and wait for the state of the new group, at most 2 seconds. The answer is `None` when the group does not start, or
+    /// when the actor does not answer in time. After a timeout the device sends a leave: the actor handles the leave after the start, so no
+    /// group stays behind.
+    pub fn host_group_now(
+        &self,
+        group_name: &str,
+        display_name: &str,
+        mode: GroupMode,
+        port: u16,
+    ) -> Option<GroupState> {
+        let (answer, received) = std::sync::mpsc::sync_channel(1);
+        let message = Msg::GroupHostNow {
+            group_name: group_name.to_owned(),
+            display_name: display_name.to_owned(),
+            mode,
+            port,
+            answer,
+        };
+        if self.inner.commands.send(message).is_err() {
+            return None;
+        }
+        match received.recv_timeout(std::time::Duration::from_secs(2)) {
+            Ok(state) => state,
+            Err(_) => {
+                self.send(Command::GroupLeave);
+                None
+            }
+        }
+    }
+
     /// One-way input. It never blocks and never returns state.
     pub fn send(&self, command: Command) {
         // Apply the lookup setting at once, as the C++ setter does. A lookup that starts after this call gets the new setting.
@@ -647,6 +677,14 @@ enum Msg {
     Shutdown(oneshot::Sender<()>),
     /// The end of the scrobbles only (`Core::wait_for_scrobbles`).
     ScrobblesShutdown(oneshot::Sender<()>),
+    /// Start a group and send the state of the new group back. The desktop object waits for it, as the C++ `host` returns the start.
+    GroupHostNow {
+        group_name: String,
+        display_name: String,
+        mode: GroupMode,
+        port: u16,
+        answer: std::sync::mpsc::SyncSender<Option<GroupState>>,
+    },
     /// The time limit of a wait of the end of the program has passed. The number tells which wait.
     QuitTimeout(u64),
     Engine(DeckId, EngineEvent),
@@ -2246,6 +2284,20 @@ impl Actor {
                 self.transport_ms = Some(requested_ms);
                 self.command(command);
             }
+            Msg::GroupHostNow {
+                group_name,
+                display_name,
+                mode,
+                port,
+                answer,
+            } => {
+                let state = if self.group_host(&group_name, &display_name, mode, port) {
+                    Some(self.group_state())
+                } else {
+                    None
+                };
+                let _ = answer.send(state);
+            }
             Msg::Command(command) => self.command(command),
             Msg::SleepCommand {
                 command,
@@ -2739,7 +2791,9 @@ impl Actor {
                 display_name,
                 mode,
                 port,
-            } => self.group_host(&group_name, &display_name, mode, port),
+            } => {
+                self.group_host(&group_name, &display_name, mode, port);
+            }
             Command::GroupJoin {
                 address,
                 port,
@@ -2757,11 +2811,14 @@ impl Actor {
             Command::GroupSetLatencyOffset(offset_ms) => {
                 self.with_group(|group| group.set_latency_offset_ms(offset_ms));
             }
-            Command::GroupSuggest { song_id } => {
-                // Only the cache answers here. The lookup of `start_songs` does not run for this command.
-                if let Some(Some(song)) = self.cached_songs(&[song_id]).first() {
-                    self.with_group(|group| group.suggest(song));
-                }
+            Command::GroupResend => {
+                // A new object of the device asks for the state again, so it shows the group at once.
+                self.group_sent = None;
+                self.group_dirty = true;
+                self.publish_group_state();
+            }
+            Command::GroupSuggest { song } => {
+                self.with_group(|group| group.suggest(&song));
             }
             Command::GroupAccept {
                 suggestion_id,
@@ -2939,15 +2996,27 @@ impl Actor {
     }
 
     /// Start a group. The group does nothing when it is not available: it sends `GroupEvent::Unavailable`.
-    fn group_host(&mut self, group_name: &str, display_name: &str, mode: GroupMode, port: u16) {
+    fn group_host(
+        &mut self,
+        group_name: &str,
+        display_name: &str,
+        mode: GroupMode,
+        port: u16,
+    ) -> bool {
         let Some(group) = &self.group else {
             self.send(Update::GroupEvent(GroupEvent::Unavailable));
-            return;
+            return false;
         };
+        let started = group.host(group_name, display_name, mode, port);
+        if started {
+            // The offline rule reads the group at once, so a start refuses the offline mode before the next event of the core.
+            self.follow_group_in_offline_mode();
+        }
         // A group that is not available sends its own event.
-        if !group.host(group_name, display_name, mode, port) && group.is_available() {
+        if !started && group.is_available() {
             self.send(Update::GroupEvent(GroupEvent::HostFailed));
         }
+        started
     }
 
     fn group_join(&mut self, address: &str, port: u16, key: &str, name: &str) {

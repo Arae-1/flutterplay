@@ -9,11 +9,18 @@
 #include "ui/glue/groupnotifier.h"
 #include "ui/glue/grouptext.h"
 
+#if ARAEPLAY_UI_RUST
+#include "araeplay_desktop/src/group_playback.cxxqt.h"
+#include "araeplay_desktop/src/group_queue_model.cxxqt.h"
+#include "araeplay_desktop/src/testing.cxx.h"
+#endif
+
 #include <KConfigGroup>
 #include <KIconTheme>
 #include <KLocalizedString>
 #include <KSharedConfig>
 
+#include <QAbstractItemModel>
 #include <QApplication>
 #include <QClipboard>
 #include <QRegularExpression>
@@ -81,7 +88,7 @@ Song makeSong(int number)
     return song;
 }
 
-Discovery::TxtMap record(const QString &name, int members, bool locked, int version = Discovery::recordVersion)
+[[maybe_unused]] Discovery::TxtMap record(const QString &name, int members, bool locked, int version = Discovery::recordVersion)
 {
     Discovery::GroupRecord groupRecord;
     groupRecord.version = version;
@@ -91,6 +98,253 @@ Discovery::TxtMap record(const QString &name, int members, bool locked, int vers
     groupRecord.locked = locked;
     return Discovery::toTxt(groupRecord).value();
 }
+
+#if ARAEPLAY_UI_RUST
+using TypedGroup = Rust::GroupPlayback;
+#else
+using TypedGroup = GroupPlayback;
+#endif
+
+/// The group of the window, as a QObject. The C++ object and the Rust object have the same properties and invokable methods, so the
+/// test reads them through the meta object. The members that differ between the two objects are written in this class only.
+class GroupView
+{
+public:
+    explicit GroupView(QObject *object)
+        : m_object(object)
+    {
+    }
+
+    const GroupView *operator->() const
+    {
+        return this;
+    }
+    QObject *object() const
+    {
+        return m_object;
+    }
+
+    bool inGroup() const
+    {
+        return Testing::prop<bool>(m_object, "inGroup");
+    }
+    GroupPlayback::Role role() const
+    {
+        return static_cast<GroupPlayback::Role>(Testing::prop<int>(m_object, "role"));
+    }
+    GroupMode mode() const
+    {
+        return static_cast<GroupMode>(Testing::prop<int>(m_object, "mode"));
+    }
+    bool canControl() const
+    {
+        return Testing::prop<bool>(m_object, "canControl");
+    }
+    QString groupName() const
+    {
+        return Testing::prop<QString>(m_object, "groupName");
+    }
+    QString joinKey() const
+    {
+        return Testing::prop<QString>(m_object, "joinKey");
+    }
+    int memberCount() const
+    {
+        return Testing::prop<int>(m_object, "memberCount");
+    }
+    int suggestionCount() const
+    {
+        return Testing::prop<int>(m_object, "suggestionCount");
+    }
+    int latencyOffsetMs() const
+    {
+        return Testing::prop<int>(m_object, "latencyOffsetMs");
+    }
+    int minLatencyOffsetMs() const
+    {
+        return Testing::prop<int>(m_object, "minLatencyOffsetMs");
+    }
+    int maxLatencyOffsetMs() const
+    {
+        return Testing::prop<int>(m_object, "maxLatencyOffsetMs");
+    }
+    void setLatencyOffsetMs(int offsetMs) const
+    {
+        Testing::setProp(m_object, "latencyOffsetMs", offsetMs);
+    }
+    bool isMuted() const
+    {
+        return Testing::prop<bool>(m_object, "mute");
+    }
+    QAbstractItemModel *queue() const
+    {
+        return model("queue");
+    }
+    QAbstractItemModel *browser() const
+    {
+        return model("browser");
+    }
+    quint16 port() const
+    {
+        return static_cast<TypedGroup *>(m_object)->port();
+    }
+    /// The enum of the mode is the enum of the object, so the call is typed. A call through the meta object passes the mode as a number
+    /// that the Rust object does not map to the host control mode.
+    bool host(const QString &groupName, const QString &displayName, GroupMode mode, quint16 port = 0) const
+    {
+#if ARAEPLAY_UI_RUST
+        using Mode = Rust::GroupPlayback::GroupPlaybackGroupMode;
+#else
+        using Mode = GroupMode;
+#endif
+        return static_cast<TypedGroup *>(m_object)->host(groupName, displayName, static_cast<Mode>(static_cast<int>(mode)), port);
+    }
+    void join(const QString &address, quint16 port, const QString &key, const QString &name) const
+    {
+        (void)Testing::invoke(m_object, "join", address, port, key, name);
+    }
+    void leave() const
+    {
+        (void)Testing::invoke(m_object, "leave");
+    }
+    void playItem(quint64 itemId) const
+    {
+        static_cast<TypedGroup *>(m_object)->playItem(itemId);
+    }
+    void add(const Song &song) const
+    {
+#if ARAEPLAY_UI_RUST
+        static_cast<TypedGroup *>(m_object)->add(QVariant::fromValue(song));
+#else
+        static_cast<TypedGroup *>(m_object)->add(song);
+#endif
+    }
+    void suggest(const Song &song) const
+    {
+#if ARAEPLAY_UI_RUST
+        static_cast<TypedGroup *>(m_object)->suggest(QVariant::fromValue(song));
+#else
+        static_cast<TypedGroup *>(m_object)->suggest(song);
+#endif
+    }
+    /// The name of the first member of the group. The C++ object has the state; the Rust object has a plain accessor of its state.
+    QString firstMemberName() const
+    {
+#if ARAEPLAY_UI_RUST
+        return static_cast<TypedGroup *>(m_object)->firstMemberName();
+#else
+        return static_cast<TypedGroup *>(m_object)->state().members.first().name;
+#endif
+    }
+
+private:
+    QAbstractItemModel *model(const char *name) const
+    {
+        return qobject_cast<QAbstractItemModel *>(Testing::prop<QObject *>(m_object, name));
+    }
+
+    QObject *m_object;
+};
+
+/// The lyrics of the window, as a QObject. The properties and the invokable method have the same names in both objects.
+class LyricsView
+{
+public:
+    explicit LyricsView(QObject *object)
+        : m_object(object)
+    {
+    }
+
+    const LyricsView *operator->() const
+    {
+        return this;
+    }
+    bool hasLyrics() const
+    {
+        return Testing::prop<bool>(m_object, "hasLyrics");
+    }
+    bool isSynced() const
+    {
+        return Testing::prop<bool>(m_object, "synced");
+    }
+    bool canSeek() const
+    {
+        return Testing::prop<bool>(m_object, "canSeek");
+    }
+    QAbstractItemModel *lines() const
+    {
+        return qobject_cast<QAbstractItemModel *>(Testing::prop<QObject *>(m_object, "lines"));
+    }
+    void seekToLine(int row) const
+    {
+        Testing::invoke(m_object, "seekToLine", row);
+    }
+
+private:
+    QObject *m_object;
+};
+
+/// The item id of a row of the queue of the group. The C++ model has the method. The Rust model has it as an invokable method.
+quint64 itemIdAt(QAbstractItemModel *model, int row)
+{
+#if ARAEPLAY_UI_RUST
+    if (auto *queue = qobject_cast<Rust::GroupQueueModel *>(model)) {
+        return queue->itemIdAt(row);
+    }
+#endif
+    if (auto *queue = qobject_cast<GroupQueueModel *>(model)) {
+        return queue->itemIdAt(row);
+    }
+    // Neither model: the next check of the test fails.
+    return 0;
+}
+
+/// The song that the playback object of the window plays now.
+Song currentSongOf(UiFixture &fixture)
+{
+    return Testing::prop<QVariant>(fixture.controllerObject(), "currentSong").value<Song>();
+}
+
+/// The title of a row of the queue of the playback object. Both models have the role "title".
+QString queueTitleAt(UiFixture &fixture, int row)
+{
+    auto *queue = qobject_cast<QAbstractItemModel *>(fixture.queueObject());
+    const int role = queue->roleNames().key(QByteArrayLiteral("title"), -1);
+    return queue->index(row, 0).data(role).toString();
+}
+
+/// Add a group to the network of the test. The browser of the test finds the group at once.
+void addGroupToNetwork(UiFixture &fixture, const QString &key, const QString &hostName, const QHostAddress &address, quint16 port, const QString &name,
+                       int members, bool locked, int version)
+{
+#if ARAEPLAY_UI_RUST
+    Q_UNUSED(fixture)
+    const QStringList fields{key,
+                             name,
+                             hostName,
+                             address.toString(),
+                             QString::number(port),
+                             QString::number(members),
+                             locked ? QStringLiteral("1") : QStringLiteral("0"),
+                             QString::number(version)};
+    const std::string row = fields.join(QLatin1Char('|')).toStdString();
+    QVERIFY(Testing::group_browser_find(::rust::Str(row)));
+#else
+    fixture.browserBackend.add({key, hostName, {address}, port, record(name, members, locked, version)});
+#endif
+}
+
+/// True while the search of the groups on the network runs.
+bool browserRunning(UiFixture &fixture)
+{
+#if ARAEPLAY_UI_RUST
+    Q_UNUSED(fixture)
+    return Testing::group_browser_running();
+#else
+    return fixture.browserBackend.running;
+#endif
+}
+
 } // namespace
 
 class TestUiGroup : public QObject
@@ -209,14 +463,14 @@ private:
     /// The host of the test is the peer. The window joins it with the key.
     static bool joinPeer(UiFixture &fixture, Peer &peer, const QString &name)
     {
-        fixture.playback.group()->join(QStringLiteral("127.0.0.1"), peer.group()->port(), peer.group()->joinKey(), name);
-        return QTest::qWaitFor([&fixture]() { return fixture.playback.group()->inGroup(); }, 10'000);
+        GroupView(fixture.groupObject())->join(QStringLiteral("127.0.0.1"), peer.group()->port(), peer.group()->joinKey(), name);
+        return QTest::qWaitFor([&fixture]() { return GroupView(fixture.groupObject())->inGroup(); }, 10'000);
     }
 
     /// The peer joins the group of the window.
     static bool peerJoins(UiFixture &fixture, Peer &peer, const QString &name)
     {
-        GroupPlayback *host = fixture.playback.group();
+        const GroupView host(fixture.groupObject());
         peer.group()->join(QStringLiteral("127.0.0.1"), host->port(), host->joinKey(), name);
         return QTest::qWaitFor([host, &peer]() { return host->memberCount() == 2 && peer.group()->inGroup(); }, 10'000);
     }
@@ -296,7 +550,7 @@ private Q_SLOTS:
         QObject *start = inPage(window, QStringLiteral("hostStartAction"));
         QVERIFY(start);
         QVERIFY(QMetaObject::invokeMethod(start, "trigger"));
-        QVERIFY(!fixture.playback.group()->inGroup());
+        QVERIFY(!GroupView(fixture.groupObject())->inGroup());
         QTRY_VERIFY(visible(window, "hostError"));
         QVERIFY(dialog->property("visible").toBool());
         save(window, QStringLiteral("host-dialog-error"));
@@ -312,11 +566,11 @@ private Q_SLOTS:
         portField->setProperty("text", QString());
         save(window, QStringLiteral("host-dialog"));
         QVERIFY(QMetaObject::invokeMethod(start, "trigger"));
-        QVERIFY(fixture.playback.group()->inGroup());
-        QCOMPARE(fixture.playback.group()->role(), GroupPlayback::Role::Host);
-        QCOMPARE(fixture.playback.group()->groupName(), QStringLiteral("Evening"));
-        QCOMPARE(fixture.playback.group()->state().members.first().name, QStringLiteral("Alex"));
-        QCOMPARE(fixture.playback.group()->mode(), GroupMode::Equal);
+        QVERIFY(GroupView(fixture.groupObject())->inGroup());
+        QCOMPARE(GroupView(fixture.groupObject())->role(), GroupPlayback::Role::Host);
+        QCOMPARE(GroupView(fixture.groupObject())->groupName(), QStringLiteral("Evening"));
+        QCOMPARE(GroupView(fixture.groupObject())->firstMemberName(), QStringLiteral("Alex"));
+        QCOMPARE(GroupView(fixture.groupObject())->mode(), GroupMode::Equal);
         QTRY_VERIFY(!dialog->property("visible").toBool());
         QTRY_VERIFY(visible(window, "groupHeading"));
         QVERIFY(!visible(window, "notInGroup"));
@@ -335,8 +589,8 @@ private Q_SLOTS:
         QVERIFY(modeBox);
         modeBox->setProperty("currentIndex", 1);
         QVERIFY(QMetaObject::invokeMethod(inPage(fixture.window, QStringLiteral("hostStartAction")), "trigger"));
-        QVERIFY(fixture.playback.group()->inGroup());
-        QCOMPARE(fixture.playback.group()->mode(), GroupMode::HostControl);
+        QVERIFY(GroupView(fixture.groupObject())->inGroup());
+        QCOMPARE(GroupView(fixture.groupObject())->mode(), GroupMode::HostControl);
     }
 
     void theJoinDialogListsTheGroupsAndChecksTheKey()
@@ -350,16 +604,18 @@ private Q_SLOTS:
         QTRY_VERIFY(visible(window, "joinGroupButton"));
 
         const QHostAddress address(QStringLiteral("127.0.0.1"));
-        fixture.browserBackend.add({QStringLiteral("a"), QStringLiteral("alpha.local"), {address}, 4001, record(QStringLiteral("Open group"), 2, false)});
-        fixture.browserBackend.add({QStringLiteral("b"), QStringLiteral("beta.local"), {address}, 4002, record(QStringLiteral("Closed group"), 3, true)});
-        fixture.browserBackend.add({QStringLiteral("c"), QStringLiteral("gamma.local"), {address}, 4003, record(QStringLiteral("Future group"), 1, false, 99)});
+        addGroupToNetwork(fixture, QStringLiteral("a"), QStringLiteral("alpha.local"), address, 4001, QStringLiteral("Open group"), 2, false, Discovery::recordVersion);
+        addGroupToNetwork(fixture, QStringLiteral("b"), QStringLiteral("beta.local"), address, 4002, QStringLiteral("Closed group"), 3, true, Discovery::recordVersion);
+        addGroupToNetwork(fixture, QStringLiteral("c"), QStringLiteral("gamma.local"), address, 4003, QStringLiteral("Future group"), 1, false, 99);
 
         click(window, itemNamed(window, QStringLiteral("joinGroupButton")));
         QObject *dialog = inPage(window, QStringLiteral("joinGroupDialog"));
         QVERIFY(dialog);
         QTRY_VERIFY(dialog->property("visible").toBool());
-        QVERIFY(fixture.browserBackend.running);
-        QCOMPARE(fixture.playback.group()->browser()->rowCount(), 3);
+        // The search starts in the core, which answers from its own thread.
+        QTRY_VERIFY(browserRunning(fixture));
+        // The groups on the network come from the discovery of the core.
+        QTRY_COMPARE(GroupView(fixture.groupObject())->browser()->rowCount(), 3);
         QCOMPARE(inPage(window, QStringLiteral("displayNameField"))->property("text").toString(), fixture.server.user);
 
         auto *list = qobject_cast<QQuickItem *>(inPage(window, QStringLiteral("foundGroups")));
@@ -412,7 +668,7 @@ private Q_SLOTS:
 
         // The dialog stops the search when it closes.
         QVERIFY(QMetaObject::invokeMethod(dialog, "close"));
-        QTRY_VERIFY(!fixture.browserBackend.running);
+        QTRY_VERIFY(!browserRunning(fixture));
     }
 
     void theJoinDialogShowsTheReasonOfAFailureAndJoinsWithTheKey()
@@ -444,17 +700,18 @@ private Q_SLOTS:
         QTRY_VERIFY(error->isVisible());
         QCOMPARE(error->property("text").toString(), QStringLiteral("The join key is not correct."));
         QVERIFY(dialog->property("visible").toBool());
-        QVERIFY(!fixture.playback.group()->inGroup());
+        QVERIFY(!GroupView(fixture.groupObject())->inGroup());
         save(window, QStringLiteral("join-dialog-error"));
 
         // The right key: the group opens and the dialog closes.
         inPage(window, QStringLiteral("joinKeyField"))->setProperty("text", peer.group()->joinKey());
         QVERIFY(QMetaObject::invokeMethod(inPage(window, QStringLiteral("joinAction")), "trigger"));
-        QTRY_VERIFY(fixture.playback.group()->inGroup());
+        // The join is a network step with the host. The waits end when the host answers.
+        QTRY_VERIFY(GroupView(fixture.groupObject())->inGroup());
         QTRY_VERIFY(!dialog->property("visible").toBool());
-        QVERIFY(fixture.playback.group()->inGroup());
-        QCOMPARE(fixture.playback.group()->role(), GroupPlayback::Role::Member);
-        QCOMPARE(fixture.playback.group()->mode(), GroupMode::HostControl);
+        QTRY_VERIFY(GroupView(fixture.groupObject())->inGroup());
+        QCOMPARE(GroupView(fixture.groupObject())->role(), GroupPlayback::Role::Member);
+        QCOMPARE(GroupView(fixture.groupObject())->mode(), GroupMode::HostControl);
     }
 
     void theTextsForTheErrorsAreInOnePlace()
@@ -484,7 +741,7 @@ private Q_SLOTS:
         Peer peer(m_peerDirectory, fixture.server);
         QVERIFY(peer.start());
         QQuickWindow *window = fixture.window;
-        GroupPlayback *group = fixture.playback.group();
+        const GroupView group(fixture.groupObject());
         QVERIFY(group->host(QStringLiteral("Evening"), QStringLiteral("Evening"), GroupMode::Equal));
         QVERIFY(openPage(window, QStringLiteral("GroupPage")));
         QVERIFY(peerJoins(fixture, peer, QStringLiteral("Sam")));
@@ -562,7 +819,7 @@ private Q_SLOTS:
         QVERIFY(fixture.connectToServer());
         QVERIFY(fixture.activate());
         QQuickWindow *window = fixture.window;
-        GroupPlayback *group = fixture.playback.group();
+        const GroupView group(fixture.groupObject());
         QVERIFY(group->host(QStringLiteral("Evening"), QStringLiteral("Evening"), GroupMode::Equal));
         QVERIFY(openPage(window, QStringLiteral("GroupPage")));
         QTRY_VERIFY(visible(window, "copyJoinKeyButton"));
@@ -582,7 +839,7 @@ private Q_SLOTS:
         QVERIFY(fixture.connectToServer());
         QVERIFY(fixture.activate());
         QQuickWindow *window = fixture.window;
-        GroupPlayback *group = fixture.playback.group();
+        const GroupView group(fixture.groupObject());
         QVERIFY(group->host(QStringLiteral("Evening"), QStringLiteral("Evening"), GroupMode::Equal));
         QVERIFY(openPage(window, QStringLiteral("GroupPage")));
         QTRY_VERIFY(visible(window, "leaveGroupButton"));
@@ -599,7 +856,8 @@ private Q_SLOTS:
         click(window, itemNamed(window, QStringLiteral("leaveGroupButton")));
         QTRY_VERIFY(dialog->property("visible").toBool());
         QVERIFY(QMetaObject::invokeMethod(inPage(window, QStringLiteral("endGroupConfirmAction")), "trigger"));
-        QVERIFY(!group->inGroup());
+        // Ending the group tells the members over the network first. The end of the local group comes after that.
+        QTRY_VERIFY(!group->inGroup());
         QTRY_VERIFY(visible(window, "notInGroup"));
     }
 
@@ -628,7 +886,8 @@ private Q_SLOTS:
         save(window, QStringLiteral("page-member-mode1"));
 
         click(window, itemNamed(window, QStringLiteral("leaveGroupButton")));
-        QVERIFY(!fixture.playback.group()->inGroup());
+        // A member leaves over the network. The end of the local group comes after the transport has closed.
+        QTRY_VERIFY(!GroupView(fixture.groupObject())->inGroup());
         QVERIFY(!inPage(window, QStringLiteral("endGroupDialog"))->property("visible").toBool());
     }
 
@@ -641,7 +900,7 @@ private Q_SLOTS:
         Peer peer(m_peerDirectory, fixture.server);
         QVERIFY(peer.start());
         QVERIFY(peer.group()->host(QStringLiteral("Sam’s group"), QStringLiteral("Sam"), GroupMode::Equal));
-        QSignalSpy messages(fixture.groupNotifier.get(), &GroupNotifier::message);
+        QSignalSpy messages(fixture.groupNotifierObject(), SIGNAL(message(QString)));
         QVERIFY(joinPeer(fixture, peer, QStringLiteral("Robin")));
         QQuickWindow *window = fixture.window;
 
@@ -649,23 +908,24 @@ private Q_SLOTS:
         peer.group()->setMode(GroupMode::HostControl);
         QTRY_VERIFY(!messages.isEmpty());
         QCOMPARE(messages.last().at(0).toString(), QStringLiteral("The host switched to Host controls, others suggest"));
-        QCOMPARE(fixture.groupSender->calls.size(), 0);
+        QCOMPARE(fixture.groupSenderFake().calls.size(), 0);
         save(window, QStringLiteral("message-mode"));
 
         // The window is not active: the same event is a notification of the desktop.
         fixture.windowState.active = false;
         QTest::qWait(GroupNotifier::kIntervalMs + 100);
         peer.group()->setMode(GroupMode::Equal);
-        QTRY_COMPARE(fixture.groupSender->count(NotificationSender::Kind::GroupNotice), 1);
-        QCOMPARE(fixture.groupSender->calls.last().text, QStringLiteral("The host switched to Everyone controls"));
+        QTRY_COMPARE(fixture.groupSenderFake().count(NotificationSender::Kind::GroupNotice), 1);
+        QCOMPARE(fixture.groupSenderFake().calls.last().text, QStringLiteral("The host switched to Everyone controls"));
         QCOMPARE(messages.size(), 1);
         fixture.windowState.active = true;
 
         // The host ends the group: always a notification of the desktop, and the window is in the state without a group.
         peer.group()->leave();
-        QTRY_VERIFY(!fixture.playback.group()->inGroup());
-        QCOMPARE(fixture.groupSender->calls.last().kind, NotificationSender::Kind::GroupError);
-        QCOMPARE(fixture.groupSender->calls.last().text, QStringLiteral("The host ended the group."));
+        // The end of the group of the peer comes over the network, so the window learns it later.
+        QTRY_VERIFY(!GroupView(fixture.groupObject())->inGroup());
+        QCOMPARE(fixture.groupSenderFake().calls.last().kind, NotificationSender::Kind::GroupError);
+        QCOMPARE(fixture.groupSenderFake().calls.last().text, QStringLiteral("The host ended the group."));
     }
 
     void theBarShowsTheGroupAndTheModeSwitchesTheControlsOff()
@@ -682,7 +942,7 @@ private Q_SLOTS:
         QQuickWindow *window = fixture.window;
         QVERIFY(!visible(window, "groupChip"));
         QVERIFY(joinPeer(fixture, peer, QStringLiteral("Robin")));
-        GroupPlayback *group = fixture.playback.group();
+        const GroupView group(fixture.groupObject());
         QTRY_COMPARE(group->queue()->rowCount(), 2);
 
         auto *chip = itemNamed(window, QStringLiteral("groupChip"));
@@ -721,7 +981,7 @@ private Q_SLOTS:
         Peer peer(m_peerDirectory, fixture.server);
         QVERIFY(peer.start());
         QQuickWindow *window = fixture.window;
-        GroupPlayback *group = fixture.playback.group();
+        const GroupView group(fixture.groupObject());
         const auto checkBar = [window](const Song &song) {
             QTRY_COMPARE(barText(window, "barTitle"), song.title);
             QTRY_COMPARE(barText(window, "barArtist"), song.artistName);
@@ -734,8 +994,8 @@ private Q_SLOTS:
         peer.group()->add(makeSong(2));
         QVERIFY(joinPeer(fixture, peer, QStringLiteral("Robin")));
         QTRY_COMPARE(group->queue()->rowCount(), 2);
-        peer.group()->playItem(qobject_cast<GroupQueueModel *>(peer.group()->queue())->itemIdAt(0));
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.playback.controller()->queue()->currentSong().id, makeSong(1).id, 15'000);
+        peer.group()->playItem(itemIdAt(peer.group()->queue(), 0));
+        QTRY_COMPARE_WITH_TIMEOUT(currentSongOf(fixture).id, makeSong(1).id, 15'000);
         checkBar(makeSong(1));
         group->leave();
         QTRY_VERIFY(!group->inGroup());
@@ -746,8 +1006,8 @@ private Q_SLOTS:
         group->add(makeSong(2));
         group->add(makeSong(1));
         QTRY_COMPARE(group->queue()->rowCount(), 2);
-        group->playItem(qobject_cast<GroupQueueModel *>(group->queue())->itemIdAt(0));
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.playback.controller()->queue()->currentSong().id, makeSong(2).id, 15'000);
+        group->playItem(itemIdAt(group->queue(), 0));
+        QTRY_COMPARE_WITH_TIMEOUT(currentSongOf(fixture).id, makeSong(2).id, 15'000);
         checkBar(makeSong(2));
 
         // A late joiner gets the song that already plays, with the same names.
@@ -770,7 +1030,7 @@ private Q_SLOTS:
         Peer peer(m_peerDirectory, fixture.server);
         QVERIFY(peer.start());
         QQuickWindow *window = fixture.window;
-        GroupPlayback *group = fixture.playback.group();
+        const GroupView group(fixture.groupObject());
         Song missing = makeSong(3);
         missing.id = QStringLiteral("s9-9-9"); // The server does not know this song.
         QVERIFY(peer.group()->host(QStringLiteral("Sam’s group"), QStringLiteral("Sam"), GroupMode::Equal));
@@ -785,9 +1045,14 @@ private Q_SLOTS:
         // The state of the links each time that the song changes, before the server has answered.
         QList<bool> clickableAtChange;
         QObject guard;
-        connect(fixture.playback.controller(), &PlaybackController::currentSongInfoChanged, &guard, [&]() {
+        const auto recordLinks = [&]() {
             clickableAtChange.append(artist->property("linked").toBool() || album->property("linked").toBool());
-        });
+        };
+#if ARAEPLAY_UI_RUST
+        connect(fixture.playback.getController(), &Rust::PlaybackController::currentSongInfoChanged, &guard, recordLinks);
+#else
+        connect(fixture.playback.controller(), &PlaybackController::currentSongInfoChanged, &guard, recordLinks);
+#endif
         // The first song of the group is the current song after the join.
         QVERIFY(joinPeer(fixture, peer, QStringLiteral("Robin")));
         QTRY_COMPARE(group->queue()->rowCount(), 3);
@@ -805,7 +1070,7 @@ private Q_SLOTS:
         QTRY_COMPARE_WITH_TIMEOUT(currentPage(window)->property("albumId").toString(), QStringLiteral("al0-0"), 15000);
 
         const auto play = [&](int row) {
-            peer.group()->playItem(qobject_cast<GroupQueueModel *>(peer.group()->queue())->itemIdAt(row));
+            peer.group()->playItem(itemIdAt(peer.group()->queue(), row));
         };
         const auto waitFor = [&](const QString &title) {
             return QTest::qWaitFor([&]() { return barText(window, "barTitle") == title; }, 15'000);
@@ -837,7 +1102,7 @@ private Q_SLOTS:
         Peer peer(m_peerDirectory, fixture.server);
         QVERIFY(peer.start());
         QQuickWindow *window = fixture.window;
-        GroupPlayback *group = fixture.playback.group();
+        const GroupView group(fixture.groupObject());
         Song missing = makeSong(4);
         missing.id = QStringLiteral("s9-9-9"); // The server does not know this song.
         // The song s0-0-0 is a favorite on the fake server, and the song s0-0-1 is not.
@@ -866,8 +1131,8 @@ private Q_SLOTS:
         QVERIFY(!hearts().at(2)->isVisible());
 
         // The heart of the bar writes to the own account only. The row follows.
-        peer.group()->playItem(qobject_cast<GroupQueueModel *>(peer.group()->queue())->itemIdAt(1));
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.playback.controller()->queue()->currentSong().id, QStringLiteral("s0-0-1"), 15'000);
+        peer.group()->playItem(itemIdAt(peer.group()->queue(), 1));
+        QTRY_COMPARE_WITH_TIMEOUT(currentSongOf(fixture).id, QStringLiteral("s0-0-1"), 15'000);
         QQuickItem *barHeart = nullptr;
         QTRY_VERIFY((barHeart = itemNamed(window, QStringLiteral("barFavoriteButton"))) != nullptr);
         QTRY_VERIFY(barHeart->isVisible());
@@ -878,8 +1143,8 @@ private Q_SLOTS:
         QTRY_VERIFY(fixture.server.starredIds.contains(QStringLiteral("s0-0-1")));
 
         // The bar has no heart for the song that nobody has.
-        peer.group()->playItem(qobject_cast<GroupQueueModel *>(peer.group()->queue())->itemIdAt(2));
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.playback.controller()->queue()->currentSong().id, missing.id, 15'000);
+        peer.group()->playItem(itemIdAt(peer.group()->queue(), 2));
+        QTRY_COMPARE_WITH_TIMEOUT(currentSongOf(fixture).id, missing.id, 15'000);
         QTest::qWait(300);
         QQuickItem *heartOfMissing = itemNamed(window, QStringLiteral("barFavoriteButton"));
         QVERIFY(!heartOfMissing || !heartOfMissing->isVisible());
@@ -898,7 +1163,7 @@ private Q_SLOTS:
         Peer peer(m_peerDirectory, fixture.server);
         QVERIFY(peer.start());
         QQuickWindow *window = fixture.window;
-        GroupPlayback *group = fixture.playback.group();
+        const GroupView group(fixture.groupObject());
         Song missing = makeSong(4);
         missing.id = QStringLiteral("s9-9-9"); // The server does not know this song.
         QVERIFY(peer.group()->host(QStringLiteral("Sam’s group"), QStringLiteral("Sam"), GroupMode::HostControl));
@@ -976,35 +1241,35 @@ private Q_SLOTS:
         QVERIFY(peer.group()->host(QStringLiteral("Sam’s group"), QStringLiteral("Sam"), GroupMode::Equal));
         peer.group()->add(makeSong(1));
         QVERIFY(joinPeer(fixture, peer, QStringLiteral("Robin")));
-        GroupPlayback *group = fixture.playback.group();
+        const GroupView group(fixture.groupObject());
         QTRY_COMPARE(group->queue()->rowCount(), 1);
         fixture.settings.setSidePanelModule(QStringLiteral("lyrics"));
         fixture.settings.setSidePanelVisible(true);
         QTest::qWait(700);
 
-        peer.group()->playItem(qobject_cast<GroupQueueModel *>(peer.group()->queue())->itemIdAt(0));
-        QTRY_COMPARE_WITH_TIMEOUT(fixture.playback.controller()->queue()->currentSong().id, QStringLiteral("s0-0-1"), 15'000);
+        peer.group()->playItem(itemIdAt(peer.group()->queue(), 0));
+        QTRY_COMPARE_WITH_TIMEOUT(currentSongOf(fixture).id, QStringLiteral("s0-0-1"), 15'000);
         // The lyrics are the lyrics of the song of the group.
-        QTRY_VERIFY(fixture.lyrics->hasLyrics());
-        QVERIFY(fixture.lyrics->isSynced());
-        QCOMPARE(fixture.lyrics->lines()->index(0, 0).data(Qt::UserRole + 1).toString(), QStringLiteral("Group line 0"));
+        QTRY_VERIFY(LyricsView(fixture.lyricsObject())->hasLyrics());
+        QVERIFY(LyricsView(fixture.lyricsObject())->isSynced());
+        QCOMPARE(LyricsView(fixture.lyricsObject())->lines()->index(0, 0).data(Qt::UserRole + 1).toString(), QStringLiteral("Group line 0"));
 
         // Mode 1: the member controls the playback.
-        QVERIFY(fixture.lyrics->canSeek());
+        QVERIFY(LyricsView(fixture.lyricsObject())->canSeek());
         QQuickItem *line = nullptr;
         QTRY_VERIFY((line = itemNamed(fixture.window, QStringLiteral("lyricLine_4"))) != nullptr);
 
         // Mode 2: the host controls. The member cannot seek, and the click does nothing.
         peer.group()->setMode(GroupMode::HostControl);
         QTRY_VERIFY(!group->canControl());
-        QVERIFY(!fixture.lyrics->canSeek());
-        const qint64 positionBefore = fixture.playback.controller()->positionMs();
-        fixture.lyrics->seekToLine(8);
+        QVERIFY(!LyricsView(fixture.lyricsObject())->canSeek());
+        const qint64 positionBefore = Testing::prop<qint64>(fixture.controllerObject(), "positionMs");
+        LyricsView(fixture.lyricsObject())->seekToLine(8);
         click(fixture.window, line);
         QTest::qWait(500);
         // The song plays on at its own pace: a seek to line 8 (9 s) would be far ahead of the position.
-        QVERIFY(fixture.playback.controller()->positionMs() < positionBefore + 5'000);
-        QVERIFY(fixture.playback.controller()->positionMs() < 9'000);
+        QVERIFY(Testing::prop<qint64>(fixture.controllerObject(), "positionMs") < positionBefore + 5'000);
+        QVERIFY(Testing::prop<qint64>(fixture.controllerObject(), "positionMs") < 9'000);
         group->leave();
     }
 
@@ -1017,13 +1282,13 @@ private Q_SLOTS:
         Peer peer(m_peerDirectory, fixture.server);
         QVERIFY(peer.start());
         QQuickWindow *window = fixture.window;
-        GroupPlayback *group = fixture.playback.group();
+        const GroupView group(fixture.groupObject());
         QVERIFY(group->host(QStringLiteral("Evening"), QStringLiteral("Evening"), GroupMode::Equal));
         QVERIFY(peerJoins(fixture, peer, QStringLiteral("Sam")));
         for (int i = 1; i <= 3; ++i) {
             group->add(makeSong(i));
         }
-        QTRY_COMPARE(fixture.playback.queue()->count(), 3);
+        QTRY_COMPARE(Testing::prop<int>(fixture.queueObject(), "count"), 3);
         showModule(fixture, QStringLiteral("queue"));
         auto *list = itemNamed(window, QStringLiteral("queueList"));
         QVERIFY(list);
@@ -1034,16 +1299,16 @@ private Q_SLOTS:
         save(window, QStringLiteral("side-queue-group"));
 
         // The move and the remove are commands of the group with the id of the item.
-        const quint64 secondId = qobject_cast<GroupQueueModel *>(group->queue())->itemIdAt(1);
+        const quint64 secondId = itemIdAt(group->queue(), 1);
         bool moved = false;
         QVERIFY(QMetaObject::invokeMethod(list, "moveRow", Q_RETURN_ARG(bool, moved), Q_ARG(int, 1), Q_ARG(int, -1)));
         QVERIFY(moved);
-        QTRY_COMPARE(qobject_cast<GroupQueueModel *>(group->queue())->itemIdAt(0), secondId);
-        QTRY_COMPARE(fixture.playback.queue()->songAt(0).title, QStringLiteral("Song 2"));
+        QTRY_COMPARE(itemIdAt(group->queue(), 0), secondId);
+        QTRY_COMPARE(queueTitleAt(fixture, 0), QStringLiteral("Song 2"));
         QVERIFY(QMetaObject::invokeMethod(list, "removeRow", Q_ARG(int, 0)));
         QTRY_COMPARE(group->queue()->rowCount(), 3);
         QTRY_COMPARE(peer.group()->queue()->rowCount(), 3);
-        QCOMPARE(fixture.playback.queue()->count(), 3);
+        QCOMPARE(Testing::prop<int>(fixture.queueObject(), "count"), 3);
 
     }
 
@@ -1059,7 +1324,7 @@ private Q_SLOTS:
         peer.group()->add(makeSong(1));
         peer.group()->add(makeSong(2));
         QVERIFY(joinPeer(fixture, peer, QStringLiteral("Robin")));
-        QTRY_COMPARE(fixture.playback.queue()->count(), 2);
+        QTRY_COMPARE(Testing::prop<int>(fixture.queueObject(), "count"), 2);
         showModule(fixture, QStringLiteral("queue"));
         auto *list = itemNamed(fixture.window, QStringLiteral("queueList"));
         QVERIFY(list);
@@ -1070,9 +1335,10 @@ private Q_SLOTS:
         QTest::keyClick(fixture.window, Qt::Key_Delete);
         QTest::keyClick(fixture.window, Qt::Key_Up, Qt::AltModifier);
         QTest::qWait(300);
-        QCOMPARE(fixture.playback.queue()->count(), 2);
-        QCOMPARE(fixture.playback.group()->queue()->rowCount(), 2);
-        QCOMPARE(fixture.playback.queue()->songAt(0).title, QStringLiteral("Song 1"));
+        QCOMPARE(Testing::prop<int>(fixture.queueObject(), "count"), 2);
+        // The queue changes in the core after the key has moved the row.
+        QTRY_COMPARE(GroupView(fixture.groupObject())->queue()->rowCount(), 2);
+        QCOMPARE(queueTitleAt(fixture, 0), QStringLiteral("Song 1"));
         QCOMPARE(peer.group()->queue()->rowCount(), 2);
     }
 
@@ -1087,13 +1353,14 @@ private Q_SLOTS:
         QVERIFY(peer.group()->host(QStringLiteral("Sam’s group"), QStringLiteral("Sam"), GroupMode::HostControl));
         QVERIFY(joinPeer(fixture, peer, QStringLiteral("Robin")));
         QQuickWindow *window = fixture.window;
-        GroupPlayback *group = fixture.playback.group();
+        const GroupView group(fixture.groupObject());
         QVERIFY(openPage(window, QStringLiteral("GroupPage")));
-        QSignalSpy suggested(group, &GroupPlayback::suggested);
+        QSignalSpy suggested(group.object(), SIGNAL(suggested(int)));
 
         // "Add to queue" of a member in mode 2 becomes a suggestion, and the interface says so.
         fixture.playback.addSongToQueue(QVariant::fromValue(makeSong(5)));
-        QCOMPARE(suggested.size(), 1);
+        // The suggestion goes through the core, which then reports it.
+        QTRY_COMPARE(suggested.size(), 1);
         group->suggest(makeSong(6));
         QTRY_COMPARE(group->suggestionCount(), 2);
         QTRY_COMPARE(itemsNamed(window, QStringLiteral("suggestionRow")).size(), 2);
@@ -1116,9 +1383,10 @@ private Q_SLOTS:
         }
         QTRY_COMPARE(group->suggestionCount(), 1);
         // A play of a member in mode 2 is refused.
-        QSignalSpy refused(group, &GroupPlayback::commandRefused);
+        QSignalSpy refused(group.object(), SIGNAL(commandRefused(Araeplay::CommandResult,QString)));
         fixture.playback.playSong(QVariant::fromValue(makeSong(1)));
-        QCOMPARE(refused.size(), 1);
+        // The refusal comes from the core, which runs the rule of the mode.
+        QTRY_COMPARE(refused.size(), 1);
         QCOMPARE(refused.constFirst().constFirst().value<CommandResult>(), CommandResult::NotAllowed);
     }
 
@@ -1141,7 +1409,7 @@ private Q_SLOTS:
         save(window, QStringLiteral("side-group-member"));
 
         // The mute button mutes this device only.
-        GroupPlayback *group = fixture.playback.group();
+        const GroupView group(fixture.groupObject());
         click(window, itemNamed(window, QStringLiteral("overviewMuteSwitch")));
         QVERIFY(group->isMuted());
 
@@ -1154,12 +1422,19 @@ private Q_SLOTS:
         group->setLatencyOffsetMs(100000);
         QCOMPARE(group->latencyOffsetMs(), group->maxLatencyOffsetMs());
         group->setLatencyOffsetMs(-40);
-        const KConfigGroup stored(KSharedConfig::openConfig(configFile("overview"), KConfig::SimpleConfig), QStringLiteral("Group"));
-        QCOMPARE(stored.readEntry("LatencyOffsetMs", 0), -40);
+        // The device writes the value to its settings file. The file has the value when the write has run.
+        // A new reader of the file, because the shared object of KConfig keeps the first read of the file.
+        const auto storedOffset = [this]() {
+            KConfig reader(configFile("overview"), KConfig::SimpleConfig);
+            return KConfigGroup(&reader, QStringLiteral("Group")).readEntry("LatencyOffsetMs", 0);
+        };
+        // The settings file is written by the event loop of the device after the change.
+        QTRY_COMPARE(storedOffset(), -40);
         // The stored value comes back at the next start.
         UiFixture again(configFile("overview"));
         QVERIFY(again.load());
-        QCOMPARE(again.playback.group()->latencyOffsetMs(), -40);
+        // The core applies the stored offset after the start of the second device.
+        QTRY_COMPARE(GroupView(again.groupObject())->latencyOffsetMs(), -40);
 
         group->leave();
         QTRY_VERIFY(visible(window, "groupOverviewEmpty"));
@@ -1172,8 +1447,8 @@ private Q_SLOTS:
         QVERIFY(fixture.load());
         QVERIFY(fixture.connectToServer());
         QVERIFY(fixture.activate());
-        QSignalSpy requested(&fixture.playback, &Playback::quitConfirmationRequested);
-        GroupPlayback *group = fixture.playback.group();
+        QSignalSpy requested(&fixture.playback, SIGNAL(quitConfirmationRequested()));
+        const GroupView group(fixture.groupObject());
         QVERIFY(group->host(QStringLiteral("Evening"), QStringLiteral("Evening"), GroupMode::Equal));
         fixture.playback.requestQuit();
         QCOMPARE(requested.size(), 1);
@@ -1193,7 +1468,7 @@ private Q_SLOTS:
         Peer peer(m_peerDirectory, fixture.server);
         QVERIFY(peer.start());
         QQuickWindow *window = fixture.window;
-        GroupPlayback *group = fixture.playback.group();
+        const GroupView group(fixture.groupObject());
         QVERIFY(group->host(QStringLiteral("An evening with a long name for the group"), QStringLiteral("An evening with a long name for the group"), GroupMode::HostControl));
         QVERIFY(peerJoins(fixture, peer, QStringLiteral("Sam with a long display name")));
         group->add(makeSong(1));

@@ -26,15 +26,19 @@ use araeplay_desktop_logic::group_playback::{
 };
 use araeplay_queue::RepeatMode;
 use cxx_qt::{CxxQtType, Threading};
-use cxx_qt_lib::QString;
+use cxx_qt_lib::{QString, QVariant};
 
 use ffi::{
-    GroupBrowser, GroupPlaybackGroupMode, GroupPlaybackRepeatMode, GroupPlaybackRole,
-    QAbstractItemModel, make_command_result, make_group_browser, make_group_members_model,
+    GroupBrowser, GroupMembersModel, GroupNotifier, GroupPlaybackGroupMode,
+    GroupPlaybackRepeatMode, GroupPlaybackRole, OfflineMode, QAbstractItemModel,
+    group_members_model_of, make_command_result, make_group_browser, make_group_members_model,
     make_group_queue_model, make_group_suggestions_model, make_guest_error, make_notice,
     make_suggestion, make_suggestion_end,
 };
 
+use crate::backend::OfflineMode as OfflineModeRust;
+use crate::group_members_model::GroupMembersModel as GroupMembersModelRust;
+use crate::group_notifier::GroupNotifier as GroupNotifierRust;
 use crate::qt_support::dispatcher::subscribe;
 use crate::runtime;
 
@@ -47,6 +51,8 @@ pub(crate) mod ffi {
     unsafe extern "C++" {
         include!("cxx-qt-lib/qstring.h");
         type QString = cxx_qt_lib::QString;
+        include!("cxx-qt-lib/qvariant.h");
+        type QVariant = cxx_qt_lib::QVariant;
         include!(<QtCore/QAbstractItemModel>);
         type QAbstractItemModel;
     }
@@ -56,6 +62,20 @@ pub(crate) mod ffi {
         include!("araeplay_desktop/src/group_browser.cxxqt.h");
         #[namespace = "Araeplay::Rust"]
         type GroupBrowser;
+    }
+
+    // The objects that the group shows at once, as the C++ class does: the members model, the notifier, and the offline mode of the
+    // backend. The group keeps a pointer to each one.
+    unsafe extern "C++" {
+        include!("araeplay_desktop/src/group_members_model.cxxqt.h");
+        #[namespace = "Araeplay::Rust"]
+        type GroupMembersModel;
+        include!("araeplay_desktop/src/group_notifier.cxxqt.h");
+        #[namespace = "Araeplay::Rust"]
+        type GroupNotifier;
+        include!("araeplay_desktop/src/backend.cxxqt.h");
+        #[namespace = "Araeplay::Rust"]
+        type OfflineMode;
     }
 
     // The types of the signals that come from the group headers (src/ui/shim/groupmeta.h).
@@ -108,6 +128,8 @@ pub(crate) mod ffi {
         unsafe fn makeGroupSuggestionsModel(parent: *mut GroupPlayback) -> *mut QAbstractItemModel;
         #[rust_name = "make_group_browser"]
         unsafe fn makeGroupBrowser(parent: *mut GroupPlayback) -> *mut GroupBrowser;
+        #[rust_name = "group_members_model_of"]
+        unsafe fn groupMembersModelOf(model: *mut QAbstractItemModel) -> *mut GroupMembersModel;
     }
 
     /// The role of this device in the group. The values are those of the C++ enum `Role`.
@@ -157,10 +179,10 @@ pub(crate) mod ffi {
         #[qproperty(bool, other_server_suspected, READ = other_server_suspected_value, NOTIFY = other_server_suspected_changed)]
         #[qproperty(i32, min_latency_offset_ms, READ = min_latency_offset_ms_value, CONSTANT)]
         #[qproperty(i32, max_latency_offset_ms, READ = max_latency_offset_ms_value, CONSTANT)]
-        #[qproperty(*mut QAbstractItemModel, members, READ)]
-        #[qproperty(*mut QAbstractItemModel, queue, READ)]
-        #[qproperty(*mut QAbstractItemModel, suggestions, READ)]
-        #[qproperty(*mut GroupBrowser, browser, READ)]
+        #[qproperty(*mut QAbstractItemModel, members, READ, CONSTANT)]
+        #[qproperty(*mut QAbstractItemModel, queue, READ, CONSTANT)]
+        #[qproperty(*mut QAbstractItemModel, suggestions, READ, CONSTANT)]
+        #[qproperty(*mut GroupBrowser, browser, READ, CONSTANT)]
         type GroupPlayback = super::GroupPlaybackRust;
 
         #[qsignal]
@@ -260,6 +282,24 @@ pub(crate) mod ffi {
         fn is_host(self: &GroupPlayback) -> bool;
         /// The port of the host, 0 for a device that does not host. Not a property: a test and the C++ glue use it.
         fn port(self: &GroupPlayback) -> u16;
+        /// The name of the first member of the group, or empty. The members model follows the state a turn later, so the test reads this.
+        fn first_member_name(self: &GroupPlayback) -> QString;
+        /// Put a song at the end of the queue of the group. A member in mode 2 makes a suggestion of it. Plain, not an invokable: the C++
+        /// contract has `add` as a plain method, and the C++ glue and the tests call it.
+        fn add(self: Pin<&mut GroupPlayback>, song: &QVariant);
+        /// Suggest a song (mode 2). Plain, not an invokable, as the C++ contract has it.
+        fn suggest(self: Pin<&mut GroupPlayback>, song: &QVariant);
+        /// Link the offline mode of the backend. The group tells it at once when the device enters or leaves a group, so the offline
+        /// mode refuses at once. Plain, not an invokable. The owner calls it once after both objects exist.
+        ///
+        /// # Safety
+        /// `offline` must be null or point at a live `OfflineMode` until the group is destroyed.
+        unsafe fn link_offline_mode(self: Pin<&mut GroupPlayback>, offline: *mut OfflineMode);
+        /// Link the notifier. A local refusal shows its message at once, as the C++ class emits its signal. Plain, not an invokable.
+        ///
+        /// # Safety
+        /// `notifier` must be null or point at a live `GroupNotifier` until the group is destroyed.
+        unsafe fn link_group_notifier(self: Pin<&mut GroupPlayback>, notifier: *mut GroupNotifier);
         /// Search for groups on the network. The groups come to the model `browser`.
         #[qinvokable]
         fn start_browsing(self: Pin<&mut GroupPlayback>) -> bool;
@@ -350,6 +390,12 @@ pub struct GroupPlaybackRust {
     queue: *mut QAbstractItemModel,
     suggestions: *mut QAbstractItemModel,
     browser: *mut GroupBrowser,
+    /// The members model as its own type. It shows the members when this object shows them.
+    members_model: *mut GroupMembersModel,
+    /// The offline mode of the backend. Null until it is linked.
+    offline: *mut OfflineMode,
+    /// The notifier of the group. Null until it is linked.
+    notifier: *mut GroupNotifier,
     registration: Option<Registration>,
 }
 
@@ -361,6 +407,9 @@ impl Default for GroupPlaybackRust {
             queue: std::ptr::null_mut(),
             suggestions: std::ptr::null_mut(),
             browser: std::ptr::null_mut(),
+            members_model: std::ptr::null_mut(),
+            offline: std::ptr::null_mut(),
+            notifier: std::ptr::null_mut(),
             registration: None,
         }
     }
@@ -390,12 +439,17 @@ impl cxx_qt::Initialize for GroupPlayback {
             },
             Self::apply_feeds,
         );
+        // SAFETY: `members` is the model that the shim made above. The shim returns null when it is not a members model.
+        let members_model = unsafe { group_members_model_of(members) };
         let state = self.as_mut().rust_mut().get_mut();
         state.members = members;
+        state.members_model = members_model;
         state.queue = queue;
         state.suggestions = suggestions;
         state.browser = browser;
         state.registration = Some(registration);
+        // The state of the group may be known to the core already, so ask for it again.
+        send(Command::GroupResend);
     }
 }
 
@@ -437,6 +491,7 @@ impl GroupPlayback {
         let changed = changes(&self.rust().state, &new);
         CONTROLS_AT_ONCE.store(!new.in_group || new.can_control, Ordering::Relaxed);
         self.as_mut().rust_mut().get_mut().state = new;
+        self.show_at_once();
         for change in changed {
             match change {
                 Change::InGroup => self.as_mut().in_group_changed(),
@@ -643,6 +698,32 @@ impl GroupPlayback {
         self.rust().state.port
     }
 
+    fn first_member_name(&self) -> QString {
+        self.rust()
+            .state
+            .members
+            .first()
+            .map_or_else(QString::default, |member| {
+                QString::from(member.name.as_str())
+            })
+    }
+
+    fn add(self: Pin<&mut Self>, song: &QVariant) {
+        if crate::playback::ffi::is_song(song) {
+            send(Command::QueueAppendSongs {
+                songs: vec![crate::playback::song_of(song)],
+            });
+        }
+    }
+
+    fn suggest(self: Pin<&mut Self>, song: &QVariant) {
+        if crate::playback::ffi::is_song(song) {
+            send(Command::GroupSuggest {
+                song: Box::new(crate::playback::song_of(song)),
+            });
+        }
+    }
+
     fn start_browsing(self: Pin<&mut Self>) -> bool {
         send(Command::GroupStartBrowsing);
         true
@@ -671,12 +752,20 @@ impl GroupPlayback {
         if !self.as_mut().may_start() {
             return false;
         }
-        send(Command::GroupHost {
-            group_name: group_name.to_string(),
-            display_name: display_name.to_string(),
-            mode: core_mode(mode),
+        // The answer comes at once, as the C++ class gives it. The state of the new group comes with the answer.
+        // Without a core (an object of a test), the start is only requested, as before. The state comes from the feed of the test.
+        let Some(core) = runtime::core() else {
+            return true;
+        };
+        let Some(state) = core.host_group_now(
+            &group_name.to_string(),
+            &display_name.to_string(),
+            core_mode(mode),
             port,
-        });
+        ) else {
+            return false;
+        };
+        self.as_mut().apply_state(state);
         true
     }
 
@@ -691,7 +780,43 @@ impl GroupPlayback {
         }
     }
 
-    /// A start or a join is possible when the device is in no group and joins none. Without the group (offline mode) the object tells it.
+    /// Give the state to the parts that must show it at once. The dispatcher delivers the same state a turn later, so the parts
+    /// do not wait for it. The members model shows the members. The offline mode takes the group flag, so it refuses the offline
+    /// choice at once.
+    fn show_at_once(&self) {
+        let state = &self.rust().state;
+        let (members_model, offline) = (self.rust().members_model, self.rust().offline);
+        if !members_model.is_null() {
+            // SAFETY: the group owns the members model as its child, so the model lives as long as this object.
+            let members_model =
+                unsafe { Pin::new_unchecked(&mut *(members_model as *mut GroupMembersModelRust)) };
+            members_model.show_state(state);
+        }
+        if !offline.is_null() {
+            // SAFETY: the owner of the offline mode keeps it alive until this object is destroyed (see `link_offline_mode`).
+            let offline = unsafe { Pin::new_unchecked(&mut *(offline as *mut OfflineModeRust)) };
+            offline.set_group_active(state.in_group || state.joining);
+        }
+    }
+
+    /// Set the link to the offline mode of the backend.
+    ///
+    /// # Safety
+    /// See the declaration in the bridge.
+    unsafe fn link_offline_mode(mut self: Pin<&mut Self>, offline: *mut OfflineMode) {
+        self.as_mut().rust_mut().get_mut().offline = offline;
+    }
+
+    /// Set the link to the notifier of the group.
+    ///
+    /// # Safety
+    /// See the declaration in the bridge.
+    unsafe fn link_group_notifier(mut self: Pin<&mut Self>, notifier: *mut GroupNotifier) {
+        self.as_mut().rust_mut().get_mut().notifier = notifier;
+    }
+
+    /// A start or a join is possible when the device is in no group and joins none. Without the group (offline mode) the object tells it,
+    /// with the signal `unavailable` and the message of the notifier.
     fn may_start(mut self: Pin<&mut Self>) -> bool {
         let state = &self.rust().state;
         if state.in_group || state.joining {
@@ -699,6 +824,13 @@ impl GroupPlayback {
         }
         if !state.available {
             self.as_mut().unavailable();
+            let notifier = self.rust().notifier;
+            if !notifier.is_null() {
+                // SAFETY: the owner of the notifier keeps it alive until this object is destroyed (see `link_group_notifier`).
+                let notifier =
+                    unsafe { Pin::new_unchecked(&mut *(notifier as *mut GroupNotifierRust)) };
+                notifier.show_unavailable();
+            }
             return false;
         }
         true
@@ -712,8 +844,14 @@ impl GroupPlayback {
         send(Command::GroupLeave);
     }
 
-    fn set_mode(self: Pin<&mut Self>, mode: GroupPlaybackGroupMode) {
-        send(Command::GroupSetMode(core_mode(mode)));
+    fn set_mode(mut self: Pin<&mut Self>, mode: GroupPlaybackGroupMode) {
+        let mode = core_mode(mode);
+        if self.rust().state.role == GroupRole::Host && self.rust().state.mode != mode {
+            let mut next = self.rust().state.clone();
+            next.mode = mode;
+            self.as_mut().apply_state(next);
+        }
+        send(Command::GroupSetMode(mode));
     }
 
     /// Remove a member. Only the host can, and not itself.

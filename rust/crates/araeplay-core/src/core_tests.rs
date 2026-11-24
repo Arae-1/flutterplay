@@ -2710,7 +2710,7 @@ fn a_suggestion_of_a_member_goes_to_the_host_who_accepts_it() {
     let mut pair = GroupPair::joined(crate::GroupMode::HostControl);
     fill_library(&pair.member, &["l1"]);
     pair.member.core.send(Command::GroupSuggest {
-        song_id: "l1".to_owned(),
+        song: Box::new(group_song("l1")),
     });
     pair.host
         .until("the suggestion", |h| h.group.suggestions.len() == 1);

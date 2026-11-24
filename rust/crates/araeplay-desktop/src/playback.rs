@@ -506,7 +506,7 @@ fn field_in(fields: &VariantMap, name: &str) -> Option<FieldIn> {
 }
 
 /// The song of a Song value (the gadget of the library). The caller checks it with `is_song` first.
-fn song_of(value: &QVariant) -> Song {
+pub(crate) fn song_of(value: &QVariant) -> Song {
     let mut fields = VariantMap::default();
     ffi::song_fields_of(value, &mut fields);
     song_from_fields(|name| field_in(&fields, name))

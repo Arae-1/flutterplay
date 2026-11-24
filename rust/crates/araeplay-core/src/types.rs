@@ -1168,9 +1168,11 @@ pub enum Command {
     /// The offset of the audio device of this device in milliseconds, from -500 to 500. A positive value plays later audio.
     /// The core limits the value. The UI stores it and sends the stored value at the start.
     GroupSetLatencyOffset(i32),
-    /// Mode "host controls": suggest a song of the library cache. The host accepts or rejects.
+    /// Send the state of the group again, even when it did not change. A new object of the device uses it.
+    GroupResend,
+    /// Mode "host controls": suggest a song. The host accepts or rejects. The song keeps its data, so a song that the library lacks is a suggestion too.
     GroupSuggest {
-        song_id: String,
+        song: Box<Song>,
     },
     /// Host only: put a suggested song in the queue, at the end or after the current song.
     GroupAccept {
