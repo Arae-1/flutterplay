@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.24)
 project(araeplay VERSION 0.1.0 LANGUAGES CXX)
 
 # Which classes the QML types use: the C++ classes ("cpp") or the Rust classes ("rust"). See src/ui/qmltypes.h and BUILDING.md.
-set(ARAEPLAY_UI_BACKEND "cpp" CACHE STRING "The classes behind the QML types: cpp or rust")
+set(ARAEPLAY_UI_BACKEND "rust" CACHE STRING "The classes behind the QML types: cpp or rust")
 set_property(CACHE ARAEPLAY_UI_BACKEND PROPERTY STRINGS cpp rust)
 if(NOT ARAEPLAY_UI_BACKEND MATCHES "^(cpp|rust)$")
     message(FATAL_ERROR "ARAEPLAY_UI_BACKEND is \"${ARAEPLAY_UI_BACKEND}\". Use cpp or rust.")

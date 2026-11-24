@@ -72,16 +72,15 @@ ctest --test-dir build --output-on-failure
 
 ## Rust UI classes (developers)
 
-The option `ARAEPLAY_UI_BACKEND` selects the classes behind the QML types. The value `cpp` is the default: the C++ classes.
-The value `rust` selects the Rust classes (crate `araeplay_desktop`) for the types that have one. The other types stay C++ until their slice of the plan is done.
-In `rust` mode the window cannot load until all types are ported.
+The option `ARAEPLAY_UI_BACKEND` selects the classes behind the QML types. The value `rust` is the default: the Rust classes (crate `araeplay_desktop`).
+The value `cpp` selects the C++ classes. It is kept until the C++ code is removed.
 
-Use a separate build directory for `rust` mode, so the default build stays as it is:
+Use a separate build directory for `cpp` mode, so the two builds do not share a cache:
 
 ```sh
-cmake -S . -B build-rust -G Ninja -DCMAKE_BUILD_TYPE=Debug -DARAEPLAY_UI_BACKEND=rust
-cmake --build build-rust
-ctest --test-dir build-rust -j3
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DARAEPLAY_UI_BACKEND=cpp
+cmake --build build
+ctest --test-dir build -j3
 ```
 
 Add `-DARAEPLAY_SQLITE3_LIB_DIR=<directory>` when the system has no `sqlite-devel` (see Requirements).
