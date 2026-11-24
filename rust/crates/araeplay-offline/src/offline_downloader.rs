@@ -1792,6 +1792,19 @@ impl OfflineDownloader {
         );
     }
 
+    /// Write a cover to the storage root that is current at the time of the write. The lock stays held during the write,
+    /// so [`Self::set_moving`] waits until the write ends. No cover is written while the storage moves.
+    fn write_cover_now(&self, cover_art_id: &str, data: &[u8]) -> bool {
+        let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if inner.moving || !inner.storage.is_valid() {
+            return false;
+        }
+        let file = inner
+            .storage
+            .absolute_path(&OfflineStorage::relative_cover_path(cover_art_id));
+        !file.is_empty() && inner.storage.write_file(&file, data).is_ok()
+    }
+
     fn pump_covers(self: &Arc<Self>) {
         let (check_missing, next_cover, storage, client, cover_gen) = {
             let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -1903,10 +1916,7 @@ impl OfflineDownloader {
                 };
                 let valid_target = {
                     let inner = dl.inner.lock().unwrap_or_else(|e| e.into_inner());
-                    inner.cover_generation == cover_gen
-                        && !data.is_empty()
-                        && storage.is_valid()
-                        && storage.root() == inner.storage.root()
+                    inner.cover_generation == cover_gen && !data.is_empty()
                 };
                 if !valid_target {
                     {
@@ -1918,12 +1928,10 @@ impl OfflineDownloader {
                     dl.schedule_pump();
                     return;
                 }
-                let file =
-                    storage.absolute_path(&OfflineStorage::relative_cover_path(&cover_art_id));
                 let (tx, rx) = crate::runtime::oneshot();
+                let owner = Arc::clone(&dl);
                 dl.runtime.spawn_blocking(Box::new(move || {
-                    let written = !file.is_empty() && storage.write_file(&file, &data).is_ok();
-                    tx.send(written);
+                    tx.send(owner.write_cover_now(&cover_art_id, &data));
                 }));
                 let written = rx.await.unwrap_or(false);
                 {
@@ -2033,5 +2041,62 @@ impl OfflineDownloader {
                 dl.schedule_pump();
             },
         );
+    }
+}
+
+#[cfg(test)]
+mod cover_write_tests {
+    use std::path::PathBuf;
+    use std::sync::Arc;
+
+    use araeplay_api::{ApiTransport, ReqwestTransport};
+    use tempfile::TempDir;
+
+    use super::OfflineDownloader;
+    use crate::offline_storage::OfflineStorage;
+    use crate::reqwest_downloader::ReqwestDownloader;
+    use crate::runtime::TokioRuntime;
+
+    fn downloader() -> Arc<OfflineDownloader> {
+        let handle = tokio::runtime::Handle::current();
+        let transport =
+            ApiTransport::new(Arc::new(ReqwestTransport::new(handle.clone()).unwrap()));
+        let downloads = Arc::new(ReqwestDownloader::new(handle.clone()).unwrap());
+        OfflineDownloader::new(transport, downloads, Arc::new(TokioRuntime::new(handle)))
+    }
+
+    fn cover_file(root: &str) -> PathBuf {
+        PathBuf::from(
+            OfflineStorage::new(root, "profile")
+                .absolute_path(&OfflineStorage::relative_cover_path("al-1")),
+        )
+    }
+
+    #[tokio::test]
+    async fn a_cover_is_written_to_the_storage_root_that_is_current_at_the_write() {
+        let dir = TempDir::new().unwrap();
+        let old = dir.path().join("old").display().to_string();
+        let new = dir.path().join("new").display().to_string();
+        let downloader = downloader();
+        downloader.set_storage(&old, "profile");
+        downloader.set_storage(&new, "profile");
+
+        assert!(downloader.write_cover_now("al-1", b"image"));
+
+        assert_eq!(std::fs::read(cover_file(&new)).unwrap(), b"image");
+        assert!(!cover_file(&old).exists());
+    }
+
+    #[tokio::test]
+    async fn a_cover_is_not_written_while_the_storage_moves() {
+        let dir = TempDir::new().unwrap();
+        let old = dir.path().join("old").display().to_string();
+        let downloader = downloader();
+        downloader.set_storage(&old, "profile");
+        downloader.set_moving(true);
+
+        assert!(!downloader.write_cover_now("al-1", b"image"));
+
+        assert!(!cover_file(&old).exists());
     }
 }
