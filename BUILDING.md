@@ -8,12 +8,11 @@ The source code contains no server address, no account, and no personal data.
 ## Requirements
 
 - CMake 3.24 or newer, Ninja, and a C++20 compiler
-- Qt 6.8 or newer (Core, DBus, Gui, Network, Qml, Quick, QuickControls2, Sql, Widgets, WebSockets; Test only for the tests)
-- KDE Frameworks 6.10 or newer (Config, CoreAddons, DNSSD, GlobalAccel, I18n, IconThemes, Notifications, StatusNotifierItem)
+- Qt 6.8 or newer (Core, DBus, Gui, Qml, Quick, QuickControls2, Widgets; Network and Test only for the tests)
+- KDE Frameworks 6.10 or newer (Config, CoreAddons, I18n, IconThemes)
 - Extra CMake Modules, Kirigami, and Kirigami Addons 1.8 or newer
 - QtKeychain for Qt 6, version 0.14 or newer
 - mpv development files (libmpv)
-- libsodium development files, version 1.0.19 or newer (required)
 - SQLite development files (the Rust code links the SQLite of the system, the copy that Qt uses). Without them, give the build a directory with a `libsqlite3.so` in `-DARAEPLAY_SQLITE3_LIB_DIR=<directory>`
 - The Qt SVG runtime plugin, for the icons
 - Rust, installed with rustup. The file `rust/rust-toolchain.toml` pins the version, and rustup installs it. The first configure needs the network (CMake takes Corrosion and cxx-qt-cmake, and cargo takes the crates)
@@ -24,31 +23,31 @@ Fedora:
 
 ```sh
 sudo dnf install cmake ninja-build gcc-c++ extra-cmake-modules \
-    qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtwebsockets-devel qt6-qtsvg \
-    kf6-kconfig-devel kf6-kcoreaddons-devel kf6-kdnssd-devel kf6-kglobalaccel-devel \
-    kf6-ki18n-devel kf6-kiconthemes-devel kf6-knotifications-devel \
-    kf6-kstatusnotifieritem-devel kf6-kirigami-devel kf6-kirigami-addons-devel \
-    qtkeychain-qt6-devel mpv-devel libsodium-devel sqlite-devel
+    qt6-qtbase-devel qt6-qtdeclarative-devel qt6-qtsvg \
+    kf6-kconfig-devel kf6-kcoreaddons-devel \
+    kf6-ki18n-devel kf6-kiconthemes-devel \
+    kf6-kirigami-devel kf6-kirigami-addons-devel \
+    qtkeychain-qt6-devel mpv-devel sqlite-devel
 ```
 
 Debian and Ubuntu (use a release that has Qt 6.8 and KDE Frameworks 6.10 or newer):
 
 ```sh
 sudo apt install cmake ninja-build g++ pkgconf extra-cmake-modules \
-    qt6-base-dev qt6-declarative-dev qt6-websockets-dev qt6-svg-plugins \
-    libkf6config-dev libkf6coreaddons-dev libkf6dnssd-dev libkf6globalaccel-dev \
-    libkf6i18n-dev libkf6iconthemes-dev libkf6notifications-dev \
-    libkf6statusnotifieritem-dev libkirigami-dev kirigami-addons-dev \
-    qtkeychain-qt6-dev libmpv-dev libsodium-dev libsqlite3-dev
+    qt6-base-dev qt6-declarative-dev qt6-svg-plugins \
+    libkf6config-dev libkf6coreaddons-dev \
+    libkf6i18n-dev libkf6iconthemes-dev \
+    libkirigami-dev kirigami-addons-dev \
+    qtkeychain-qt6-dev libmpv-dev libsqlite3-dev
 ```
 
 Arch Linux:
 
 ```sh
 sudo pacman -S --needed cmake ninja gcc pkgconf extra-cmake-modules \
-    qt6-base qt6-declarative qt6-websockets qt6-svg \
-    kconfig kcoreaddons kdnssd kglobalaccel ki18n kiconthemes knotifications \
-    kstatusnotifieritem kirigami kirigami-addons qtkeychain-qt6 mpv libsodium sqlite
+    qt6-base qt6-declarative qt6-svg \
+    kconfig kcoreaddons ki18n kiconthemes \
+    kirigami kirigami-addons qtkeychain-qt6 mpv sqlite
 ```
 
 ## Build
@@ -62,7 +61,7 @@ cmake --build build
 
 If CMake reports a missing package, install it and run the first command again.
 
-To build without the tests, add `-DBUILD_TESTING=OFF` to the configure command. Then Qt Test (package `qt6-qtbase-devel` on Fedora, `qt6-base-dev` on Debian, `qt6-base` on Arch) is not needed.
+To build without the tests, add `-DBUILD_TESTING=OFF` to the configure command. Then the build does not require Qt Network or Qt Test (package `qt6-qtbase-devel` on Fedora, `qt6-base-dev` on Debian, `qt6-base` on Arch).
 
 Optional: run the tests. Some tests start a private session bus and need the program `dbus-daemon` (package `dbus-daemon` on Fedora and Debian, package `dbus` on Arch). These tests skip if it is missing.
 

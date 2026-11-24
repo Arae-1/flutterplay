@@ -79,7 +79,6 @@ araeplay_add_module(shim
         Qt6::Core
         Qt6::Gui
         Qt6::Quick
-        Qt6::Sql
         KF6::ConfigCore
         KF6::CoreAddons
         KF6::I18n)

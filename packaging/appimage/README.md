@@ -50,7 +50,6 @@ The build step itself runs with `--network none`. The repository is mounted read
 | linuxdeploy-plugin-qt | 1-alpha-20250213-1 (the newest release; the SHA-256 value is from our own download, the release page has no digest) |
 | appimagetool | 1.9.1 |
 | AppImage runtime | type2-runtime 20251108 |
-| libsodium | 1.0.22, built from source (Ubuntu has 1.0.18, the program needs 1.0.19 or newer) |
 
 Debian 13 was not usable: it has Kirigami Addons 1.7, the program needs 1.8 or newer. Ubuntu 26.04 has the needed versions as packages.
 The SHA-256 values of the downloads are in `build.sh`.

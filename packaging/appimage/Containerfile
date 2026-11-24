@@ -4,8 +4,7 @@ FROM docker.io/library/ubuntu:26.04@sha256:157dc3d6e4a3e4f2c68d12df9df9ed6e808b5
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-# First block: the packages to build the program. Ubuntu has libsodium 1.0.18, but the program needs 1.0.19 or newer.
-# The build script builds libsodium from source.
+# First block: the packages to build the program.
 # Second block: the packages that the program loads at run time (QML modules, plugins).
 # plasma-integration is the Plasma platform theme (colors, fonts, icon theme, and dialogs from the settings of the desktop).
 # kde-style-breeze is the widget style that the QML style org.kde.desktop draws with.
@@ -13,10 +12,10 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
     ca-certificates cmake ninja-build g++ pkgconf extra-cmake-modules \
-    qt6-base-dev qt6-base-dev-tools qt6-declarative-dev qt6-declarative-dev-tools qt6-websockets-dev \
-    libkf6config-dev libkf6coreaddons-dev libkf6dnssd-dev libkf6globalaccel-dev \
-    libkf6i18n-dev libkf6iconthemes-dev libkf6notifications-dev \
-    libkf6statusnotifieritem-dev libkirigami-dev kirigami-addons-dev \
+    qt6-base-dev qt6-base-dev-tools qt6-declarative-dev qt6-declarative-dev-tools \
+    libkf6config-dev libkf6coreaddons-dev \
+    libkf6i18n-dev libkf6iconthemes-dev \
+    libkirigami-dev kirigami-addons-dev \
     qtkeychain-qt6-dev libmpv-dev gettext make \
     qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
     qml6-module-qtquick-window qml6-module-qtquick-templates qml6-module-qtquick-dialogs \

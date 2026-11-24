@@ -16,10 +16,6 @@ APPIMAGETOOL_SHA256=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb38
 RUNTIME_URL=https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
 RUNTIME_SHA256=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
 
-# libsodium: Ubuntu 26.04 has version 1.0.18. The program needs 1.0.19 or newer (HKDF). The SHA-256 value is from the GitHub release page.
-LIBSODIUM_URL=https://github.com/jedisct1/libsodium/releases/download/1.0.22-RELEASE/libsodium-1.0.22.tar.gz
-LIBSODIUM_SHA256=adbdd8f16149e81ac6078a03aca6fc03b592b89ef7b5ed83841c086191be3349
-
 IMAGE_TAG=araeplay-appimage-build
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -51,7 +47,6 @@ fetch_tool "$LINUXDEPLOY_URL" "$LINUXDEPLOY_SHA256"
 fetch_tool "$QT_PLUGIN_URL" "$QT_PLUGIN_SHA256"
 fetch_tool "$APPIMAGETOOL_URL" "$APPIMAGETOOL_SHA256"
 fetch_tool "$RUNTIME_URL" "$RUNTIME_SHA256"
-fetch_tool "$LIBSODIUM_URL" "$LIBSODIUM_SHA256"
 
 VERSION="$(sed -n 's/^project(araeplay VERSION \([0-9.]*\).*/\1/p' "$REPO/CMakeLists.txt")"
 HASH="$(git -C "$REPO" rev-parse --short HEAD)"

@@ -28,9 +28,8 @@ cxx_qt_import_crate(
     MANIFEST_PATH ${CMAKE_CURRENT_SOURCE_DIR}/Cargo.toml
     CRATES ${_araeplay_crates}
     LOCKED
-    # Qt Network and Qt Sql: the C++ glue headers that the bridge of araeplay_desktop includes use them. Qt WebSockets: the shim groupmeta.h
-    # includes the group transport headers.
-    QT_MODULES Qt6::Core Qt6::Gui Qt6::Network Qt6::Quick Qt6::Sql Qt6::WebSockets)
+    # Qt Gui and Qt Quick: the bridge of araeplay_desktop uses QWindow, QColor, QQuickItem, and QSGNode.
+    QT_MODULES Qt6::Core Qt6::Gui Qt6::Quick)
 
 # The desktop crate reads the library database with the SQLite of the system, the copy that the Qt SQL driver uses. One process shall hold
 # one copy of SQLite only (RUST_PLAN.md, section 6.2), so the crate does not use the bundled SQLite. The link needs libsqlite3.so, the file
@@ -44,7 +43,7 @@ endif()
 
 # The desktop crate calls the C++ shim (src/ui/shim: the translated texts and Qt helpers). The dependency goes one way: it does not use the crate.
 # araeplay_mpv (via libmpv2-sys) also calls libmpv, so final binaries linking the static crate need PkgConfig::MPV at link time, just as sqlite3 does.
-target_link_libraries(araeplay_desktop-static INTERFACE Araeplay::shim PkgConfig::MPV)
+target_link_libraries(araeplay_desktop-static INTERFACE Araeplay::shim $<LINK_ONLY:PkgConfig::MPV>)
 
 if(NOT BUILD_TESTING)
     return()

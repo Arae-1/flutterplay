@@ -22,11 +22,6 @@ cp /tools/*.AppImage /work/bin/
 chmod +x /work/bin/*.AppImage
 export PATH="/work/bin:$PATH"
 
-# libsodium 1.0.19 or newer is not in the package list of the base image.
-tar -xzf /tools/libsodium-*.tar.gz -C /work
-(cd /work/libsodium-* && ./configure --prefix=/usr/local --disable-static && make -j"$(nproc)" && make install)
-export PKG_CONFIG_PATH=/usr/local/lib/pkgconfig
-
 cmake -S "$SRC" -B "$BUILD" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DBUILD_TESTING=OFF \

@@ -2,16 +2,12 @@ use cxx_qt_build::CxxQtBuilder;
 use std::path::PathBuf;
 
 fn main() {
-    // The bridge includes headers of the C++ glue (for example "ui/glue/session.h"). They are in the src directory of the repository.
+    // The bridge includes headers of the C++ shim (for example "ui/shim/backendparts.h"). They are in the src directory of the repository.
     let source_root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../src");
-    // The headers of the glue use Qt Network and Qt Sql.
+    // The bridge uses Qt Gui (QWindow, QColor) and Qt Quick (QQuickItem, QSGNode).
     let mut builder = CxxQtBuilder::new()
-        .qt_module("Network")
-        .qt_module("Sql")
         .qt_module("Gui")
         .qt_module("Quick")
-        // The shim groupmeta.h includes the transport of the group, which needs Qt WebSockets.
-        .qt_module("WebSockets")
         .file("src/annotations.rs")
         .file("src/playlists.rs")
         .file("src/bookmarks.rs")

@@ -26,18 +26,17 @@ include(AraeplayModule)
 include(AraeplayBuildSpeed)
 
 find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS
-    Core DBus Gui Network Qml Quick QuickControls2 Sql Widgets WebSockets)
+    Core DBus Gui Qml Quick QuickControls2 Widgets)
 if(BUILD_TESTING)
-    find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Test)
+    find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Test Network)
 endif()
 find_package(KF6 ${KF_MIN_VERSION} REQUIRED COMPONENTS
-    Config CoreAddons DNSSD GlobalAccel I18n IconThemes Notifications StatusNotifierItem)
+    Config CoreAddons I18n IconThemes)
 find_package(KF6KirigamiAddons 1.8.0 REQUIRED)
 find_package(Qt6Keychain 0.14.0 REQUIRED)
 
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(MPV REQUIRED IMPORTED_TARGET mpv)
-pkg_check_modules(SODIUM REQUIRED IMPORTED_TARGET libsodium>=1.0.19)
 
 qt_policy(SET QTP0001 NEW)
 
