@@ -2059,8 +2059,7 @@ mod cover_write_tests {
 
     fn downloader() -> Arc<OfflineDownloader> {
         let handle = tokio::runtime::Handle::current();
-        let transport =
-            ApiTransport::new(Arc::new(ReqwestTransport::new(handle.clone()).unwrap()));
+        let transport = ApiTransport::new(Arc::new(ReqwestTransport::new(handle.clone()).unwrap()));
         let downloads = Arc::new(ReqwestDownloader::new(handle.clone()).unwrap());
         OfflineDownloader::new(transport, downloads, Arc::new(TokioRuntime::new(handle)))
     }

@@ -93,7 +93,9 @@ fn a_song_that_nobody_gives_is_armed_as_next_again_after_the_queue_is_replaced()
     harness.until("the queue", |h| h.queue.len() == 2);
     harness.until_requests("getSong", 1);
     harness.core.send(Command::PlayIndex(0));
-    harness.until("the first song loads", |_| !last_load_url(&calls).is_empty());
+    harness.until("the first song loads", |_| {
+        !last_load_url(&calls).is_empty()
+    });
     engine_events(&calls).state(EngineState::Ready);
     harness.until("the bare song is armed as next", |_| {
         last_next_is_set(&calls) == Some(true)

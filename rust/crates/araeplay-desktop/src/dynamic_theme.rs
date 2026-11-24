@@ -203,7 +203,10 @@ impl DynamicTheme {
     }
 
     fn scheme_disabled_fade(&self) -> f64 {
-        self.rust().state.scheme().map_or(0.0, |scheme| scheme.disabled_fade)
+        self.rust()
+            .state
+            .scheme()
+            .map_or(0.0, |scheme| scheme.disabled_fade)
     }
 
     fn set_dynamic_theme_option(mut self: Pin<&mut Self>, on: bool) {
