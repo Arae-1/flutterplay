@@ -15,6 +15,7 @@
 #include <QDir>
 #include <QIcon>
 #include <QImage>
+#include <QList>
 #include <QQmlExpression>
 #include <QQuickItem>
 #include <QQuickStyle>
@@ -87,6 +88,58 @@ BarGeometry barGeometry(QQuickWindow *window)
             sceneRect(window, QStringLiteral("volumeSlider"))};
 }
 
+#if ARAEPLAY_UI_RUST
+// The Rust objects. The drawing item is the Rust item, and the colour mode is the enum of the Rust class.
+using Drawing = Rust::VisualiserItem;
+constexpr int kCustomColourMode = static_cast<int>(Rust::VisualiserController::VisualiserControllerColourMode::CustomColour);
+
+/// A frame with one loud band. The other bands have no sound (-120 dB).
+Rust::LevelFrame loudFrame()
+{
+    Rust::LevelFrame frame{};
+    frame.band_db.fill(-120.0F);
+    frame.band_db[10] = -20.0F;
+    frame.minimum = -0.5F;
+    frame.maximum = 0.5F;
+    return frame;
+}
+
+/// The vertices of the triangles of the picture, as points. The Rust item gives x and y in one flat list.
+QList<QPointF> trianglePointsOf(Drawing *drawing)
+{
+    const QList<float> flat = drawing->trianglePoints();
+    QList<QPointF> points;
+    for (qsizetype i = 0; i + 1 < flat.size(); i += 2) {
+        points.append(QPointF(flat.at(i), flat.at(i + 1)));
+    }
+    return points;
+}
+#else
+// The C++ objects.
+using Drawing = VisualiserItem;
+constexpr int kCustomColourMode = static_cast<int>(VisualiserController::CustomColour);
+
+/// A frame with one loud band. The other bands have no sound.
+AnalysisFrame loudFrame()
+{
+    AnalysisFrame frame = AnalysisFrame::silent();
+    frame.bandDb[10] = -20.0F;
+    frame.minimum = -0.5F;
+    frame.maximum = 0.5F;
+    return frame;
+}
+
+/// The vertices of the triangles of the picture, as points.
+QList<QPointF> trianglePointsOf(Drawing *drawing)
+{
+    QList<QPointF> points;
+    for (const auto &vertex : drawing->triangles()) {
+        points.append(QPointF(vertex.x, vertex.y));
+    }
+    return points;
+}
+#endif
+
 } // namespace
 
 class TestUiVisualiser : public QObject
@@ -122,6 +175,12 @@ private:
             return itemNamed(fixture.window, QStringLiteral("visualiserStrip"));
         }
 
+        /// The visualiser as QML sees it. A test reads its properties here.
+        QObject *visualiserObject()
+        {
+            return fixture.visualiserObject();
+        }
+
         /// The value of an expression of the QML of the strip.
         QVariant evaluate(const QString &expression) const
         {
@@ -146,15 +205,19 @@ private Q_SLOTS:
     {
         Run run(m_config.filePath(QStringLiteral("off")));
         QVERIFY(run.start());
-        QVERIFY(!run.fixture.visualiser->enabled());
+        QVERIFY(!Testing::prop<bool>(run.visualiserObject(), "enabled"));
         QQuickItem *strip = run.strip();
         QVERIFY(strip);
         QVERIFY(!strip->isVisible());
         QTest::qWait(300);
         QVERIFY(!run.fixture.visualiser->filterActive());
+#if ARAEPLAY_UI_RUST
+        QVERIFY(!Testing::core_analysis_enabled());
+#else
         QVERIFY(!run.fixture.playback.player()->analysisEnabled());
+#endif
         QVERIFY(!run.fixture.visualiser->running());
-        QVERIFY(!run.fixture.visualiser->watching());
+        QVERIFY(!Testing::prop<bool>(run.visualiserObject(), "watching"));
     }
 
     void turningItOnShowsTheStripAndAddsTheFilter()
@@ -166,12 +229,12 @@ private Q_SLOTS:
         QTRY_VERIFY(strip->isVisible());
         QVERIFY(strip->width() > 50);
         QVERIFY(strip->height() > 5);
-        QTRY_VERIFY(run.fixture.visualiser->watching());
+        QTRY_VERIFY(Testing::prop<bool>(run.visualiserObject(), "watching"));
         QVERIFY(run.fixture.visualiser->filterActive());
         run.fixture.visualiser->setEnabled(false);
         QTRY_VERIFY(!strip->isVisible());
         QVERIFY(!run.fixture.visualiser->filterActive());
-        QVERIFY(!run.fixture.visualiser->watching());
+        QVERIFY(!Testing::prop<bool>(run.visualiserObject(), "watching"));
     }
 
     void aClickGoesToTheNextStyle()
@@ -181,13 +244,13 @@ private Q_SLOTS:
         run.fixture.visualiser->setEnabled(true);
         QQuickItem *strip = run.strip();
         QTRY_VERIFY(strip->isVisible());
-        QCOMPARE(run.fixture.visualiser->style(), 0);
+        QCOMPARE(Testing::prop<int>(run.visualiserObject(), "style"), 0);
         click(run.fixture.window, strip);
-        QCOMPARE(run.fixture.visualiser->style(), 1);
+        QCOMPARE(Testing::prop<int>(run.visualiserObject(), "style"), 1);
         click(run.fixture.window, strip);
-        QCOMPARE(run.fixture.visualiser->style(), 2);
+        QCOMPARE(Testing::prop<int>(run.visualiserObject(), "style"), 2);
         click(run.fixture.window, strip);
-        QCOMPARE(run.fixture.visualiser->style(), 0);
+        QCOMPARE(Testing::prop<int>(run.visualiserObject(), "style"), 0);
     }
 
     void theKeyboardReachesTheStrip()
@@ -201,14 +264,14 @@ private Q_SLOTS:
         strip->forceActiveFocus(Qt::TabFocusReason);
         QTRY_VERIFY(strip->hasActiveFocus());
         QTest::keyClick(run.fixture.window, Qt::Key_Return);
-        QCOMPARE(run.fixture.visualiser->style(), 1);
+        QCOMPARE(Testing::prop<int>(run.visualiserObject(), "style"), 1);
         QTest::keyClick(run.fixture.window, Qt::Key_Enter);
-        QCOMPARE(run.fixture.visualiser->style(), 2);
+        QCOMPARE(Testing::prop<int>(run.visualiserObject(), "style"), 2);
         QTest::keyClick(run.fixture.window, Qt::Key_Space);
-        QCOMPARE(run.fixture.visualiser->style(), 0);
+        QCOMPARE(Testing::prop<int>(run.visualiserObject(), "style"), 0);
         // A key press must not do more than one step.
         QTest::keyClick(run.fixture.window, Qt::Key_Space);
-        QCOMPARE(run.fixture.visualiser->style(), 1);
+        QCOMPARE(Testing::prop<int>(run.visualiserObject(), "style"), 1);
         QVERIFY(run.evaluate(QStringLiteral("visualFocus")).toBool());
     }
 
@@ -219,10 +282,10 @@ private Q_SLOTS:
         run.fixture.visualiser->setEnabled(true);
         QTRY_VERIFY(run.strip()->isVisible());
         QVERIFY(run.evaluate(QStringLiteral("Accessible.ignored")).toBool());
-        QCOMPARE(run.evaluate(QStringLiteral("QQC2.ToolTip.text")).toString(), run.fixture.visualiser->styleName());
+        QCOMPARE(run.evaluate(QStringLiteral("QQC2.ToolTip.text")).toString(), Testing::prop<QString>(run.visualiserObject(), "styleName"));
         run.fixture.visualiser->nextStyle();
-        QCOMPARE(run.evaluate(QStringLiteral("QQC2.ToolTip.text")).toString(), run.fixture.visualiser->styleName());
-        QVERIFY(!run.fixture.visualiser->styleName().isEmpty());
+        QCOMPARE(run.evaluate(QStringLiteral("QQC2.ToolTip.text")).toString(), Testing::prop<QString>(run.visualiserObject(), "styleName"));
+        QVERIFY(!Testing::prop<QString>(run.visualiserObject(), "styleName").isEmpty());
     }
 
     void theStripDoesNotMoveOrResizeTheOtherItemsOfTheBar()
@@ -231,7 +294,7 @@ private Q_SLOTS:
         QVERIFY(run.start());
         // A song with all three lines of text is the case with the most height.
         run.fixture.playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 0);
-        QTRY_VERIFY(run.fixture.playback.controller()->hasSong());
+        QTRY_VERIFY(Testing::prop<bool>(run.fixture.controllerObject(), "hasSong"));
         for (const QSize &size : {QSize(1200, 800), QSize(900, 700), QSize(640, 600)}) {
             run.fixture.visualiser->setEnabled(false);
             run.fixture.window->resize(size);
@@ -292,7 +355,7 @@ private Q_SLOTS:
             QCOMPARE(drawn, highlight);
         }
         // A custom colour that has the contrast is drawn as it is. No gradient: both colours are the same.
-        run.fixture.visualiser->setColourMode(VisualiserController::CustomColour);
+        run.fixture.visualiser->setColourMode(kCustomColourMode);
         run.fixture.visualiser->setCustomColour(QColor(0x10, 0x20, 0x60));
         QTRY_COMPARE(item->property("color").value<QColor>().isValid(), true);
         const QColor custom = item->property("color").value<QColor>();
@@ -313,7 +376,7 @@ private Q_SLOTS:
         const QColor before = item->property("color").value<QColor>();
         run.fixture.settings.setDynamicTheme(true);
         run.fixture.playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 0);
-        QTRY_VERIFY(run.fixture.dynamicTheme->active());
+        QTRY_VERIFY(Testing::prop<bool>(run.fixture.dynamicThemeObject(), "active"));
         QTest::qWait(150);
         const QColor after = item->property("color").value<QColor>();
         QVERIFY2(after != before, qPrintable(before.name() + QStringLiteral(" ") + after.name()));
@@ -368,13 +431,13 @@ private Q_SLOTS:
         QVERIFY(customButton);
         QVERIFY(!customButton->isVisible()); // The theme colour is the default: no colour button.
         click(settings, toggle);
-        QTRY_VERIFY(run.fixture.visualiser->enabled());
+        QTRY_VERIFY(Testing::prop<bool>(run.visualiserObject(), "enabled"));
         QTRY_VERIFY(styleBox->isEnabled());
         QTRY_VERIFY(run.strip()->isVisible());
 
         run.fixture.visualiser->setStyle(2);
         QTRY_COMPARE(styleBox->property("currentIndex").toInt(), 2);
-        run.fixture.visualiser->setColourMode(VisualiserController::CustomColour);
+        run.fixture.visualiser->setColourMode(kCustomColourMode);
         QTRY_VERIFY(customButton->isVisible());
         QQuickItem *secondButton = itemNamed(settings, QStringLiteral("visualiserSecondColourButton"));
         QVERIFY(secondButton);
@@ -391,22 +454,19 @@ private Q_SLOTS:
         QVERIFY(run.start());
         run.fixture.visualiser->setEnabled(true);
         QTRY_VERIFY(run.strip()->isVisible());
-        auto *drawing = qobject_cast<VisualiserItem *>(run.strip()->property("contentItem").value<QQuickItem *>());
+        auto *drawing = qobject_cast<Drawing *>(run.strip()->property("contentItem").value<QQuickItem *>());
         QVERIFY(drawing);
-        AnalysisFrame frame = AnalysisFrame::silent();
-        frame.bandDb[10] = -20.0F;
-        frame.minimum = -0.5F;
-        frame.maximum = 0.5F;
+        const auto frame = loudFrame();
         for (int step = 0; step < 20; ++step) {
             run.fixture.visualiser->applyFrame(frame, 0.033);
         }
         for (int style = 0; style < kVisualiserStyleCount; ++style) {
             run.fixture.visualiser->setStyle(style);
-            QTRY_COMPARE(drawing->style(), style);
-            const auto triangles = drawing->triangles();
+            QTRY_COMPARE(Testing::prop<int>(drawing, "style"), style);
+            const QList<QPointF> triangles = trianglePointsOf(drawing);
             QVERIFY2(triangles.size() >= 192, qPrintable(QStringLiteral("style %1 has %2 points").arg(style).arg(triangles.size())));
-            for (const auto &vertex : triangles) {
-                QVERIFY(vertex.x >= 0.0F && vertex.x <= drawing->width() && vertex.y >= 0.0F && vertex.y <= drawing->height());
+            for (const QPointF &vertex : triangles) {
+                QVERIFY(vertex.x() >= 0.0 && vertex.x() <= drawing->width() && vertex.y() >= 0.0 && vertex.y() <= drawing->height());
             }
         }
     }

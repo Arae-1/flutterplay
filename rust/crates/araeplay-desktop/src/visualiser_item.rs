@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use araeplay_desktop_logic::visualiser::{Style, WaveformColumn};
 use araeplay_desktop_logic::visualiser_geometry::{self as geometry, Colour, Colours};
 use cxx_qt::{ConnectionType, CxxQtType, QMetaObjectConnectionGuard};
-use cxx_qt_lib::QColor;
+use cxx_qt_lib::{QColor, QList};
 
 use crate::visualiser::VisualiserController as Controller;
 
@@ -28,6 +28,8 @@ mod ffi {
     unsafe extern "C++" {
         include!("cxx-qt-lib/qcolor.h");
         type QColor = cxx_qt_lib::QColor;
+        include!("cxx-qt-lib/core/qlist/qlist_f32.h");
+        type QList_f32 = cxx_qt_lib::QList<f32>;
         include!(<QtQuick/QQuickItem>);
         type QQuickItem;
         include!(<QtQuick/QSGNode>);
@@ -81,6 +83,8 @@ mod ffi {
         fn style_value(self: &VisualiserItem) -> i32;
         fn color_value(self: &VisualiserItem) -> QColor;
         fn tip_color_value(self: &VisualiserItem) -> QColor;
+        /// The points of the triangles of the picture now: the x and the y of each vertex, one after the other. Empty without a source. Not for QML.
+        fn triangle_points(self: &VisualiserItem) -> QList_f32;
 
         /// The source of the data. The item does not own it. A null pointer gives an empty picture.
         unsafe fn set_source(self: Pin<&mut VisualiserItem>, source: *mut VisualiserController);
@@ -293,6 +297,16 @@ impl VisualiserItem {
                 geometry::waveform(columns, width, height, &colours)
             }
         }
+    }
+
+    /// The points of the triangles: the x and the y of each vertex, one after the other.
+    fn triangle_points(&self) -> QList<f32> {
+        let mut list = QList::<f32>::default();
+        for vertex in self.triangles() {
+            list.append(vertex.x);
+            list.append(vertex.y);
+        }
+        list
     }
 
     unsafe fn update_paint_node(
