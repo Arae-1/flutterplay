@@ -2,30 +2,20 @@
 // The contract test of the QML types. It makes no network call.
 //
 // Each QML type has a file "contracts/<C++ class>.json". The file holds what QML sees of the type: the registration (name, singleton, creatable),
-// the properties, the signals, the methods, the enums, and the roles of a model. The test compares the type that qmltypes.h registers with its file.
-// While a type is a C++ class, the check says that nobody changed the class without a change of the file.
-// When a Rust class replaces the C++ class (a slice defines ARAEPLAY_RUST_<TYPE>), the same check says that the Rust class gives QML the same contract.
+// the properties, the signals, the methods, the enums, and the roles of a model. The test compares the type that qmltypes.h registers with its file,
+// checking that the Rust class gives QML the expected contract (and its `.rust-omit.json` delta if present).
 //
 // ARAEPLAY_WRITE_CONTRACT=1 writes the files from the types. ARAEPLAY_CONTRACT_DUMP_DIR=<folder> writes the dump of every type to that folder
 // (the file name is the same). src/tools/qmlcontract-diff.py compares two such folders.
 #include "testing/metaobjectdump.h"
 #include "ui/qmltypes.h"
 
-#if ARAEPLAY_UI_RUST
 #include "araeplay_desktop/src/group_members_model.cxxqt.h"
 #include "araeplay_desktop/src/group_queue_model.cxxqt.h"
 #include "araeplay_desktop/src/group_suggestions_model.cxxqt.h"
 #include "araeplay_desktop/src/lyrics.cxxqt.h"
 #include "araeplay_desktop/src/song_links.cxxqt.h"
 #include "ui/shim/shortcutparts.h"
-#else
-#include "core/offline/offlinemanager.h"
-#include "group/groupmodels.h"
-#include "testing/fakediscovery.h"
-#include "testing/memorycredentialstore.h"
-#include "ui/autotests/fakeshortcutregistry.h"
-#include "ui/glue/songlinks.h"
-#endif
 
 #include <KLocalizedString>
 #include <KSharedConfig>
@@ -70,285 +60,52 @@ const QMetaObject *extensionOf()
 #define ENTRY(NAME, FOREIGN) \
     {QStringLiteral(#NAME), &FOREIGN::staticMetaObject, &QQmlPrivate::QmlResolved<FOREIGN>::Type::staticMetaObject, nullptr, extensionOf<FOREIGN>()}
 
-// The registration struct of a type. A Rust class replaces the struct in `rust` mode (see qmltypes.h).
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SESSION)
-using SessionRegistration = BackendForeign;
-#else
-using SessionRegistration = SessionForeign;
-#endif
-
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_PLAYQUEUEMODEL)
-using PlayQueueModelRegistration = PlayQueueModelRustForeign;
-#else
-using PlayQueueModelRegistration = PlayQueueModelForeign;
-#endif
-
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_PLAYBACK)
-using PlaybackRegistration = PlaybackRustForeign;
-#else
-using PlaybackRegistration = PlaybackForeign;
-#endif
-
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_PLAYBACKMODES)
-using PlaybackModesRegistration = PlaybackModesRustForeign;
-#else
-using PlaybackModesRegistration = PlaybackModesForeign;
-#endif
-
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_APPSHORTCUTS)
-using AppShortcutsRegistration = AppShortcutsRustForeign;
-#else
-using AppShortcutsRegistration = AppShortcutsForeign;
-#endif
-
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GROUPNOTIFIER)
-using GroupNotifierRegistration = GroupNotifierRustForeign;
-#else
-using GroupNotifierRegistration = GroupNotifierForeign;
-#endif
-
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_OFFLINE)
-using OfflineRegistration = OfflineRustForeign;
-#else
-using OfflineRegistration = OfflineForeign;
-#endif
-
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_OFFLINEPINSMODEL)
-using OfflinePinsModelRegistration = OfflinePinsModelRustForeign;
-#else
-using OfflinePinsModelRegistration = OfflinePinsModelForeign;
-#endif
-
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_DISCORD)
-using DiscordRegistration = DiscordRustForeign;
-#else
-using DiscordRegistration = DiscordForeign;
-#endif
-
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_VISUALISER)
-using VisualiserRegistration = VisualiserRustForeign;
-#else
-using VisualiserRegistration = VisualiserForeign;
-#endif
-
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_VISUALISERITEM)
-using VisualiserItemRegistration = VisualiserItemRustForeign;
-#else
-using VisualiserItemRegistration = VisualiserItemForeign;
-#endif
-
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_ANNOTATIONS)
-using AnnotationsRegistration = AnnotationsRustForeign;
-#else
-using AnnotationsRegistration = AnnotationsForeign;
-#endif
-
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_PLAYLISTS)
-using PlaylistsRegistration = PlaylistsRustForeign;
-#else
-using PlaylistsRegistration = PlaylistsForeign;
-#endif
-
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_BOOKMARKS)
-using BookmarksRegistration = BookmarksRustForeign;
-#else
-using BookmarksRegistration = BookmarksForeign;
-#endif
-
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_RADIO)
-using RadioRegistration = RadioRustForeign;
-#else
-using RadioRegistration = RadioForeign;
-#endif
-
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_LISTENINGSTATS)
-using ListeningStatsRegistration = ListeningStatsRustForeign;
-#else
-using ListeningStatsRegistration = ListeningStatsForeign;
-#endif
-
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SCROBBLER)
-using ScrobblerRegistration = ScrobblerRustForeign;
-#else
-using ScrobblerRegistration = ScrobblerForeign;
-#endif
-
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SLEEPTIMER)
-using SleepTimerRegistration = SleepTimerRustForeign;
-#else
-using SleepTimerRegistration = SleepTimerForeign;
-#endif
-
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_LYRICS)
-using LyricsRegistration = LyricsRustForeign;
-#else
-using LyricsRegistration = LyricsForeign;
-#endif
-
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_TRAYICON)
-using TrayIconRegistration = TrayRustForeign;
-#else
-using TrayIconRegistration = TrayIconForeign;
-#endif
-
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GLOBALSHORTCUTS)
-using GlobalShortcutsRegistration = GlobalShortcutsRustForeign;
-#else
-using GlobalShortcutsRegistration = GlobalShortcutsForeign;
-#endif
-
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_DYNAMICTHEME)
-using DynamicThemeRegistration = DynamicThemeRustForeign;
-#else
-using DynamicThemeRegistration = DynamicThemeForeign;
-#endif
-
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SEARCH)
-using SearchRegistration = SearchRustForeign;
-#else
-using SearchRegistration = SearchForeign;
-#endif
-
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GROUPTEXT)
-using GroupTextRegistration = GroupTextRustForeign;
-#else
-using GroupTextRegistration = GroupTextForeign;
-#endif
-
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_APPSETTINGS)
-using AppSettingsRegistration = AppSettingsRustForeign;
-#else
-using AppSettingsRegistration = AppSettingsForeign;
-#endif
-
-/// The types that a Rust class implements in this build. PlayHistoryModel is a Rust class in both modes.
+/// The types that a Rust class implements.
 QSet<QString> rustTypes()
 {
-    QSet<QString> names{QStringLiteral("PlayHistoryModel")};
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SESSION)
-    names.insert(QStringLiteral("Session"));
-#endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_APPSHORTCUTS)
-    names.insert(QStringLiteral("AppShortcuts"));
-#endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_LIBRARYMODEL)
-    names.insert(QStringLiteral("LibraryModel"));
-#endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_HOMEALBUMLIST)
-    names.insert(QStringLiteral("HomeAlbumList"));
-#endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_ARTISTINFOSOURCE)
-    names.insert(QStringLiteral("ArtistInfoSource"));
-#endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_LIBRARYSERVICE)
-    names.insert(QStringLiteral("LibraryService"));
-#endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_PLAYBACK)
-    names.insert(QStringLiteral("Playback"));
-#endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_PLAYBACKCONTROLLER)
-    names.insert(QStringLiteral("PlaybackController"));
-#endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_EQUALIZER)
-    names.insert(QStringLiteral("Equalizer"));
-#endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_REPLAYGAIN)
-    names.insert(QStringLiteral("ReplayGain"));
-#endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_PLAYQUEUEMODEL)
-    names.insert(QStringLiteral("PlayQueueModel"));
-#endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_QUEUESCHEDULE)
-    names.insert(QStringLiteral("QueueSchedule"));
-#endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_QUEUESHARING)
-    names.insert(QStringLiteral("QueueSharing"));
-#endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_PLAYBACKMODES)
-    names.insert(QStringLiteral("PlaybackModes"));
-#endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_ANNOTATIONS)
-    names.insert(QStringLiteral("Annotations"));
-#endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_OFFLINE)
-    names.insert(QStringLiteral("OfflineController"));
-#endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_OFFLINEPINSMODEL)
-    names.insert(QStringLiteral("OfflinePinsModel"));
-#endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_OFFLINEMODE)
-    names.insert(QStringLiteral("OfflineMode"));
-#endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_WRITEQUEUE)
-    names.insert(QStringLiteral("WriteQueue"));
-#endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_PLAYLISTS)
-    names.insert(QStringLiteral("Playlists"));
-#endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_BOOKMARKS)
-    names.insert(QStringLiteral("Bookmarks"));
-#endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_RADIO)
-    names.insert(QStringLiteral("RadioStations"));
-#endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_LISTENINGSTATS)
-    names.insert(QStringLiteral("ListeningStats"));
-#endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SCROBBLER)
-    names.insert(QStringLiteral("Scrobbler"));
-#endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SLEEPTIMER)
-    names.insert(QStringLiteral("SleepTimer"));
-#endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_LYRICS)
-    names.insert(QStringLiteral("LyricsController"));
-#endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_TRAYICON)
-    names.insert(QStringLiteral("TrayIcon"));
-#endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GLOBALSHORTCUTS)
-    names.insert(QStringLiteral("GlobalShortcuts"));
-#endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_APPSHORTCUTS)
-    names.insert(QStringLiteral("AppShortcuts"));
-#endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SEARCH)
-    names.insert(QStringLiteral("Search"));
-#endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_DISCORD)
-    names.insert(QStringLiteral("DiscordController"));
-#endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_VISUALISER)
-    names.insert(QStringLiteral("VisualiserController"));
-#endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_VISUALISERITEM)
-    names.insert(QStringLiteral("VisualiserItem"));
-#endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_DYNAMICTHEME)
-    names.insert(QStringLiteral("DynamicTheme"));
-#endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_APPSETTINGS)
-    names.insert(QStringLiteral("AppSettings"));
-#endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_STREAMFORMAT)
-    names.insert(QStringLiteral("StreamFormat"));
-#endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_SORTOPTIONS)
-    names.insert(QStringLiteral("SortOptions"));
-#endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GROUPPLAYBACK)
-    names.insert(QStringLiteral("GroupPlayback"));
-#endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GROUPBROWSER)
-    names.insert(QStringLiteral("GroupBrowser"));
-#endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GROUPNOTIFIER)
-    names.insert(QStringLiteral("GroupNotifier"));
-#endif
-#if ARAEPLAY_UI_RUST && defined(ARAEPLAY_RUST_GROUPTEXT)
-    names.insert(QStringLiteral("GroupText"));
-#endif
-    return names;
+    return {
+        QStringLiteral("PlayHistoryModel"),
+        QStringLiteral("Session"),
+        QStringLiteral("AppShortcuts"),
+        QStringLiteral("LibraryModel"),
+        QStringLiteral("HomeAlbumList"),
+        QStringLiteral("ArtistInfoSource"),
+        QStringLiteral("LibraryService"),
+        QStringLiteral("Playback"),
+        QStringLiteral("PlaybackController"),
+        QStringLiteral("Equalizer"),
+        QStringLiteral("ReplayGain"),
+        QStringLiteral("PlayQueueModel"),
+        QStringLiteral("QueueSchedule"),
+        QStringLiteral("QueueSharing"),
+        QStringLiteral("PlaybackModes"),
+        QStringLiteral("Annotations"),
+        QStringLiteral("OfflineController"),
+        QStringLiteral("OfflinePinsModel"),
+        QStringLiteral("OfflineMode"),
+        QStringLiteral("WriteQueue"),
+        QStringLiteral("Playlists"),
+        QStringLiteral("Bookmarks"),
+        QStringLiteral("RadioStations"),
+        QStringLiteral("ListeningStats"),
+        QStringLiteral("Scrobbler"),
+        QStringLiteral("SleepTimer"),
+        QStringLiteral("LyricsController"),
+        QStringLiteral("TrayIcon"),
+        QStringLiteral("GlobalShortcuts"),
+        QStringLiteral("Search"),
+        QStringLiteral("DiscordController"),
+        QStringLiteral("VisualiserController"),
+        QStringLiteral("VisualiserItem"),
+        QStringLiteral("DynamicTheme"),
+        QStringLiteral("AppSettings"),
+        QStringLiteral("StreamFormat"),
+        QStringLiteral("SortOptions"),
+        QStringLiteral("GroupPlayback"),
+        QStringLiteral("GroupBrowser"),
+        QStringLiteral("GroupNotifier"),
+        QStringLiteral("GroupText"),
+    };
 }
 } // namespace
 
@@ -360,27 +117,12 @@ private:
     QTemporaryDir m_data;
     QTemporaryDir m_cache;
     QTemporaryDir m_config;
-#if ARAEPLAY_UI_RUST
     Rust::AppShortcuts *m_appShortcuts = nullptr;
     std::unique_ptr<Rust::OfflineController> m_offlineController;
     std::unique_ptr<Rust::Bookmarks> m_bookmarks;
     std::unique_ptr<Rust::RadioStations> m_radio;
     std::unique_ptr<Rust::GlobalShortcuts> m_shortcuts;
     std::unique_ptr<Rust::GroupBrowser> m_browser;
-#else
-    MemoryCredentialStore m_credentials;
-    FakeBrowserBackend m_browserBackend;
-    std::unique_ptr<Session> m_session;
-    std::unique_ptr<Playback> m_playback;
-    std::unique_ptr<OfflineManager> m_offline;
-    std::unique_ptr<AppSettings> m_settings;
-    std::unique_ptr<AppShortcuts> m_appShortcuts;
-    std::unique_ptr<OfflineController> m_offlineController;
-    std::unique_ptr<Bookmarks> m_bookmarks;
-    std::unique_ptr<RadioStations> m_radio;
-    std::unique_ptr<GlobalShortcuts> m_shortcuts;
-    std::unique_ptr<GroupBrowser> m_browser;
-#endif
     QList<Entry> m_entries;
 
     static QString contractDir()
@@ -396,51 +138,50 @@ private:
     QList<Entry> makeEntries()
     {
         QList<Entry> entries{
-        ENTRY(Session, SessionRegistration),
+        ENTRY(Session, BackendForeign),
         ENTRY(LibraryModel, LibraryModelForeign),
         ENTRY(HomeAlbumList, HomeAlbumListForeign),
         ENTRY(ArtistInfoSource, ArtistInfoSourceForeign),
         ENTRY(PlayHistoryModel, PlayHistoryModelForeign),
         ENTRY(LibraryService, LibraryServiceForeign),
-        ENTRY(Playback, PlaybackRegistration),
+        ENTRY(Playback, PlaybackRustForeign),
         ENTRY(PlaybackController, PlaybackControllerForeign),
         ENTRY(Equalizer, EqualizerForeign),
         ENTRY(ReplayGain, ReplayGainForeign),
-        ENTRY(PlayQueueModel, PlayQueueModelRegistration),
+        ENTRY(PlayQueueModel, PlayQueueModelRustForeign),
         ENTRY(QueueSchedule, QueueScheduleForeign),
         ENTRY(QueueSharing, QueueSharingForeign),
-        ENTRY(PlaybackModes, PlaybackModesRegistration),
-        ENTRY(Annotations, AnnotationsRegistration),
-        ENTRY(OfflineController, OfflineRegistration),
-        ENTRY(OfflinePinsModel, OfflinePinsModelRegistration),
+        ENTRY(PlaybackModes, PlaybackModesRustForeign),
+        ENTRY(Annotations, AnnotationsRustForeign),
+        ENTRY(OfflineController, OfflineRustForeign),
+        ENTRY(OfflinePinsModel, OfflinePinsModelRustForeign),
         ENTRY(OfflineMode, OfflineModeForeign),
         ENTRY(WriteQueue, WriteQueueForeign),
-        ENTRY(Playlists, PlaylistsRegistration),
-        ENTRY(Bookmarks, BookmarksRegistration),
-        ENTRY(RadioStations, RadioRegistration),
-        ENTRY(ListeningStats, ListeningStatsRegistration),
-        ENTRY(Scrobbler, ScrobblerRegistration),
-        ENTRY(SleepTimer, SleepTimerRegistration),
-        ENTRY(LyricsController, LyricsRegistration),
-        ENTRY(TrayIcon, TrayIconRegistration),
-        ENTRY(GlobalShortcuts, GlobalShortcutsRegistration),
-        ENTRY(AppShortcuts, AppShortcutsRegistration),
-        ENTRY(Search, SearchRegistration),
-        ENTRY(DiscordController, DiscordRegistration),
-        ENTRY(VisualiserController, VisualiserRegistration),
-        ENTRY(VisualiserItem, VisualiserItemRegistration),
-        ENTRY(DynamicTheme, DynamicThemeRegistration),
-        ENTRY(AppSettings, AppSettingsRegistration),
+        ENTRY(Playlists, PlaylistsRustForeign),
+        ENTRY(Bookmarks, BookmarksRustForeign),
+        ENTRY(RadioStations, RadioRustForeign),
+        ENTRY(ListeningStats, ListeningStatsRustForeign),
+        ENTRY(Scrobbler, ScrobblerRustForeign),
+        ENTRY(SleepTimer, SleepTimerRustForeign),
+        ENTRY(LyricsController, LyricsRustForeign),
+        ENTRY(TrayIcon, TrayRustForeign),
+        ENTRY(GlobalShortcuts, GlobalShortcutsRustForeign),
+        ENTRY(AppShortcuts, AppShortcutsRustForeign),
+        ENTRY(Search, SearchRustForeign),
+        ENTRY(DiscordController, DiscordRustForeign),
+        ENTRY(VisualiserController, VisualiserRustForeign),
+        ENTRY(VisualiserItem, VisualiserItemRustForeign),
+        ENTRY(DynamicTheme, DynamicThemeRustForeign),
+        ENTRY(AppSettings, AppSettingsRustForeign),
         ENTRY(StreamFormat, StreamFormatForeign),
         ENTRY(SortSpec, SortSpecForeign),
         ENTRY(SortOptions, SortOptionsForeign),
         ENTRY(GroupPlayback, GroupPlaybackForeign),
         ENTRY(GroupBrowser, GroupBrowserForeign),
-        ENTRY(GroupNotifier, GroupNotifierRegistration),
-        ENTRY(GroupText, GroupTextRegistration),
+        ENTRY(GroupNotifier, GroupNotifierRustForeign),
+        ENTRY(GroupText, GroupTextRustForeign),
         // The value type of the group mode: the class itself holds the registration.
         {QStringLiteral("GroupModeValues"), &GroupModeValues::staticMetaObject, &GroupModeValues::staticMetaObject, nullptr},
-#if ARAEPLAY_UI_RUST
         // Types that QML reaches through a property of another type. They have no registration of their own.
         {QStringLiteral("SongLinks"), nullptr, &Rust::SongLinks::staticMetaObject, nullptr},
         {QStringLiteral("LyricsModel"), nullptr, &Rust::LyricsModel::staticMetaObject, nullptr},
@@ -475,42 +216,6 @@ private:
             {QStringLiteral("GroupQueueModel"), [] { return rolesOfModel(Rust::GroupQueueModel()); }},
             {QStringLiteral("GroupSuggestionsModel"), [] { return rolesOfModel(Rust::GroupSuggestionsModel()); }},
         };
-#else
-        // Types that QML reaches through a property of another type. They have no registration of their own.
-        {QStringLiteral("SongLinks"), nullptr, &SongLinks::staticMetaObject, nullptr},
-        {QStringLiteral("LyricsModel"), nullptr, &LyricsModel::staticMetaObject, nullptr},
-        {QStringLiteral("GroupMembersModel"), nullptr, &GroupMembersModel::staticMetaObject, nullptr},
-        {QStringLiteral("GroupQueueModel"), nullptr, &GroupQueueModel::staticMetaObject, nullptr},
-        {QStringLiteral("GroupSuggestionsModel"), nullptr, &GroupSuggestionsModel::staticMetaObject, nullptr},
-        };
-        // Only a model needs an object: the roles of the rows come from the object. The other members come from the class.
-        const QHash<QString, std::function<QJsonValue()>> roles{
-            {QStringLiteral("LibraryModel"),
-             [] {
-                 // The roles of the rows are the properties of the record of the entity.
-                 QJsonObject byEntity;
-                 for (const char *entity : {"album", "artist", "song", "genre", "playlist"}) {
-                     LibraryModel model;
-                     model.setEntity(QString::fromLatin1(entity));
-                     byEntity.insert(QString::fromLatin1(entity), dumpRoles(model));
-                 }
-                 return QJsonValue(byEntity);
-             }},
-            {QStringLiteral("HomeAlbumList"), [] { return rolesOfModel(HomeAlbumList()); }},
-            {QStringLiteral("PlayHistoryModel"), [] { return rolesOfModel(PlayHistoryModel()); }},
-            {QStringLiteral("PlayQueueModel"), [] { return rolesOfModel(PlayQueueModel()); }},
-            {QStringLiteral("OfflinePinsModel"), [this] { return rolesOfModel(*m_offlineController->pins()); }},
-            {QStringLiteral("Bookmarks"), [this] { return rolesOfModel(*m_bookmarks); }},
-            {QStringLiteral("RadioStations"), [this] { return rolesOfModel(*m_radio); }},
-            {QStringLiteral("GlobalShortcuts"), [this] { return rolesOfModel(*m_shortcuts); }},
-            {QStringLiteral("AppShortcuts"), [this] { return rolesOfModel(*m_appShortcuts); }},
-            {QStringLiteral("GroupBrowser"), [this] { return rolesOfModel(*m_browser); }},
-            {QStringLiteral("LyricsModel"), [] { return rolesOfModel(LyricsModel()); }},
-            {QStringLiteral("GroupMembersModel"), [] { return rolesOfModel(GroupMembersModel()); }},
-            {QStringLiteral("GroupQueueModel"), [] { return rolesOfModel(GroupQueueModel()); }},
-            {QStringLiteral("GroupSuggestionsModel"), [] { return rolesOfModel(GroupSuggestionsModel()); }},
-        };
-#endif
         for (Entry &entry : entries) {
             entry.roles = roles.value(entry.name);
         }
@@ -537,25 +242,12 @@ private Q_SLOTS:
         KLocalizedString::setApplicationDomain("araeplay");
         // The objects are made like UiFixture makes them. No object starts a session, a player, or a connection.
         const QString config = m_config.filePath(QStringLiteral("araeplayrc"));
-#if ARAEPLAY_UI_RUST
         m_appShortcuts = Shim::makeAppShortcuts(KSharedConfig::openConfig(config, KConfig::SimpleConfig), this);
         m_offlineController = std::make_unique<Rust::OfflineController>();
         m_bookmarks = std::make_unique<Rust::Bookmarks>();
         m_radio = std::make_unique<Rust::RadioStations>();
         m_shortcuts = std::make_unique<Rust::GlobalShortcuts>();
         m_browser = std::make_unique<Rust::GroupBrowser>();
-#else
-        m_session = std::make_unique<Session>(m_data.path(), m_cache.path(), &m_credentials);
-        m_playback = std::make_unique<Playback>(m_session.get());
-        m_offline = std::make_unique<OfflineManager>(m_session->transport());
-        m_settings = std::make_unique<AppSettings>(KSharedConfig::openConfig(config, KConfig::SimpleConfig));
-        m_appShortcuts = std::make_unique<AppShortcuts>(KSharedConfig::openConfig(config, KConfig::SimpleConfig));
-        m_offlineController = std::make_unique<OfflineController>(m_session.get(), m_offline.get(), m_settings.get());
-        m_bookmarks = std::make_unique<Bookmarks>(m_session.get(), m_playback.get());
-        m_radio = std::make_unique<RadioStations>(m_session.get(), m_playback.get());
-        m_shortcuts = std::make_unique<GlobalShortcuts>(std::make_unique<FakeShortcutRegistry>(true), m_playback->controller());
-        m_browser = std::make_unique<GroupBrowser>(&m_browserBackend);
-#endif
         m_entries = makeEntries();
     }
 
@@ -566,13 +258,6 @@ private Q_SLOTS:
         m_radio.reset();
         m_bookmarks.reset();
         m_offlineController.reset();
-#if !ARAEPLAY_UI_RUST
-        m_appShortcuts.reset();
-        m_settings.reset();
-        m_offline.reset();
-        m_playback.reset();
-        m_session.reset();
-#endif
     }
 
     /// The omit and add file of a type. An empty object when the type has no file.

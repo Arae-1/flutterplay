@@ -3,20 +3,12 @@
 // One test device is a second playback object in the same process. The two devices talk through localhost.
 #include "uifixture.h"
 
-#if !ARAEPLAY_UI_RUST
-#include "group/discoveryrecord.h"
-#include "group/groupbrowser.h"
-#include "group/groupplayback.h"
-#include "ui/glue/groupnotifier.h"
-#include "ui/glue/grouptext.h"
-#else
 #include "araeplay_desktop/src/group_playback.cxxqt.h"
 #include "araeplay_desktop/src/group_queue_model.cxxqt.h"
 #include "araeplay_desktop/src/testing.cxx.h"
 #include "groupdevice.h"
 #include "ui/shim/groupmeta.h"
 #include "ui/shim/groupmode.h"
-#endif
 
 #include <KConfigGroup>
 #include <KIconTheme>
@@ -44,7 +36,6 @@ using namespace Araeplay;
 
 namespace
 {
-#if ARAEPLAY_UI_RUST
 using GroupRole = GroupPlaybackEnums::Role;
 constexpr int kGroupNoticeIntervalMs = 1000;
 
@@ -70,47 +61,6 @@ struct Peer {
     Testing::CppDevice device;
     Testing::CppDevice::PlaybackProxy &playback = device.playback;
 };
-#else
-using GroupRole = GroupPlayback::Role;
-constexpr int kGroupNoticeIntervalMs = GroupNotifier::kIntervalMs;
-
-/// The second device of a test: a session and a playback object that have no window.
-struct Peer {
-    Peer(const QTemporaryDir &directory, Testing::FakeNavidrome &server)
-        : session(directory.filePath(QStringLiteral("data")), directory.filePath(QStringLiteral("cache")), &credentials)
-        , playback(&session)
-        , fakeServer(server)
-    {
-        playback.setGroupDiscovery(&publisher, &browserBackend);
-    }
-
-    bool start()
-    {
-        MpvPlayer::Options options;
-        options.audioOutput = QStringLiteral("null");
-        if (!playback.initialize(options)) {
-            return false;
-        }
-        session.start();
-        session.connectToServer(QStringLiteral("Peer"), fakeServer.url().toString(), fakeServer.user, fakeServer.password);
-        session.confirmPlainHttp();
-        return QTest::qWaitFor([this]() { return session.state() == Session::Ready; }, 15'000)
-            && QTest::qWaitFor([this]() { return !session.isSyncing(); }, 30'000);
-    }
-
-    GroupPlayback *group() const
-    {
-        return playback.group();
-    }
-
-    Testing::MemoryCredentialStore credentials;
-    Testing::FakePublisher publisher;
-    Testing::FakeBrowserBackend browserBackend;
-    Session session;
-    Playback playback;
-    Testing::FakeNavidrome &fakeServer;
-};
-#endif
 
 Song makeSong(int number)
 {
@@ -122,24 +72,7 @@ Song makeSong(int number)
     return song;
 }
 
-#if !ARAEPLAY_UI_RUST
-[[maybe_unused]] Discovery::TxtMap record(const QString &name, int members, bool locked, int version = Discovery::recordVersion)
-{
-    Discovery::GroupRecord groupRecord;
-    groupRecord.version = version;
-    groupRecord.name = name;
-    groupRecord.groupId = QByteArray(16, char(members));
-    groupRecord.memberCount = members;
-    groupRecord.locked = locked;
-    return Discovery::toTxt(groupRecord).value();
-}
-#endif
-
-#if ARAEPLAY_UI_RUST
 using TypedGroup = Rust::GroupPlayback;
-#else
-using TypedGroup = GroupPlayback;
-#endif
 
 /// The group of the window, as a QObject. The C++ object and the Rust object have the same properties and invokable methods, so the
 /// test reads them through the meta object. The members that differ between the two objects are written in this class only.
@@ -228,11 +161,7 @@ public:
     /// that the Rust object does not map to the host control mode.
     bool host(const QString &groupName, const QString &displayName, GroupMode mode, quint16 port = 0) const
     {
-#if ARAEPLAY_UI_RUST
         using Mode = Rust::GroupPlayback::GroupPlaybackGroupMode;
-#else
-        using Mode = GroupMode;
-#endif
         return static_cast<TypedGroup *>(m_object)->host(groupName, displayName, static_cast<Mode>(static_cast<int>(mode)), port);
     }
     void join(const QString &address, quint16 port, const QString &key, const QString &name) const
@@ -249,28 +178,16 @@ public:
     }
     void add(const Song &song) const
     {
-#if ARAEPLAY_UI_RUST
         static_cast<TypedGroup *>(m_object)->add(QVariant::fromValue(song));
-#else
-        static_cast<TypedGroup *>(m_object)->add(song);
-#endif
     }
     void suggest(const Song &song) const
     {
-#if ARAEPLAY_UI_RUST
         static_cast<TypedGroup *>(m_object)->suggest(QVariant::fromValue(song));
-#else
-        static_cast<TypedGroup *>(m_object)->suggest(song);
-#endif
     }
-    /// The name of the first member of the group. The C++ object has the state; the Rust object has a plain accessor of its state.
+    /// The name of the first member of the group.
     QString firstMemberName() const
     {
-#if ARAEPLAY_UI_RUST
         return static_cast<TypedGroup *>(m_object)->firstMemberName();
-#else
-        return static_cast<TypedGroup *>(m_object)->state().members.first().name;
-#endif
     }
 
 private:
@@ -323,25 +240,17 @@ private:
 /// The item id of a row of the queue of the group. The C++ model has the method. The Rust model has it as an invokable method.
 quint64 itemIdAt(QAbstractItemModel *model, int row)
 {
-#if ARAEPLAY_UI_RUST
     if (auto *queue = qobject_cast<Rust::GroupQueueModel *>(model)) {
         return queue->itemIdAt(row);
     }
-#else
-    if (auto *queue = qobject_cast<GroupQueueModel *>(model)) {
-        return queue->itemIdAt(row);
-    }
-#endif
     // Neither model: the next check of the test fails.
     return 0;
 }
 
-#if ARAEPLAY_UI_RUST
 quint64 itemIdAt(Testing::CppDevice::QueueProxy *model, int row)
 {
     return model ? model->itemIdAt(row) : 0;
 }
-#endif
 
 /// The song that the playback object of the window plays now.
 Song currentSongOf(UiFixture &fixture)
@@ -361,7 +270,6 @@ QString queueTitleAt(UiFixture &fixture, int row)
 void addGroupToNetwork(UiFixture &fixture, const QString &key, const QString &hostName, const QHostAddress &address, quint16 port, const QString &name,
                        int members, bool locked, int version)
 {
-#if ARAEPLAY_UI_RUST
     Q_UNUSED(fixture)
     const QStringList fields{key,
                              name,
@@ -373,20 +281,13 @@ void addGroupToNetwork(UiFixture &fixture, const QString &key, const QString &ho
                              QString::number(version)};
     const std::string row = fields.join(QLatin1Char('|')).toStdString();
     QVERIFY(Testing::group_browser_find(::rust::Str(row)));
-#else
-    fixture.browserBackend.add({key, hostName, {address}, port, record(name, members, locked, version)});
-#endif
 }
 
 /// True while the search of the groups on the network runs.
 bool browserRunning(UiFixture &fixture)
 {
-#if ARAEPLAY_UI_RUST
     Q_UNUSED(fixture)
     return Testing::group_browser_running();
-#else
-    return fixture.browserBackend.running;
-#endif
 }
 
 } // namespace
@@ -648,11 +549,7 @@ private Q_SLOTS:
         QTRY_VERIFY(visible(window, "joinGroupButton"));
 
         const QHostAddress address(QStringLiteral("127.0.0.1"));
-#if ARAEPLAY_UI_RUST
         constexpr int kRecordVersion = 3;
-#else
-        constexpr int kRecordVersion = Discovery::recordVersion;
-#endif
         addGroupToNetwork(fixture, QStringLiteral("a"), QStringLiteral("alpha.local"), address, 4001, QStringLiteral("Open group"), 2, false, kRecordVersion);
         addGroupToNetwork(fixture, QStringLiteral("b"), QStringLiteral("beta.local"), address, 4002, QStringLiteral("Closed group"), 3, true, kRecordVersion);
         addGroupToNetwork(fixture, QStringLiteral("c"), QStringLiteral("gamma.local"), address, 4003, QStringLiteral("Future group"), 1, false, 99);
@@ -765,18 +662,11 @@ private Q_SLOTS:
 
     void theTextsForTheErrorsAreInOnePlace()
     {
-#if ARAEPLAY_UI_RUST
         using Error = GroupGuest::Error;
         Rust::GroupText groupText;
         auto errorText = [&groupText](int value) { return groupText.error(value); };
         auto reconnectingText = [&groupText]() { return groupText.reconnecting(); };
         auto refusalText = [&groupText](int result, const QString &winner) { return groupText.refusal(result, winner); };
-#else
-        using Error = GroupGuestTransport::Error;
-        auto errorText = [](int value) { return GroupText::error(value); };
-        auto reconnectingText = []() { return GroupText::reconnecting(); };
-        auto refusalText = [](int result, const QString &winner) { return GroupText::refusal(result, winner); };
-#endif
         QStringList seen;
         for (Error error : {Error::WrongKey, Error::HostFull, Error::Kicked, Error::SessionEnded, Error::ConnectionLost, Error::HandshakeTimeout,
                             Error::VersionMismatch, Error::HostBusy, Error::JoinClosed, Error::HandshakeFailed, Error::HostUnreachable}) {
@@ -1108,11 +998,7 @@ private Q_SLOTS:
         const auto recordLinks = [&]() {
             clickableAtChange.append(artist->property("linked").toBool() || album->property("linked").toBool());
         };
-#if ARAEPLAY_UI_RUST
         connect(fixture.playback.getController(), &Rust::PlaybackController::currentSongInfoChanged, &guard, recordLinks);
-#else
-        connect(fixture.playback.controller(), &PlaybackController::currentSongInfoChanged, &guard, recordLinks);
-#endif
         // The first song of the group is the current song after the join.
         QVERIFY(joinPeer(fixture, peer, QStringLiteral("Robin")));
         QTRY_COMPARE(group->queue()->rowCount(), 3);

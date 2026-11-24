@@ -2,10 +2,6 @@
 // Tests of the playlist interface: the tabs, the dialogs, the menus, and the song actions.
 #include "uifixture.h"
 
-#if !ARAEPLAY_UI_RUST
-#include "core/queue/queuecode.h"
-#endif
-
 #include <KIconTheme>
 #include <KLocalizedString>
 
@@ -320,7 +316,6 @@ private Q_SLOTS:
         invoke(fixture.playlistsObject(), "copyCode", QStringLiteral("p1"));
         QTRY_VERIFY(QGuiApplication::clipboard()->text().startsWith(QLatin1String("araeplay-playlist:1:")));
         const QString code = QGuiApplication::clipboard()->text();
-#if ARAEPLAY_UI_RUST
         const std::string rawCode = code.toStdString();
         QVERIFY(Testing::queue_code_decode_ok(::rust::Str(rawCode)));
         const auto rawName = Testing::queue_code_decode_name(::rust::Str(rawCode));
@@ -330,12 +325,6 @@ private Q_SLOTS:
             decodedIds.append(QString::fromUtf8(id.data(), static_cast<qsizetype>(id.size())));
         }
         QCOMPARE(decodedIds, (QStringList{QStringLiteral("s0-0-1"), QStringLiteral("s0-0-0")}));
-#else
-        const QueueCode::Decoded decoded = QueueCode::decode(code);
-        QVERIFY(decoded.ok());
-        QCOMPARE(decoded.name, QStringLiteral("Favourites mix"));
-        QCOMPARE(decoded.ids, (QStringList{QStringLiteral("s0-0-1"), QStringLiteral("s0-0-0")}));
-#endif
 
         QVERIFY(QMetaObject::invokeMethod(window, "openPlaylistsPage", Q_ARG(bool, false)));
         QObject *page = window->property("pageStack").value<QObject *>()->property("currentItem").value<QObject *>();

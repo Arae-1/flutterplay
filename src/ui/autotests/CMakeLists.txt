@@ -55,6 +55,7 @@ target_compile_definitions(tst_sortoptions_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${C
 
 # The port of tst_offlineerrortext: the texts of the offline cache from the Rust rules (S25).
 araeplay_add_ui_test(tst_offlineerrortext_rs)
+araeplay_add_ui_test(tst_offlinesettingsstore_rs)
 
 # The port of tst_offlinecontroller to the Rust objects OfflineController and OfflinePinsModel (crate araeplay_desktop, src/offline.rs), with their contracts.
 araeplay_add_ui_test(tst_offlinecontroller_rs)
@@ -76,6 +77,11 @@ target_compile_definitions(tst_appshortcuts_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${
 # The port of tst_appsettings to the Rust object AppSettings (crate araeplay_desktop, src/app_settings.rs), and its contract.
 araeplay_add_ui_test(tst_appsettings_rs)
 target_compile_definitions(tst_appsettings_rs PRIVATE ARAEPLAY_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contracts")
+
+# The cross test of KConfig and the Rust settings objects (rust/crates/araeplay-settings/tests/golden).
+araeplay_add_ui_test(tst_settingsgolden_rs)
+target_compile_definitions(tst_settingsgolden_rs PRIVATE
+    ARAEPLAY_SETTINGS_GOLDEN_DIR="${CMAKE_SOURCE_DIR}/rust/crates/araeplay-settings/tests/golden")
 
 # The test of the Rust object PlaybackModes (crate araeplay_desktop, src/playback_modes.rs), with its contract.
 araeplay_add_ui_test(tst_playbackmodes_rs)

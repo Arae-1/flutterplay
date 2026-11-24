@@ -7,6 +7,8 @@
 #include <QString>
 #include <QVariant>
 
+#include <cstdint>
+
 namespace Araeplay::Shim
 {
 QVariant recordAlbum(const QMap<QString, QVariant> &fields);
@@ -15,4 +17,13 @@ QVariant recordSong(const QMap<QString, QVariant> &fields);
 QVariant recordGenre(const QMap<QString, QVariant> &fields);
 QVariant recordPlaylist(const QMap<QString, QVariant> &fields);
 QVariant recordStreamInfo(const QMap<QString, QVariant> &fields);
+
+/// The local date of a time as "yyyy-MM-dd".
+QString dayKey(std::int64_t playedAtMs);
+
+/// The text of a day heading: "Today", "Yesterday", or the date.
+QString dayLabel(const QString &dayKey);
+
+/// A Song gadget as a QVariant, including non-Q_PROPERTY ReplayGain fields.
+QVariant songVariant(const QMap<QString, QVariant> &fields);
 } // namespace Araeplay::Shim

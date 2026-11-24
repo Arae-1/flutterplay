@@ -3,12 +3,7 @@
 // // on the offscreen platform. A test acts as the user does: clicks on the strip and presses keys. No test uses a real server.
 #include "uifixture.h"
 
-#if !ARAEPLAY_UI_RUST
-#include "core/theme/hct.h"
-#include "ui/glue/visualiseritem.h"
-#else
 #include "araeplay_desktop/src/testing.cxx.h"
-#endif
 
 #include <KIconTheme>
 #include <KLocalizedString>
@@ -91,7 +86,6 @@ BarGeometry barGeometry(QQuickWindow *window)
             sceneRect(window, QStringLiteral("volumeSlider"))};
 }
 
-#if ARAEPLAY_UI_RUST
 // The Rust objects. The drawing item is the Rust item, and the colour mode is the enum of the Rust class.
 using Drawing = Rust::VisualiserItem;
 constexpr int kCustomColourMode = static_cast<int>(Rust::VisualiserController::VisualiserControllerColourMode::CustomColour);
@@ -117,31 +111,6 @@ QList<QPointF> trianglePointsOf(Drawing *drawing)
     }
     return points;
 }
-#else
-// The C++ objects.
-using Drawing = VisualiserItem;
-constexpr int kCustomColourMode = static_cast<int>(VisualiserController::CustomColour);
-
-/// A frame with one loud band. The other bands have no sound.
-AnalysisFrame loudFrame()
-{
-    AnalysisFrame frame = AnalysisFrame::silent();
-    frame.bandDb[10] = -20.0F;
-    frame.minimum = -0.5F;
-    frame.maximum = 0.5F;
-    return frame;
-}
-
-/// The vertices of the triangles of the picture, as points.
-QList<QPointF> trianglePointsOf(Drawing *drawing)
-{
-    QList<QPointF> points;
-    for (const auto &vertex : drawing->triangles()) {
-        points.append(QPointF(vertex.x, vertex.y));
-    }
-    return points;
-}
-#endif
 
 } // namespace
 
@@ -214,11 +183,7 @@ private Q_SLOTS:
         QVERIFY(!strip->isVisible());
         QTest::qWait(300);
         QVERIFY(!run.fixture.visualiser->filterActive());
-#if ARAEPLAY_UI_RUST
         QVERIFY(!Testing::core_analysis_enabled());
-#else
-        QVERIFY(!run.fixture.playback.player()->analysisEnabled());
-#endif
         QVERIFY(!run.fixture.visualiser->running());
         QVERIFY(!Testing::prop<bool>(run.visualiserObject(), "watching"));
     }
@@ -354,11 +319,7 @@ private Q_SLOTS:
         const QColor background = run.evaluate(QStringLiteral("Kirigami.Theme.backgroundColor")).value<QColor>();
         const QColor drawn = item->property("color").value<QColor>();
         auto contrastRatio = [](const QColor &a, const QColor &b) -> double {
-#if ARAEPLAY_UI_RUST
             return Testing::theme_contrast_ratio(a.rgb(), b.rgb());
-#else
-            return ColorScience::contrastRatio(a.rgb(), b.rgb());
-#endif
         };
         QVERIFY(contrastRatio(drawn, background) >= 3.0);
         if (contrastRatio(highlight, background) >= 3.0) {
@@ -391,11 +352,7 @@ private Q_SLOTS:
         const QColor after = item->property("color").value<QColor>();
         QVERIFY2(after != before, qPrintable(before.name() + QStringLiteral(" ") + after.name()));
         const QColor background = run.evaluate(QStringLiteral("Kirigami.Theme.backgroundColor")).value<QColor>();
-#if ARAEPLAY_UI_RUST
         QVERIFY(Testing::theme_contrast_ratio(after.rgb(), background.rgb()) >= 3.0);
-#else
-        QVERIFY(ColorScience::contrastRatio(after.rgb(), background.rgb()) >= 3.0);
-#endif
     }
 
     void hidingTheWindowRemovesTheFilter()
@@ -474,7 +431,9 @@ private Q_SLOTS:
         for (int step = 0; step < 20; ++step) {
             run.fixture.visualiser->applyFrame(frame, 0.033);
         }
-        for (int style = 0; style < kVisualiserStyleCount; ++style) {
+        const int styleCount = static_cast<int>(run.fixture.visualiser->styleNamesValue().size());
+        QVERIFY(styleCount > 0);
+        for (int style = 0; style < styleCount; ++style) {
             run.fixture.visualiser->setStyle(style);
             QTRY_COMPARE(Testing::prop<int>(drawing, "style"), style);
             const QList<QPointF> triangles = trianglePointsOf(drawing);

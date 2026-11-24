@@ -4,11 +4,7 @@
 // No test uses a real server.
 #include "uifixture.h"
 
-#if !ARAEPLAY_UI_RUST
-#include "core/theme/hct.h"
-#else
 #include "araeplay_desktop/src/testing.cxx.h"
-#endif
 
 #include <KIconTheme>
 #include <KLocalizedString>
@@ -29,11 +25,7 @@
 #include <cmath>
 
 using namespace Araeplay;
-#if ARAEPLAY_UI_RUST
 using TestDynamicColors = Testing::DynamicColors;
-#else
-using TestDynamicColors = Araeplay::DynamicColors;
-#endif
 using Contrast = TestDynamicColors::Contrast;
 
 namespace
@@ -141,7 +133,6 @@ private:
     /// desktop draws a slider with a mix of the accent colour, so the exact colour is not the colour of the scheme.
     static int countHue(const QImage &image, const QRect &area, const QColor &colour)
     {
-#if ARAEPLAY_UI_RUST
         const double hue = Testing::theme_hct_hue(colour.rgb());
         int count = 0;
         for (int y = std::max(0, area.top()); y < std::min(image.height(), area.bottom()); ++y) {
@@ -154,18 +145,6 @@ private:
             }
         }
         return count;
-#else
-        const double hue = ColorScience::hctFromRgb(colour.rgb()).hue;
-        int count = 0;
-        for (int y = std::max(0, area.top()); y < std::min(image.height(), area.bottom()); ++y) {
-            for (int x = std::max(0, area.left()); x < std::min(image.width(), area.right()); ++x) {
-                const Hct pixel = ColorScience::hctFromRgb(image.pixelColor(x, y).rgb());
-                const double difference = std::abs(std::fmod(pixel.hue - hue + 540.0, 360.0) - 180.0);
-                count += (pixel.chroma > 12.0 && difference < 15.0) ? 1 : 0;
-            }
-        }
-        return count;
-#endif
     }
 
     struct Run {
@@ -277,11 +256,7 @@ private:
 
     static double ratio(const QColor &first, const QColor &second)
     {
-#if ARAEPLAY_UI_RUST
         return Testing::theme_contrast_ratio(first.rgb(), second.rgb());
-#else
-        return ColorScience::contrastRatio(first.rgb(), second.rgb());
-#endif
     }
 
     /// The first problem in the colours that Kirigami gives for each colour set: a colour that is not the one of the scheme, or a pair

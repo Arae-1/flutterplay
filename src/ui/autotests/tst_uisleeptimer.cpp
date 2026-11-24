@@ -3,13 +3,8 @@
 // The tests use the real QML of the application with the fake server and the fake discovery, on the offscreen platform. No test uses a real server.
 #include "uifixture.h"
 
-#if !ARAEPLAY_UI_RUST
-#include "group/groupplayback.h"
-#include "group/sessionstate.h"
-#else
 #include "groupdevice.h"
 #include "ui/shim/groupmode.h"
-#endif
 
 #include <KIconTheme>
 #include <KLocalizedString>
@@ -33,7 +28,6 @@ using Testing::prop;
 
 namespace
 {
-#if ARAEPLAY_UI_RUST
 using SleepMode = SleepTimerEnums::Mode;
 constexpr SleepMode kSleepOff = SleepTimerEnums::Off;
 constexpr SleepMode kSleepTime = SleepTimerEnums::Time;
@@ -69,58 +63,6 @@ quint16 cppOnlyGroupPort(Peer &peer)
 {
     return peer.group()->port();
 }
-#else
-using SleepMode = SleepTimer::Mode;
-constexpr SleepMode kSleepOff = SleepTimer::Off;
-constexpr SleepMode kSleepTime = SleepTimer::Time;
-constexpr SleepMode kSleepEndOfSong = SleepTimer::EndOfSong;
-constexpr SleepMode kSleepEndOfAlbum = SleepTimer::EndOfAlbum;
-constexpr SleepMode kSleepEndOfQueue = SleepTimer::EndOfQueue;
-constexpr int kDefaultSleepTimerMinutes = SleepTimer::kDefaultMinutes;
-
-/// A second device in the same process for the group availability tests.
-struct Peer {
-    Peer(const QTemporaryDir &directory, Testing::FakeNavidrome &server)
-        : session(directory.filePath(QStringLiteral("data")), directory.filePath(QStringLiteral("cache")), &credentials)
-        , playback(&session)
-        , fakeServer(server)
-    {
-        playback.setGroupDiscovery(&publisher, &browserBackend);
-    }
-
-    bool start()
-    {
-        MpvPlayer::Options options;
-        options.audioOutput = QStringLiteral("null");
-        if (!playback.initialize(options)) {
-            return false;
-        }
-        session.start();
-        session.connectToServer(QStringLiteral("Peer"), fakeServer.url().toString(), fakeServer.user, fakeServer.password);
-        session.confirmPlainHttp();
-        return QTest::qWaitFor([this]() { return session.state() == Session::Ready; }, 15'000)
-            && QTest::qWaitFor([this]() { return !session.isSyncing(); }, 30'000);
-    }
-
-    GroupPlayback *group() const
-    {
-        return playback.group();
-    }
-
-    Testing::MemoryCredentialStore credentials;
-    Testing::FakePublisher publisher;
-    Testing::FakeBrowserBackend browserBackend;
-    Session session;
-    Playback playback;
-    Testing::FakeNavidrome &fakeServer;
-};
-
-/// The port of the group of the peer. The port is no property and no invokable method, so QML cannot read it.
-quint16 cppOnlyGroupPort(Peer &peer)
-{
-    return peer.group()->port();
-}
-#endif
 } // namespace
 
 class TestUiSleepTimer : public QObject

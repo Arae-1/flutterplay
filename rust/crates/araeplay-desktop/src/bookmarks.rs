@@ -28,7 +28,7 @@ use ffi::{
 };
 
 use crate::backend::{OfflineMode as OfflineModeRust, translate};
-use crate::play_history_model::song_variant_of;
+use crate::play_history_core::song_variant_of;
 use crate::qt_support::dispatcher::subscribe;
 use crate::qt_support::variant::field_variant;
 use crate::runtime;

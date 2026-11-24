@@ -94,27 +94,19 @@ private:
     /// The settings object of the ReplayGain part is a C++ only member: QML sets the properties one by one.
     static void cppOnlyResetReplayGain(UiFixture &fixture)
     {
-#if ARAEPLAY_UI_RUST
         // The defaults of ReplayGainSettings: the mode Auto (3 in the Rust object), no preamp, no fallback gain.
         setProp(fixture.replayGainObject(), "mode", 3);
         setProp(fixture.replayGainObject(), "preampDb", 0.0);
         setProp(fixture.replayGainObject(), "fallbackDb", 0.0);
-#else
-        fixture.cppOnlyPlayback().replayGain()->setSettings({});
-#endif
     }
-    /// Play a list of songs from its first song. The C++ controller method is a C++ only member. The playback object has the same call for QML.
+    /// Play a list of songs from its first song.
     static void playSongs(UiFixture &fixture, const QList<Song> &songs)
     {
-#if ARAEPLAY_UI_RUST
         QVariantList values;
         for (const Song &song : songs) {
             values.append(QVariant::fromValue(song));
         }
         invoke(fixture.playbackObject(), "playSongList", values);
-#else
-        fixture.cppOnlyPlayback().controller()->playSongs(songs);
-#endif
     }
 
 private Q_SLOTS:
@@ -184,7 +176,6 @@ private Q_SLOTS:
         QVERIFY(barTitle->setProperty("text", shortTitle));
         // The modes that are on, and the menu of the play modes.
         setProp(queue, "shuffle", true);
-#if ARAEPLAY_UI_RUST
         setProp(queue, "repeat", static_cast<int>(PlayQueueModelEnums::RepeatOne));
         setProp(child(queue, "modes"), "stopAfterCurrent", true);
         checkPage(window, QStringLiteral("NowPlayingModesOn"));
@@ -195,18 +186,6 @@ private Q_SLOTS:
         QTest::keyClick(window, Qt::Key_Escape);
         setProp(queue, "shuffle", false);
         setProp(queue, "repeat", static_cast<int>(PlayQueueModelEnums::RepeatOff));
-#else
-        setProp(queue, "repeat", static_cast<int>(PlayQueueModel::RepeatOne));
-        setProp(child(queue, "modes"), "stopAfterCurrent", true);
-        checkPage(window, QStringLiteral("NowPlayingModesOn"));
-        auto *modeButton = window->findChild<QObject *>(QStringLiteral("playbackModeButton"));
-        QVERIFY(modeButton);
-        QVERIFY(QMetaObject::invokeMethod(modeButton, "clicked"));
-        checkPage(window, QStringLiteral("PlaybackModeMenu"));
-        QTest::keyClick(window, Qt::Key_Escape);
-        setProp(queue, "shuffle", false);
-        setProp(queue, "repeat", static_cast<int>(PlayQueueModel::RepeatOff));
-#endif
         setProp(child(queue, "modes"), "stopAfterCurrent", false);
         QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("SongsPage"))));
         checkPage(window, QStringLiteral("SongsWithPlayingSong"));
@@ -254,15 +233,9 @@ private Q_SLOTS:
         checkPage(settings, QStringLiteral("SettingsPlaybackPrivate"));
         setProp(fixture.scrobblerObject(), "privateMode", false);
         QVERIFY(QMetaObject::invokeMethod(window, "openSettings", Q_ARG(QString, QStringLiteral("audio"))));
-#if ARAEPLAY_UI_RUST
         setProp(fixture.replayGainObject(), "mode", 0);
         checkPage(settings, QStringLiteral("SettingsAudioOff"));
         setProp(fixture.replayGainObject(), "mode", 3);
-#else
-        setProp(fixture.replayGainObject(), "mode", static_cast<int>(ReplayGainSettings::Mode::Off));
-        checkPage(settings, QStringLiteral("SettingsAudioOff"));
-        setProp(fixture.replayGainObject(), "mode", static_cast<int>(ReplayGainSettings::Mode::Auto));
-#endif
         setProp(fixture.replayGainObject(), "preampDb", -1.5);
         setProp(fixture.replayGainObject(), "fallbackDb", -6.0);
         checkPage(settings, QStringLiteral("SettingsAudioReplayGain"));
@@ -288,11 +261,7 @@ private Q_SLOTS:
         // A search from the field in the header opens the page with the results.
         server.failingEndpoint.clear();
         QVERIFY(QMetaObject::invokeMethod(window, "search", Q_ARG(QString, QStringLiteral("0001"))));
-#if ARAEPLAY_UI_RUST
         constexpr int kSearchDone = static_cast<int>(SearchEnums::Done);
-#else
-        constexpr int kSearchDone = static_cast<int>(Search::Done);
-#endif
         QTRY_COMPARE_WITH_TIMEOUT(prop<int>(search, "state"), kSearchDone, 15'000);
         QCOMPARE(prop<QVariantList>(search, "artists").size(), 1);
         QCOMPARE(window->property("currentSection").toString(), QStringLiteral("SearchPage"));

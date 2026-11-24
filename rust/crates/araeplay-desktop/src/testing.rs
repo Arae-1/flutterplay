@@ -23,7 +23,7 @@ use std::path::PathBuf;
 use std::sync::Condvar;
 use std::time::{Duration, Instant};
 
-use crate::play_history_model::song_variant_of;
+use crate::play_history_core::song_variant_of;
 use crate::qt_support::dispatcher::global;
 use crate::runtime;
 use crate::scripted_player;

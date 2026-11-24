@@ -25,13 +25,8 @@
 
 using namespace Araeplay;
 
-// The position argument of richTextForLine. The Rust i64 is std::int64_t, and the C++ method takes qint64. The metatypes differ,
-// so a call with the wrong type finds no method.
-#if ARAEPLAY_UI_RUST
+// The position argument of richTextForLine.
 using PositionArg = std::int64_t;
-#else
-using PositionArg = qint64;
-#endif
 
 class TestUiLyrics : public QObject
 {

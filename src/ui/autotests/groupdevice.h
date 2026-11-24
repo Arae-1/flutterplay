@@ -1,23 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-// A second device in the same process for group tests. In C++ mode it is a C++ Session + Playback; in Rust mode it is a second
-// independent araeplay_core::Core (Testing::TestGroupPeer).
+// A second device in the same process for group tests: an independent araeplay_core::Core (Testing::TestGroupPeer).
 
+#include "araeplay_desktop/src/testing.cxx.h"
 #include "testing/fakenavidrome.h"
 #include "testing/memorycredentialstore.h"
 #include "testing/silentmp3.h"
-
-#if !ARAEPLAY_UI_RUST
-#include "testing/fakediscovery.h"
-#include "ui/glue/playback.h"
-#include "ui/glue/session.h"
-#else
-#include "araeplay_desktop/src/testing.cxx.h"
 #include "ui/shim/groupdata.h"
 #include "ui/shim/groupmode.h"
 #include "ui/shim/recordsdata.h"
-#endif
 
 #include <QTemporaryDir>
 #include <QTest>
@@ -34,44 +26,6 @@ inline void serveAudio(FakeNavidrome &server)
     server.streamData = silentMp3(120);
 }
 
-#if !ARAEPLAY_UI_RUST
-struct CppDevice {
-    CppDevice(FakeNavidrome &server, MemoryCredentialStore &credentials)
-        : session(data.path(), cache.path(), &credentials)
-        , playback(&session)
-    {
-        playback.setGroupDiscovery(&publisher, &browserBackend);
-        MpvPlayer::Options options;
-        options.audioOutput = QStringLiteral("null");
-        QString error;
-        if (!playback.initialize(options, &error)) {
-            qFatal("%s", qPrintable(error));
-        }
-        playback.setRestoreQueue(false);
-        session.start();
-        session.connectToServer(QString(), server.url().toString(), server.user, server.password);
-        session.confirmPlainHttp();
-    }
-
-    /// Wait until the session is ready and the library is read.
-    bool waitReady(int timeoutMs = 30'000)
-    {
-        return QTest::qWaitFor([this] { return session.state() == Session::Ready && !session.isSyncing(); }, timeoutMs);
-    }
-
-    GroupPlayback *group() const
-    {
-        return playback.group();
-    }
-
-    QTemporaryDir data;
-    QTemporaryDir cache;
-    FakePublisher publisher;
-    FakeBrowserBackend browserBackend;
-    Session session;
-    Playback playback;
-};
-#else
 struct CppDevice {
     struct MemberInfo {
         quint32 memberId = 0;
@@ -351,5 +305,4 @@ struct CppDevice {
     GroupProxy m_group;
     PlaybackProxy playback;
 };
-#endif
 } // namespace Araeplay::Testing

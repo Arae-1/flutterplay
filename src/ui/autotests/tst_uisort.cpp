@@ -21,11 +21,7 @@ using Testing::invoke;
 using Testing::invokeR;
 using Testing::prop;
 using Testing::setProp;
-#if ARAEPLAY_UI_RUST
 namespace TestSortField = Testing::SortField;
-#else
-namespace TestSortField = Araeplay::SortField;
-#endif
 
 class TestUiSort : public QObject
 {
@@ -408,11 +404,7 @@ private Q_SLOTS:
         QQuickWindow *window = fixture.window;
         invoke(fixture.searchObject(), "search", QStringLiteral("0001"));
         QVERIFY(openPage(window, QStringLiteral("SearchPage")));
-#if ARAEPLAY_UI_RUST
         QTRY_COMPARE(prop<SearchEnums::State>(fixture.searchObject(), "state"), SearchEnums::Done);
-#else
-        QTRY_COMPARE(prop<Search::State>(fixture.searchObject(), "state"), Search::Done);
-#endif
         QTRY_VERIFY(itemOfPage(window, QStringLiteral("sortFieldBox")) != nullptr);
         QCOMPARE(fieldText(window), QStringLiteral("Best match"));
         const int requests = fixture.server.hits(QStringLiteral("/rest/search3"));

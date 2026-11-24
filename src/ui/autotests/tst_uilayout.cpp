@@ -73,29 +73,15 @@ private:
     static bool prepareOffline(UiFixture &fixture)
     {
         fixture.server.serveSongFiles = true;
-#if ARAEPLAY_UI_RUST
         Testing::offline_test_free_bytes(100LL * 1024 * 1024 * 1024);
-#else
-        fixture.cppOnlyOffline().downloader()->setFreeSpaceFunction([](const QString &) {
-            return 100LL * 1024 * 1024 * 1024;
-        });
-#endif
         return fixture.load() && fixture.connectToServer() && fixture.activate();
     }
 
-#if ARAEPLAY_UI_RUST
     using OfflineKind = OfflineControllerEnums::Kind;
     using OfflineItemState = OfflineControllerEnums::ItemState;
     static constexpr OfflineKind kOfflineAlbum = OfflineControllerEnums::Album;
     static constexpr OfflineKind kOfflinePlaylist = OfflineControllerEnums::Playlist;
     static constexpr OfflineItemState kOfflineReady = OfflineControllerEnums::Ready;
-#else
-    using OfflineKind = OfflineController::Kind;
-    using OfflineItemState = OfflineController::ItemState;
-    static constexpr OfflineKind kOfflineAlbum = OfflineController::Album;
-    static constexpr OfflineKind kOfflinePlaylist = OfflineController::Playlist;
-    static constexpr OfflineItemState kOfflineReady = OfflineController::Ready;
-#endif
 
     static bool pinAndWait(UiFixture &fixture, OfflineKind kind, const QString &id)
     {

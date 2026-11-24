@@ -70,22 +70,12 @@ Optional: run the tests. Some tests start a private session bus and need the pro
 ctest --test-dir build --output-on-failure
 ```
 
-## Rust UI classes (developers)
-
-The option `ARAEPLAY_UI_BACKEND` selects the classes behind the QML types. The value `rust` is the default: the Rust classes (crate `araeplay_desktop`).
-The value `cpp` selects the C++ classes. It is kept until the C++ code is removed.
-
-Use a separate build directory for `cpp` mode, so the two builds do not share a cache:
-
-```sh
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DARAEPLAY_UI_BACKEND=cpp
-cmake --build build
-ctest --test-dir build -j3
-```
+## Developer build notes
 
 Add `-DARAEPLAY_SQLITE3_LIB_DIR=<directory>` when the system has no `sqlite-devel` (see Requirements).
 Use `CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0` to keep the Rust target directory small.
-Build only one directory at a time with Ninja on a machine with little memory, and run ctest with `-j3` while another build runs.
+Build one directory at a time with Ninja on a machine with low memory.
+Run `ctest` with `-j3` when another build runs.
 
 ## Faster builds (developers)
 

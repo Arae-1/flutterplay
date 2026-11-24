@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // These tests use the fake server only. No test talks to a real server.
-#include "araeplay_desktop/src/play_history_model.cxxqt.h"
 #include "core/library/playhistorystore.h"
 #include "testing/fakenavidrome.h"
 #include "testing/memorycredentialstore.h"
@@ -69,6 +68,21 @@ private:
                     ok = PlayHistoryStore(store).add(play.first, play.second) && ok;
                 }
                 return ok;
+            },
+            this,
+            [&done, library = session.library()](bool) {
+                library->notifyChanged();
+                done = true;
+            });
+        QTRY_VERIFY(done);
+    }
+
+    void clearPlays(Session &session)
+    {
+        bool done = false;
+        session.library()->run<bool>(
+            [](LibraryStore &store) {
+                return PlayHistoryStore(store).clear();
             },
             this,
             [&done, library = session.library()](bool) {
@@ -178,10 +192,7 @@ private Q_SLOTS:
         addPlays(session, {{s1, QDateTime::currentMSecsSinceEpoch()}});
         QTRY_COMPARE(stats.totalPlays(), 1);
 
-        PlayHistoryModel historyModel;
-        historyModel.setSession(&session);
-        QTRY_COMPARE(historyModel.getCount(), 1);
-        historyModel.clear();
+        clearPlays(session);
         QTRY_COMPARE(stats.totalPlays(), 0);
 
         addPlays(session, {{s1, QDateTime::currentMSecsSinceEpoch()}});

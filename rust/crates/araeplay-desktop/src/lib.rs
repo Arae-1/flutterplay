@@ -37,7 +37,6 @@ pub mod offline;
 mod offline_mode;
 pub mod offline_text;
 pub mod play_history_core;
-mod play_history_model;
 pub mod play_queue_model;
 pub mod playback;
 pub mod playback_controller;

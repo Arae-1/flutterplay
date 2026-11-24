@@ -1,7 +1,5 @@
-//! `PlayHistoryCoreModel` for the page "History", fed by the core: the Rust class of the model that reads through the core
-//! (`Core::play_history`), not through its own connection to the database. It is the second class of the model: the first one
-//! (`play_history_model.rs`) stays for the C++ application until the cutover ends. The rows, the roles, the day labels, and the
-//! reading rules are the same as the first class (the rules are in `araeplay_desktop_logic::history`).
+//! `PlayHistoryCoreModel` for the page "History", fed by the core (`Core::play_history`).
+//! The rows, the roles, the day labels, and the reading rules live in `araeplay_desktop_logic::history`.
 //!
 //! The model reads again when the core raises `Update::LibraryChanged` (a play, a star, the clear), when the server changes, and when
 //! the library becomes ready. `clear` sends the command `ClearPlays`. An answer of an older read is dropped.
@@ -16,16 +14,16 @@ use araeplay_desktop_logic::dispatcher::{Delta, Registration};
 use araeplay_desktop_logic::history::{RowValue, effective, is_grouped, role_names, row_value};
 use araeplay_desktop_logic::rows::{RowsModel, apply_diff, refresh_all};
 use araeplay_store::{PlayHistoryEntry, SortSpec as StoreSortSpec, same_plays};
+use araeplay_types::Song;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{
     QByteArray, QHash, QHashPair_i32_QByteArray, QList, QModelIndex, QString, QVariant,
 };
 
-use crate::play_history_model::{day_key_of, day_label_of, song_variant_of};
 use crate::qt_support::dispatcher::subscribe;
 use crate::qt_support::rows::rows_host;
 use crate::qt_support::session_watch::{Observed, SessionWatch, observe, seed_from_backend};
-use crate::qt_support::variant::field_variant;
+use crate::qt_support::variant::{field_variant, song_map};
 use crate::runtime;
 use crate::search::block_on_core;
 use crate::sort_spec::SortSpec;
@@ -41,6 +39,8 @@ mod ffi {
         type QList_i32 = cxx_qt_lib::QList<i32>;
         include!("cxx-qt-lib/core/qlist/qlist_QVariant.h");
         type QList_QVariant = cxx_qt_lib::QList<cxx_qt_lib::QVariant>;
+        include!("cxx-qt-lib/core/qmap/qmap_QString_QVariant.h");
+        type QMap_QString_QVariant = cxx_qt_lib::QMap<cxx_qt_lib::QMapPair_QString_QVariant>;
         include!("cxx-qt-lib/qmodelindex.h");
         type QModelIndex = cxx_qt_lib::QModelIndex;
         include!("cxx-qt-lib/qstring.h");
@@ -56,6 +56,19 @@ mod ffi {
     unsafe extern "C++" {
         include!("ui/shim/sortspec.h");
         type SortSpec = super::SortSpec;
+    }
+
+    // The shim helpers for history dates and Song gadgets (src/ui/shim/records.h).
+    #[namespace = "Araeplay::Shim"]
+    unsafe extern "C++" {
+        include!("ui/shim/records.h");
+
+        #[rust_name = "shim_day_key"]
+        fn dayKey(played_at_ms: i64) -> QString;
+        #[rust_name = "shim_day_label"]
+        fn dayLabel(day_key: &QString) -> QString;
+        #[rust_name = "shim_song_variant"]
+        fn songVariant(fields: &QMap_QString_QVariant) -> QVariant;
     }
 
     // The session of the QML pages. It is the Rust object of the backend (its C++ name is Araeplay::Backend).
@@ -426,4 +439,19 @@ impl PlayHistoryCoreModel {
         }
         names
     }
+}
+
+/// The day key of a time, from the shim.
+pub(crate) fn day_key_of(played_at_ms: i64) -> QString {
+    ffi::shim_day_key(played_at_ms)
+}
+
+/// The text of a day heading, from the shim.
+pub(crate) fn day_label_of(day_key: &QString) -> QString {
+    ffi::shim_day_label(day_key)
+}
+
+/// A song as a `Song` value in a QVariant, from the shim.
+pub(crate) fn song_variant_of(song: &Song) -> QVariant {
+    ffi::shim_song_variant(&song_map(song))
 }

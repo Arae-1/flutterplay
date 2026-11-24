@@ -4,10 +4,6 @@
 // The plays go straight into the library cache of the fixture, because a real play of 100 seconds is too long for a test (tst_scrobbler plays songs).
 #include "uifixture.h"
 
-#if !ARAEPLAY_UI_RUST
-#include "core/library/playhistorystore.h"
-#endif
-
 #include <KIconTheme>
 #include <KLocalizedString>
 
@@ -27,11 +23,7 @@ using Testing::child;
 using Testing::invoke;
 using Testing::invokeR;
 using Testing::prop;
-#if ARAEPLAY_UI_RUST
 namespace TestSortField = Testing::SortField;
-#else
-namespace TestSortField = Araeplay::SortField;
-#endif
 
 class TestUiHistory : public QObject
 {
@@ -122,10 +114,10 @@ private:
         return song;
     }
 
-    /// Write plays to the history of the fixture and tell the models. This is a C++ only helper: it uses the library store of the session.
+    /// Write plays to the history of the fixture and tell the models.
     static void addPlays(UiFixture &fixture, const QList<QPair<Song, qint64>> &plays)
     {
-#if ARAEPLAY_UI_RUST
+        Q_UNUSED(fixture);
         for (const auto &play : plays) {
             const std::string songId = play.first.id.toStdString();
             const std::string title = play.first.title.toStdString();
@@ -143,23 +135,6 @@ private:
                                               play.second));
         }
         QVERIFY(Testing::library_notify());
-#else
-        bool done = false;
-        fixture.cppOnlySession().library()->run<bool>(
-            [plays](LibraryStore &store) {
-                bool ok = true;
-                for (const auto &play : plays) {
-                    ok = PlayHistoryStore(store).add(play.first, play.second) && ok;
-                }
-                return ok;
-            },
-            &fixture.cppOnlySession(),
-            [&done, library = fixture.cppOnlySession().library()](bool) {
-                library->notifyChanged();
-                done = true;
-            });
-        QVERIFY(QTest::qWaitFor([&done]() { return done; }, 5000));
-#endif
     }
 
     /// Open the page by a click on the entry of the sidebar. The entry is an action of the drawer.

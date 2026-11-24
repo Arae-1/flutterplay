@@ -378,7 +378,6 @@ private Q_SLOTS:
         // The host ends the session: the members get the reason.
         one.group()->join(QStringLiteral("127.0.0.1"), group->port(), group->joinKeyValue(), QStringLiteral("Sam"));
         QTRY_VERIFY_WITH_TIMEOUT(one.group()->inGroup(), waitMs);
-#if ARAEPLAY_UI_RUST
         one.group()->takeEndedErrors();
         group->leave();
         QTRY_VERIFY_WITH_TIMEOUT(!one.group()->takeEndedErrors().isEmpty() || !one.group()->inGroup(), waitMs);
@@ -386,12 +385,6 @@ private Q_SLOTS:
         if (!ended.isEmpty()) {
             QCOMPARE(ended.first(), GroupGuest::Error::SessionEnded);
         }
-#else
-        QSignalSpy ended(one.group(), &GroupPlayback::sessionEnded);
-        group->leave();
-        QTRY_COMPARE_WITH_TIMEOUT(ended.count(), 1, waitMs);
-        QCOMPARE(ended.first().at(0).value<GroupGuestTransport::Error>(), GroupGuestTransport::Error::SessionEnded);
-#endif
         QVERIFY(!one.group()->inGroup());
     }
 
@@ -417,23 +410,14 @@ private Q_SLOTS:
         group->join(QStringLiteral("127.0.0.1"), host.group()->port(), host.group()->joinKey(), QStringLiteral("Kim"));
         QTRY_VERIFY_WITH_TIMEOUT(group->inGroupValue(), waitMs);
         QTRY_COMPARE_WITH_TIMEOUT(int(host.group()->state().members.size()), 2, waitMs);
-#if ARAEPLAY_UI_RUST
         host.group()->takeRotatedKeys();
-#else
-        QSignalSpy rotated(host.group(), &GroupPlayback::joinKeyRotated);
-#endif
         QSignalSpy ended(group, &Rust::GroupPlayback::sessionEnded);
         const QString oldKey = host.group()->joinKey();
         host.group()->kick(host.group()->state().members.at(1).memberId);
         QTRY_COMPARE_WITH_TIMEOUT(ended.count(), 1, waitMs);
         QCOMPARE(ended.first().at(0).value<GroupGuest::Error>(), GroupGuest::Error::Kicked);
-#if ARAEPLAY_UI_RUST
         QTRY_VERIFY_WITH_TIMEOUT(host.group()->joinKey() != oldKey, waitMs);
         QVERIFY(!host.group()->takeRotatedKeys().isEmpty());
-#else
-        QCOMPARE(rotated.count(), 1);
-        QVERIFY(host.group()->joinKey() != oldKey);
-#endif
         QTRY_VERIFY_WITH_TIMEOUT(!group->inGroupValue(), waitMs);
     }
 

@@ -31,7 +31,6 @@ const QString kSong = QStringLiteral("s1-0-0");
 const QString kFirstSong = QStringLiteral("s0-0-1");
 const QString kPlaylist = QStringLiteral("p1");
 
-#if ARAEPLAY_UI_RUST
 struct Offline {
     using Kind = OfflineControllerEnums::Kind;
     using ItemState = OfflineControllerEnums::ItemState;
@@ -43,19 +42,6 @@ struct Offline {
     static constexpr int NoProblem = OfflineControllerEnums::NoProblem;
 };
 constexpr int kSearchDone = int(SearchEnums::Done);
-#else
-struct Offline {
-    using Kind = OfflineController::Kind;
-    using ItemState = OfflineController::ItemState;
-    static constexpr Kind Song = OfflineController::Song;
-    static constexpr Kind Album = OfflineController::Album;
-    static constexpr Kind Playlist = OfflineController::Playlist;
-    static constexpr ItemState Ready = OfflineController::Ready;
-    static constexpr int DiskFull = OfflineController::DiskFull;
-    static constexpr int NoProblem = OfflineController::NoProblem;
-};
-constexpr int kSearchDone = int(Search::Done);
-#endif
 
 QList<QQuickItem *> itemsBelow(QQuickItem *root)
 {
@@ -335,11 +321,11 @@ private:
     /// counts as a failure of the requests.
     static void failRequests(UiFixture &fixture)
     {
-        for (int i = 0; i < 6 && offlineModeState(fixture) != OfflineMode::OfflineAutomatic; ++i) {
+        for (int i = 0; i < 6 && offlineModeState(fixture) != OfflineModeEnums::OfflineAutomatic; ++i) {
             Testing::invoke(fixture.sessionObject(), "refresh", true);
             QTest::qWait(250);
         }
-        QTRY_COMPARE_WITH_TIMEOUT(offlineModeState(fixture), int(OfflineMode::OfflineAutomatic), 30'000);
+        QTRY_COMPARE_WITH_TIMEOUT(offlineModeState(fixture), int(OfflineModeEnums::OfflineAutomatic), 30'000);
     }
 
     static QQuickWindow *settingsWindow(UiFixture &fixture)

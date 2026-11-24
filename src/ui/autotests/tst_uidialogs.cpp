@@ -72,11 +72,7 @@ private Q_SLOTS:
         QTRY_VERIFY(dialog->property("opened").toBool());
         invoke(fixture.sessionObject(), "confirmPlainHttp");
         // The page leaves with the connection, and the dialog goes with it.
-#if ARAEPLAY_UI_RUST
         constexpr int kSessionReady = BackendEnums::Ready;
-#else
-        constexpr int kSessionReady = Session::Ready;
-#endif
         QVERIFY(QTest::qWaitFor([&fixture]() { return prop<int>(fixture.sessionObject(), "state") == kSessionReady; }, 15'000));
         QVERIFY2(loopMessages().isEmpty(), qPrintable(loopMessages().join(QLatin1Char('\n'))));
     }

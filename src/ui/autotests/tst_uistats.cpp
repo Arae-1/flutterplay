@@ -2,11 +2,6 @@
 // Tests of the Statistics page. The tests use the real QML of the application with the fake server on the offscreen platform.
 #include "uifixture.h"
 
-#include "araeplay_desktop/src/play_history_model.cxxqt.h"
-#if !ARAEPLAY_UI_RUST
-#include "core/library/playhistorystore.h"
-#endif
-
 #include <KIconTheme>
 #include <KLocalizedString>
 
@@ -116,7 +111,7 @@ private:
     /// The library service of the session is a C++ only member: QML cannot run a function in the store.
     static void cppOnlyAddPlays(UiFixture &fixture, const QList<QPair<Song, qint64>> &plays)
     {
-#if ARAEPLAY_UI_RUST
+        Q_UNUSED(fixture);
         for (const auto &play : plays) {
             const std::string songId = play.first.id.toStdString();
             const std::string title = play.first.title.toStdString();
@@ -134,23 +129,6 @@ private:
                                               play.second));
         }
         QVERIFY(Testing::library_notify());
-#else
-        bool done = false;
-        fixture.cppOnlySession().library()->run<bool>(
-            [plays](LibraryStore &store) {
-                bool ok = true;
-                for (const auto &play : plays) {
-                    ok = PlayHistoryStore(store).add(play.first, play.second) && ok;
-                }
-                return ok;
-            },
-            &fixture.cppOnlySession(),
-            [&done, library = fixture.cppOnlySession().library()](bool) {
-                library->notifyChanged();
-                done = true;
-            });
-        QVERIFY(QTest::qWaitFor([&done]() { return done; }, 5000));
-#endif
     }
 
 private Q_SLOTS:
@@ -227,11 +205,7 @@ private Q_SLOTS:
         QVERIFY(periodBox);
         periodBox->setProperty("currentIndex", 1);
         QVERIFY(QMetaObject::invokeMethod(periodBox, "activated", Q_ARG(int, 1)));
-#if ARAEPLAY_UI_RUST
         QTRY_COMPARE(prop<int>(fixture.listeningStatsObject(), "period"), static_cast<int>(ListeningStatsEnums::Last7Days));
-#else
-        QTRY_COMPARE(prop<int>(fixture.listeningStatsObject(), "period"), static_cast<int>(ListeningStats::Last7Days));
-#endif
         QTRY_COMPARE(totalPlaysLabel->property("text").toString(), QStringLiteral("2"));
         QCOMPARE(itemsNamed(page, QStringLiteral("dailyBarItem")).size(), 7);
 
@@ -256,13 +230,8 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(fixture.window, "openPage", Q_ARG(QString, QStringLiteral("StatsPage"))));
         page = currentPage(fixture.window);
         QVERIFY(page);
-#if ARAEPLAY_UI_RUST
         Rust::PlayHistoryCoreModel history;
         history.setSession(&fixture.session);
-#else
-        PlayHistoryModel history;
-        history.setSession(&fixture.cppOnlySession()); // The history model takes the C++ session.
-#endif
         QTRY_COMPARE(history.getCount(), 3);
         history.clear();
         QTRY_VERIFY(itemNamed(page, QStringLiteral("statsPlaceholder")) != nullptr);

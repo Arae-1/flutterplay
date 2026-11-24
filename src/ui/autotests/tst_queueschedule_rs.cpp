@@ -44,7 +44,6 @@ QString clockText(const QDateTime &start, qint64 offsetMs)
     return QLocale().toString(start.addMSecs(offsetMs).time(), QLocale::ShortFormat);
 }
 
-#if ARAEPLAY_UI_RUST
 /// A song with an id and a length. The feed of the core needs only these two.
 Song makeSong(int number, qint64 durationMs)
 {
@@ -70,7 +69,6 @@ QObject *scheduleOf(RustUiApp &fixture)
 {
     return child(fixture.playbackObject(), "schedule");
 }
-#endif
 } // namespace
 
 class TestQueueScheduleRs : public QObject
@@ -150,7 +148,6 @@ private Q_SLOTS:
 
     void theFooterShowsTheCountAndTheTimeThatIsLeft()
     {
-#if ARAEPLAY_UI_RUST
         RustUiApp fixture(windowConfig("footer"));
         QVERIFY(fixture.load());
         QVERIFY(fixture.connectToServer());
@@ -167,14 +164,10 @@ private Q_SLOTS:
         RustWindow::feedQueue(makeSongs(3, 200'000), 0);
         QTRY_COMPARE(summary->property("text").toString(), i18np("%1 song · %2 left", "%1 songs · %2 left", 3, QStringLiteral("0:10:00")));
         QVERIFY(RustWindow::saveWindowImage(fixture.window, QStringLiteral("queue-local")));
-#else
-        QSKIP("RustUiApp window checks run only in the Rust UI backend build.");
-#endif
     }
 
     void theRowsShowTheLengthAndTheToggleShowsTheClockTimes()
     {
-#if ARAEPLAY_UI_RUST
         const QString file = windowConfig("toggle");
         {
             RustUiApp fixture(file);
@@ -219,9 +212,6 @@ private Q_SLOTS:
         RustUiApp again(file);
         QVERIFY(again.load());
         QVERIFY(prop<bool>(again.settingsObject(), "queueClockTimes"));
-#else
-        QSKIP("RustUiApp window checks run only in the Rust UI backend build.");
-#endif
     }
 
     void theContractOfQueueScheduleStaysTheSame()

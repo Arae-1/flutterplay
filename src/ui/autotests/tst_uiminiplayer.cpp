@@ -2,11 +2,7 @@
 // Tests of the mini player with the real QML of the application, the fake server, and the offscreen platform.
 #include "uifixture.h"
 
-#if ARAEPLAY_UI_RUST
 #include "araeplay_desktop/src/notifier.cxxqt.h"
-#else
-#include "ui/glue/windowstate.h"
-#endif
 
 #include <KIconTheme>
 #include <KLocalizedString>
@@ -296,11 +292,7 @@ private Q_SLOTS:
         UiFixture fixture(configFile("activity"));
         QVERIFY(fixture.load());
         QVERIFY(fixture.activate());
-#if ARAEPLAY_UI_RUST
         const Rust::WindowActivity activity;
-#else
-        const WindowActivity activity;
-#endif
         QTRY_VERIFY(activity.isActive());
         QVERIFY(toggle(fixture.window));
         QQuickWindow *mini = miniPlayer(fixture.window);

@@ -3,15 +3,8 @@
 // The test reads and drives the window through properties, invokable methods and signals. It runs in C++ mode and in Rust mode.
 #include "uifixture.h"
 
-#if !ARAEPLAY_UI_RUST
-#include "core/library/libraryservice.h"
-#include "core/library/librarystore.h"
-#include "core/queue/queuecode.h"
-#include "group/groupplayback.h"
-#else
 #include "araeplay_desktop/src/queue_sharing.cxxqt.h"
 #include "araeplay_desktop/src/testing.cxx.h"
-#endif
 #include "groupdevice.h"
 
 #include <KIconTheme>
@@ -45,11 +38,7 @@ using Testing::setProp;
 
 namespace
 {
-#if ARAEPLAY_UI_RUST
 using CoverProviderBase = CoverArtProvider; // The shim of the Rust window (ui/shim/coverprovider.h).
-#else
-using CoverProviderBase = CoverArtImageProvider;
-#endif
 
 /// The limits of an import. The values are the values of the class QueueSharing and of the Rust core.
 constexpr int kShareMaxLookups = 500;
@@ -60,14 +49,7 @@ constexpr int kShareMaxFailuresInRow = 20;
 class CountingProvider : public CoverProviderBase
 {
 public:
-#if ARAEPLAY_UI_RUST
     CountingProvider() = default;
-#else
-    explicit CountingProvider(Session *session)
-        : CoverProviderBase(session)
-    {
-    }
-#endif
 
     QQuickImageResponse *requestImageResponse(const QString &id, const QSize &requestedSize) override
     {
@@ -89,15 +71,11 @@ private:
     QStringList m_ids;
 };
 
-/// A counting provider for the window of the fixture. The C++ provider needs the session of the fixture.
+/// A counting provider for the window of the fixture.
 CountingProvider *newCountingProvider(UiFixture &fixture)
 {
-#if ARAEPLAY_UI_RUST
     Q_UNUSED(fixture);
     return new CountingProvider;
-#else
-    return new CountingProvider(&fixture.cppOnlySession());
-#endif
 }
 
 Song makeSong(int number, qint64 durationMs, const QString &coverPrefix = QStringLiteral("mf-cover-"))
@@ -215,33 +193,14 @@ void click(QQuickWindow *window, QQuickItem *item)
 /// Remove the songs from the library cache of the session, so that the code import has to ask the server.
 bool emptyLibraryCache(UiFixture &fixture)
 {
-#if ARAEPLAY_UI_RUST
     Q_UNUSED(fixture);
     return Testing::library_prune();
-#else
-    Session &session = fixture.cppOnlySession();
-    bool done = false;
-    session.library()->run<bool>(
-        [](LibraryStore &store) {
-            return store.prune(store.nextGeneration());
-        },
-        &session,
-        [&done](bool) {
-            done = true;
-        });
-    return QTest::qWaitFor([&done]() { return done; }, 5'000);
-#endif
 }
 
-#if ARAEPLAY_UI_RUST
 using Sharing = Rust::QueueSharing;
-#else
-using Sharing = QueueSharing;
-#endif
 
 QString codeOf(const QStringList &ids)
 {
-#if ARAEPLAY_UI_RUST
     ::rust::Vec<::rust::String> raw;
     for (const QString &id : ids) {
         const QByteArray utf8 = id.toUtf8();
@@ -249,9 +208,6 @@ QString codeOf(const QStringList &ids)
     }
     const ::rust::String encoded = Testing::queue_code_encode(raw);
     return QString::fromUtf8(encoded.data(), static_cast<qsizetype>(encoded.size()));
-#else
-    return QueueCode::encode(ids);
-#endif
 }
 
 QString clockText(const QDateTime &start, qint64 offsetMs)
@@ -311,17 +267,13 @@ QStringList idsOf(QObject *queue)
 /// The cache file of a cover for a size. The file is in the cache of the session.
 QString coverCachePath(UiFixture &fixture, const QString &id, int size)
 {
-#if ARAEPLAY_UI_RUST
     Q_UNUSED(fixture);
     const QByteArray bytes = id.toUtf8();
     const ::rust::String raw = Testing::cover_cache_path(::rust::Str(bytes.constData(), static_cast<size_t>(bytes.size())), size);
     return QString::fromUtf8(raw.data(), static_cast<qsizetype>(raw.size()));
-#else
-    return fixture.cppOnlySession().coverArtCache()->cachePath(id, size);
-#endif
 }
 
-/// Play the songs from the row "row" through the playback object, as the window does. The C++ and the Rust playback take the same list.
+/// Play the songs from the row "row" through the playback object, as the window does.
 void playSongsFromList(QObject *playback, const QList<Song> &songs, int row)
 {
     QVariantList values;
@@ -331,7 +283,6 @@ void playSongsFromList(QObject *playback, const QList<Song> &songs, int row)
     invoke(playback, "playSongList", values, row);
 }
 
-#if ARAEPLAY_UI_RUST
 /// The text of the feed: the id and the length of each song, as "id:milliseconds", separated by commas. The feed has no artist and no cover.
 QString feedSpec(const QList<Song> &songs)
 {
@@ -352,14 +303,10 @@ void feedPlayOrder(const QList<int> &rows)
     const std::string spec = texts.join(QLatin1Char(',')).toStdString();
     Testing::play_queue_feed_order(::rust::Str(spec));
 }
-#endif
 
-/// Show the songs in the view of the queue, with the row "current" as the current row. The C++ queue takes the songs. The Rust window takes
-/// them from the feed of the view: the songs, the current row, the shuffle, and the play order "upcoming". The default play order is the rows
-/// after the current row. The function gives the play order in both modes, so a test checks the same order in both.
+/// Show the songs in the view of the queue, with the row "current" as the current row.
 QList<int> setViewQueue(QObject *queue, const QList<Song> &songs, int current, bool shuffle = false, const QList<int> &upcoming = {})
 {
-#if ARAEPLAY_UI_RUST
     const QList<int> order = upcoming.isEmpty() ? rowsAfter(current, songs.size()) : upcoming;
     const std::string spec = feedSpec(songs).toStdString();
     Testing::play_queue_feed_reset(::rust::Str(spec));
@@ -367,26 +314,13 @@ QList<int> setViewQueue(QObject *queue, const QList<Song> &songs, int current, b
     feedPlayOrder(order);
     Q_UNUSED(queue);
     return order;
-#else
-    PlayQueueModel *model = static_cast<PlayQueueModel *>(queue);
-    model->replace(songs, current);
-    if (shuffle) {
-        model->setShuffle(true);
-    }
-    return model->upcomingRows();
-#endif
 }
 
-/// Make the row "row" the current row of the view. The C++ model only moves the cursor. The Rust window plays the row, so the feed sends
-/// the play order after it.
+/// Make the row "row" the current row of the view.
 void setCurrentRow(QObject *queue, int row)
 {
-#if ARAEPLAY_UI_RUST
     Testing::play_queue_feed_player(row, false, 0);
     feedPlayOrder(rowsAfter(row, prop<int>(queue, "count")));
-#else
-    static_cast<PlayQueueModel *>(queue)->setCurrentIndex(row);
-#endif
 }
 } // namespace
 
@@ -662,7 +596,6 @@ private Q_SLOTS:
         QVERIFY(QMetaObject::invokeMethod(copy, "triggered"));
         QTRY_VERIFY(QGuiApplication::clipboard()->text().startsWith(QLatin1String("araeplay-queue:1:")));
         QTRY_VERIFY(hasText(fixture.window, QStringLiteral("Queue code copied")));
-#if ARAEPLAY_UI_RUST
         const QByteArray codeUtf8 = QGuiApplication::clipboard()->text().toUtf8();
         const ::rust::Str codeStr(codeUtf8.constData(), static_cast<size_t>(codeUtf8.size()));
         QVERIFY(Testing::queue_code_decode_ok(codeStr));
@@ -671,11 +604,6 @@ private Q_SLOTS:
             decodedIds.append(QString::fromUtf8(rawId.data(), static_cast<qsizetype>(rawId.size())));
         }
         QCOMPARE(decodedIds, (QStringList{QStringLiteral("s0-0-0"), QStringLiteral("s0-0-1"), QStringLiteral("s0-0-2"), QStringLiteral("s0-0-0")}));
-#else
-        const QueueCode::Decoded decoded = QueueCode::decode(QGuiApplication::clipboard()->text());
-        QVERIFY(decoded.ok());
-        QCOMPARE(decoded.ids, (QStringList{QStringLiteral("s0-0-0"), QStringLiteral("s0-0-1"), QStringLiteral("s0-0-2"), QStringLiteral("s0-0-0")}));
-#endif
         // The code holds the ids and nothing else.
         QVERIFY(!QGuiApplication::clipboard()->text().contains(fixture.server.user));
         QVERIFY(!QGuiApplication::clipboard()->text().contains(QStringLiteral("127.0.0.1")));
@@ -863,12 +791,8 @@ private Q_SLOTS:
         // The ids of a code with a bad id never reach the server.
         QByteArray payload("s0-0-1\n../../x");
         QByteArray data;
-#if ARAEPLAY_UI_RUST
         const quint32 sum = Testing::queue_code_crc32(
             ::rust::Slice<const std::uint8_t>(reinterpret_cast<const std::uint8_t *>(payload.constData()), static_cast<size_t>(payload.size())));
-#else
-        const quint32 sum = QueueCode::crc32(payload);
-#endif
         for (int shift = 24; shift >= 0; shift -= 8) {
             data.append(char((sum >> shift) & 0xFF));
         }
@@ -913,11 +837,7 @@ private Q_SLOTS:
         QCOMPARE(prop<QString>(sharing, "errorText"), QStringLiteral("The file cannot be read."));
         QFile big(dir.filePath(QStringLiteral("big")));
         QVERIFY(big.open(QIODevice::WriteOnly));
-#if ARAEPLAY_UI_RUST
         big.write(QByteArray(static_cast<qsizetype>(Testing::queue_code_max_file_bytes() + 1), 'a'));
-#else
-        big.write(QByteArray(QueueCode::kMaxFileBytes + 1, 'a'));
-#endif
         big.close();
         QVERIFY(!invokeR<bool>(sharing, "loadFile", QUrl::fromLocalFile(big.fileName())));
         QCOMPARE(prop<QString>(sharing, "errorText"), QStringLiteral("This queue code is too large."));

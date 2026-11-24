@@ -3,10 +3,6 @@
 // platform. A test acts as the user does: clicks on the button, on the slider, on the switch, and on the reset button.
 #include "uifixture.h"
 
-#if !ARAEPLAY_UI_RUST
-#include "core/player/playbackcontroller.h"
-#endif
-
 #include <KIconTheme>
 #include <KLocalizedString>
 
@@ -103,7 +99,6 @@ private:
         /// Lock the speed as a group does: the Rust controller takes the external sequencing from the group object.
         bool setGroupLocked(bool locked)
         {
-#if ARAEPLAY_UI_RUST
             QObject *group = child(fixture.playbackObject(), "group");
             const auto inGroup = [this]() { return prop<bool>(child(fixture.playbackObject(), "group"), "inGroup"); };
             if (locked) {
@@ -112,11 +107,6 @@ private:
             }
             invoke(group, "leave");
             return QTest::qWaitFor([&inGroup]() { return !inGroup(); }, 15'000);
-#else
-            // The sequencing from outside is a C++ only member of the controller: QML cannot call it.
-            qobject_cast<PlaybackController *>(controller())->setExternalSequencing(locked);
-            return true;
-#endif
         }
         bool openPopup()
         {

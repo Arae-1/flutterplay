@@ -33,29 +33,17 @@ constexpr int kSearchDone = 2;
 
 int searchStateOf(UiFixture &fixture)
 {
-#if ARAEPLAY_UI_RUST
     return Testing::prop<int>(fixture.searchObject(), "state");
-#else
-    return static_cast<int>(fixture.search.state());
-#endif
 }
 
 QString searchQueryOf(UiFixture &fixture)
 {
-#if ARAEPLAY_UI_RUST
     return Testing::prop<QString>(fixture.searchObject(), "query");
-#else
-    return fixture.search.query();
-#endif
 }
 
 auto offlineModeOf(UiFixture &fixture)
 {
-#if ARAEPLAY_UI_RUST
     return fixture.session.offlineModeOf();
-#else
-    return fixture.session.offlineMode();
-#endif
 }
 } // namespace
 

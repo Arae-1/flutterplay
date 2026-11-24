@@ -172,14 +172,8 @@ private:
         timeline.markOn(queue, SIGNAL(modelReset()), QStringLiteral("queue reset"));
         timeline.markOn(queue, SIGNAL(rowsInserted(QModelIndex, int, int)), QStringLiteral("queue rows inserted"));
         timeline.markOn(queue, SIGNAL(currentSongChanged()), QStringLiteral("current song changed"));
-#if ARAEPLAY_UI_RUST
         // The Rust view has no player signals (PlaybackController.rust-omit.json). The first position change after a request marks the first audio.
         timeline.markOn(controller, SIGNAL(positionChanged()), QStringLiteral("first audio"));
-#else
-        timeline.markOn(controller, SIGNAL(playBegan(Araeplay::Song)), QStringLiteral("play began (load sent)"));
-        timeline.markOn(controller, SIGNAL(fileLoaded()), QStringLiteral("file loaded"));
-        timeline.markOn(controller, SIGNAL(playbackRestarted()), QStringLiteral("first audio"));
-#endif
         connect(fixture.window, &QQuickWindow::frameSwapped, &timeline, [&timeline]() { timeline.mark(QStringLiteral("first frame")); });
     }
 
@@ -256,13 +250,8 @@ private Q_SLOTS:
         }
         sampler.setEnabled(false);
         sampler.stop();
-        // The player gets the load before the views build the rows of the queue. This check ends the test in rust mode,
-        // so it stays the last step: the Rust view has no "play began" signal to mark.
-#if ARAEPLAY_UI_RUST
+        // The Rust view has no "play began" signal to mark.
         QSKIP("The Rust view has no playBegan signal (PlaybackController.rust-omit.json), so the order of the load is not measured.");
-#else
-        QVERIFY(timeline.happenedBefore(QStringLiteral("play began (load sent)"), QStringLiteral("queue reset")));
-#endif
     }
 
     void startOfAnAlbumDuringALibrarySync()
