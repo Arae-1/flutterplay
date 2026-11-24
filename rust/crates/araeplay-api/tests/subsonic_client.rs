@@ -1008,8 +1008,8 @@ async fn get_lyrics_by_song_id_sends_enhanced_and_parses_cue_lines() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn result_does_not_arrive_after_the_future_is_dropped() {
-    // The C++ test deletes the context object of the callback. Here the task that waits for the answer ends. The request is sent
-    // when the call is made, so it reaches the server in both cases, and no result arrives.
+    // The C++ test deletes the context object of the callback. Here the task that waits for the answer ends.
+    // The request is sent when the call is made. So it reaches the server in both cases. No result arrives.
     let server = MockServer::start().await;
     server.set_handler(|_| json(ok_body("")));
 

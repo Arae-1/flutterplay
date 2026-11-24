@@ -4,10 +4,10 @@
 //!   cargo run -p araeplay_group_wire --example write_cross -- cross.txt
 //!   build-golden/gen_golden --check cross.txt
 //!
-//! The file has random messages that the Rust encoder made, and cuts and changes of their bytes. The
-//! format is the format of `golden/golden.txt`. Each line has the verdict of the Rust decoder. The C++
-//! check decodes the bytes and must give the same verdict, the same fields, the same bytes from the
-//! C++ encoder, and (for the control messages) the same error text.
+//! The file has random messages that the Rust encoder made. It also has cuts and changes of their bytes.
+//! The format is the format of `golden/golden.txt`. Each line has the verdict of the Rust decoder.
+//! The C++ check decodes the bytes. It shall give the same verdict, the same fields, and the same bytes from the C++ encoder.
+//! For the control messages, it shall also give the same error text.
 
 #[path = "../tests/common/mod.rs"]
 mod common;

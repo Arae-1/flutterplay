@@ -116,8 +116,8 @@ impl<'a> PlayQueueCopyStore<'a> {
     }
 
     /// Restore a `ServerPlayQueue` from a queue copy and known songs from the library cache.
-    /// Leave out song ids not in `known` and keep duplicate ids.
-    /// Adjust `current_index` and reset `position_ms` to 0 when the current song is absent.
+    /// Leave out the song ids that are not in `known`. Keep the duplicate ids.
+    /// Adjust `current_index`. Reset `position_ms` to 0 when the current song is absent.
     pub fn to_queue(copy: &PlayQueueCopy, known: &[Song]) -> ServerPlayQueue {
         let by_id: HashMap<&str, &Song> =
             known.iter().map(|song| (song.id.as_str(), song)).collect();

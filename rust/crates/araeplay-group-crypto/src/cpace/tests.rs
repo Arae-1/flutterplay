@@ -191,7 +191,7 @@ fn scalar_mult_valid() {
     );
 }
 
-/// Appendix B.3.11: both inputs must give no result. The protocol must abort.
+/// Appendix B.3.11: both inputs shall give no result. The protocol shall abort.
 #[test]
 fn invalid_inputs() {
     let s = hex("7cd0e075fa7955ba52c02759a6c90dbbfc10e6d40aea8d283e407d88cf538a05");

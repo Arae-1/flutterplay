@@ -1,5 +1,5 @@
 //! Golden vectors made by the C++ code (`golden/gen_golden.cpp`, output `golden/handshake.txt`).
-//! The Rust code gets the same fixed inputs and must reproduce every message, key, tag, and frame,
+//! The Rust code gets the same fixed inputs and shall reproduce every message, key, tag, and frame,
 //! and every accept or reject decision of the C++ code.
 
 use std::collections::HashMap;

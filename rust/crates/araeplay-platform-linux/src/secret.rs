@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Secret store on the freedesktop Secret Service (`oo7`).
 //!
-//! The store reads and writes the items that QtKeychain makes for the C++ application. QtKeychain
-//! uses the schema `org.qt.keychain` with the attributes `user` (the key), `server` (the service
-//! name), and `type`. The functions in this module that build attributes, labels, and values are
-//! pure, so tests can check the item format without a Secret Service.
+//! The store reads and writes the items that QtKeychain makes for the C++ application.
+//! QtKeychain uses the schema `org.qt.keychain`.
+//! The attributes are `user` (the key), `server` (the service name), and `type`.
+//! The functions in this module that build attributes, labels, and values are pure.
+//! So tests can check the item format without a Secret Service.
 
 use std::collections::HashMap;
 use std::sync::Arc;

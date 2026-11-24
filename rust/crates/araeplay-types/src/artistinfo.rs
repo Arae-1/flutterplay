@@ -3,7 +3,8 @@
 
 use crate::records::Artist;
 
-/// The address of an artist on MusicBrainz for an id. Empty when the id is empty. The id must be one that the parser has checked.
+/// The address of an artist on MusicBrainz for an id. Empty when the id is empty.
+/// The id shall be one that the parser has checked.
 pub fn musicbrainz_artist_url(musicbrainz_id: &str) -> String {
     if musicbrainz_id.is_empty() {
         String::new()
@@ -12,17 +13,22 @@ pub fn musicbrainz_artist_url(musicbrainz_id: &str) -> String {
     }
 }
 
-/// What the server knows about an artist (getArtistInfo2). Navidrome may fetch this from outside services, so the application asks
-/// only when the user turned on "Show artist info".
+/// What the server knows about an artist (getArtistInfo2).
+/// Navidrome can fetch this data from outside services.
+/// The application asks only when the user turns on "Show artist info".
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ArtistInfo {
-    /// The biography as plain text. The server sends HTML, and the parser removes the tags.
+    /// The biography as plain text.
+    /// The server sends HTML. The parser removes the tags.
     pub biography: String,
-    /// The page of the artist on Last.fm. An address with the scheme http or https, or empty. The server sends the address and the parser checks it.
+    /// The page of the artist on Last.fm. The value is an address with the scheme http or https, or it is empty.
+    /// The server sends the address. The parser checks it.
     pub last_fm_url: String,
-    /// The MusicBrainz id of the artist (a UUID), or empty. The parser checks the form.
+    /// The MusicBrainz id of the artist (a UUID), or empty.
+    /// The parser checks the form.
     pub musicbrainz_id: String,
-    /// The artists that are like this artist, in the order of the server. The server gives only artists that its library has.
+    /// The artists that are similar to this artist, in the order of the server.
+    /// The server gives only artists that are in its library.
     pub similar_artists: Vec<Artist>,
 }
 

@@ -2,7 +2,8 @@
 //! The record types of the library items. The API parsers produce them.
 //! They are plain data. The field names are the names that the UI layer maps to its role names.
 
-/// The kinds of library item that a user can star. Only a song has a rating and a play count that the user sets.
+/// The kinds of library item that a user can star.
+/// Only a song has a rating and a play count that the user sets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ItemKind {
     Song,
@@ -72,17 +73,19 @@ pub struct Song {
     pub starred_at: String,
     pub rating: i32,
     pub play_count: i64,
-    /// The update time of the file on the server (the modification time of the file). Only the native API of Navidrome sends it.
-    /// The OpenSubsonic answers hold no such value: their "created" is the time of the first scan or the update time,
-    /// depending on a server setting, so the parser does not use it. Empty when the value is not known.
+    /// The update time of the file on the server (the modification time of the file).
+    /// Only the native API of Navidrome sends it.
+    /// The OpenSubsonic answers hold no such value. Their "created" is the time of the first scan or the update time,
+    /// depending on a server setting. Therefore the parser does not use it. Empty when the value is not known.
     pub updated_at: String,
     // ReplayGain values. NaN means that the server sent no value.
     pub replay_gain_track_gain: f64,
     pub replay_gain_album_gain: f64,
     pub replay_gain_track_peak: f64,
     pub replay_gain_album_peak: f64,
-    /// Only the OpenSubsonic answers hold these two values. The native API of Navidrome, which fills the library cache, holds none.
-    /// So the library cache does not store them, and the player does not use them.
+    /// Only the OpenSubsonic answers hold these two values.
+    /// The native API of Navidrome fills the library cache. It holds none of these values.
+    /// Therefore the library cache does not store them, and the player does not use them.
     pub replay_gain_base_gain: f64,
     pub replay_gain_fallback_gain: f64,
     /// Direct stream address for an internet radio station. Empty for a library song.
@@ -132,8 +135,9 @@ impl Song {
         !self.stream_url.is_empty()
     }
 
-    /// True for a song that has an id and no artist id and no album id: a song of a group or a remote command that the core did not
-    /// fill yet. The core fills it from the library (see the queue filler), and its gain is not known before.
+    /// True for a song that has an id, but no artist id and no album id.
+    /// Such a song comes from a group or a remote command. The core did not fill it yet.
+    /// The core fills it from the library (see the queue filler). Its gain is not known before.
     pub fn is_bare(&self) -> bool {
         !self.is_radio()
             && !self.id.is_empty()
@@ -141,8 +145,9 @@ impl Song {
             && self.album_id.is_empty()
     }
 
-    /// The id to ask the server for the cover of the song: the cover art id, else the album, else the song itself.
-    /// The server accepts the id of a song or of an album for getCoverArt, so a song with no cover art id still has a cover.
+    /// The id to ask the server for the cover of the song.
+    /// Use the cover art id. If there is none, use the album id. If there is no album, use the song itself.
+    /// The server accepts the id of a song or of an album for getCoverArt. So a song with no cover art id still has a cover.
     /// A radio item uses only its own cover art id.
     pub fn cover_art_key(&self) -> &str {
         if self.is_radio() {

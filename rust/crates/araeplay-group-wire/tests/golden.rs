@@ -3,9 +3,9 @@
 //!
 //! For each line:
 //! - `ok`: the Rust decoder gives the same fields, and the Rust encoder makes the same bytes from them.
-//! - `lenient`: the C++ decoder accepts bytes that the C++ encoder writes in another way (a flag byte
-//!   that is not 0 or 1 in a clock sync message). The Rust decoder gives the same fields, and the Rust
-//!   encoder makes the bytes of the C++ encoder.
+//! - `lenient`: the C++ decoder accepts bytes that the C++ encoder writes in another way.
+//!   An example is a flag byte that is not 0 or 1 in a clock sync message.
+//!   The Rust decoder gives the same fields. The Rust encoder makes the bytes of the C++ encoder.
 //! - `fail`: the Rust decoder rejects the bytes. For the control messages, it gives the same error text.
 
 mod common;

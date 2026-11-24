@@ -64,8 +64,8 @@ impl<C: Clock> Clock for SkewedClock<C> {
 mod tests {
     use super::*;
 
-    // systemClockNeverGoesBack: the platform gives the system clock (the C++ `SystemClock` stays in C++ until the
-    // integration). The core has no system clock.
+    // systemClockNeverGoesBack: the platform gives the system clock.
+    // The C++ `SystemClock` stays in C++ until the integration. The core has no system clock.
 
     #[test]
     fn skewed_clock_adds_offset() {

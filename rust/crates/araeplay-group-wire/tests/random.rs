@@ -174,8 +174,8 @@ fn handshake_frames_survive_the_encoding() {
     }
 }
 
-/// An error for a Snapshot is also an error for the same bytes with a changed group name: the sanitizer
-/// does not make a name that it changes valid.
+/// An error for a Snapshot is also an error for the same bytes with a changed group name.
+/// The sanitizer does not make a name valid when it changes the name.
 #[test]
 fn a_group_name_that_the_sanitizer_changes_is_rejected_and_a_clean_name_is_accepted() {
     let mut rng = Lcg::new(14);

@@ -24,9 +24,11 @@ enum ToGuest {
 }
 
 /// A simulated network link between the host and one member, for the tests and the sync test tool.
-/// The link passes the pings of the member to the host, the answers back, and the states of the host to the member.
-/// The owner gives the pings of the member to `send_ping` and the states of the host to `send_state`, and runs the
-/// timers (`TimerCommand<LinkTimer>`).
+/// The link passes the pings of the member to the host.
+/// It passes the answers back, and the states of the host to the member.
+/// The owner gives the pings of the member to `send_ping`.
+/// The owner gives the states of the host to `send_state`.
+/// The owner also runs the timers (`TimerCommand<LinkTimer>`).
 pub struct SimulatedLink<C: Clock + Clone> {
     to_host: DelayedChannel<PingMessage, C>,
     to_guest: DelayedChannel<ToGuest, C>,
@@ -59,7 +61,7 @@ impl<C: Clock + Clone> SimulatedLink<C> {
     }
 
     /// A timer of the link ended. The due messages go to the host or to the member. The result holds the timer
-    /// commands for the link. The host and the member have output that the owner must handle.
+    /// commands for the link. The host and the member have output that the owner shall handle.
     #[must_use]
     pub fn on_timer<HC: Clock, HP: SyncPlayer, GC: Clock, GP: SyncPlayer>(
         &mut self,

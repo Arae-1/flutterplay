@@ -37,7 +37,7 @@ fn new_uuid_v4() -> StoreResult<String> {
 
 /// Server profiles in the application database (`app.sqlite`).
 /// Passwords stay in the credential store under the profile id.
-/// This type is not thread safe; use it on one thread.
+/// This type is not thread safe. Use it on one thread only.
 #[derive(Debug, Default)]
 pub struct ProfileStore {
     conn: Option<Connection>,

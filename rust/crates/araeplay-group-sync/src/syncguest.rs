@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The playback side of a member (`syncguest.*` of the C++ code).
 //!
-//! The machine measures the clock offset to the host and keeps its player in step with the host. It does not know
-//! how the messages travel. The owner sends each `Ping` of the output to the host, and passes each answer to
-//! `handle_pong` and each state to `handle_state`.
+//! The machine measures the clock offset to the host.
+//! It keeps its player in step with the host.
+//! It does not know how the messages travel.
+//! The owner sends each `Ping` of the output to the host.
+//! The owner passes each answer to `handle_pong`, and each state to `handle_state`.
 
 use araeplay_group_wire::Text;
 use araeplay_group_wire::sync::{PingMessage, PongMessage, StateMessage};
@@ -30,16 +32,18 @@ pub struct SyncGuestConfig {
     pub latency_offset_ns: i64,
     /// A member that seeks to a position holds the player there and starts a little later.
     pub seek_lead_ns: i64,
-    /// A stream that the player must load again at the target (the output of a transcoder: see
-    /// `SyncPlayer::reload_start`) needs time to start. The member holds such a stream a little ahead of the target.
-    /// This is the start value. The member learns the value from the loads that it makes, between the minimum and the
-    /// maximum.
+    /// A stream that the player shall load again at the target needs time to start.
+    /// This is the case for the output of a transcoder (see `SyncPlayer::reload_start`).
+    /// The member holds such a stream a little ahead of the target.
+    /// This is the start value. The member learns the value from the loads that it makes, between the minimum and the maximum.
     pub reload_lead_ns: i64,
     pub reload_lead_min_ns: i64,
     pub reload_lead_max_ns: i64,
-    /// The control loop loads the stream again only for an error above this value and not more often than the
-    /// cooldown. A load again stops the audio, starts the transcoder, and reads the stream again: for a smaller error
-    /// the speed change of 2 % is the better tool (1.5 s need 75 s, so a larger error is faster with a new load).
+    /// The control loop loads the stream again only for an error above this value.
+    /// It does not load more often than the cooldown.
+    /// A load again stops the audio, starts the transcoder, and reads the stream again.
+    /// For a smaller error, the speed change of 2 % is the better tool.
+    /// (1.5 s need 75 s, so a larger error is faster with a new load).
     pub reload_threshold_ns: i64,
     pub reload_cooldown_ns: i64,
     pub clock_sync: ClockSyncConfig,
@@ -228,9 +232,10 @@ impl<C: Clock, P: SyncPlayer> SyncGuest<C, P> {
         self.send_ping();
     }
 
-    /// The player of this member went on with the next track by itself, without a gap. The member waits for the state
-    /// of the host that names this track, and it takes the playing track as that track without a load. The control of
-    /// the position stops until then.
+    /// The player of this member went on with the next track by itself, without a gap.
+    /// The member waits for the state of the host that names this track.
+    /// It takes the playing track as that track, without a load.
+    /// The control of the position stops until then.
     pub fn expect_advance(&mut self) {
         self.adopt = true;
         self.stop_timer(GuestTimer::Control);
@@ -470,9 +475,9 @@ impl<C: Clock, P: SyncPlayer> SyncGuest<C, P> {
     }
 
     fn wait_for_data(&mut self) {
-        // A seek to a position that the player has not read yet is dropped, and the player sends no event for it. The
-        // member would wait for the event for ever. So it seeks only when the player can, and the target moves on
-        // with the clock while it waits.
+        // A seek to a position that the player has not read yet is dropped.
+        // The player sends no event for such a seek. The member would wait for the event for ever.
+        // So it seeks only when the player can, and the target moves on with the clock while it waits.
         if self.phase != Phase::Waiting {
             self.stats.waits += 1;
             self.wait_start_ns = self.clock.now_ns();
@@ -493,9 +498,9 @@ impl<C: Clock, P: SyncPlayer> SyncGuest<C, P> {
         if self.state.playing
             && self.clock.now_ns().wrapping_sub(self.wait_start_ns) > self.config.wait_limit_ns
         {
-            // The stream does not come faster than the playback, so the target never gets into the part that the
-            // player has read. A member that stays silent is worse than a member that plays a little behind. The
-            // control loop seeks when the position is there.
+            // The stream does not come faster than the playback. So the target never gets into the part that the player has read.
+            // A member that stays silent is worse than a member that plays a little behind.
+            // The control loop seeks when the position is there.
             self.unpause();
             return;
         }
@@ -549,9 +554,9 @@ impl<C: Clock, P: SyncPlayer> SyncGuest<C, P> {
         let error = ((pts * 1e9) as i64).wrapping_sub(target);
         self.last_error_ns = Some(error);
 
-        // A seek that needs a new stream stops the audio and starts the transcoder. It is only for a large error, and
-        // not often. A smaller error gets the speed. The stream then starts at a position ahead, and the member
-        // starts it when the target comes there.
+        // A seek that needs a new stream stops the audio and starts the transcoder.
+        // It is only for a large error, and not often. A smaller error gets the speed.
+        // The stream then starts at a position ahead, and the member starts it when the target comes there.
         let reloads = self.player.reload_start(target as f64 / 1e9).is_some();
         if reloads
             && error.wrapping_abs() > self.config.reload_threshold_ns

@@ -8,8 +8,8 @@
 //! - `tst_grouptransport`: the use of the handshake codec and of the payload limit.
 //! - `tst_discovery`: sanitize, sanitizeNeverCutsCharacter.
 //!
-//! A kind that is out of range cannot be built in Rust (the fields are enums), so the C++ cases with
-//! `CommandKind(200)` and `CommandResult(13)` change the byte of the encoded payload.
+//! A kind that is out of range cannot be built in Rust, because the fields are enums.
+//! So the C++ cases with `CommandKind(200)` and `CommandResult(13)` change the byte of the encoded payload.
 
 use araeplay_group_wire::frames::{
     self, HandshakeType, MAX_FRAME_SIZE, MAX_HANDSHAKE_FRAME_SIZE, MAX_PAYLOAD_SIZE, MessageType,

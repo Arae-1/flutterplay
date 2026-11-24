@@ -2,24 +2,25 @@
 //! Global shortcuts on the XDG GlobalShortcuts portal (`org.freedesktop.portal.GlobalShortcuts`),
 //! on zbus.
 //!
-//! This module replaces `KdeShortcutRegistry` (kglobalaccel) of the C++ application. The portal
-//! works for every desktop that has a portal backend, not for KDE only.
+//! This module replaces `KdeShortcutRegistry` (kglobalaccel) of the C++ application.
+//! The portal works for every desktop that has a portal backend.
+//! It is not only for KDE.
 //!
 //! The steps follow the portal specification:
 //!
-//! 1. `CreateSession` makes a session. The answer comes as the signal `Response` of a request
-//!    object. The client subscribes to the signal before the call, because the portal can answer
-//!    at once.
+//! 1. `CreateSession` makes a session. The answer comes as the signal `Response` of a request object.
+//!    The client subscribes to the signal before the call. The portal can answer at once.
 //! 2. `ListShortcuts` reads the shortcuts that the user bound in an earlier run.
 //! 3. `BindShortcuts` tells the portal the actions and their texts. The portal can ask the user.
 //! 4. The signals `Activated`, `Deactivated`, and `ShortcutsChanged` tell the application what
 //!    the user does.
 //!
-//! Differences from `kglobalaccel`, which the callers must know:
+//! Differences from `kglobalaccel`, which the callers shall know:
 //!
-//! * The portal has no call that sets or clears a shortcut. `set_shortcut` sends the sequence as
-//!   the preferred trigger. The desktop can ignore it for an action that has a trigger already.
-//!   The result comes by the change handler, so `set_shortcut` does not wait.
+//! * The portal has no call that sets or clears a shortcut.
+//!   `set_shortcut` sends the sequence as the preferred trigger.
+//!   The desktop can ignore it for an action that has a trigger already.
+//!   The result comes by the change handler. So `set_shortcut` does not wait.
 //! * The text of an active shortcut is the `trigger_description` of the portal. It is a text for
 //!   the user, and its format depends on the desktop.
 //! * `configure` opens the dialog of the desktop (portal version 2) where the user changes or
@@ -182,8 +183,8 @@ fn request_path(connection: &Connection, token: &str) -> Result<String, PortalEr
 type Results = HashMap<String, OwnedVariant>;
 type ShortcutList = Vec<(String, HashMap<String, OwnedVariant>)>;
 
-/// Wait for the signal `Response` of the request with `token`. `call` is the call of the portal
-/// method. The function subscribes before it runs the call, because the portal can answer at once.
+/// Wait for the signal `Response` of the request with `token`. `call` is the call of the portal method.
+/// The function subscribes before it runs the call. The portal can answer at once.
 async fn portal_request(
     connection: &Connection,
     token: &str,
@@ -219,8 +220,8 @@ fn text_of(value: &OwnedVariant) -> Option<String> {
 
 /// The global shortcuts of the application on the portal.
 ///
-/// Create it with `PortalShortcuts::start` inside a tokio runtime. The handlers run on a task of
-/// the runtime. The owner of a handler moves the event to its own thread.
+/// Create it with `PortalShortcuts::start` inside a tokio runtime.
+/// The handlers run on a task of the runtime. The owner of a handler moves the event to its own thread.
 pub struct PortalShortcuts {
     inner: Arc<Inner>,
     handle: Handle,
@@ -228,9 +229,9 @@ pub struct PortalShortcuts {
 }
 
 impl PortalShortcuts {
-    /// Look for the portal on `connection` and make a session. When the portal has no
-    /// `GlobalShortcuts` interface, or the session fails, the value is not available: every call
-    /// does nothing, and `is_available` returns false.
+    /// Look for the portal on `connection` and make a session.
+    /// When the portal has no `GlobalShortcuts` interface, or the session fails, the value is not available.
+    /// Every call does nothing. `is_available` returns false.
     pub async fn start(connection: Connection) -> Self {
         let handle = Handle::current();
         // A portal that does not answer is the same as no portal.
@@ -346,9 +347,9 @@ impl PortalShortcuts {
         self.inner.version
     }
 
-    /// Register an action and send all registered actions to the portal. The portal can ask the
-    /// user. The call ends when the portal answers. The change handler gets every trigger that the
-    /// answer reports for the first time.
+    /// Register an action and send all registered actions to the portal.
+    /// The portal can ask the user. The call ends when the portal answers.
+    /// The change handler gets every trigger that the answer reports for the first time.
     pub async fn register(&self, action_id: &str, description: &str) -> Result<(), PortalError> {
         {
             let mut state = lock(&self.inner.state);
@@ -362,9 +363,9 @@ impl PortalShortcuts {
         self.inner.bind(None).await
     }
 
-    /// Ask the portal for the shortcut `sequence` (portable text) for an action. The portal can
-    /// ignore the request, so read the result with `shortcut` or the change handler. An empty
-    /// sequence asks for no trigger.
+    /// Ask the portal for the shortcut `sequence` (portable text) for an action.
+    /// The portal can ignore the request. So read the result with `shortcut` or the change handler.
+    /// An empty sequence asks for no trigger.
     pub async fn bind(&self, action_id: &str, sequence: &str) -> Result<(), PortalError> {
         self.inner
             .bind(Some((action_id.to_owned(), portal_trigger(sequence))))

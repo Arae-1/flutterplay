@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Initials helper for artist image placeholders.
+//! Helper that makes the initials for artist image placeholders.
 
 use std::cmp::Ordering;
 
@@ -37,7 +37,7 @@ fn to_upper(code: u32) -> u32 {
 }
 
 /// Return the initials of an artist name for the placeholder of an artist image.
-/// Take the first letter or digit of each of the first two words, in upper case.
+/// Take the first letter or digit of each of the first two words. Use upper case.
 /// A word without a letter or a digit gives nothing.
 /// Return an empty string when the name has no such word.
 pub fn artist_initials(name: &str) -> String {

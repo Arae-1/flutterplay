@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The messages of the clock sync, types 1 to 3 (`syncmessages.h` and `SyncWire` in
-//! `synctransportlink.cpp` of the C++ code). A payload is accepted only when it holds all fields and
-//! nothing more. The `bool` byte is not checked here: every byte that is not 0 is true (as in C++).
+//! `synctransportlink.cpp` of the C++ code).
+//! A payload is accepted only when it holds all fields and nothing more.
+//! The `bool` byte is not checked here. Every byte that is not 0 is true, as in C++.
 
 use crate::error::DecodeError;
 use crate::qt::{Stream, Text, Writer};

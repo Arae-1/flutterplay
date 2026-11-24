@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Clients for the OpenSubsonic API and the Navidrome native API.
 //!
-//! The crate has no Qt types, no global state, and no fixed file paths. The HTTP exchange goes through the trait [`HttpTransport`],
-//! so the platform can give its own (the tests do). The clients are runtime-agnostic: a call sends its request at once and
-//! returns a future that any executor can poll. Dropping the future does not stop the request, and it never runs a callback.
+//! The crate has no Qt types, no global state, and no fixed file paths.
+//! The HTTP exchange goes through the trait [`HttpTransport`].
+//! The platform gives its own implementation. The tests do too.
+//! The clients are runtime-agnostic. A call sends its request at once.
+//! The call returns a future that any executor can poll.
+//! Dropping the future does not stop the request. It never runs a callback.
 //! The default transport on reqwest (feature `reqwest-transport`) takes a tokio runtime handle from the caller.
 
 pub mod htmltext;

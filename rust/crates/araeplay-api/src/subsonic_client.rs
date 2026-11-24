@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Client for the OpenSubsonic API with token authentication.
 //!
-//! Each call sends its request when the call is made, and returns a future for the answer. The future is not tied to the client:
-//! the client can end before the answer comes. A caller that drops the future gets no result, but the request still goes out
+//! Each call sends its request when the call is made. It returns a future for the answer.
+//! The future is not tied to the client. The client can end before the answer comes.
+//! A caller that drops the future gets no result. The request still goes out
 //! (see [`HttpTransport`](crate::HttpTransport)). Use the futures from any executor.
 
 use std::fmt;
@@ -140,10 +141,13 @@ impl SubsonicClient {
     }
 
     /// The signed URL that streams a song. Without a bit rate limit the URL asks for the original file (format "raw").
-    /// A limit is in kilobits per second. A start offset above 0 (in whole seconds) makes the server start the stream at that
-    /// time of the song. Use it only when the server has the capability "transcodeOffset". The URL holds the login token: do not log it.
-    /// A `format` (for example "mp3", "opus", or "aac") asks for a transcode to that format. Without a limit and without a format
-    /// the URL asks for the original file. The offline cache sets the format, so the file has the format that the user chose.
+    /// A limit is in kilobits per second.
+    /// A start offset above 0 (in whole seconds) makes the server start the stream at that time of the song.
+    /// Use the offset only when the server has the capability "transcodeOffset".
+    /// The URL holds the login token. Do not log it.
+    /// A `format` (for example "mp3", "opus", or "aac") asks for a transcode to that format.
+    /// Without a limit and without a format, the URL asks for the original file.
+    /// The offline cache sets the format. So the file has the format that the user chose.
     pub fn stream_url(
         &self,
         song_id: &str,
@@ -223,8 +227,8 @@ impl SubsonicClient {
         async move { pending.await.map(|_| ()) }
     }
 
-    /// Ask the server if it is there. This is the one call that the gate of the transport lets through in the offline mode (the health
-    /// probe). A `timeout` replaces the standard time-out of a request.
+    /// Ask the server if it is there. This is the one call that the gate of the transport lets through in the offline mode.
+    /// This call is the health probe. A `timeout` replaces the standard time-out of a request.
     pub fn ping(
         &self,
         timeout: Option<Duration>,
@@ -358,7 +362,7 @@ impl SubsonicClient {
     }
 
     /// Search the artists, albums, and songs on the server. `count` is the largest number of results of each kind.
-    /// The call only reads. An empty query returns everything on Navidrome, so callers send a query with text.
+    /// The call only reads. An empty query returns everything on Navidrome. So callers send a query with text.
     pub fn search(
         &self,
         query: &str,
@@ -373,7 +377,7 @@ impl SubsonicClient {
         self.call("search3", &parameters, parser::parse_search_results)
     }
 
-    /// Songs that are like a song, an album, or an artist (getSimilarSongs2). The call takes the id of one of them.
+    /// Songs that are similar to a song, an album, or an artist (getSimilarSongs2). The call takes the id of one of them.
     /// Navidrome needs an external source for this (Last.fm). Without it, the list is empty.
     pub fn get_similar_songs(
         &self,
@@ -386,8 +390,8 @@ impl SubsonicClient {
         self.call("getSimilarSongs2", &parameters, parser::parse_similar_songs)
     }
 
-    /// The biography and the similar artists of an artist (getArtistInfo2). `count` is the most similar artists. Navidrome may ask outside
-    /// services for this, so call it only when the user allowed it.
+    /// The biography and the similar artists of an artist (getArtistInfo2). `count` is the largest number of similar artists.
+    /// Navidrome may ask outside services for this. Call it only when the user allowed it.
     pub fn get_artist_info(
         &self,
         artist_id: &str,
@@ -533,9 +537,10 @@ impl SubsonicClient {
         )
     }
 
-    /// Tell the server about a play of a song (scrobble). `played_at_ms` is the time at which the play started, in
-    /// milliseconds since 1 January 1970. With `submission` false the call only tells the server that the song plays now.
-    /// With `submission` true the server counts a play. The call changes data on the server.
+    /// Tell the server about a play of a song (scrobble).
+    /// `played_at_ms` is the time at which the play started, in milliseconds since 1 January 1970.
+    /// With `submission` false, the call only tells the server that the song plays now.
+    /// With `submission` true, the server counts a play. The call changes data on the server.
     pub fn scrobble(
         &self,
         song_id: &str,

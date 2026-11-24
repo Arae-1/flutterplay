@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Port of the tests of `tst_equalizer.cpp` that run mpv. The tests of the filter string, the
-//! headroom, and the presets are in the crate `araeplay_playback`.
+//! Port of the tests of `tst_equalizer.cpp` that run mpv.
+//! The tests of the filter string, the headroom, and the presets are in the crate `araeplay_playback`.
 
 mod common;
 
@@ -68,8 +68,8 @@ impl Files {
         write_sine(&self.dir.path().join(name), hz, seconds, sample_rate)
     }
 
-    /// Play a file through the equalizer with the output "pcm", which is faster than real time, and
-    /// measure the level.
+    /// Play a file through the equalizer with the output "pcm".
+    /// This output is faster than real time. Measure the level.
     fn rendered_level(&mut self, settings: &EqSettings, input: &str) -> f64 {
         let output = self.dir.path().join(format!("out-{}.wav", self.renders));
         self.renders += 1;
@@ -103,7 +103,7 @@ fn mpv_applies_the_gain_of_a_band() {
     let input = files.sine("sine1k.wav", 1000.0, 3.0, RATE);
     let flat = files.rendered_level(&EqSettings::default(), &input);
     assert!(flat > 1000.0);
-    // +6 dB at the centre frequency of the band doubles the amplitude.
+    // +6 dB at the center frequency of the band doubles the amplitude.
     let boosted = files.rendered_level(&with_band(5, 6.0), &input);
     assert!((boosted / flat - 2.0).abs() < 0.06, "{}", boosted / flat);
     // A band far from the tone does not change it.
@@ -117,8 +117,8 @@ fn mpv_applies_the_gain_of_a_band() {
 #[test]
 fn files_with_a_low_sample_rate_are_resampled_and_work() {
     let mut files = Files::new();
-    // The bands at 8 kHz and 16 kHz are above half of the rate of these files. They must not break
-    // the chain.
+    // The bands at 8 kHz and 16 kHz are above half of the rate of these files.
+    // They shall not break the chain.
     let low = files.sine("sine1k-8k.wav", 1000.0, 3.0, 8000);
     let mid = files.sine("sine1k-32k.wav", 1000.0, 3.0, 32000);
     for input in [low, mid] {

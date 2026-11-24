@@ -3,13 +3,13 @@
 //!
 //! Rules of this module:
 //! - Every `unsafe` block has a `SAFETY` comment.
-//! - The functions copy all data that mpv owns into Rust values before they return. No pointer of
-//!   mpv leaves this module.
-//! - [`Handle`] owns one `mpv_handle`. Its `Drop` removes the wakeup callback before mpv destroys
-//!   the handle.
+//! - The functions copy all data that mpv owns into Rust values before they return.
+//!   No pointer of mpv leaves this module.
+//! - [`Handle`] owns one `mpv_handle`.
+//!   Its `Drop` removes the wakeup callback before mpv destroys the handle.
 //!
-//! The libmpv client API is thread-safe, so [`Handle`] is `Send`. It is not `Sync`, because only
-//! one thread at a time may wait for events of one handle (see `mpv_wait_event` in `client.h`).
+//! The libmpv client API is thread-safe. So [`Handle`] is `Send`.
+//! It is not `Sync`, because only one thread at a time may wait for events of one handle (see `mpv_wait_event` in `client.h`).
 
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::fmt;
@@ -158,7 +158,7 @@ type WakeupCallback = Box<dyn Fn() + Send + Sync>;
 ///
 /// # Safety
 ///
-/// `data` must be the pointer to a live `WakeupCallback` that `Handle::set_wakeup` made.
+/// `data` shall be the pointer to a live `WakeupCallback` that `Handle::set_wakeup` made.
 unsafe extern "C" fn wakeup_trampoline(data: *mut c_void) {
     // SAFETY: the caller gives the pointer of `Handle::set_wakeup`. `Handle` keeps the callback alive
     // until it removed the trampoline from mpv. mpv calls this function with a lock that
@@ -175,9 +175,9 @@ pub struct Handle {
     wakeup: Option<NonNull<WakeupCallback>>,
 }
 
-// SAFETY: the libmpv client API is thread-safe, so the handle can move to another thread. The field
-// `wakeup` is only used by `&mut self` functions and by `Drop`. `Handle` is not `Sync`: libmpv allows
-// only one thread at a time in `mpv_wait_event` for one handle.
+// SAFETY: the libmpv client API is thread-safe. So the handle can move to another thread.
+// The field `wakeup` is only used by `&mut self` functions and by `Drop`.
+// `Handle` is not `Sync`. libmpv allows only one thread at a time in `mpv_wait_event` for one handle.
 unsafe impl Send for Handle {}
 
 fn c_string(text: &str) -> Result<CString, MpvError> {
@@ -407,8 +407,8 @@ impl Handle {
 
     /// Set the function that mpv calls from one of its threads when it has new events.
     ///
-    /// The function must not block. It must not call a function of this handle. A new call replaces
-    /// the earlier function. After this call returns, mpv does not call the earlier function.
+    /// The function shall not block. It shall not call a function of this handle.
+    /// A new call replaces the earlier function. After this call returns, mpv does not call the earlier function.
     pub fn set_wakeup(&mut self, callback: Option<WakeupCallback>) {
         let new = callback.map(|callback| NonNull::from(Box::leak(Box::new(callback))));
         match new {
@@ -426,8 +426,8 @@ impl Handle {
                 sys::mpv_set_wakeup_callback(self.raw.as_ptr(), None, std::ptr::null_mut());
             },
         }
-        // mpv_set_wakeup_callback takes the lock that mpv holds while it calls the callback. When
-        // it returns, no thread of mpv is in the old callback, and none calls it again.
+        // mpv_set_wakeup_callback takes the lock that mpv holds while it calls the callback.
+        // When it returns, no thread of mpv is in the old callback. None calls it again.
         if let Some(old) = std::mem::replace(&mut self.wakeup, new) {
             // SAFETY: `old` is a box that this handle leaked, and mpv does not use it any more.
             drop(unsafe { Box::from_raw(old.as_ptr()) });
@@ -448,7 +448,7 @@ impl Drop for Handle {
 ///
 /// # Safety
 ///
-/// `pointer` must be null or point to a valid C string.
+/// `pointer` shall be null or point to a valid C string.
 unsafe fn text(pointer: *const c_char) -> String {
     if pointer.is_null() {
         return String::new();
@@ -463,7 +463,7 @@ unsafe fn text(pointer: *const c_char) -> String {
 ///
 /// # Safety
 ///
-/// `node` must point to a valid `mpv_node` whose children are valid for the format.
+/// `node` shall point to a valid `mpv_node` whose children are valid for the format.
 unsafe fn read_node(node: *const sys::mpv_node) -> Node {
     // SAFETY: the caller gives a valid node. The format rules which union field is valid.
     unsafe {
@@ -502,7 +502,7 @@ unsafe fn read_node(node: *const sys::mpv_node) -> Node {
 ///
 /// # Safety
 ///
-/// `event` must be an event that `mpv_wait_event` returned and that is still valid.
+/// `event` shall be an event that `mpv_wait_event` returned and that is still valid.
 unsafe fn convert_event(event: &sys::mpv_event) -> Event {
     // SAFETY: the data pointer of each event type has the struct that the header of mpv names for
     // this event id. The caller gives a valid event.

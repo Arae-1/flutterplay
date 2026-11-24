@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Test of `SniTray` on a private `dbus-daemon`. A fake `StatusNotifierWatcher` takes the
-//! registration of the item. A fake host reads the properties of the item and calls its methods.
+//! Test of `SniTray` on a private `dbus-daemon`.
+//! A fake `StatusNotifierWatcher` takes the registration of the item.
+//! A fake host reads the properties of the item and calls its methods.
 
 mod common;
 

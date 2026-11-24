@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Finds a peer that has vanished (`peerwatchdog.*` of the C++ code, DESIGN.md section 6.4a).
 //!
-//! A network that is cut, or a device that sleeps, gives no TCP close. The keepalive of TCP needs two hours by
-//! default. So the owner sends a WebSocket ping frame at each interval, and it counts every frame from the peer (a
-//! pong, or a message) as a sign of life. The WebSocket layer of the peer answers a ping by itself, so the peer needs
-//! no code for this.
+//! A network that is cut, or a device that sleeps, gives no TCP close.
+//! The keepalive of TCP needs two hours by default.
+//! So the owner sends a WebSocket ping frame at each interval.
+//! The owner counts every frame from the peer (a pong, or a message) as a sign of life.
+//! The WebSocket layer of the peer answers a ping by itself. So the peer needs no code for this.
 //! When the peer is silent for the dead time, the watchdog reports a time-out once and stops.
 //!
-//! The watchdog has no timer and no socket. The owner runs a repeating timer with `config().ping_interval_ms` from the
-//! call of `start` until `stop`, or until `on_tick` gives `TimedOut`. The owner calls `on_tick` at each timer event,
-//! and `heard` for each frame from the peer. All times are in nanoseconds of one clock of the owner (only the
-//! differences count).
+//! The watchdog has no timer and no socket.
+//! The owner runs a repeating timer with `config().ping_interval_ms` from the call of `start` until `stop`.
+//! The timer also ends when `on_tick` gives `TimedOut`.
+//! The owner calls `on_tick` at each timer event, and `heard` for each frame from the peer.
+//! All times are in nanoseconds of one clock of the owner. Only the differences count.
 
 /// The values of the watchdog.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,7 +32,7 @@ impl Default for PeerWatchdogConfig {
     }
 }
 
-/// What the owner must do after a tick.
+/// What the owner shall do after a tick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WatchdogAction {
     /// Send a WebSocket ping frame.
@@ -131,8 +133,8 @@ mod tests {
             }
         }
 
-        /// Run the timer for `duration_ms`. `link` says for each tick time whether the peer answers: it gives the
-        /// delay of the answer in ms, or `None` when the link is cut.
+        /// Run the timer for `duration_ms`.
+        /// `link` says for each tick time whether the peer answers. It gives the delay of the answer in ms, or `None` when the link is cut.
         fn run(&mut self, duration_ms: i64, link: impl Fn(i64) -> Option<i64>) {
             let end = self.now + duration_ms * MS;
             let mut answers: Vec<i64> = Vec::new();

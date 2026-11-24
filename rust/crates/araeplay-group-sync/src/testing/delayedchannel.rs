@@ -16,14 +16,14 @@ struct Pending<T> {
 pub struct Delivery<T> {
     /// The items that are due, in the order of the posts.
     pub due: Vec<T>,
-    /// The timer must start (a single shot) with this time in ms, because items are still pending.
+    /// The timer shall start (a single shot) with this time in ms, because items are still pending.
     pub arm_ms: Option<u64>,
 }
 
 /// One direction of a simulated network link. A call to `post` holds the item for the modelled delay.
-/// The owner runs a single-shot timer: `post` and `on_timer` say when it must start. At each timer event the owner
-/// calls `on_timer` and handles the due items. The timer has a resolution of 1 ms, so the real delay differs from the
-/// model by up to 1 ms.
+/// The owner runs a single-shot timer. `post` and `on_timer` say when it shall start.
+/// At each timer event, the owner calls `on_timer` and handles the due items.
+/// The timer has a resolution of 1 ms. So the real delay differs from the model by up to 1 ms.
 pub struct DelayedChannel<T, C: Clock> {
     clock: C,
     model: DelayModel,
@@ -40,7 +40,7 @@ impl<T, C: Clock> DelayedChannel<T, C> {
         }
     }
 
-    /// Hold `item`. The result says when the timer must start: only the first pending item starts it.
+    /// Hold `item`. The result says when the timer shall start: only the first pending item starts it.
     #[must_use]
     pub fn post(&mut self, item: T) -> Option<u64> {
         let arrival_ns = self.model.arrival_time_ns(self.clock.now_ns());

@@ -2,10 +2,10 @@
 //! The HTTP layer of the API clients.
 //!
 //! Two parts share the work:
-//! - The trait [`HttpTransport`] does one HTTP exchange. The platform gives the implementation (the default is
-//!   `ReqwestTransport`), and a test gives a fake. It knows nothing about the API.
-//! - [`ApiTransport`] wraps a transport. It keeps the offline gate, sorts each failure into an [`ApiError`] kind, removes secrets
-//!   from the text of the errors, and tells the observer about the result of each API request.
+//! - The trait [`HttpTransport`] does one HTTP exchange. The platform gives the implementation.
+//!   The default is `ReqwestTransport`. A test gives a fake. The trait knows nothing about the API.
+//! - [`ApiTransport`] wraps a transport. It keeps the offline gate. It sorts each failure into an [`ApiError`] kind.
+//!   It removes secrets from the text of the errors. It tells the observer about the result of each API request.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -121,14 +121,14 @@ impl HttpResponse {
 /// How an exchange failed before an answer came.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TransportErrorKind {
-    /// The TLS handshake failed because the certificate is not valid. The text is the first reason, for example
-    /// "The certificate is self-signed, and untrusted".
+    /// The TLS handshake failed because the certificate is not valid. The text is the first reason.
+    /// For example: "The certificate is self-signed, and untrusted".
     Certificate,
-    /// The TLS handshake failed for another reason. The text is the text of the TLS layer. A transport whose TLS layer finds that the
-    /// peer does not speak TLS (the first bytes are not a TLS record) gives a text with the words "wrong version number".
+    /// The TLS handshake failed for another reason. The text is the text of the TLS layer.
+    /// A transport whose TLS layer finds that the peer does not speak TLS gives a text with the words "wrong version number". The first bytes are not a TLS record in that case.
     TlsHandshake,
-    /// No connection, a refused connection, a lost connection, a time-out, or a redirect that is not allowed. The `code` is a
-    /// number of [`araeplay_types::network_code`].
+    /// No connection, a refused connection, a lost connection, a time-out, or a redirect that is not allowed.
+    /// The `code` is a number of [`araeplay_types::network_code`].
     Network,
 }
 
@@ -175,12 +175,14 @@ impl TransportError {
 /// One HTTP exchange. The platform gives the implementation.
 ///
 /// The request goes out when `send` is called, not when the returned future is first polled. The future only delivers the result.
-/// A caller that drops the future does not stop the exchange. So a call that changes data on the server (a scrobble, a saved queue)
-/// reaches the server also when the caller loses interest. The C++ client has the same rule.
+/// A caller that drops the future does not stop the exchange.
+/// A call that changes data on the server (a scrobble, a saved queue) reaches the server.
+/// This is true also when the caller loses interest. The C++ client has the same rule.
 ///
-/// The transport follows redirects (up to 50), but not from https to http. A request that says `follow_redirects` false gets the
-/// redirect answer itself. It reports each HTTP status as an `HttpResponse`
-/// and does not decide if a status is an error. It never ignores a certificate error.
+/// The transport follows redirects (up to 50). It does not follow a redirect from https to http.
+/// A request that says `follow_redirects` false gets the redirect answer itself.
+/// It reports each HTTP status as an `HttpResponse`.
+/// It does not decide if a status is an error. It never ignores a certificate error.
 pub trait HttpTransport: Send + Sync {
     fn send(&self, request: HttpRequest) -> BoxFuture<Result<HttpResponse, TransportError>>;
 }
@@ -198,8 +200,8 @@ pub enum Gate {
 
 /// The gate, the error classification, and the observer around an [`HttpTransport`].
 ///
-/// The gate: while the transport is blocked (the offline mode of the application), a request is not sent. The caller gets the error
-/// of the kind `Offline`. A request with the mode `Bypass` goes through. This is the one place that blocks the network.
+/// The gate: while the transport is blocked (the offline mode of the application), a request is not sent.
+/// The caller gets the error of the kind `Offline`. A request with the mode `Bypass` goes through. This is the one place that blocks the network.
 pub struct ApiTransport {
     inner: Arc<dyn HttpTransport>,
     state: Arc<State>,
@@ -307,8 +309,8 @@ fn offline_error() -> ApiError {
     ApiError::new(ErrorKind::Offline, OFFLINE_TEXT, 0)
 }
 
-/// True when the text of a failed handshake shows that the peer did not answer with TLS. OpenSSL gives these texts when the
-/// first bytes of the answer are not a TLS record, for example the text of an HTTP error.
+/// True when the text of a failed handshake shows that the peer did not answer with TLS.
+/// OpenSSL gives these texts when the first bytes of the answer are not a TLS record. An example is the text of an HTTP error.
 fn shows_plain_peer(text: &str) -> bool {
     let text = text.to_lowercase();
     [
@@ -321,9 +323,9 @@ fn shows_plain_peer(text: &str) -> bool {
     .any(|reason| text.contains(reason))
 }
 
-/// True when the server answered a plain HTTP request on a TLS port. The servers that do this give an HTTP 400 with a text
-/// about the request and HTTPS, for example "Client sent an HTTP request to an HTTPS server." (Go) or
-/// "The plain HTTP request was sent to HTTPS port" (nginx).
+/// True when the server answered a plain HTTP request on a TLS port.
+/// Such servers give an HTTP 400 with a text about the request and HTTPS.
+/// For example: "Client sent an HTTP request to an HTTPS server." (Go) or "The plain HTTP request was sent to HTTPS port" (nginx).
 fn is_plain_request_on_tls_port(status: u16, body: &[u8]) -> bool {
     fn contains(body: &[u8], needle: &[u8]) -> bool {
         body.windows(needle.len()).any(|window| window == needle)

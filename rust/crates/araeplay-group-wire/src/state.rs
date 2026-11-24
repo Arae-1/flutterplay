@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The data types of the session and their limits (`sessionstate.h` of the C++ code). Only the types and
-//! the checks of the wire layer are here. The state logic (insert, remove, move) belongs to the session crate.
+//! The data types of the session and their limits (`sessionstate.h` of the C++ code).
+//! Only the types and the checks of the wire layer are here.
+//! The state logic (insert, remove, move) belongs to the session crate.
 
 use crate::qt::Text;
 

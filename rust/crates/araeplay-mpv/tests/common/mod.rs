@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Helpers for the tests against a real mpv core: an event loop that replaces the Qt event loop and
-//! `QSignalSpy`, and the WAV file of the click track (`clicktrack.cpp` of the C++ code).
+//! Helpers for the tests against a real mpv core.
+//! They include an event loop that replaces the Qt event loop, and `QSignalSpy`.
+//! They include the WAV file of the click track (`clicktrack.cpp` of the C++ code).
 
 #![allow(dead_code)]
 
@@ -13,9 +14,9 @@ use araeplay_mpv::{MpvPlayer, Options, PlayerEvent};
 /// The time that a test waits for an event of mpv.
 pub const WAIT: Duration = Duration::from_millis(10_000);
 
-/// A player with the event loop of a test. `events` holds all events since the start, like a
-/// `QSignalSpy` for each signal. A test takes the length of `events` as a mark and counts the
-/// events after the mark.
+/// A player with the event loop of a test.
+/// `events` holds all events since the start, like a `QSignalSpy` for each signal.
+/// A test takes the length of `events` as a mark. It then counts the events after the mark.
 pub struct Harness {
     pub player: MpvPlayer,
     pub events: Vec<PlayerEvent>,
@@ -86,12 +87,12 @@ impl Harness {
         }
     }
 
-    /// Run the event loop until `condition` is true or until `timeout` has passed
+    /// Run the event loop until `condition` is true or until `timeout` has passed.
     /// (`QTRY_VERIFY_WITH_TIMEOUT`). Return the last value of the condition.
     ///
-    /// The loop has the steps of `QTRY`: it checks, reads the events once, and then waits the full
-    /// step (50 ms) before it checks again. The race of a test with mpv has the same size as in
-    /// the C++ test.
+    /// The loop has the steps of `QTRY`. It checks the condition, and it reads the events once.
+    /// Then it waits the full step (50 ms) before it checks again.
+    /// The race of a test with mpv has the same size as in the C++ test.
     pub fn wait_until(
         &mut self,
         timeout: Duration,
@@ -115,8 +116,8 @@ impl Harness {
         condition(self)
     }
 
-    /// Run the event loop until `condition` is true or until `timeout` has passed, and return at
-    /// the first event that makes it true (`QSignalSpy::wait`).
+    /// Run the event loop until `condition` is true or until `timeout` has passed.
+    /// Return at the first event that makes it true (`QSignalSpy::wait`).
     pub fn wait_signal(
         &mut self,
         timeout: Duration,
@@ -186,8 +187,8 @@ pub fn is_stream_info(event: &PlayerEvent) -> bool {
     matches!(event, PlayerEvent::StreamInfoChanged(_))
 }
 
-/// Write a WAV test file with 16 bit mono samples at 8000 Hz. The file has a short click at the
-/// start of each second and silence between the clicks.
+/// Write a WAV test file with 16 bit mono samples at 8000 Hz.
+/// The file has a short click at the start of each second. The file is silent between the clicks.
 pub fn write_click_track(path: &Path, seconds: u32) {
     const SAMPLE_RATE: u32 = 8000;
     const CLICK_SAMPLES: u32 = 40;
@@ -225,9 +226,9 @@ pub struct Tone {
     pub amplitude: f64,
 }
 
-/// Write a WAV file with the sum of some sines (`Wav::writeTones` of the C++ tests). The sum is
-/// moved into the range of the samples: a sum above full scale clips. With `square` the tones are
-/// square waves.
+/// Write a WAV file with the sum of some sines (`Wav::writeTones` of the C++ tests).
+/// The sum is moved into the range of the samples. A sum above full scale clips.
+/// With `square`, the tones are square waves.
 pub fn write_tones(
     path: &Path,
     tones: &[Tone],

@@ -34,7 +34,7 @@ const MAC_LABEL: &[u8] = b"CPaceMac";
 const GUEST_TO_HOST_LABEL: &[u8] = b"araeplay/4 guest-to-host";
 const HOST_TO_GUEST_LABEL: &[u8] = b"araeplay/4 host-to-guest";
 
-/// SHA-512 of the input. The caller owns a secret result and must wipe it: the type does that.
+/// SHA-512 of the input. The caller owns a secret result and shall wipe it: the type does that.
 fn sha512(input: &[u8]) -> Zeroizing<[u8; HASH_SIZE]> {
     let mut hasher = Sha512::new();
     hasher.update(input);
@@ -100,12 +100,13 @@ pub fn calculate_generator(prs: &[u8], ci: &[u8], sid: &[u8]) -> [u8; POINT_SIZE
         .to_bytes()
 }
 
-/// Draft section 8.3: `scalar * point`. Return `None` when a size is wrong, when the point is not a valid
-/// encoding, or when the result is the identity element (`scalar_mult_vfy` of the draft).
+/// Draft section 8.3: `scalar * point`.
+/// Return `None` when a size is wrong, when the point is not a valid encoding, or when the result is the identity element.
+/// This is the `scalar_mult_vfy` of the draft.
 ///
-/// The scalar is read as 32 little-endian bytes with the top bit cleared, then reduced modulo the group order.
-/// This is the same computation as `crypto_scalarmult_ristretto255` of libsodium. The group has prime order,
-/// so the reduction does not change the result.
+/// The scalar is read as 32 little-endian bytes with the top bit cleared. Then it is reduced modulo the group order.
+/// This is the same computation as `crypto_scalarmult_ristretto255` of libsodium.
+/// The group has prime order, so the reduction does not change the result.
 pub fn scalar_mult_vfy(scalar: &[u8], point: &[u8]) -> Option<[u8; POINT_SIZE]> {
     let mut scalar_bytes = Zeroizing::new([0u8; SCALAR_SIZE]);
     scalar_bytes.copy_from_slice(<&[u8; SCALAR_SIZE]>::try_from(scalar).ok()?);

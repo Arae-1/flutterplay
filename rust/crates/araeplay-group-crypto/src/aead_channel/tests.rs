@@ -172,7 +172,7 @@ fn short_frame_fails() {
 
 #[test]
 fn directions_are_separated() {
-    // A frame of the guest must not open at the guest, as a reflection of its own frame.
+    // A frame of the guest shall not open at the guest, as a reflection of its own frame.
     let mut pair = Pair::new();
     let frame = pair.guest.seal(b"reflect").unwrap();
     assert!(pair.guest.open(&frame).is_none());
@@ -193,7 +193,7 @@ fn direction_keys_must_match_the_role() {
 
 #[test]
 fn associated_data_binds_the_direction() {
-    // The same key in both directions: the label in the associated data must still separate them.
+    // The same key in both directions: the label in the associated data shall still separate them.
     let key = [7u8; 32];
     let keys = SessionKeys {
         guest_to_host: key,
@@ -237,7 +237,7 @@ fn counters_move_only_on_success() {
 
 #[test]
 fn reused_nonce_gives_the_same_ciphertext_but_the_api_cannot_do_it() {
-    // Two senders with the same key at the same counter make the same frame. This is why a direction must have one sender.
+    // Two senders with the same key at the same counter make the same frame. This is why a direction shall have one sender.
     let keys = random_keys();
     let mut first = AeadChannel::new(GroupRole::Guest, copy_of(&keys));
     let mut second = AeadChannel::new(GroupRole::Guest, copy_of(&keys));

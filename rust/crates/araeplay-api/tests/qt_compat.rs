@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Cases that the C++ code decides with Qt functions (QUrl, QString::toUInt). The expected values come from a probe program of the
-//! C++ side (Qt 6.11.2), not from the C++ tests. They keep the Rust parsers equal to the C++ parsers for these inputs.
+//! Cases that the C++ code decides with Qt functions (QUrl, QString::toUInt).
+//! The expected values come from a probe program of the C++ side (Qt 6.11.2). They do not come from the C++ tests.
+//! The cases keep the Rust parsers equal to the C++ parsers for these inputs.
 
 use araeplay_api::JsonObject;
 use araeplay_api::htmltext::plain_text_from_html;

@@ -21,7 +21,8 @@ fn breaks_line(name: &str) -> bool {
     )
 }
 
-/// A character of the Basic Multilingual Plane. The C++ code reads UTF-16 units, so a character outside the plane is never a letter.
+/// A character of the Basic Multilingual Plane. The C++ code reads UTF-16 units.
+/// So a character outside the plane is never a letter.
 fn is_bmp(character: char) -> bool {
     character.len_utf16() == 1
 }
@@ -34,8 +35,9 @@ fn is_letter_or_number(character: char) -> bool {
     is_bmp(character) && character.is_alphanumeric()
 }
 
-/// A number as `QString::toUInt` reads it: white space around it and a sign "+" are allowed, and base 16 allows the prefix "0x".
-/// The value must fit in 32 bit.
+/// A number as `QString::toUInt` reads it.
+/// White space around it is allowed. A sign "+" is allowed. The prefix "0x" is allowed in base 16.
+/// The value shall fit in 32 bit.
 fn parse_unsigned(text: &str, base: u32) -> Option<u32> {
     let text = text.trim();
     let text = text.strip_prefix('+').unwrap_or(text);
@@ -52,7 +54,8 @@ fn parse_unsigned(text: &str, base: u32) -> Option<u32> {
     u32::from_str_radix(text, base).ok()
 }
 
-/// A character that is not a character of text: U+FDD0 to U+FDEF, and the last two code points of each plane.
+/// A character that is not a character of text. Examples are U+FDD0 to U+FDEF.
+/// Another example is the last two code points of each plane.
 fn is_non_character(code: u32) -> bool {
     (0xFDD0..=0xFDEF).contains(&code) || (code & 0xFFFE) == 0xFFFE
 }
@@ -115,10 +118,14 @@ fn find_end_tag(html: &[char], from: usize, name: &str) -> Option<usize> {
 
 /// The plain text of a piece of HTML that a server sends, for example the biography of an artist.
 ///
-/// The tags are removed and the text of a link stays. A line break (`<br>`) and the end of a paragraph or of a list item give a line break.
-/// The content of `<script>` and `<style>` is removed. The entities (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`, `&nbsp;`, and the numeric ones)
-/// give their characters. A "<" that does not start a tag stays as it is. White space inside a line is not changed. More than one empty
-/// line become one empty line, and the lines at the start and at the end go away.
+/// The tags are removed. The text of a link stays.
+/// A line break (`<br>`) gives a line break. The end of a paragraph or of a list item also gives a line break.
+/// The content of `<script>` and `<style>` is removed.
+/// The entities (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`, `&nbsp;`, and the numeric ones) give their characters.
+/// A "<" that does not start a tag stays as it is.
+/// White space inside a line is not changed.
+/// More than one empty line becomes one empty line.
+/// The lines at the start and at the end go away.
 ///
 /// The function is for text that the user reads. The result is never HTML again, so a tag in it is text.
 pub fn plain_text_from_html(html: &str) -> String {

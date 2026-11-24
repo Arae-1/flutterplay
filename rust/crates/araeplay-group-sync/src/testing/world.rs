@@ -2,9 +2,11 @@
 //! A group in virtual time: one host and members on simulated links. It replaces the real time and the real mpv
 //! players of `tst_syncsession.cpp` and of the sync test tool (`tools/synctest.cpp`).
 //!
-//! All machines, links, and players run on one base clock (the true time). Each member has its own `SkewedClock`.
-//! The world runs the timers of the machines and the links, gives the events of the players to the machines, and
-//! moves the messages between them.
+//! All machines, links, and players run on one base clock (the true time).
+//! Each member has its own `SkewedClock`.
+//! The world runs the timers of the machines and the links.
+//! It gives the events of the players to the machines.
+//! It moves the messages between them.
 
 use super::clock::{ManualClock, SkewedClock};
 use super::delaymodel::DelayConfig;
@@ -59,9 +61,11 @@ impl World {
         }
     }
 
-    /// Add a member. Its clock shows `clock_offset_ns` when the base clock shows 0, and it has a rate error of
-    /// `drift_ppm`. The member does not start until the test calls `start_guest`. The host sends each state to all
-    /// members at once, also to a member that has not started (the link holds it for the modelled delay).
+    /// Add a member. Its clock shows `clock_offset_ns` when the base clock shows 0.
+    /// It has a rate error of `drift_ppm`.
+    /// The member does not start until the test calls `start_guest`.
+    /// The host sends each state to all members at once, also to a member that has not started.
+    /// The link holds it for the modelled delay.
     pub fn add_device(
         &mut self,
         clock_offset_ns: i64,

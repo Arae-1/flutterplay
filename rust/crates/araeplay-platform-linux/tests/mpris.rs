@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Test of `MprisService` on a private `dbus-daemon`. A fake client reads and sets properties and
-//! calls methods. A fake core records the commands. The test never touches the session bus.
+//! Test of `MprisService` on a private `dbus-daemon`.
+//! A fake client reads and sets properties and calls methods.
+//! A fake core records the commands.
+//! The test never touches the session bus.
 //!
-//! The runtime has one thread. The worker of the service runs only when the test waits, so the
-//! updates that the test makes without a wait give one signal.
+//! The runtime has one thread. The worker of the service runs only when the test waits.
+//! So the updates that the test makes without a wait give one signal.
 
 use std::collections::HashMap;
 use std::path::Path;

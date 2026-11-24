@@ -126,8 +126,9 @@ impl<'a> PlayHistoryStore<'a> {
         Ok(entries)
     }
 
-    /// Return all plays in the order requested by `sort`. The song of a play is the song of the library cache
-    /// when the cache has it (so a star or a new name shows), and else the copy that the history made at the play.
+    /// Return all plays in the order requested by `sort`. Each play shows the song from the library cache
+    /// when the cache has it. A star or a new name then shows.
+    /// If the cache does not have it, the play shows the copy that the history made at the play.
     pub fn entries_with_library_songs(
         &self,
         sort: &SortSpec,

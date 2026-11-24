@@ -1,13 +1,18 @@
 //! Bridge of `araeplay_group_wire`: the handshake frames, the control messages, the clock sync messages,
 //! and the sanitizer of the name of a group.
 //!
-//! The bridge converts types only. A shared struct of the bridge has the fields of the struct of the wire
-//! crate. A `QString` crosses as `WireText` (the UTF-16 units, and a flag for null), and a `QByteArray` as
-//! `WireBlob` (the bytes, and a flag for null), because a null value and an empty value have different bytes.
-//! An enum crosses as its byte. An encoder gives the default value for a byte that is not in the range of
-//! its enum: the C++ product code never makes such a byte.
-//! A decoder writes its result into `out` and returns an empty text. When the payload is wrong, it returns
-//! the text of the error (the text that the C++ code wrote to the log) and leaves `out` as it was.
+//! The bridge converts types only.
+//! A shared struct of the bridge has the fields of the struct of the wire crate.
+//! A `QString` crosses as `WireText`: the UTF-16 units, and a flag for null.
+//! A `QByteArray` crosses as `WireBlob`: the bytes, and a flag for null.
+//! The flag is needed because a null value and an empty value have different bytes.
+//! An enum crosses as its byte.
+//! An encoder gives the default value for a byte that is not in the range of its enum.
+//! The C++ product code never makes such a byte.
+//! A decoder writes its result into `out` and returns an empty text.
+//! When the payload is wrong, it returns the text of the error.
+//! The text of the error is the text that the C++ code wrote to the log.
+//! The decoder leaves `out` as it was.
 
 use araeplay_group_wire::frames::{self, HandshakeType};
 use araeplay_group_wire::name;

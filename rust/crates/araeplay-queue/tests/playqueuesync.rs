@@ -763,7 +763,7 @@ fn changes_during_a_write_give_one_more_write() {
 
     h.queue.append(make_songs(&["s0-0-1"]));
     h.forward_queue_events();
-    h.flush(); // First write is still in flight.
+    h.flush(); // The first write is still running.
     assert_eq!(h.server.saves, 0);
 
     h.server.defer_responses = false;

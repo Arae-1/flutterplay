@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Estimate of the offset between the clock of the host and the clock of a member (`clocksync.*` of the C++ code).
 //!
-//! The times come from the network, so any `i64` can arrive. The arithmetic wraps, as the C++ code does on the
-//! tested platforms, and it never panics.
+//! The times come from the network, so any `i64` can arrive.
+//! The arithmetic wraps, as the C++ code does on the tested platforms. The arithmetic never panics.
 
 use std::collections::VecDeque;
 
@@ -40,7 +40,7 @@ pub struct ClockSyncConfig {
     pub settle_count: i32,
     pub jump_limit_ns: i64,
     pub jump_confirmations: i32,
-    /// The held samples must be this close to each other.
+    /// The held samples shall be this close to each other.
     pub jump_agreement_ns: i64,
 }
 
@@ -59,13 +59,13 @@ impl Default for ClockSyncConfig {
 
 /// Estimate of the offset between the clock of the host and the clock of the member.
 ///
-/// The estimator keeps the latest samples. The estimate is the mean offset of the samples with the lowest delay
-/// (the worst quarter is dropped).
-/// The error of one sample is half of the difference of the two one-way delays. This error has a mean of zero, so
-/// the mean of many samples is more exact than the best single sample.
+/// The estimator keeps the latest samples.
+/// The estimate is the mean offset of the samples with the lowest delay. The worst quarter is dropped.
+/// The error of one sample is half of the difference of the two one-way delays.
+/// This error has a mean of zero. So the mean of many samples is more exact than the best single sample.
 /// The estimate is settled when the window has `settle_count` samples.
-/// After that, a precise sample (its delay is not much larger than the best delay) that is more than the jump limit
-/// away from the estimate is held back.
+/// After that, a precise sample is held back when it is more than the jump limit away from the estimate.
+/// A precise sample is one whose delay is not much larger than the best delay.
 /// The estimate moves to the new value only when the last three held samples agree with each other.
 #[derive(Clone, Debug, Default)]
 pub struct ClockSyncEstimator {
@@ -92,9 +92,9 @@ impl ClockSyncEstimator {
             return;
         }
 
-        // A sample with a large delay can have a wrong offset because of the network. It cannot become the best
-        // sample when better samples are in the window, so the jump check applies only to samples that are as good
-        // as the best.
+        // A sample with a large delay can have a wrong offset, because of the network.
+        // It cannot become the best sample while better samples are in the window.
+        // So the jump check applies only to samples that are as good as the best.
         let precise = !self.has_estimate
             || sample.delay_ns() <= self.best_delay_ns.wrapping_add(self.config.jump_limit_ns);
         let near_estimate = sample
@@ -222,8 +222,9 @@ mod tests {
     }
 
     /// Run the estimator over a link with the delay 80 ms plus a random jitter in each direction.
-    /// A burst of 16 pings (50 ms apart) is followed by one ping every 2 s. The result is the error of the estimate
-    /// when the burst is over and when all pings are done. The seeds are fixed, so the result is the same each time.
+    /// A burst of 16 pings (50 ms apart) is followed by one ping every 2 s.
+    /// The result is the error of the estimate when the burst is over and when all pings are done.
+    /// The seeds are fixed. So the result is the same each time.
     fn simulate_link(
         true_offset: i64,
         normal_jitter: bool,

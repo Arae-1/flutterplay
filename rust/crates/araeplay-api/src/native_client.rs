@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Client for the Navidrome native API (a react-admin style REST API).
 //!
-//! The client logs in with the user name and the password and keeps the JWT. It logs in again once when the server refuses the
-//! token. Do not start two calls at the same time. A call sends its request when the call is made (see
-//! [`SubsonicClient`](crate::SubsonicClient)); the later steps of a call (the list after the login) run while the caller polls the future.
+//! The client logs in with the user name and the password, and it keeps the JWT.
+//! It logs in again once when the server refuses the token.
+//! Do not start two calls at the same time.
+//! A call sends its request when the call is made (see [`SubsonicClient`](crate::SubsonicClient)).
+//! The later steps of a call run while the caller polls the future. Examples are the list after the login.
 
 use std::fmt;
 use std::future::Future;

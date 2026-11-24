@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Play queue logic, playback modes, shuffle order, queue codes, and server queue sync.
 //!
-//! The crate is sans-IO and has no Qt types, no fixed paths, and no runtime assumptions.
-//! Callers drive [`PlayQueueSync`] with events, timer ticks, and API results, and run the emitted commands.
+//! The crate is sans-IO. It has no Qt types, no fixed paths, and no runtime assumptions.
+//! Callers send events, timer ticks, and API results to [`PlayQueueSync`]. Callers also run the emitted commands.
 
 pub mod playbackmodes;
 pub mod playqueue;

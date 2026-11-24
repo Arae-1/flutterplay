@@ -10,7 +10,7 @@ use crate::unicode_tables::{CASE_FOLD, COMBINING_CLASS, NFD_DATA, NFD_ENTRIES, N
 /// A sort order of a list: a field name and a direction.
 /// An empty or unknown field selects the default order of the list.
 /// Items that have no value (year 0 or empty date) come last in both directions.
-/// Equal items keep a fixed tie order, so a list never changes order between two reads.
+/// Equal items keep a fixed tie order. A list therefore never changes order between two reads.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SortSpec {
     pub field: String,
@@ -243,7 +243,7 @@ fn decompose_code_point(code: u32, out: &mut Vec<u32>) {
     }
 }
 
-/// Return text for sorting: remove accents and fold case so SQLite compares plain bytes.
+/// Return text for sorting. Remove accents and fold case, so that SQLite compares plain bytes.
 /// The library stores this text in columns `sort_key`, `artist_key`, and `album_key`.
 pub fn sort_text(text: &str) -> String {
     let mut decomposed = Vec::with_capacity(text.len());
@@ -431,7 +431,7 @@ fn is_song_field(field: &str) -> bool {
 }
 
 /// Sort songs in memory with the same order as the library query for the same field.
-/// The field `relevance` keeps the list order, and descending reverses it.
+/// The field `relevance` keeps the list order. Descending reverses it.
 pub fn sort_songs(songs: &mut Vec<Song>, spec: &SortSpec) {
     if spec.field == sort_field::RELEVANCE {
         if spec.descending {

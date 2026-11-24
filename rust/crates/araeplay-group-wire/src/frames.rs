@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Handshake frames, the type bytes, the close codes, and the size limits (`groupwire.h` and
-//! `groupwire.cpp` of the C++ code). The handshake frames are plain. The messages of the encrypted
-//! channel are `type byte + payload`, and the channel seals them (that is the crate of the crypto).
+//! `groupwire.cpp` of the C++ code).
+//! The handshake frames are plain.
+//! The messages of the encrypted channel are `type byte + payload`.
+//! The channel seals them. The crate of the crypto does that.
 
 use crate::error::DecodeError;
 use crate::qt::{Blob, Stream, Writer};
@@ -29,8 +31,8 @@ impl HandshakeType {
     }
 }
 
-/// The type byte of a message in the encrypted channel. The transport passes the type as a number, so a
-/// type that is not in this list is not an error of the wire layer.
+/// The type byte of a message in the encrypted channel.
+/// The transport passes the type as a number. So a type that is not in this list is not an error of the wire layer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum MessageType {
@@ -162,8 +164,8 @@ pub fn encode_handshake(type_: HandshakeType, body: &[u8]) -> Vec<u8> {
     frame
 }
 
-/// Split a handshake frame. Return no value when the frame is empty or the type is not known. The size
-/// of the frame is not checked here (the WebSocket layer does it).
+/// Split a handshake frame. Return no value when the frame is empty or the type is not known.
+/// The size of the frame is not checked here. The WebSocket layer does it.
 pub fn decode_handshake(frame: &[u8]) -> Option<HandshakeFrame> {
     let (&type_byte, body) = frame.split_first()?;
     Some(HandshakeFrame {
@@ -210,8 +212,8 @@ pub fn decode_hello(body: &[u8]) -> Result<Hello, DecodeError> {
     Ok(hello)
 }
 
-/// Make the plaintext of a message for the encrypted channel: the type byte and the payload. Return no
-/// value when the payload is larger than `MAX_PAYLOAD_SIZE` (the C++ transports refuse to send it).
+/// Make the plaintext of a message for the encrypted channel: the type byte and the payload.
+/// Return no value when the payload is larger than `MAX_PAYLOAD_SIZE`. The C++ transports refuse to send it.
 pub fn plaintext_of_message(type_byte: u8, payload: &[u8]) -> Option<Vec<u8>> {
     if payload.len() > MAX_PAYLOAD_SIZE {
         return None;
@@ -222,8 +224,8 @@ pub fn plaintext_of_message(type_byte: u8, payload: &[u8]) -> Option<Vec<u8>> {
     Some(plaintext)
 }
 
-/// Split the plaintext of a received message into the type byte and the payload. Return no value when
-/// the plaintext is empty (the C++ transports close the connection then).
+/// Split the plaintext of a received message into the type byte and the payload.
+/// Return no value when the plaintext is empty. The C++ transports then close the connection.
 pub fn split_plaintext(plaintext: &[u8]) -> Option<(u8, &[u8])> {
     plaintext
         .split_first()

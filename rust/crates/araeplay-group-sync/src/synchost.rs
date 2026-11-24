@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The playback side of the host (`synchost.*` of the C++ code).
 //!
-//! The host plays a track, answers clock pings, and tells the members the state. The machine does not know how the
-//! messages travel. The owner sends each `StateChanged` of the output to the members, and passes each ping to
-//! `handle_ping`.
+//! The host plays a track, answers clock pings, and tells the members the state.
+//! The machine does not know how the messages travel.
+//! The owner sends each `StateChanged` of the output to the members.
+//! The owner passes each ping to `handle_ping`.
 
 use araeplay_group_wire::Text;
 use araeplay_group_wire::sync::{PingMessage, PongMessage, StateMessage};

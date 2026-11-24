@@ -15,7 +15,7 @@ pub struct StoredArtistInfo {
     pub last_fm_url: String,
     pub musicbrainz_id: String,
     pub similar_ids: Vec<String>,
-    /// Milliseconds since 1 January 1970. Zero when the cache holds nothing about the artist.
+    /// The time in milliseconds since 1 January 1970. Zero when the cache holds nothing about the artist.
     pub fetched_at_ms: i64,
 }
 

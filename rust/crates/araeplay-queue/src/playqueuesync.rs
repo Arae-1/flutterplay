@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Sans-IO state machine for keeping the play queue in step with the server and local store
+//! Sans-IO state machine that keeps the play queue in step with the server and the local store
 //! (`playqueuesync.*` of the C++ code).
 //!
-//! The state machine does not run timers and does not send network requests. It emits [`SyncOutput`]
-//! items, and the caller runs the timers and executes the restore and save operations.
+//! The state machine does not run timers. It does not send network requests.
+//! It emits [`SyncOutput`] items. The caller runs the timers and executes the restore and save operations.
 
 use araeplay_types::{ApiError, ApiResult, ServerPlayQueue};
 
@@ -77,20 +77,23 @@ pub struct SavePayload {
 #[derive(Debug, Clone, PartialEq)]
 pub enum SyncOutput {
     Timer(TimerCommand<SyncTimer>),
-    /// Ask the server for capabilities and the stored queue, then call [`PlayQueueSync::on_restore_result`].
+    /// Ask the server for the capabilities and the stored queue.
+    /// Then call [`PlayQueueSync::on_restore_result`].
     RestoreQueue,
-    /// Replace the local queue with this restored queue without feeding its events back as user edits.
+    /// Replace the local queue with this restored queue.
+    /// Do not feed the events of this replacement back as user edits.
     Restored(ServerPlayQueue),
     RestoreFailed(ApiError),
     /// Store the local copy of the queue.
     SaveLocal(SavePayload),
-    /// Save the queue to the server (or write queue), then call [`PlayQueueSync::on_save_finished`].
+    /// Save the queue to the server (or write queue).
+    /// Then call [`PlayQueueSync::on_save_finished`].
     SaveRemote(SavePayload),
     SaveFailed(ApiError),
     SaveFinished,
 }
 
-/// Sans-IO state machine for synchronizing the play queue with the server and local copy.
+/// Sans-IO state machine that synchronizes the play queue with the server and the local copy.
 #[derive(Debug, Clone)]
 pub struct PlayQueueSync {
     timing: PlayQueueSyncTiming,
@@ -157,7 +160,8 @@ impl PlayQueueSync {
         self.saving
     }
 
-    /// Start reading the stored queue from the server. Does nothing while a read is already running.
+    /// Start reading the stored queue from the server.
+    /// Do nothing while a read is already running.
     pub fn restore(&mut self) {
         if self.restoring {
             return;
@@ -166,7 +170,7 @@ impl PlayQueueSync {
         self.output.push(SyncOutput::RestoreQueue);
     }
 
-    /// Complete an in-flight restore started by [`Self::restore`].
+    /// Complete a restore that [`Self::restore`] started and that is still running.
     pub fn on_restore_result(&mut self, result: ApiResult<ServerPlayQueue>) {
         self.restoring = false;
         let stored = match result {
@@ -197,14 +201,14 @@ impl PlayQueueSync {
         }
     }
 
-    /// Use the local copy of the queue after restore failed.
+    /// Use the local copy of the queue when the restore failed.
     pub fn use_local_copy(&mut self, copy: ServerPlayQueue) {
         if self.enabled || self.local_enabled {
             return;
         }
         self.local_enabled = true;
         if self.local_change {
-            // The user changed the queue before the local copy arrived. User changes win.
+            // The user changed the queue before the local copy arrived. The user changes take priority.
             self.start_save_timer();
             return;
         }
@@ -219,7 +223,8 @@ impl PlayQueueSync {
         self.enabled = true;
     }
 
-    /// Change the interval of periodic saves while a song plays. Restarts the timer when active.
+    /// Change the interval of periodic saves while a song plays.
+    /// Restart the timer when it is active.
     pub fn set_position_interval_ms(&mut self, interval_ms: i32) {
         self.timing.position_interval_ms = interval_ms;
         if self.position_timer_active {
@@ -256,7 +261,9 @@ impl PlayQueueSync {
         }
     }
 
-    /// Suspend or resume queue sync. Changes while suspended are ignored and pending saves are cleared.
+    /// Suspend or resume the queue sync.
+    /// Ignore the changes that happen while the sync is suspended.
+    /// Clear the pending saves.
     pub fn set_suspended(&mut self, suspended: bool) {
         self.suspended = suspended;
         if suspended {
@@ -277,7 +284,8 @@ impl PlayQueueSync {
         self.handle_queue_change();
     }
 
-    /// Notify the sync that the current song changed. Resets position to 0.
+    /// Notify the sync that the current song changed.
+    /// Reset the position to 0.
     pub fn on_current_song_changed(&mut self) {
         self.position_ms = 0;
         self.handle_queue_change();
@@ -307,7 +315,7 @@ impl PlayQueueSync {
         }
     }
 
-    /// Complete an in-flight server save started by `SyncOutput::SaveRemote`.
+    /// Complete a server save that `SyncOutput::SaveRemote` started and that is still running.
     pub fn on_save_finished(&mut self, result: ApiResult<()>, queue: &PlayQueue) {
         self.saving = false;
         if let Err(error) = result {

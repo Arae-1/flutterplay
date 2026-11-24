@@ -3,8 +3,8 @@
 //!
 //! The application has no organization name, so Qt adds only the application name:
 //! `AppDataLocation` is `$XDG_DATA_HOME/<app>`, `CacheLocation` is `$XDG_CACHE_HOME/<app>`, and
-//! `ConfigLocation` is `$XDG_CONFIG_HOME` (the generic directory, where `<app>rc` lives). A
-//! variable that is unset or empty gives the default below `$HOME`, as in Qt.
+//! `ConfigLocation` is `$XDG_CONFIG_HOME`, the generic directory where `<app>rc` lives.
+//! A variable that is unset or empty gives the default below `$HOME`, as in Qt.
 
 use std::fmt;
 use std::path::Path;
@@ -50,8 +50,8 @@ impl XdgPaths {
         )
     }
 
-    /// Make the directories from a lookup of environment variables and the text of
-    /// `user-dirs.dirs` (if there is one). The function has no access to the system.
+    /// Make the directories from a lookup of environment variables and the text of `user-dirs.dirs` (if there is one).
+    /// The function has no access to the system.
     pub fn from_lookup(
         app_name: &str,
         env: &dyn Fn(&str) -> Option<String>,

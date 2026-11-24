@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The algorithm of `std::sort` of libstdc++ (GCC 16, `bits/stl_algo.h` and `bits/stl_heap.h`).
 //!
-//! `std::sort` is not stable. The order of elements with equal keys depends on the algorithm. The clock sync
-//! picks the samples with the lowest delay, so the order of samples with equal delays changes the estimate.
-//! The port keeps the same order as the C++ code. The test `matches_the_sort_of_libstdcxx` compares the result
-//! with the golden file of the C++ program.
+//! `std::sort` is not stable. The order of elements with equal keys depends on the algorithm.
+//! The clock sync picks the samples with the lowest delay.
+//! So the order of samples with equal delays changes the estimate.
+//! The port keeps the same order as the C++ code.
+//! The test `matches_the_sort_of_libstdcxx` compares the result with the golden file of the C++ program.
 
 /// Elements that are equal under `less` can end in another order than in the input, as in `std::sort`.
 pub(crate) fn sort_by<T: Copy>(values: &mut [T], mut less: impl FnMut(&T, &T) -> bool) {

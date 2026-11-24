@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Test of `SecretServiceStore` against a mock Secret Service on a private `dbus-daemon`.
 //!
-//! The mock holds the items in memory. Each test starts its own bus, so the test never touches the
-//! session bus of the user. The values in the tests are fake.
+//! The mock holds the items in memory.
+//! Each test starts its own bus. So the test never touches the session bus of the user.
+//! The values in the tests are fake.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
