@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The query string of a request, with the encoding of `QUrlQuery` (`QUrl::FullyEncoded`).
 //!
-//! The encoding differs from `application/x-www-form-urlencoded` and from the `url` crate: a space is `%20`, and these characters
-//! stay as they are: `! $ ' ( ) * + , / : ; ? @ [ ] ~`. A "+" stays a "+", so a server that reads the query as a form reads a space.
-//! This is the behaviour of the C++ client. It is kept so that the requests are the same.
+//! The encoding differs from `application/x-www-form-urlencoded` and from the `url` crate.
+//! A space is `%20`.
+//! These characters stay as they are: `! $ ' ( ) * + , / : ; ? @ [ ] ~`.
+//! A "+" stays a "+". So a server that reads the query as a form reads a space.
+//! This is the behavior of the C++ client. It is kept so that the requests are the same.
 
 /// A list of query items in the order of `add`. A key can occur more than once.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

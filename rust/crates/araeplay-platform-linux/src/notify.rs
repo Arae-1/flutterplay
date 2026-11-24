@@ -5,18 +5,20 @@
 //! `FreedesktopNotifier` sends the notifications. It has these rules from the C++ sender:
 //! - A notification has no buttons, so the action list is empty. The service ignores
 //!   `ActionInvoked`.
-//! - The service keeps the id of the last notification of each kind. A new notification of that
-//!   kind sends this id as `replaces_id`, so quick changes do not stack. When the daemon closes
-//!   a notification (any reason), the service forgets the id, and the next one is new.
+//! - The service keeps the id of the last notification of each kind.
+//!   A new notification of that kind sends this id as `replaces_id`. So quick changes do not stack.
+//!   When the daemon closes a notification for any reason, the service forgets the id.
+//!   The next notification is new.
 //! - The urgency is low for song and group information, and normal for the two error kinds.
 //! - The icon is `dialog-error` for the error kinds and `multimedia-audio-player` for the rest.
-//! - The cover goes out as the hint `image-path` (a `file:` URL). The service writes the encoded
-//!   bytes to a file in the image directory and removes the file when the notification is
-//!   replaced or closed.
+//! - The cover goes out as the hint `image-path` (a `file:` URL).
+//!   The service writes the encoded bytes to a file in the image directory.
+//!   It removes the file when the notification is replaced or closed.
 //!
-//! `NotificationRules` has the rules of the C++ `Notifier` class: the song gate, the window rule,
-//! and the limit of the same error. `WindowActivity` has the rule of the C++ `WindowActivity`
-//! class. These types have no I/O.
+//! `NotificationRules` has the rules of the C++ `Notifier` class.
+//! These rules are the song gate, the window rule, and the limit of the same error.
+//! `WindowActivity` has the rule of the C++ `WindowActivity` class.
+//! These types have no I/O.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -112,9 +114,9 @@ pub struct FreedesktopNotifier {
 }
 
 impl FreedesktopNotifier {
-    /// Start the worker on `connection`. Call this inside a tokio runtime. The call fails when the
-    /// bus gives an error. The call does not need a notification daemon: a missing daemon makes
-    /// each notification fail without any effect.
+    /// Start the worker on `connection`. Call this inside a tokio runtime.
+    /// The call fails when the bus gives an error.
+    /// The call does not need a notification daemon. A missing daemon makes each notification fail without any effect.
     pub async fn start(connection: &Connection, config: NotifierConfig) -> zbus::Result<Self> {
         let proxy = Proxy::new(connection, SERVICE, PATH, INTERFACE).await?;
         // The stream exists before the first notification, so no closed signal is lost.
@@ -189,8 +191,8 @@ fn remove_image(path: Option<PathBuf>) {
     }
 }
 
-/// Write the cover and return its path. The file name is new for each notification, because a
-/// daemon can keep an image by its path.
+/// Write the cover and return its path.
+/// The file name is new for each notification, because a daemon can keep an image by its path.
 fn write_image(config: &NotifierConfig, bytes: &[u8], sequence: u64) -> Option<PathBuf> {
     std::fs::create_dir_all(&config.image_dir).ok()?;
     let extension = if bytes.starts_with(b"\x89PNG") {
@@ -307,9 +309,9 @@ pub struct WindowStatus {
     pub focused: bool,
 }
 
-/// The state of all windows of the application (main window, mini player, settings window). The
-/// toolkit code reports each change of a window. Any window that has the focus and is on the
-/// screen and not minimized makes the application active.
+/// The state of all windows of the application (main window, mini player, settings window).
+/// The toolkit code reports each change of a window.
+/// A window that has the focus, is on the screen, and is not minimized makes the application active.
 #[derive(Debug, Default)]
 pub struct WindowActivity {
     windows: Mutex<HashMap<u64, WindowStatus>>,
@@ -356,10 +358,10 @@ struct RulesState {
 
 /// The rules of the notifications of the application.
 ///
-/// Song: a play of another song than the last one gives a notification when the option is on and
-/// no window is active. A restore of the queue, a step while paused, the same song again, and a
-/// repeat give none. Error: a notification always goes out, also when a window is active and when
-/// the option is off, but the same error gives one notification in `ERROR_INTERVAL_MS`.
+/// Song: a play of another song than the last one gives a notification when the option is on and no window is active.
+/// A restore of the queue, a step while paused, the same song again, and a repeat give none.
+/// Error: a notification always goes out, also when a window is active and when the option is off.
+/// But the same error gives one notification in `ERROR_INTERVAL_MS`.
 ///
 /// The caller waits for the cover (at most `COVER_WAIT_MS`) between `play_began` and `send_song`.
 pub struct NotificationRules {
@@ -371,8 +373,8 @@ pub struct NotificationRules {
 }
 
 impl NotificationRules {
-    /// `current_song_id` is the id of the song that is current at the start (empty for none). The
-    /// option "notify on song change" is on.
+    /// `current_song_id` is the id of the song that is current at the start. Use an empty value for none.
+    /// The option "notify on song change" is on.
     pub fn new(
         sender: Arc<dyn Notifier>,
         window: Arc<dyn WindowActivitySource>,
@@ -391,7 +393,7 @@ impl NotificationRules {
         }
     }
 
-    /// Replace the clock, in milliseconds. The values must only rise. A test uses this.
+    /// Replace the clock, in milliseconds. The values shall only rise. A test uses this.
     pub fn with_clock(mut self, clock: impl Fn() -> i64 + Send + Sync + 'static) -> Self {
         self.clock = Box::new(clock);
         self
@@ -405,8 +407,8 @@ impl NotificationRules {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// The current song changed. A song that becomes current without audio (a restore, a step
-    /// while paused) is known, so its later play is no news.
+    /// The current song changed. A song that becomes current without audio is known.
+    /// Examples are a restore or a step while paused. Its later play is no news.
     pub fn current_song_changed(&self, song_id: &str, playing: bool) {
         if !playing {
             self.state().last_song_id = song_id.to_owned();

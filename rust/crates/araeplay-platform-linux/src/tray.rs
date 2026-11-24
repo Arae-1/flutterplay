@@ -2,18 +2,18 @@
 //! The system tray icon as a StatusNotifierItem (`org.kde.StatusNotifierItem`) with a
 //! `com.canonical.dbusmenu` menu, on zbus.
 //!
-//! The behaviour is the behaviour of `KdeTrayItem` and `TrayIcon` in the C++ application:
+//! The behavior is the behavior of `KdeTrayItem` and `TrayIcon` in the C++ application:
 //!
-//! * The item has the category `ApplicationStatus` and the status `Active` for the whole run, so
-//!   the tray never hides it. The icon is a name of the icon theme (no pixmap).
-//! * The tray is available when the bus has the service `org.kde.StatusNotifierWatcher`. The item
-//!   follows the service: it registers again when the service comes back.
-//! * A click sends `ActivateRequested`. A middle click sends `SecondaryActivateRequested`. A
-//!   vertical scroll sends `ScrollRequested`. A horizontal scroll sends nothing.
+//! * The item has the category `ApplicationStatus` and the status `Active` for the whole run.
+//!   So the tray never hides it. The icon is a name of the icon theme (no pixmap).
+//! * The tray is available when the bus has the service `org.kde.StatusNotifierWatcher`.
+//!   The item follows the service. It registers again when the service comes back.
+//! * A click sends `ActivateRequested`. A middle click sends `SecondaryActivateRequested`.
+//!   A vertical scroll sends `ScrollRequested`. A horizontal scroll sends nothing.
 //! * The tool tip has the icon name, the title, and the subtitle.
 //!
-//! The crate takes the connection from the caller, so the caller decides the bus. The text of the
-//! menu and the tool tip comes from the caller.
+//! The crate takes the connection from the caller. So the caller decides the bus.
+//! The text of the menu and the tool tip comes from the caller.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -395,9 +395,9 @@ enum Signal {
 }
 
 impl SniTray {
-    /// Put the item and its menu on `connection`, ask for the service name of the item, and watch
-    /// the watcher service. Call it inside a tokio runtime. Use a multi-thread runtime, or keep the
-    /// runtime busy, because the D-Bus calls of the item run on it.
+    /// Put the item and its menu on `connection`. Ask for the service name of the item, and watch the watcher service.
+    /// Call it inside a tokio runtime.
+    /// Use a multi-thread runtime, or keep the runtime busy, because the D-Bus calls of the item run on it.
     pub async fn start(connection: Connection, config: TrayConfig) -> zbus::Result<Self> {
         let shared = SharedState::default();
         let service = format!(
@@ -510,7 +510,7 @@ async fn register_item(connection: &Connection, service: &str) {
         "RegisterStatusNotifierItem",
         &body,
     );
-    // A watcher that does not answer must not block the start.
+    // A watcher that does not answer shall not block the start.
     let _ = tokio::time::timeout(REGISTER_TIMEOUT, call).await;
 }
 

@@ -99,8 +99,9 @@ fn a_sine_lands_in_its_bar() {
             .measure(&path, None)
             .unwrap_or_else(|| panic!("no levels for band {band}"));
         assert_eq!(loudest_band(&frame), band);
-        // The RMS of a sine of the amplitude 0.5 is -9 dB. The file is mono: the change to stereo
-        // gives each channel -3 dB. The band-pass filter has no loss at the centre.
+        // The RMS of a sine of the amplitude 0.5 is -9 dB.
+        // The file is mono. The change to stereo gives each channel -3 dB.
+        // The band-pass filter has no loss at the center.
         assert!(
             (frame.band_db[band] + 12.0).abs() < 1.5,
             "{}",

@@ -617,7 +617,8 @@ fn lyrics_list_prefers_cue_line_and_applies_offset_and_missing_end() {
     assert_eq!(first.cues[0], cue(0, 700, "Hello "));
     assert_eq!(first.cues[1], cue(700, 1600, "world"));
 
-    // Missing endMs of cue without line end stays 0; cue 1 of first line without explicit end uses line end (2500 - 500 = 2000).
+    // Missing endMs of a cue without a line end stays 0.
+    // Cue 1 of the first line has no explicit end. It uses the line end (2500 - 500 = 2000).
     let second = &enhanced.lines[1];
     assert_eq!(second.start_ms, 2500);
     assert_eq!(second.text, "Next");

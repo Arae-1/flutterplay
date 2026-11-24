@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Group discovery and the group clock for Linux.
 //!
-//! The publisher and the browser use `mdns-sd` through `araeplay_group_discovery`. That crate uses
-//! the service type `_araeplay._tcp` and the TXT keys of the C++ backend. The clock reads
-//! `CLOCK_MONOTONIC_RAW`, as the C++ `SystemClock` does.
+//! The publisher and the browser use `mdns-sd` through `araeplay_group_discovery`.
+//! That crate uses the service type `_araeplay._tcp` and the TXT keys of the C++ backend.
+//! The clock reads `CLOCK_MONOTONIC_RAW`, as the C++ `SystemClock` does.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -166,9 +166,9 @@ mod tests {
         assert!(platform.clock.now_ns() > 0);
     }
 
-    /// Needs an isolated network namespace. Publishing and browsing send multicast packets on the
-    /// real interfaces of the host. Run it with `cargo test -- --ignored` inside
-    /// `unshare -rn` with the loopback interface up.
+    /// Needs an isolated network namespace.
+    /// Publishing and browsing send multicast packets on the real interfaces of the host.
+    /// Run it with `cargo test -- --ignored` inside `unshare -rn` with the loopback interface up.
     #[test]
     #[ignore = "sends multicast on real interfaces; needs an isolated network namespace"]
     fn publish_resolve_and_txt_update_over_mdns() {

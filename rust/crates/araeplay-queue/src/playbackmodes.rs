@@ -46,7 +46,7 @@ impl PlaybackModes {
         Self::default()
     }
 
-    /// True when playback must stop after the current song ends.
+    /// True when playback stops after the current song ends.
     pub fn stop_after_current(&self) -> bool {
         self.stop_after_current
     }

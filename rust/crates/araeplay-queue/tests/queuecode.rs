@@ -338,10 +338,10 @@ fn too_many_songs_are_refused() {
 
 #[test]
 fn a_large_payload_is_refused_before_it_is_unpacked() {
-    // The data says that it has 1 GiB after unpacking. The decoder must refuse it without a large allocation.
+    // The data says that it has 1 GiB after unpacking. The decoder shall refuse it without a large allocation.
     let mut data = vec![0u8; 4];
     let mut compressed = pack_payload(b"abc").expect("pack abc");
-    // Strip the 4-byte checksum added by pack_payload and corrupt the uncompressed size byte.
+    // Remove the 4-byte checksum that pack_payload adds. Then corrupt the uncompressed size byte.
     let mut qcompressed = compressed.split_off(4);
     qcompressed[0] = 0x40;
     data.extend_from_slice(&qcompressed);
@@ -372,7 +372,7 @@ fn a_large_text_is_refused() {
         QueueCode::decode(&two_max_data),
         Err(QueueCodeError::TooLarge)
     );
-    // A text of white space only is not a code. It is refused fast.
+    // A text with white space only is not a code. The decoder refuses it fast.
     let spaces = " ".repeat(5 * 1024 * 1024);
     assert_eq!(QueueCode::decode(&spaces), Err(QueueCodeError::TooLarge));
 }
@@ -393,7 +393,7 @@ fn random_input_never_crashes() {
                     .collect::<String>()
             }
             1 => {
-                // Good prefix with random base64url tail.
+                // A valid prefix with a random base64url tail.
                 let len = rng.random_range(0..300);
                 let rest: String = (0..len)
                     .map(|_| char::from(alphabet[rng.random_range(0..64)]))
@@ -401,7 +401,7 @@ fn random_input_never_crashes() {
                 format!("araeplay-queue:1:{rest}")
             }
             2 => {
-                // Good code with random character changes.
+                // A valid code with random character changes.
                 let mut bytes = good.as_bytes().to_vec();
                 let changes = 1 + rng.random_range(0..4);
                 for _ in 0..changes {
@@ -411,7 +411,7 @@ fn random_input_never_crashes() {
                 String::from_utf8_lossy(&bytes).into_owned()
             }
             _ => {
-                // Good code with a random slice removed.
+                // A valid code with a random slice removed.
                 let mut chars: Vec<char> = good.chars().collect();
                 let pos = rng.random_range(0..chars.len());
                 let count = rng.random_range(1..40).min(chars.len() - pos);
@@ -493,7 +493,7 @@ fn file_problems() {
         ),
         Err(QueueCodeError::TooLarge)
     );
-    // Exactly the limit is read (and is not a code).
+    // Exactly the limit is read. The text is still not a code.
     assert_eq!(
         QueueCode::decode_file(&dir.write_file("limit", &vec![b'a'; QueueCode::MAX_FILE_BYTES])),
         Err(QueueCodeError::NotACode)

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Simulation tools for the tests and for a sync test tool (feature `testing`; the unit tests of the crate always
-//! have them). They are not part of the product API.
+//! Simulation tools for the tests and for a sync test tool (feature `testing`).
+//! The unit tests of the crate always have them. They are not part of the product API.
 //!
 //! - `clock`: `ManualClock` and `SkewedClock` (`clock.h` of the C++ code).
 //! - `random`: the random numbers of the C++ tests (`std::mt19937_64` and three distributions).

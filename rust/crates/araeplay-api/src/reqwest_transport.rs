@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The default [`HttpTransport`]: reqwest with rustls.
 //!
-//! The rules are the rules of the C++ transport (Qt network access): redirects are followed up to 50 times but never from https to
-//! http, the time-out is a time without progress, the certificate is always checked, and no proxy is used.
+//! The rules are the rules of the C++ transport (Qt network access).
+//! Redirects are followed up to 50 times. They are never followed from https to http.
+//! The time-out is a time without progress. The certificate is always checked. No proxy is used.
 
 use std::error::Error as StdError;
 use std::fmt;
@@ -56,8 +57,8 @@ fn redirect_policy(attempt: Attempt<'_>) -> Action {
     }
 }
 
-/// The transport on reqwest. It runs each exchange as a task of the tokio runtime that the caller gives with a handle,
-/// so the transport does not assume who owns the runtime.
+/// The transport on reqwest. It runs each exchange as a task of the tokio runtime.
+/// The caller gives the runtime with a handle. So the transport does not assume who owns the runtime.
 #[derive(Clone)]
 pub struct ReqwestTransport {
     client: reqwest::Client,
@@ -176,8 +177,9 @@ fn chain_text(error: &(dyn StdError + 'static)) -> String {
     parts.join(": ")
 }
 
-/// The errors of a chain of causes. An `io::Error` that wraps another error shows the wrapped error through `get_ref`,
-/// and not through `source`, so the walk reads both.
+/// The errors of a chain of causes.
+/// An `io::Error` that wraps another error shows the wrapped error through `get_ref`.
+/// It does not show it through `source`. So the walk reads both.
 fn chain<'a>(error: &'a (dyn StdError + 'static)) -> Vec<&'a (dyn StdError + 'static)> {
     let mut errors: Vec<&(dyn StdError + 'static)> = Vec::new();
     let mut current = Some(error);
@@ -194,7 +196,7 @@ fn chain<'a>(error: &'a (dyn StdError + 'static)) -> Vec<&'a (dyn StdError + 'st
     errors
 }
 
-/// The text for a certificate error. The texts are the texts of the Qt library for the same reasons, as far as the TLS layer tells them.
+/// The text for a certificate error. The texts match the Qt texts as far as the TLS layer tells them.
 fn certificate_text(error: &CertificateError) -> String {
     match error {
         CertificateError::Expired | CertificateError::ExpiredContext { .. } => "The certificate has expired".to_owned(),
@@ -210,8 +212,8 @@ fn certificate_text(error: &CertificateError) -> String {
         CertificateError::InvalidPurpose | CertificateError::InvalidPurposeContext { .. } => {
             "The supplied certificate is unsuitable for this purpose".to_owned()
         }
-        // The verifier gives the reason of some errors as an opaque cause. A certificate that is a CA certificate and also the
-        // certificate of the server is how the usual self-signed certificate looks (openssl req -x509).
+        // The verifier gives the reason of some errors as an opaque cause.
+        // A certificate that is both a CA certificate and the certificate of the server is how the usual self-signed certificate looks (openssl req -x509).
         CertificateError::Other(cause) if format!("{cause:?}").contains("CaUsedAsEndEntity") => {
             "The certificate is self-signed, and untrusted".to_owned()
         }

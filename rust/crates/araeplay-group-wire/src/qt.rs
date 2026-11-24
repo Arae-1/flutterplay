@@ -2,13 +2,16 @@
 //! The subset of `QDataStream` with the version `Qt_6_0` that the group protocol uses.
 //!
 //! Integers are big-endian. A `bool` is one byte. A `double` is eight bytes (IEEE 754, big-endian).
-//! A `QString` is a `u32` byte count and then UTF-16 big-endian. A `QByteArray` is a `u32` byte count and
-//! then the bytes. The count 0xFFFFFFFF marks a null `QString` or a null `QByteArray`. With the version
-//! `Qt_6_0`, all other counts are plain 32-bit counts.
+//! A `QString` is a `u32` byte count, then UTF-16 big-endian.
+//! A `QByteArray` is a `u32` byte count, then the bytes.
+//! The count 0xFFFFFFFF marks a null `QString` or a null `QByteArray`.
+//! With the version `Qt_6_0`, all other counts are plain 32-bit counts.
 
-/// A `QString`: a list of UTF-16 units, or null. The C++ code accepts unpaired surrogates, and it counts
-/// the limits in UTF-16 units, so the type does not use `String`. A null text and an empty text have
-/// different bytes. `==` tells them apart. `same_text` is the comparison of `QString` (null equals empty).
+/// A `QString`: a list of UTF-16 units, or null.
+/// The C++ code accepts unpaired surrogates, and it counts the limits in UTF-16 units.
+/// So the type does not use `String`.
+/// A null text and an empty text have different bytes. `==` tells them apart.
+/// `same_text` is the comparison of `QString`. A null text equals an empty text.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Text(Option<Vec<u16>>);
 
@@ -109,7 +112,7 @@ pub(crate) enum Status {
 
 const NULL_COUNT: u32 = 0xFFFF_FFFF;
 
-/// A reader with the behaviour of `QDataStream` on a `QBuffer`:
+/// A reader with the behavior of `QDataStream` on a `QBuffer`:
 /// - A read that finds too few bytes takes all bytes that are left, sets `ReadPastEnd`, and gives 0.
 /// - A text with an odd byte count sets `ReadCorruptData` and gives a null text. It takes only the count.
 /// - A read after an error still reads bytes. The first error stays.
@@ -237,10 +240,10 @@ impl<'a> Stream<'a> {
     }
 }
 
-/// A writer with the behaviour of `QDataStream` on a `QByteArray`.
+/// A writer with the behavior of `QDataStream` on a `QByteArray`.
 ///
-/// The writer does not check limits, as the C++ code does not. A text or a list that is longer than
-/// 2^32 bytes is not possible in a message (the largest message is 1 MiB).
+/// The writer does not check limits, as the C++ code does not.
+/// A text or a list that is longer than 2^32 bytes is not possible in a message. The largest message is 1 MiB.
 #[derive(Default)]
 pub(crate) struct Writer {
     out: Vec<u8>,

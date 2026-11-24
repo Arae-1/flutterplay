@@ -11,7 +11,7 @@ use crate::library_store::LibraryStore;
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct HomeList {
     pub albums: Vec<Album>,
-    /// Milliseconds since 1 January 1970. Zero when the cache holds no list of this type.
+    /// The time in milliseconds since 1 January 1970. Zero when the cache holds no list of this type.
     pub fetched_at_ms: i64,
 }
 

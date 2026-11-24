@@ -79,8 +79,8 @@ pub fn to_txt(record: &GroupRecord) -> Option<TxtMap> {
 
 /// Decode a `GroupRecord` from discovery TXT entries.
 ///
-/// When `v` equals `RECORD_VERSION`, all keys (`v`, `name`, `id`, `n`, `locked`) must be present
-/// and valid. Records of another version require only a valid non-negative `v`.
+/// When `v` equals `RECORD_VERSION`, all keys (`v`, `name`, `id`, `n`, `locked`) shall be present
+/// and valid. Records of another version need only a valid non-negative `v`.
 pub fn from_txt(txt: &TxtMap) -> Option<GroupRecord> {
     let version = read_int(txt, "v")?;
     let count = read_int(txt, "n");

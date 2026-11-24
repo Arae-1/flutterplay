@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Wrapper of one libmpv handle (`mpvplayer.*` of the C++ code).
 //!
-//! The player lives in one thread, and all its functions run in that thread. The commands run
-//! asynchronously. A failed command is reported as [`PlayerEvent::ErrorOccurred`].
+//! The player lives in one thread. All its functions run in that thread.
+//! The commands run asynchronously. A failed command is reported as [`PlayerEvent::ErrorOccurred`].
 //!
 //! The wrapper sets `vid=no`, `audio-display=no`, `gapless-audio=yes`, `prefetch-playlist=yes`,
 //! `idle=yes`, and `keep-open=no`.
@@ -12,11 +12,12 @@
 //! [`MpvPlayer::next_deadline`] has passed. The C++ player used a queued call and a `QTimer` for this.
 //!
 //! Gapless playback: the player keeps at most one file after the current file in the mpv playlist
-//! ([`MpvPlayer::set_next`]). When the current file ends, mpv goes on with that file at once, and
-//! [`PlayerEvent::FileEnded`] has `continues` set. The state of the player does not leave `Playing`
-//! in this case. The commands that change the playlist run in mpv later than the call. The player
-//! reads the replies of mpv, which come in the same order as the events of mpv. So `continues`
-//! tells what mpv did, also when the playlist changed in the moment that the file ended.
+//! ([`MpvPlayer::set_next`]).
+//! When the current file ends, mpv goes on with that file at once.
+//! Then [`PlayerEvent::FileEnded`] has `continues` set. The state of the player does not leave `Playing` in this case.
+//! The commands that change the playlist run in mpv later than the call.
+//! The player reads the replies of mpv. The replies come in the same order as the events of mpv.
+//! So `continues` tells what mpv did. This holds also when the playlist changed in the moment that the file ended.
 
 #![forbid(unsafe_code)]
 
@@ -40,8 +41,8 @@ use crate::ffi::{
 
 /// Values of `reply_userdata`. A reply with an error is reported to the user.
 const COMMAND_REPLY: u64 = 1;
-/// The replies of the commands that change the playlist. Each one tells what the playlist of mpv
-/// holds now.
+/// The replies of the commands that change the playlist.
+/// Each reply tells what the playlist of mpv holds now.
 const LOAD_REPLY: u64 = 2;
 const STOP_REPLY: u64 = 3;
 const CLEAR_REPLY: u64 = 4;
@@ -49,8 +50,8 @@ const APPEND_REPLY: u64 = 5;
 /// The replies of the commands that set the equalizer.
 const EQUALIZER_LIVE_REPLY: u64 = 6;
 const EQUALIZER_CHAIN_REPLY: u64 = 7;
-/// The reply of a new filter chain for the measurement filter. It tells nothing to the user of the
-/// player.
+/// The reply of a new filter chain for the measurement filter.
+/// It tells nothing to the user of the player.
 const ANALYSIS_CHAIN_REPLY: u64 = 8;
 /// The reply of the property `af-metadata/<label>`.
 const ANALYSIS_REPLY: u64 = 9;
@@ -68,8 +69,8 @@ pub struct Options {
     pub audio_output: String,
     /// Value for the mpv option `audio-device`. An empty value selects the default device.
     pub audio_device: String,
-    /// More mpv options by name. This is for tests: an option set here wins over the options that
-    /// the wrapper sets.
+    /// More mpv options by name. This is for tests.
+    /// An option set here wins over the options that the wrapper sets.
     pub extra_options: BTreeMap<String, String>,
 }
 
@@ -82,35 +83,35 @@ pub enum PlayerEvent {
     FileLoaded,
     /// A seek, or a start after a load, is finished and the audio plays again from the new position.
     PlaybackRestarted,
-    /// A file ended. `continues` is true when mpv goes on with the next file (see
-    /// [`MpvPlayer::set_next`]) after an end with the reason `EndOfFile` or `Error`. The state is
-    /// then not `Stopped`, and no new load is needed. `next_id` is the name that `set_next` gave to
-    /// the file that mpv starts. It is empty when `continues` is false.
+    /// A file ended. `continues` is true when mpv goes on with the next file (see [`MpvPlayer::set_next`]).
+    /// This happens after an end with the reason `EndOfFile` or `Error`.
+    /// The state is then not `Stopped`, and no new load is needed.
+    /// `next_id` is the name that `set_next` gave to the file that mpv starts. It is empty when `continues` is false.
     FileEnded {
         reason: EndReason,
         continues: bool,
         next_id: String,
     },
     PositionChanged(f64),
-    /// A value of the stream information changed. The bit rate of a stream changes at most once for
-    /// each second, and only when the rounded value in kbit/s changes.
+    /// A value of the stream information changed.
+    /// The bit rate of a stream changes at most once for each second. It changes only when the rounded value in kbit/s changes.
     StreamInfoChanged(StreamInfo),
     ErrorOccurred(String),
-    /// A change of the equalizer reached mpv. `live` is true when the live filters took it, and
-    /// false when mpv built the filter chain again. A failed live change ends with a new chain, so
-    /// this event comes once for each change.
+    /// A change of the equalizer reached mpv. `live` is true when the live filters took it.
+    /// `live` is false when mpv built the filter chain again.
+    /// A failed live change ends with a new chain. So this event comes once for each change.
     EqualizerUpdated {
         live: bool,
     },
     /// The answer to [`MpvPlayer::request_analysis`]: the newest levels of the measurement filter.
     AnalysisReady(AnalysisFrame),
-    /// A warning for the log: an option that mpv did not take, or a log message of mpv. The text
-    /// has no query part of an address.
+    /// A warning for the log. It is an option that mpv did not take, or a log message of mpv.
+    /// The text has no query part of an address.
     Warning(String),
 }
 
-/// What decides whether a seek works: the `seekable` flag of mpv, and the ranges of the demuxer cache that mpv can seek in.
-/// The default is a player with no file: no seek works.
+/// What decides whether a seek works: the `seekable` flag of mpv, and the ranges of the demuxer cache.
+/// The ranges are those that mpv can seek in. The default is a player with no file. No seek works.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SeekState {
     /// mpv can seek in the file by itself.
@@ -130,8 +131,8 @@ impl SeekState {
     }
 }
 
-/// A file after the current file, as the player knows it: the name that the user of the player gave,
-/// and the gain of the file.
+/// A file after the current file, as the player knows it.
+/// It has the name that the user of the player gave, and the gain of the file.
 #[derive(Debug, Clone, Default)]
 struct NextFile {
     id: String,
@@ -152,7 +153,7 @@ pub struct MpvPlayer {
     next_in_mpv: Option<NextFile>,
     /// The append commands that have no reply yet.
     append_names: VecDeque<NextFile>,
-    /// The gain that the current file must have.
+    /// The gain that the current file shall have.
     gain_db: f64,
     /// The gain that mpv has for the current file: the value that it got when the file started, or
     /// a later live value.
@@ -160,7 +161,7 @@ pub struct MpvPlayer {
     equalizer: EqSettings,
     /// The entry of the equalizer in the value of `af` that mpv has. Empty when mpv has no equalizer.
     equalizer_chain: String,
-    /// The measurement filter must be in the chain.
+    /// The measurement filter shall be in the chain.
     analysis: bool,
     /// The value of `af` that mpv has includes the measurement filter.
     analysis_in_chain: bool,
@@ -187,9 +188,9 @@ pub struct MpvPlayer {
     out: Vec<PlayerEvent>,
 }
 
-/// The filter "amerge" of FFmpeg warns each time it joins streams that have no channel layout. The
-/// measurement filter does so by design: it joins one mono stream for each band. The warning has no
-/// meaning for the user.
+/// The filter "amerge" of FFmpeg warns each time it joins streams that have no channel layout.
+/// The measurement filter does so by design. It joins one mono stream for each band.
+/// The warning has no meaning for the user.
 fn is_merge_notice(text: &str) -> bool {
     text.contains("Parsed_amerge")
         && (text.contains("No channel layout for input")
@@ -212,13 +213,12 @@ fn to_end_reason(reason: EndFileReason) -> EndReason {
 impl MpvPlayer {
     /// Create the mpv handle and start the core.
     ///
-    /// `wakeup` runs in a thread of mpv when mpv has new events. It must not block. The owner
-    /// calls [`Self::process_events`] after it. The player calls `wakeup` at most once until the
-    /// owner called `process_events`. mpv needs the numeric locale `C` in the process. A Rust
-    /// program has this locale unless it calls `setlocale`.
+    /// `wakeup` runs in a thread of mpv when mpv has new events. It shall not block.
+    /// The owner calls [`Self::process_events`] after it. The player calls `wakeup` at most once until the owner called `process_events`.
+    /// mpv needs the numeric locale `C` in the process. A Rust program has this locale unless it calls `setlocale`.
     ///
-    /// The owner must call `process_events` once after this function. Events that mpv queued before
-    /// the wakeup function was set do not call it.
+    /// The owner shall call `process_events` once after this function.
+    /// Events that mpv queued before the wakeup function was set do not call it.
     ///
     /// # Errors
     ///
@@ -240,15 +240,15 @@ impl MpvPlayer {
         set("config", "no");
         set("terminal", "no");
         set("ytdl", "no");
-        // The built-in script "auto_profiles" registers hooks. The player has no profiles, and mpv
-        // warns about the open hooks when it closes.
+        // The built-in script "auto_profiles" registers hooks.
+        // The player has no profiles. mpv warns about the open hooks when it closes.
         set("load-auto-profiles", "no");
         set("idle", "yes");
         set("vid", "no");
         set("audio-display", "no");
         set("gapless-audio", "yes");
-        // Open the next file of the playlist as soon as the current file is read. A stream then has
-        // no start delay.
+        // Open the next file of the playlist as soon as the current file is read.
+        // A stream then has no start delay.
         set("prefetch-playlist", "yes");
         set("keep-open", "no");
         set("audio-client-name", "araeplay");
@@ -307,16 +307,16 @@ impl MpvPlayer {
         })
     }
 
-    /// Replace the current file with `url` and start to play it, or hold it paused. `gain_db` is
-    /// the gain of this file in dB (see [`Self::set_gain`]).
+    /// Replace the current file with `url`. Start to play it, or hold it paused.
+    /// `gain_db` is the gain of this file in dB (see [`Self::set_gain`]).
     pub fn load(&mut self, url: &str, start_paused: bool, gain_db: f64) {
         self.next_requested = false;
         self.transition = false;
         self.reset_stream_info();
         self.gain_db = gain_db;
         self.file_gain_db = gain_db;
-        // The fourth argument is the index of the playlist entry. -1 means that mpv picks the
-        // default. The fifth argument is the list of options of this file only.
+        // The fourth argument is the index of the playlist entry. -1 means that mpv picks the default.
+        // The fifth argument is the list of options of this file only.
         let options = format!(
             "{},{}",
             if start_paused {
@@ -329,11 +329,11 @@ impl MpvPlayer {
         self.send_command(&["loadfile", url, "replace", "-1", &options], LOAD_REPLY);
     }
 
-    /// Set the file that mpv plays without a gap after the current file. This replaces an earlier
-    /// next file. An empty `url` removes the next file. The call has no effect when no file is
-    /// loaded. `id` is a name for the next file. [`PlayerEvent::FileEnded`] gives it back when mpv
-    /// goes on with that file. `gain_db` is the gain of that file. mpv sets it when it starts the
-    /// file, so the gain of the next song starts with the song.
+    /// Set the file that mpv plays without a gap after the current file. This replaces an earlier next file.
+    /// An empty `url` removes the next file.
+    /// The call has no effect when no file is loaded.
+    /// `id` is a name for the next file. [`PlayerEvent::FileEnded`] gives it back when mpv goes on with that file.
+    /// `gain_db` is the gain of that file. mpv sets it when it starts the file. So the gain of the next song starts with the song.
     pub fn set_next(&mut self, url: &str, id: &str, gain_db: f64) {
         if !self.next_requested && url.is_empty() {
             return;
@@ -381,16 +381,16 @@ impl MpvPlayer {
         );
     }
 
-    /// Set the playback speed. mpv accepts 0.01 to 100. The speed is a property of the player, not
-    /// of one file, so it stays for the next files. The pitch stays the same while pitch
-    /// correction is on (see [`Self::set_pitch_correction`]).
+    /// Set the playback speed. mpv accepts 0.01 to 100.
+    /// The speed is a property of the player, not of one file. So it stays for the next files.
+    /// The pitch stays the same while pitch correction is on (see [`Self::set_pitch_correction`]).
     pub fn set_speed(&mut self, speed: f64) {
         let _ = self.handle.set_double_async(COMMAND_REPLY, "speed", speed);
     }
 
-    /// Switch the pitch correction on or off. On: mpv inserts the filter `scaletempo2` when the
-    /// speed is not 1, so the pitch stays the same. Off: the pitch changes with the speed. The
-    /// filter mutes the audio for a speed below 0.25 and above 8.
+    /// Switch the pitch correction on or off.
+    /// On: mpv inserts the filter `scaletempo2` when the speed is not 1. So the pitch stays the same.
+    /// Off: the pitch changes with the speed. The filter mutes the audio for a speed below 0.25 and above 8.
     pub fn set_pitch_correction(&mut self, enabled: bool) {
         let _ = self
             .handle
@@ -409,11 +409,11 @@ impl MpvPlayer {
         let _ = self.handle.set_flag_async(COMMAND_REPLY, "mute", muted);
     }
 
-    /// Set the gain of the file that plays now, in dB. It is the mpv option `volume-gain`, which
-    /// mpv applies on top of the volume, and it is only for this file: mpv sets the old value
-    /// again when the file ends. The gain of the next file comes with [`Self::set_next`]. A change
-    /// while the file plays is live, so the stream does not restart. When no file is loaded, the
-    /// player writes the gain when the file has loaded.
+    /// Set the gain of the file that plays now, in dB.
+    /// It is the mpv option `volume-gain`. mpv applies it on top of the volume.
+    /// The gain is only for this file. mpv sets the old value again when the file ends.
+    /// The gain of the next file comes with [`Self::set_next`]. A change while the file plays is live.
+    /// So the stream does not restart. When no file is loaded, the player writes the gain when the file has loaded.
     pub fn set_gain(&mut self, db: f64) {
         self.gain_db = db;
         if self.file_loaded {
@@ -440,12 +440,13 @@ impl MpvPlayer {
         );
     }
 
-    /// Set the equalizer. A change while a file plays goes to the live filters of mpv, so the
-    /// stream does not restart and the audio does not break. Only a change that cannot go to a
-    /// live filter makes mpv build the filter chain again: the first switch on while no equalizer
-    /// is in the chain, and a change when no file is loaded. A file that starts later gets the
-    /// chain of the settings that were stored at that time. When these settings are older than the
-    /// settings now, the player writes the new settings in the first moment of the new file.
+    /// Set the equalizer. A change while a file plays goes to the live filters of mpv.
+    /// So the stream does not restart, and the audio does not break.
+    /// Only a change that cannot go to a live filter makes mpv build the filter chain again.
+    /// This happens at the first switch on while no equalizer is in the chain.
+    /// It also happens at a change when no file is loaded.
+    /// A file that starts later gets the chain of the settings that were stored at that time.
+    /// When these settings are older than the settings now, the player writes the new settings in the first moment of the new file.
     pub fn set_equalizer(&mut self, settings: &EqSettings) {
         self.equalizer = settings.clamped();
         if self.file_loaded {
@@ -486,11 +487,12 @@ impl MpvPlayer {
         self.send_command(&["set", "af", &spec], reply_id);
     }
 
-    /// Add the measurement filter of the visualiser to the audio filter chain, after the
-    /// equalizer, or take it out. The filter costs CPU time, so the chain has it only while the
-    /// visualiser needs it. A change makes mpv build the filter chain again. The filter is a
-    /// separate entry of the chain: the equalizer keeps its live filters. The sound has the format
-    /// 48 kHz and stereo while the filter is on.
+    /// Add the measurement filter of the visualiser to the audio filter chain, after the equalizer.
+    /// Or take it out.
+    /// The filter costs CPU time. So the chain has it only while the visualiser needs it.
+    /// A change makes mpv build the filter chain again.
+    /// The filter is a separate entry of the chain. The equalizer keeps its live filters.
+    /// The sound has the format 48 kHz and stereo while the filter is on.
     pub fn set_analysis_enabled(&mut self, enabled: bool) {
         if self.analysis == enabled {
             return;
@@ -503,8 +505,8 @@ impl MpvPlayer {
         self.analysis
     }
 
-    /// Ask mpv for the newest measurement of the filter. The answer comes as
-    /// [`PlayerEvent::AnalysisReady`]. A request while the last request has no answer is ignored.
+    /// Ask mpv for the newest measurement of the filter. The answer comes as [`PlayerEvent::AnalysisReady`].
+    /// A request is ignored while the last request has no answer.
     /// mpv gives no answer when the filter has not measured a block yet.
     pub fn request_analysis(&mut self) {
         if !self.analysis || !self.analysis_in_chain || self.analysis_pending {
@@ -569,9 +571,9 @@ impl MpvPlayer {
         self.duration
     }
 
-    /// Return the stream information of the file that plays. It is empty from the call of
-    /// [`Self::load`] or [`Self::stop`] until mpv knows the values of the new file. The values come
-    /// after [`PlayerEvent::FileLoaded`], one by one.
+    /// Return the stream information of the file that plays.
+    /// It is empty from the call of [`Self::load`] or [`Self::stop`] until mpv knows the values of the new file.
+    /// The values come after [`PlayerEvent::FileLoaded`], one by one.
     pub fn stream_info(&self) -> &StreamInfo {
         &self.stream_info
     }
@@ -613,17 +615,17 @@ impl MpvPlayer {
         self.handle.get_flag("mute")
     }
 
-    /// Return true when a seek to `seconds` works now. A file that mpv can seek in always works. A
-    /// stream without a length and without range requests (the output of a transcoder) cannot
-    /// seek: mpv drops a seek to a position that it has not read yet, and it sends no event for the
-    /// dropped seek. Such a stream can seek inside the part that mpv has read. The function waits
-    /// for mpv.
+    /// Return true when a seek to `seconds` works now.
+    /// A file that mpv can seek in always works.
+    /// A stream without a length and without range requests (the output of a transcoder) cannot seek.
+    /// mpv drops a seek to a position that it has not read yet. It sends no event for the dropped seek.
+    /// Such a stream can seek inside the part that mpv has read. The function waits for mpv.
     pub fn can_seek_to(&self, seconds: f64) -> bool {
         self.seek_state().allows(seconds)
     }
 
-    /// Read from mpv now what decides whether a seek works. The function waits for mpv. The result
-    /// answers [`SeekState::allows`] later without mpv.
+    /// Read from mpv now what decides whether a seek works. The function waits for mpv.
+    /// The result answers [`SeekState::allows`] later, without mpv.
     pub fn seek_state(&self) -> SeekState {
         if self.handle.get_flag("seekable") == Some(true) {
             return SeekState {
@@ -668,7 +670,7 @@ impl MpvPlayer {
         }
     }
 
-    /// Return the time when the owner must call [`Self::process_events`] again, even when mpv sent
+    /// Return the time when the owner shall call [`Self::process_events`] again, even when mpv sent
     /// no wakeup. It is the end of the one second that the bit rate waits.
     pub fn next_deadline(&self) -> Option<Instant> {
         self.bit_rate_deadline
@@ -805,8 +807,8 @@ impl MpvPlayer {
         match userdata {
             LOAD_REPLY | STOP_REPLY | CLEAR_REPLY => self.next_in_mpv = None,
             EQUALIZER_LIVE_REPLY => {
-                // A live filter that does not exist or does not take the value makes the chain
-                // wrong. Build it again.
+                // A live filter that does not exist, or that does not take the value, makes the chain wrong.
+                // Build the chain again.
                 self.equalizer_command_failed = self.equalizer_command_failed || error < 0;
                 self.equalizer_commands_pending -= 1;
                 if self.equalizer_commands_pending == 0 {
@@ -911,10 +913,10 @@ impl MpvPlayer {
         if !self.stream_open {
             return;
         }
-        // mpv reports a change of the decoder values only when they differ from the values that it
-        // reported last, and it keeps the old values until the decoder of the new file starts. So
-        // an observer can miss the values of a file with the same format as the file before. At
-        // the restart the decoder runs, and a read gives the values of this file.
+        // mpv reports a change of the decoder values only when they differ from the values that it reported last.
+        // It keeps the old values until the decoder of the new file starts.
+        // So an observer can miss the values of a file with the same format as the file before.
+        // At the restart the decoder runs. A read then gives the values of this file.
         self.stream_info.codec = self
             .handle
             .get_string("audio-codec-name")
@@ -953,8 +955,8 @@ impl MpvPlayer {
             bit_rate: self.pending_bit_rate,
             ..StreamInfo::default()
         };
-        // A bit rate with a new rounded value is reported at once, when the last report is more
-        // than a second old. Else the timer calls this function again later.
+        // A bit rate with a new rounded value is reported at once when the last report is more than a second old.
+        // Otherwise the timer calls this function again later.
         if pending.bit_rate_kbps() != self.stream_info.bit_rate_kbps()
             && self.bit_rate_deadline.is_none()
         {

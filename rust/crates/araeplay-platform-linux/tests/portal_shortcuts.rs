@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Test of `PortalShortcuts` on a private `dbus-daemon`. A fake portal answers the
-//! Request/Response handshake and sends the signals `Activated`, `Deactivated`, and
-//! `ShortcutsChanged`.
+//! Test of `PortalShortcuts` on a private `dbus-daemon`.
+//! A fake portal answers the Request/Response handshake.
+//! It sends the signals `Activated`, `Deactivated`, and `ShortcutsChanged`.
 
 mod common;
 

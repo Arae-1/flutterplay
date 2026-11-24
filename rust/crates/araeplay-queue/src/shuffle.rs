@@ -10,7 +10,8 @@ use crate::playbackmodes::ShuffleStyle;
 
 /// Compute the weight of a song for the weighted shuffle. It is always more than zero.
 ///
-/// A rating from 1 to 5 and a star raise it. Each play lowers it, with a logarithm,
+/// A rating from 1 to 5 and a star raise the weight.
+/// Each play lowers the weight with a logarithm,
 /// so that a song with a long history does not vanish.
 pub fn shuffle_weight(song: &Song) -> f64 {
     let liked =
@@ -22,8 +23,9 @@ pub fn shuffle_weight(song: &Song) -> f64 {
 /// Put the songs in a random order.
 ///
 /// The result holds each index of `songs` once. The first index of the result is the first song to play.
-/// The style selects how the order is random. For [`ShuffleStyle::ByAlbum`], the songs of an album play
-/// in the order of disc and track. Songs without an album id each form an album of their own.
+/// The style selects how the order is random.
+/// For [`ShuffleStyle::ByAlbum`], the songs of an album play in the order of disc and track.
+/// Songs without an album id each form an album of their own.
 pub fn shuffled_order<R: Rng + ?Sized>(
     songs: &[Song],
     style: ShuffleStyle,
@@ -72,8 +74,8 @@ fn album_order<R: Rng + ?Sized>(songs: &[Song], rng: &mut R) -> Vec<usize> {
 }
 
 fn weighted_order<R: Rng + ?Sized>(songs: &[Song], rng: &mut R) -> Vec<usize> {
-    // Weighted sampling without replacement (Efraimidis and Spirakis): the key ln(u) / weight
-    // with u in (0, 1] sorts the songs so that each song comes first in proportion to its weight.
+    // Weighted sampling without replacement (Efraimidis and Spirakis). The key ln(u) / weight
+    // with u in (0, 1] sorts the songs. Each song comes first in proportion to its weight.
     let mut keys: Vec<(f64, usize)> = Vec::with_capacity(songs.len());
     for (i, song) in songs.iter().enumerate() {
         let u = 1.0 - rng.random::<f64>();

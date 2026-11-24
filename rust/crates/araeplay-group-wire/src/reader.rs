@@ -31,8 +31,8 @@ pub(crate) fn finish_fields(stream: &Stream<'_>) -> Result<(), DecodeError> {
     Ok(())
 }
 
-/// The reader sets a failure at the first wrong field and goes on, as the C++ reader does. The caller
-/// calls `finish` at the end. The reader reads on after a failure, so the error text is the same as in C++.
+/// The reader sets a failure at the first wrong field and goes on, as the C++ reader does.
+/// The caller calls `finish` at the end. The reader reads on after a failure. So the error text is the same as in C++.
 pub(crate) struct Reader<'a> {
     stream: Stream<'a>,
     failed: Option<(Reason, usize)>,
@@ -91,7 +91,7 @@ impl<'a> Reader<'a> {
         self.text(MAX_NAME_UNITS)
     }
 
-    /// The name of the group. It must be what `sanitize_group_name` gives.
+    /// The name of the group. It shall be what `sanitize_group_name` gives.
     pub(crate) fn group_name(&mut self) -> Text {
         let value = self.text(MAX_GROUP_NAME_UNITS);
         if !sanitize_group_name(&value).same_text(&value) {

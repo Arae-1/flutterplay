@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Linux adapters for the platform traits of `araeplay_platform`.
 //!
-//! The crate has no Qt and no KDE types. The caller passes the application name and the service
-//! name, so the crate has no fixed names.
+//! The crate has no Qt and no KDE types.
+//! The caller passes the application name and the service name. So the crate has no fixed names.
 
 pub mod discovery;
 pub mod mpris;

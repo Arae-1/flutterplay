@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Port of `tst_mpvplayer.cpp`. These tests start a real mpv core with the null audio output. The
-//! null output plays in real time.
+//! Port of `tst_mpvplayer.cpp`.
+//! These tests start a real mpv core with the null audio output. The null output plays in real time.
 
 mod common;
 
@@ -328,7 +328,7 @@ fn removes_the_stream_information_at_once_on_load_and_stop() {
     // Before mpv starts the new file.
     assert!(h.player.stream_info().is_empty());
     assert_eq!(h.count_since(mark, is_stream_info), 1);
-    // The new file has the same codec, rate, and channels. The information must be complete again.
+    // The new file has the same codec, rate, and channels. The information shall be complete again.
     assert!(h.wait_until(WAIT, |h| {
         let info = h.player.stream_info();
         info.bit_rate > 0

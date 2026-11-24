@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The sanitizer of the name of a group (`Discovery::sanitizeGroupName` of the C++ code). The snapshot
-//! decoder uses it: it accepts a group name only when the sanitizer does not change it.
+//! The sanitizer of the name of a group (`Discovery::sanitizeGroupName` of the C++ code).
+//! The snapshot decoder uses it. It accepts a group name only when the sanitizer does not change it.
 
 use crate::qt::Text;
 use crate::unicode_tables::{REMOVED, SPACES};
@@ -61,8 +61,8 @@ fn trimmed(units: &[u16]) -> &[u16] {
     &units[start..end]
 }
 
-/// Remove control characters and format characters, trim white space, and cut the name to
-/// `MAX_NAME_BYTES` bytes of UTF-8. The function never cuts a character in two.
+/// Remove control characters and format characters. Trim white space.
+/// Cut the name to `MAX_NAME_BYTES` bytes of UTF-8. The function never cuts a character in two.
 /// The result is null when no character is left (a null `QString` in C++).
 pub fn sanitize_group_name(name: &Text) -> Text {
     let mut clean = Vec::with_capacity(name.len());

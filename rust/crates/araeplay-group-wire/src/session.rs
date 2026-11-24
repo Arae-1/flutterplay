@@ -2,9 +2,10 @@
 //! The control messages between the session objects and their encoding (`sessionmessages.h` and
 //! `sessionwire.cpp` of the C++ code).
 //!
-//! A payload is rejected when a field is out of range, a text is too long, a list is too long, or bytes
-//! follow the last field. The encoders do not check limits (as in C++): a test can make a payload that
-//! the decoder rejects. A kind that is out of range cannot be built in Rust, because the kinds are enums.
+//! A payload is rejected when a field is out of range, a text is too long, or a list is too long.
+//! A payload is also rejected when bytes follow the last field.
+//! The encoders do not check limits, as in C++. A test can make a payload that the decoder rejects.
+//! A kind that is out of range cannot be built in Rust, because the kinds are enums.
 
 use crate::error::DecodeError;
 use crate::qt::{Text, Writer};

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Gapless playback through the controller and the deck adapter with a real mpv (`ao=null`). This test has no C++
-//! original: it covers `AudioPlayerDeck::set_next` and the restart counts of the controller on a real player.
+//! Gapless playback through the controller and the deck adapter, with a real mpv (`ao=null`).
+//! This test has no C++ original.
+//! It covers `AudioPlayerDeck::set_next` and the restart counts of the controller on a real player.
 
 mod common;
 

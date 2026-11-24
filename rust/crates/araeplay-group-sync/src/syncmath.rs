@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The position maths of the sync (`syncmath.h` of the C++ code).
 //!
-//! The values come from the network. The arithmetic wraps, and a float that does not fit in an `i64` is cut to the
-//! nearest `i64`. It never panics.
+//! The values come from the network. The arithmetic wraps.
+//! A float that does not fit in an `i64` is cut to the nearest `i64`.
+//! The functions never panic.
 
 use araeplay_group_wire::sync::StateMessage;
 
-/// Return the position that a member must have now, in nanoseconds.
+/// Return the position that a member shall have now, in nanoseconds.
 /// A negative value means that the track has not started yet.
 /// `state` is the last state of the host. `host_now_ns` is the present time on the clock of the host.
 /// `latency_offset_ns` is the manual offset of the member for its audio device.

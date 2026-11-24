@@ -18,7 +18,8 @@ fn make_song(id: &str, album_id: &str, disc: i32, track: i32) -> Song {
     }
 }
 
-/// Three albums with three songs each. The list has the songs of the albums mixed.
+/// The list holds three albums. Each album has three songs.
+/// The songs of the albums are mixed in the list.
 fn albums() -> Vec<Song> {
     let mut songs = Vec::new();
     for track in (1..=3).rev() {
@@ -82,7 +83,7 @@ fn album_order_keeps_albums_together_in_track_order() {
         }
         first_albums.insert(ids[0][..1].to_owned());
     }
-    // The album order is random: every album comes first in some run.
+    // The album order is random. Every album comes first in some run.
     assert_eq!(first_albums.len(), 3);
 }
 
@@ -108,7 +109,8 @@ fn songs_without_album_are_separate_groups() {
         let mut rng = StdRng::seed_from_u64(seed);
         orders.insert(shuffled_order(&songs, ShuffleStyle::ByAlbum, &mut rng));
     }
-    // Each song is a group of its own, so the orders differ. One group would give one order.
+    // Each song is a group of its own. Therefore the orders differ.
+    // One group would give only one order.
     assert!(orders.len() > 1);
 }
 
@@ -162,6 +164,6 @@ fn weighted_order_prefers_liked_songs_with_few_plays() {
         liked_first > RUNS * 9 / 10,
         "liked_first was {liked_first} out of {RUNS}"
     );
-    // The song that is not liked still comes first now and then.
+    // A song that is not liked can still come first sometimes.
     assert!(liked_first < RUNS);
 }

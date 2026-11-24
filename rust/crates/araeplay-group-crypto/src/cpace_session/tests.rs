@@ -124,8 +124,8 @@ fn both_sides_get_the_same_keys() {
 
 #[test]
 fn fixed_scalars_give_the_same_keys_as_the_schedule() {
-    // The vectors of the draft prove the functions of cpace. This test checks the order of the session
-    // against the same functions with the scalars of the draft.
+    // The vectors of the draft prove the functions of cpace.
+    // This test checks the order of the session against the same functions with the scalars of the draft.
     let setup = Setup::new();
     let mut handshake = Handshake::new(&setup, &setup, true);
 
@@ -305,7 +305,7 @@ fn tag_of_the_same_side_is_rejected() {
     let setup = Setup::new();
     let mut handshake = Handshake::new(&setup, &setup, false);
     assert!(handshake.exchange());
-    // A host that gets its own tag back (a loop) must fail.
+    // A host that gets its own tag back (a loop) shall fail.
     let own_tag = handshake.host.local_confirmation().unwrap();
     assert!(handshake.host.verify_peer_confirmation(&own_tag).is_err());
 }
@@ -462,7 +462,8 @@ fn the_first_error_stays() {
 #[test]
 fn a_shared_secret_of_the_identity_is_rejected() {
     // A valid point times a nonzero scalar is never the identity in a prime-order group.
-    // The scalar zero is the only way, and the session draws no zero scalar. The fixed zero scalar must fail.
+    // Only the scalar zero gives the identity. The session draws no zero scalar.
+    // The fixed zero scalar shall fail.
     let setup = Setup::new();
     let mut session = CpaceSession::new(setup.parameters(GroupRole::Guest));
     assert_eq!(

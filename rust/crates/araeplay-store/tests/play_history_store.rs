@@ -359,7 +359,7 @@ fn a_read_only_connection_reads_what_the_writer_wrote() {
     reader.open_read_only(&path).expect("open read only");
     let history = PlayHistoryStore::new(&reader);
     assert_eq!(history.count().expect("count"), 1);
-    // The reader does not see a play before the writer commits it, and sees it after.
+    // The reader does not see a play before the writer commits it. The reader sees it after the commit.
     PlayHistoryStore::new(&writer)
         .add(&make_simple_song("b", "B"), 8)
         .expect("add");

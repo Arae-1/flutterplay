@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Token authentication of the Subsonic API: token = md5(password + salt), written in lower case hexadecimal.
+//! Token authentication of the Subsonic API. The token is md5(password + salt), written in lower case hexadecimal.
 
 use std::fmt::Write;
 
@@ -8,7 +8,7 @@ use md5::{Digest, Md5};
 /// A new random salt of 16 hexadecimal characters.
 ///
 /// # Panics
-/// Panics when the system has no random source. No supported platform lacks one.
+/// Panics when the system has no random source. Every supported platform has one.
 pub fn make_salt() -> String {
     let number = getrandom::u64().expect("the system random source is not available");
     format!("{number:016x}")

@@ -277,8 +277,8 @@ pub fn parse_similar_songs(response: &Object) -> ApiResult<Vec<Song>> {
     Ok(parse_array(similar, "song", parse_song))
 }
 
-/// A Last.fm address that the user can open: the scheme http or https and a host. The text is the address in the form that
-/// `QUrl` writes: no "/" is added to an address without a path.
+/// A Last.fm address that the user can open. It has the scheme http or https, and a host.
+/// The text is the address in the form that `QUrl` writes. No "/" is added to an address without a path.
 fn checked_web_address(address: &str) -> Option<String> {
     let url = Url::parse(address).ok()?;
     if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none_or(str::is_empty) {
@@ -309,9 +309,10 @@ fn is_uuid(text: &str) -> bool {
         })
 }
 
-/// The reply of getArtistInfo2. The biography is plain text. An address that is not http or https, and a MusicBrainz id that is not a UUID,
-/// are left out. A similar artist with no id, or with the id "-1" (Navidrome gives that to an artist that its library does not have),
-/// is left out.
+/// The reply of getArtistInfo2. The biography is plain text.
+/// An address that is not http or https is left out. A MusicBrainz id that is not a UUID is left out.
+/// A similar artist with no id is left out.
+/// A similar artist with the id "-1" is left out too. Navidrome gives that id to an artist that its library does not have.
 pub fn parse_artist_info(response: &Object) -> ApiResult<ArtistInfo> {
     let object = require_object(response, "artistInfo2")?;
     let mut info = ArtistInfo {

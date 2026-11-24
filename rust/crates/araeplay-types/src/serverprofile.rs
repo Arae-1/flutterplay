@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Connection settings of one Navidrome server. The password is not part of this type: a `SecretStore` keeps it.
+//! Connection settings of one Navidrome server.
+//! The password is not part of this type. A `SecretStore` keeps it.
 //!
-//! The address is text, as the user typed it and as the profile store keeps it. The scheme and the host come from the text
-//! when a function needs them. A text that is not an address ("not an address", "https://") is a legal value: the
-//! profile is not valid then, and the display name shows the text.
+//! The address is text, as the user typed it. The profile store keeps the same text.
+//! The scheme and the host come from the text when a function needs them.
+//! A text that is not an address is still a legal value. Examples are "not an address" and "https://".
+//! Then the profile is not valid. The display name shows the text.
 
 use url::Url;
 

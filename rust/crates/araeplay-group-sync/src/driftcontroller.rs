@@ -35,7 +35,7 @@ pub enum ActionKind {
     Seek,
 }
 
-/// What the member must do.
+/// What the member shall do.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Action {
     pub kind: ActionKind,
@@ -88,8 +88,9 @@ impl DriftController {
     }
 
     /// Give the error that was measured at `now_ns`.
-    /// `can_seek` is false when the player cannot seek to the target now (a stream that the player has not read to
-    /// there). A large error then gets the largest change of the speed, and no seek.
+    /// `can_seek` is false when the player cannot seek to the target now.
+    /// That is the case for a stream that the player has not read up to the target.
+    /// A large error then gets the largest change of the speed, and no seek.
     /// The result is the action to do, or no value when nothing changes.
     pub fn update(&mut self, now_ns: i64, error_ns: i64, can_seek: bool) -> Option<Action> {
         if can_seek && error_ns.wrapping_abs() > self.config.seek_threshold_ns {

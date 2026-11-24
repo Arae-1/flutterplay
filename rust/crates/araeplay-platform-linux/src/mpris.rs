@@ -2,24 +2,29 @@
 //! MPRIS 2 media player service on zbus, behind the `MediaControls` trait.
 //!
 //! The service exports the interfaces `org.mpris.MediaPlayer2` and
-//! `org.mpris.MediaPlayer2.Player` at `/org/mpris/MediaPlayer2`. The core pushes the player state
-//! with `MediaControls::update`. The service answers the property reads from that state and sends
-//! the commands of the clients to the command handler.
+//! `org.mpris.MediaPlayer2.Player` at `/org/mpris/MediaPlayer2`.
+//! The core pushes the player state with `MediaControls::update`.
+//! The service answers the property reads from that state.
+//! It sends the commands of the clients to the command handler.
 //!
 //! Rules that the C++ `Mpris` class has, and this service keeps:
-//! - All changes between two flushes give one `PropertiesChanged` signal. The signal holds only
-//!   the properties with a new value. `Position` is never in the signal.
-//! - A setter of a property only sends a command. The property changes when the core pushes the
-//!   new state. So the setters do not send their own `PropertiesChanged` signal.
+//! - All changes between two flushes give one `PropertiesChanged` signal.
+//!   The signal holds only the properties with a new value.
+//!   `Position` is never in the signal.
+//! - A setter of a property only sends a command.
+//!   The property changes when the core pushes the new state.
+//!   So the setters do not send their own `PropertiesChanged` signal.
 //! - `Position` is the pushed position plus the time that has passed while the state is `Playing`.
 //! - A seek before the start goes to the start. A seek after the end sends `Next`.
 //! - `SetPosition` needs the id of the current track and a position inside the track.
-//! - The volume goes to the range 0 to 1. The rate goes to the range of the state. The rate does
-//!   not change while the minimum and the maximum are the same (a group locks the speed).
+//! - The volume goes to the range 0 to 1. The rate goes to the range of the state.
+//! - The rate does not change while the minimum and the maximum are the same.
+//!   This happens when a group locks the speed.
 //! - A `LoopStatus` that is not allowed does nothing. `OpenUri` gives `NotSupported`.
 //!
-//! The service has no Qt types and no fixed names. The caller gives the names in `MprisConfig` and
-//! the connection in `MprisService::start`.
+//! The service has no Qt types and no fixed names.
+//! The caller gives the names in `MprisConfig`.
+//! The caller gives the connection in `MprisService::start`.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
@@ -593,9 +598,9 @@ pub struct MprisService {
 }
 
 impl MprisService {
-    /// Export the interfaces on `connection` and take the bus name. The first instance gets
-    /// `org.mpris.MediaPlayer2.<app_name>`. When another process owns this name, the service takes
-    /// the name with the process id. Call this inside a tokio runtime.
+    /// Export the interfaces on `connection` and take the bus name. The first instance gets `org.mpris.MediaPlayer2.<app_name>`.
+    /// When another process owns this name, the service takes the name with the process id.
+    /// Call this inside a tokio runtime.
     pub async fn start(
         connection: &Connection,
         config: MprisConfig,

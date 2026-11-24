@@ -31,8 +31,7 @@ pub const PROFILE_MIGRATIONS: &[&str] = &[
     include_str!("../profile_migrations/0004_scrobble_queue.sql"),
 ];
 
-/// Split a migration script into SQL statements.
-/// Drop lines whose trimmed text starts with `--`, then split on `;` and drop empty items.
+/// Drop the lines whose trimmed text starts with `--`. Split on `;`. Drop the empty items.
 pub fn statements_of(script: &str) -> Vec<String> {
     let lines: Vec<&str> = script
         .split('\n')
@@ -69,7 +68,7 @@ pub fn apply_migrations(conn: &mut Connection, migrations: &[&str]) -> StoreResu
     Ok(())
 }
 
-/// Open or create a SQLite database, enable WAL mode and `synchronous = NORMAL`, and run migrations.
+/// Open or create a SQLite database. Enable WAL mode and `synchronous = NORMAL`. Run the migrations.
 /// Pass `":memory:"` to open a database in memory.
 pub fn open_sqlite(path: impl AsRef<Path>, migrations: &[&str]) -> StoreResult<Connection> {
     let mut conn = Connection::open(path)?;

@@ -72,9 +72,12 @@ impl ApiError {
         }
     }
 
-    /// True when the request did not reach the server because of the connection: no route, a refused connection, a lost
-    /// connection, or a time-out. An answer of the server is never a connection failure, also not an HTTP error status or an API
-    /// error. A request that the application stopped or did not send (Offline) is none either. The offline mode counts these failures.
+    /// True when the request did not reach the server because of the connection.
+    /// Examples are no route, a refused connection, a lost connection, or a time-out.
+    /// An answer of the server is never a connection failure.
+    /// An HTTP error status is not a connection failure either. The same holds for an API error.
+    /// A request that the application stopped or did not send (Offline) is not a connection failure either.
+    /// The offline mode counts these failures.
     pub fn is_connection_failure(&self) -> bool {
         self.kind == ErrorKind::Network && self.code != network_code::OPERATION_CANCELED
     }

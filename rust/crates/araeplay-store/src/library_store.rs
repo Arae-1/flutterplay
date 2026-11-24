@@ -20,7 +20,7 @@ const GENRE_COLUMNS: &str = "name, song_count, album_count";
 const PLAYLIST_COLUMNS: &str =
     "id, name, owner, public, song_count, duration_ms, updated_at, cover_art_id";
 
-/// Ids of songs that are ready offline: the file is on disk and a pin needs the song.
+/// Ids of songs that are ready offline. The file is on disk, and a pin needs the song.
 const READY_SONGS: &str = "(SELECT song_id FROM offline_file WHERE path <> '' AND song_id IN (SELECT song_id FROM offline_pin_member))";
 
 const CHUNK_SIZE: usize = 500;
@@ -433,7 +433,7 @@ fn table_of(kind: ItemKind) -> &'static str {
 }
 
 /// SQLite cache of one server library.
-/// This type is not thread safe; use it on one thread.
+/// This type is not thread safe. Use it on one thread only.
 #[derive(Debug, Default)]
 pub struct LibraryStore {
     conn: Option<Connection>,
@@ -460,7 +460,7 @@ impl LibraryStore {
         Err(err)
     }
 
-    /// Open or create the database file, apply migrations, and rebuild sort keys when needed.
+    /// Open or create the database file. Apply the migrations. Rebuild the sort keys when needed.
     /// Pass `":memory:"` to open a database in memory.
     pub fn open(&mut self, path: impl AsRef<Path>) -> StoreResult<()> {
         self.close();
@@ -477,7 +477,8 @@ impl LibraryStore {
         Ok(())
     }
 
-    /// Open an existing database file for reading only. Apply no migration, and write nothing.
+    /// Open an existing database file for reading only.
+    /// Do not apply a migration. Do not write anything.
     /// Another connection (the writer of the file) keeps the schema and the sort keys.
     /// The connection waits up to 5 seconds for a lock.
     pub fn open_read_only(&mut self, path: impl AsRef<Path>) -> StoreResult<()> {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Test of `FreedesktopNotifier` against a fake notification server on a private `dbus-daemon`.
-//! The fake server records the `Notify` calls and sends `ActionInvoked` and `NotificationClosed`.
+//! The fake server records the `Notify` calls.
+//! It sends `ActionInvoked` and `NotificationClosed`.
 //! The test never touches the session bus.
 
 use std::collections::HashMap;

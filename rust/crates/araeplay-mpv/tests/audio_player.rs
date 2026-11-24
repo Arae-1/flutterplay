@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Test of `MpvAudioPlayer` as `AudioPlayer` with a recording `PlayerEvents` sink. This test has no
-//! C++ original: it covers the new mapping from the mpv events to `PlayerEvents`.
+//! Test of `MpvAudioPlayer` as `AudioPlayer` with a recording `PlayerEvents` sink.
+//! This test has no C++ original.
+//! It covers the mapping from the mpv events to `PlayerEvents`.
 
 mod common;
 

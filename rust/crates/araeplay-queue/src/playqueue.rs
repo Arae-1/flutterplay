@@ -2,8 +2,8 @@
 //! Play queue state machine (`playqueuemodel.*` of the C++ code).
 //!
 //! The rows stay in the order that the user sees. The same song can appear more than once.
-//! Each entry keeps a unique, non-reused id while it stays in the queue.
-//! With shuffle on, the queue keeps a separate play order alongside the rows.
+//! Each entry keeps a unique id while it stays in the queue. The id is never reused.
+//! With shuffle enabled, the queue keeps a separate play order next to the rows.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -15,13 +15,14 @@ use rand::{Rng, SeedableRng};
 use crate::playbackmodes::{PlaybackModes, ShuffleStyle};
 use crate::shuffle::shuffled_order;
 
-/// Repeat behaviour of the play queue.
+/// Repeat behavior of the play queue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum RepeatMode {
     #[default]
     Off,
     All,
-    /// Play the current song again. The playback controller counts the repeats and resets to `Off`.
+    /// Play the current song again.
+    /// The playback controller counts the repeats. Then it resets to `Off`.
     One,
 }
 
@@ -30,10 +31,12 @@ pub type PlayableFilter = Box<dyn Fn(&Song) -> bool + Send + Sync>;
 
 /// Find the song that plays after `position` (forward) or before it (backward) in a play order.
 ///
-/// The order has `length` entries. `is_playable` takes an index of the order. The search starts next to `position` and does not
-/// test `position` itself. With repeat `All` the search wraps around the ends. Return the index of the song found (or `None`)
-/// and the count of unplayable songs that the search skipped. This rule is the one of [`PlayQueue`]. A view that has no
-/// shuffle order can use it too.
+/// The order has `length` entries. `is_playable` takes an index of the order.
+/// The search starts next to `position`. It does not test `position` itself.
+/// With repeat `All`, the search wraps around the ends.
+/// Return the index of the song found, or `None`.
+/// Also return the count of unplayable songs that the search skipped.
+/// This rule is the one of [`PlayQueue`]. A view that has no shuffle order can use it too.
 pub fn step_in_order(
     length: usize,
     position: usize,
@@ -105,8 +108,8 @@ pub enum QueueDiff {
 /// State change events emitted by [`PlayQueue`].
 #[derive(Debug, Clone, PartialEq)]
 pub enum QueueEvent {
-    /// The current entry changed. Emitted before `Diff(Reset)` and `Diff(Insert)` so playback starts
-    /// before UI views rebuild rows.
+    /// The current entry changed. This event comes before `Diff(Reset)` and `Diff(Insert)`.
+    /// Playback then starts before the UI views rebuild the rows.
     CurrentSongChanged,
     Diff(QueueDiff),
     CountChanged(usize),
@@ -120,7 +123,7 @@ pub enum QueueEvent {
     ModesChanged(PlaybackModes),
 }
 
-/// Ordered list of songs with a current song, shuffle mode, repeat mode, and playable filter.
+/// Ordered list of songs. It has a current song, a shuffle mode, a repeat mode, and a playable filter.
 pub struct PlayQueue {
     entries: Vec<QueueEntry>,
     playable: Option<PlayableFilter>,
@@ -187,7 +190,7 @@ impl PlayQueue {
         std::mem::take(&mut self.events)
     }
 
-    /// Set the function that tells which songs can play, or `None` when all songs can play.
+    /// Set the function that tells which songs can play. Set `None` when all songs can play.
     /// The queue keeps all songs in all cases.
     pub fn set_playable_filter(&mut self, filter: Option<PlayableFilter>) {
         self.playable = filter;
@@ -364,7 +367,7 @@ impl PlayQueue {
     }
 
     /// Return the ids of the entries after the current song in the play order, in that order.
-    /// The ids are the ids of the entries (see [`QueueEntry::id`]), so a view finds the rows without the order.
+    /// The ids are the ids of the entries (see [`QueueEntry::id`]). A view can find the rows without the order.
     pub fn upcoming_entry_ids(&self) -> Vec<u64> {
         let Some(position) = self.order_position() else {
             return Vec::new();
@@ -430,7 +433,7 @@ impl PlayQueue {
         self.insert_entries(self.entries.len(), songs, false);
     }
 
-    /// Add songs after the current song. With shuffle on, they also play next.
+    /// Add songs after the current song. With shuffle enabled, they also play next.
     pub fn play_next(&mut self, songs: Vec<Song>) {
         let row = self.current.map_or(0, |cur| cur + 1);
         self.insert_entries(row, songs, true);
@@ -468,8 +471,8 @@ impl PlayQueue {
         self.announce_current(previous_row, previous_uid, song_announced);
     }
 
-    /// Remove one song. When it is the current song, the next song in the play order becomes
-    /// current, or else the previous song. Return false when `row` is out of bounds.
+    /// Remove one song. When it is the current song, the next song in the play order becomes current.
+    /// If there is no next song, the previous song becomes current. Return false when `row` is out of bounds.
     pub fn remove_at(&mut self, row: usize) -> bool {
         if row >= self.entries.len() {
             return false;

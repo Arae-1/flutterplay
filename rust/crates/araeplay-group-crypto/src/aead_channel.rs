@@ -3,7 +3,7 @@
 //!
 //! Each direction has its own key and its own message counter. The counter makes the nonce and is not sent.
 //! The connection keeps the order of the frames. A lost, repeated, or reordered frame fails to decrypt.
-//! After a failure the channel refuses all calls. The caller must close the connection.
+//! After a failure the channel refuses all calls. The caller shall close the connection.
 
 use chacha20poly1305::{AeadInOut, KeyInit, XChaCha20Poly1305, XNonce};
 
@@ -12,7 +12,7 @@ use crate::session_keys::{GroupRole, SessionKeys};
 
 /// The size of the tag at the end of a frame.
 pub const TAG_SIZE: usize = 16;
-/// The sender must close the connection before the counter reaches this value.
+/// The sender shall close the connection before the counter reaches this value.
 pub const COUNTER_LIMIT: u64 = 1 << 48;
 
 const GUEST_TO_HOST_LABEL: &[u8] = b"guest-to-host";
@@ -59,7 +59,8 @@ impl AeadChannel {
     }
 
     /// Make a channel in the failed state. It holds no key, and every call returns `None`.
-    /// The bridge uses it when the caller gives a key of the wrong size: a channel must never run with a key that is not from the handshake.
+    /// The bridge uses it when the caller gives a key of the wrong size.
+    /// A channel shall never run with a key that is not from the handshake.
     pub fn failed(role: GroupRole) -> Self {
         let mut channel = Self::new(role, SessionKeys::default());
         channel.fail();

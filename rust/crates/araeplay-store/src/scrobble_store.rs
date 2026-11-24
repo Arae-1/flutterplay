@@ -18,9 +18,9 @@ pub struct PendingScrobble {
     pub played_at_ms: i64,
 }
 
-/// Plays that the server has not accepted yet, stored in `app.sqlite`.
-/// Older versions kept pending plays here; the write queue in the library cache keeps them now.
-/// This type is not thread safe; use it on one thread.
+/// Plays that the server has not accepted yet. They are stored in `app.sqlite`.
+/// Older versions kept pending plays here. Now the write queue in the library cache keeps them.
+/// This type is not thread safe. Use it on one thread only.
 #[derive(Debug, Default)]
 pub struct ScrobbleStore {
     conn: Option<Connection>,

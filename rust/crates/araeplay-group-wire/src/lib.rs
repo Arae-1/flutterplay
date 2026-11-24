@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The wire layer of the group protocol `araeplay/4`.
 //!
-//! The crate reads and writes exactly the bytes of the C++ code (`src/group`: `groupwire.*`,
-//! `sessionwire.cpp`, `sessionmessages.h`, `SyncWire` of `synctransportlink.cpp`). It has no Qt type,
-//! no I/O, and no crypto. No input makes a function of this crate panic.
+//! The crate reads and writes exactly the bytes of the C++ code.
+//! The C++ files are in `src/group`: `groupwire.*`, `sessionwire.cpp`, `sessionmessages.h`, and `SyncWire` of `synctransportlink.cpp`.
+//! The crate has no Qt type, no I/O, and no crypto.
+//! No input makes a function of this crate panic.
 //!
 //! - `qt`: the subset of `QDataStream` (`Qt_6_0`), with `Text` (`QString`) and `Blob` (`QByteArray`).
 //! - `frames`: handshake frames, the type bytes, the close codes, and the size limits.

@@ -2,8 +2,9 @@
 //! Queue code encoder and decoder (`queuecode.*` of the C++ code).
 //!
 //! Text form: `"araeplay-queue:" + version + ":" + base64url(no padding)` (or `"araeplay-playlist:"`).
-//! Data: 4 bytes CRC-32 (big endian) of the payload, then 4 bytes uncompressed size (big endian) and zlib stream.
-//! Payload: song ids as UTF-8 text, one id on each line, with `"\n"` between the ids.
+//! Data: 4 bytes of CRC-32 (big endian) of the payload. Then 4 bytes of uncompressed size (big endian).
+//! Then the zlib stream.
+//! Payload: song ids as UTF-8 text. Each id is on its own line. The ids are separated by `"\n"`.
 //!
 //! All input is untrusted. The decoder checks every limit before it allocates memory.
 
@@ -24,7 +25,7 @@ const PLAYLIST_PREFIX: &str = "araeplay-playlist:";
 const CHECKSUM_BYTES: usize = 4;
 const QUOTES: &str = "\"'`<>«»‘’‚‛“”„‟‹›";
 
-/// Reason why queue code encoding or decoding failed.
+/// The reason why encoding or decoding a queue code failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QueueCodeError {
     /// The text is not a queue code.
@@ -215,7 +216,7 @@ impl QueueCode {
             return Err(QueueCodeError::NoSongs);
         }
 
-        // Count lines before allocating the list, so many empty lines cost no memory.
+        // Count the lines before the list is allocated. Empty lines then use no memory.
         let max_newlines = if is_playlist {
             Self::MAX_SONGS
         } else {
@@ -350,7 +351,8 @@ fn normalize_playlist_name(name: &str) -> String {
     result
 }
 
-/// Compress payload with Qt `qCompress(payload, 9)` layout and prepend 4-byte CRC-32.
+/// Compress the payload with the Qt `qCompress(payload, 9)` layout.
+/// Then prepend the 4-byte CRC-32.
 pub fn pack_payload(payload: &[u8]) -> Result<Vec<u8>, QueueCodeError> {
     let mut data = Vec::with_capacity(CHECKSUM_BYTES + 4 + payload.len());
     let checksum = QueueCode::crc32(payload);

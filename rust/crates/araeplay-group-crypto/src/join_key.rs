@@ -53,7 +53,7 @@ mod tests {
 
     #[test]
     fn is_valid_rejects_more_inputs() {
-        // The byte length of a two-byte character plus 4 letters is 6: the check must still fail.
+        // The byte length of a two-byte character plus 4 letters is 6: the check shall still fail.
         assert!(!is_valid("\u{e9}abcd"));
         assert!(!is_valid("abcd\u{e9}"));
         // The characters next to the ranges.

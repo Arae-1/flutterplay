@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The random numbers of the C++ tests: `std::mt19937_64` and the three distributions that the sync tests use,
-//! with the algorithms of libstdc++ (GCC 16). A test of this crate compares the numbers with the golden file of the
-//! C++ program (`golden/gen_golden.cpp`). So a seed gives here the same delays as in the C++ tests.
+//! The random numbers of the C++ tests.
+//! They are `std::mt19937_64` and the three distributions that the sync tests use.
+//! The algorithms are those of libstdc++ (GCC 16).
+//! A test of this crate compares the numbers with the golden file of the C++ program (`golden/gen_golden.cpp`).
+//! So a seed gives the same delays here as in the C++ tests.
 
 const STATE_SIZE: usize = 312;
 const MIDDLE: usize = 156;

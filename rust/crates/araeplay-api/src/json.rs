@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Readers for `serde_json::Value` with the rules of `QJsonValue`: a value of the wrong type gives the default value, and a
-//! number gives an integer only when it is a whole number in the range of the integer type.
-//! The parsers of the answers use these readers, so a server answer gives the same record as in the C++ code.
+//! Readers for `serde_json::Value` with the rules of `QJsonValue`.
+//! A value of the wrong type gives the default value.
+//! A number gives an integer only when it is a whole number in the range of the integer type.
+//! The parsers of the answers use these readers. So a server answer gives the same record as in the C++ code.
 
 use serde_json::{Map, Value};
 

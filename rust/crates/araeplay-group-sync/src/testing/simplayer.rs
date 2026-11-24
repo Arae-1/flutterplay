@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! A model of the mpv player for the simulation of a whole group. It replaces `MpvPlayer` (null audio output) of
-//! `tst_syncsession.cpp`, because the crate has no audio. The model has the behaviour that the sync logic needs:
+//! A model of the mpv player for the simulation of a whole group.
+//! It replaces `MpvPlayer` (null audio output) of `tst_syncsession.cpp`, because the crate has no audio.
+//! The model has the behavior that the sync logic needs:
 //!
-//! - `load` gives the events `loaded` and `restarted` after the load time. Before that, `audio_pts` has no value.
-//!   The new file is at the position 0, and it is paused when `start_paused` is true.
-//! - `seek` moves the position at once, and gives `restarted` after the seek time. The audio does not run in the
-//!   meantime.
-//! - A playing player moves its position with the speed. The player runs on the true time (the base clock of the
-//!   simulation), not on a clock of a simulated device, as the audio clock of a real device does.
+//! - `load` gives the events `loaded` and `restarted` after the load time.
+//!   Before that, `audio_pts` has no value.
+//!   The new file is at the position 0. It is paused when `start_paused` is true.
+//! - `seek` moves the position at once. It gives `restarted` after the seek time.
+//!   The audio does not run in the meantime.
+//! - A playing player moves its position with the speed.
+//!   The player runs on the true time (the base clock of the simulation).
+//!   It does not run on a clock of a simulated device, as the audio clock of a real device does.
 
 use std::cell::{Ref, RefCell};
 use std::collections::VecDeque;

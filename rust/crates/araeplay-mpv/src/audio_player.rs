@@ -1,21 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The desktop implementation of [`AudioPlayer`] on top of [`MpvPlayer`].
 //!
-//! The implementation runs one [`MpvPlayer`] in a thread of its own. The calls of the trait send
-//! a message to that thread and return at once. The thread reads the events of mpv and pushes them
-//! to [`PlayerEvents`].
+//! The implementation runs one [`MpvPlayer`] in a thread of its own.
+//! The calls of the trait send a message to that thread and return at once.
+//! The thread reads the events of mpv and pushes them to [`PlayerEvents`].
 //!
 //! Mapping of the events:
 //! - `Loading` of the player gives `EngineState::Loading`.
-//! - Each restart of the playback gives `EngineState::Ready`: once after a load and once after a seek. The end of the
-//!   load (`FileLoaded`) gives no state: the controller reads the first `Ready` after a load as the end of the load and as
-//!   the restart, as C++ sends `fileLoaded` and `playbackRestarted` once each per load.
+//! - Each restart of the playback gives `EngineState::Ready`. This happens once after a load and once after a seek.
+//!   The end of the load (`FileLoaded`) gives no state.
+//!   The controller reads the first `Ready` after a load as the end of the load and as the restart.
+//!   C++ sends `fileLoaded` and `playbackRestarted` once each per load.
 //! - The end of a file without a next file gives `Ended` (end of file), `Error`, or `Idle` (stop).
 //! - The end of a file with a next file gives `track_changed` with the token of the next file.
 //! - A change of the time position gives `position` with the audio position and a reading of
 //!   `CLOCK_MONOTONIC_RAW`.
 //! - `AnalysisReady` gives `levels`.
-//! - A change of the duration gives `duration` in milliseconds. A change of the stream information gives `stream_info`.
+//! - A change of the duration gives `duration` in milliseconds.
+//! - A change of the stream information gives `stream_info`.
 
 #![forbid(unsafe_code)]
 
@@ -36,12 +38,13 @@ use crate::player::{MpvPlayer, Options, PlayerEvent, SeekState};
 /// The time between two reads of the seek state while the position changes.
 const SEEK_STATE_INTERVAL: Duration = Duration::from_millis(500);
 
-/// What the thread of the engine tells the calling threads. `can_seek_to` must answer at once, and the player of mpv
-/// is in the thread of the engine, so the thread publishes the seek state here.
+/// What the thread of the engine tells the calling threads.
+/// `can_seek_to` shall answer at once. The player of mpv is in the thread of the engine.
+/// So the thread publishes the seek state here.
 #[derive(Default)]
 struct Published {
-    /// The number of loads that the calls have made. A load gives the default seek state at once: a later publication of
-    /// an older load is dropped.
+    /// The number of loads that the calls have made.
+    /// A load gives the default seek state at once. A later publication of an older load is dropped.
     generation: u64,
     seek: SeekState,
 }
@@ -74,7 +77,7 @@ struct Worker {
     events: Arc<dyn PlayerEvents>,
     /// The token of the file that plays now.
     current_token: u64,
-    /// The position where the file that loads must start, in milliseconds.
+    /// The position where the file that loads shall start, in milliseconds.
     pending_start_ms: u64,
     /// The text of the newest error of the player. The end of a file with an error uses it.
     last_error: String,
@@ -112,7 +115,7 @@ impl Worker {
         }
     }
 
-    /// Run one command. Return false when the thread must end.
+    /// Run one command. Return false when the thread shall end.
     fn apply(&mut self, command: Command) -> bool {
         match command {
             Command::Wake => {}
@@ -297,8 +300,8 @@ impl MpvAudioPlayer {
         let _ = self.sender.send(command);
     }
 
-    /// Read the pitch correction from mpv. The thread of the engine answers after the calls that came before. Return `None`
-    /// when mpv does not answer or the thread has ended.
+    /// Read the pitch correction from mpv.
+    /// The thread of the engine answers after the calls that came before. Return `None` when mpv does not answer or the thread has ended.
     pub fn pitch_correction(&self) -> Option<bool> {
         let (reply, answer) = mpsc::channel();
         self.send(Command::ReadPitchCorrection(reply));
@@ -378,10 +381,10 @@ impl AudioPlayer for MpvAudioPlayer {
         self.send(Command::RequestAnalysis);
     }
 
-    /// Answer from the seek state that the thread of the engine published at the last events of the file: at the end of
-    /// the load, at each restart of the playback, and at most every 500 ms while the position changes. This is not a read
-    /// of mpv at the time of the call (C++ reads mpv then). The call does not wait for mpv. A load gives "no" until the
-    /// file is loaded, as mpv does.
+    /// Answer from the seek state that the thread of the engine published at the last events of the file.
+    /// The thread publishes it at the end of the load, at each restart of the playback, and at most every 500 ms while the position changes.
+    /// This is not a read of mpv at the time of the call. C++ reads mpv then. The call does not wait for mpv.
+    /// A load gives "no" until the file is loaded, as mpv does.
     fn can_seek_to(&self, position_ms: u64) -> bool {
         self.shared
             .lock()

@@ -246,7 +246,7 @@ fn scalar_mult_and_point_validation_match_libsodium() {
             invalid_seen += 1
         }
     }
-    // The test must cover both outcomes.
+    // The test shall cover both outcomes.
     assert!(
         valid_seen > 4000 && invalid_seen > 1000,
         "{valid_seen} {invalid_seen}"
