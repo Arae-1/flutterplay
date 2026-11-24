@@ -167,6 +167,8 @@ pub(crate) struct Shared {
     lookup_on_lrclib: AtomicBool,
     /// The device is in a group. The stream providers of the controller read it.
     pub(crate) in_group: AtomicBool,
+    /// The measurement of the levels is on. The actor sets it with the command SetAnalysisEnabled. The handle of the core reads it.
+    analysis_enabled: AtomicBool,
 }
 
 impl Shared {
@@ -602,6 +604,11 @@ impl Core {
             command => Msg::Command(command),
         };
         let _ = self.inner.commands.send(message);
+    }
+
+    /// True while the measurement of the levels is on: the last command SetAnalysisEnabled set it. Off by default.
+    pub fn analysis_enabled(&self) -> bool {
+        self.inner.shared.analysis_enabled.load(Ordering::Relaxed)
     }
 
     pub(crate) fn shared_handle(&self) -> Arc<Shared> {
@@ -2665,6 +2672,7 @@ impl Actor {
                 .lock()
                 .mutate_queue(|queue| queue.set_stop_after_current(stop)),
             Command::SetAnalysisEnabled(enabled) => {
+                self.shared.analysis_enabled.store(enabled, Ordering::Relaxed);
                 self.controller.lock().set_analysis_enabled(enabled);
             }
             Command::RequestAnalysis => self.controller.lock().request_analysis(),

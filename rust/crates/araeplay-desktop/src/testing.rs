@@ -83,6 +83,8 @@ mod ffi {
         fn scripted_analysis_enabled() -> bool;
         /// True while the core has the measurement filter on in the secondary player (the second deck of the crossfade).
         fn scripted_secondary_analysis_enabled() -> bool;
+        /// True while the core has the measurement of the levels on (the last command SetAnalysisEnabled). Works with every player.
+        fn core_analysis_enabled() -> bool;
         /// The number of requests for levels that the primary player got.
         fn scripted_analysis_requests() -> usize;
         /// The player gives the levels of one measurement: one band, and the extreme samples. The other bands are silent.
@@ -1113,6 +1115,11 @@ fn scripted_secondary_analysis_enabled() -> bool {
 
 fn scripted_analysis_requests() -> usize {
     scripted_player::analysis_requests()
+}
+
+/// The measurement of the core. False without a running core.
+fn core_analysis_enabled() -> bool {
+    runtime::core().is_some_and(|core| core.analysis_enabled())
 }
 
 fn scripted_push_levels(band: usize, db: f32, minimum: f32, maximum: f32) {

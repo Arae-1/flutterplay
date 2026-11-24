@@ -607,6 +607,9 @@ public:
     QObject *equalizerObject() { return playback.getEqualizer(); }
     QObject *replayGainObject() { return playback.getReplayGain(); }
 
+    // The visualiser. The Rust object is a pointer (made in load()). The C++ window has the same accessor. A test reads its properties here.
+    QObject *visualiserObject() { return visualiser; }
+
     /// The fake navidrome server of the test.
     Testing::FakeNavidrome server;
     QTemporaryDir data;
