@@ -24,7 +24,7 @@ use cxx_qt_lib::{
 use crate::play_history_model::{day_key_of, day_label_of, song_variant_of};
 use crate::qt_support::dispatcher::subscribe;
 use crate::qt_support::rows::rows_host;
-use crate::qt_support::session_watch::{Observed, SessionWatch, observe};
+use crate::qt_support::session_watch::{Observed, SessionWatch, observe, seed_from_backend};
 use crate::qt_support::variant::field_variant;
 use crate::runtime;
 use crate::search::block_on_core;
@@ -227,22 +227,31 @@ impl PlayHistoryCoreModel {
             return;
         }
         self.as_mut().rust_mut().get_mut().session = session;
-        if !session.is_null() && self.rust().registration.is_none() {
-            let registration = subscribe(
-                self.qt_thread(),
-                |update| match update {
-                    Update::LibraryChanged { .. } => Some(Change {
-                        observed: Observed::default(),
-                        library: true,
-                    }),
-                    other => observe(other).map(|observed| Change {
-                        observed,
-                        library: false,
-                    }),
-                },
-                Self::apply_change,
-            );
-            self.as_mut().rust_mut().get_mut().registration = Some(registration);
+        if !session.is_null() {
+            // SAFETY: `session` is a live `Araeplay::Backend` on the Qt thread.
+            unsafe {
+                seed_from_backend(
+                    &mut self.as_mut().rust_mut().get_mut().watch,
+                    session.cast(),
+                );
+            }
+            if self.rust().registration.is_none() {
+                let registration = subscribe(
+                    self.qt_thread(),
+                    |update| match update {
+                        Update::LibraryChanged { .. } => Some(Change {
+                            observed: Observed::default(),
+                            library: true,
+                        }),
+                        other => observe(other).map(|observed| Change {
+                            observed,
+                            library: false,
+                        }),
+                    },
+                    Self::apply_change,
+                );
+                self.as_mut().rust_mut().get_mut().registration = Some(registration);
+            }
         }
         self.as_mut().session_changed();
         self.reload();

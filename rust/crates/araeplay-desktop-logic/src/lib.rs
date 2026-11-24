@@ -5,6 +5,7 @@
 //!
 //! - `app_settings`: the stored settings of the application, the defaults, the limits, and the file rules,
 //! - `app_shortcuts`: the actions, the defaults, and the conflicts of the shortcuts,
+//! - `artist_info`: when the cached information about an artist is current,
 //! - `backend`: the texts, the view, and the signals of `Backend` and its parts, and the small value helpers of the session,
 //! - `discord`: the settings, the playback mirror, and the previews of Discord Rich Presence,
 //! - `runtime`: the core, the update stream, and the pump thread,
@@ -29,6 +30,7 @@
 //! - `offline_text`: which text the reasons of the offline cache give (the words are in the shim),
 //! - `radio`: the roles of a station, and the checks of the input of a station,
 //! - `scrobbler`: when plays are recorded (the function is on and the private mode is off),
+//! - `session_watch`: the server number, the library state, and the offline mode that the list objects watch,
 //! - `sleep_timer`: the texts and the kinds of the sleep timer, from its state,
 //! - `search`: when a search of the library changes its results (the server changed),
 //! - `song_query`: the query of the songs of a list,
@@ -38,6 +40,7 @@
 pub mod annotations;
 pub mod app_settings;
 pub mod app_shortcuts;
+pub mod artist_info;
 pub mod backend;
 pub mod bookmarks;
 pub mod discord;
@@ -73,6 +76,7 @@ pub mod rows;
 pub mod runtime;
 pub mod scrobbler;
 pub mod search;
+pub mod session_watch;
 pub mod sleep_timer;
 pub mod song_links;
 pub mod song_query;

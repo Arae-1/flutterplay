@@ -9,13 +9,14 @@
 use std::pin::Pin;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use araeplay_core::{ARTIST_INFO_LIFETIME_MS, ArtistInfoView, CoreError};
+use araeplay_core::{ArtistInfoView, CoreError};
+use araeplay_desktop_logic::artist_info::{is_current, should_reload_after_skipped_fetch};
 use araeplay_desktop_logic::dispatcher::Registration;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QList, QString, QVariant};
 
 use crate::qt_support::dispatcher::subscribe;
-use crate::qt_support::session_watch::{Observed, SessionWatch, observe};
+use crate::qt_support::session_watch::{Observed, SessionWatch, observe, seed_from_backend};
 use crate::runtime;
 
 #[cxx_qt::bridge]
@@ -86,6 +87,8 @@ pub struct ArtistInfoSourceRust {
     similar_artists: QList<QVariant>,
     has_info: bool,
     loading: bool,
+    /// The time of the answer that the object holds, in milliseconds since 1 January 1970. 0 when uncached.
+    cached_at_ms: i64,
     /// Changes with each reload and each request. The answer of an older one is dropped.
     generation: u64,
     watch: SessionWatch,
@@ -104,10 +107,20 @@ impl Default for ArtistInfoSourceRust {
             similar_artists: QList::<QVariant>::default(),
             has_info: false,
             loading: false,
+            cached_at_ms: 0,
             generation: 0,
             watch: SessionWatch::default(),
             registration: None,
         }
+    }
+}
+
+/// The fetch timestamp of a stored view, or 0 when nothing is stored.
+fn cached_at_of(view: &ArtistInfoView) -> i64 {
+    if view.stored.is_stored() {
+        view.stored.fetched_at_ms
+    } else {
+        0
     }
 }
 
@@ -137,9 +150,18 @@ impl ArtistInfoSource {
             return;
         }
         self.as_mut().rust_mut().get_mut().session = session;
-        if !session.is_null() && self.rust().registration.is_none() {
-            let registration = subscribe(self.qt_thread(), observe, Self::apply_observed);
-            self.as_mut().rust_mut().get_mut().registration = Some(registration);
+        if !session.is_null() {
+            // SAFETY: `session` is a live `Araeplay::Backend` on the Qt thread.
+            unsafe {
+                seed_from_backend(
+                    &mut self.as_mut().rust_mut().get_mut().watch,
+                    session.cast(),
+                );
+            }
+            if self.rust().registration.is_none() {
+                let registration = subscribe(self.qt_thread(), observe, Self::apply_observed);
+                self.as_mut().rust_mut().get_mut().registration = Some(registration);
+            }
         }
         self.as_mut().session_changed();
         self.reload();
@@ -221,7 +243,12 @@ impl ArtistInfoSource {
 
     /// Show the cached answer, then ask the server when the answer is old. Without a session, an artist, or the option, the object
     /// shows nothing and reads nothing.
-    fn reload(mut self: Pin<&mut Self>) {
+    fn reload(self: Pin<&mut Self>) {
+        self.start_read(true);
+    }
+
+    /// Read the cached answer from the core. When `allow_fetch` is true, an expired or missing answer then asks the server.
+    fn start_read(mut self: Pin<&mut Self>, allow_fetch: bool) {
         let generation = {
             let state = self.as_mut().rust_mut().get_mut();
             state.generation += 1;
@@ -230,6 +257,7 @@ impl ArtistInfoSource {
         self.as_mut().set_loading(false);
         if !self.rust().enabled || self.rust().artist_id.is_empty() || self.rust().session.is_null()
         {
+            self.as_mut().rust_mut().get_mut().cached_at_ms = 0;
             self.as_mut().show(None);
             return;
         }
@@ -240,7 +268,7 @@ impl ArtistInfoSource {
                 Some(core) => block_on(core.artist_info(artist_id)),
                 None => Err("no core is running".to_string()),
             };
-            let _ = thread.queue(move |object| object.finish_read(generation, result));
+            let _ = thread.queue(move |object| object.finish_read(generation, result, allow_fetch));
         });
     }
 
@@ -248,22 +276,23 @@ impl ArtistInfoSource {
         mut self: Pin<&mut Self>,
         generation: u64,
         result: Result<ArtistInfoView, String>,
+        allow_fetch: bool,
     ) {
         if generation != self.rust().generation {
             return;
         }
         match result {
             Ok(view) => {
-                let cached_at = if view.stored.is_stored() {
-                    view.stored.fetched_at_ms
-                } else {
-                    0
-                };
+                let cached_at = cached_at_of(&view);
+                self.as_mut().rust_mut().get_mut().cached_at_ms = cached_at;
                 self.as_mut().show(Some(view));
-                self.fetch(cached_at);
+                if allow_fetch {
+                    self.fetch(cached_at);
+                }
             }
             Err(error) => {
                 eprintln!("araeplay_desktop: the artist information cannot be read: {error}");
+                self.as_mut().rust_mut().get_mut().cached_at_ms = 0;
                 self.as_mut().show(None);
             }
         }
@@ -279,7 +308,7 @@ impl ArtistInfoSource {
         {
             return;
         }
-        if cached_at > 0 && now_ms() - cached_at < ARTIST_INFO_LIFETIME_MS {
+        if is_current(cached_at, now_ms()) {
             return;
         }
         let (generation, artist_id) = {
@@ -308,9 +337,21 @@ impl ArtistInfoSource {
         }
         self.as_mut().set_loading(false);
         match result {
-            Ok(Some(view)) => self.show(Some(view)),
-            // The core needs no request, or the request failed. What the object shows stays.
-            Ok(None) => {}
+            Ok(Some(view)) => {
+                self.as_mut().rust_mut().get_mut().cached_at_ms = cached_at_of(&view);
+                self.show(Some(view));
+            }
+            // The core skipped the request because the store already has a current answer or the application is offline.
+            // If this object still holds no current answer online, read the store so a concurrent or earlier fetch is shown.
+            Ok(None) => {
+                if should_reload_after_skipped_fetch(
+                    self.rust().watch.is_offline(),
+                    self.rust().cached_at_ms,
+                    now_ms(),
+                ) {
+                    self.start_read(false);
+                }
+            }
             Err(error) => {
                 eprintln!("araeplay_desktop: the artist information request failed: {error}")
             }

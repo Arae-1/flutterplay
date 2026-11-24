@@ -12,6 +12,18 @@ pub fn is_current(fetched_at_ms: i64, now_ms: i64, kind: &str) -> bool {
     fetched_at_ms > 0 && now_ms - fetched_at_ms < home_list_lifetime_ms(kind)
 }
 
+/// True when `HomeAlbumList` should re-read the local store after `Core::refresh_home_albums` returned `None`.
+/// Online, `None` means the store already holds a current list (for example, written by an earlier request whose generation was
+/// superseded), so a model without a current local copy must read it back from the store.
+pub fn should_reload_after_skipped_fetch(
+    offline: bool,
+    fetched_at_ms: i64,
+    now_ms: i64,
+    kind: &str,
+) -> bool {
+    !offline && !is_current(fetched_at_ms, now_ms, kind)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -38,5 +50,24 @@ mod tests {
         assert!(!is_current(now - 5 * MINUTE, now, "newest"));
         assert!(is_current(now - 29 * MINUTE, now, "random"));
         assert!(!is_current(now - 30 * MINUTE, now, "random"));
+    }
+
+    #[test]
+    fn skipped_fetch_reloads_when_online_without_a_current_local_list() {
+        let now = 10_000_000;
+        assert!(should_reload_after_skipped_fetch(false, 0, now, "recent"));
+        assert!(should_reload_after_skipped_fetch(
+            false,
+            now - MINUTE,
+            now,
+            "recent",
+        ));
+        assert!(!should_reload_after_skipped_fetch(
+            false,
+            now - MINUTE + 1,
+            now,
+            "recent",
+        ));
+        assert!(!should_reload_after_skipped_fetch(true, 0, now, "recent"));
     }
 }

@@ -399,6 +399,21 @@ fn send(command: Command) {
 }
 
 impl Backend {
+    /// The server epoch, readiness, and offline state currently shown by this backend.
+    pub(crate) fn watch_snapshot(&self) -> (u64, bool, bool) {
+        let offline = if self.rust().parts.offline.is_null() {
+            false
+        } else {
+            // SAFETY: `parts.offline` is a child QObject owned by `self` on the Qt thread.
+            unsafe { (&*self.rust().parts.offline).rust().offline }
+        };
+        (
+            self.rust().epoch,
+            self.rust().state == BackendState::Ready,
+            offline,
+        )
+    }
+
     fn library_of(&self) -> *mut LibraryService {
         if self.rust().view.library_open {
             self.rust().parts.library

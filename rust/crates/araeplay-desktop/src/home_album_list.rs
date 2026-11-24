@@ -13,14 +13,14 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use araeplay_core::{CoreError, HomeAlbums};
 use araeplay_desktop_logic::dispatcher::Registration;
-use araeplay_desktop_logic::home_album_list::is_current;
+use araeplay_desktop_logic::home_album_list::{is_current, should_reload_after_skipped_fetch};
 use araeplay_desktop_logic::library_model::{Entity, Record};
 use araeplay_types::Album;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
 
 use crate::qt_support::dispatcher::subscribe;
-use crate::qt_support::session_watch::{Observed, SessionWatch, observe};
+use crate::qt_support::session_watch::{Observed, SessionWatch, observe, seed_from_backend};
 use crate::qt_support::variant::field_variant;
 use crate::runtime;
 
@@ -176,8 +176,17 @@ impl HomeAlbumList {
             return;
         }
         self.as_mut().rust_mut().get_mut().session = session;
-        if !session.is_null() && self.rust().registration.is_none() {
-            self.as_mut().subscribe_to_core();
+        if !session.is_null() {
+            // SAFETY: `session` is a live `Araeplay::Backend` on the Qt thread.
+            unsafe {
+                seed_from_backend(
+                    &mut self.as_mut().rust_mut().get_mut().watch,
+                    session.cast(),
+                );
+            }
+            if self.rust().registration.is_none() {
+                self.as_mut().subscribe_to_core();
+            }
         }
         self.as_mut().session_changed();
         self.reload();
@@ -238,7 +247,12 @@ impl HomeAlbumList {
     }
 
     /// Show the cached list, then ask the server when the list is old. The page has no list without a session and a kind.
-    fn reload(mut self: Pin<&mut Self>) {
+    fn reload(self: Pin<&mut Self>) {
+        self.start_read(true);
+    }
+
+    /// Read the cached list from the core. When `allow_fetch` is true, an expired or missing list then asks the server.
+    fn start_read(mut self: Pin<&mut Self>, allow_fetch: bool) {
         let (generation, kind) = {
             let state = self.as_mut().rust_mut().get_mut();
             state.generation += 1;
@@ -257,11 +271,16 @@ impl HomeAlbumList {
                 Some(core) => block_on(core.home_albums(kind)),
                 None => Err("no core is running".to_string()),
             };
-            let _ = thread.queue(move |list| list.finish_read(generation, result));
+            let _ = thread.queue(move |list| list.finish_read(generation, result, allow_fetch));
         });
     }
 
-    fn finish_read(mut self: Pin<&mut Self>, generation: u64, result: Result<HomeAlbums, String>) {
+    fn finish_read(
+        mut self: Pin<&mut Self>,
+        generation: u64,
+        result: Result<HomeAlbums, String>,
+        allow_fetch: bool,
+    ) {
         if generation != self.rust().generation {
             return;
         }
@@ -270,7 +289,9 @@ impl HomeAlbumList {
                 self.as_mut().rust_mut().get_mut().fetched_at_ms = list.fetched_at_ms;
                 self.as_mut().set_albums(list.albums);
                 self.as_mut().set_loaded(true);
-                self.fetch(false);
+                if allow_fetch {
+                    self.fetch(false);
+                }
             }
             Err(error) => {
                 // A page without a server has no list. The list stays empty and not loaded.
@@ -326,8 +347,19 @@ impl HomeAlbumList {
                 self.as_mut().rust_mut().get_mut().fetched_at_ms = list.fetched_at_ms;
                 self.as_mut().set_albums(list.albums);
             }
-            // The core needs no request, or the request failed. The rows stay as they are.
-            Ok(None) => {}
+            // The core skipped the request because the store already has a current list or the application is offline.
+            // If this model still holds no current list online, read the store so a concurrent or earlier fetch is shown.
+            Ok(None) => {
+                let kind = self.rust().kind.to_string();
+                if should_reload_after_skipped_fetch(
+                    self.rust().watch.is_offline(),
+                    self.rust().fetched_at_ms,
+                    now_ms(),
+                    &kind,
+                ) {
+                    self.start_read(false);
+                }
+            }
             Err(error) => eprintln!("araeplay_desktop: the album list request failed: {error}"),
         }
     }
