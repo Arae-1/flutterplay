@@ -114,14 +114,19 @@ struct Inner {
 
 impl Drop for Inner {
     fn drop(&mut self) {
-        // Dropping a runtime inside an async context panics. This call does not wait for the tasks.
+        // Dropping a runtime inside an async context panics. Outside an async context,
+        // wait briefly so worker threads and blocking drops finish cleanly.
         let runtime = self
             .runtime
             .get_mut()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .take();
         if let Some(runtime) = runtime {
-            runtime.shutdown_background();
+            if Handle::try_current().is_ok() {
+                runtime.shutdown_background();
+            } else {
+                runtime.shutdown_timeout(Duration::from_secs(2));
+            }
         }
     }
 }
@@ -395,6 +400,7 @@ impl Core {
             }),
         );
         let probe_pool: Arc<Mutex<Vec<SongInfo>>> = Arc::default();
+        let mut group_events_task = None;
         let group = platform.group.map(|platform_group| {
             let mut config = GroupPlaybackConfig::with_clock(platform_group.clock);
             config.publisher = platform_group.publisher;
@@ -419,13 +425,13 @@ impl Core {
             );
             let mut events = group.subscribe();
             let sender = commands.clone();
-            handle.spawn(async move {
+            group_events_task = Some(handle.spawn(async move {
                 while let Some(event) = events.recv().await {
                     if sender.send(Msg::Group(event)).is_err() {
                         break;
                     }
                 }
-            });
+            }));
             if let Some(browser) = group.browser() {
                 let sender = commands.clone();
                 browser.set_change_listener(Some(Arc::new(move |_| {
@@ -457,6 +463,7 @@ impl Core {
             revision: 0,
             controller,
             group,
+            group_events_task,
             group_control,
             group_dirty: false,
             probe_pool,
@@ -507,6 +514,8 @@ impl Core {
             quit: None,
             quit_run: 0,
             quit_timer: None,
+            exiting: false,
+            finished_waiters: Vec::new(),
             notify_timer: None,
             notify_pending: false,
             notify_run: 0,
@@ -519,7 +528,11 @@ impl Core {
         };
         runtime.spawn(async move {
             actor.start();
-            actor.run(receiver).await;
+            let waiters = actor.run(receiver).await;
+            drop(actor);
+            for waiter in waiters {
+                let _ = waiter.send(());
+            }
         });
 
         let core = Core {
@@ -1119,6 +1132,7 @@ struct Actor {
     controller: SharedController,
     /// `None` when the platform gives no group.
     group: Option<GroupPlayback<GroupClock>>,
+    group_events_task: Option<JoinHandle<()>>,
     group_control: Arc<GroupControl>,
     /// The state of the group changed since the last update.
     group_dirty: bool,
@@ -1189,6 +1203,8 @@ struct Actor {
     quit: Option<QuitWait>,
     quit_run: u64,
     quit_timer: Option<JoinHandle<()>>,
+    exiting: bool,
+    finished_waiters: Vec<oneshot::Sender<()>>,
     /// The wait after a notice that the playable songs changed. A change in the wait sets `notify_pending`.
     notify_timer: Option<JoinHandle<()>>,
     notify_pending: bool,
@@ -1230,8 +1246,18 @@ enum SongsAction {
     PlayNext,
 }
 
+impl Drop for Actor {
+    fn drop(&mut self) {
+        self.abort_tasks();
+        self.shared.set(None);
+    }
+}
+
 impl Actor {
-    async fn run(&mut self, mut receiver: mpsc::UnboundedReceiver<Msg>) {
+    async fn run(
+        &mut self,
+        mut receiver: mpsc::UnboundedReceiver<Msg>,
+    ) -> Vec<oneshot::Sender<()>> {
         self.publish();
         loop {
             let deadline = self
@@ -1240,10 +1266,13 @@ impl Actor {
             tokio::select! {
                 message = receiver.recv() => match message {
                     Some(message) => self.handle(message),
-                    None => return,
+                    None => return std::mem::take(&mut self.finished_waiters),
                 },
                 () = tokio::time::sleep_until(deadline.unwrap_or_else(tokio::time::Instant::now)),
                     if self.player_pending => {}
+            }
+            if self.exiting {
+                return std::mem::take(&mut self.finished_waiters);
             }
             self.publish();
         }
@@ -2189,6 +2218,7 @@ impl Actor {
     /// Write the queue now, then wait for the write (`Playback::shutdown`). `advance_quit` does the rest.
     fn begin_quit(&mut self, done: oneshot::Sender<()>) {
         if let Some(wait) = &mut self.quit {
+            wait.mark_exit();
             wait.add_waiter(done);
             return;
         }
@@ -2244,12 +2274,48 @@ impl Actor {
                 QuitStep::Done => {
                     self.stop_quit_timer();
                     if let Some(wait) = self.quit.take() {
-                        wait.finish();
+                        if wait.exit_on_done() {
+                            self.shutdown_cleanup();
+                            self.finished_waiters.extend(wait.into_waiters());
+                            self.exiting = true;
+                        } else {
+                            wait.finish();
+                        }
                     }
                     return;
                 }
             }
         }
+    }
+
+    fn abort_tasks(&mut self) {
+        for task in [
+            self.sync_task.take(),
+            self.crossfade_timer.take(),
+            self.scrobble_timer.take(),
+            self.sleep_tick.take(),
+            self.sleep_restore.take(),
+            self.quit_timer.take(),
+            self.notify_timer.take(),
+            self.group_events_task.take(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            task.abort();
+        }
+        self.sync_timers.stop_all();
+    }
+
+    fn shutdown_cleanup(&mut self) {
+        self.abort_tasks();
+        self.shared.set(None);
+        self.server = None;
+        self.queue_sync = None;
+        self.group = None;
+        self.downloads = None;
+        self.offline = None;
+        self.lrclib = None;
     }
 
     fn start_quit_timer(&mut self) {

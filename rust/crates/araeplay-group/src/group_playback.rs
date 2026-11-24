@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use araeplay_group_crypto::cpace::ID_SIZE;
@@ -1191,90 +1191,100 @@ fn start_probe<C: Clock + Clone + Send + Sync + 'static>(
 }
 
 struct GroupTransportDelegate<C: Clock + Clone + Send + Sync + 'static> {
-    inner: Arc<Mutex<PlaybackInner<C>>>,
+    inner: Weak<Mutex<PlaybackInner<C>>>,
+}
+
+impl<C: Clock + Clone + Send + Sync + 'static> GroupTransportDelegate<C> {
+    fn with_inner(&self, f: impl FnOnce(&mut PlaybackInner<C>, &Arc<Mutex<PlaybackInner<C>>>)) {
+        let Some(inner) = self.inner.upgrade() else {
+            return;
+        };
+        let mut guard = inner.lock().unwrap_or_else(|e| e.into_inner());
+        f(&mut guard, &inner);
+    }
+
+    fn submit_command(&self, command: Command) {
+        self.with_inner(|guard, inner| {
+            guard.submit(&command, inner);
+        });
+    }
 }
 
 impl<C: Clock + Clone + Send + Sync + 'static> TransportDelegate for GroupTransportDelegate<C> {
     fn play(&self) {
-        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        guard.submit(&command_of(CommandKind::Play), &self.inner);
+        self.submit_command(command_of(CommandKind::Play));
     }
 
     fn pause(&self) {
-        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        guard.submit(&command_of(CommandKind::Pause), &self.inner);
+        self.submit_command(command_of(CommandKind::Pause));
     }
 
     fn next(&self) {
-        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        guard.submit(&command_of(CommandKind::Next), &self.inner);
+        self.submit_command(command_of(CommandKind::Next));
     }
 
     fn previous(&self) {
-        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        guard.submit(&command_of(CommandKind::Previous), &self.inner);
+        self.submit_command(command_of(CommandKind::Previous));
     }
 
     fn seek(&self, position_ms: i64) {
-        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let mut cmd = command_of(CommandKind::Seek);
         cmd.position_ns = position_ms * 1_000_000;
-        guard.submit(&cmd, &self.inner);
+        self.submit_command(cmd);
     }
 
     fn play_index(&self, row: usize) {
-        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        let item_id = guard.row_items.get(row).copied().unwrap_or(0);
-        let mut cmd = command_of(CommandKind::PlayItem);
-        cmd.id = item_id;
-        guard.submit(&cmd, &self.inner);
+        self.with_inner(|guard, inner| {
+            let item_id = guard.row_items.get(row).copied().unwrap_or(0);
+            let mut cmd = command_of(CommandKind::PlayItem);
+            cmd.id = item_id;
+            guard.submit(&cmd, inner);
+        });
     }
 
     fn stop(&self) {
-        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        guard.submit(&command_of(CommandKind::Pause), &self.inner);
+        self.submit_command(command_of(CommandKind::Pause));
     }
 
     fn play_songs(&self, songs: Vec<Song>, start_row: usize) {
-        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        let state = guard.current_state();
-        if songs.is_empty() || !guard.allowed(&command_of(CommandKind::Clear), &state) {
-            guard.submit(&command_of(CommandKind::Clear), &self.inner);
-            return;
-        }
-        guard.submit(&command_of(CommandKind::Clear), &self.inner);
-        let mut last_request = 0;
-        for song in &songs {
-            let mut cmd = command_of(CommandKind::Add);
-            cmd.song = to_song_info(song);
-            let (_, req) = guard.submit(&cmd, &self.inner);
-            last_request = req;
-        }
-        if guard.host_rig.is_some() {
-            let current = guard.current_state();
-            if let Some(item) = current.queue.get(start_row) {
-                let mut cmd = command_of(CommandKind::PlayItem);
-                cmd.id = item.item_id;
-                guard.submit(&cmd, &self.inner);
+        self.with_inner(|guard, inner| {
+            let state = guard.current_state();
+            if songs.is_empty() || !guard.allowed(&command_of(CommandKind::Clear), &state) {
+                guard.submit(&command_of(CommandKind::Clear), inner);
+                return;
             }
-        } else {
-            guard.play_request = last_request;
-            guard.play_row = start_row;
-        }
+            guard.submit(&command_of(CommandKind::Clear), inner);
+            let mut last_request = 0;
+            for song in &songs {
+                let mut cmd = command_of(CommandKind::Add);
+                cmd.song = to_song_info(song);
+                let (_, req) = guard.submit(&cmd, inner);
+                last_request = req;
+            }
+            if guard.host_rig.is_some() {
+                let current = guard.current_state();
+                if let Some(item) = current.queue.get(start_row) {
+                    let mut cmd = command_of(CommandKind::PlayItem);
+                    cmd.id = item.item_id;
+                    guard.submit(&cmd, inner);
+                }
+            } else {
+                guard.play_request = last_request;
+                guard.play_row = start_row;
+            }
+        });
     }
 
     fn set_shuffle(&self, shuffle: bool) {
-        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let mut cmd = command_of(CommandKind::SetShuffle);
         cmd.flag = shuffle;
-        guard.submit(&cmd, &self.inner);
+        self.submit_command(cmd);
     }
 
     fn set_repeat(&self, repeat: QueueRepeatMode) {
-        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let mut cmd = command_of(CommandKind::SetRepeat);
         cmd.repeat = from_queue_repeat(repeat);
-        guard.submit(&cmd, &self.inner);
+        self.submit_command(cmd);
     }
 }
 
@@ -1366,7 +1376,7 @@ impl<C: Clock + Clone + Send + Sync + 'static> GroupPlayback<C> {
         }));
 
         let delegate: Arc<dyn TransportDelegate> = Arc::new(GroupTransportDelegate {
-            inner: Arc::clone(&inner),
+            inner: Arc::downgrade(&inner),
         });
         {
             let mut guard = inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -2005,6 +2015,10 @@ impl<C: Clock + Clone + Send + Sync + 'static> Drop for GroupPlayback<C> {
         for task in self.bg_tasks.drain(..) {
             task.abort();
         }
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        guard.delegate = None;
+        guard.subscribers.clear();
+        guard.drop_rigs();
     }
 }
 

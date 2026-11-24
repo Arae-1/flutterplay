@@ -1350,13 +1350,14 @@ fn library_clear_plays() -> bool {
 
 fn stop_test_app() {
     let (finished, done) = std::sync::mpsc::channel::<()>();
-    std::thread::spawn(move || {
+    let handle = std::thread::spawn(move || {
         runtime::shutdown();
         let _ = finished.send(());
     });
     while matches!(done.try_recv(), Err(std::sync::mpsc::TryRecvError::Empty)) {
         crate::scrobbler::run_event_loop_briefly();
     }
+    let _ = handle.join();
 }
 
 fn test_song_count() -> i32 {

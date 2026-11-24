@@ -3584,3 +3584,71 @@ fn a_removed_pin_raises_the_revision_of_the_downloads_even_when_no_count_changes
         h.downloads.revision > before
     });
 }
+
+#[test]
+fn shutting_down_the_core_with_a_group_drops_the_players_and_server_handles() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct DropCountPlayer {
+        drops: Arc<AtomicUsize>,
+    }
+
+    impl Drop for DropCountPlayer {
+        fn drop(&mut self) {
+            self.drops.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    impl AudioPlayer for DropCountPlayer {
+        fn capabilities(&self) -> PlayerCaps {
+            PlayerCaps::default()
+        }
+        fn load(&self, _: LoadRequest) {}
+        fn set_paused(&self, _: bool) {}
+        fn seek(&self, _: u64) {}
+        fn set_speed(&self, _: f64) {}
+        fn set_volume(&self, _: f32) {}
+        fn set_equalizer(&self, _: Option<EqSettings>) {}
+    }
+
+    for with_hosted_group in [false, true] {
+        let drops = Arc::new(AtomicUsize::new(0));
+        let make_factory = |drops: &Arc<AtomicUsize>| -> crate::PlayerFactory {
+            let drops = Arc::clone(drops);
+            Box::new(move |_events| Arc::new(DropCountPlayer { drops }))
+        };
+        let clock = TestClock::new();
+        let transport = RecordingTransport::ok();
+        let harness = Harness::connected_with_decks(
+            transport,
+            &[],
+            make_factory(&drops),
+            Some(make_factory(&drops)),
+            Some(crate::GroupPlatform {
+                clock: Arc::new(clock),
+                publisher: None,
+                browser: None,
+            }),
+        );
+        if with_hosted_group {
+            let state =
+                harness
+                    .core
+                    .host_group_now("Room", "Host", araeplay_group::GroupMode::Equal, 0);
+            assert!(state.is_some());
+        }
+        let server = Arc::downgrade(&harness.core.current_server().expect("server handles"));
+        block_on(harness.core.shutdown());
+        drop(harness);
+        assert_eq!(
+            drops.load(Ordering::SeqCst),
+            2,
+            "players leaked (with_hosted_group={with_hosted_group})"
+        );
+        assert_eq!(
+            server.strong_count(),
+            0,
+            "server handles leaked (with_hosted_group={with_hosted_group})"
+        );
+    }
+}

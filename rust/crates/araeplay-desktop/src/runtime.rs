@@ -71,6 +71,7 @@ pub fn core_handle() -> Option<tokio::runtime::Handle> {
 
 /// Let the core write its state and stop it. The call blocks. A call without a runtime does nothing.
 pub fn shutdown() {
+    pending().take();
     let runtime = runtime().take();
     if let Some(runtime) = runtime {
         runtime.shutdown();

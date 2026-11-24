@@ -1943,3 +1943,22 @@ async fn a_host_that_is_silent_loses_no_one_but_the_silent_member() {
     assert!(kept.group.in_group());
     assert!(!kept.group.is_reconnecting());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn dropping_group_playback_releases_its_controller_reference() {
+    let _serial = SERIAL.lock().await;
+    let clock = RealClock::new();
+    let device = default_device(&clock, Vec::new());
+    let controller = Arc::clone(&device.controller);
+    assert!(device.group.host("Party", "Party", GroupMode::Equal, 0));
+    assert!(Arc::strong_count(&controller) > 3);
+    drop(device.group);
+    for _ in 0..20 {
+        if Arc::strong_count(&controller) == 3 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    // `controller`, `device.controller`, and `device.player` hold the remaining 3 references.
+    assert_eq!(Arc::strong_count(&controller), 3);
+}

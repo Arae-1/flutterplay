@@ -35,6 +35,7 @@ pub(crate) enum QuitStep {
 pub(crate) struct QuitWait {
     stage: QuitStage,
     timer_started: bool,
+    exit_on_done: bool,
     waiters: Vec<oneshot::Sender<()>>,
 }
 
@@ -43,6 +44,7 @@ impl QuitWait {
         Self {
             stage: QuitStage::Queue,
             timer_started: false,
+            exit_on_done: true,
             waiters: vec![done],
         }
     }
@@ -50,6 +52,16 @@ impl QuitWait {
     /// A second call of the user waits for the same end.
     pub(crate) fn add_waiter(&mut self, done: oneshot::Sender<()>) {
         self.waiters.push(done);
+    }
+
+    /// Ensure the actor exits once the current quit sequence completes.
+    pub(crate) fn mark_exit(&mut self) {
+        self.exit_on_done = true;
+    }
+
+    /// Whether the actor should exit when `QuitStep::Done` is reached.
+    pub(crate) fn exit_on_done(&self) -> bool {
+        self.exit_on_done
     }
 
     #[cfg(test)]
@@ -88,8 +100,14 @@ impl QuitWait {
         Self {
             stage: QuitStage::Scrobbles,
             timer_started: false,
+            exit_on_done: false,
             waiters: vec![done],
         }
+    }
+
+    /// Extract the waiting callers so they can be notified after cleanup completes.
+    pub(crate) fn into_waiters(self) -> Vec<oneshot::Sender<()>> {
+        self.waiters
     }
 
     /// Tell all callers that the end is ready.

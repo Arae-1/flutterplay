@@ -87,9 +87,8 @@ impl AppRuntime {
         &self.core
     }
 
-    /// Prepare the end of the program: let the core write its state (see `Core::shutdown`) and drop this handle of the core.
-    /// The call blocks. It takes at most a few seconds. It does not wait for the pump: the stream ends only when the last handle
-    /// of the core is gone, and an object can still hold a clone. The pump only queues calls, so it does no harm at the end.
+    /// Prepare the end of the program: let the core write its state (see `Core::shutdown`), shut down the core, and join the pump thread.
+    /// The call blocks and takes at most a few seconds.
     ///
     /// # Panics
     /// Panics when the operating system cannot make the small runtime that waits for the core.
@@ -99,6 +98,9 @@ impl AppRuntime {
             .build()
             .expect("the runtime for the shutdown starts");
         waiter.block_on(self.core.shutdown());
+        drop(waiter);
+        drop(self.core);
+        self.pump.join();
     }
 }
 
@@ -163,5 +165,85 @@ mod tests {
             *names.lock().unwrap(),
             ["araeplay-update-pump:a", "araeplay-update-pump:b"]
         );
+    }
+
+    #[test]
+    fn shutdown_drops_the_players_and_stops_the_pump() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        use araeplay_platform::{
+            AudioPlayer, BoxFuture, EqSettings, LoadRequest, Paths, PlayerCaps, PlayerEvents,
+            SecretError, SecretStore,
+        };
+
+        struct DropPlayer(Arc<AtomicUsize>);
+        impl Drop for DropPlayer {
+            fn drop(&mut self) {
+                self.0.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+        impl AudioPlayer for DropPlayer {
+            fn capabilities(&self) -> PlayerCaps {
+                PlayerCaps::default()
+            }
+            fn load(&self, _: LoadRequest) {}
+            fn set_paused(&self, _: bool) {}
+            fn seek(&self, _: u64) {}
+            fn set_speed(&self, _: f64) {}
+            fn set_volume(&self, _: f32) {}
+            fn set_equalizer(&self, _: Option<EqSettings>) {}
+        }
+
+        struct MemPaths(String);
+        impl Paths for MemPaths {
+            fn data_dir(&self) -> String {
+                format!("{}/data", self.0)
+            }
+            fn cache_dir(&self) -> String {
+                format!("{}/cache", self.0)
+            }
+            fn config_dir(&self) -> String {
+                format!("{}/config", self.0)
+            }
+            fn download_dir(&self) -> String {
+                format!("{}/downloads", self.0)
+            }
+        }
+
+        struct NoSecrets;
+        impl SecretStore for NoSecrets {
+            fn get(&self, _: &str) -> BoxFuture<Result<Option<String>, SecretError>> {
+                Box::pin(async { Ok(None) })
+            }
+            fn put(&self, _: &str, _: &str) -> BoxFuture<Result<(), SecretError>> {
+                Box::pin(async { Ok(()) })
+            }
+            fn delete(&self, _: &str) -> BoxFuture<Result<(), SecretError>> {
+                Box::pin(async { Ok(()) })
+            }
+        }
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let drops = Arc::new(AtomicUsize::new(0));
+        let make_player = |drops: &Arc<AtomicUsize>| {
+            let drops = Arc::clone(drops);
+            Box::new(move |_: Arc<dyn PlayerEvents>| -> Arc<dyn AudioPlayer> {
+                Arc::new(DropPlayer(drops))
+            })
+        };
+        let platform = Platform {
+            paths: Arc::new(MemPaths(dir.path().display().to_string())),
+            secrets: Arc::new(NoSecrets),
+            player: make_player(&drops),
+            secondary_player: Some(make_player(&drops)),
+            transport: None,
+            group: None,
+            tracker_clock: araeplay_core::system_tracker_clock(),
+            sleep_clock: araeplay_core::system_tracker_clock(),
+        };
+        let runtime = AppRuntime::start(CoreConfig::default(), platform, Dispatcher::new());
+        assert!(runtime.pump_is_running());
+        runtime.shutdown();
+        assert_eq!(drops.load(Ordering::SeqCst), 2);
     }
 }
