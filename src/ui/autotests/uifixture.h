@@ -51,6 +51,7 @@
 #include "araeplay_desktop/src/offline.cxxqt.h"
 #include "araeplay_desktop/src/playback.cxxqt.h"
 #include "araeplay_desktop/src/playlists.cxxqt.h"
+#include "araeplay_desktop/src/queue_schedule.cxxqt.h"
 #include "araeplay_desktop/src/radio.cxxqt.h"
 #include "araeplay_desktop/src/scrobbler.cxxqt.h"
 #include "araeplay_desktop/src/search.cxxqt.h"
@@ -657,4 +658,22 @@ public:
 /// The test code uses the name "UiFixture" for the window of the running build.
 using UiFixture = RustUiApp;
 #endif
+
+// The clock of the queue schedule, for the queue tests (tst_uiqueue.cpp). The name has "cppOnly" in it, so a search finds each use.
+/// Set the clock of the queue schedule to "epochMs", in milliseconds since the epoch. A negative value takes the clock of the system.
+/// The C++ schedule takes a function that gives the time. The Rust schedule takes the value.
+inline void cppOnlySetScheduleClock(QObject *schedule, qint64 epochMs)
+{
+#if ARAEPLAY_UI_RUST
+    static_cast<Rust::QueueSchedule *>(schedule)->setClockMs(epochMs);
+#else
+    QueueSchedule *cppSchedule = static_cast<QueueSchedule *>(schedule);
+    if (epochMs < 0) {
+        cppSchedule->setClock([]() { return QDateTime::currentDateTime(); });
+    } else {
+        const QDateTime fixed = QDateTime::fromMSecsSinceEpoch(epochMs);
+        cppSchedule->setClock([fixed]() { return fixed; });
+    }
+#endif
+}
 } // namespace Araeplay
