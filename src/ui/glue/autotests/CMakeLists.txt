@@ -46,6 +46,8 @@ araeplay_add_test(tst_visualiseritem SOURCE tst_visualiseritem.cpp LIBS Araeplay
 set_tests_properties(tst_visualiseritem PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_FORCE_STDERR_LOGGING=1")
 araeplay_add_test(tst_visualisercost SOURCE tst_visualisercost.cpp LIBS Araeplay::uiglue)
 araeplay_add_test(tst_sleeptimer SOURCE tst_sleeptimer.cpp LIBS Araeplay::uiglue Araeplay::testing)
+set_tests_properties(tst_sleeptimer PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 araeplay_add_test(tst_bookmarks SOURCE tst_bookmarks.cpp LIBS Araeplay::uiglue Araeplay::testing)
 araeplay_add_test(tst_radiostations SOURCE tst_radiostations.cpp LIBS Araeplay::uiglue Araeplay::testing)
 araeplay_add_test(tst_listeningstats SOURCE tst_listeningstats.cpp LIBS Araeplay::uiglue Araeplay::testing araeplay_desktop)

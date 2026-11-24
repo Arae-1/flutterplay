@@ -350,7 +350,7 @@ impl Bookmarks {
 
     /// Read the bookmarks of the server on a thread. A write refusal of the rules does nothing here.
     fn refresh(mut self: Pin<&mut Self>) {
-        let (ready, offline) = (self.rust().ready, self.rust().offline);
+        let (ready, offline) = (self.rust().ready, crate::offline_mode::shown_offline());
         if write_refusal(ready, offline).is_some() {
             return;
         }
@@ -416,7 +416,7 @@ impl Bookmarks {
 
     /// The refusal of a write: the offline text is shown, the other refusal is silent.
     fn refused_write(mut self: Pin<&mut Self>) -> bool {
-        match write_refusal(self.rust().ready, self.rust().offline) {
+        match write_refusal(self.rust().ready, crate::offline_mode::shown_offline()) {
             None => false,
             Some(WriteRefusal::NoServer) => true,
             Some(WriteRefusal::Offline) => {

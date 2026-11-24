@@ -563,10 +563,7 @@ mod tests {
         // "true" cannot arrive any more. A later core change to "true" must show.
         let mut host = Recorder::default();
         host.state.playing_sent = vec![true, false];
-        apply_feeds(
-            &mut host,
-            vec![ControllerFeed::Player(Box::new(PlayerState::default()))],
-        );
+        apply_feeds(&mut host, vec![ControllerFeed::Player(Box::default())]);
         assert!(host.state.playing_sent.is_empty());
         apply_feeds(
             &mut host,

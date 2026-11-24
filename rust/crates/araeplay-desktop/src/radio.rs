@@ -385,7 +385,7 @@ impl RadioStations {
 
     /// Read the stations of the server on a thread. A refusal of the rules (no ready server, or offline) does nothing here.
     fn refresh(mut self: Pin<&mut Self>) {
-        let (ready, offline) = (self.rust().ready, self.rust().offline);
+        let (ready, offline) = (self.rust().ready, crate::offline_mode::shown_offline());
         if write_refusal(ready, offline).is_some() {
             return;
         }
@@ -455,7 +455,7 @@ impl RadioStations {
 
     /// The refusal of a write: the offline text is shown, the other refusal is silent.
     fn refused_write(mut self: Pin<&mut Self>) -> bool {
-        match write_refusal(self.rust().ready, self.rust().offline) {
+        match write_refusal(self.rust().ready, crate::offline_mode::shown_offline()) {
             None => false,
             Some(WriteRefusal::NoServer) => true,
             Some(WriteRefusal::Offline) => {
@@ -576,7 +576,7 @@ impl RadioStations {
         else {
             return;
         };
-        if self.rust().offline {
+        if crate::offline_mode::shown_offline() {
             let text = radio_offline_text();
             self.as_mut().error_occurred(&text);
             return;

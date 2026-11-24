@@ -28,7 +28,7 @@ use ffi::{
     group_more_events_text, group_notice_text, group_notification_send, group_notification_title,
     group_reconnected_text, group_refusal_text, group_suggested_text,
     group_suggestion_accepted_text, group_suggestion_added_text, group_suggestion_rejected_text,
-    group_unavailable_text, group_window_is_active,
+    group_window_is_active,
 };
 
 use crate::qt_support::dispatcher::subscribe;
@@ -77,8 +77,6 @@ pub(crate) mod ffi {
         fn groupReconnectedText() -> QString;
         #[rust_name = "group_suggested_text"]
         fn groupSuggestedToGroupText() -> QString;
-        #[rust_name = "group_unavailable_text"]
-        fn groupUnavailableText() -> QString;
         #[rust_name = "group_error_text"]
         fn groupErrorText(reason: i32) -> QString;
         #[rust_name = "group_refusal_text"]
@@ -212,7 +210,6 @@ fn text_of(text: &Text) -> QString {
         Text::Refusal { result, winner } => {
             group_refusal_text(*result, &QString::from(winner.as_str()))
         }
-        Text::Unavailable => group_unavailable_text(),
         Text::SuggestedToGroup => group_suggested_text(),
         Text::Reconnected => group_reconnected_text(),
         Text::Error(reason) => group_error_text(*reason),

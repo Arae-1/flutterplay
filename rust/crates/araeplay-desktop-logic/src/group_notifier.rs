@@ -57,7 +57,6 @@ pub enum Text {
     ModeSwitched(i32),
     CannotPlayHere(String),
     Refusal { result: i32, winner: String },
-    Unavailable,
     SuggestedToGroup,
     Reconnected,
     Error(i32),
@@ -183,7 +182,6 @@ impl Rules {
                 result: *reason as u8 as i32,
                 winner: winner_name.clone(),
             })],
-            GroupEvent::Unavailable => vec![Action::Window(Text::Unavailable)],
             GroupEvent::Suggested(_) => vec![Action::Window(Text::SuggestedToGroup)],
             GroupEvent::Reconnected => vec![Action::Window(Text::Reconnected)],
             GroupEvent::SessionEnded(reason) => {
@@ -425,10 +423,8 @@ mod tests {
                 winner: "Sam".into()
             })]
         );
-        assert_eq!(
-            rules.event(&GroupEvent::Unavailable, false),
-            vec![Action::Window(Text::Unavailable)]
-        );
+        // The text of an unavailable group comes from the signal `GroupPlayback::unavailable` (the window shows it once).
+        assert_eq!(rules.event(&GroupEvent::Unavailable, false), Vec::new());
         assert_eq!(
             rules.event(&GroupEvent::Suggested(2), false),
             vec![Action::Window(Text::SuggestedToGroup)]
