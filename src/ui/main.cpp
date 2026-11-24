@@ -3,8 +3,6 @@
 #include "araeplay_desktop/src/app_entry.cxx.h"
 #include "araeplay_desktop/src/mpris_link.cxxqt.h"
 #include "araeplay_desktop/src/notifier.cxxqt.h"
-#include "ui/glue/kdenotificationsender.h"
-#include "ui/glue/windowstate.h"
 #include "ui/qmltypes.h"
 #include "ui/shim/closetotray.h"
 #include "ui/shim/coverprovider.h"
@@ -217,7 +215,6 @@ int main(int argc, char *argv[])
     AppShortcutsRustForeign::instance = Araeplay::Shim::makeAppShortcuts(KSharedConfig::openConfig(), QCoreApplication::instance());
 
     // Notifications for new songs and errors.
-    Araeplay::WindowActivity windowActivity;
     Araeplay::Rust::Notifier rustNotifier;
     if (!rustNotifier.start()) {
         qWarning().noquote() << "The player runs without desktop notifications:" << rustNotifier.errorMessage();
@@ -228,10 +225,10 @@ int main(int argc, char *argv[])
     });
 
     // Group events show a message in an active window, or a notification.
-    Araeplay::KdeNotificationSender rustGroupSender;
     Araeplay::Rust::GroupNotifier rustGroupNotifier;
-    rustGroupNotifier.setSender(&rustGroupSender);
-    rustGroupNotifier.setWindowState(&windowActivity);
+    if (!rustGroupNotifier.start()) {
+        qWarning().noquote() << "The player runs without group desktop notifications:" << rustGroupNotifier.errorMessage();
+    }
     rustGroupNotifier.setNotifyGroupEvents(rustSettings.notifyGroupEventsValue());
     QObject::connect(&rustSettings, &Araeplay::Rust::AppSettings::notifyGroupEventsChanged, &rustGroupNotifier, [&rustSettings, &rustGroupNotifier]() {
         rustGroupNotifier.setNotifyGroupEvents(rustSettings.notifyGroupEventsValue());

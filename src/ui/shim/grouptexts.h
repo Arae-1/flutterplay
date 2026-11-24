@@ -6,12 +6,6 @@
 
 #include <QString>
 
-namespace Araeplay
-{
-class NotificationSender;
-class WindowState;
-} // namespace Araeplay
-
 namespace Araeplay::Shim
 {
 /// The text for a value of GroupGuestTransport::Error. Empty for Error::None and for an unknown value.
@@ -38,9 +32,4 @@ QString groupNotificationTitle();
 QString groupReconnectedText();
 QString groupSuggestedToGroupText();
 QString groupUnavailableText();
-
-/// Call NotificationSender::send without a cover. "kind" is a value of NotificationSender::Kind.
-void groupNotificationSend(NotificationSender *sender, int kind, const QString &title, const QString &text);
-/// The answer of WindowState::isActive.
-bool groupWindowIsActive(const WindowState *window);
 } // namespace Araeplay::Shim

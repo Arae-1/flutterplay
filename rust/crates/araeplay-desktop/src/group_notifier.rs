@@ -2,16 +2,17 @@
 //! (`src/ui/glue/groupnotifier.h`). The rules are in `araeplay_desktop_logic::group_notifier`, where the table of the ways is.
 //!
 //! The object takes the updates of the core (`Update::Group` and `Update::GroupEvent`). When a window of the application is active, a
-//! message is a short message in the window (the signal `message`). When no window is active, it is a desktop notification, which the
-//! C++ sender shows (`NotificationSender`). The texts are in the shim `ui/shim/grouptexts.cpp`.
+//! message is a short message in the window (the signal `message`). When no window is active, it sends a desktop notification via
+//! `FreedesktopNotifier` or a test `NotificationSender*`. The texts are in the shim `ui/shim/grouptexts.cpp`.
 //!
-//! The option "Notify about group events" comes through `set_notify_group_events`. The window state comes as a pointer to the C++
-//! interface `WindowState`, which the object asks when a message goes out. The object does not own the sender and the window state.
+//! The option "Notify about group events" comes through `set_notify_group_events`. By default the object checks window focus via
+//! `SharedWindow`, and tests can inject a `WindowState` pointer with `set_window_state`.
 //!
 //! NAMES. The C++ class `GroupNotifier` is still in the program until the cutover ends, so this class is in the namespace
 //! `Araeplay::Rust`.
 
 use std::pin::Pin;
+use std::sync::Arc;
 use std::time::Duration;
 
 use araeplay_core::{GroupEvent, GroupState, Update};
@@ -19,18 +20,20 @@ use araeplay_desktop_logic::dispatcher::{Delta, Registration};
 use araeplay_desktop_logic::group_notifier::{
     Action, Expired, Kind, Limiter, Reported, Rules, Text,
 };
+use araeplay_platform::{Notification, NotificationKind, Notifier as PlatformNotifier};
+use araeplay_platform_linux::notify::WindowActivitySource;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 
 use ffi::{
     NotificationSender, WindowState, group_cannot_play_here_text, group_error_text,
     group_member_joined_text, group_member_left_text, group_mode_switched_text,
-    group_more_events_text, group_notice_text, group_notification_send, group_notification_title,
-    group_reconnected_text, group_refusal_text, group_suggested_text,
-    group_suggestion_accepted_text, group_suggestion_added_text, group_suggestion_rejected_text,
-    group_unavailable_text, group_window_is_active,
+    group_more_events_text, group_notice_text, group_notification_title, group_reconnected_text,
+    group_refusal_text, group_suggested_text, group_suggestion_accepted_text,
+    group_suggestion_added_text, group_suggestion_rejected_text, group_unavailable_text,
 };
 
+use crate::notifier::{SharedSender, SharedWindow, default_image_dir};
 use crate::qt_support::dispatcher::subscribe;
 
 #[cxx_qt::bridge]
@@ -40,16 +43,16 @@ pub(crate) mod ffi {
         type QString = cxx_qt_lib::QString;
     }
 
-    // The C++ interfaces of the glue. The application and the tests own the objects.
+    // Test interfaces of the C++ shim. The tests own the objects.
     #[namespace = "Araeplay"]
     unsafe extern "C++" {
-        include!("ui/glue/notificationsender.h");
+        include!("ui/shim/notificationsender.h");
         type NotificationSender;
-        include!("ui/glue/windowstate.h");
+        include!("ui/shim/windowstate.h");
         type WindowState;
     }
 
-    // The texts and the sender call (src/ui/shim/grouptexts.h).
+    // The texts (src/ui/shim/grouptexts.h).
     #[namespace = "Araeplay::Shim"]
     unsafe extern "C++" {
         include!("ui/shim/grouptexts.h");
@@ -83,17 +86,6 @@ pub(crate) mod ffi {
         fn groupErrorText(reason: i32) -> QString;
         #[rust_name = "group_refusal_text"]
         fn groupRefusalText(result: i32, winner_name: &QString) -> QString;
-        /// Send a notification. `kind` is a value of `NotificationSender::Kind`.
-        #[rust_name = "group_notification_send"]
-        unsafe fn groupNotificationSend(
-            sender: *mut NotificationSender,
-            kind: i32,
-            title: &QString,
-            text: &QString,
-        );
-        /// The answer of `WindowState::isActive`.
-        #[rust_name = "group_window_is_active"]
-        unsafe fn groupWindowIsActive(window: *const WindowState) -> bool;
     }
 
     #[auto_cxx_name]
@@ -112,9 +104,16 @@ pub(crate) mod ffi {
         fn join_dialog_open_value(self: &GroupNotifier) -> bool;
         fn set_join_dialog_open(self: Pin<&mut GroupNotifier>, open: bool);
 
-        /// Set the sender of the desktop notifications. The notifier does not own it. Call it once, before the first event.
+        /// Connect to the session bus and start the D-Bus notifier. Return false on error.
+        fn start(self: Pin<&mut GroupNotifier>) -> bool;
+        /// Connect to a specific D-Bus address and start the D-Bus notifier. A test uses this.
+        fn start_on_address(self: Pin<&mut GroupNotifier>, address: &QString) -> bool;
+        /// Return the error text from the last failed `start` call, or an empty text on success.
+        fn error_message(self: &GroupNotifier) -> QString;
+
+        /// Set a test NotificationSender pointer. The caller owns the sender.
         unsafe fn set_sender(self: Pin<&mut GroupNotifier>, sender: *mut NotificationSender);
-        /// Set the state of the windows. The notifier does not own it. Call it once, before the first event.
+        /// Set a test WindowState pointer. The caller owns the window state.
         unsafe fn set_window_state(self: Pin<&mut GroupNotifier>, window: *const WindowState);
         /// Turn the events of the option "Notify about group events" on or off.
         fn set_notify_group_events(self: Pin<&mut GroupNotifier>, enabled: bool);
@@ -154,8 +153,9 @@ pub struct GroupNotifierRust {
     limiter: Limiter,
     notify_group_events: bool,
     interval_ms: i32,
-    sender: *mut NotificationSender,
-    window: *const WindowState,
+    sender: Arc<SharedSender>,
+    window: Arc<SharedWindow>,
+    error_message: QString,
     registration: Option<Registration>,
 }
 
@@ -167,10 +167,20 @@ impl Default for GroupNotifierRust {
             limiter: Limiter::default(),
             notify_group_events: true,
             interval_ms: INTERVAL_MS,
-            sender: std::ptr::null_mut(),
-            window: std::ptr::null(),
+            sender: Arc::new(SharedSender::new()),
+            window: Arc::new(SharedWindow::new()),
+            error_message: QString::default(),
             registration: None,
         }
+    }
+}
+
+fn notification_kind(kind: Kind) -> NotificationKind {
+    match kind {
+        Kind::Member => NotificationKind::GroupMember,
+        Kind::Suggestion => NotificationKind::GroupSuggestion,
+        Kind::Notice => NotificationKind::GroupNotice,
+        Kind::Error => NotificationKind::GroupError,
     }
 }
 
@@ -288,11 +298,34 @@ impl GroupNotifier {
         });
     }
 
+    fn start(self: Pin<&mut Self>) -> bool {
+        self.start_with_address(None)
+    }
+
+    fn start_on_address(self: Pin<&mut Self>, address: &QString) -> bool {
+        let text = address.to_string();
+        self.start_with_address(Some(&text))
+    }
+
+    fn start_with_address(mut self: Pin<&mut Self>, address: Option<&str>) -> bool {
+        match self.rust().sender.start(address, default_image_dir()) {
+            Ok(()) => {
+                self.as_mut().rust_mut().get_mut().error_message = QString::default();
+                true
+            }
+            Err(error) => {
+                self.as_mut().rust_mut().get_mut().error_message = QString::from(error.as_str());
+                false
+            }
+        }
+    }
+
+    fn error_message(&self) -> QString {
+        self.rust().error_message.clone()
+    }
+
     fn deliver(self: Pin<&mut Self>, kind: Kind, text: &QString) {
-        let window = self.rust().window;
-        // SAFETY: the owner of the window state keeps it alive for the life of this object (see `set_window_state`).
-        let active = !window.is_null() && unsafe { group_window_is_active(window) };
-        if active {
+        if self.rust().window.is_active() {
             self.show_in_window(text);
         } else {
             self.send(kind, text);
@@ -300,14 +333,12 @@ impl GroupNotifier {
     }
 
     fn send(self: Pin<&mut Self>, kind: Kind, text: &QString) {
-        let sender = self.rust().sender;
-        if sender.is_null() {
-            return;
-        }
-        // SAFETY: the owner of the sender keeps it alive for the life of this object (see `set_sender`).
-        unsafe {
-            group_notification_send(sender, kind.number(), &group_notification_title(), text)
-        };
+        self.rust().sender.notify(Notification {
+            kind: notification_kind(kind),
+            title: group_notification_title().to_string(),
+            body: text.to_string(),
+            image_bytes: None,
+        });
     }
 
     fn show_in_window(mut self: Pin<&mut Self>, text: &QString) {
@@ -332,12 +363,12 @@ impl GroupNotifier {
         }
     }
 
-    unsafe fn set_sender(mut self: Pin<&mut Self>, sender: *mut NotificationSender) {
-        self.as_mut().rust_mut().get_mut().sender = sender;
+    unsafe fn set_sender(self: Pin<&mut Self>, sender: *mut NotificationSender) {
+        self.rust().sender.set_qt_sender(sender.cast());
     }
 
-    unsafe fn set_window_state(mut self: Pin<&mut Self>, window: *const WindowState) {
-        self.as_mut().rust_mut().get_mut().window = window;
+    unsafe fn set_window_state(self: Pin<&mut Self>, window: *const WindowState) {
+        self.rust().window.set_window_state(window.cast());
     }
 
     fn set_notify_group_events(mut self: Pin<&mut Self>, enabled: bool) {

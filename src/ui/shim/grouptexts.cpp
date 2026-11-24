@@ -3,9 +3,6 @@
 // because they need Qt WebSockets.
 #include "ui/shim/grouptexts.h"
 
-#include "ui/glue/notificationsender.h"
-#include "ui/glue/windowstate.h"
-
 #include <KLocalizedString>
 
 namespace Araeplay::Shim
@@ -167,15 +164,5 @@ QString groupSuggestedToGroupText()
 QString groupUnavailableText()
 {
     return i18nc("@info:status", "Listen together is not available in offline mode.");
-}
-
-void groupNotificationSend(NotificationSender *sender, int kind, const QString &title, const QString &text)
-{
-    sender->send(static_cast<NotificationSender::Kind>(kind), title, text, QImage());
-}
-
-bool groupWindowIsActive(const WindowState *window)
-{
-    return window->isActive();
 }
 } // namespace Araeplay::Shim

@@ -41,12 +41,12 @@ pub(crate) mod ffi {
         type QString = cxx_qt_lib::QString;
     }
 
-    // Test interfaces of the C++ glue.
+    // Test interfaces of the C++ shim.
     #[namespace = "Araeplay"]
     unsafe extern "C++" {
-        include!("ui/glue/notificationsender.h");
+        include!("ui/shim/notificationsender.h");
         type NotificationSender;
-        include!("ui/glue/windowstate.h");
+        include!("ui/shim/windowstate.h");
         type WindowState;
     }
 
@@ -145,7 +145,7 @@ fn notifier_runtime_handle() -> tokio::runtime::Handle {
         .clone()
 }
 
-fn default_image_dir() -> PathBuf {
+pub(crate) fn default_image_dir() -> PathBuf {
     XdgPaths::from_env("araeplay")
         .map(|paths| PathBuf::from(paths.cache_dir()).join("notifications"))
         .unwrap_or_else(|_| std::env::temp_dir().join("araeplay-notifications"))
@@ -214,7 +214,42 @@ unsafe impl Send for SenderTarget {}
 // SAFETY: Same invariant; `Notifier::notify` runs on the Qt GUI thread.
 unsafe impl Sync for SenderTarget {}
 
-struct SharedSender(Mutex<SenderTarget>);
+pub(crate) struct SharedSender(Mutex<SenderTarget>);
+
+impl SharedSender {
+    pub(crate) fn new() -> Self {
+        Self(Mutex::new(SenderTarget::None))
+    }
+
+    pub(crate) fn start(&self, address: Option<&str>, image_dir: PathBuf) -> Result<(), String> {
+        let handle = notifier_runtime_handle();
+        let config = NotifierConfig {
+            app_name: "araeplay".to_owned(),
+            desktop_entry: "local.arae.araeplay".to_owned(),
+            image_dir,
+        };
+        let address = address.map(str::to_owned);
+        let started = handle.block_on(async move {
+            let connection = match address.as_deref() {
+                Some(addr) => zbus::connection::Builder::address(addr).build().await?,
+                None => zbus::Connection::session().await?,
+            };
+            FreedesktopNotifier::start(&connection, config).await
+        });
+        match started {
+            Ok(bus) => {
+                *self.0.lock().unwrap_or_else(|e| e.into_inner()) =
+                    SenderTarget::Bus(Arc::new(bus));
+                Ok(())
+            }
+            Err(error) => Err(error.to_string()),
+        }
+    }
+
+    pub(crate) fn set_qt_sender(&self, sender: *mut ffi::NotificationSender) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = SenderTarget::Qt(sender);
+    }
+}
 
 impl PlatformNotifier for SharedSender {
     fn notify(&self, notification: Notification) {
@@ -244,10 +279,24 @@ impl PlatformNotifier for SharedSender {
     }
 }
 
-struct SharedWindow {
+pub(crate) struct SharedWindow {
     window_ptr: Mutex<*const ffi::WindowState>,
     activity: LinuxWindowActivity,
     last_focus_id: Mutex<Option<u64>>,
+}
+
+impl SharedWindow {
+    pub(crate) fn new() -> Self {
+        Self {
+            window_ptr: Mutex::new(std::ptr::null()),
+            activity: LinuxWindowActivity::new(),
+            last_focus_id: Mutex::new(None),
+        }
+    }
+
+    pub(crate) fn set_window_state(&self, window: *const ffi::WindowState) {
+        *self.window_ptr.lock().unwrap_or_else(|e| e.into_inner()) = window;
+    }
 }
 
 // SAFETY: The pointer and `QGuiApplication::focusWindow()` are accessed only on the Qt GUI thread.
@@ -329,12 +378,8 @@ pub struct NotifierRust {
 
 impl Default for NotifierRust {
     fn default() -> Self {
-        let sender = Arc::new(SharedSender(Mutex::new(SenderTarget::None)));
-        let window = Arc::new(SharedWindow {
-            window_ptr: Mutex::new(std::ptr::null()),
-            activity: LinuxWindowActivity::new(),
-            last_focus_id: Mutex::new(None),
-        });
+        let sender = Arc::new(SharedSender::new());
+        let window = Arc::new(SharedWindow::new());
         let clock = Arc::new(SharedClock::new());
         let rules_clock = Arc::clone(&clock);
         let rules = NotificationRules::new(
@@ -444,33 +489,14 @@ impl Notifier {
     }
 
     fn start_with_address(mut self: Pin<&mut Self>, address: Option<&str>) -> bool {
-        let handle = notifier_runtime_handle();
-        let config = NotifierConfig {
-            app_name: "araeplay".to_owned(),
-            desktop_entry: "local.arae.araeplay".to_owned(),
-            image_dir: self.rust().image_dir.clone(),
-        };
-        let started = handle.block_on(async move {
-            let connection = match address {
-                Some(addr) => zbus::connection::Builder::address(addr).build().await?,
-                None => zbus::Connection::session().await?,
-            };
-            FreedesktopNotifier::start(&connection, config).await
-        });
-        match started {
-            Ok(bus) => {
-                *self
-                    .rust()
-                    .sender
-                    .0
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner()) = SenderTarget::Bus(Arc::new(bus));
+        let image_dir = self.rust().image_dir.clone();
+        match self.rust().sender.start(address, image_dir) {
+            Ok(()) => {
                 self.as_mut().rust_mut().get_mut().error_message = QString::default();
                 true
             }
             Err(error) => {
-                self.as_mut().rust_mut().get_mut().error_message =
-                    QString::from(error.to_string().as_str());
+                self.as_mut().rust_mut().get_mut().error_message = QString::from(error.as_str());
                 false
             }
         }
@@ -483,21 +509,11 @@ impl Notifier {
     }
 
     unsafe fn set_sender(self: Pin<&mut Self>, sender: *mut ffi::NotificationSender) {
-        *self
-            .rust()
-            .sender
-            .0
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = SenderTarget::Qt(sender);
+        self.rust().sender.set_qt_sender(sender);
     }
 
     unsafe fn set_window_state(self: Pin<&mut Self>, window: *const ffi::WindowState) {
-        *self
-            .rust()
-            .window
-            .window_ptr
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = window;
+        self.rust().window.set_window_state(window);
     }
 
     fn set_test_clock_ms(self: Pin<&mut Self>, now_ms: i64) {

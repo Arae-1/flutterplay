@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/shim/notifier.h"
 
-#include "ui/glue/notificationsender.h"
-#include "ui/glue/windowstate.h"
+#include "ui/shim/notificationsender.h"
+#include "ui/shim/windowstate.h"
 
 #include <QGuiApplication>
 #include <QImage>

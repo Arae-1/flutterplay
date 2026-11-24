@@ -6,8 +6,6 @@
 
 namespace Araeplay
 {
-WindowState::~WindowState() = default;
-
 bool WindowActivity::isActive() const
 {
     const QWindow *window = QGuiApplication::focusWindow();

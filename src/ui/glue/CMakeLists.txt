@@ -24,7 +24,6 @@ araeplay_add_module(uiglue
         kdetrayitem.cpp
         mpris.cpp
         mprisexporter.cpp
-        notificationsender.cpp
         offlinebinding.cpp
         offlinecontroller.cpp
         offlineerrortext.cpp
@@ -53,7 +52,6 @@ araeplay_add_module(uiglue
         visualisergeometry.cpp
         visualiseritem.cpp
         trayitem.cpp
-        windowactions.cpp
         windowstate.cpp
     PUBLIC_LIBS
         Araeplay::api

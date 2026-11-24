@@ -3,7 +3,7 @@
 
 #include "araeplay_desktop/src/global_shortcuts.cxxqt.h"
 #include "araeplay_desktop/src/tray.cxxqt.h"
-#include "ui/glue/windowactions.h"
+#include "ui/shim/windowactions.h"
 
 #include <QObject>
 #include <QWindow>
