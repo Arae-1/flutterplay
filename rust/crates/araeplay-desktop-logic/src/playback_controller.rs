@@ -544,6 +544,51 @@ mod tests {
     }
 
     #[test]
+    fn a_steady_core_state_ends_the_sent_play_states_it_matches() {
+        // The core never answered "true" and "false" again. Its steady "false" is the newest sent state, so the older
+        // "true" cannot arrive any more. A later core change to "true" must show.
+        let mut host = Recorder::default();
+        host.state.playing_sent = vec![true, false];
+        apply_feeds(
+            &mut host,
+            vec![ControllerFeed::Player(Box::new(PlayerState::default()))],
+        );
+        assert!(host.state.playing_sent.is_empty());
+        apply_feeds(
+            &mut host,
+            vec![ControllerFeed::Player(Box::new(PlayerState {
+                playing: true,
+                ..PlayerState::default()
+            }))],
+        );
+        assert!(host.state.playing);
+    }
+
+    #[test]
+    fn a_steady_core_volume_ends_the_sent_volumes_it_matches() {
+        let mut host = Recorder::default();
+        host.state.volume = 55;
+        host.state.core_volume = 55;
+        host.state.volume_sent = vec![60, 55];
+        apply_feeds(
+            &mut host,
+            vec![ControllerFeed::Player(Box::new(PlayerState {
+                volume: 55,
+                ..PlayerState::default()
+            }))],
+        );
+        assert!(host.state.volume_sent.is_empty());
+        apply_feeds(
+            &mut host,
+            vec![ControllerFeed::Player(Box::new(PlayerState {
+                volume: 60,
+                ..PlayerState::default()
+            }))],
+        );
+        assert_eq!(host.state.volume, 60);
+    }
+
+    #[test]
     fn the_volume_stays_in_range() {
         assert_eq!(clamp_volume(-5), 0);
         assert_eq!(clamp_volume(101), 100);

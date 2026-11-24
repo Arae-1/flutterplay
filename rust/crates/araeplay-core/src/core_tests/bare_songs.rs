@@ -2,6 +2,7 @@
 //! The bare songs of the queue (no artist id and no album id) get their data from the server, and the entry changes in place.
 
 use super::*;
+use araeplay_types::Song;
 
 const TWO_BARE_ENTRIES: &str = r#"{"subsonic-response":{"status":"ok","version":"1.16.1","playQueue":{"current":"s1","position":0,"entry":[{"id":"s1","title":"One","duration":300},{"id":"s2","title":"Two","duration":200}]}}}"#;
 
@@ -67,4 +68,44 @@ fn a_song_with_an_artist_id_is_not_asked_for() {
     harness.until("the move", |h| h.queue[0].song.id == "s2");
     assert_eq!(transport.queries_of("getSong").len(), 1);
     assert_eq!(harness.queue[0].song.artist_id, "ar2");
+}
+
+/// The second entry is bare and the server refuses it. The first entry has its artist and album.
+const FULL_AND_BARE_ENTRIES: &str = r#"{"subsonic-response":{"status":"ok","version":"1.16.1","playQueue":{"current":"s1","position":0,"entry":[{"id":"s1","title":"One","duration":300,"artistId":"ar1","albumId":"al1"},{"id":"s2","title":"Two","duration":200}]}}}"#;
+
+/// True when the last next track of the player is set, false when it is cleared. None before the first call.
+fn last_next_is_set(calls: &Arc<Mutex<PlayerCalls>>) -> Option<bool> {
+    calls
+        .lock()
+        .expect("lock")
+        .nexts
+        .last()
+        .map(Option::is_some)
+}
+
+#[test]
+fn a_song_that_nobody_gives_is_armed_as_next_again_after_the_queue_is_replaced() {
+    let transport = RecordingTransport::ok();
+    transport.route("getPlayQueue", FULL_AND_BARE_ENTRIES);
+    transport.route("getSong", SONG_REFUSAL);
+    let (mut harness, calls) =
+        Harness::connected_recording(Arc::clone(&transport), &[], PlayerCaps::default());
+    harness.until("the queue", |h| h.queue.len() == 2);
+    harness.until_requests("getSong", 1);
+    harness.core.send(Command::PlayIndex(0));
+    harness.until("the first song loads", |_| !last_load_url(&calls).is_empty());
+    engine_events(&calls).state(EngineState::Ready);
+    harness.until("the bare song is armed as next", |_| {
+        last_next_is_set(&calls) == Some(true)
+    });
+
+    // The same songs replace the queue. Nobody gives the bare song, so the core does not ask again. The song must still end its wait.
+    let songs: Vec<Song> = harness.queue.iter().map(|e| e.song.clone()).collect();
+    let armed_before = calls.lock().expect("lock").nexts.len();
+    harness.core.send(Command::PlaySongs { songs, start: 0 });
+    harness.until("the bare song is armed again", |_| {
+        let calls = calls.lock().expect("lock");
+        calls.nexts.len() > armed_before && calls.nexts.last().is_some_and(Option::is_some)
+    });
+    assert_eq!(transport.queries_of("getSong").len(), 1);
 }
