@@ -22,10 +22,7 @@
 //  - The song values of a call reach the core as song ids. The core reads the songs from its library cache.
 //  - A restart is a new OfflineApp on the same folders and the same wallet. The stored queue is read at the start, so the restart
 //    cases keep the default (restore) and the first apps switch it off before the connect.
-//
-// SKIPPED PARTS (each case runs its other checks first and then ends with QSKIP):
-//  - theManualChoiceStaysAcrossARestart: the manual choice is kept by the Rust AppSettings (S11). The fixture of this file has only the
-//    C++ AppSettings (offlineapp.h), so a restart cannot read the choice back.
+#include "araeplay_desktop/src/app_settings.cxxqt.h"
 #include "araeplay_desktop/src/cover.cxx.h"
 #include "araeplay_desktop/src/group_playback.cxxqt.h"
 #include "araeplay_desktop/src/play_queue_model.cxxqt.h"
@@ -34,10 +31,11 @@
 #include "araeplay_desktop/src/search.cxxqt.h"
 #include "araeplay_desktop/src/annotations.cxxqt.h"
 #include "core/api/records.h"
-#include "core/player/clicktrack.h"
+#include "testing/clicktrack.h"
 #include "offlineapp.h"
 #include "testing/fakenavidrome.h"
 #include "ui/shim/coverprovider.h"
+#include "ui/shim/rustofflinesettingsstore.h"
 
 #include <KLocalizedString>
 
@@ -147,6 +145,59 @@ private:
         Rust::Search search;
         Rust::Annotations annotations;
         Rust::Scrobbler scrobbler;
+    };
+
+    /// Application setup backed by Rust::AppSettings so the manual offline choice persists across restarts.
+    struct ManualChoiceApp {
+        ManualChoiceApp(TestOfflineModeAppRs *test, bool setOfflineStorage)
+        {
+            stop_test_app();
+            offline_test_hooks(true, 100);
+            offline_test_free_bytes(kPlentyOfSpace);
+            const std::string data = test->m_data.path().toStdString();
+            const std::string cache = test->m_cache.path().toStdString();
+            prepare_test_app_scripted(::rust::Str(data), ::rust::Str(cache), *test->m_wallet);
+
+            settings = std::make_unique<Rust::AppSettings>();
+            settings->setConfigPath(test->m_config.filePath(QStringLiteral("araeplayrc")));
+            settings->load();
+            if (setOfflineStorage) {
+                settings->setOfflineSettings(test->root(), QStringLiteral("original"), true);
+            }
+            store = std::make_unique<Shim::RustOfflineSettingsStore>(settings.get());
+            session = std::make_unique<Backend>();
+            playback = std::make_unique<Rust::Playback>();
+            playback->setRestoreQueue(false);
+            controller = std::make_unique<Rust::OfflineController>();
+            controller->setSettingsStore(store.get());
+            settings->bindPlayback(playback.get());
+            playback->getGroup()->linkOfflineMode(session->offlineModeOf());
+
+            session->start();
+            settings->bindCore();
+        }
+
+        ~ManualChoiceApp()
+        {
+            if (settings) {
+                settings->unbindPlayback();
+                settings->shutdown();
+            }
+            controller.reset();
+            playback.reset();
+            session.reset();
+            store.reset();
+            settings.reset();
+            stop_test_app();
+        }
+
+        Rust::OfflineMode &mode() { return *session->offlineModeOf(); }
+
+        std::unique_ptr<Rust::AppSettings> settings;
+        std::unique_ptr<Shim::RustOfflineSettingsStore> store;
+        std::unique_ptr<Backend> session;
+        std::unique_ptr<Rust::Playback> playback;
+        std::unique_ptr<Rust::OfflineController> controller;
     };
 
     /// A first run: connect to the server and wait for the sync of the library.
@@ -267,20 +318,39 @@ private Q_SLOTS:
     {
         FakeNavidrome server(1, 2, 3);
         QVERIFY(server.start());
-        auto app = connectedApp(server);
-        QVERIFY(!app->mode().getOffline());
-        QVERIFY(app->mode().setManualOffline(true));
-        QTRY_VERIFY_WITH_TIMEOUT(app->mode().getManualOffline(), kLongWait);
-        QVERIFY(app->mode().getOffline());
+        {
+            ManualChoiceApp app(this, true);
+            app.session->connectToServer(QString(), server.url().toString(), server.user, server.password);
+            app.session->confirmPlainHttp();
+            QTRY_COMPARE_WITH_TIMEOUT(app.session->getState(), SessionState::Ready, 15'000);
+            QTRY_VERIFY_WITH_TIMEOUT(!app.session->getSyncing(), kLongWait);
+            QTRY_VERIFY_WITH_TIMEOUT(app.session->getLastSyncTime().isValid(), kLongWait);
 
-        // The user leaves the offline mode. The server answers, and the sync runs.
+            QVERIFY(!app.mode().getOffline());
+            QVERIFY(app.mode().setManualOffline(true));
+            QTRY_VERIFY_WITH_TIMEOUT(app.mode().getManualOffline(), kLongWait);
+            QVERIFY(app.mode().getOffline());
+            QTRY_VERIFY_WITH_TIMEOUT(app.settings->manualOffline(), kLongWait);
+        }
         server.clearHits();
-        app->mode().goOnline();
-        QTRY_VERIFY_WITH_TIMEOUT(!app->mode().getOffline(), kLongWait);
-        QVERIFY(!app->mode().getManualOffline());
-        QTRY_VERIFY_WITH_TIMEOUT(server.hits(QStringLiteral("/rest/getScanStatus")) > 0, kLongWait);
+        // A new start of the application with the same settings: the mode is the stored choice, and no request goes out.
+        ManualChoiceApp app(this, false);
+        QTRY_COMPARE_WITH_TIMEOUT(app.session->getState(), SessionState::Ready, 15'000);
+        QTRY_COMPARE_WITH_TIMEOUT(app.mode().getState(), OfflineState::OfflineManual, kLongWait);
+        QTest::qWait(300);
+        QCOMPARE(server.hits(QStringLiteral("/rest/ping")), 0);
+        QCOMPARE(server.hits(QStringLiteral("/rest/getScanStatus")), 0);
+        QVERIFY(!app.session->getSyncing());
+        QVERIFY(app.mode().getOffline());
+        QVERIFY(!app.mode().getGroupAvailable());
+        QTRY_VERIFY_WITH_TIMEOUT(!app.playback->getGroup()->availableValue(), kLongWait);
 
-        QSKIP("the manual choice is kept by the Rust AppSettings (S11): the fixture of this file has only the C++ AppSettings, so the restart cannot read the choice back");
+        // The user leaves the offline mode. The choice is stored, the server answers, and the sync runs.
+        app.mode().goOnline();
+        QTRY_VERIFY_WITH_TIMEOUT(!app.mode().getOffline(), kLongWait);
+        QVERIFY(!app.mode().getManualOffline());
+        QTRY_VERIFY_WITH_TIMEOUT(!app.settings->manualOffline(), kLongWait);
+        QTRY_VERIFY_WITH_TIMEOUT(server.hits(QStringLiteral("/rest/getScanStatus")) > 0, kLongWait);
     }
 
     void theStartWithTheServerDownUsesTheCachedLibrary()

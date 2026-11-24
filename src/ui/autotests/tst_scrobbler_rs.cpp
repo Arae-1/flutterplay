@@ -11,7 +11,7 @@
 //  - The timings of the write queue come from the test platform (write_queue_timings), which the core takes at its start.
 //  - The end of the program is the method shutdown of the Rust object (the core waits for the plays in flight).
 //  - The cases that seek into a new stream (HTTP timeOffset) are QSKIP: the scripted player does not open streams.
-//  - The settings case stops at the step that needs AppSettings. That step is QSKIP.
+#include "araeplay_desktop/src/app_settings.cxxqt.h"
 #include "araeplay_desktop/src/backend.cxxqt.h"
 #include "araeplay_desktop/src/play_queue_model.cxxqt.h"
 #include "araeplay_desktop/src/playback.cxxqt.h"
@@ -210,13 +210,42 @@ private Q_SLOTS:
     {
         FakeNavidrome server(1, 1, 1);
         QVERIFY(server.start());
+        QTemporaryDir config;
+        QVERIFY(config.isValid());
+        const QString file = config.filePath(QStringLiteral("rc"));
+        {
+            Fixture f;
+            makeFixture(server, f);
+            Rust::AppSettings settings;
+            settings.setConfigPath(file);
+            settings.load();
+            settings.bindCore();
+            settings.bindScrobbler(f.scrobbler.get());
+            QVERIFY(f.scrobbler->property("enabled").toBool());
+            QVERIFY(!f.scrobbler->property("privateMode").toBool());
+            f.scrobbler->setPrivateMode(true);
+            f.scrobbler->setEnabled(false);
+            QTRY_VERIFY_WITH_TIMEOUT(!settings.scrobbleEnabled(), waitMs);
+            QTRY_VERIFY_WITH_TIMEOUT(settings.scrobblePrivateMode(), waitMs);
+            settings.unbindScrobbler();
+            settings.shutdown();
+        }
         Fixture f;
         makeFixture(server, f);
-        QVERIFY(f.scrobbler->property("enabled").toBool());
-        QVERIFY(!f.scrobbler->property("privateMode").toBool());
-        f.scrobbler->setPrivateMode(true);
-        f.scrobbler->setEnabled(false);
-        QSKIP("needs AppSettings: this file has no Rust AppSettings, and the Rust bindScrobbler keeps only a pointer, so the remembered values cannot be read back");
+        Rust::AppSettings settings;
+        settings.setConfigPath(file);
+        settings.load();
+        settings.bindCore();
+        settings.bindScrobbler(f.scrobbler.get());
+        QTRY_VERIFY_WITH_TIMEOUT(!f.scrobbler->property("enabled").toBool(), waitMs);
+        QTRY_VERIFY_WITH_TIMEOUT(f.scrobbler->property("privateMode").toBool(), waitMs);
+        QVERIFY(!f.scrobbler->property("recording").toBool());
+        f.scrobbler->setEnabled(true);
+        QVERIFY(!f.scrobbler->property("recording").toBool()); // The private mode is still on.
+        f.scrobbler->setPrivateMode(false);
+        QVERIFY(f.scrobbler->property("recording").toBool());
+        settings.unbindScrobbler();
+        settings.shutdown();
     }
 
     void nowPlayingGoesOutWhenTheSongStartsWithTheTimeOfTheStart()
