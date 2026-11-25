@@ -812,6 +812,28 @@ fn a_second_seek_replaces_the_first_offset_stream() {
 }
 
 #[test]
+fn a_seek_stream_does_not_grow_the_length_of_a_song_without_a_server_length() {
+    let mut rig = FakeControllerRig::new(false);
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    set_offset_streams(&mut rig, asked.clone(), true);
+    rig.controller
+        .mutate_queue(|q| q.append(make_songs(&["long"], 0)));
+    rig.play_and_load();
+    assert_eq!(rig.controller.duration_ms(), 30_000);
+
+    // Each offset stream reports the length of the whole song.
+    rig.controller.seek(10_000);
+    rig.pump();
+    rig.finish_active_load();
+    assert_eq!(rig.controller.duration_ms(), 30_000);
+
+    rig.controller.seek(25_000);
+    rig.pump();
+    rig.finish_active_load();
+    assert_eq!(rig.controller.duration_ms(), 30_000);
+}
+
+#[test]
 fn a_seek_to_the_start_after_an_offset_loads_the_whole_song() {
     let mut rig = FakeControllerRig::new(false);
     let asked = Arc::new(Mutex::new(Vec::new()));

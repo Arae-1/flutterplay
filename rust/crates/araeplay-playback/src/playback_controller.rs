@@ -1349,10 +1349,11 @@ impl PlaybackController {
             return;
         }
         let server_ms = self.queue.current_song().map_or(0, |song| song.duration_ms);
-        let new_duration = if server_ms > 0 || duration_ms.is_none() {
+        // A stream that starts at an offset still reports the length of the whole song.
+        let new_duration = if server_ms > 0 {
             server_ms
         } else {
-            self.offset_ms + duration_ms.unwrap_or(0)
+            duration_ms.unwrap_or(server_ms)
         };
         if new_duration != self.duration_ms {
             self.duration_ms = new_duration;
