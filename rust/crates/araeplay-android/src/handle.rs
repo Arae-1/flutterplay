@@ -169,6 +169,19 @@ impl CoreHandle {
         self.core.send(Command::ForgetServer);
     }
 
+    /// Remove the confirmation of the plain HTTP address from the saved profile and go back to the sign-in screen.
+    /// The password stays in the secret store. The next sign in to the address asks for the confirmation again.
+    pub fn revoke_plain_http(&self) {
+        self.core.send(Command::RevokePlainHttp);
+    }
+
+    /// Set the maximum bit rate of the streams in kilobits per second. 0 means no limit. The core accepts the values
+    /// 0, 64, 96, 128, 192, 256, and 320 and ignores any other value. The next stream address of the player has the limit.
+    /// The core does not keep the value: the app sets it at each start.
+    pub fn set_max_stream_bit_rate(&self, kbps: i32) {
+        self.core.send(Command::SetMaxStreamBitRate(kbps));
+    }
+
     /// True when the app may send a request to the address. An https address is always allowed.
     /// An http address is allowed only when it is the address of the open session: the user confirmed it at the sign in.
     /// The OkHttp client of the player and the image loader call this before each request.

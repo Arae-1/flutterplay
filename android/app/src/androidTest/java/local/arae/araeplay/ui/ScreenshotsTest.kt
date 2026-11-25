@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.araeplay.ui
 
-import android.content.Intent
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -15,7 +14,11 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import kotlinx.coroutines.runBlocking
+import local.arae.araeplay.AraeplayApplication
 import local.arae.araeplay.MainActivity
+import local.arae.araeplay.data.ColorSourceKind
+import local.arae.araeplay.ui.theme.ThemeMode
 import local.arae.araeplay.data.FakeServerSession
 import local.arae.araeplay.ui.player.PILL_TAG
 import local.arae.araeplay.ui.player.PlayerTags
@@ -56,6 +59,7 @@ class ScreenshotsTest {
         scenario?.close()
         if (FakeServerSession.serverUrl != null) {
             core.library.queueClear()
+            FakeServerSession.resetSettings()
             FakeServerSession.forget()
         }
     }
@@ -66,11 +70,54 @@ class ScreenshotsTest {
     @Test
     fun dark() = shoot("dark")
 
+    @Test
+    fun settingsLight() = shootSettings("light")
+
+    @Test
+    fun settingsDark() = shootSettings("dark")
+
+    private fun setTheme(mode: String) {
+        val themeMode = if (mode == "dark") ThemeMode.Dark else ThemeMode.Light
+        runBlocking { app.settings.update { it.copy(themeMode = themeMode, colorSource = ColorSourceKind.Seed) }.join() }
+    }
+
+    private val app get() = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as AraeplayApplication
+
+    private fun folder() =
+        File(InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir(null), "screenshots").apply { mkdirs() }
+
+    private fun click(text: String) {
+        compose.waitUntil(WAIT_MS) { shown(text) }
+        compose.onAllNodesWithText(text)[0].performClick()
+    }
+
+    /** The root list and each page of Settings. The pages that the design draws are Appearance, Bottom bar, and Home grid. */
+    private fun shootSettings(mode: String) {
+        val folder = folder()
+        setTheme(mode)
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        compose.waitUntil(WAIT_MS) { shown("Albums") }
+        compose.onAllNodesWithContentDescription("Settings")[0].performClick()
+        compose.waitUntil(WAIT_MS) { shown("Home grid") }
+        compose.waitForIdle()
+        shot(folder, "$mode-settings-root")
+        for ((card, name) in listOf(
+            "Appearance" to "appearance", "Now playing" to "now-playing", "Bottom bar" to "bottom-bar", "Home grid" to "home-grid",
+            "Playback" to "playback", "Data and storage" to "data", "Server" to "server", "About" to "about",
+        )) {
+            click(card)
+            compose.waitUntil(WAIT_MS) { described("Back") }
+            compose.waitForIdle()
+            shot(folder, "$mode-settings-$name")
+            compose.onAllNodesWithContentDescription("Back")[0].performClick()
+            compose.waitUntil(WAIT_MS) { shown("Home grid") }
+        }
+    }
+
     private fun shoot(mode: String) {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val folder = File(context.getExternalFilesDir(null), "screenshots").apply { mkdirs() }
-        val intent = Intent(context, MainActivity::class.java).putExtra("theme_mode", mode).putExtra("color_source", "seed")
-        scenario = ActivityScenario.launch(intent)
+        val folder = folder()
+        setTheme(mode)
+        scenario = ActivityScenario.launch(MainActivity::class.java)
         compose.waitUntil(WAIT_MS) { shown("Albums") }
         // Twelve songs of the first artist: the queue has rows to show.
         val ids = (0 until 4).flatMap { album -> (0 until 3).map { song -> "s0-$album-$song" } }

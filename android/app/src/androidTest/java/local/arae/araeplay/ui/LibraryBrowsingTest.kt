@@ -37,7 +37,8 @@ class LibraryBrowsingTest {
     @Before
     fun setUp() {
         assumeNotNull(FakeServerSession.serverUrl)
-        FakeServerSession.control("""{"recentAlbumIds":["al0-0","al0-1"],"frequentAlbumIds":["al1-0"]}""")
+        // The Favourites test needs a starred album. Another test class can leave other marks on the server.
+        FakeServerSession.control("""{"recentAlbumIds":["al0-0","al0-1"],"frequentAlbumIds":["al1-0"],"starredIds":["s0-0-0","al0-0"]}""")
         FakeServerSession.signInAndSync()
         scenario = ActivityScenario.launch(MainActivity::class.java)
         waitForText("Albums")

@@ -32,12 +32,16 @@ enum class Tile(@DrawableRes val icon: Int, @StringRes val label: Int, val desti
     ;
 
     companion object {
-        /** The tiles of Home by default (ANDROID_DESIGN.md, section 7.2). The tile choice of the user comes with milestone A7. */
-        val home = listOf(Albums, Artists, Songs, Playlists, Favourites, Random)
-
         /** The tiles of Library. They do not depend on the choice of the user (section 7.3). */
         val library = listOf(Albums, Artists, Songs, Genres, Playlists, Favourites, RecentlyPlayed, Random)
     }
+}
+
+/** A section of the Home screen with a row of albums (ANDROID_DESIGN.md, section 7.2). The order of the entries is the default order. */
+enum class HomeSection(val list: AlbumListId, @StringRes val title: Int) {
+    RecentlyPlayed(AlbumListId.RECENT, R.string.section_recently_played),
+    FrequentlyPlayed(AlbumListId.FREQUENT, R.string.section_frequently_played),
+    RandomAlbums(AlbumListId.RANDOM, R.string.section_random_albums),
 }
 
 /** The grid of shortcut tiles. */

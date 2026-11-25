@@ -312,14 +312,14 @@ Use no minification in version 1 if the keep rules cost time. The APK size is no
     `pause`, then `queue_clear` of the core (the core unloads the file, ExoPlayer clears its items, and the notification goes), then `pauseAllPlayersAndStopSelf()`.
     Not `stopSelf()`: the service stays in the foreground state for 10 minutes after a pause, and `stopSelf()` ends the service only when playback is not ongoing.
   - `onTaskRemoved` is not overridden (tested, see "Done tests at A6" in MOBILE_TESTING.md).
-  - Permission: `POST_NOTIFICATIONS` is asked once for each run of the process, before the first playback of a list (`rememberNotificationPermission`). The playback starts after the answer, also
+  - Permission: `POST_NOTIFICATIONS` is asked once, before the first playback of a list (`rememberNotificationPermission`). Since A7 the fact "asked" is in DataStore (`notificationAsked`). The playback starts after the answer, also
     after a refusal. Notifications of media sessions are exempt from the permission (developer.android.com/develop/ui/views/notifications/notification-permission, "Exemptions"): tested with the
     permission denied, the service runs and the session plays (`PlaybackServiceTest`). Not checked by eye: the media controls of the system in that case.
   - Manifest: `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `POST_NOTIFICATIONS`, `INTERNET`, `ACCESS_NETWORK_STATE`, `WAKE_LOCK`. The service has `exported="true"`,
     `foregroundServiceType="mediaPlayback"` (the merged manifest shows `0x2`), and the action `androidx.media3.session.MediaSessionService`. The action `android.media.browse.MediaBrowserService` is
     not declared (it is for `MediaLibraryService`).
   - Known limits: if the user leaves the app in the moment between the press of "Play" and the first sound, the system can refuse the start of the foreground state
-    (`ForegroundServiceStartNotAllowedException`). Media3 reports it to `MediaSessionService.Listener`. The app does not handle it yet. After the 10 minutes of pause the service leaves the foreground state and stays started.
+    (`ForegroundServiceStartNotAllowedException`). Media3 reports it to `MediaSessionService.Listener` (checked at A7 on the reference page of Media3 1.11.1: `onForegroundServiceStartNotAllowedException()`, called on the main thread, Android 12 and newer). Since A7 `PlaybackService` sets a listener that calls `pauseAllPlayersAndStopSelf()`: without the foreground state the service has no notification and the system can end the process, so the playback stops and the user starts it again from the app. After the 10 minutes of pause the service leaves the foreground state and stays started.
 
 ### 6.3 Output device and format chips
 
@@ -472,6 +472,23 @@ Version 1 trusts the system CAs. It has no screen for custom CAs.
 - The player screen is a layer over the app. It is not a navigation destination. A swipe down or the back gesture closes it.
 - Edge-to-edge display with real window insets. Do not hard-code the status bar and the gesture area sizes.
 
+- Decided at A7 (Settings):
+  - DataStore (preferences, `androidx.datastore:datastore-preferences` 1.3.0, checked against the DataStore page and the Maven metadata) holds all settings of the UI in the file `settings`
+    (`SettingsRepository`, one instance in `AraeplayApplication`; the keys are in `AppSettings.kt`). The value `AppSettings` is plain data in one `StateFlow`. `AraeplayRoot` waits for the first
+    read, then provides the values with `LocalSettings`, so a change shows in Home, the bar, the pill, and the player at once. A damaged file gives the defaults.
+    The lists (tabs, tiles, sections) are one text each (`Name:1,Name:0`); a name that a later version adds goes to the end, an unknown name goes.
+  - The bottom bar editor keeps 2 to 4 tabs on (`AppSettings.withTab`). The drag handle is the hand made drag of the Queue screen. No library.
+  - Playback quality: the maximum bit rate (Original, 320, 256, 192, 128, 96) is in DataStore. The core does not keep it, so `AraeplayApplication` sends it at the start and at each change
+    (`CoreHandle.set_max_stream_bit_rate`, new). The transcode format (Server default, MP3, Opus) is NOT built: the core has no call for it (`stream_url` passes an empty format; only the offline path sets one).
+  - The chip of a transcoded stream: `stream_is_transcoded` (Rust, the rule of the core: a limit is set and the bit rate of the song is above it). The chip then shows the delivered codec and
+    bit rate from `StreamView`, the note "(transcoded)", and the colour `tertiary-container`. The fake server serves a WAV click track whatever the limit is, so the instrumented test checks the note.
+  - Cache: the Coil disk cache (`AraeplayApplication.coverCache`) shows its size and clears (with the memory cache). The limit (64 MiB to 1 GiB) is read when the cache is built, so a new limit
+    applies at the next start (`DiskCache.maxSize` is read only). The core has no call to clear or measure its own cache, so Settings does not show it.
+  - Album art as colour source works now: `rememberCurrentCoverPixels` loads the cover of the current song (`loadCoverBitmap`, shared with the notification) and gives the pixels to the theme.
+    The custom seed colour is the seventh swatch (hue slider and hex field, ANDROID_DESIGN.md section 6). The image of the design shows six swatches.
+  - Server page: address, user, the confirmation of plain HTTP (only for an `http` address), and "Sign out" with a confirmation dialog.
+  - The debug start options (`theme_mode` and others) are gone with `ShellInput`: tests write the settings through `AraeplayApplication.settings`.
+
 ## 10. Build and run (only on the remote builder)
 
 Never build on the laptop. Use `/home/nova/araeplay-build-lxc/remote-build-cat.sh` (see its header):
@@ -517,7 +534,7 @@ Commit after each milestone (the main chat commits).
 | A4 | Library browsing. Home with tiles and rows, Library, the list screens, the detail screens, Search | Instrumented tests list and scroll the fake server data. Paging works for 1000 items |
 | A5 | Player and queue. `ExoAudioPlayer`, the pill, the full-screen player, the expanded queue, the overflow sheet, the Queue screen, favourite and rating | An instrumented test plays a fake server stream. The play key and the pill keys change state. The queue edits reach the core |
 | A6 | Service and session. `PlaybackService`, the media notification, the Stop command, audio focus, continue after swipe-away | Manual check on a Pixel: playback continues with the screen off and after the swipe-away. The notification and the Stop command stop playback |
-| A7 | Settings. All screens of ANDROID_DESIGN.md section 7.11, DataStore, the live Home grid, the bottom bar editor, playback quality, cache | Changes in Settings show at once in Home and in the bar. Settings survive a restart |
+| A7 (done) | Settings. All screens of ANDROID_DESIGN.md section 7.11, DataStore, the live Home grid, the bottom bar editor, playback quality, cache | Changes in Settings show at once in Home and in the bar. Settings survive a restart |
 | A8 | Polish. TalkBack labels, touch targets of 48 dp, back handling, edge-to-edge, dark mode check against `images/dark/`, release signing, R8 rules | The check list in ANDROID_DESIGN.md section 10 is done. A release APK installs and runs on both Pixels |
 
 ## 13. Testing on a device
@@ -532,7 +549,7 @@ the headless emulator, the fake server bridge, and wireless debugging on a Pixel
 - Open after A3: a redirect from a confirmed `http` address to another `http` address in the reqwest transport (section 7.2).
 - Open after A3: the other address ranges and `.local` names for the local network permission need a test on a device with such a network.
 - Open after A3: an https login that succeeds needs a server with a trusted certificate (the fake server has no TLS option).
-- Open after A3: the app has no way to sign out and no screen for the confirmation of a plain HTTP address (Settings, Server: milestone A7).
+- Resolved at A7: Settings, Server has the button "Sign out" (`forget_server`: the profile, the password, and the core cache go) and the button "Remove confirmation" (the new core command `RevokePlainHttp`: it clears the confirmation of the saved profile and goes back to the sign-in form, which asks again).
 - Resolved at A4 for Coil: Coil 3.6.3 (built with OkHttp 4.12.0) works with OkHttp 5.5.1 (`CoverLoadingTest` on the emulator: the cover loads through the shared client, the memory and disk caches hit with the explicit keys, and an unconfirmed `http` origin fails in the interceptor). Gradle resolves `okhttp:4.12.0 -> 5.5.1`. Resolved at A5 for Media3: `media3-datasource-okhttp` 1.11.1 (built with OkHttp 4.12.0) plays the streams of the fake server through OkHttp 5.5.1 (`PlaybackTest` on the emulator: the stream loads through the shared client with the plain-HTTP interceptor, and the position moves).
 - Found at A4: a network interceptor runs after the connection opened. A request to an unconfirmed address that cannot be reached fails with a connect error first. The rule still holds, because no request is sent.
 - Not in A4 (the core or the milestone has no support): the artist "Top songs" (the core has no call for top songs), the playlist writes (create, rename, delete, reorder), and the playback actions of the buttons and menus (A5). These controls show as in the design and do nothing yet.

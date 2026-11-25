@@ -140,6 +140,21 @@ fn a_confirmed_address_does_not_ask_again_and_a_changed_port_does() {
 }
 
 #[test]
+fn a_revoked_confirmation_ends_the_session_and_the_address_asks_again() {
+    let mut form = Form::start();
+    form.connect("http://music.example:4533");
+    form.core.send(Command::ConfirmPlainHttp);
+    form.until("the session", |s| s.phase == SessionPhase::Ready);
+
+    form.core.send(Command::RevokePlainHttp);
+    form.until("the setup form", |s| s.phase == SessionPhase::NoServer);
+    form.connect("http://music.example:4533");
+    form.until("the question again", |s| s.awaiting_plain_http);
+    form.settle();
+    assert_eq!(form.session.phase, SessionPhase::NoServer);
+}
+
+#[test]
 fn an_https_address_never_asks() {
     let mut form = Form::start();
     form.connect("https://music.example");

@@ -20,6 +20,13 @@ pub fn core_version() -> String {
     araeplay_core::VERSION.to_owned()
 }
 
+/// True when the server transcodes a song of `song_bit_rate` kilobits per second for the limit `max_bit_rate`.
+/// 0 means "no limit" or "not known". The core uses the same rule.
+#[uniffi::export]
+pub fn stream_is_transcoded(song_bit_rate: i32, max_bit_rate: i32) -> bool {
+    araeplay_core::is_transcoded(song_bit_rate, max_bit_rate)
+}
+
 #[cfg(test)]
 mod tests {
     use super::core_version;

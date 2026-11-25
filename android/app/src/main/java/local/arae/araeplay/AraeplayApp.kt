@@ -41,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -63,6 +64,7 @@ import local.arae.araeplay.navigation.Tab
 import local.arae.araeplay.ui.common.ListPage
 import local.arae.araeplay.ui.common.LocalBottomInset
 import local.arae.araeplay.ui.common.LocalCore
+import local.arae.araeplay.ui.common.LocalSettings
 import local.arae.araeplay.ui.detail.AlbumDetailScreen
 import local.arae.araeplay.ui.detail.AlbumDetailViewModel
 import local.arae.araeplay.ui.detail.ArtistDetailScreen
@@ -84,7 +86,9 @@ import local.arae.araeplay.ui.lists.LibraryListViewModel
 import local.arae.araeplay.ui.lists.PlaylistsScreen
 import local.arae.araeplay.ui.lists.SongsScreen
 import local.arae.araeplay.ui.player.NowPlayingPill
-import local.arae.araeplay.ui.screens.EmptyScreen
+import local.arae.araeplay.ui.settings.SettingsDetailScreen
+import local.arae.araeplay.ui.settings.SettingsModel
+import local.arae.araeplay.ui.settings.SettingsRoot
 import local.arae.araeplay.ui.search.SearchScreen
 import local.arae.araeplay.ui.search.SearchViewModel
 
@@ -98,16 +102,14 @@ private inline fun <reified VM : ViewModel> coreViewModel(crossinline create: (C
     return viewModel(factory = viewModelFactory { initializer { create(core) } })
 }
 
-/**
- * The shell of the app: the screens of the tabs, the bottom bar, and the pill. The caller sets the theme.
- * The tab choice of the user (Settings, Bottom bar) arrives with milestone A7. Until then the bar has the default tabs.
- */
+/** The shell of the app: the screens of the tabs, the bottom bar, and the pill. The caller sets the theme and the settings. */
 @Composable
-fun AraeplayApp(input: ShellInput) {
+fun AraeplayApp() {
     val backStack = rememberNavBackStack(Destination.Home)
     val current = Tab.ofStack(backStack)
-    val barTabs = Tab.defaultBar
-    val hiddenTabs = Tab.entries - barTabs.toSet()
+    val settings = LocalSettings.current
+    val barTabs = settings.barTabs
+    val hiddenTabs = settings.hiddenTabs
     val navigationBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val bottomInset = if (current.showsBar) BottomBarHeight + navigationBottom + PillClearance else navigationBottom
 
@@ -187,7 +189,17 @@ fun AraeplayApp(input: ShellInput) {
                         )
                     }
                     entry<Destination.Queue> { QueueScreen(core) }
-                    entry<Destination.Settings> { EmptyScreen(Tab.Settings.label) }
+                    entry<Destination.Settings> {
+                        SettingsRoot(onBack = back, onOpen = { page -> open(Destination.SettingsDetail(page)) })
+                    }
+                    entry<Destination.SettingsDetail> { key ->
+                        val app = LocalContext.current.applicationContext as AraeplayApplication
+                        SettingsDetailScreen(
+                            page = key.page,
+                            model = viewModel(factory = viewModelFactory { initializer { SettingsModel(app) } }),
+                            onBack = back,
+                        )
+                    }
                     entry<Destination.Playlists> {
                         PlaylistsScreen(
                             model = coreViewModel { core ->
@@ -304,6 +316,7 @@ fun AraeplayApp(input: ShellInput) {
                         onNext = { core.library.next() },
                         onFavourite = { actions.setFavourite(MarkKind.SONG, row.song.id, !row.song.starred) },
                         modifier = Modifier.padding(horizontal = 8.dp),
+                        showProgressFill = settings.progressFill,
                     )
                     Spacer(Modifier.height(8.dp))
                 }

@@ -20,8 +20,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         startServiceWhenPlaybackStarts()
-        val input = startupInput(intent)
-        setContent { AraeplayRoot(input) }
+        setContent { AraeplayRoot() }
     }
 
     /**

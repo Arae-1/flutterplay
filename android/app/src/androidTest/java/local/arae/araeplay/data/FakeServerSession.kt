@@ -9,6 +9,9 @@ import kotlinx.coroutines.withTimeout
 import local.arae.araeplay.AraeplayApplication
 import local.arae.araeplay.core.ListFilter
 import local.arae.araeplay.core.PhaseView
+import local.arae.araeplay.core.RepeatView
+import local.arae.araeplay.core.SleepModeView
+import local.arae.araeplay.data.AppSettings
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -42,9 +45,34 @@ object FakeServerSession {
         OkHttpClient().newCall(request).execute().use { check(it.isSuccessful) { "The control path answered ${it.code}" } }
     }
 
-    /** Forget the saved server, sign in again, and wait until the core has the whole library of the fake server. */
+    /** Write the default settings. The tests that read Home or the bottom bar start from the defaults, as a new install does. */
+    fun resetSettings() = runBlocking {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as AraeplayApplication
+        app.settings.update { AppSettings() }.join()
+    }
+
+    /**
+     * Put the player modes back to the values of a new install. The core keeps them for the whole process, so a test that changes one
+     * of them would change the next test (the shuffle mode changes which song the key "Next" plays).
+     */
+    fun resetPlayerModes() = runBlocking {
+        val core = core
+        core.library.setShuffle(false)
+        core.library.setRepeat(RepeatView.OFF)
+        core.library.setSpeed(1.0)
+        core.library.startSleepTimer(SleepModeView.OFF, 0)
+        // The core answers in order. A player state that is not there yet has the default modes.
+        withTimeout(TIMEOUT_MS) { core.player.first { it == null || (!it.shuffle && it.repeat == RepeatView.OFF) } }
+    }
+
+    /**
+     * Forget the saved server, sign in again, and wait until the core has the whole library of the fake server.
+     * The settings and the player modes start from the defaults.
+     */
     fun signInAndSync() = runBlocking {
         val core = core
+        resetSettings()
+        resetPlayerModes()
         core.forgetServer()
         withTimeout(TIMEOUT_MS) { core.session.first { it?.phase == PhaseView.NO_SERVER } }
         core.signIn(checkNotNull(serverUrl), USER, PASSWORD, plainHttpConfirmed = true)

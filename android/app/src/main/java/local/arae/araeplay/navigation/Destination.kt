@@ -8,6 +8,10 @@ import kotlinx.serialization.Serializable
 @Serializable
 enum class AlbumListId { RECENT, FREQUENT, NEWEST, RANDOM }
 
+/** The pages of Settings (ANDROID_DESIGN.md, section 7.11), in the order of the root list. */
+@Serializable
+enum class SettingsPage { Appearance, NowPlaying, BottomBar, HomeGrid, Playback, Data, Server, About }
+
 /**
  * A key of the back stack. The seven tabs of the bottom bar and the More menu are destinations.
  * The other keys are screens that open above a tab: the lists and the detail screens.
@@ -32,6 +36,9 @@ sealed interface Destination : NavKey {
 
     /** An album list that the server makes. */
     @Serializable data class AlbumList(val list: AlbumListId) : Destination
+
+    /** A page of Settings. It opens above [Settings], so it has no bottom bar. */
+    @Serializable data class SettingsDetail(val page: SettingsPage) : Destination
 
     @Serializable data class AlbumDetail(val id: String) : Destination
     @Serializable data class ArtistDetail(val id: String) : Destination

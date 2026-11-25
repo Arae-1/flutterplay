@@ -11,6 +11,12 @@ use crate::core::Shared;
 /// The values of the maximum stream bit rate that the user can set, in kilobits per second. 0 means no limit.
 pub(crate) const STREAM_BIT_RATES: [i32; 7] = [0, 64, 96, 128, 192, 256, 320];
 
+/// True when the server transcodes a song for the limit: the limit is set and the bit rate of the song is above it.
+/// A song without a bit rate counts as a song that the server sends as it is.
+pub fn is_transcoded(song_bit_rate: i32, max_bit_rate: i32) -> bool {
+    max_bit_rate > 0 && song_bit_rate > max_bit_rate
+}
+
 /// Return the address of a radio station in its normal form. Return an empty text when it is no http or https address with a host.
 ///
 /// The form is the form of Qt (`QUrl::FullyEncoded`), which the C++ application used. An address without a path gets no slash.
@@ -135,7 +141,15 @@ impl Shared {
 
 #[cfg(test)]
 mod tests {
-    use super::normalized_http_url;
+    use super::{is_transcoded, normalized_http_url};
+
+    #[test]
+    fn a_song_is_transcoded_only_above_a_limit() {
+        assert!(!is_transcoded(320, 0));
+        assert!(!is_transcoded(128, 128));
+        assert!(is_transcoded(129, 128));
+        assert!(!is_transcoded(0, 128));
+    }
 
     #[test]
     fn an_address_without_a_path_keeps_its_form() {

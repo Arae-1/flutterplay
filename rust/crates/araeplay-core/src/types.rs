@@ -865,6 +865,9 @@ pub enum Command {
     SignInAgain,
     /// Delete the profile, the saved password, and the cache.
     ForgetServer,
+    /// Remove the confirmation of a connection without TLS from the saved profile, and go back to the setup form.
+    /// The profile, the password, and the cache stay. The next connect to the address asks for the confirmation again.
+    RevokePlainHttp,
     /// Delete all plays of the history of the user. `Update::LibraryChanged` follows, also when the delete fails.
     ClearPlays,
     /// Raise `Update::LibraryChanged` without a write. For a library file that changed outside the core (a test writes it directly).

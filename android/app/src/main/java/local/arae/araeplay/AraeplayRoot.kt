@@ -14,28 +14,40 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import local.arae.araeplay.core.PhaseView
+import local.arae.araeplay.data.ColorSourceKind
 import local.arae.araeplay.ui.common.CoverSource
 import local.arae.araeplay.ui.common.LocalCore
 import local.arae.araeplay.ui.common.LocalCoverSource
+import local.arae.araeplay.ui.common.LocalSettings
 import local.arae.araeplay.ui.common.coverServerKey
 import local.arae.araeplay.ui.signin.SignInScreen
 import local.arae.araeplay.ui.signin.SignInViewModel
 import local.arae.araeplay.ui.theme.AraeplayTheme
+import local.arae.araeplay.ui.theme.rememberCurrentCoverPixels
 
 /** Shows the sign-in screen or the app, by the state of the session in the core. */
 @Composable
-fun AraeplayRoot(input: ShellInput) {
-    val core = (LocalContext.current.applicationContext as AraeplayApplication).core
+fun AraeplayRoot() {
+    val app = LocalContext.current.applicationContext as AraeplayApplication
+    val core = app.core
+    val settings by app.settings.settings.collectAsStateWithLifecycle()
     val session by core.session.collectAsStateWithLifecycle()
     val signIn: SignInViewModel = viewModel()
     val signInState by signIn.state.collectAsStateWithLifecycle()
     val serverKey = session.coverServerKey()
     val covers = remember(core, serverKey) { CoverSource(serverKey) { id, size -> core.library.coverUrl(id, size) } }
-    AraeplayTheme(input.theme) {
+    // DataStore has not read the file yet: the first frame waits, so the app does not show the default colours first.
+    val saved = settings ?: return Box(Modifier.fillMaxSize())
+    val cover = rememberCurrentCoverPixels(core, enabled = saved.colorSource == ColorSourceKind.AlbumArt)
+    AraeplayTheme(saved.toThemeSettings(cover)) {
         val phase = session?.phase
         when {
-            phase == PhaseView.READY -> CompositionLocalProvider(LocalCore provides core, LocalCoverSource provides covers) {
-                AraeplayApp(input)
+            phase == PhaseView.READY -> CompositionLocalProvider(
+                LocalCore provides core,
+                LocalCoverSource provides covers,
+                LocalSettings provides saved,
+            ) {
+                AraeplayApp()
             }
             // The core has not sent a state yet, or it opens the saved session: the sign-in form would flash.
             phase == null || (phase == PhaseView.CONNECTING && !signInState.busy) ->

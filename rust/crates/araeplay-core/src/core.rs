@@ -2828,6 +2828,7 @@ impl Actor {
                 self.session.phase = SessionPhase::NoServer;
             }
             Command::ForgetServer => self.forget_server(),
+            Command::RevokePlainHttp => self.revoke_plain_http(),
             Command::ClearPlays => self.clear_plays(),
             Command::SetOfflineProbeInterval(ms) => {
                 if let Some(offline) = &self.offline {
@@ -4654,6 +4655,26 @@ impl Actor {
         self.session.last_sync = None;
         self.session.sync_error = None;
         self.library_changed();
+    }
+
+    /// Remove the confirmation of a connection without TLS from the saved profile. The session ends, because its
+    /// address is not confirmed any more. The form keeps the address and the user name.
+    fn revoke_plain_http(&mut self) {
+        let id = self.form.id.clone();
+        if !id.is_empty() {
+            for mut profile in self.profiles.profiles().unwrap_or_default() {
+                if profile.id == id {
+                    profile.plain_http_confirmed_url.clear();
+                    let _ = self.profiles.save(&mut profile);
+                }
+            }
+        }
+        self.discard_server();
+        self.session.error = None;
+        let mut form = self.form.clone();
+        form.plain_http_confirmed_url.clear();
+        self.set_form(form);
+        self.session.phase = SessionPhase::NoServer;
     }
 
     fn forget_server(&mut self) {

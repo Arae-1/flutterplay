@@ -40,11 +40,11 @@ import local.arae.araeplay.R
 import local.arae.araeplay.ui.common.ListTag
 import local.arae.araeplay.core.AlbumListKind
 import local.arae.araeplay.data.CoreSession
-import local.arae.araeplay.navigation.AlbumListId
 import local.arae.araeplay.navigation.Destination
 import local.arae.araeplay.ui.common.AlbumCard
 import local.arae.araeplay.ui.common.ListMessage
 import local.arae.araeplay.ui.common.LocalCore
+import local.arae.araeplay.ui.common.LocalSettings
 import local.arae.araeplay.ui.common.ScreenMargin
 import local.arae.araeplay.ui.common.ScreenTitle
 import local.arae.araeplay.ui.common.SectionHeader
@@ -57,6 +57,13 @@ class HomeViewModel(private val core: CoreSession) : ViewModel() {
     val frequent = HomeAlbumList(core, AlbumListKind.FREQUENT)
     val random = HomeAlbumList(core, AlbumListKind.RANDOM)
     private val lists = listOf(recent, frequent, random)
+
+    /** The list of a section. */
+    fun list(section: HomeSection): HomeAlbumList = when (section) {
+        HomeSection.RecentlyPlayed -> recent
+        HomeSection.FrequentlyPlayed -> frequent
+        HomeSection.RandomAlbums -> random
+    }
 
     var refreshing by mutableStateOf(false)
         private set
@@ -164,9 +171,8 @@ fun HomeScreen(
     onSettings: () -> Unit,
     onAlbum: (String) -> Unit,
 ) {
-    val recentTitle = stringResource(R.string.section_recently_played)
-    val frequentTitle = stringResource(R.string.section_frequently_played)
-    val randomTitle = stringResource(R.string.section_random_albums)
+    val settings = LocalSettings.current
+    val titles = HomeSection.entries.associateWith { stringResource(it.title) }
     Column(modifier = Modifier.fillMaxSize()) {
         HomeTopRow(onSearch = onSearch, onSettings = onSettings)
         PullToRefreshBox(isRefreshing = model.refreshing, onRefresh = model::refresh, modifier = Modifier.weight(1f)) {
@@ -177,13 +183,16 @@ fun HomeScreen(
                         Spacer(Modifier.height(16.dp))
                     }
                 }
-                item(key = "tiles") { TileGrid(tiles = Tile.home, onOpen = onOpen) }
-                albumSection("recent", recentTitle, model.recent,
-                    onSeeAll = { onOpen(Destination.AlbumList(AlbumListId.RECENT)) }, onAlbum = onAlbum)
-                albumSection("frequent", frequentTitle, model.frequent,
-                    onSeeAll = { onOpen(Destination.AlbumList(AlbumListId.FREQUENT)) }, onAlbum = onAlbum)
-                albumSection("random", randomTitle, model.random,
-                    onSeeAll = { onOpen(Destination.AlbumList(AlbumListId.RANDOM)) }, onAlbum = onAlbum)
+                item(key = "tiles") { TileGrid(tiles = settings.shownTiles, onOpen = onOpen, columns = settings.homeColumns) }
+                for (section in settings.shownSections) {
+                    albumSection(
+                        key = section.name,
+                        title = titles.getValue(section),
+                        list = model.list(section),
+                        onSeeAll = { onOpen(Destination.AlbumList(section.list)) },
+                        onAlbum = onAlbum,
+                    )
+                }
                 if (model.unreachable) {
                     item(key = "unreachable") { ListMessage(stringResource(R.string.error_home)) }
                 }

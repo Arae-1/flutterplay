@@ -1,0 +1,188 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package local.arae.araeplay.data
+
+import androidx.datastore.preferences.core.MutablePreferences
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import local.arae.araeplay.navigation.Tab
+import local.arae.araeplay.ui.home.HomeSection
+import local.arae.araeplay.ui.home.Tile
+import local.arae.araeplay.ui.theme.ColorSource
+import local.arae.araeplay.ui.theme.CoverPixels
+import local.arae.araeplay.ui.theme.SeedPresets
+import local.arae.araeplay.ui.theme.ThemeSettings
+import local.arae.araeplay.ui.theme.ThemeMode
+
+/** The kind of colour source that the user chose. The seed colour is in [AppSettings.seedArgb]. */
+enum class ColorSourceKind { Wallpaper, Seed, AlbumArt }
+
+/** An item of a list that the user orders and switches on and off. */
+data class Choice<T>(val item: T, val on: Boolean)
+
+/** The chips of the full-screen player that the user can turn off. The chip of the queue position is always on. */
+data class ChipSettings(
+    val format: Boolean = true,
+    val output: Boolean = true,
+    val speed: Boolean = true,
+    val sleep: Boolean = true,
+)
+
+/**
+ * The settings of the app that DataStore keeps (ANDROID_ARCHITECTURE.md, section 9). The server profile and the playback state
+ * live in the core. The values are plain data, so a screen reads them from one flow.
+ */
+data class AppSettings(
+    val themeMode: ThemeMode = ThemeMode.System,
+    val pureBlack: Boolean = false,
+    val colorSource: ColorSourceKind = ColorSourceKind.Wallpaper,
+    val seedArgb: Int = SeedPresets.default,
+    /** All tabs in the order of the user. The tabs that are on show in the bar, and the others show in the More menu. */
+    val tabs: List<Choice<Tab>> = defaultTabs(),
+    val homeColumns: Int = DEFAULT_COLUMNS,
+    val homeTiles: List<Choice<Tile>> = defaultTiles(),
+    val homeSections: List<Choice<HomeSection>> = HomeSection.entries.map { Choice(it, true) },
+    val progressFill: Boolean = true,
+    val chips: ChipSettings = ChipSettings(),
+    /** The maximum bit rate of the streams in kilobits per second. 0 means the original file. */
+    val maxBitRate: Int = 0,
+    val cacheLimitMib: Int = DEFAULT_CACHE_MIB,
+    /** The app asked for the permission to show notifications. */
+    val notificationAsked: Boolean = false,
+) {
+    /** The theme of these settings. [cover] is the cover of the playing song, for the colour source "Album art". */
+    fun toThemeSettings(cover: CoverPixels?) = ThemeSettings(
+        mode = themeMode,
+        pureBlack = pureBlack,
+        source = when (colorSource) {
+            ColorSourceKind.Wallpaper -> ColorSource.Wallpaper
+            ColorSourceKind.Seed -> ColorSource.Seed(seedArgb)
+            ColorSourceKind.AlbumArt -> ColorSource.AlbumArt(cover)
+        },
+    )
+
+    /** The tabs of the bar, in order. */
+    val barTabs: List<Tab> get() = tabs.filter { it.on }.map { it.item }
+
+    /** The tabs of the More menu, in order. */
+    val hiddenTabs: List<Tab> get() = tabs.filterNot { it.on }.map { it.item }
+
+    val shownTiles: List<Tile> get() = homeTiles.filter { it.on }.map { it.item }
+
+    val shownSections: List<HomeSection> get() = homeSections.filter { it.on }.map { it.item }
+
+    /** The settings after a tab is switched. A switch that would leave the bar with fewer than 2 or more than 4 tabs does nothing. */
+    fun withTab(tab: Tab, on: Boolean): AppSettings {
+        val count = barTabs.size
+        if (on && count >= MAX_BAR_TABS || !on && count <= MIN_BAR_TABS) return this
+        return copy(tabs = tabs.map { if (it.item == tab) it.copy(on = on) else it })
+    }
+
+    companion object {
+        const val MIN_BAR_TABS = 2
+        const val MAX_BAR_TABS = 4
+        const val DEFAULT_COLUMNS = 3
+        val COLUMN_CHOICES = listOf(2, 3, 4)
+
+        /** The limits of the cover cache in MiB that the user can choose. */
+        val CACHE_CHOICES_MIB = listOf(64, 128, 256, 512, 1024)
+        const val DEFAULT_CACHE_MIB = 128
+
+        /** The maximum bit rates that the user can choose, in kilobits per second. 0 is the original file. */
+        val BIT_RATE_CHOICES = listOf(0, 320, 256, 192, 128, 96)
+
+        private val DEFAULT_BAR = listOf(Tab.Home, Tab.Library, Tab.Search, Tab.Queue)
+
+        fun defaultTabs(): List<Choice<Tab>> = (DEFAULT_BAR + (Tab.entries - DEFAULT_BAR.toSet())).map { Choice(it, it in DEFAULT_BAR) }
+
+        private val DEFAULT_TILES = listOf(Tile.Albums, Tile.Artists, Tile.Songs, Tile.Playlists, Tile.Favourites, Tile.Random)
+
+        fun defaultTiles(): List<Choice<Tile>> = Tile.entries.map { Choice(it, it in DEFAULT_TILES) }
+    }
+}
+
+/** How [AppSettings] maps to the keys of the preferences. A value that is missing or not valid gives the default. */
+internal object SettingsKeys {
+    private val themeMode = stringPreferencesKey("theme_mode")
+    private val pureBlack = booleanPreferencesKey("pure_black")
+    private val colorSource = stringPreferencesKey("color_source")
+    private val seed = intPreferencesKey("seed_argb")
+    private val tabs = stringPreferencesKey("bar_tabs")
+    private val columns = intPreferencesKey("home_columns")
+    private val tiles = stringPreferencesKey("home_tiles")
+    private val sections = stringPreferencesKey("home_sections")
+    private val progressFill = booleanPreferencesKey("progress_fill")
+    private val chipFormat = booleanPreferencesKey("chip_format")
+    private val chipOutput = booleanPreferencesKey("chip_output")
+    private val chipSpeed = booleanPreferencesKey("chip_speed")
+    private val chipSleep = booleanPreferencesKey("chip_sleep")
+    private val maxBitRate = intPreferencesKey("max_bit_rate")
+    private val cacheLimit = intPreferencesKey("cache_limit_mib")
+    private val notificationAsked = booleanPreferencesKey("notification_asked")
+
+    fun read(preferences: Preferences): AppSettings {
+        val defaults = AppSettings()
+        return AppSettings(
+            themeMode = preferences[themeMode].toEnum(defaults.themeMode),
+            pureBlack = preferences[pureBlack] ?: defaults.pureBlack,
+            colorSource = preferences[colorSource].toEnum(defaults.colorSource),
+            seedArgb = preferences[seed] ?: defaults.seedArgb,
+            tabs = decodeChoices(preferences[tabs], defaults.tabs),
+            homeColumns = preferences[columns]?.takeIf { it in AppSettings.COLUMN_CHOICES } ?: defaults.homeColumns,
+            homeTiles = decodeChoices(preferences[tiles], defaults.homeTiles),
+            homeSections = decodeChoices(preferences[sections], defaults.homeSections),
+            progressFill = preferences[progressFill] ?: defaults.progressFill,
+            chips = ChipSettings(
+                format = preferences[chipFormat] ?: true,
+                output = preferences[chipOutput] ?: true,
+                speed = preferences[chipSpeed] ?: true,
+                sleep = preferences[chipSleep] ?: true,
+            ),
+            maxBitRate = preferences[maxBitRate]?.takeIf { it in AppSettings.BIT_RATE_CHOICES } ?: defaults.maxBitRate,
+            cacheLimitMib = preferences[cacheLimit]?.takeIf { it in AppSettings.CACHE_CHOICES_MIB } ?: defaults.cacheLimitMib,
+            notificationAsked = preferences[notificationAsked] ?: defaults.notificationAsked,
+        )
+    }
+
+    fun write(preferences: MutablePreferences, settings: AppSettings) {
+        preferences[themeMode] = settings.themeMode.name
+        preferences[pureBlack] = settings.pureBlack
+        preferences[colorSource] = settings.colorSource.name
+        preferences[seed] = settings.seedArgb
+        preferences[tabs] = encodeChoices(settings.tabs)
+        preferences[columns] = settings.homeColumns
+        preferences[tiles] = encodeChoices(settings.homeTiles)
+        preferences[sections] = encodeChoices(settings.homeSections)
+        preferences[progressFill] = settings.progressFill
+        preferences[chipFormat] = settings.chips.format
+        preferences[chipOutput] = settings.chips.output
+        preferences[chipSpeed] = settings.chips.speed
+        preferences[chipSleep] = settings.chips.sleep
+        preferences[maxBitRate] = settings.maxBitRate
+        preferences[cacheLimit] = settings.cacheLimitMib
+        preferences[notificationAsked] = settings.notificationAsked
+    }
+
+    private inline fun <reified E : Enum<E>> String?.toEnum(default: E): E =
+        enumValues<E>().firstOrNull { it.name == this } ?: default
+}
+
+/** The text of an ordered list: the names of the items in order, each with `:1` (on) or `:0` (off), separated by commas. */
+internal fun <T : Enum<T>> encodeChoices(choices: List<Choice<T>>): String =
+    choices.joinToString(",") { "${it.item.name}:${if (it.on) 1 else 0}" }
+
+/**
+ * The list of a text. An item that the text does not name (a new item of a later version) follows at the end with the state of
+ * the default. A name that no item has is dropped.
+ */
+internal fun <T : Enum<T>> decodeChoices(text: String?, defaults: List<Choice<T>>): List<Choice<T>> {
+    if (text == null) return defaults
+    val byName = defaults.associateBy { it.item.name }
+    val read = text.split(',').mapNotNull { part ->
+        val name = part.substringBefore(':')
+        val default = byName[name] ?: return@mapNotNull null
+        Choice(default.item, part.substringAfter(':', "") != "0")
+    }.distinctBy { it.item }
+    return read + defaults.filter { default -> read.none { it.item == default.item } }
+}

@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import local.arae.araeplay.R
+import local.arae.araeplay.data.AppSettings
 import local.arae.araeplay.data.CoreSession
 import local.arae.araeplay.core.AlbumRow
 import local.arae.araeplay.core.MarkKind
@@ -71,6 +72,9 @@ val LocalBottomInset = compositionLocalOf { 0.dp }
 
 /** The core of the app. The root of the app sets it. */
 val LocalCore = staticCompositionLocalOf<CoreSession> { error("The root of the app sets the core.") }
+
+/** The settings of the app. The root of the app sets them, and a change shows in every screen at once. */
+val LocalSettings = compositionLocalOf { AppSettings() }
 
 /** True while the core reads the library from the server. A list that is empty then is not empty for good. */
 @Composable

@@ -47,6 +47,8 @@ class PlaybackTest {
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().let {
             it.uiAutomation.grantRuntimePermission(it.targetContext.packageName, "android.permission.POST_NOTIFICATIONS")
         }
+        // An interrupted run leaves songs starred on the server. The sync reads the marks, so the reset comes first.
+        FakeServerSession.control("""{"starredIds":[]}""")
         FakeServerSession.signInAndSync()
         scenario = ActivityScenario.launch(MainActivity::class.java)
         waitForText("Albums")

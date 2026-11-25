@@ -24,9 +24,6 @@ enum class Tab(
     ;
 
     companion object {
-        /** The tabs in the bar by default. The other tabs are in the More menu. */
-        val defaultBar = listOf(Home, Library, Search, Queue)
-
         /** The tab of a destination, or `null` for a screen that opens above a tab. */
         fun ofDestination(destination: Destination): Tab? = entries.firstOrNull { it.destination == destination }
 

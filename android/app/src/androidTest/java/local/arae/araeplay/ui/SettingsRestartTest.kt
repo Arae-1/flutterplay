@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package local.arae.araeplay.ui
+
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import local.arae.araeplay.AraeplayApplication
+import local.arae.araeplay.MainActivity
+import local.arae.araeplay.data.ColorSourceKind
+import local.arae.araeplay.data.FakeServerSession
+import local.arae.araeplay.navigation.Tab
+import local.arae.araeplay.ui.home.Tile
+import local.arae.araeplay.ui.settings.swatchTag
+import local.arae.araeplay.ui.theme.SeedPresets
+import local.arae.araeplay.ui.theme.ThemeMode
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeNotNull
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * The settings survive a restart of the app. One process cannot restart itself, so the test has two phases that
+ * `tools/mobile/check-settings-restart.sh` runs one after the other, with `adb shell am force-stop` between them:
+ * `-e phase write` changes the settings through the screens, and `-e phase check` runs in the new process and checks them.
+ * The test is skipped without the argument `phase`.
+ */
+@RunWith(AndroidJUnit4::class)
+class SettingsRestartTest {
+    @get:Rule
+    val compose = createEmptyComposeRule()
+
+    private val phase get() = InstrumentationRegistry.getArguments().getString("phase")
+    private val app get() = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as AraeplayApplication
+    private val settings get() = app.settings.settings.value!!
+
+    private fun shown(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+
+    private fun waitForText(text: String) = compose.waitUntil(WAIT_MS) { shown(text) }
+
+    private fun click(text: String) {
+        waitForText(text)
+        compose.onAllNodesWithText(text)[0].performClick()
+    }
+
+    private fun clickTag(tag: String) {
+        compose.waitUntil(WAIT_MS) { compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag(tag).performScrollTo().performClick()
+    }
+
+    private fun back() {
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithContentDescription("Back").fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodesWithContentDescription("Back")[0].performClick()
+    }
+
+    @Test
+    fun write() {
+        assumeNotNull(FakeServerSession.serverUrl)
+        assumeTrue(phase == "write")
+        FakeServerSession.signInAndSync()
+        ActivityScenario.launch(MainActivity::class.java)
+        waitForText("Albums")
+        compose.onAllNodesWithContentDescription("Settings")[0].performClick()
+        click("Home grid")
+        clickTag("columns-4")
+        clickTag("switch-Artists")
+        back()
+        click("Bottom bar")
+        clickTag("switch-Queue")
+        clickTag("switch-Playlists")
+        click("Progress fill")
+        back()
+        click("Appearance")
+        clickTag("mode-Dark")
+        clickTag(swatchTag(4))
+        compose.waitUntil(WAIT_MS) {
+            val saved = settings
+            saved.homeColumns == 4 && Tile.Artists !in saved.shownTiles && Tab.Playlists in saved.barTabs && Tab.Queue !in saved.barTabs &&
+                !saved.progressFill && saved.themeMode == ThemeMode.Dark && saved.colorSource == ColorSourceKind.Seed
+        }
+    }
+
+    @Test
+    fun check() {
+        assumeNotNull(FakeServerSession.serverUrl)
+        assumeTrue(phase == "check")
+        try {
+            ActivityScenario.launch(MainActivity::class.java)
+            waitForText("Albums")
+            val saved = settings
+            assertEquals(4, saved.homeColumns)
+            assertFalse(Tile.Artists in saved.shownTiles)
+            assertEquals(listOf(Tab.Home, Tab.Library, Tab.Search, Tab.Playlists), saved.barTabs)
+            assertFalse(saved.progressFill)
+            assertEquals(ThemeMode.Dark, saved.themeMode)
+            assertEquals(ColorSourceKind.Seed, saved.colorSource)
+            assertEquals(SeedPresets.all[4], saved.seedArgb)
+            // The screens use the saved values: no tile "Artists", four columns, and the bar has Playlists and no Queue.
+            assertFalse(shown("Artists"))
+            val albumsX = compose.onNodeWithText("Albums").fetchSemanticsNode().positionInRoot.x
+            val randomX = compose.onNodeWithText("Random").fetchSemanticsNode().positionInRoot.x
+            assertEquals(albumsX, randomX, 1f)
+            compose.waitUntil(WAIT_MS) { compose.onAllNodesWithContentDescription("Playlists").fetchSemanticsNodes().isNotEmpty() }
+            assertTrue(compose.onAllNodesWithContentDescription("Queue").fetchSemanticsNodes().isEmpty())
+        } finally {
+            FakeServerSession.resetSettings()
+            FakeServerSession.forget()
+        }
+    }
+
+    private companion object {
+        const val WAIT_MS = 60_000L
+    }
+}

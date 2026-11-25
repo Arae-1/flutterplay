@@ -9,18 +9,11 @@ import androidx.annotation.OptIn
 import androidx.media3.common.util.BitmapLoader
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
-import coil3.SingletonImageLoader
-import coil3.request.ErrorResult
-import coil3.request.ImageRequest
-import coil3.request.SuccessResult
-import coil3.request.allowHardware
-import coil3.toBitmap
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.guava.future
 import local.arae.araeplay.data.CoreSession
-import local.arae.araeplay.ui.common.coverCacheKey
-import local.arae.araeplay.ui.common.coverServerKey
+import local.arae.araeplay.ui.common.loadCoverBitmap
 
 /**
  * Gives the cover of the song to the media session. The metadata holds a cover address with the id of the cover only
@@ -42,19 +35,7 @@ class CoverBitmapLoader(
 
     override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> = scope.future {
         check(uri.scheme == COVER_URI_SCHEME) { "The address is not a cover address." }
-        val coverId = uri.schemeSpecificPart
-        val key = coverCacheKey(core.session.value.coverServerKey(), coverId, COVER_SIZE_PX)
-        val request = ImageRequest.Builder(context)
-            .data(core.library.coverUrl(coverId, COVER_SIZE_PX))
-            .memoryCacheKey(key)
-            .diskCacheKey(key)
-            .allowHardware(false)
-            .build()
-        when (val result = SingletonImageLoader.get(context).execute(request)) {
-            is SuccessResult -> result.image.toBitmap()
-            // The message of the error can hold the address, so the error does not go on.
-            is ErrorResult -> error("The cover did not load: ${result.throwable.javaClass.simpleName}.")
-        }
+        loadCoverBitmap(context, core, uri.schemeSpecificPart, COVER_SIZE_PX)
     }
 
     private companion object {

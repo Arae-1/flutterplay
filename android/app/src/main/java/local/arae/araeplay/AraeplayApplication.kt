@@ -8,10 +8,20 @@ import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.disk.DiskCache
 import coil3.disk.directory
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import local.arae.araeplay.core.AppPaths
 import local.arae.araeplay.data.CoreSession
 import local.arae.araeplay.data.KeystoreSecretStore
+import local.arae.araeplay.data.SettingsRepository
 import local.arae.araeplay.network.createHttpClient
 import local.arae.araeplay.playback.CoreSessionPlayer
 import local.arae.araeplay.playback.ExoAudioPlayer
@@ -41,6 +51,23 @@ class AraeplayApplication : Application(), SingletonImageLoader.Factory {
     /** The platform token of the media session while the `PlaybackService` runs, else null. The output switcher needs it. Main thread only. */
     var playbackSessionToken: MediaSession.Token? = null
 
+    /** The settings of the app (DataStore). The core keeps the server profile and the playback state. */
+    lateinit var settings: SettingsRepository
+        private set
+
+    /**
+     * The disk cache of the covers. The size limit comes from the settings when the cache is built, so a new limit applies at the next
+     * start of the app: the limit of a built cache cannot change (`DiskCache.maxSize` is read only).
+     */
+    val coverCache: DiskCache by lazy {
+        // The settings file is small. The wait is short, and the cache is built once.
+        val limitMib = runBlocking { settings.settings.filterNotNull().first().cacheLimitMib }
+        DiskCache.Builder()
+            .directory(cacheDir.resolve("covers"))
+            .maxSizeBytes(limitMib * BYTES_PER_MIB)
+            .build()
+    }
+
     /** The OkHttp client of the app, with the rule for plain HTTP. */
     val httpClient by lazy { createHttpClient(core.requestPolicy) }
 
@@ -60,21 +87,21 @@ class AraeplayApplication : Application(), SingletonImageLoader.Factory {
             onEngineChoice = { playing -> if (playing) core.library.resume() else core.library.pause() },
         )
         core = CoreSession(paths, KeystoreSecretStore(noBackupFilesDir.resolve("secrets")), audio)
+        settings = SettingsRepository(this)
+        // The core does not keep the maximum bit rate. The app sends the saved value at the start and at each change.
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+            settings.settings.filterNotNull().map { it.maxBitRate }.distinctUntilChanged().collect { core.library.setMaxStreamBitRate(it) }
+        }
     }
 
     /** The covers go through [httpClient], so the rule for plain HTTP applies to them. The cache has covers only. */
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
             .components { add(OkHttpNetworkFetcherFactory(callFactory = { httpClient })) }
-            .diskCache {
-                DiskCache.Builder()
-                    .directory(cacheDir.resolve("covers"))
-                    .maxSizeBytes(COVER_CACHE_BYTES)
-                    .build()
-            }
+            .diskCache { coverCache }
             .build()
 
     private companion object {
-        const val COVER_CACHE_BYTES = 128L * 1024 * 1024
+        const val BYTES_PER_MIB = 1024L * 1024L
     }
 }

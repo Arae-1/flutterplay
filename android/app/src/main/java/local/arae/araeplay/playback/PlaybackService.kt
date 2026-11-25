@@ -55,11 +55,13 @@ class PlaybackService : MediaSessionService() {
                 .also { it.setSmallIcon(R.drawable.ic_music_note) },
         )
         app.playbackSessionToken = newSession.platformToken
+        setListener(StartListener())
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     override fun onDestroy() {
+        clearListener()
         app.playbackSessionToken = null
         // The release removes the session from the player. It does not release the player: the Application owns it.
         session?.release()
@@ -80,6 +82,17 @@ class PlaybackService : MediaSessionService() {
         app.core.library.pause()
         app.core.library.queueClear()
         pauseAllPlayersAndStopSelf()
+    }
+
+    /**
+     * The system refused the foreground state (`ForegroundServiceStartNotAllowedException`): the app was in the background when the
+     * playback needed it. Without the foreground state the service has no notification and the system can end the process, so the
+     * playback stops. The user starts it again from the app, which starts the service from the foreground.
+     */
+    private inner class StartListener : MediaSessionService.Listener {
+        override fun onForegroundServiceStartNotAllowedException() {
+            pauseAllPlayersAndStopSelf()
+        }
     }
 
     private inner class SessionCallback : MediaSession.Callback {

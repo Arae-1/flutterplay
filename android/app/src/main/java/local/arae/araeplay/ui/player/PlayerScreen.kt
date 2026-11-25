@@ -75,8 +75,10 @@ import local.arae.araeplay.core.RepeatView
 import local.arae.araeplay.core.SleepModeView
 import local.arae.araeplay.core.SleepView
 import local.arae.araeplay.core.StreamView
+import local.arae.araeplay.core.streamIsTranscoded
 import local.arae.araeplay.data.CoreSession
 import local.arae.araeplay.playback.rememberOutputDevice
+import local.arae.araeplay.ui.common.LocalSettings
 import local.arae.araeplay.ui.common.CoverImage
 import local.arae.araeplay.ui.common.formatDuration
 
@@ -554,6 +556,7 @@ private fun Chips(
     sleep: SleepView?,
     onQueue: () -> Unit,
 ) {
+    val settings = LocalSettings.current
     val (outputName, showSwitcher) = rememberOutputDevice()
     var speedOpen by remember { mutableStateOf(false) }
     var sleepOpen by remember { mutableStateOf(false) }
@@ -574,18 +577,28 @@ private fun Chips(
             .horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        formatText(row, stream)?.let { text ->
-            PlayerChip(icon = null, text = text, onClick = null)
+        if (settings.chips.format) {
+            val transcoded = stream.isTranscodedFor(row, settings.maxBitRate)
+            formatText(row, stream, transcoded)?.let { text ->
+                val colors = MaterialTheme.colorScheme
+                PlayerChip(
+                    icon = null,
+                    text = text,
+                    onClick = null,
+                    container = if (transcoded) colors.tertiaryContainer else colors.surfaceContainerHighest,
+                    content = if (transcoded) colors.onTertiaryContainer else colors.onSurface,
+                )
+            }
         }
         PlayerChip(
             icon = R.drawable.ic_queue_music,
             text = stringResource(R.string.player_queue_position, index + 1, queueSize),
             onClick = onQueue,
         )
-        outputName.value?.let { name ->
+        outputName.value?.takeIf { settings.chips.output }?.let { name ->
             PlayerChip(icon = R.drawable.ic_headphones, text = name, onClick = { showSwitcher() })
         }
-        Box {
+        if (settings.chips.speed) Box {
             PlayerChip(
                 icon = R.drawable.ic_speed,
                 text = stringResource(R.string.player_speed, "%.1f".format(speed)),
@@ -603,7 +616,7 @@ private fun Chips(
                 }
             }
         }
-        Box {
+        if (settings.chips.sleep) Box {
             PlayerChip(icon = R.drawable.ic_bedtime, text = sleepText(sleep), onClick = { sleepOpen = true })
             DropdownMenu(expanded = sleepOpen, onDismissRequest = { sleepOpen = false }) {
                 DropdownMenuItem(
@@ -651,31 +664,47 @@ private fun sleepText(sleep: SleepView?): String = when (sleep?.mode) {
 }
 
 @Composable
-private fun PlayerChip(@DrawableRes icon: Int?, text: String, onClick: (() -> Unit)?) {
-    val colors = MaterialTheme.colorScheme
+private fun PlayerChip(
+    @DrawableRes icon: Int?,
+    text: String,
+    onClick: (() -> Unit)?,
+    container: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
+    content: Color = MaterialTheme.colorScheme.onSurface,
+) {
     val modifier = Modifier.height(ChipHeight)
-    val content: @Composable () -> Unit = {
+    val body: @Composable () -> Unit = {
         Row(
             modifier = Modifier.padding(horizontal = 12.dp).height(ChipHeight),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (icon != null) Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(18.dp), tint = colors.onSurface)
-            Text(text = text, style = MaterialTheme.typography.labelMedium, color = colors.onSurface, maxLines = 1)
+            if (icon != null) Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(18.dp), tint = content)
+            Text(text = text, style = MaterialTheme.typography.labelMedium, color = content, maxLines = 1)
         }
     }
     if (onClick == null) {
-        Surface(modifier = modifier, shape = RoundedCornerShape(10.dp), color = colors.surfaceContainerHighest, content = content)
+        Surface(modifier = modifier, shape = RoundedCornerShape(10.dp), color = container, content = body)
     } else {
-        Surface(onClick = onClick, modifier = modifier, shape = RoundedCornerShape(10.dp), color = colors.surfaceContainerHighest, content = content)
+        Surface(onClick = onClick, modifier = modifier, shape = RoundedCornerShape(10.dp), color = container, content = body)
     }
 }
 
 private val LosslessSuffixes = setOf("FLAC", "WAV", "ALAC", "AIFF", "APE", "WV")
 
-/** The format chip, for example "FLAC 44.1 kHz" or "MP3 320 kbps". It is null when nothing is known. */
+/** True when the server transcodes the song for the limit. The rule is the one of the core. */
+private fun StreamView.isTranscodedFor(row: QueueRow, maxBitRate: Int): Boolean =
+    streamIsTranscoded(row.bitRate, maxBitRate) && codec.isNotEmpty()
+
+/**
+ * The format chip, for example "FLAC 44.1 kHz" or "MP3 320 kbps". A transcoded stream shows the format that the server sends and
+ * the note "(transcoded)", for example "Opus 128 kbps (transcoded)". It is null when nothing is known.
+ */
 @Composable
-private fun formatText(row: QueueRow, stream: StreamView): String? {
+private fun formatText(row: QueueRow, stream: StreamView, transcoded: Boolean): String? {
+    if (transcoded) {
+        val name = if (stream.codec == "opus") "Opus" else stream.codec.uppercase()
+        return stringResource(R.string.player_format_transcoded, name, (stream.bitRate + 500) / 1000)
+    }
     val name = row.suffix.ifEmpty { stream.codec }.uppercase()
     if (name.isEmpty()) return null
     val detail = if (name in LosslessSuffixes) {
