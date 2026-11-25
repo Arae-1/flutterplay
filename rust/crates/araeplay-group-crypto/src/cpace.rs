@@ -45,28 +45,49 @@ fn sha512(input: &[u8]) -> Zeroizing<[u8; HASH_SIZE]> {
     hash
 }
 
-/// Draft Appendix A.1.1: the LEB128 encoding of the length, followed by the data.
-pub fn prepend_len(data: &[u8]) -> Vec<u8> {
-    let mut result = Vec::with_capacity(data.len() + 10);
-    let mut length = data.len() as u64;
+fn leb128_len(mut len: usize) -> usize {
+    let mut count = 1;
+    while len >= 0x80 {
+        len >>= 7;
+        count += 1;
+    }
+    count
+}
+
+fn write_leb128(out: &mut Vec<u8>, mut len: usize) {
     loop {
-        let mut byte = (length & 0x7f) as u8;
-        length >>= 7;
-        if length != 0 {
+        let mut byte = (len & 0x7f) as u8;
+        len >>= 7;
+        if len != 0 {
             byte |= 0x80;
         }
-        result.push(byte);
-        if length == 0 {
+        out.push(byte);
+        if len == 0 {
             break;
         }
     }
-    result.extend_from_slice(data);
+}
+
+fn push_len_prefixed(out: &mut Vec<u8>, data: &[u8]) {
+    write_leb128(out, data.len());
+    out.extend_from_slice(data);
+}
+
+/// Draft Appendix A.1.1: the LEB128 encoding of the length, followed by the data.
+pub fn prepend_len(data: &[u8]) -> Vec<u8> {
+    let mut result = Vec::with_capacity(leb128_len(data.len()) + data.len());
+    push_len_prefixed(&mut result, data);
     result
 }
 
 /// Draft Appendix A.1.3: the concatenation of [`prepend_len`] of all fields.
 pub fn lv_cat(fields: &[&[u8]]) -> Vec<u8> {
-    fields.iter().flat_map(|field| prepend_len(field)).collect()
+    let total: usize = fields.iter().map(|f| leb128_len(f.len()) + f.len()).sum();
+    let mut result = Vec::with_capacity(total);
+    for field in fields {
+        push_len_prefixed(&mut result, field);
+    }
+    result
 }
 
 /// Draft Appendix A.2, with zero padding up to the first hash block.
@@ -77,24 +98,34 @@ pub fn generator_string(
     sid: &[u8],
     s_in_bytes: usize,
 ) -> Vec<u8> {
-    let used = prepend_len(prs).len() + prepend_len(dsi).len();
+    let used = leb128_len(dsi.len()) + dsi.len() + leb128_len(prs.len()) + prs.len();
     let padding = s_in_bytes.saturating_sub(1).saturating_sub(used);
-    let zeros = vec![0u8; padding];
-    lv_cat(&[dsi, prs, &zeros, ci, sid])
+    let total = used
+        + leb128_len(padding)
+        + padding
+        + leb128_len(ci.len())
+        + ci.len()
+        + leb128_len(sid.len())
+        + sid.len();
+    let mut result = Vec::with_capacity(total);
+    push_len_prefixed(&mut result, dsi);
+    push_len_prefixed(&mut result, prs);
+    write_leb128(&mut result, padding);
+    result.resize(result.len() + padding, 0);
+    push_len_prefixed(&mut result, ci);
+    push_len_prefixed(&mut result, sid);
+    result
 }
 
 /// Draft Appendix A.3.4, the transcript of the initiator-responder setting.
 pub fn transcript_ir(ya: &[u8], ada: &[u8], yb: &[u8], adb: &[u8]) -> Vec<u8> {
-    let mut result = lv_cat(&[ya, ada]);
-    result.extend_from_slice(&lv_cat(&[yb, adb]));
-    result
+    lv_cat(&[ya, ada, yb, adb])
 }
 
 /// Draft section 8.3 with the group ristretto255 and SHA-512: the generator `g` of the password.
 pub fn calculate_generator(prs: &[u8], ci: &[u8], sid: &[u8]) -> [u8; POINT_SIZE] {
-    let mut input = generator_string(DSI, prs, ci, sid, HASH_BLOCK_SIZE);
+    let input = Zeroizing::new(generator_string(DSI, prs, ci, sid, HASH_BLOCK_SIZE));
     let hash = sha512(&input);
-    input.zeroize();
     RistrettoPoint::from_uniform_bytes(&hash)
         .compress()
         .to_bytes()
@@ -136,22 +167,29 @@ pub fn intermediate_session_key(
     k: &[u8],
     transcript: &[u8],
 ) -> Zeroizing<[u8; HASH_SIZE]> {
-    let mut input = lv_cat(&[DSI_ISK, sid, k]);
+    let prefix_len: usize = [DSI_ISK, sid, k]
+        .iter()
+        .map(|f| leb128_len(f.len()) + f.len())
+        .sum();
+    let mut input = Zeroizing::new(Vec::with_capacity(prefix_len + transcript.len()));
+    for field in [DSI_ISK, sid, k] {
+        push_len_prefixed(&mut input, field);
+    }
     input.extend_from_slice(transcript);
-    let isk = sha512(&input);
-    input.zeroize();
-    isk
+    sha512(&input)
 }
 
 /// Draft section 10.4: `mac_key = H(b"CPaceMac" || sid || ISK)`.
-pub fn mac_key(sid: &[u8], isk: &[u8]) -> Zeroizing<[u8; HASH_SIZE]> {
-    let mut input = Vec::with_capacity(MAC_LABEL.len() + sid.len() + isk.len());
+/// Return `None` when `sid` is not [`SID_SIZE`] bytes.
+pub fn mac_key(sid: &[u8], isk: &[u8]) -> Option<Zeroizing<[u8; HASH_SIZE]>> {
+    if sid.len() != SID_SIZE {
+        return None;
+    }
+    let mut input = Zeroizing::new(Vec::with_capacity(MAC_LABEL.len() + sid.len() + isk.len()));
     input.extend_from_slice(MAC_LABEL);
     input.extend_from_slice(sid);
     input.extend_from_slice(isk);
-    let key = sha512(&input);
-    input.zeroize();
-    key
+    Some(sha512(&input))
 }
 
 /// Draft section 10.4: `HMAC-SHA512(mac_key, lv_cat(Y, AD))`.
@@ -168,18 +206,26 @@ pub fn confirmation_tag(mac_key: &[u8], point: &[u8], ad: &[u8]) -> [u8; TAG_SIZ
     tag
 }
 
-/// `DESIGN.md` section 6.5: HKDF-SHA512 with salt `sid`, one 32-byte key for each direction.
-/// Return `None` when the key derivation fails.
-pub fn derive_session_keys(sid: &[u8], isk: &[u8]) -> Option<SessionKeys> {
+/// Derive session keys directly into `keys`, wiping `keys` on failure.
+pub(crate) fn derive_session_keys_into(sid: &[u8], isk: &[u8], keys: &mut SessionKeys) -> bool {
     let hkdf = Hkdf::<Sha512>::new(Some(sid), isk);
-    let mut keys = SessionKeys::default();
     let ok = hkdf
         .expand(GUEST_TO_HOST_LABEL, &mut keys.guest_to_host)
         .is_ok()
         && hkdf
             .expand(HOST_TO_GUEST_LABEL, &mut keys.host_to_guest)
             .is_ok();
-    ok.then_some(keys)
+    if !ok {
+        keys.wipe();
+    }
+    ok
+}
+
+/// `DESIGN.md` section 6.5: HKDF-SHA512 with salt `sid`, one 32-byte key for each direction.
+/// Return `None` when the key derivation fails.
+pub fn derive_session_keys(sid: &[u8], isk: &[u8]) -> Option<SessionKeys> {
+    let mut keys = SessionKeys::default();
+    derive_session_keys_into(sid, isk, &mut keys).then_some(keys)
 }
 
 #[cfg(test)]

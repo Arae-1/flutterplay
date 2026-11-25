@@ -6,6 +6,7 @@
 //! After a failure the channel refuses all calls. The caller shall close the connection.
 
 use chacha20poly1305::{AeadInOut, KeyInit, XChaCha20Poly1305, XNonce};
+use zeroize::Zeroize;
 
 use crate::cpace::{self, PROTOCOL_VERSION};
 use crate::session_keys::{GroupRole, SessionKeys};
@@ -36,6 +37,7 @@ pub struct AeadChannel {
     receive_counter: u64,
     send_associated_data: Vec<u8>,
     receive_associated_data: Vec<u8>,
+    send_failed: bool,
     failed: bool,
 }
 
@@ -54,6 +56,7 @@ impl AeadChannel {
             receive_counter: 0,
             send_associated_data: associated_data(send_label),
             receive_associated_data: associated_data(receive_label),
+            send_failed: false,
             failed: false,
         }
     }
@@ -74,6 +77,13 @@ impl AeadChannel {
         }
     }
 
+    fn send_key_mut(&mut self) -> &mut [u8; SessionKeys::KEY_SIZE] {
+        match self.role {
+            GroupRole::Guest => &mut self.keys.guest_to_host,
+            GroupRole::Host => &mut self.keys.host_to_guest,
+        }
+    }
+
     fn receive_key(&self) -> &[u8; SessionKeys::KEY_SIZE] {
         match self.role {
             GroupRole::Guest => &self.keys.host_to_guest,
@@ -82,10 +92,14 @@ impl AeadChannel {
     }
 
     /// Encrypt one message. The result is `ciphertext || tag(16)`.
-    /// Return `None` when the channel has failed or the counter limit is reached.
+    /// Return `None` when the channel has failed or the send counter limit is reached.
+    /// Reaching the send counter limit fails only the send direction and keeps the receive key.
     pub fn seal(&mut self, plaintext: &[u8]) -> Option<Vec<u8>> {
-        if self.failed || self.send_counter >= COUNTER_LIMIT {
-            self.fail();
+        if self.failed || self.send_failed {
+            return None;
+        }
+        if self.send_counter >= COUNTER_LIMIT {
+            self.fail_send();
             return None;
         }
         let cipher = XChaCha20Poly1305::new(self.send_key().into());
@@ -133,7 +147,13 @@ impl AeadChannel {
         self.failed
     }
 
+    fn fail_send(&mut self) {
+        self.send_failed = true;
+        self.send_key_mut().zeroize();
+    }
+
     fn fail(&mut self) {
+        self.send_failed = true;
         self.failed = true;
         self.keys.wipe();
     }

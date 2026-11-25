@@ -254,7 +254,17 @@ fn sender_stops_at_counter_limit() {
     let last = pair.guest.seal(b"last").unwrap();
     assert_eq!(pair.host.open(&last), Some(b"last".to_vec()));
     assert!(pair.guest.seal(b"too many").is_none());
-    assert!(pair.guest.has_failed());
+    // Counter limit on seal fails only the send direction and keeps the receive key intact.
+    assert!(!pair.guest.has_failed());
+    assert!(pair.guest.keys.guest_to_host.iter().all(|&b| b == 0));
+    assert!(pair.guest.keys.host_to_guest.iter().any(|&b| b != 0));
+    assert!(pair.guest.seal(b"still refused").is_none());
+
+    let reply = pair.host.seal(b"receive still works").unwrap();
+    assert_eq!(
+        pair.guest.open(&reply),
+        Some(b"receive still works".to_vec())
+    );
 }
 
 #[test]

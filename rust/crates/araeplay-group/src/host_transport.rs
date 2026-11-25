@@ -118,6 +118,7 @@ struct ActiveHandshake {
     conn_id: u64,
     peer_addr: SocketAddr,
     step: Step,
+    reached_peer_message: bool,
     guest_id: Vec<u8>,
     session: Option<CpaceSession>,
     out_tx: mpsc::UnboundedSender<OutboundCmd>,
@@ -203,6 +204,10 @@ impl HostInner {
     }
 
     fn fail_handshake(&mut self, close_code: u16, reason: &str) {
+        let count_attempt = self
+            .handshake
+            .as_ref()
+            .is_some_and(|h| h.reached_peer_message);
         if let Some(handshake) = &self.handshake {
             group_warn(&format!(
                 "Host: the handshake with {} failed at the stage {} - {} - close code {}",
@@ -213,7 +218,9 @@ impl HostInner {
             ));
         }
         self.abort_handshake(close_code, reason);
-        self.register_failed_attempt();
+        if count_attempt {
+            self.register_failed_attempt();
+        }
     }
 
     fn register_failed_attempt(&mut self) {
@@ -545,6 +552,7 @@ fn spawn_connection(inner: Arc<Mutex<HostInner>>, stream: TcpStream, peer_addr: 
                     conn_id,
                     peer_addr,
                     step: Step::WaitJoin,
+                    reached_peer_message: false,
                     guest_id: Vec::new(),
                     session: None,
                     out_tx: out_tx.clone(),
@@ -800,6 +808,7 @@ fn handle_pake(guard: &mut HostInner, body: &[u8]) {
         guard.fail_handshake(CloseCode::HandshakeFailed as u16, "bad key exchange");
         return;
     };
+    handshake.reached_peer_message = true;
     if session.process_peer_message(body).is_err() {
         guard.fail_handshake(CloseCode::HandshakeFailed as u16, "bad key exchange");
         return;
@@ -985,12 +994,17 @@ fn on_socket_disconnected(
         group_warn(&format!(
             "Host: the guest {peer_addr} left at the stage {stage} - close code {code_val}, reason \"{close_reason}\"; socket error: {socket_error}"
         ));
-        if let Some(mut handshake) = guard.handshake.take()
-            && let Some(handle) = handshake.timeout_handle.take()
-        {
-            handle.abort();
+        let count_attempt = if let Some(mut handshake) = guard.handshake.take() {
+            if let Some(handle) = handshake.timeout_handle.take() {
+                handle.abort();
+            }
+            handshake.reached_peer_message
+        } else {
+            false
+        };
+        if count_attempt {
+            guard.register_failed_attempt();
         }
-        guard.register_failed_attempt();
         return;
     }
     if let Some(id) = guard.member_by_conn(conn_id) {

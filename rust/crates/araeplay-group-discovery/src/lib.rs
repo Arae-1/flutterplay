@@ -7,7 +7,7 @@ pub mod browser;
 pub mod mdns;
 pub mod record;
 
-pub use advertiser::{AdvertiserConfig, GroupAdvertiser};
+pub use advertiser::{AdvertiseError, AdvertiserConfig, GroupAdvertiser};
 pub use browser::{Availability, BrowserChange, BrowserEntry, GroupBrowser};
 pub use record::{
     GroupRecord, MAX_ENTRY_BYTES, MAX_NAME_BYTES, MDNS_SERVICE_TYPE, RECORD_VERSION, SERVICE_TYPE,

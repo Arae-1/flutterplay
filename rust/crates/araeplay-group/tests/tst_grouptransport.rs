@@ -423,6 +423,7 @@ async fn join_and_exchange_messages() {
     );
 
     assert!(!host.send(id + 100, 1, b"nobody"));
+    assert!(!host.send(id, 1, &vec![b'x'; MAX_PAYLOAD_SIZE + 1]));
     assert!(!guest.send(1, &vec![b'x'; MAX_PAYLOAD_SIZE + 1]));
 }
 
@@ -648,7 +649,7 @@ async fn silent_client_runs_into_the_timeout() {
         raw.wait_closed().await,
         Some(CloseCode::HandshakeTimeout as u16)
     );
-    assert_eq!(host.failed_attempts(), 1);
+    assert_eq!(host.failed_attempts(), 0);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -862,7 +863,7 @@ async fn text_frame_closes_the_connection() {
     let raw = RawGuest::open(host.port()).await;
     raw.send_text("join");
     assert_eq!(raw.wait_closed().await, Some(1003));
-    assert_eq!(host.failed_attempts(), 1);
+    assert_eq!(host.failed_attempts(), 0);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -881,7 +882,7 @@ async fn host_refuses_a_wrong_protocol_version() {
         raw.wait_closed().await,
         Some(CloseCode::VersionMismatch as u16)
     );
-    assert_eq!(host.failed_attempts(), 1);
+    assert_eq!(host.failed_attempts(), 0);
     assert_eq!(host.member_count(), 0);
 }
 
@@ -970,7 +971,7 @@ async fn rotating_the_key_ends_a_running_handshake_without_count() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn five_mixed_pre_pake_failures_rotate_the_key_and_reset_counter() {
+async fn pre_pake_failures_do_not_count_or_rotate_the_key() {
     let host = GroupHostTransport::new(HostTransportConfig {
         handshake_timeout_ms: 150,
         ..HostTransportConfig::default()
@@ -978,10 +979,9 @@ async fn five_mixed_pre_pake_failures_rotate_the_key_and_reset_counter() {
     .expect("host");
     host.listen(localhost_addr(0)).expect("listen");
     let old_key = host.join_key();
-    let mut host_rx = host.subscribe();
 
-    // 2 wrong protocol versions.
-    for i in 1..=2 {
+    // Wrong protocol versions before PAKE do not count.
+    for _ in 0..3 {
         let raw = RawGuest::open(host.port()).await;
         raw.send_handshake(
             HandshakeType::Join,
@@ -994,6 +994,70 @@ async fn five_mixed_pre_pake_failures_rotate_the_key_and_reset_counter() {
             raw.wait_closed().await,
             Some(CloseCode::VersionMismatch as u16)
         );
+    }
+
+    // Silent timeouts before PAKE (both WaitJoin and WaitPake) do not count.
+    for _ in 0..2 {
+        let raw = RawGuest::open(host.port()).await;
+        assert_eq!(
+            raw.wait_closed().await,
+            Some(CloseCode::HandshakeTimeout as u16)
+        );
+    }
+    {
+        let mut raw = RawGuest::open(host.port()).await;
+        raw.send_handshake(
+            HandshakeType::Join,
+            &encode_join(&Join {
+                version: Blob::from(PROTOCOL_VERSION),
+                guest_id: Blob::from(random_id()),
+            }),
+        );
+        assert!(raw.next_frame().await.is_some());
+        assert_eq!(
+            raw.wait_closed().await,
+            Some(CloseCode::HandshakeTimeout as u16)
+        );
+    }
+
+    // Oversized pre-PAKE frame does not count.
+    {
+        let raw = RawGuest::open(host.port()).await;
+        raw.send_binary(vec![b'x'; MAX_HANDSHAKE_FRAME_SIZE + 1]);
+        assert_eq!(raw.wait_closed().await, Some(1009));
+    }
+
+    assert_eq!(host.failed_attempts(), 0);
+    assert_eq!(host.join_key(), old_key);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pake_and_post_pake_failures_count_and_rotate_the_key() {
+    let host = GroupHostTransport::new(HostTransportConfig {
+        handshake_timeout_ms: 150,
+        ..HostTransportConfig::default()
+    })
+    .expect("host");
+    host.listen(localhost_addr(0)).expect("listen");
+    let old_key = host.join_key();
+    let mut host_rx = host.subscribe();
+
+    // 2 invalid PAKE points count.
+    for i in 1..=2 {
+        let mut raw = RawGuest::open(host.port()).await;
+        raw.send_handshake(
+            HandshakeType::Join,
+            &encode_join(&Join {
+                version: Blob::from(PROTOCOL_VERSION),
+                guest_id: Blob::from(random_id()),
+            }),
+        );
+        assert!(raw.next_frame().await.is_some());
+        raw.send_handshake(HandshakeType::Pake, &[0u8; 32]);
+        assert_eq!(
+            raw.wait_closed().await,
+            Some(CloseCode::HandshakeFailed as u16)
+        );
         wait_for_host_event(
             &mut host_rx,
             |e| matches!(e, HostTransportEvent::FailedAttemptsChanged(c) if *c == i),
@@ -1001,9 +1065,31 @@ async fn five_mixed_pre_pake_failures_rotate_the_key_and_reset_counter() {
         .await;
     }
 
-    // 2 silent timeouts.
+    // 2 clients reaching WaitConfirm (after sending PAKE) and stopping early count.
     for i in 3..=4 {
-        let raw = RawGuest::open(host.port()).await;
+        let mut raw = RawGuest::open(host.port()).await;
+        raw.send_handshake(
+            HandshakeType::Join,
+            &encode_join(&Join {
+                version: Blob::from(PROTOCOL_VERSION),
+                guest_id: Blob::from(random_id()),
+            }),
+        );
+        assert!(raw.next_frame().await.is_some());
+        let valid_point = {
+            let mut s = CpaceSession::new(Parameters {
+                role: GroupRole::Guest,
+                join_key: old_key.clone(),
+                guest_id: random_id(),
+                host_id: random_id(),
+                group_id: random_id(),
+                sid: random_id(),
+            });
+            s.create_message().unwrap()
+        };
+        raw.send_handshake(HandshakeType::Pake, &valid_point);
+        assert!(raw.next_frame().await.is_some());
+        assert!(raw.next_frame().await.is_some());
         assert_eq!(
             raw.wait_closed().await,
             Some(CloseCode::HandshakeTimeout as u16)
@@ -1015,10 +1101,32 @@ async fn five_mixed_pre_pake_failures_rotate_the_key_and_reset_counter() {
         .await;
     }
 
-    // 5th attempt: oversized handshake frame rotates the key and resets counter to 0.
-    let raw = RawGuest::open(host.port()).await;
-    raw.send_binary(vec![b'x'; MAX_HANDSHAKE_FRAME_SIZE + 1]);
-    assert_eq!(raw.wait_closed().await, Some(1009));
+    // 5th attempt: client drops after sending PAKE, rotating the key.
+    {
+        let mut raw = RawGuest::open(host.port()).await;
+        raw.send_handshake(
+            HandshakeType::Join,
+            &encode_join(&Join {
+                version: Blob::from(PROTOCOL_VERSION),
+                guest_id: Blob::from(random_id()),
+            }),
+        );
+        assert!(raw.next_frame().await.is_some());
+        let valid_point = {
+            let mut s = CpaceSession::new(Parameters {
+                role: GroupRole::Guest,
+                join_key: old_key.clone(),
+                guest_id: random_id(),
+                host_id: random_id(),
+                group_id: random_id(),
+                sid: random_id(),
+            });
+            s.create_message().unwrap()
+        };
+        raw.send_handshake(HandshakeType::Pake, &valid_point);
+        assert!(raw.next_frame().await.is_some());
+        drop(raw);
+    }
 
     wait_for_host_event(&mut host_rx, |e| {
         matches!(e, HostTransportEvent::JoinKeyRotated(_))

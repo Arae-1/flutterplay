@@ -38,8 +38,13 @@
 //!    Only public sizes cause an early return.
 //! 7. **Zeroizing.** Secrets are the join key copy, scalar, shared point, ISK, MAC key, tags, session keys, and AEAD keys.
 //!    They are in `Zeroizing` types or in [`SessionKeys`], which wipes itself on drop.
-//!    The failed state of a session or of a channel wipes the secrets at once.
-//!    Limit: temporary values on the stack of `curve25519-dalek` (field elements, scalar copies) and of `hkdf` are not wiped by this crate.
+//!    Secret-bearing buffers in this crate are pre-allocated to exact length so they do not reallocate.
+//!    The failed state of a session or of a channel wipes the secrets at once (reaching the send counter limit wipes only the send key).
+//!    Limit (verified in `hkdf` 0.13.0, `hmac` 0.13.0, and `Cargo.lock`): `hkdf` 0.13.0 has no `zeroize` feature, so its stack
+//!    temporaries (`prk` in `extract`/`finalize`, and `prev`/`output` in `expand_multi_info`) are not wiped on drop.
+//!    `hmac` 0.13.0 enables `digest/zeroize` so `Hmac<Sha512>` wipes its internal hash cores and buffer on drop, though
+//!    `HmacCore::new_from_slice` leaves a temporary block `buf` on the stack unwiped.
+//!    Temporary values on the stack of `curve25519-dalek` (field elements, scalar copies) are also not wiped by this crate.
 //!    The `String` of the caller (join key) is the caller's duty.
 //!    The C++ code has the same kind of limits (copies in registers and stack).
 //! 8. **No key material in logs.** `SessionKeys` has no `Clone`, no `PartialEq`, and its `Debug` output hides the bytes.

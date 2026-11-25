@@ -557,21 +557,24 @@ impl<C: Clock, P: SyncPlayer> SyncGuest<C, P> {
         // A seek that needs a new stream stops the audio and starts the transcoder.
         // It is only for a large error, and not often. A smaller error gets the speed.
         // The stream then starts at a position ahead, and the member starts it when the target comes there.
-        let reloads = self.player.reload_start(target as f64 / 1e9).is_some();
-        if reloads
-            && error.wrapping_abs() > self.config.reload_threshold_ns
-            && self
-                .last_reload_ns
-                .is_none_or(|last| now.wrapping_sub(last) >= self.config.reload_cooldown_ns)
+        let error_abs = error.unsigned_abs();
+        let reload_threshold = self.config.reload_threshold_ns.max(0) as u64;
+        let seek_threshold = self.config.drift.seek_threshold_ns.max(0) as u64;
+        let cooldown_ok = self
+            .last_reload_ns
+            .is_none_or(|last| now.wrapping_sub(last) >= self.config.reload_cooldown_ns);
+        let target_s = target as f64 / 1e9;
+        if error_abs > reload_threshold
+            && cooldown_ok
+            && self.player.reload_start(target_s).is_some()
         {
             self.stop_timer(GuestTimer::Control);
             self.begin();
             return;
         }
         // A player that cannot seek to the target gets the large error by speed, as far as the speed limit allows.
-        let can_seek = !reloads
-            && (error.wrapping_abs() <= self.config.drift.seek_threshold_ns
-                || self.player.can_seek_to(target as f64 / 1e9));
+        let can_seek = error_abs <= seek_threshold
+            || (self.player.can_seek_to(target_s) && self.player.reload_start(target_s).is_none());
         let Some(action) = self.drift.update(now, error, can_seek) else {
             return;
         };
@@ -933,5 +936,98 @@ mod tests {
         let other = player.clone();
         other.state_mut().seekable = false;
         assert!(!player.state().seekable);
+    }
+
+    #[test]
+    fn control_tick_checks_threshold_and_cooldown_before_reload_start() {
+        use std::cell::Cell;
+        use std::rc::Rc;
+
+        struct CountingPlayer {
+            inner: ScriptedPlayer,
+            reload_calls: Rc<Cell<usize>>,
+        }
+
+        impl SyncPlayer for CountingPlayer {
+            fn load(&mut self, url: &str, start_paused: bool) {
+                self.inner.load(url, start_paused);
+            }
+            fn seek(&mut self, seconds: f64) {
+                self.inner.seek(seconds);
+            }
+            fn set_paused(&mut self, paused: bool) {
+                self.inner.set_paused(paused);
+            }
+            fn set_speed(&mut self, speed: f64) {
+                self.inner.set_speed(speed);
+            }
+            fn audio_pts(&self) -> Option<f64> {
+                self.inner.audio_pts()
+            }
+            fn can_seek_to(&self, seconds: f64) -> bool {
+                self.inner.can_seek_to(seconds)
+            }
+            fn reload_start(&self, seconds: f64) -> Option<f64> {
+                self.reload_calls.set(self.reload_calls.get() + 1);
+                self.inner.reload_start(seconds)
+            }
+        }
+
+        let reload_calls = Rc::new(Cell::new(0));
+        let inner = ScriptedPlayer::default();
+        inner.state_mut().seekable = false;
+        inner.state_mut().transcoded = true;
+
+        let clock = ManualClock::new();
+        let clock_ref = clock.clone();
+        let error_ns = Rc::new(Cell::new(0i64));
+        let err_ref = error_ns.clone();
+        let start_ns = clock.now_ns();
+        inner.set_pts_fn(move || {
+            Some((clock_ref.now_ns() - start_ns) as f64 / 1e9 + 60.0 + err_ref.get() as f64 / 1e9)
+        });
+
+        let mut guest = SyncGuest::new(
+            clock.clone(),
+            CountingPlayer {
+                inner: inner.clone(),
+                reload_calls: reload_calls.clone(),
+            },
+            quick_config(),
+        );
+        guest.start();
+        for _ in 0..16 {
+            let t1 = clock.now_ns();
+            guest.handle_pong(&PongMessage { t1, t2: t1, t3: t1 });
+            clock.advance_ns(50_000_000);
+        }
+        assert!(guest.clock_sync().is_settled());
+
+        let state = playing_from(&clock, 60 * SECOND);
+        guest.handle_state(&state);
+        guest.on_restarted();
+        guest.on_restarted();
+        clock.advance_ns(SECOND);
+        guest.on_timer(GuestTimer::Start);
+        // Reset count after initial begin_seek reload.
+        reload_calls.set(0);
+
+        // Small error (50 ms <= seek_threshold 150 ms): reload_start must not be queried.
+        error_ns.set(50_000_000);
+        clock.advance_ns(20_000_000);
+        guest.on_timer(GuestTimer::Control);
+        assert_eq!(reload_calls.get(), 0);
+
+        // Huge error (-3 s) while within cooldown (5 s): can_seek_to is false so reload_start is not queried.
+        error_ns.set(-3 * SECOND);
+        clock.advance_ns(20_000_000);
+        guest.on_timer(GuestTimer::Control);
+        assert_eq!(reload_calls.get(), 0);
+
+        // After cooldown expires, reload_start IS queried (once in run_control, once in begin_seek).
+        clock.advance_ns(5 * SECOND);
+        guest.on_timer(GuestTimer::Control);
+        assert_eq!(reload_calls.get(), 2);
+        assert_eq!(guest.stats().reloads, 2);
     }
 }

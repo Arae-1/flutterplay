@@ -142,7 +142,7 @@ fn testing_intermediate_session_key(sid: &[u8], k: &[u8], transcript: &[u8]) -> 
 }
 
 fn testing_mac_key(sid: &[u8], isk: &[u8]) -> Vec<u8> {
-    cpace::mac_key(sid, isk).to_vec()
+    cpace::mac_key(sid, isk).map_or_else(Vec::new, |key| key.to_vec())
 }
 
 fn testing_confirmation_tag(mac_key: &[u8], point: &[u8], ad: &[u8]) -> Vec<u8> {

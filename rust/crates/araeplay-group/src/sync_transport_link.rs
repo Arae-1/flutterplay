@@ -7,6 +7,7 @@ use std::time::Duration;
 use araeplay_group_sync::syncguest::{GuestOutput, GuestTimer, SyncGuest};
 use araeplay_group_sync::synchost::{HostOutput, HostTimer, SyncHost};
 use araeplay_group_sync::{Clock, SyncPlayer, Text, TimerCommand};
+use araeplay_group_wire::DecodeError;
 use araeplay_group_wire::frames::MessageType;
 use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
@@ -258,6 +259,23 @@ impl<C: Clock + Send + Sync + 'static, P: SyncPlayer + Send + 'static> Drop for 
     }
 }
 
+fn decode_sync_logged<T>(
+    kind: &str,
+    payload: &[u8],
+    decoder: impl FnOnce(&[u8]) -> Result<T, DecodeError>,
+) -> Option<T> {
+    match decoder(payload) {
+        Ok(value) => Some(value),
+        Err(err) => {
+            group_warn(&format!(
+                "A sync message of the kind {kind} cannot be read ({} bytes): {err}",
+                payload.len()
+            ));
+            None
+        }
+    }
+}
+
 fn on_ping_message<C: Clock + Send + Sync + 'static, P: SyncPlayer + Send + 'static>(
     host: &Arc<Mutex<SyncHost<C, P>>>,
     transport: &GroupHostTransport,
@@ -266,11 +284,7 @@ fn on_ping_message<C: Clock + Send + Sync + 'static, P: SyncPlayer + Send + 'sta
     member: MemberId,
     payload: &[u8],
 ) {
-    let Ok(ping) = decode_ping(payload) else {
-        group_warn(&format!(
-            "A sync message of the kind ping cannot be read: {} bytes",
-            payload.len()
-        ));
+    let Some(ping) = decode_sync_logged("ping", payload, decode_ping) else {
         return;
     };
     let (pong, output) = {
@@ -450,11 +464,7 @@ impl<C: Clock + Send + Sync + 'static, P: SyncPlayer + Send + 'static> SyncGuest
                     continue;
                 };
                 if msg_type == MessageType::Pong as u8 {
-                    let Ok(pong) = decode_pong(&payload) else {
-                        group_warn(&format!(
-                            "A sync message of the kind pong cannot be read: {} bytes",
-                            payload.len()
-                        ));
+                    let Some(pong) = decode_sync_logged("pong", &payload, decode_pong) else {
                         continue;
                     };
                     let output = {
@@ -464,11 +474,7 @@ impl<C: Clock + Send + Sync + 'static, P: SyncPlayer + Send + 'static> SyncGuest
                     };
                     apply_guest_output(&guest_ref, &transport_ref, &timers_ref, &rt_ref, output);
                 } else if msg_type == MessageType::State as u8 {
-                    let Ok(state) = decode_state(&payload) else {
-                        group_warn(&format!(
-                            "A sync message of the kind state cannot be read: {} bytes",
-                            payload.len()
-                        ));
+                    let Some(state) = decode_sync_logged("state", &payload, decode_state) else {
                         continue;
                     };
                     if let Some(handler) = &state_handler {

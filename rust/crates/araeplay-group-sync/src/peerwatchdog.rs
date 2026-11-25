@@ -77,10 +77,12 @@ impl PeerWatchdog {
         self.running = false;
     }
 
-    /// A frame came from the peer (a pong, a binary message, or a text message). The watchdog counts it also when it
-    /// does not run, as the C++ object does.
+    /// A frame came from the peer (a pong, a binary message, or a text message).
+    /// Ignored when the watchdog is not running.
     pub fn heard(&mut self, now_ns: i64) {
-        self.last_heard_ns = now_ns;
+        if self.running {
+            self.last_heard_ns = now_ns;
+        }
     }
 
     /// The timer ended. The result is `None` when the watchdog does not run (a late timer event).
@@ -243,5 +245,17 @@ mod tests {
         let config = PeerWatchdogConfig::default();
         assert_eq!(config.ping_interval_ms, 2000);
         assert_eq!(config.dead_timeout_ms, 5000);
+    }
+
+    #[test]
+    fn heard_when_stopped_does_not_update_last_heard() {
+        let mut watchdog = PeerWatchdog::new(FAST);
+        watchdog.heard(500 * MS);
+        assert_eq!(watchdog.last_heard_ns, 0);
+
+        watchdog.start(100 * MS);
+        watchdog.stop();
+        watchdog.heard(999 * MS);
+        assert_eq!(watchdog.last_heard_ns, 100 * MS);
     }
 }

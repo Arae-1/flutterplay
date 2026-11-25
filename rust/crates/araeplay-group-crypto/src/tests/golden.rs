@@ -138,7 +138,7 @@ fn handshake_matches_the_cpp_code() {
         );
         let isk = cpace::intermediate_session_key(&case.bytes("sid"), &k, &transcript);
         assert_eq!(to_hex(&*isk), case.text("guest_isk"), "{name} isk");
-        let mac_key = cpace::mac_key(&case.bytes("sid"), &*isk);
+        let mac_key = cpace::mac_key(&case.bytes("sid"), &*isk).unwrap();
         assert_eq!(
             to_hex(&*mac_key),
             case.text("guest_mac_key"),

@@ -129,6 +129,7 @@ fn cpace_session_new(
     group_id: &[u8],
     sid: &[u8],
 ) -> Box<CpaceHandle> {
+    // `Parameters` implements `Drop` / `ZeroizeOnDrop`, so `join_key` is wiped before this returns.
     Box::new(CpaceHandle(CpaceSession::new(Parameters {
         role: role(is_host),
         join_key: join_key.to_owned(),
@@ -175,6 +176,10 @@ fn cpace_take_session_keys(
     guest_to_host: &mut [u8],
     host_to_guest: &mut [u8],
 ) -> bool {
+    if guest_to_host.len() != SessionKeys::KEY_SIZE || host_to_guest.len() != SessionKeys::KEY_SIZE
+    {
+        return false;
+    }
     session
         .0
         .take_session_keys()
@@ -262,5 +267,124 @@ mod tests {
         assert!(!aead_seal(&mut channel, b"data").ok);
         assert!(!aead_open(&mut channel, &[0u8; 64]).ok);
         assert!(aead_has_failed(&channel));
+    }
+
+    #[test]
+    fn cpace_ffi_rejects_wrong_sizes_and_calls_after_failure() {
+        let id = [0x11u8; 16];
+        let short = [0x11u8; 15];
+
+        // Invalid parameters in cpace_session_new put the handle into failed state.
+        let mut bad_sid = cpace_session_new(false, "aZ09bY", &id, &id, &id, &short);
+        assert!(cpace_has_failed(&bad_sid));
+        assert_eq!(cpace_error(&bad_sid), CpaceError::InvalidParameters);
+        let mut msg = [0u8; POINT_SIZE];
+        assert_eq!(
+            cpace_create_message(&mut bad_sid, &mut msg),
+            CpaceError::WrongState
+        );
+        assert_eq!(cpace_error(&bad_sid), CpaceError::InvalidParameters);
+        assert_eq!(
+            cpace_process_peer_message(&mut bad_sid, &[0u8; POINT_SIZE]),
+            CpaceError::WrongState
+        );
+        let mut tag = [0u8; TAG_SIZE];
+        assert!(!cpace_local_confirmation(&bad_sid, &mut tag));
+        assert_eq!(
+            cpace_verify_peer_confirmation(&mut bad_sid, &tag),
+            CpaceError::WrongState
+        );
+        let mut k1 = [0u8; SessionKeys::KEY_SIZE];
+        let mut k2 = [0u8; SessionKeys::KEY_SIZE];
+        assert!(!cpace_take_session_keys(&mut bad_sid, &mut k1, &mut k2));
+
+        // Wrong output buffer size on create_message returns InvalidParameters without failing session.
+        let mut guest = cpace_session_new(false, "aZ09bY", &id, &id, &id, &id);
+        let mut host = cpace_session_new(true, "aZ09bY", &id, &id, &id, &id);
+        let mut short_msg = [0u8; POINT_SIZE - 1];
+        assert_eq!(
+            cpace_create_message(&mut guest, &mut short_msg),
+            CpaceError::InvalidParameters
+        );
+        assert!(!cpace_has_failed(&guest));
+
+        let mut ya = [0u8; POINT_SIZE];
+        let mut yb = [0u8; POINT_SIZE];
+        assert_eq!(cpace_create_message(&mut guest, &mut ya), CpaceError::None);
+        assert_eq!(cpace_create_message(&mut host, &mut yb), CpaceError::None);
+
+        // Wrong peer message size fails the session and refuses subsequent calls.
+        let mut bad_peer = cpace_session_new(true, "aZ09bY", &id, &id, &id, &id);
+        let mut tmp = [0u8; POINT_SIZE];
+        assert_eq!(
+            cpace_create_message(&mut bad_peer, &mut tmp),
+            CpaceError::None
+        );
+        assert_eq!(
+            cpace_process_peer_message(&mut bad_peer, &ya[..POINT_SIZE - 1]),
+            CpaceError::InvalidPoint
+        );
+        assert!(cpace_has_failed(&bad_peer));
+        assert_eq!(cpace_error(&bad_peer), CpaceError::InvalidPoint);
+        assert!(!cpace_local_confirmation(&bad_peer, &mut tag));
+        assert_eq!(
+            cpace_verify_peer_confirmation(&mut bad_peer, &tag),
+            CpaceError::WrongState
+        );
+
+        // Full FFI handshake checks wrong buffer sizes on local_confirmation and take_session_keys.
+        assert_eq!(cpace_process_peer_message(&mut host, &ya), CpaceError::None);
+        assert_eq!(
+            cpace_process_peer_message(&mut guest, &yb),
+            CpaceError::None
+        );
+        let mut short_tag = [0u8; TAG_SIZE - 1];
+        assert!(!cpace_local_confirmation(&host, &mut short_tag));
+        let mut tb = [0u8; TAG_SIZE];
+        assert!(cpace_local_confirmation(&host, &mut tb));
+
+        assert_eq!(
+            cpace_verify_peer_confirmation(&mut guest, &tb),
+            CpaceError::None
+        );
+        let mut ta = [0u8; TAG_SIZE];
+        assert!(cpace_local_confirmation(&guest, &mut ta));
+        assert_eq!(
+            cpace_verify_peer_confirmation(&mut host, &ta),
+            CpaceError::None
+        );
+
+        let mut short_key = [0u8; 31];
+        assert!(!cpace_take_session_keys(
+            &mut guest,
+            &mut short_key,
+            &mut k2
+        ));
+        assert!(cpace_take_session_keys(&mut guest, &mut k1, &mut k2));
+        assert!(!cpace_take_session_keys(&mut guest, &mut k1, &mut k2));
+
+        let mut hk1 = [0u8; 32];
+        let mut hk2 = [0u8; 32];
+        assert!(cpace_take_session_keys(&mut host, &mut hk1, &mut hk2));
+        assert_eq!(k1, hk1);
+        assert_eq!(k2, hk2);
+
+        // AEAD open failure moves channel to failed state and refuses later seal/open.
+        let mut ch_guest = aead_channel_new(false, &k1, &k2);
+        let mut ch_host = aead_channel_new(true, &hk1, &hk2);
+        let sealed = aead_seal(&mut ch_guest, b"hello");
+        assert!(sealed.ok);
+        let opened = aead_open(&mut ch_host, &sealed.data);
+        assert!(opened.ok);
+        assert_eq!(opened.data, b"hello");
+
+        let mut tampered = sealed.data.clone();
+        tampered[0] ^= 1;
+        let failed = aead_open(&mut ch_host, &tampered);
+        assert!(!failed.ok);
+        assert!(failed.data.is_empty());
+        assert!(aead_has_failed(&ch_host));
+        assert!(!aead_seal(&mut ch_host, b"after").ok);
+        assert!(!aead_open(&mut ch_host, &sealed.data).ok);
     }
 }

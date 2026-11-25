@@ -7,7 +7,12 @@ use araeplay_platform::DiscoveryPublisher;
 
 use crate::record::{GroupRecord, encode_hex_prefix, sanitize_group_name, to_txt};
 
-const ADVERTISE_ERROR_MESSAGE: &str = "The group cannot be announced on the network.";
+/// Error reported when the group cannot be announced on the network.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AdvertiseError {
+    /// Publishing the service announcement failed.
+    PublishFailed,
+}
 
 /// Initial configuration for announcing a group.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -18,7 +23,7 @@ pub struct AdvertiserConfig {
     pub group_name: String,
 }
 
-type ErrorListener = Arc<dyn Fn(String) + Send + Sync>;
+type ErrorListener = Arc<dyn Fn(AdvertiseError) + Send + Sync>;
 
 #[derive(Default)]
 struct AdvertiserState {
@@ -52,7 +57,7 @@ impl GroupAdvertiser {
                 }
             };
             if let Some(cb) = listener {
-                cb(ADVERTISE_ERROR_MESSAGE.to_owned());
+                cb(AdvertiseError::PublishFailed);
             }
         })));
         Self { publisher, state }

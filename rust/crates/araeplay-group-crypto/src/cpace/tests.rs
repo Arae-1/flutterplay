@@ -222,13 +222,95 @@ fn zero_scalar_gives_no_result() {
 
 #[test]
 fn tags_are_distinct_and_repeatable() {
-    let key = mac_key(&sid(), b"isk");
+    let key = mac_key(&sid(), b"isk").unwrap();
     assert_eq!(key.len(), 64);
     let tag_a = confirmation_tag(&*key, &message_a(), &[]);
     let tag_b = confirmation_tag(&*key, &message_b(), &[]);
     assert_eq!(tag_a.len(), TAG_SIZE);
     assert_ne!(tag_a, tag_b);
     assert_eq!(confirmation_tag(&*key, &message_a(), &[]), tag_a);
+}
+
+#[test]
+fn mac_key_rejects_non_16_byte_sid() {
+    assert!(mac_key(&[], b"isk").is_none());
+    assert!(mac_key(&[0u8; 15], b"isk").is_none());
+    assert!(mac_key(&[0u8; 17], b"isk").is_none());
+    assert!(mac_key(&[0u8; 16], b"isk").is_some());
+}
+
+#[test]
+fn pinned_golden_tags_and_hkdf_keys() {
+    // Pinned vectors from `golden/handshake.txt` (`draft_scalars` and `high_scalars`).
+    let draft_isk = hex(
+        "588cfeae9252359514e2e5feb30ec10c143d001dd1e60dc9dc39b315c27de25f\
+         0436848be978e7c0a845ad8782878b79cdf26701414db623b57ffb65d815a7d7",
+    );
+    let draft_ya = hex("505d18edd5fe820af8a82be620f23a878c5324a89db899654961c0260de08736");
+    let draft_yb = hex("7c5c6fb778921d7901e173c8924faee49fd069e96685717965c4adec64616b24");
+    let draft_mac = mac_key(&sid(), &draft_isk).unwrap();
+    assert_eq!(
+        draft_mac.as_slice(),
+        hex(
+            "6c2b77e4f05abb6d43a3feeeec972f9ce17a5cbdfa873a7514491bfef4681e88\
+             525d0b51719153755c8653767a28651e579fac09618f2018d94ef45a00e3a0cc"
+        )
+    );
+    assert_eq!(
+        confirmation_tag(&*draft_mac, &draft_yb, &[]).as_slice(),
+        hex(
+            "d5b9371122f7fcf0f4b6096432660ce8dfa4a91a05a3d6c6988725a761034c1b\
+             058438faa5d24bafad461a37fadd9ae4d9d09f44025952c1e729d8fb7fc17fcc"
+        )
+    );
+    assert_eq!(
+        confirmation_tag(&*draft_mac, &draft_ya, &[]).as_slice(),
+        hex(
+            "fcea32f74836d951de7700eee4b351b87df536cf096fd11ecef73b8b072a0b5c\
+             23815fe13e06858eb08986f58f0d3a30fac9c2497dd66d4d98a1e56a2042c03b"
+        )
+    );
+    let draft_keys = derive_session_keys(&sid(), &draft_isk).unwrap();
+    assert_eq!(
+        draft_keys.guest_to_host.as_slice(),
+        hex("0f62875222d8635d683a023bd4b4c5927023a01d76752ed31a9cc4c1dce1c15a")
+    );
+    assert_eq!(
+        draft_keys.host_to_guest.as_slice(),
+        hex("2fefed69214b1d69ec9aa8f41791efe6a09673ccda6909c8d150eea9a8d39b11")
+    );
+
+    let high_sid = hex("aaadb0b3b6b9bcbfc2c5c8cbced1d4d7");
+    let high_isk = hex(
+        "b086fec04758ce15d31cc4ab94429d72f4d603fa6969fb3dd362d3ba59cffc94\
+         d88010a1fc8093653f7d74fa549b30b2aef1a622505ede77ae0ff50df7c43b69",
+    );
+    let high_ya = hex("1cd2c574e983171c572ec78d02a19eeab63ef30d35830acca33b3827a3b3fb18");
+    let high_yb = hex("a667e3ddfadec6281e4f85655a2885e5478c96cdf3b3ded3cd09fafb3aa5dc24");
+    let high_mac = mac_key(&high_sid, &high_isk).unwrap();
+    assert_eq!(
+        confirmation_tag(&*high_mac, &high_yb, &[]).as_slice(),
+        hex(
+            "9e81390c1f21258c43cfdc334372a555b4ff683d8a366d7c38d3dc582cb44f09\
+             30c2bbfe27f8c63bfe3cc87ce9785e9d460931bd62759132e304e43c3ed285e3"
+        )
+    );
+    assert_eq!(
+        confirmation_tag(&*high_mac, &high_ya, &[]).as_slice(),
+        hex(
+            "9184127c41cd957e5f77f6e8724ae062f527d140847cb0fc4061b504525fb83d\
+             6f6c8602bbb009e7e5e28ec61d1cdf5fa99d4ea968828a45882d4e7699f33565"
+        )
+    );
+    let high_keys = derive_session_keys(&high_sid, &high_isk).unwrap();
+    assert_eq!(
+        high_keys.guest_to_host.as_slice(),
+        hex("37c0cb60d0f8ddfd7e13e72a1259cab42e94127bb1c216ed37ccdaf18ea6ae65")
+    );
+    assert_eq!(
+        high_keys.host_to_guest.as_slice(),
+        hex("2610bf1e69b7352c275157a9197961b66dd1a4aa23b9deaca80993cbc581da1f")
+    );
 }
 
 /// The draft has no vector for the tag. Compare the tag with HMAC-SHA512 computed from its definition.

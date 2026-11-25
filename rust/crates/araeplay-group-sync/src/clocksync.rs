@@ -97,11 +97,13 @@ impl ClockSyncEstimator {
         // So the jump check applies only to samples that are as good as the best.
         let precise = !self.has_estimate
             || sample.delay_ns() <= self.best_delay_ns.wrapping_add(self.config.jump_limit_ns);
-        let near_estimate = sample
-            .offset_ns()
-            .wrapping_sub(self.offset_ns)
-            .wrapping_abs()
-            <= self.config.jump_limit_ns;
+        let near_estimate = u64::try_from(self.config.jump_limit_ns).is_ok_and(|limit| {
+            sample
+                .offset_ns()
+                .wrapping_sub(self.offset_ns)
+                .unsigned_abs()
+                <= limit
+        });
         if !self.settled || !precise || near_estimate {
             self.held.clear();
             self.accept_sample(sample);
@@ -569,5 +571,28 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn i64_min_offset_difference_is_held_back_as_a_jump() {
+        let mut estimator = ClockSyncEstimator::default();
+        settle(&mut estimator, 0);
+        estimator.offset_ns = i64::MAX;
+        // (-1).wrapping_sub(i64::MAX) == i64::MIN; unsigned_abs() must treat this as a jump, not <= jump_limit_ns.
+        let sample = ClockSample {
+            t1: 0,
+            t2: -1,
+            t3: -1,
+            t4: 0,
+        };
+        assert_eq!(sample.delay_ns(), 0);
+        assert_eq!(sample.offset_ns(), -1);
+        assert_eq!(
+            sample.offset_ns().wrapping_sub(estimator.offset_ns()),
+            i64::MIN
+        );
+        estimator.add_sample(sample);
+        assert_eq!(estimator.offset_ns(), i64::MAX);
+        assert_eq!(estimator.held.len(), 1);
     }
 }

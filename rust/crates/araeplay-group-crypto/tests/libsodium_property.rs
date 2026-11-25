@@ -373,7 +373,7 @@ fn cpace_exchange_and_key_schedule_match_libsodium() {
             isk
         );
         let mac_key = sodium_sha512(&[b"CPaceMac".as_slice(), &sid, &isk].concat());
-        assert_eq!(*cpace::mac_key(&sid, &isk), mac_key);
+        assert_eq!(*cpace::mac_key(&sid, &isk).unwrap(), mac_key);
         for point in [ya, yb] {
             let expected = sodium_hmac_sha512(&mac_key, &cpace::lv_cat(&[&point, &[]]));
             assert_eq!(cpace::confirmation_tag(&mac_key, &point, &[]), expected);

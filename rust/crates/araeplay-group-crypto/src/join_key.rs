@@ -1,6 +1,8 @@
 //! Join key of a group session: 6 characters from 0-9, A-Z, and a-z. Port of `src/group/joinkey.*`.
 //! The key is the password of the key exchange. It is never sent on the network.
 
+use zeroize::Zeroizing;
+
 /// The number of characters of a join key.
 pub const LENGTH: usize = 6;
 
@@ -15,12 +17,18 @@ pub fn is_valid(text: &str) -> bool {
 /// Make a new random key with the random generator of the operating system.
 /// Return `None` when the system cannot give random bytes.
 pub fn generate() -> Option<String> {
+    generate_from(|buffer| getrandom::fill(buffer).is_ok())
+}
+
+fn generate_from(mut fill: impl FnMut(&mut [u8]) -> bool) -> Option<String> {
     // The largest multiple of 62 below 256 is 248. A byte of 248 or more is dropped, so every character has the same chance.
     const LIMIT: u8 = (256 / ALPHABET.len() * ALPHABET.len()) as u8;
     let mut key = String::with_capacity(LENGTH);
-    let mut buffer = [0u8; 16];
+    let mut buffer = Zeroizing::new([0u8; 16]);
     while key.len() < LENGTH {
-        getrandom::fill(&mut buffer).ok()?;
+        if !fill(buffer.as_mut_slice()) {
+            return None;
+        }
         for &byte in buffer.iter().filter(|&&byte| byte < LIMIT) {
             if key.len() < LENGTH {
                 key.push(char::from(ALPHABET[usize::from(byte) % ALPHABET.len()]));
@@ -86,5 +94,27 @@ mod tests {
             }
         }
         assert!(seen.iter().all(|&flag| flag));
+    }
+
+    #[test]
+    fn generate_rejects_bytes_248_and_above_and_handles_rng_failure() {
+        let mut draws = vec![vec![
+            248, 249, 250, 251, 252, 253, 254, 255, 248, 255, 0, 1, 61, 247, 62, 63,
+        ]]
+        .into_iter();
+        let key = generate_from(|buf| {
+            if let Some(chunk) = draws.next() {
+                buf.copy_from_slice(&chunk);
+                true
+            } else {
+                false
+            }
+        })
+        .unwrap();
+        // 248..=255 are skipped; 0 -> '0', 1 -> '1', 61 -> 'z', 247 % 62 = 61 -> 'z', 62 % 62 = 0 -> '0', 63 % 62 = 1 -> '1'.
+        assert_eq!(key, "01zz01");
+        assert!(is_valid(&key));
+
+        assert!(generate_from(|_| false).is_none());
     }
 }

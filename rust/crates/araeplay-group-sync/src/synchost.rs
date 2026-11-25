@@ -208,6 +208,8 @@ impl<C: Clock, P: SyncPlayer> SyncHost<C, P> {
         self.playing = false;
         self.adopting = false;
         self.publish_on_restart = false;
+        self.frozen_position_ns = 0;
+        self.frozen_time_ns = 0;
         self.stop_timer(HostTimer::Heartbeat);
         self.stop_timer(HostTimer::Start);
         self.stop_timer(HostTimer::Adopt);
@@ -518,12 +520,29 @@ mod tests {
 
     #[test]
     fn a_stopped_host_gives_an_empty_track_id() {
-        let (mut host, _, _) = host();
+        let (mut host, clock, player) = host();
         host.start_track(&Text::from("track"), "url", 0, true);
+        host.on_loaded();
+        host.on_timer(HostTimer::Start);
+        player.set_pts(Some(12.5));
+        host.set_paused(true);
+        assert_eq!(host.current_state().position_ns, 12_500_000_000);
+        assert_eq!(host.current_state().host_time_ns, clock.now_ns());
+
+        clock.advance_ns(5 * SECOND);
         host.take_output();
         host.stop_track();
+        let output = host.take_output();
+        let published = states(&output);
+        assert_eq!(published.len(), 1);
+        assert!(published[0].track_id.is_empty());
+        assert!(!published[0].playing);
+        assert_eq!(published[0].position_ns, 0);
+        assert_eq!(published[0].host_time_ns, 0);
         assert!(host.current_state().track_id.is_empty());
         assert!(!host.current_state().playing);
+        assert_eq!(host.current_state().position_ns, 0);
+        assert_eq!(host.current_state().host_time_ns, 0);
         // No track: pause and seek do nothing.
         host.take_output();
         host.set_paused(true);

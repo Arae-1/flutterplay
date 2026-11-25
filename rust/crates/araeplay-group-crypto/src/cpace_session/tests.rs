@@ -151,7 +151,7 @@ fn fixed_scalars_give_the_same_keys_as_the_schedule() {
         &k,
         &cpace::transcript_ir(&handshake.ya, &[], &handshake.yb, &[]),
     );
-    let mac_key = cpace::mac_key(&setup.sid, &*isk);
+    let mac_key = cpace::mac_key(&setup.sid, &*isk).unwrap();
     let expected = cpace::derive_session_keys(&setup.sid, &*isk).unwrap();
 
     assert!(handshake.exchange());
@@ -481,4 +481,80 @@ fn debug_output_hides_keys() {
     };
     let text = format!("{keys:?}");
     assert!(!text.contains("ab") && !text.contains("171") && !text.contains("205"));
+}
+
+#[test]
+fn peer_point_equal_to_own_point_is_rejected() {
+    let setup = Setup::new();
+    for role in [GroupRole::Guest, GroupRole::Host] {
+        let mut session = CpaceSession::new(setup.parameters(role));
+        let own_point = session.create_message().unwrap();
+        assert_eq!(
+            session.process_peer_message(&own_point),
+            Err(Error::InvalidPoint)
+        );
+        assert_eq!(session.error(), Some(Error::InvalidPoint));
+        assert!(session.has_failed());
+        assert!(session.local_confirmation().is_none());
+        assert!(session.take_session_keys().is_none());
+    }
+}
+
+#[test]
+fn password_mismatch_fails_both_roles_with_computed_tags() {
+    let guest_setup = Setup::new();
+    let mut host_setup = guest_setup.clone();
+    host_setup.join_key = "aZ09bX".to_string();
+
+    // Compute genuine Ta from the guest's side using fixed scalars, even though CpaceSession does
+    // not release Ta before Tb is verified.
+    let mut guest = CpaceSession::new(guest_setup.parameters(GroupRole::Guest));
+    let mut host = CpaceSession::new(host_setup.parameters(GroupRole::Host));
+    let ya = guest.create_message_with_fixed_scalar(&draft_ya()).unwrap();
+    let yb = host.create_message_with_fixed_scalar(&draft_yb()).unwrap();
+
+    assert!(host.process_peer_message(&ya).is_ok());
+    assert!(guest.process_peer_message(&yb).is_ok());
+
+    let k_guest = cpace::scalar_mult_vfy(&draft_ya(), &yb).unwrap();
+    let transcript = cpace::transcript_ir(&ya, &[], &yb, &[]);
+    let isk_guest = cpace::intermediate_session_key(&guest_setup.sid, &k_guest, &transcript);
+    let mac_guest = cpace::mac_key(&guest_setup.sid, &*isk_guest).unwrap();
+    let ta_guest = cpace::confirmation_tag(&*mac_guest, &ya, &[]);
+
+    let tb_host = host.local_confirmation().unwrap();
+    assert_eq!(
+        guest.verify_peer_confirmation(&tb_host),
+        Err(Error::ConfirmationFailed)
+    );
+    assert_eq!(guest.error(), Some(Error::ConfirmationFailed));
+    assert!(guest.has_failed());
+    assert!(guest.local_confirmation().is_none());
+    assert!(guest.take_session_keys().is_none());
+
+    assert_eq!(
+        host.verify_peer_confirmation(&ta_guest),
+        Err(Error::ConfirmationFailed)
+    );
+    assert_eq!(host.error(), Some(Error::ConfirmationFailed));
+    assert!(host.has_failed());
+    assert!(host.take_session_keys().is_none());
+}
+
+#[test]
+fn random_scalar_redraws_zero_and_handles_rng_failure() {
+    let mut draws = vec![[0u8; 64], [7u8; 64]].into_iter();
+    let scalar = CpaceSession::random_scalar_from(|buf| {
+        if let Some(chunk) = draws.next() {
+            buf.copy_from_slice(&chunk);
+            true
+        } else {
+            false
+        }
+    })
+    .unwrap();
+    assert!(scalar.iter().any(|&b| b != 0));
+    assert_eq!(draws.count(), 0);
+
+    assert!(CpaceSession::random_scalar_from(|_| false).is_none());
 }

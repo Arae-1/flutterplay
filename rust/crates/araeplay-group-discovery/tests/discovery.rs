@@ -5,8 +5,9 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::sync::{Arc, Mutex};
 
 use araeplay_group_discovery::{
-    AdvertiserConfig, Availability, BrowserChange, GroupAdvertiser, GroupBrowser, GroupRecord,
-    MAX_ENTRY_BYTES, MAX_NAME_BYTES, RECORD_VERSION, TxtMap, from_txt, sanitize_group_name, to_txt,
+    AdvertiseError, AdvertiserConfig, Availability, BrowserChange, GroupAdvertiser, GroupBrowser,
+    GroupRecord, MAX_ENTRY_BYTES, MAX_NAME_BYTES, RECORD_VERSION, TxtMap, from_txt,
+    sanitize_group_name, to_txt,
 };
 use araeplay_platform::{DiscoveredService, DiscoveryBrowser, DiscoveryEvent, DiscoveryPublisher};
 
@@ -339,10 +340,10 @@ fn advertiser_rejects_long_group_id() {
 fn advertiser_error() {
     let publisher = FakePublisher::new();
     let advertiser = GroupAdvertiser::new(publisher.clone());
-    let errors = Arc::new(Mutex::new(Vec::<String>::new()));
+    let errors = Arc::new(Mutex::new(Vec::<AdvertiseError>::new()));
     let errors_ref = Arc::clone(&errors);
-    advertiser.set_error_listener(Some(Arc::new(move |msg| {
-        errors_ref.lock().unwrap().push(msg);
+    advertiser.set_error_listener(Some(Arc::new(move |err| {
+        errors_ref.lock().unwrap().push(err);
     })));
     assert!(advertiser.start(
         AdvertiserConfig {
@@ -352,7 +353,7 @@ fn advertiser_error() {
         4321,
     ));
     publisher.fail();
-    assert_eq!(errors.lock().unwrap().len(), 1);
+    assert_eq!(*errors.lock().unwrap(), vec![AdvertiseError::PublishFailed]);
     assert!(!advertiser.is_active());
 }
 

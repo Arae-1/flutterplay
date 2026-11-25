@@ -93,7 +93,9 @@ impl DriftController {
     /// A large error then gets the largest change of the speed, and no seek.
     /// The result is the action to do, or no value when nothing changes.
     pub fn update(&mut self, now_ns: i64, error_ns: i64, can_seek: bool) -> Option<Action> {
-        if can_seek && error_ns.wrapping_abs() > self.config.seek_threshold_ns {
+        let error_abs = error_ns.unsigned_abs();
+        let seek_limit = self.config.seek_threshold_ns.max(0) as u64;
+        if can_seek && error_abs > seek_limit {
             if let Some(last_seek) = self.last_seek_ns
                 && now_ns.wrapping_sub(last_seek) < self.config.seek_cooldown_ns
             {
@@ -116,7 +118,8 @@ impl DriftController {
         self.last_evaluation_ns = Some(now_ns);
 
         let mut factor = 1.0;
-        if error_ns.wrapping_abs() >= self.config.tolerance_ns {
+        let tolerance_limit = self.config.tolerance_ns.max(0) as u64;
+        if error_abs >= tolerance_limit {
             let change = error_ns as f64 / self.config.gain_period_ns as f64;
             factor = 1.0
                 - clamp(
@@ -273,5 +276,17 @@ mod tests {
         let action = controller.update(0, -3 * SECOND, false).unwrap();
         assert_eq!(action.kind, ActionKind::SetSpeed);
         assert!(fuzzy(action.speed_factor, 1.02));
+    }
+
+    #[test]
+    fn i64_min_error_seeks_or_maxes_speed_change() {
+        let mut seeking = DriftController::default();
+        let seek = seeking.update(0, i64::MIN, true).unwrap();
+        assert_eq!(seek.kind, ActionKind::Seek);
+
+        let mut speed_only = DriftController::default();
+        let speed = speed_only.update(0, i64::MIN, false).unwrap();
+        assert_eq!(speed.kind, ActionKind::SetSpeed);
+        assert!(fuzzy(speed.speed_factor, 1.02));
     }
 }

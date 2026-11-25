@@ -13,7 +13,7 @@ use std::fmt;
 
 use curve25519_dalek::scalar::Scalar;
 use subtle::ConstantTimeEq;
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use crate::cpace::{self, ID_SIZE, POINT_SIZE, SCALAR_SIZE, SID_SIZE, TAG_SIZE};
 use crate::join_key;
@@ -37,6 +37,8 @@ impl Drop for Parameters {
         self.join_key.zeroize();
     }
 }
+
+impl ZeroizeOnDrop for Parameters {}
 
 /// The reason of a failure. The values and their meaning are the same as in the C++ `CpaceSession::Error`
 /// (the value `None` of the C++ code is `Option::None` of [`CpaceSession::error`]).
@@ -142,9 +144,17 @@ impl CpaceSession {
     /// A random scalar with a uniform distribution: 64 random bytes reduced modulo the group order.
     /// The zero scalar is not used.
     fn random_scalar() -> Option<Zeroizing<[u8; SCALAR_SIZE]>> {
+        Self::random_scalar_from(|buf| getrandom::fill(buf).is_ok())
+    }
+
+    fn random_scalar_from(
+        mut fill: impl FnMut(&mut [u8]) -> bool,
+    ) -> Option<Zeroizing<[u8; SCALAR_SIZE]>> {
+        let mut wide = Zeroizing::new([0u8; 64]);
         loop {
-            let mut wide = Zeroizing::new([0u8; 64]);
-            getrandom::fill(wide.as_mut_slice()).ok()?;
+            if !fill(wide.as_mut_slice()) {
+                return None;
+            }
             let mut scalar = Scalar::from_bytes_mod_order_wide(&wide);
             let bytes = Zeroizing::new(scalar.to_bytes());
             scalar.zeroize();
@@ -189,7 +199,8 @@ impl CpaceSession {
         if self.state != State::MessageCreated {
             return Err(self.fail(Error::WrongState));
         }
-        if !cpace::is_acceptable_point(peer_message) {
+        if !cpace::is_acceptable_point(peer_message) || bool::from(self.message.ct_eq(peer_message))
+        {
             return Err(self.fail(Error::InvalidPoint));
         }
         let Some(k) = cpace::scalar_mult_vfy(&*self.scalar, peer_message).map(Zeroizing::new)
@@ -212,19 +223,24 @@ impl CpaceSession {
         drop(k);
         self.scalar.zeroize();
 
-        let mac_key = cpace::mac_key(&self.sid, &*isk);
-        let tag_a = cpace::confirmation_tag(&*mac_key, ya, &[]);
-        let tag_b = cpace::confirmation_tag(&*mac_key, yb, &[]);
-        drop(mac_key);
-        (*self.local_tag, *self.expected_peer_tag) = if is_guest {
-            (tag_a, tag_b)
-        } else {
-            (tag_b, tag_a)
+        let Some(mac_key) = cpace::mac_key(&self.sid, &*isk) else {
+            return Err(self.fail(Error::CryptoFailure));
         };
+        let tag_a = Zeroizing::new(cpace::confirmation_tag(&*mac_key, ya, &[]));
+        let tag_b = Zeroizing::new(cpace::confirmation_tag(&*mac_key, yb, &[]));
+        drop(mac_key);
+        if is_guest {
+            self.local_tag.copy_from_slice(&*tag_a);
+            self.expected_peer_tag.copy_from_slice(&*tag_b);
+        } else {
+            self.local_tag.copy_from_slice(&*tag_b);
+            self.expected_peer_tag.copy_from_slice(&*tag_a);
+        }
+        drop(tag_a);
+        drop(tag_b);
 
-        match cpace::derive_session_keys(&self.sid, &*isk) {
-            Some(keys) => self.keys = keys,
-            None => return Err(self.fail(Error::CryptoFailure)),
+        if !cpace::derive_session_keys_into(&self.sid, &*isk, &mut self.keys) {
+            return Err(self.fail(Error::CryptoFailure));
         }
         self.state = State::KeysDerived;
         Ok(())

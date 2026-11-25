@@ -3,6 +3,7 @@
 
 mod common;
 
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use araeplay_mpv::PlayerEvent;
@@ -10,6 +11,9 @@ use araeplay_platform::{AnalysisFrame, EqSettings};
 use araeplay_playback::{AnalysisFrameExt, BarLevels, EndReason};
 use common::{Harness, Tone, is_ended, write_tones};
 use tempfile::TempDir;
+
+/// The tests share CPU and real-time audio filter timing, so serialize them like `tst_groupplayback.rs`.
+static SERIAL: Mutex<()> = Mutex::new(());
 
 struct Run {
     h: Harness,
@@ -92,6 +96,7 @@ fn loudest_band(frame: &AnalysisFrame) -> usize {
 
 #[test]
 fn a_sine_lands_in_its_bar() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let mut files = Files::new();
     for band in [3, 12, 20, 29] {
         let path = files.file(&[tone(band, 0.5)], 6.0, false);
@@ -114,6 +119,7 @@ fn a_sine_lands_in_its_bar() {
 
 #[test]
 fn two_tones_give_two_peaks() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let mut files = Files::new();
     let path = files.file(&[tone(6, 0.4), tone(24, 0.2)], 6.0, false);
     let frame = files.measure(&path, None).expect("levels");
@@ -126,6 +132,7 @@ fn two_tones_give_two_peaks() {
 
 #[test]
 fn silence_gives_no_level() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let mut files = Files::new();
     let path = files.file(&[], 6.0, false);
     let frame = files.measure(&path, None).expect("levels");
@@ -141,6 +148,7 @@ fn silence_gives_no_level() {
 
 #[test]
 fn a_full_scale_sine_is_at_the_top_of_the_scale() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let mut files = Files::new();
     let path = files.file(&[tone(14, 1.0)], 6.0, false);
     let frame = files.measure(&path, None).expect("levels");
@@ -155,6 +163,7 @@ fn a_full_scale_sine_is_at_the_top_of_the_scale() {
 
 #[test]
 fn a_stereo_file_keeps_its_level() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let files = Files::new();
     // The same tone in both channels: the mono mix has the full level. The RMS of a sine of the
     // amplitude 0.5 is -9 dB.
@@ -174,6 +183,7 @@ fn a_stereo_file_keeps_its_level() {
 
 #[test]
 fn a_clipped_signal_stays_in_the_ranges() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let mut files = Files::new();
     // Three loud tones add to a value far above full scale. The file clips.
     let tones = [
@@ -205,6 +215,7 @@ fn a_clipped_signal_stays_in_the_ranges() {
 
 #[test]
 fn the_levels_follow_the_equalizer() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let mut files = Files::new();
     // The same tone with and without a boost of 12 dB at 1 kHz. The measurement comes after the equalizer.
     let path = files.file(
@@ -235,6 +246,7 @@ fn the_levels_follow_the_equalizer() {
 
 #[test]
 fn a_live_change_of_the_equalizer_works_while_the_filter_is_on() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let mut files = Files::new();
     let mut session = Run::new();
     let mut settings = EqSettings {
@@ -276,6 +288,7 @@ fn a_live_change_of_the_equalizer_works_while_the_filter_is_on() {
 
 #[test]
 fn the_filter_is_in_the_chain_only_while_it_is_on() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let mut files = Files::new();
     let mut session = Run::new();
     assert!(!session.h.player.analysis_enabled());
@@ -305,6 +318,7 @@ fn the_filter_is_in_the_chain_only_while_it_is_on() {
 
 #[test]
 fn the_sound_keeps_playing_with_the_filter_on() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let mut files = Files::new();
     let mut session = Run::new();
     session.h.player.set_analysis_enabled(true);
@@ -333,6 +347,7 @@ fn the_sound_keeps_playing_with_the_filter_on() {
 
 #[test]
 fn a_source_with_another_sample_rate_works() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let files = Files::new();
     let path = write_tones(
         &files.dir.path().join("rate22.wav"),
