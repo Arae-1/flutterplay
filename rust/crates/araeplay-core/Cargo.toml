@@ -9,6 +9,9 @@ publish.workspace = true
 [lib]
 crate-type = ["rlib"]
 
+[features]
+bundled = ["araeplay_offline/bundled", "araeplay_store/bundled"]
+
 [dependencies]
 araeplay_api = { path = "../araeplay-api", features = ["reqwest-transport"] }
 araeplay_group = { path = "../araeplay-group" }

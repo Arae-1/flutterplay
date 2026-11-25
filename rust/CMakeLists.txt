@@ -73,4 +73,11 @@ endforeach()
 set_property(TEST rust_cargo_test APPEND PROPERTY
     ENVIRONMENT "ARAEPLAY_FAKESERVER=$<TARGET_FILE:araeplay-fakeserver>")
 
+add_test(NAME rust_core_boundary
+    COMMAND bash ${CMAKE_SOURCE_DIR}/tools/mobile/check-core-boundary.sh
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+set_tests_properties(rust_core_boundary PROPERTIES
+    ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Rust::Cargo>"
+    TIMEOUT 120)
+
 add_subdirectory(autotests)
