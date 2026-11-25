@@ -2,4 +2,5 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="app_name">araeplay</string>
+    <string name="core_version">Core %1$s</string>
 </resources>

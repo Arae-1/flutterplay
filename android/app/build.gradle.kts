@@ -4,6 +4,14 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+val minSdkLevel = 36
+val abis = listOf("arm64-v8a", "x86_64")
+
+// The Rust workspace and the places of the generated files. The generated files stay in the build directory.
+val rustDir = rootProject.layout.projectDirectory.dir("../rust")
+val rustJniLibs = layout.buildDirectory.dir("rust/jniLibs")
+val uniffiKotlin = layout.buildDirectory.dir("generated/source/uniffi/kotlin")
+
 android {
     namespace = "local.arae.araeplay"
     // The installed platform is android-37.2. The minor level selects it.
@@ -13,16 +21,17 @@ android {
         }
     }
     buildToolsVersion = "37.0.0"
+    ndkVersion = "30.0.16248370"
 
     defaultConfig {
         applicationId = "local.arae.araeplay"
-        minSdk = 36
+        minSdk = minSdkLevel
         targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
 
         ndk {
-            abiFilters += listOf("arm64-v8a", "x86_64")
+            abiFilters += abis
         }
     }
 
@@ -30,10 +39,73 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+
+    sourceSets.getByName("main") {
+        jniLibs.directories.add(rustJniLibs.get().asFile.path)
+        kotlin.directories.add(uniffiKotlin.get().asFile.path)
+    }
 }
 
 dependencies {
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.activity.compose)
+    implementation(libs.kotlinx.coroutines.android)
+    // The UniFFI bindings need JNA. The library comes as an AAR, because it holds the native library for Android.
+    implementation("net.java.dev.jna:jna:${libs.versions.jna.get()}@aar")
+}
+
+// The Rust sources. A change in one of these files runs the Rust tasks again.
+val rustSources = fileTree(rustDir) {
+    include("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/**", "crates/**")
+    exclude("**/target/**")
+}
+
+// Builds the Rust library for each ABI. cargo-ndk writes the files in the jniLibs layout.
+val buildRustLibraries = tasks.register<Exec>("buildRustLibraries") {
+    group = "rust"
+    description = "Builds the Rust library of the app for each ABI with cargo-ndk."
+    workingDir = rustDir.asFile
+    inputs.files(rustSources).withPropertyName("rustSources").withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.dir(rustJniLibs).withPropertyName("jniLibs")
+    environment("CARGO_NDK_PLATFORM", minSdkLevel.toString())
+    val ndkDirectory = androidComponents.sdkComponents.ndkDirectory
+    doFirst {
+        environment("ANDROID_NDK_HOME", ndkDirectory.get().asFile.path)
+    }
+    commandLine(
+        listOf("cargo", "ndk") + abis.flatMap { listOf("-t", it) } +
+            listOf("-o", rustJniLibs.get().asFile.path, "build", "--release", "--locked", "-p", "araeplay_android")
+    )
+}
+
+// Generates the Kotlin bindings from the metadata of the arm64 library (UniFFI library mode).
+val generateUniffiBindings = tasks.register<Exec>("generateUniffiBindings") {
+    group = "rust"
+    description = "Generates the Kotlin bindings of the Rust library with the UniFFI bindgen."
+    dependsOn(buildRustLibraries)
+    val library = rustJniLibs.map { it.file("arm64-v8a/libaraeplay_android.so") }
+    workingDir = rustDir.asFile
+    inputs.file(library).withPropertyName("library")
+    inputs.files(rustSources).withPropertyName("rustSources").withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.dir(uniffiKotlin).withPropertyName("kotlinSources")
+    doFirst {
+        delete(uniffiKotlin.get().asFile)
+    }
+    commandLine(
+        "cargo", "run", "--locked", "-p", "uniffi-bindgen", "--",
+        "generate", "--library", library.get().asFile.path,
+        "--language", "kotlin", "--no-format", "--out-dir", uniffiKotlin.get().asFile.path
+    )
+}
+
+val buildRust = tasks.register("buildRust") {
+    group = "rust"
+    description = "Builds the Rust library and generates the Kotlin bindings."
+    dependsOn(buildRustLibraries, generateUniffiBindings)
+}
+
+tasks.named("preBuild") {
+    dependsOn(buildRust)
 }

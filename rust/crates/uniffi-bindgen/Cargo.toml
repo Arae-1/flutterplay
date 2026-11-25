@@ -1,0 +1,10 @@
+[package]
+name = "uniffi-bindgen"
+description = "Runs the UniFFI bindgen. The Gradle task of the Android app calls it to generate the Kotlin bindings."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+uniffi = { workspace = true, features = ["cli", "cargo-metadata"] }

@@ -29,6 +29,9 @@ mod sync;
 mod testing;
 mod types;
 
+/// The version of the core. It is the version of the workspace.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 pub use araeplay_offline::OfflinePin;
 pub use araeplay_playback::TrackerClock;
 pub use araeplay_queue::PlayOrderEntry;

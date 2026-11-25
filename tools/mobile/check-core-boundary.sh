@@ -83,6 +83,7 @@ FORBIDDEN_DEPS=(
     libmpv2
     libmpv2-sys
     ashpd
+    uniffi
 )
 
 cd "$RUST_DIR"

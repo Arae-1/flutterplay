@@ -65,6 +65,7 @@ Notes on the table:
 - The Compose compiler is a Gradle plugin: `org.jetbrains.kotlin.plugin.compose`, with the same version as Kotlin (2.4.21).
 - Media3 1.12.0-rc01 exists. Use the stable 1.11.1 until 1.12.0 is stable.
 - Use the ranges of the BOM. Add `androidx.compose.material3:material3` without a version (the BOM gives 1.5.0).
+- `compileSdk` uses `release(37) { minorApiLevel = 2 }` because only `android-37.2` is installed.
 - The icon set: add `androidx.compose.material:material-icons-extended` (1.7.8, from the BOM) or draw the icons as vector files.
   Select by the size of the APK at milestone A2.
 
@@ -103,7 +104,7 @@ android/                      Gradle project (outside the Cargo workspace, see R
   build.gradle.kts            top level (KGP classpath, plugin versions)
   gradle/libs.versions.toml   version catalog
   app/                        the application module (package local.arae.araeplay)
-rust/crates/araeplay-android  the UniFFI crate (cdylib). RUST_PLAN.md names it. It does not exist yet.
+rust/crates/araeplay-android  the UniFFI crate (cdylib). RUST_PLAN.md names it.
 rust/crates/uniffi-bindgen    a small crate that runs the UniFFI bindgen (needed by UniFFI 0.32, see section 5.3)
 ```
 
