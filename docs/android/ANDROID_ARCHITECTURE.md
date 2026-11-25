@@ -51,6 +51,9 @@ Sources are official. "Metadata" means the file `maven-metadata.xml` of the repo
 | `activity-compose` | 1.13.0 | 1.14.0-alpha03 | Google Maven metadata |
 | `lifecycle-runtime-compose` | 2.11.1 | none | Google Maven metadata |
 | DataStore (preferences) | 1.3.0 | none | Google Maven metadata |
+| Navigation 3 (`navigation3-runtime`, `navigation3-ui`) | 1.2.2 | 1.3.0-alpha05 | Google Maven metadata (2026-11-26). Sources of 1.2.2 read for `NavDisplay`, `entryProvider`, `rememberNavBackStack` |
+| kotlinx.serialization (core) and its Gradle plugin | 1.13.0, plugin 2.4.21 (the Kotlin version) | plugin 2.5.0-RC2 | Maven Central metadata. The back stack keys need `@Serializable` |
+| JUnit, `androidx.test` runner, `androidx.test.ext` JUnit | 4.13.2, 1.7.0, 1.3.0 | 1.8.0-alpha04 and 1.4.0-alpha04 | Maven Central and Google Maven metadata |
 | `adb` on the laptop | 37.0.0p1 | none | `adb server-status` |
 | JDK | 17 or newer | none | AGP 9.5 needs 17. Gradle 9.9.2 runs on 17 up to 27 (docs.gradle.org compatibility table) |
 
@@ -66,8 +69,11 @@ Notes on the table:
 - Media3 1.12.0-rc01 exists. Use the stable 1.11.1 until 1.12.0 is stable.
 - Use the ranges of the BOM. Add `androidx.compose.material3:material3` without a version (the BOM gives 1.5.0).
 - `compileSdk` uses `release(37) { minorApiLevel = 2 }` because only `android-37.2` is installed.
-- The icon set: add `androidx.compose.material:material-icons-extended` (1.7.8, from the BOM) or draw the icons as vector files.
-  Select by the size of the APK at milestone A2.
+- The icon set (decided at milestone A2): vector drawables of Material Symbols (Rounded, weight 400, filled, 24 dp) in
+  `android/app/src/main/res/drawable/`, one file for each icon. Source: github.com/google/material-design-icons (Apache-2.0),
+  path `symbols/android/<name>/materialsymbolsrounded/<name>_fill1_24px.xml`. The files name the commit. Add each new icon the same way.
+  Reason: the debug APK with `material-icons-extended` 1.7.8 (in the BOM) was 66.4 MB, and 60 MB of it was code of the icons.
+  The same app with 14 vector files was 34.7 MB. Version 1 has no minification, so the library would stay whole.
 
 ## 3. Compose component names (verified)
 
@@ -82,7 +88,7 @@ The author also read the raw text of the release notes page. The sources are the
 | Split button (Play with a menu) | `SplitButtonLayout` | The function `SplitButton` does not exist in 1.5.0 and in 1.6.0-alpha01. Use `SplitButtonLayout` with `SplitButtonDefaults` |
 | Button group (Shuffle and Save, Mode) | `ButtonGroup` | In 1.5.0. The release notes say it is stable |
 | Toggle buttons | `ToggleButton` and `FilledTonalToggleButton` | In 1.5.0 |
-| Bottom bar | `ShortNavigationBar` and `ShortNavigationBarItem` | The item has `iconPosition` (`Top` or `Start`). The mockup bar is custom (56 dp). Use a custom bar that follows the item style, or `ShortNavigationBar` with a custom height. Check at milestone A2 |
+| Bottom bar | `ShortNavigationBar` and `ShortNavigationBarItem` (not used) | Checked at A2 in the 1.5.0 sources: the bar sets `defaultMinSize(minHeight = 64.dp)` (a token) and has no height parameter. Both measure policies give all items the same width, so the active tab cannot be wider than the others. The design needs a 56 dp bar and a wide active tab. The app uses a custom bar (`BottomBar.kt`) that follows the item style: indicator colour `secondaryContainer`, indicator height 40 dp, active slot 3 times as wide as the others |
 | Floating toolbar | `HorizontalFloatingToolbar` and `VerticalFloatingToolbar` | There is no function with the name `FloatingToolbar`. The design needs no floating toolbar |
 | Expressive theme | `MaterialExpressiveTheme` | In `MaterialTheme.kt`. Also `expressiveLightColorScheme` |
 | Dynamic (wallpaper) colours | `dynamicLightColorScheme` and `dynamicDarkColorScheme` | Platform feature. It works on AOSP based systems |
@@ -292,8 +298,15 @@ Version 1 trusts the system CAs. It has no screen for custom CAs.
 - One `ViewModel` for each screen. The `ViewModel` collects the flows of the core (`StateFlow`) and exposes immutable UI state.
 - Settings of the UI (colour source, seed, mode, pure black, bottom bar tabs and order, Home grid) live in DataStore (preferences).
   The server profile and the playback state live in the core.
-- Navigation: Navigation 3 (`androidx.navigation3`, stable 1.2.2) or the simplest back stack that you can hold in a `ViewModel`.
-  Pick one at milestone A2. The structure: five top-level destinations (the tabs), detail screens above them, the player as a full-screen layer.
+- Navigation (decided at milestone A2): Navigation 3 (`androidx.navigation3` 1.2.2, stable). The app owns the back stack
+  (`rememberNavBackStack`, keys are `@Serializable` objects that implement `NavKey`) and `NavDisplay` shows the top key.
+  Reasons: the stack survives a configuration change and process death with no own code; `NavDisplay` handles the back gesture
+  and the predictive back animation (milestone A8 needs both); it can scope a `ViewModel` to one entry
+  (`lifecycle-viewmodel-navigation3`, 2.11.1, add it at milestone A4 with the first `ViewModel`). A hand made back stack in a
+  `ViewModel` would need the same code for saving and for the back gesture.
+  The structure: the seven tabs are `Destination` keys. A tab key sits above `Home` in the stack, so back from a tab shows Home.
+  Detail screens are keys above the tab. The bottom bar and the pill are outside `NavDisplay`, so they stay while a screen changes.
+  A destination that has no bar (Settings and its sub-screens) sets `showsBar = false` in `Tab`.
 - The player screen is a layer over the app. It is not a navigation destination. A swipe down or the back gesture closes it.
 - Edge-to-edge display with real window insets. Do not hard-code the status bar and the gesture area sizes.
 
@@ -354,5 +367,8 @@ the headless emulator, the fake server bridge, and wireless debugging on a Pixel
 - The exact network behaviour of the cleartext rule with OkHttp and the Rust sockets: test at milestone A3.
 - The behaviour of the list of active apps (stop of the foreground service): test at milestone A6.
 - The class that gives the output device name and the output switcher: verify at milestone A5.
-- `ShortNavigationBar` with a custom height of 56 dp: check at milestone A2 whether the component allows it.
+- Resolved at A2: `ShortNavigationBar` cannot have 56 dp or a wide active tab (see section 3). The app has a custom bar.
+- Resolved at A2: the icons are vector files (section 2). Navigation 3 is the navigation (section 9).
+- Open after A2: the seed colour and the album art colour source (see the report of milestone A2). The Rust function `palette_from_source`
+  returns KDE colour sets, not Material roles. The decision on the Material roles is open. The cxx switch of `araeplay_theme` waits for it.
 - A later `SplitButton` in Compose Material3: check after each update.
