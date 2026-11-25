@@ -11,7 +11,7 @@
 use std::f64::consts::PI;
 use std::sync::LazyLock;
 
-use crate::ffi::Hct;
+use crate::types::Hct;
 
 type Vec3 = [f64; 3];
 

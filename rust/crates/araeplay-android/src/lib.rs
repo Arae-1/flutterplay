@@ -2,6 +2,8 @@
 //! The UniFFI crate of the Android app. Kotlin calls the Rust core through the functions and types that this crate exports.
 //! Only this crate depends on UniFFI (RUST_PLAN.md section 4.1, rule 1).
 
+mod theme;
+
 uniffi::setup_scaffolding!();
 
 /// The version of the Rust core.

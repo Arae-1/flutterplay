@@ -40,9 +40,9 @@ if ! command -v cargo >/dev/null 2>&1; then
     exit 1
 fi
 
-# Note: araeplay_theme is excluded because it is currently a desktop cxx bridge crate
-# imported by cxx_qt_import_crate in rust/CMakeLists.txt, and araeplay_core does not
-# depend on it.
+# Note: araeplay_theme is not a core crate. With its default feature `cxx` it is a desktop
+# cxx bridge crate (imported by cxx_qt_import_crate in rust/CMakeLists.txt). Without the
+# feature it is pure Rust, and the Android crate uses it that way. The script checks that case below.
 CORE_CRATES=(
     araeplay_types
     araeplay_platform
@@ -128,9 +128,12 @@ for crate in "${BUNDLED_CRATES[@]}"; do
     check_crate_tree "$crate" --features bundled
 done
 
+# The Android build of araeplay_theme has no cxx bridge.
+check_crate_tree araeplay_theme --no-default-features
+
 if [[ "$failures" -gt 0 ]]; then
     printf '\nCore boundary check failed (%d violation(s)).\n' "$failures" >&2
     exit 1
 fi
 
-printf '\nCore boundary check passed for all %d crate checks.\n' "$(( ${#CORE_CRATES[@]} + ${#BUNDLED_CRATES[@]} ))"
+printf '\nCore boundary check passed for all %d crate checks.\n' "$(( ${#CORE_CRATES[@]} + ${#BUNDLED_CRATES[@]} + 1 ))"

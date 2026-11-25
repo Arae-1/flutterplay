@@ -5,8 +5,8 @@
 use std::fmt::Write as _;
 
 use crate::dynamic::faded_text;
-use crate::ffi::{ColorSet, QtPalette, Scheme};
 use crate::hct::{blue, green, red};
+use crate::types::{ColorSet, QtPalette, Scheme};
 
 /// Number of `u32` colour roles in [`QtPalette::to_array`].
 pub const PALETTE_ROLE_COUNT: usize = 18;

@@ -6,8 +6,6 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
@@ -26,6 +24,7 @@ data class ThemeSettings(
     val mode: ThemeMode = ThemeMode.System,
     /** A black background in dark mode. It has no effect in light mode. */
     val pureBlack: Boolean = false,
+    val source: ColorSource = ColorSource.Wallpaper,
 )
 
 private val LocalDarkTheme = compositionLocalOf { false }
@@ -34,10 +33,7 @@ private val LocalDarkTheme = compositionLocalOf { false }
 val isAppInDarkTheme: Boolean
     @Composable @ReadOnlyComposable get() = LocalDarkTheme.current
 
-/**
- * The theme of the app. The colours come from the wallpaper (the dynamic colours of the system).
- * The seed colour and the album art colours need the Rust palette functions and come later.
- */
+/** The theme of the app. [ThemeSettings.source] selects the colours (see [buildColorScheme]). */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AraeplayTheme(settings: ThemeSettings, content: @Composable () -> Unit) {
@@ -47,12 +43,8 @@ fun AraeplayTheme(settings: ThemeSettings, content: @Composable () -> Unit) {
         ThemeMode.Dark -> true
     }
     val context = LocalContext.current
-    val colorScheme = remember(dark, settings.pureBlack, context) {
-        when {
-            !dark -> dynamicLightColorScheme(context)
-            settings.pureBlack -> dynamicDarkColorScheme(context).pureBlack()
-            else -> dynamicDarkColorScheme(context)
-        }
+    val colorScheme = remember(settings.source, dark, settings.pureBlack, context) {
+        buildColorScheme(context, settings.source, dark, settings.pureBlack)
     }
     val view = LocalView.current
     SideEffect {

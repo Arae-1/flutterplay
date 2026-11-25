@@ -21,8 +21,8 @@
 //! chroma stay) until the limit is met. When no tone meets a limit, or the check of the end result
 //! fails, the function gives no scheme, and the application uses the colours of the system.
 
-use crate::ffi::{ColorSet, Palette, Scheme};
 use crate::hct::{blue, contrast_ratio, green, hct_from_rgb, red, rgb, rgb_from_hct, tone_of};
+use crate::types::{ColorSet, Palette, Scheme};
 
 /// Normal text on its background.
 pub const TEXT_CONTRAST: f64 = 4.5;

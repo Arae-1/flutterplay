@@ -4,8 +4,8 @@
 use std::collections::HashMap;
 
 use araeplay_theme::dynamic::{CONTROL_CONTRAST, MAX_DISABLED_FADE, TEXT_CONTRAST};
-use araeplay_theme::ffi::{ColorSet, Scheme};
 use araeplay_theme::hct::{blue, green, red, rgb};
+use araeplay_theme::{ColorSet, Scheme};
 use araeplay_theme::{
     contrast_ratio, faded_text, hct_from_rgb, kde_file_content, kde_palette, meets_contrast,
     palette_from_image, palette_from_source, relative_luminance, rgb_from_hct, source_colour,
@@ -219,7 +219,7 @@ fn check_scheme(scheme: &Scheme) -> Result<(), String> {
     Ok(())
 }
 
-fn palette_is_good(palette: &araeplay_theme::ffi::Palette) -> Result<(), String> {
+fn palette_is_good(palette: &araeplay_theme::Palette) -> Result<(), String> {
     check_scheme(&palette.light)?;
     check_scheme(&palette.dark)?;
     if meets_contrast(&palette.light) && meets_contrast(&palette.dark) {

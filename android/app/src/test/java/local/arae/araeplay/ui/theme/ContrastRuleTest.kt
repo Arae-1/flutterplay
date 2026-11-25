@@ -19,17 +19,17 @@ class ContrastRuleTest {
     @Test
     fun aPairBelowTheLimitIsAFailure() {
         val scheme = lightColorScheme(onPrimary = Color(0xFF777777), primary = Color(0xFF888888))
-        assertTrue(ContrastRule.failures(scheme).any { it.startsWith("onPrimary on primary") })
+        assertTrue(ContrastRule.failures(scheme, dark = false).any { it.startsWith("onPrimary on primary") })
     }
 
     @Test
-    fun theLightSchemeMeetsTheRule() = assertNoFailures(lightColorScheme())
+    fun theLightSchemeMeetsTheRule() = assertNoFailures(lightColorScheme(), dark = false)
 
     @Test
-    fun theDarkSchemeMeetsTheRule() = assertNoFailures(darkColorScheme())
+    fun theDarkSchemeMeetsTheRule() = assertNoFailures(darkColorScheme(), dark = true)
 
     @Test
-    fun thePureBlackSchemeMeetsTheRule() = assertNoFailures(darkColorScheme().pureBlack())
+    fun thePureBlackSchemeMeetsTheRule() = assertNoFailures(darkColorScheme().pureBlack(), dark = true)
 
     @Test
     fun thePureBlackContainersStayLighterThanTheSurface() {
@@ -47,7 +47,7 @@ class ContrastRuleTest {
         assertTrue(containers.last() != Color.Black)
     }
 
-    private fun assertNoFailures(scheme: ColorScheme) {
-        assertEquals(emptyList<String>(), ContrastRule.failures(scheme))
+    private fun assertNoFailures(scheme: ColorScheme, dark: Boolean) {
+        assertEquals(emptyList<String>(), ContrastRule.failures(scheme, dark))
     }
 }

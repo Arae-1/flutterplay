@@ -20,7 +20,7 @@ object ContrastRule {
     }
 
     /** All pairs of text on a background that the app uses. */
-    fun textPairs(scheme: ColorScheme): List<TextPair> {
+    fun textPairs(scheme: ColorScheme, dark: Boolean): List<TextPair> {
         val surfaces = listOf(
             "surface" to scheme.surface,
             "surfaceContainerLowest" to scheme.surfaceContainerLowest,
@@ -47,11 +47,13 @@ object ContrastRule {
             TextPair("onError on error", scheme.onError, scheme.error),
             TextPair("onErrorContainer on errorContainer", scheme.onErrorContainer, scheme.errorContainer),
             TextPair("inverseOnSurface on inverseSurface", scheme.inverseOnSurface, scheme.inverseSurface),
+            TextPair("onSurface on the pill track", scheme.onSurface, scheme.pillTrack),
+            TextPair("onSurface on the pill fill", scheme.onSurface, scheme.pillFill(dark)),
         )
     }
 
     /** The pairs of [scheme] with a ratio below [MINIMUM_TEXT_RATIO], with their ratios. */
-    fun failures(scheme: ColorScheme): List<String> = textPairs(scheme)
+    fun failures(scheme: ColorScheme, dark: Boolean): List<String> = textPairs(scheme, dark)
         .map { it to ratio(it.foreground, it.background) }
         .filter { (_, ratio) -> ratio < MINIMUM_TEXT_RATIO }
         .map { (pair, ratio) -> "${pair.name}: ${"%.2f".format(ratio)}" }

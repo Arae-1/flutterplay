@@ -118,10 +118,20 @@ rust/crates/uniffi-bindgen    a small crate that runs the UniFFI bindgen (needed
   It depends on `araeplay_core` and on the platform crate `araeplay_platform` (traits).
   No other core crate depends on UniFFI (RUST_PLAN.md section 4.1, rule 1).
 - The file `rust/rust-toolchain.toml` pins Rust 1.100.0. Add the targets `aarch64-linux-android` and `x86_64-linux-android`.
-- `araeplay_theme` has a `cxx` bridge and a build script that needs `cxx-qt-build`. Android cannot use it as it is.
-  At milestone A2, add a cargo feature to `araeplay_theme` that switches off the bridge (the functions `palette_from_source`
-  and `palette_from_image` are plain Rust). Then call the functions through UniFFI.
-  Use these functions for the seed colour and the album-art colour scheme (RUST_PLAN.md section 4.1: `araeplay-theme` is pure).
+- `araeplay_theme` has the cargo feature `cxx` (on by default). It holds the cxx bridge for the desktop app.
+  The types (`Hct`, `ColorSet`, `Scheme`, `Palette`, `QtPalette`) are plain Rust types in `types.rs`. The bridge (`bridge.rs`) holds copies
+  of them and converts with `From`. The bridge functions only convert and call the plain functions. `build.rs` runs `CxxQtBuilder` only with the feature.
+  `cxx`, `cxx-qt-build`, and `araeplay_cxx_unify` are optional dependencies of the feature.
+  `araeplay_android` depends on the crate with `default-features = false`, so the Android build has no Qt and no cxx.
+  `tools/mobile/check-core-boundary.sh` checks the dependency tree of this case.
+- The module `material.rs` of `araeplay_theme` gives the Material 3 colour roles: `material_from_source(seed)` and
+  `material_from_image(rgba, width, height)`. Both return a `MaterialPalette` (the light and the dark `MaterialScheme`).
+  The functions use `hct.rs` and `with_contrast`. They move the tone of `primary` and `error` until they reach 4.5:1 on every surface and on their `on` colour
+  (this fixes `primary` at run time, ANDROID_DESIGN.md, section 6). For the containers, `secondary`, and `tertiary`, the `on` colour moves.
+  Every text pair reaches 4.5:1.
+  A grey seed or an image with no clear colour gives a neutral scheme.
+  `araeplay_android` exports them through UniFFI (`material_palette_from_seed`, `material_palette_from_image`; the types are remote records).
+  Kotlin has the package `local.arae.araeplay.core`. The Rust tests of the contrast rule run for many seeds (`tests/material.rs`).
 - Do not copy the Rust logic to Kotlin. The UI holds only presentation state.
 
 ## 5. Rust core through UniFFI
@@ -288,10 +298,21 @@ Version 1 trusts the system CAs. It has no screen for custom CAs.
 
 - Covers: Coil 3.6.3 (`coil-compose`, `coil-network-okhttp`). The core builds the cover URL. Use the same OkHttp client as the player
   (with the plain-HTTP interceptor). Size the request to the displayed size.
-- Album-art colours: decode a small bitmap (for example 128 by 128 px), give the RGBA bytes to the Rust function
-  `palette_from_image` (section 4), and build the Compose `ColorScheme` from the roles.
-  Check the contrast rule of ANDROID_DESIGN.md (section 6) in a unit test for every scheme that the code builds.
-- Wallpaper colours: `dynamicLightColorScheme(context)` and `dynamicDarkColorScheme(context)`.
+- Colour sources (`ui/theme/`, `ColorSource`): `Wallpaper`, `Seed(argb)`, and `AlbumArt(cover)`. `buildColorScheme(context, source, dark, pureBlack)`
+  is the one function that builds every scheme of the app. `AraeplayTheme` calls it.
+  - Wallpaper: `dynamicLightColorScheme(context)` and `dynamicDarkColorScheme(context)`.
+  - Seed: the Rust function `material_palette_from_seed`. The six presets are in `SeedPresets` (the hues of the mockup). The custom colour comes with A7.
+  - Album art: `CoverPixels.fromBitmap` scales the cover to 128 by 128 px and gives RGBA bytes (not premultiplied) to
+    `material_palette_from_image`. A song with no cover gives the scheme of the default seed.
+  - `toColorScheme` only maps the roles of the Rust record to a Compose `ColorScheme`. Kotlin has no colour calculation.
+    The fixed roles (`primaryFixed` and others) keep the baseline values, because the app does not use them.
+  - Pure black (dark mode only): `ColorScheme.pureBlack()` moves each container to the next darker container. This is a remapping of finished roles.
+- The contrast rule is tested for every scheme that `buildColorScheme` builds: wallpaper, the six seed presets, black and white seeds,
+  album art (orange, blue, grey, no cover), each in light, dark, and pure black. The test runs on the emulator
+  (`ColorSchemesContrastTest`), because the wallpaper colours need the system and the other colours need the Rust library.
+  `RustColorSchemeTest` (JVM) checks the mapping of the roles.
+- The Rust call for an album cover runs on the composition thread. The data has 64 KiB, and the call takes a few milliseconds.
+  Move it to a coroutine when the player (A5) loads covers.
 
 ## 9. State and navigation in the app
 
@@ -369,6 +390,5 @@ the headless emulator, the fake server bridge, and wireless debugging on a Pixel
 - The class that gives the output device name and the output switcher: verify at milestone A5.
 - Resolved at A2: `ShortNavigationBar` cannot have 56 dp or a wide active tab (see section 3). The app has a custom bar.
 - Resolved at A2: the icons are vector files (section 2). Navigation 3 is the navigation (section 9).
-- Open after A2: the seed colour and the album art colour source (see the report of milestone A2). The Rust function `palette_from_source`
-  returns KDE colour sets, not Material roles. The decision on the Material roles is open. The cxx switch of `araeplay_theme` waits for it.
+- Resolved at A2: the seed colour and the album art colour use the Rust function `material_from_source` and `material_from_image` (section 4). The cxx bridge of `araeplay_theme` is a cargo feature.
 - A later `SplitButton` in Compose Material3: check after each update.

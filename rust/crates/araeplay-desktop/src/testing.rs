@@ -1928,7 +1928,7 @@ fn theme_hct_chroma(rgb: u32) -> f64 {
     araeplay_theme::hct_from_rgb(rgb).chroma
 }
 
-fn flat_scheme(scheme: &araeplay_theme::ffi::Scheme) -> Vec<u32> {
+fn flat_scheme(scheme: &araeplay_theme::Scheme) -> Vec<u32> {
     [
         &scheme.window,
         &scheme.view,

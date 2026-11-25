@@ -21,7 +21,7 @@ namespace
 {
 /// The property of the application that names the colour scheme file. The platform theme of Kirigami and KColorSchemeManager use it.
 constexpr const char *kSchemePathProperty = "KDE_COLOR_SCHEME_PATH";
-/// The number of roles expected from `araeplay_theme::ffi::QtPalette::to_array()`.
+/// The number of roles expected from `araeplay_theme::QtPalette::to_array()`.
 constexpr std::size_t kPaletteRoleCount = 18;
 } // namespace
 
@@ -59,7 +59,7 @@ public:
         const auto color = [&paletteRoles](std::size_t index) {
             return QColor::fromRgb(paletteRoles[index]);
         };
-        // Positional order matches `araeplay_theme::ffi::QtPalette::to_array()`.
+        // Positional order matches `araeplay_theme::QtPalette::to_array()`.
         QPalette palette(color(6), color(0));
         palette.setColor(QPalette::Window, color(0));
         palette.setColor(QPalette::WindowText, color(1));

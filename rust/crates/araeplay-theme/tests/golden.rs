@@ -10,7 +10,7 @@
 
 use std::collections::HashMap;
 
-use araeplay_theme::ffi::{ColorSet, Palette, Scheme};
+use araeplay_theme::{ColorSet, Palette, Scheme};
 use araeplay_theme::{
     contrast_ratio, faded_text, hct_from_rgb, palette_from_source, relative_luminance,
     rgb_from_hct, source_colour, tone_of, with_contrast,

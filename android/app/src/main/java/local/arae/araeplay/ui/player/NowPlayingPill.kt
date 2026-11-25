@@ -30,7 +30,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -39,6 +38,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import local.arae.araeplay.R
 import local.arae.araeplay.ui.theme.isAppInDarkTheme
+import local.arae.araeplay.ui.theme.pillFill
+import local.arae.araeplay.ui.theme.pillTrack
 
 /** The song that the pill shows. */
 data class PillState(
@@ -76,8 +77,8 @@ fun NowPlayingPill(
     showProgressFill: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
-    val track = colors.surfaceContainerHigh
-    val fill = colors.primary.copy(alpha = if (isAppInDarkTheme) 0.25f else 0.30f).compositeOver(track)
+    val track = colors.pillTrack
+    val fill = colors.pillFill(isAppInDarkTheme)
     Row(
         modifier = modifier
             .fillMaxWidth()

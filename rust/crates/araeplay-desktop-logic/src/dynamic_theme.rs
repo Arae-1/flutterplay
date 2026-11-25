@@ -7,7 +7,7 @@
 //! The calculation of the source colour of an image is in the Qt side (it decodes the image). The palette from the source colour is
 //! in the crate `araeplay_theme`. The colour scheme file and the palette of the application are written by the Qt side too. This module has no Qt types, so `cargo test` runs it.
 
-use araeplay_theme::ffi::Palette;
+use araeplay_theme::Palette;
 use araeplay_theme::palette_from_source;
 
 /// The sides of the cover files that the state looks for, in this order, before it asks the core for a cover.
@@ -158,7 +158,7 @@ impl DynamicThemeState {
     }
 
     /// The scheme in use: the light or the dark one, as `dark` says.
-    pub fn scheme(&self) -> Option<&araeplay_theme::ffi::Scheme> {
+    pub fn scheme(&self) -> Option<&araeplay_theme::Scheme> {
         self.palette.as_ref().map(|palette| {
             if self.dark {
                 &palette.dark

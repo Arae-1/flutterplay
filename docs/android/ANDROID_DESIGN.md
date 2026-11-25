@@ -129,7 +129,7 @@ Values that the table does not give come from the default values of Material 3 c
   previous, play or pause, next, favourite (a heart). The heart is at the right end.
 - The pill has no queue button and no stop button.
 - Key centres are 44 dp apart. Each key has a hit area of 48 dp. The hit areas overlap by 4 dp.
-- The play key is a filled shape (colours `primary` and `on-primary`). The other icons use `on-surface-variant`.
+- The play key is a filled shape (colours `primary` and `on-primary`). The other icons use `on-surface` (see section 5.3).
 - Progress is the fill of the pill background (see section 5.3). The pill has no separate progress line and no wave.
   The setting "Progress fill" can turn the fill off.
 - A tap on the pill (outside the keys) opens the full-screen player. A swipe up on the pill does the same.
