@@ -434,10 +434,7 @@ impl AudioPlayer for FakePlayer {
             inner.seek_calls.push(position_ms);
             inner.position_ms = position_ms as i64;
         }
-        self.events.position(PositionSample {
-            media_us: position_ms as i64 * 1000,
-            clock_ns: position_ms as i64 * 1_000_000,
-        });
+        // Like mpv, the engine reports the new position later. The tests emit it with `emit_position_ms`.
     }
 
     fn set_speed(&self, speed: f64) {

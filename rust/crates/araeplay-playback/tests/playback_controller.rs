@@ -1850,3 +1850,55 @@ fn auto_continue_halts_when_appended_songs_are_unplayable() {
     assert!(!rig.controller.is_playing());
     assert!(!rig.controller.is_active());
 }
+
+#[test]
+fn a_stale_position_sample_does_not_move_back_a_seek_of_the_group_sync() {
+    let mut rig = FakeControllerRig::new(false);
+    rig.controller
+        .mutate_queue(|q| q.append(make_songs(&["long"], 180_000)));
+    rig.play_and_load();
+    rig.emit_active_position(10_000);
+    // The group sync seeks the player without the view (see `ControllerSyncPlayer::seek`).
+    rig.controller.local_seek(60_000);
+    rig.pump();
+    // The engine still reports the position from before the seek.
+    rig.emit_active_position(10_100);
+    assert!(
+        rig.controller.position_ms() >= 60_000,
+        "position moved back to {}",
+        rig.controller.position_ms()
+    );
+}
+
+#[test]
+fn positions_follow_the_engine_again_after_a_seek_reaches_its_target() {
+    let mut rig = FakeControllerRig::new(false);
+    rig.controller
+        .mutate_queue(|q| q.append(make_songs(&["long"], 180_000)));
+    rig.play_and_load();
+    rig.emit_active_position(10_000);
+    rig.controller.local_seek(60_000);
+    rig.pump();
+    rig.emit_active_position(60_000);
+    rig.emit_active_position(61_000);
+    assert_eq!(rig.controller.position_ms(), 61_000);
+    // After the seek is confirmed, a lower sample is a real backward move and is accepted.
+    rig.emit_active_position(5_000);
+    assert_eq!(rig.controller.position_ms(), 5_000);
+}
+
+#[test]
+fn a_seek_pending_on_one_track_does_not_hold_positions_of_the_next_track() {
+    let mut rig = FakeControllerRig::new(false);
+    rig.controller
+        .mutate_queue(|q| q.append(make_songs(&["long", "next"], 180_000)));
+    rig.play_and_load();
+    rig.emit_active_position(10_000);
+    rig.controller.local_seek(60_000);
+    rig.pump();
+    rig.controller.play_index(1);
+    rig.pump();
+    rig.finish_active_load();
+    rig.emit_active_position(1_000);
+    assert_eq!(rig.controller.position_ms(), 1_000);
+}

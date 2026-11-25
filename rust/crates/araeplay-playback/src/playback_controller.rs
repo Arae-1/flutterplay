@@ -409,6 +409,9 @@ pub struct PlaybackController {
     position_ms: i64,
     duration_ms: i64,
     pending_seek_ms: i64,
+    /// Logical position of the last seek that the engine has not confirmed yet.
+    /// Engine samples before this position are stale and do not move the position.
+    seek_target_ms: Option<i64>,
     loaded_local: bool,
     offset_ms: i64,
     consecutive_errors: usize,
@@ -509,6 +512,7 @@ impl PlaybackController {
             position_ms: 0,
             duration_ms,
             pending_seek_ms: 0,
+            seek_target_ms: None,
             loaded_local: false,
             offset_ms: 0,
             consecutive_errors: 0,
@@ -1020,6 +1024,7 @@ impl PlaybackController {
             position_ms.max(0)
         };
         let state = self.active_deck().playback_state();
+        self.seek_target_ms = Some(clamped);
         self.pending_seek_ms = clamped;
         if self.active && (state == PlaybackState::Playing || state == PlaybackState::Paused) {
             self.apply_pending_seek();
@@ -1037,6 +1042,7 @@ impl PlaybackController {
         }
         self.followed_song_id.clear();
         self.pending_seek_ms = 0;
+        self.seek_target_ms = None;
         self.repeats_done = 0;
         self.set_want_playing(true);
         if Some(row) == self.queue.current_index() {
@@ -1060,6 +1066,7 @@ impl PlaybackController {
         }
         self.followed_song_id.clear();
         self.pending_seek_ms = 0;
+        self.seek_target_ms = None;
         self.set_want_playing(true);
         self.set_active(true);
         let was_locked = self.prefetch_locked;
@@ -1189,6 +1196,8 @@ impl PlaybackController {
         } else {
             0
         };
+        // The restored position is a seek. The samples of the file before it are stale.
+        self.seek_target_ms = self.has_song().then_some(self.pending_seek_ms);
         self.set_position(self.pending_seek_ms);
     }
 
@@ -1231,8 +1240,11 @@ impl PlaybackController {
                     if deck == self.active_deck {
                         // The file is loaded once per load. The playback restarts after the load and after each seek:
                         // the sync of the group waits for it.
+                        // The restart of the load does not confirm a seek. The seek that the load starts confirms later.
                         if was_loading {
                             self.on_file_loaded(deck);
+                        } else {
+                            self.seek_target_ms = None;
                         }
                         self.on_playback_restarted(deck);
                     }
@@ -1338,6 +1350,13 @@ impl PlaybackController {
             return;
         }
         let logical_ms = self.offset_ms + position_ms;
+        if let Some(target_ms) = self.seek_target_ms {
+            if logical_ms < target_ms {
+                // A sample from before the seek. The engine has not moved yet.
+                return;
+            }
+            self.seek_target_ms = None;
+        }
         if logical_ms < self.position_ms || logical_ms - self.position_ms >= POSITION_STEP_MS {
             self.set_position(logical_ms);
         }
@@ -1906,6 +1925,7 @@ impl PlaybackController {
         self.want_playing = false;
         self.waiting_for_songs = false;
         self.pending_seek_ms = 0;
+        self.seek_target_ms = None;
         self.followed_song_id.clear();
         self.forget_prefetch();
         self.stop_deck(self.active_deck);
@@ -1946,6 +1966,7 @@ impl PlaybackController {
         }
         self.followed_song_id.clear();
         self.pending_seek_ms = 0;
+        self.seek_target_ms = None;
         if Some(row) == self.queue.current_index() {
             self.set_position(0);
             if self.active {
@@ -2005,6 +2026,7 @@ impl PlaybackController {
             return;
         }
         self.pending_seek_ms = 0;
+        self.seek_target_ms = None;
         self.set_position(0);
         self.duration_ms = self.queue.current_song().map_or(0, |song| song.duration_ms);
         self.events
@@ -2058,6 +2080,7 @@ impl PlaybackController {
                     self.repeats_done += 1;
                 }
                 self.pending_seek_ms = 0;
+                self.seek_target_ms = None;
                 self.set_position(0);
                 if player_follows {
                     if let Some(song) = self.queue.current_song().cloned() {
@@ -2109,6 +2132,7 @@ impl PlaybackController {
         self.forget_prefetch();
         self.offset_ms = 0;
         self.pending_seek_ms = 0;
+        self.seek_target_ms = None;
         if player_follows {
             let next_song = upcoming.expect("upcoming is present when player follows");
             self.followed_song_id = next_id.to_owned();
@@ -2260,6 +2284,7 @@ impl PlaybackController {
             self.follow_player();
         } else {
             self.pending_seek_ms = 0;
+            self.seek_target_ms = None;
             self.set_position(0);
             self.duration_ms = next_song.duration_ms;
             self.events

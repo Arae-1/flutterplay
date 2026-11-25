@@ -860,4 +860,30 @@ mod tests {
         assert_eq!(host.state.speed, 1.05);
         assert!(host.state.speed_locked);
     }
+
+    #[test]
+    fn a_view_seek_holds_against_a_core_snapshot_sent_before_the_seek() {
+        let mut host = Recorder::default();
+        apply_feeds(
+            &mut host,
+            vec![ControllerFeed::Player(Box::new(PlayerState {
+                song: Some(song("a")),
+                duration_ms: 180_000,
+                position_ms: 10_000,
+                ..PlayerState::default()
+            }))],
+        );
+        show_seek(&mut host, 60_000, Some(CommandId(4)));
+        // A snapshot of the core that was made before the seek arrives after the seek is shown.
+        apply_feeds(
+            &mut host,
+            vec![ControllerFeed::Player(Box::new(PlayerState {
+                song: Some(song("a")),
+                duration_ms: 180_000,
+                position_ms: 10_100,
+                ..PlayerState::default()
+            }))],
+        );
+        assert_eq!(host.state.position_ms, 60_000);
+    }
 }
