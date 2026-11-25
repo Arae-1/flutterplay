@@ -250,8 +250,29 @@ private Q_SLOTS:
         }
         sampler.setEnabled(false);
         sampler.stop();
-        // The Rust view has no "play began" signal to mark.
-        QSKIP("The Rust view has no playBegan signal (PlaybackController.rust-omit.json), so the order of the load is not measured.");
+    }
+
+    void loadPopulatesInitialStateBeforeConnect()
+    {
+        const QString configPath = m_config.filePath(QStringLiteral("initial-state"));
+        QTemporaryDir offlineRoot;
+        QVERIFY(offlineRoot.isValid());
+        {
+            Rust::AppSettings saved;
+            saved.setConfigPath(configPath);
+            saved.setOfflineSettings(offlineRoot.path(), QStringLiteral("mp3@192"), true);
+            saved.shutdown();
+        }
+        UiFixture fixture(configPath, 1, 1, 2);
+        QVERIFY(fixture.load());
+        // Immediately after load() returns (before connectToServer()), initial state is populated on the QObjects.
+        QCOMPARE(prop<bool>(fixture.offlineControllerObject(), "storageChosen"), true);
+        QCOMPARE(prop<QString>(fixture.offlineControllerObject(), "storageDirectory"), offlineRoot.path());
+        QCOMPARE(prop<QString>(fixture.offlineControllerObject(), "format"), QStringLiteral("mp3"));
+        QCOMPARE(prop<int>(fixture.offlineControllerObject(), "bitRate"), 192);
+        QCOMPARE(fixture.session.getState(), Backend::BackendState::NoServer);
+        QCOMPARE(fixture.session.offlineModeOf()->getState(), Rust::OfflineMode::OfflineModeState::Online);
+        QVERIFY(fixture.session.offlineModeOf()->getGroupAvailable());
     }
 
     void startOfAnAlbumDuringALibrarySync()

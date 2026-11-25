@@ -3,6 +3,10 @@
 
 #include "araeplay_desktop/src/backend.cxxqt.h"
 
+#include <QCoreApplication>
+#include <QEventLoop>
+#include <QThread>
+
 // A cxx-qt object with Initialize has no constructor with a parent, so the parent is set after the make.
 namespace Araeplay::Shim
 {
@@ -34,5 +38,12 @@ std::unique_ptr<ApiError> makeApiError(int kind, const QString &detail, int code
     error->detail = detail;
     error->code = code;
     return error;
+}
+
+void flushQueuedEvents()
+{
+    if (auto *app = QCoreApplication::instance(); app && QThread::currentThread() == app->thread()) {
+        QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+    }
 }
 } // namespace Araeplay::Shim

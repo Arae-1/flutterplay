@@ -91,6 +91,9 @@ pub mod ffi {
         #[allow(clippy::missing_safety_doc)]
         #[rust_name = "make_write_queue"]
         unsafe fn makeWriteQueue(parent: *mut Backend) -> *mut WriteQueue;
+        /// Process queued Qt events on the main thread when a QCoreApplication exists.
+        #[rust_name = "flush_queued_events"]
+        fn flushQueuedEvents();
     }
 
     #[auto_cxx_name]
@@ -360,6 +363,10 @@ impl Default for BackendRust {
 
 pub(crate) fn translate(text: Text, detail: &str, number: i32) -> QString {
     ffi::translated_text(text as u8, &QString::from(detail), number)
+}
+
+pub(crate) fn flush_queued_events() {
+    ffi::flush_queued_events();
 }
 
 impl cxx_qt::Initialize for Backend {

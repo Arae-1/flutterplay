@@ -787,6 +787,25 @@ private Q_SLOTS:
         QTRY_COMPARE_WITH_TIMEOUT(currentId(app.queue()), QStringLiteral("s0-0-1"), kLongWait);
         QCOMPARE(app.queue().property("count").toInt(), 3);
     }
+
+    void startPopulatesOfflineSettingsAndBackendStateImmediately()
+    {
+        {
+            Rust::AppSettings saved;
+            saved.setConfigPath(m_config.filePath(QStringLiteral("araeplayrc")));
+            saved.setOfflineSettings(root(), QStringLiteral("mp3@192"), true);
+            saved.shutdown();
+        }
+        ManualChoiceApp app(this, false);
+        // Immediately after session->start() returns (before connectToServer()), initial state is populated on the QObjects.
+        QVERIFY(app.controller->property("storageChosen").toBool());
+        QCOMPARE(app.controller->property("storageDirectory").toString(), root());
+        QCOMPARE(app.controller->property("format").toString(), QStringLiteral("mp3"));
+        QCOMPARE(app.controller->property("bitRate").toInt(), 192);
+        QCOMPARE(app.session->getState(), SessionState::NoServer);
+        QCOMPARE(app.mode().getState(), OfflineState::Online);
+        QVERIFY(app.mode().getGroupAvailable());
+    }
 };
 
 QTEST_MAIN(TestOfflineModeAppRs)

@@ -14,11 +14,20 @@ use crate::dispatcher::Dispatcher;
 pub trait UpdateSource: Send + 'static {
     /// Wait for the next update. `None` when no update can come any more.
     fn next_update(&mut self) -> Option<Update>;
+
+    /// Return the next already-queued update without blocking, if any.
+    fn try_next_update(&mut self) -> Option<Update> {
+        None
+    }
 }
 
 impl UpdateSource for UpdateStream {
     fn next_update(&mut self) -> Option<Update> {
         self.blocking_recv()
+    }
+
+    fn try_next_update(&mut self) -> Option<Update> {
+        self.try_recv()
     }
 }
 
@@ -28,19 +37,25 @@ pub struct Pump {
 }
 
 impl Pump {
-    /// Start the thread.
+    /// Start the thread and dispatch any already-queued initial updates before returning.
     ///
     /// # Panics
     /// Panics when the operating system cannot start the thread.
     pub fn spawn(mut source: impl UpdateSource, dispatcher: Arc<Dispatcher>) -> Self {
+        let (ready_tx, ready_rx) = std::sync::mpsc::sync_channel::<()>(1);
         let thread = thread::Builder::new()
             .name("araeplay-update-pump".into())
             .spawn(move || {
+                while let Some(update) = source.try_next_update() {
+                    dispatcher.dispatch(&update);
+                }
+                let _ = ready_tx.send(());
                 while let Some(update) = source.next_update() {
                     dispatcher.dispatch(&update);
                 }
             })
             .expect("the update pump thread starts");
+        let _ = ready_rx.recv();
         Self {
             thread: Some(thread),
         }
@@ -245,5 +260,178 @@ mod tests {
         assert!(runtime.pump_is_running());
         runtime.shutdown();
         assert_eq!(drops.load(Ordering::SeqCst), 2);
+    }
+
+    struct MemPaths(String);
+    impl araeplay_platform::Paths for MemPaths {
+        fn data_dir(&self) -> String {
+            format!("{}/data", self.0)
+        }
+        fn cache_dir(&self) -> String {
+            format!("{}/cache", self.0)
+        }
+        fn config_dir(&self) -> String {
+            format!("{}/config", self.0)
+        }
+        fn download_dir(&self) -> String {
+            format!("{}/downloads", self.0)
+        }
+    }
+
+    struct SilentPlayer;
+    impl araeplay_platform::AudioPlayer for SilentPlayer {
+        fn capabilities(&self) -> araeplay_platform::PlayerCaps {
+            araeplay_platform::PlayerCaps::default()
+        }
+        fn load(&self, _: araeplay_platform::LoadRequest) {}
+        fn set_paused(&self, _: bool) {}
+        fn seek(&self, _: u64) {}
+        fn set_speed(&self, _: f64) {}
+        fn set_volume(&self, _: f32) {}
+        fn set_equalizer(&self, _: Option<araeplay_platform::EqSettings>) {}
+    }
+
+    struct PendingSecrets;
+    impl araeplay_platform::SecretStore for PendingSecrets {
+        fn get(
+            &self,
+            _: &str,
+        ) -> araeplay_platform::BoxFuture<Result<Option<String>, araeplay_platform::SecretError>>
+        {
+            Box::pin(std::future::pending())
+        }
+        fn put(
+            &self,
+            _: &str,
+            _: &str,
+        ) -> araeplay_platform::BoxFuture<Result<(), araeplay_platform::SecretError>> {
+            Box::pin(async { Ok(()) })
+        }
+        fn delete(
+            &self,
+            _: &str,
+        ) -> araeplay_platform::BoxFuture<Result<(), araeplay_platform::SecretError>> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    fn test_platform(root: &std::path::Path) -> Platform {
+        Platform {
+            paths: Arc::new(MemPaths(root.display().to_string())),
+            secrets: Arc::new(PendingSecrets),
+            player: Box::new(|_| Arc::new(SilentPlayer)),
+            secondary_player: None,
+            transport: None,
+            group: None,
+            tracker_clock: araeplay_core::system_tracker_clock(),
+            sleep_clock: araeplay_core::system_tracker_clock(),
+        }
+    }
+
+    #[test]
+    fn start_dispatches_initial_updates_before_returning() {
+        use araeplay_core::{OfflineState, PlayerState, SessionPhase, SessionState};
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let dispatcher = Dispatcher::new();
+        let sessions = Arc::new(Mutex::new(Vec::<SessionState>::new()));
+        let players = Arc::new(Mutex::new(Vec::<PlayerState>::new()));
+        let offlines = Arc::new(Mutex::new(Vec::<OfflineState>::new()));
+
+        struct PushSink<T>(Arc<Mutex<Vec<T>>>);
+        impl<T: Send + 'static> Sink<T> for PushSink<T> {
+            fn deliver(&self, delta: T) -> bool {
+                self.0.lock().unwrap().push(delta);
+                true
+            }
+        }
+
+        let _reg_session = dispatcher.register(
+            |update| match update {
+                Update::Session(state) => Some(state.clone()),
+                _ => None,
+            },
+            PushSink(Arc::clone(&sessions)),
+        );
+        let _reg_player = dispatcher.register(
+            |update| match update {
+                Update::Player(state) => Some(state.clone()),
+                _ => None,
+            },
+            PushSink(Arc::clone(&players)),
+        );
+        let _reg_offline = dispatcher.register(
+            |update| match update {
+                Update::Offline(state) => Some(*state),
+                _ => None,
+            },
+            PushSink(Arc::clone(&offlines)),
+        );
+
+        let runtime =
+            AppRuntime::start(CoreConfig::default(), test_platform(dir.path()), dispatcher);
+
+        let got_sessions = sessions.lock().unwrap();
+        assert_eq!(got_sessions.len(), 1);
+        assert_eq!(got_sessions[0].phase, SessionPhase::NoServer);
+        assert_eq!(players.lock().unwrap().len(), 1);
+        assert_eq!(offlines.lock().unwrap().len(), 1);
+        drop(got_sessions);
+
+        runtime.shutdown();
+    }
+
+    #[test]
+    fn start_with_saved_profile_and_silent_secrets_dispatches_profile_without_hanging() {
+        use araeplay_core::{SessionPhase, SessionState};
+        use araeplay_store::ProfileStore;
+        use araeplay_types::ServerProfile;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let data_dir = dir.path().join("data");
+        std::fs::create_dir_all(&data_dir).expect("create data dir");
+        let mut profiles = ProfileStore::new();
+        profiles
+            .open(data_dir.join("app.sqlite"))
+            .expect("open profile store");
+        let mut profile = ServerProfile::new("http://127.0.0.1:4533", "ann");
+        profile.name = "Home server".to_owned();
+        profile.confirm_plain_http();
+        profiles.save(&mut profile).expect("save profile");
+        drop(profiles);
+
+        let dispatcher = Dispatcher::new();
+        let sessions = Arc::new(Mutex::new(Vec::<SessionState>::new()));
+
+        struct SessionSink(Arc<Mutex<Vec<SessionState>>>);
+        impl Sink<SessionState> for SessionSink {
+            fn deliver(&self, delta: SessionState) -> bool {
+                self.0.lock().unwrap().push(delta);
+                true
+            }
+        }
+
+        let _reg = dispatcher.register(
+            |update| match update {
+                Update::Session(state) => Some(state.clone()),
+                _ => None,
+            },
+            SessionSink(Arc::clone(&sessions)),
+        );
+
+        let runtime =
+            AppRuntime::start(CoreConfig::default(), test_platform(dir.path()), dispatcher);
+
+        let got = sessions.lock().unwrap();
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].phase, SessionPhase::Connecting);
+        assert_eq!(got[0].server_url, "http://127.0.0.1:4533");
+        assert_eq!(got[0].profile_name, "Home server");
+        assert_eq!(got[0].server_name, "Home server");
+        assert_eq!(got[0].user_name, "ann");
+        assert!(got[0].uses_plain_http);
+        drop(got);
+
+        runtime.shutdown();
     }
 }

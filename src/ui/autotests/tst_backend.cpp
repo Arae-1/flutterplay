@@ -653,6 +653,36 @@ private Q_SLOTS:
         QCOMPARE(manual.takeFirst().at(0).toBool(), true);
     }
 
+    void startPopulatesSavedStateImmediatelyBeforeConnect()
+    {
+        FakeNavidrome server(1, 1, 1);
+        QVERIFY(server.start());
+        {
+            auto first = makeSession();
+            first->start();
+            QCOMPARE(first->getState(), State::NoServer);
+            QVERIFY(first->getErrorMessage().isEmpty());
+            first->connectToServer(QStringLiteral("Home server"), server.url().toString(), server.user, server.password);
+            first->confirmPlainHttp();
+            waitForReadyAndSync(*first);
+        }
+
+        auto silent = makeWallet();
+        silent->set_silent(true);
+        auto session = makeSession(*silent);
+        session->start();
+        // Immediately after start() returns (with a silent wallet and no connectToServer()), initial state is populated.
+        QCOMPARE(session->getState(), State::Connecting);
+        QCOMPARE(session->getServerName(), QStringLiteral("Home server"));
+        QCOMPARE(session->getProfileName(), QStringLiteral("Home server"));
+        QCOMPARE(session->getServerUrl(), server.url().toString());
+        QCOMPARE(session->getUserName(), server.user);
+        QVERIFY(session->getUsesPlainHttp());
+        QVERIFY(session->libraryOf() == nullptr);
+        QCOMPARE(session->offlineModeOf()->getState(), Rust::OfflineMode::OfflineModeState::Online);
+        QVERIFY(session->offlineModeOf()->getGroupAvailable());
+    }
+
     void theContractOfTheBackendStaysTheSame()
     {
         // The registration (name, singleton) is in qmltypes.h and in tst_qmlcontract. Here the members of the Rust classes are the members of the C++ classes.

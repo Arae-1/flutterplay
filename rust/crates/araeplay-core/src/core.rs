@@ -531,14 +531,18 @@ impl Core {
             pending_acks: Vec::new(),
             resend_queue_after_ack: false,
         };
+        let (startup_done, startup_ready) = std::sync::mpsc::sync_channel::<()>(1);
         runtime.spawn(async move {
             actor.start();
+            actor.publish(false);
+            let _ = startup_done.send(());
             let waiters = actor.run(receiver).await;
             drop(actor);
             for waiter in waiters {
                 let _ = waiter.send(());
             }
         });
+        let _ = startup_ready.recv();
 
         let core = Core {
             inner: Arc::new(Inner {
@@ -1287,7 +1291,6 @@ impl Actor {
         &mut self,
         mut receiver: mpsc::UnboundedReceiver<Msg>,
     ) -> Vec<oneshot::Sender<()>> {
-        self.publish(false);
         loop {
             let deadline = self
                 .player_sent_at

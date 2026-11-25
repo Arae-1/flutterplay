@@ -51,11 +51,20 @@ pub fn start_pending() {
     }
 }
 
-/// Start the core and the pump. A second call does nothing. The updates go to the global dispatcher.
+/// Start the core and the pump, then flush initial queued Qt updates. A second call does nothing.
+/// The updates go to the global dispatcher.
 pub fn start(config: CoreConfig, platform: Platform) {
-    let mut runtime = runtime();
-    if runtime.is_none() {
-        *runtime = Some(AppRuntime::start(config, platform, dispatcher::global()));
+    let started = {
+        let mut runtime = runtime();
+        if runtime.is_none() {
+            *runtime = Some(AppRuntime::start(config, platform, dispatcher::global()));
+            true
+        } else {
+            false
+        }
+    };
+    if started {
+        crate::backend::flush_queued_events();
     }
 }
 

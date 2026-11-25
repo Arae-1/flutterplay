@@ -18,7 +18,8 @@
 //
 // NOT PORTED AT THE LEVEL OF THE OBJECT (QSKIP with the same name; the case of the same name in snake case is in araeplay-group):
 // the cases that need the audio position or the sync of the players (the scripted player has no audio), a second or third Rust device,
-// or the C++ probe functions and timers of the class. See each stub for its reason.
+// or the C++ probe functions and timers of the class. See each stub for its reason. `enqueue` is internal to the core/group layer and is
+// tested in araeplay-group/tests/tst_groupplayback.rs (`enqueue_suggests_in_mode_2_and_keeps_the_order_in_mode_1`).
 //
 // The object cases above (the first part of the file) take the state and the events from the hooks group_feed_* of testing.rs.
 #include "araeplay_desktop/src/backend.cxxqt.h"
@@ -554,11 +555,6 @@ private Q_SLOTS:
     void aMemberCannotControlInMode2AndSuggests()
     {
         QSKIP("covered at object level by tst_groupglue aMemberInTheModeOfTheHostCannotReplaceTheQueueAndKeepsPlayingWhatThePlayerPlays (core level: tst_groupplayback.rs, a_member_cannot_control_in_mode2_and_suggests)");
-    }
-
-    void enqueueSuggestsInMode2AndKeepsTheOrderInMode1()
-    {
-        QSKIP("not at object level: the call enqueue of the C++ class has no Rust object call (the core takes the queue commands; core level: tst_groupplayback.rs, enqueue_suggests_in_mode2_and_keeps_the_order_in_mode1)");
     }
 
     void aLateJoinerSeeksToTheGroupPosition()
