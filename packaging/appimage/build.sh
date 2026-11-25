@@ -55,7 +55,17 @@ if ! git -C "$REPO" diff --quiet HEAD --; then
 fi
 NAME="araeplay-$VERSION-$HASH-x86_64.AppImage"
 
-podman build --tag "$IMAGE_TAG" --file "$SCRIPT_DIR/Containerfile" "$SCRIPT_DIR"
+# The Rust version comes from the file that rustup reads. The image build fetches the crates of Cargo.lock.
+RUST_TOOLCHAIN="$(sed -n 's/^channel *= *"\([^"]*\)".*/\1/p' "$REPO/rust/rust-toolchain.toml")"
+CARGO_LOCK_SHA256="$(sha256sum "$REPO/rust/Cargo.lock" | cut -d' ' -f1)"
+
+# The image build has the network. The rust directory is read-only and has no SELinux relabel.
+podman build --tag "$IMAGE_TAG" --file "$SCRIPT_DIR/Containerfile" \
+    --build-arg RUST_TOOLCHAIN="$RUST_TOOLCHAIN" \
+    --build-arg CARGO_LOCK_SHA256="$CARGO_LOCK_SHA256" \
+    --security-opt label=disable \
+    --volume "$REPO/rust:/src-rust:ro" \
+    "$SCRIPT_DIR"
 
 # The build container has no network access. SELinux labels are off for the container, so the repository keeps its labels.
 podman run --rm --network none \

@@ -16,16 +16,22 @@ export APPIMAGE_EXTRACT_AND_RUN=1
 export ARCH=x86_64
 # linuxdeploy has an old copy of strip that cannot read new ELF sections.
 export NO_STRIP=1
+# Cargo uses only the crates that the image build fetched (CARGO_HOME). No network in this step.
+export CARGO_NET_OFFLINE=true
 
 mkdir -p /work/bin
 cp /tools/*.AppImage /work/bin/
 chmod +x /work/bin/*.AppImage
 export PATH="/work/bin:$PATH"
 
+# The CMake sources of Corrosion and cxx-qt-cmake come from the image build, not from the network.
 cmake -S "$SRC" -B "$BUILD" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DBUILD_TESTING=OFF \
-    -DCMAKE_INSTALL_PREFIX=/usr
+    -DCMAKE_INSTALL_PREFIX=/usr \
+    -DFETCHCONTENT_FULLY_DISCONNECTED=ON \
+    -DFETCHCONTENT_SOURCE_DIR_CORROSION=/opt/fetchcontent/corrosion \
+    -DFETCHCONTENT_SOURCE_DIR_CXXQT=/opt/fetchcontent/cxx-qt-cmake
 cmake --build "$BUILD"
 DESTDIR="$APPDIR" cmake --install "$BUILD"
 

@@ -1,22 +1,31 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Build environment for the AppImage. Ubuntu 26.04 LTS has Qt 6.10 and KDE Frameworks 6.24.
+# This image build needs the network. It installs the Rust toolchain, the CMake sources of
+# Corrosion and cxx-qt-cmake, and the crates of Cargo.lock. The app build step runs offline.
 FROM docker.io/library/ubuntu:26.04@sha256:157dc3d6e4a3e4f2c68d12df9df9ed6e808b59af6d4c3757b432b4f519916725
 
 ENV DEBIAN_FRONTEND=noninteractive
+
+# The Rust toolchain, passed by build.sh from rust/rust-toolchain.toml (single source of the version).
+ARG RUST_TOOLCHAIN=1.100.0
+# Changes when rust/Cargo.lock changes. The cargo fetch step below reads that file from a volume,
+# so this value keeps the cache of the image build from using old crates.
+ARG CARGO_LOCK_SHA256=unset
 
 # First block: the packages to build the program.
 # Second block: the packages that the program loads at run time (QML modules, plugins).
 # plasma-integration is the Plasma platform theme (colors, fonts, icon theme, and dialogs from the settings of the desktop).
 # kde-style-breeze is the widget style that the QML style org.kde.desktop draws with.
 # Third block: the tools of the bundling step.
+# git and curl fetch the CMake sources. libsqlite3-dev is the SQLite that the Rust desktop crate links.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-    ca-certificates cmake ninja-build g++ pkgconf extra-cmake-modules \
+    ca-certificates git curl cmake ninja-build g++ pkgconf extra-cmake-modules \
     qt6-base-dev qt6-base-dev-tools qt6-declarative-dev qt6-declarative-dev-tools \
     libkf6config-dev libkf6coreaddons-dev \
     libkf6i18n-dev libkf6iconthemes-dev \
     libkirigami-dev kirigami-addons-dev \
-    qtkeychain-qt6-dev libmpv-dev gettext make \
+    qtkeychain-qt6-dev libmpv-dev libsqlite3-dev gettext make \
     qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-layouts \
     qml6-module-qtquick-window qml6-module-qtquick-templates qml6-module-qtquick-dialogs \
     qml6-module-qtqml-workerscript qml6-module-qt-labs-platform \
@@ -28,3 +37,39 @@ RUN apt-get update \
     plasma-integration kde-style-breeze \
     file patchelf desktop-file-utils libglib2.0-bin squashfs-tools \
  && rm -rf /var/lib/apt/lists/*
+
+# The Rust toolchain. rustup-init 1.29.3 is checked against its SHA-256 value (from the release archive).
+# The toolchain lives in /opt, so the build step finds it without the network.
+ARG RUSTUP_VERSION=1.29.3
+ARG RUSTUP_SHA256=b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55
+ENV RUSTUP_HOME=/opt/rustup \
+    CARGO_HOME=/opt/cargo \
+    PATH=/opt/cargo/bin:$PATH
+RUN set -eux; \
+    curl --proto '=https' --tlsv1.2 --fail --location --silent --show-error \
+        --output /tmp/rustup-init \
+        "https://static.rust-lang.org/rustup/archive/${RUSTUP_VERSION}/x86_64-unknown-linux-gnu/rustup-init"; \
+    echo "${RUSTUP_SHA256}  /tmp/rustup-init" | sha256sum --check --status; \
+    chmod +x /tmp/rustup-init; \
+    /tmp/rustup-init -y --no-modify-path --profile minimal \
+        --default-toolchain "${RUST_TOOLCHAIN}" -c rustfmt -c clippy; \
+    rm -f /tmp/rustup-init; \
+    rustc --version; cargo --version
+
+# The CMake sources of the Rust build (FetchContent in rust/CMakeLists.txt). The build step gets them from these
+# directories (FETCHCONTENT_SOURCE_DIR_<NAME>). Each clone is checked against the commit of its tag.
+RUN set -eux; \
+    git clone --quiet --depth 1 --branch v0.6.1 \
+        https://github.com/corrosion-rs/corrosion.git /opt/fetchcontent/corrosion; \
+    test "$(git -C /opt/fetchcontent/corrosion rev-parse HEAD)" = 1499b14e4906a2890f5cee1547c8848db261753d; \
+    rm -rf /opt/fetchcontent/corrosion/.git; \
+    git clone --quiet --depth 1 --branch 0.10.0 \
+        https://github.com/KDAB/cxx-qt-cmake.git /opt/fetchcontent/cxx-qt-cmake; \
+    test "$(git -C /opt/fetchcontent/cxx-qt-cmake rev-parse HEAD)" = 64e63f560737b3b7f85ef8267c5918e4b8176d5a; \
+    rm -rf /opt/fetchcontent/cxx-qt-cmake/.git
+
+# The crates of rust/Cargo.lock. build.sh mounts the rust directory of the repository at /src-rust (read-only).
+# --locked uses the exact versions of Cargo.lock. The crates go to CARGO_HOME, so the build step finds them offline.
+WORKDIR /src-rust
+RUN echo "Cargo.lock sha256: ${CARGO_LOCK_SHA256}" \
+ && cargo fetch --locked --manifest-path /src-rust/Cargo.toml

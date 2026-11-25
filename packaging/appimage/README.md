@@ -25,16 +25,18 @@ Without FUSE, run `dist/araeplay-*.AppImage --appimage-extract-and-run`.
 ## Requirements
 
 - podman (rootless is enough), `curl`, `sha256sum`, and `git` on the build machine
-- Network access for the first run: the base image, the packages of the image, and the downloads of the tools
+- Network access for the first run: the base image, the packages of the image, the Rust toolchain, the CMake sources, the crates, and the downloads of the tools
 - About 6 GB of disk space for the image and the build
 
-The build step itself runs with `--network none`. The repository is mounted read-only.
+The image build needs the network. It installs the Rust toolchain, fetches the CMake sources of Corrosion and cxx-qt-cmake, and runs `cargo fetch --locked` for the crates of `rust/Cargo.lock`.
+The build step itself runs with `--network none` and `CARGO_NET_OFFLINE=true`. It uses the sources of the image. The repository is mounted read-only.
+When `rust/Cargo.lock` changes, the image build fetches the crates again.
 
 ## Files
 
 - `build.sh`: host entry. It downloads the tools into `dist/appimage-tools/`, checks the SHA-256 value of each file, builds the image, and starts the build.
-- `Containerfile`: the build environment. The base is `ubuntu:26.04`, pinned by digest.
-- `build-in-container.sh`: configure and build with CMake (Release, no tests), install into an AppDir, bundle with linuxdeploy and its Qt plugin, and pack with appimagetool.
+- `Containerfile`: the build environment. The base is `ubuntu:26.04`, pinned by digest. It adds rustup and the Rust toolchain, the CMake sources of Corrosion and cxx-qt-cmake, and the crates of `rust/Cargo.lock`.
+- `build-in-container.sh`: configure and build with CMake (Release, no tests, no network), install into an AppDir, bundle with linuxdeploy and its Qt plugin, and pack with appimagetool.
 - `AppRun`: start script. It adds the AppDir to `XDG_DATA_DIRS` and selects the Plasma platform theme.
 - `multimedia-audio-player.svg`: the icon file that the AppImage format needs.
 
@@ -50,6 +52,11 @@ The build step itself runs with `--network none`. The repository is mounted read
 | linuxdeploy-plugin-qt | 1-alpha-20250213-1 (the newest release; the SHA-256 value is from our own download, the release page has no digest) |
 | appimagetool | 1.9.1 |
 | AppImage runtime | type2-runtime 20251108 |
+| Rust toolchain | 1.100.0 (the version in `rust/rust-toolchain.toml`, passed to the image build by `build.sh`; the stable channel of 2026-11-25 has the same version) |
+| rustup | 1.29.3, `sha256:b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55` (the release archive) |
+| Corrosion | v0.6.1, commit `1499b14e4906a2890f5cee1547c8848db261753d` (checked in the image build) |
+| cxx-qt-cmake | 0.10.0, commit `64e63f560737b3b7f85ef8267c5918e4b8176d5a` (checked in the image build) |
+| SQLite | the system library `libsqlite3-dev` (the Rust desktop crate links it) |
 
 Debian 13 was not usable: it has Kirigami Addons 1.7, the program needs 1.8 or newer. Ubuntu 26.04 has the needed versions as packages.
 The SHA-256 values of the downloads are in `build.sh`.
