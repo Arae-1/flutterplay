@@ -8,8 +8,9 @@
 //! reset: the signal `currentSongChanged` comes between `modelAboutToBeReset` and `modelReset`, as in the C++ class. The listener
 //! then sees the new rows.
 
-use araeplay_core::{CommandId, ListDiff, PlayerState, Update};
-use araeplay_queue::{QueueEntry, RepeatMode};
+use araeplay_core::{CommandId, ListDiff, PlayOrderEntry, PlayerState, Update};
+use araeplay_queue::{QueueEntry, RepeatMode, step_in_order};
+use araeplay_types::Song;
 
 use crate::dispatcher::Delta;
 use crate::rows::{RowsHost, apply_diff};
@@ -20,6 +21,7 @@ use crate::sent::{SentCommand, ack_sent, apply_core_value};
 pub enum QueueFeed {
     Queue(ListDiff<QueueEntry>),
     Player(PlayerState),
+    PlayOrder(Vec<PlayOrderEntry>),
     CommandDone(CommandId),
 }
 
@@ -33,11 +35,12 @@ impl Delta for QueueDelta {
     }
 }
 
-/// The filter of the dispatcher: the queue, player, and command-ack updates.
+/// The filter of the dispatcher: the queue, player, play order, and command-ack updates.
 pub fn queue_delta(update: &Update) -> Option<QueueDelta> {
     match update {
         Update::Queue(diff) => Some(QueueDelta(vec![QueueFeed::Queue(diff.clone())])),
         Update::Player(state) => Some(QueueDelta(vec![QueueFeed::Player(state.clone())])),
+        Update::PlayOrder(order) => Some(QueueDelta(vec![QueueFeed::PlayOrder(order.clone())])),
         Update::CommandDone(id) => Some(QueueDelta(vec![QueueFeed::CommandDone(*id)])),
         _ => None,
     }
@@ -55,6 +58,8 @@ pub struct QueueState {
     pub current_entry_id: u64,
     pub shuffle: bool,
     pub repeat: RepeatMode,
+    /// Full play order from the core (entry ids and playability), used for immediate next/previous stepping in shuffle mode.
+    pub play_order: Vec<PlayOrderEntry>,
     core_index: i32,
     core_entry_id: u64,
     core_shuffle: bool,
@@ -68,6 +73,8 @@ pub struct QueueState {
     pub shuffle_sent: Vec<SentCommand<bool>>,
     /// The current-row overrides that the user set at once and the core has not answered yet, oldest first.
     pub index_sent: Vec<SentCommand<i32>>,
+    /// The current-entry-id overrides that the user set at once and the core has not answered yet, oldest first.
+    pub entry_id_sent: Vec<SentCommand<u64>>,
 }
 
 /// The Qt side of the view. The Qt object implements it with its signals.
@@ -100,11 +107,19 @@ pub fn clear_at_once<H: QueueHost>(host: &mut H, cmd_id: Option<CommandId>) {
         state.clear_cmd = cmd_id;
     }
     if host.queue_state().current_index != -1 {
-        host.queue_state_mut().current_index = -1;
+        let state = host.queue_state_mut();
+        state.current_index = -1;
+        if cmd_id.is_some() {
+            state.index_sent.push(SentCommand::new(cmd_id, -1));
+        }
         host.current_index_changed();
     }
     if host.queue_state().current_entry_id != 0 {
-        host.queue_state_mut().current_entry_id = 0;
+        let state = host.queue_state_mut();
+        state.current_entry_id = 0;
+        if cmd_id.is_some() {
+            state.entry_id_sent.push(SentCommand::new(cmd_id, 0));
+        }
         host.current_song_changed();
     }
 }
@@ -160,6 +175,9 @@ pub fn apply_feeds<H: QueueHost>(host: &mut H, feeds: Vec<QueueFeed>) {
                 }
             }
             QueueFeed::Player(state) => apply_player(host, &state, true),
+            QueueFeed::PlayOrder(order) => {
+                host.queue_state_mut().play_order = order;
+            }
             QueueFeed::CommandDone(done_id) => apply_command_done(host, done_id),
         }
     }
@@ -189,19 +207,19 @@ fn announce_index_change<H: QueueHost>(host: &mut H, old: i32, new: i32, announc
 /// A value takes effect only when the core changed it since its last update (see `QueueState`).
 /// With `announce_rows` the rows of the old and the new current row get `dataChanged`. Inside a reset they do not (the reset gives all rows).
 fn apply_player<H: QueueHost>(host: &mut H, state: &PlayerState, announce_rows: bool) {
-    if state.current_entry_id != host.queue_state().core_entry_id {
-        host.queue_state_mut().core_entry_id = state.current_entry_id;
-        if state.current_entry_id != host.queue_state().current_entry_id {
-            host.queue_state_mut().current_entry_id = state.current_entry_id;
-            host.current_song_changed();
-        }
-    }
+    let old_entry_id = host.queue_state().current_entry_id;
     let index = state.queue_index.map_or(-1, |row| row as i32);
     let old_index = host.queue_state().current_index;
     let old_shuffle = host.queue_state().shuffle;
     let old_repeat = host.queue_state().repeat;
     {
         let q = host.queue_state_mut();
+        apply_core_value(
+            &mut q.entry_id_sent,
+            &mut q.current_entry_id,
+            &mut q.core_entry_id,
+            state.current_entry_id,
+        );
         apply_core_value(
             &mut q.index_sent,
             &mut q.current_index,
@@ -221,6 +239,9 @@ fn apply_player<H: QueueHost>(host: &mut H, state: &PlayerState, announce_rows: 
             state.repeat,
         );
     }
+    if host.queue_state().current_entry_id != old_entry_id {
+        host.current_song_changed();
+    }
     let new_index = host.queue_state().current_index;
     announce_index_change(host, old_index, new_index, announce_rows);
     if host.queue_state().shuffle != old_shuffle {
@@ -232,11 +253,18 @@ fn apply_player<H: QueueHost>(host: &mut H, state: &PlayerState, announce_rows: 
 }
 
 fn apply_command_done<H: QueueHost>(host: &mut H, done_id: CommandId) {
+    let old_entry_id = host.queue_state().current_entry_id;
     let old_index = host.queue_state().current_index;
     let old_shuffle = host.queue_state().shuffle;
     let old_repeat = host.queue_state().repeat;
     {
         let q = host.queue_state_mut();
+        ack_sent(
+            &mut q.entry_id_sent,
+            &mut q.current_entry_id,
+            q.core_entry_id,
+            done_id,
+        );
         ack_sent(
             &mut q.index_sent,
             &mut q.current_index,
@@ -246,6 +274,9 @@ fn apply_command_done<H: QueueHost>(host: &mut H, done_id: CommandId) {
         ack_sent(&mut q.shuffle_sent, &mut q.shuffle, q.core_shuffle, done_id);
         ack_sent(&mut q.repeat_sent, &mut q.repeat, q.core_repeat, done_id);
     }
+    if host.queue_state().current_entry_id != old_entry_id {
+        host.current_song_changed();
+    }
     let new_index = host.queue_state().current_index;
     announce_index_change(host, old_index, new_index, true);
     if host.queue_state().shuffle != old_shuffle {
@@ -254,6 +285,77 @@ fn apply_command_done<H: QueueHost>(host: &mut H, done_id: CommandId) {
     if host.queue_state().repeat != old_repeat {
         host.repeat_changed();
     }
+}
+
+/// Compute the target `(row, entry_id)` for an immediate Next (`forward = true`) or Previous step.
+///
+/// With shuffle enabled, uses `play_order` from the core once the core is in shuffle mode. If the user
+/// just turned shuffle on optimistically (`!state.core_shuffle`), returns `None` until the core's
+/// shuffle order arrives. Respects `RepeatMode` and entry playability in both shuffle and row order.
+pub fn step_target(rows: &[QueueEntry], state: &QueueState, forward: bool) -> Option<(usize, u64)> {
+    if state.shuffle {
+        if !state.core_shuffle {
+            return None;
+        }
+        let position = state
+            .play_order
+            .iter()
+            .position(|entry| entry.id == state.current_entry_id)?;
+        let (next_pos, _) = step_in_order(
+            state.play_order.len(),
+            position,
+            forward,
+            state.repeat,
+            |idx| state.play_order[idx].playable,
+        );
+        let target_id = state.play_order[next_pos?].id;
+        let target_row = rows.iter().position(|entry| entry.id == target_id)?;
+        return Some((target_row, target_id));
+    }
+
+    let position = usize::try_from(state.current_index)
+        .ok()
+        .filter(|&row| row < rows.len())?;
+    let is_playable = |row: usize| {
+        let id = rows[row].id;
+        state
+            .play_order
+            .iter()
+            .find(|entry| entry.id == id)
+            .is_none_or(|entry| entry.playable)
+    };
+    let (target_row, _) = step_in_order(rows.len(), position, forward, state.repeat, is_playable);
+    let target_row = target_row?;
+    Some((target_row, rows[target_row].id))
+}
+
+/// Advance or rewind the queue view optimistically at once and return the new current song, if any.
+pub fn show_step_at_once<H: QueueHost>(
+    host: &mut H,
+    forward: bool,
+    cmd_id: Option<CommandId>,
+) -> Option<Song> {
+    let (target_row, target_id) = step_target(&host.rows().items, host.queue_state(), forward)?;
+    let song = host.rows().get(target_row).map(|entry| entry.song.clone());
+    let old_index = host.queue_state().current_index;
+    let old_entry_id = host.queue_state().current_entry_id;
+    let new_index = target_row as i32;
+    if old_index != new_index || old_entry_id != target_id {
+        {
+            let state = host.queue_state_mut();
+            state.current_index = new_index;
+            state.current_entry_id = target_id;
+            state.index_sent.push(SentCommand::new(cmd_id, new_index));
+            state
+                .entry_id_sent
+                .push(SentCommand::new(cmd_id, target_id));
+        }
+        if old_entry_id != target_id {
+            host.current_song_changed();
+        }
+        announce_index_change(host, old_index, new_index, true);
+    }
+    song
 }
 
 /// True when a row can be the target of a row command (remove, move, select). A negative row is never valid.
@@ -543,5 +645,164 @@ mod tests {
             vec![QueueFeed::Queue(ListDiff::Reset(vec![entry(10)]))],
         );
         assert_eq!(host.rows.len(), 1);
+    }
+
+    #[test]
+    fn shuffle_step_advances_rewinds_wraps_skips_unplayable_and_reconciles() {
+        let mut host = Recorder::default();
+        // Queue rows: 0=id(10), 1=id(20), 2=id(30), 3=id(40)
+        // Shuffle play order: [30(row2), 10(row0), 40(row3, unplayable), 20(row1)]
+        let order = vec![
+            PlayOrderEntry {
+                id: 30,
+                playable: true,
+            },
+            PlayOrderEntry {
+                id: 10,
+                playable: true,
+            },
+            PlayOrderEntry {
+                id: 40,
+                playable: false,
+            },
+            PlayOrderEntry {
+                id: 20,
+                playable: true,
+            },
+        ];
+        apply_feeds(
+            &mut host,
+            vec![
+                QueueFeed::Queue(ListDiff::Reset(vec![
+                    entry(10),
+                    entry(20),
+                    entry(30),
+                    entry(40),
+                ])),
+                QueueFeed::Player(PlayerState {
+                    current_entry_id: 30,
+                    queue_index: Some(2),
+                    shuffle: true,
+                    repeat: RepeatMode::Off,
+                    ..Default::default()
+                }),
+                QueueFeed::PlayOrder(order),
+            ],
+        );
+        host.log.clear();
+
+        // Rapid Next x2: row 2 (id 30) -> row 0 (id 10) -> skips unplayable id 40 -> row 1 (id 20).
+        let first = show_step_at_once(&mut host, true, Some(CommandId(1))).expect("first next");
+        assert_eq!(first.id, "10");
+        assert_eq!(host.state.current_index, 0);
+        assert_eq!(host.state.current_entry_id, 10);
+
+        let second = show_step_at_once(&mut host, true, Some(CommandId(2))).expect("second next");
+        assert_eq!(second.id, "20");
+        assert_eq!(host.state.current_index, 1);
+        assert_eq!(host.state.current_entry_id, 20);
+
+        // At end of shuffle order with RepeatOff: Next does nothing.
+        assert_eq!(show_step_at_once(&mut host, true, Some(CommandId(3))), None);
+        assert_eq!(host.state.current_index, 1);
+
+        // Previous rewinds back over id 40 (unplayable) to row 0 (id 10).
+        let back = show_step_at_once(&mut host, false, Some(CommandId(4))).expect("previous");
+        assert_eq!(back.id, "10");
+        assert_eq!(host.state.current_index, 0);
+        assert_eq!(host.state.current_entry_id, 10);
+
+        // Intermediate core update from cmd 1 (row 0, id 10) arrives while cmd 2 (row 1) and cmd 4 (row 0) are still pending.
+        // Wait: test cmd 1 + cmd 2 where cmd 1 arrives while cmd 2 is still in flight.
+        host.state.index_sent.clear();
+        host.state.entry_id_sent.clear();
+        let _ = show_step_at_once(&mut host, true, Some(CommandId(10))); // row 1 (id 20)
+        // Reset back to row 0 via core-like state and step twice forward:
+        apply_feeds(
+            &mut host,
+            vec![
+                QueueFeed::Player(PlayerState {
+                    current_entry_id: 30,
+                    queue_index: Some(2),
+                    shuffle: true,
+                    repeat: RepeatMode::All,
+                    ..Default::default()
+                }),
+                QueueFeed::CommandDone(CommandId(10)),
+            ],
+        );
+        assert_eq!(host.state.current_index, 2);
+        assert_eq!(host.state.current_entry_id, 30);
+
+        // With RepeatAll, Previous from first entry in shuffle order (id 30) wraps to last playable (row 1, id 20).
+        let wrapped_prev =
+            show_step_at_once(&mut host, false, Some(CommandId(11))).expect("wrapped prev");
+        assert_eq!(wrapped_prev.id, "20");
+        assert_eq!(host.state.current_index, 1);
+        assert_eq!(host.state.current_entry_id, 20);
+
+        // Next from row 1 (id 20) wraps back to row 2 (id 30).
+        let wrapped_next =
+            show_step_at_once(&mut host, true, Some(CommandId(12))).expect("wrapped next");
+        assert_eq!(wrapped_next.id, "30");
+        assert_eq!(host.state.current_index, 2);
+        assert_eq!(host.state.current_entry_id, 30);
+
+        // If core rejects/no-ops cmd 12 at row 1, CommandDone reconciles cleanly.
+        apply_feeds(
+            &mut host,
+            vec![QueueFeed::Player(PlayerState {
+                current_entry_id: 20,
+                queue_index: Some(1),
+                shuffle: true,
+                repeat: RepeatMode::All,
+                ..Default::default()
+            })],
+        );
+        // cmd 12 is still pending so optimistic row 2 stays until CommandDone(12).
+        assert_eq!(host.state.current_index, 2);
+        apply_feeds(&mut host, vec![QueueFeed::CommandDone(CommandId(12))]);
+        assert_eq!(host.state.current_index, 1);
+        assert_eq!(host.state.current_entry_id, 20);
+        assert!(host.state.index_sent.is_empty());
+        assert!(host.state.entry_id_sent.is_empty());
+    }
+
+    #[test]
+    fn shuffle_just_toggled_on_optimistically_waits_for_core_order() {
+        let mut host = Recorder::default();
+        apply_feeds(
+            &mut host,
+            vec![
+                QueueFeed::Queue(ListDiff::Reset(vec![entry(10), entry(20), entry(30)])),
+                QueueFeed::Player(PlayerState {
+                    current_entry_id: 10,
+                    queue_index: Some(0),
+                    shuffle: false,
+                    ..Default::default()
+                }),
+                QueueFeed::PlayOrder(vec![
+                    PlayOrderEntry {
+                        id: 10,
+                        playable: true,
+                    },
+                    PlayOrderEntry {
+                        id: 20,
+                        playable: true,
+                    },
+                    PlayOrderEntry {
+                        id: 30,
+                        playable: true,
+                    },
+                ]),
+            ],
+        );
+        // Optimistic shuffle toggle before core generates shuffled PlayOrder.
+        host.state.shuffle = true;
+        host.state
+            .shuffle_sent
+            .push(SentCommand::new(Some(CommandId(1)), true));
+        assert_eq!(show_step_at_once(&mut host, true, Some(CommandId(2))), None);
+        assert_eq!(host.state.current_index, 0);
     }
 }

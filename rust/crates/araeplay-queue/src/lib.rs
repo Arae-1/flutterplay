@@ -12,7 +12,8 @@ pub mod shuffle;
 
 pub use playbackmodes::{MAX_REPEAT_COUNT, MIN_REPEAT_COUNT, PlaybackModes, ShuffleStyle};
 pub use playqueue::{
-    PlayQueue, PlayableFilter, QueueDiff, QueueEntry, QueueEvent, RepeatMode, step_in_order,
+    PlayOrderEntry, PlayQueue, PlayableFilter, QueueDiff, QueueEntry, QueueEvent, RepeatMode,
+    step_in_order,
 };
 pub use playqueuesync::{
     DEFAULT_POSITION_INTERVAL_MS, DEFAULT_SAVE_DELAY_MS, PlayQueueSync, PlayQueueSyncTiming,

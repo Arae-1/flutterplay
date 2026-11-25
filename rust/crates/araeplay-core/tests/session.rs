@@ -7,7 +7,8 @@ use std::time::Duration;
 
 use araeplay_core::{
     Command, Core, CoreConfig, ErrorCode, MarkFailure, NoticeCode, PageRequest, Platform,
-    PlayerState, ScrobbleState, SessionPhase, SessionState, SyncPhase, Update, UpdateStream,
+    PlayOrderEntry, PlayerState, ScrobbleState, SessionPhase, SessionState, SyncPhase, Update,
+    UpdateStream,
 };
 use araeplay_platform::{
     AudioPlayer, BoxFuture, EngineState, EqSettings, LoadRequest, Paths, PlayerCaps, PlayerEvents,
@@ -120,6 +121,7 @@ struct Client {
     scrobble: ScrobbleState,
     queue: Vec<QueueEntry>,
     order: Vec<u64>,
+    play_order: Vec<PlayOrderEntry>,
     revision: u64,
     notices: Vec<NoticeCode>,
     mark_failures: Vec<MarkFailure>,
@@ -141,6 +143,7 @@ impl Client {
                     Update::MarkFailed(failure) => self.mark_failures.push(failure),
                     Update::Queue(diff) => diff.apply(&mut self.queue),
                     Update::QueueOrder(order) => self.order = order,
+                    Update::PlayOrder(order) => self.play_order = order,
                     Update::LibraryChanged { revision } => self.revision = revision,
                     Update::Notice(notice) => self.notices.push(notice.code),
                     Update::PlayBegan(_)
@@ -237,6 +240,7 @@ fn start(paths: Arc<TempPaths>, secrets: Arc<MemorySecrets>) -> Setup {
         scrobble: ScrobbleState::default(),
         queue: Vec::new(),
         order: Vec::new(),
+        play_order: Vec::new(),
         revision: 0,
         notices: Vec::new(),
         mark_failures: Vec::new(),
@@ -446,7 +450,10 @@ async fn a_scripted_session_logs_in_browses_and_plays() {
     core.send(Command::SetVolume(40));
     client
         .until("the modes", |c| {
-            c.player.shuffle && c.player.repeat == RepeatMode::All && c.player.volume == 40
+            c.player.shuffle
+                && c.player.repeat == RepeatMode::All
+                && c.player.volume == 40
+                && c.play_order.len() == 3
         })
         .await;
     core.send(Command::QueueClear);

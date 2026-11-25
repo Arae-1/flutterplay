@@ -8,8 +8,6 @@
 use araeplay_core::{Command, PlayerState};
 use araeplay_platform::{GLOBAL_ACTIONS, ShortcutActivation, ShortcutBinding, Shortcuts};
 
-use crate::playback_controller::step_speed_command;
-
 /// The role number for the action identifier (`Qt::UserRole + 1`).
 pub const ID_ROLE: i32 = 257;
 /// The role number for the action label.
@@ -59,6 +57,8 @@ pub enum ShortcutAction {
     ShowMiniPlayer,
     /// Step the volume of the controller by this many steps. The controller shows the new volume at once.
     StepVolume(i32),
+    /// Step the speed of the controller by this many steps. The controller shows the new speed at once.
+    StepSpeed(i32),
 }
 
 /// Result of calling `set_global_shortcut`.
@@ -82,7 +82,7 @@ pub struct ResetAllOutcome {
 }
 
 /// Dispatch one global shortcut action identifier using the current player state.
-pub fn dispatch_action(action_id: &str, player: &PlayerState) -> Option<ShortcutAction> {
+pub fn dispatch_action(action_id: &str, _player: &PlayerState) -> Option<ShortcutAction> {
     match action_id {
         "playPause" => Some(ShortcutAction::Core(Command::TogglePlayPause)),
         "next" => Some(ShortcutAction::Core(Command::Next)),
@@ -90,12 +90,8 @@ pub fn dispatch_action(action_id: &str, player: &PlayerState) -> Option<Shortcut
         "stop" => Some(ShortcutAction::Core(Command::Stop)),
         "volumeUp" => Some(ShortcutAction::StepVolume(1)),
         "volumeDown" => Some(ShortcutAction::StepVolume(-1)),
-        "speedUp" => {
-            step_speed_command(player.speed, player.speed_locked, 1).map(ShortcutAction::Core)
-        }
-        "speedDown" => {
-            step_speed_command(player.speed, player.speed_locked, -1).map(ShortcutAction::Core)
-        }
+        "speedUp" => Some(ShortcutAction::StepSpeed(1)),
+        "speedDown" => Some(ShortcutAction::StepSpeed(-1)),
         "showWindow" => Some(ShortcutAction::ShowApp),
         "showMiniPlayer" => Some(ShortcutAction::ShowMiniPlayer),
         "sleepTimer" => Some(ShortcutAction::Core(Command::ToggleSleepTimer)),
@@ -275,7 +271,7 @@ impl GlobalShortcutsModel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::playback_controller::{VOLUME_STEP, step_volume_command};
+    use crate::playback_controller::{VOLUME_STEP, step_speed_command, step_volume_command};
     use std::collections::BTreeMap;
     use std::sync::{Arc, Mutex};
 
@@ -448,7 +444,7 @@ mod tests {
         assert_eq!(dispatch_action("unknown", &player), None);
     }
 
-    // Port of `theSpeedActionsStepAndClamp`.
+    // Port of `theSpeedActionsStepAndClamp`. The controller steps and clamps the speed (see `step_speed_command`).
     #[test]
     fn the_speed_actions_step_and_clamp() {
         let player = PlayerState {
@@ -457,26 +453,34 @@ mod tests {
         };
         assert_eq!(
             dispatch_action("speedUp", &player),
-            Some(ShortcutAction::Core(Command::SetSpeed(1.05)))
+            Some(ShortcutAction::StepSpeed(1))
         );
         assert_eq!(
             dispatch_action("speedDown", &player),
-            Some(ShortcutAction::Core(Command::SetSpeed(0.95)))
+            Some(ShortcutAction::StepSpeed(-1))
         );
+        assert_eq!(
+            step_speed_command(1.0, false, 1),
+            Some(Command::SetSpeed(1.05))
+        );
+        assert_eq!(
+            step_speed_command(1.0, false, -1),
+            Some(Command::SetSpeed(0.95))
+        );
+        assert_eq!(step_speed_command(4.0, false, 1), None);
+        assert_eq!(step_speed_command(0.25, false, -1), None);
+        assert_eq!(step_speed_command(1.0, true, 1), None);
+        assert_eq!(step_speed_command(1.0, true, -1), None);
 
-        let at_max = PlayerState {
-            speed: 4.0,
-            ..PlayerState::default()
-        };
-        assert_eq!(dispatch_action("speedUp", &at_max), None);
-
-        let locked = PlayerState {
-            speed: 1.0,
-            speed_locked: true,
-            ..PlayerState::default()
-        };
-        assert_eq!(dispatch_action("speedUp", &locked), None);
-        assert_eq!(dispatch_action("speedDown", &locked), None);
+        // Repeated steps start from the live optimistic speed rather than a stale snapshot.
+        let mut live_speed = 1.0;
+        for expected in [1.05, 1.1, 1.15] {
+            let Some(Command::SetSpeed(next)) = step_speed_command(live_speed, false, 1) else {
+                panic!("expected speed step from {live_speed}");
+            };
+            live_speed = next;
+            assert_eq!(live_speed, expected);
+        }
     }
 
     // Port of `theVolumeActionsStepAndClamp`. The controller steps and clamps the volume (see `step_volume_command`).

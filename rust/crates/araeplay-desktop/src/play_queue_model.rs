@@ -15,10 +15,11 @@ use araeplay_desktop_logic::dispatcher::Registration;
 use araeplay_desktop_logic::fields::{FIRST_ROLE, SONG_ROLES, role_value};
 use araeplay_desktop_logic::play_queue::{
     QueueDelta, QueueFeed, QueueHost, QueueState, apply_feeds, clear_at_once, is_row, queue_delta,
+    show_step_at_once,
 };
 use araeplay_desktop_logic::rows::RowsModel;
 use araeplay_desktop_logic::sent::SentCommand;
-use araeplay_queue::{QueueEntry, RepeatMode, step_in_order};
+use araeplay_queue::{QueueEntry, RepeatMode};
 use araeplay_types::Song;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QVariant};
@@ -335,24 +336,22 @@ impl PlayQueueModel {
     }
 
     /// Show the next or previous row at once, as the C++ queue does. The core answer corrects it only when it differs.
-    /// With shuffle on, the view does not hold the play order, so it waits for the core.
-    pub(crate) fn show_step(self: Pin<&mut Self>, forward: bool, id: Option<CommandId>) {
-        if self.rust().state.shuffle || !self.controls_at_once() {
+    pub(crate) fn show_step(mut self: Pin<&mut Self>, forward: bool, id: Option<CommandId>) {
+        if !self.controls_at_once() {
             return;
         }
-        let Ok(position) = usize::try_from(self.rust().state.current_index) else {
-            return;
+        let song = {
+            let mut host = QueueRows(self.as_mut());
+            show_step_at_once(&mut host, forward, id)
         };
-        // Without shuffle the play order is the order of the rows. The view has no playable filter.
-        let (row, _) = step_in_order(
-            self.rust().rows.len(),
-            position,
-            forward,
-            self.rust().state.repeat,
-            |_| true,
-        );
-        if let Some(row) = row {
-            self.show_current_index(row as i32, id);
+        if let Some(song) = song {
+            let controller = self.rust().controller;
+            if !controller.is_null() {
+                // SAFETY: the playback object links the controller and this queue, and both live as long as the playback object. The
+                // controller is not borrowed here.
+                let controller = unsafe { Pin::new_unchecked(&mut *controller) };
+                controller.offer_current_song(Some(song), id);
+            }
         }
     }
 
@@ -366,14 +365,14 @@ impl PlayQueueModel {
     }
 
     /// Offer the song of the current row to the controller. The controller shows it at once.
-    fn offer_current_song(self: Pin<&mut Self>) {
+    fn offer_current_song(self: Pin<&mut Self>, cmd_id: Option<CommandId>) {
         let song = self.current_song();
         let controller = self.rust().controller;
         if !controller.is_null() {
             // SAFETY: the playback object links the controller and this queue, and both live as long as the playback object. The
             // controller is not borrowed here.
             let controller = unsafe { Pin::new_unchecked(&mut *controller) };
-            controller.offer_current_song(song, None);
+            controller.offer_current_song(song, cmd_id);
         }
     }
 
@@ -462,7 +461,8 @@ impl PlayQueueModel {
             apply_feeds(&mut host, delta.0);
         }
         if rows_change || self.rust().state.current_index != row_before {
-            self.offer_current_song();
+            let cmd_id = self.rust().state.index_sent.last().and_then(|s| s.id);
+            self.offer_current_song(cmd_id);
         }
     }
 

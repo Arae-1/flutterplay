@@ -258,6 +258,8 @@ public:
         // The tray and the global shortcuts act as the desktop services of the test. No real bus is used.
         tray.fakeUse(true);
         shortcuts.fakeUse(globalShortcutsAvailable, false);
+        tray.bindController(playback.getController());
+        shortcuts.bindController(playback.getController());
         // The group notifier has a fake sender and a fake window, so no notification leaves the test.
         groupNotifier.setSender(&groupSender);
         groupNotifier.setWindowState(&windowState);

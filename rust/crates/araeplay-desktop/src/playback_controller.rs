@@ -514,7 +514,7 @@ impl PlaybackController {
         self.as_mut().show_playing(false, id);
     }
 
-    fn toggle_play_pause(mut self: Pin<&mut Self>) {
+    pub(crate) fn toggle_play_pause(mut self: Pin<&mut Self>) {
         let id = self.send_command(Some(Command::TogglePlayPause));
         if self.rust().state.playing {
             self.as_mut().show_playing(false, id);
@@ -533,16 +533,16 @@ impl PlaybackController {
         }
     }
 
-    fn stop(self: Pin<&mut Self>) {
+    pub(crate) fn stop(self: Pin<&mut Self>) {
         self.send_command(Some(Command::Stop));
     }
 
-    fn next(mut self: Pin<&mut Self>) {
+    pub(crate) fn next(mut self: Pin<&mut Self>) {
         let id = self.send_command(Some(Command::Next));
         self.as_mut().show_step(true, id);
     }
 
-    fn previous(mut self: Pin<&mut Self>) {
+    pub(crate) fn previous(mut self: Pin<&mut Self>) {
         let id = self.send_command(Some(Command::Previous));
         self.as_mut().show_step(false, id);
     }
@@ -628,7 +628,7 @@ impl PlaybackController {
         unsafe { (&*group).controls_at_once() }
     }
 
-    fn step_speed(self: Pin<&mut Self>, steps: i32) {
+    pub(crate) fn step_speed(self: Pin<&mut Self>, steps: i32) {
         let state = &self.rust().state;
         let command = step_speed_command(state.speed, state.speed_locked, steps);
         self.send_speed_command(command);

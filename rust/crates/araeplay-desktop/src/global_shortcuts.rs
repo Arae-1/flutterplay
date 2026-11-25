@@ -123,7 +123,7 @@ mod ffi {
         /// `window` must be null or point to a live `QWindow` until changed or destroyed.
         unsafe fn set_window(self: Pin<&mut GlobalShortcuts>, window: *mut QWindow);
 
-        /// Bind the `PlaybackController` object. The volume shortcuts step its volume, and the volume shows at once.
+        /// Bind the `PlaybackController` object. The volume and speed shortcuts step its values, and they show at once.
         ///
         /// # Safety
         /// `controller` must be null or point at a live `PlaybackController` until it is replaced or the object is destroyed.
@@ -585,15 +585,27 @@ impl GlobalShortcuts {
         self.as_mut().rust_mut().get_mut().controller = controller as *mut PlaybackControllerRust;
     }
 
-    /// Step the volume of the bound controller. Nothing happens without a bound controller.
-    fn step_volume(self: Pin<&mut Self>, steps: i32) {
+    fn controller_pin(self: Pin<&mut Self>) -> Option<Pin<&mut PlaybackControllerRust>> {
         let controller = self.rust().controller;
         if controller.is_null() {
-            return;
+            return None;
         }
         // SAFETY: `bind_controller` promises a live controller until it is replaced or the object is destroyed.
-        let controller = unsafe { Pin::new_unchecked(&mut *controller) };
-        controller.step_volume(steps);
+        Some(unsafe { Pin::new_unchecked(&mut *controller) })
+    }
+
+    /// Step the volume of the bound controller. Nothing happens without a bound controller.
+    fn step_volume(self: Pin<&mut Self>, steps: i32) {
+        if let Some(controller) = self.controller_pin() {
+            controller.step_volume(steps);
+        }
+    }
+
+    /// Step the speed of the bound controller. Nothing happens without a bound controller.
+    fn step_speed(self: Pin<&mut Self>, steps: i32) {
+        if let Some(controller) = self.controller_pin() {
+            controller.step_speed(steps);
+        }
     }
 
     fn handle_activation(mut self: Pin<&mut Self>, activation: ShortcutActivation) {
@@ -605,11 +617,41 @@ impl GlobalShortcuts {
                 // Keep the `sleepTimerRequested` signal path so `main.cpp` connects to the active sleep timer.
                 self.as_mut().sleep_timer_requested();
             }
-            ShortcutAction::Core(command) => {
-                if let Some(core) = runtime::core() {
-                    core.send(command);
+            ShortcutAction::Core(command) => match command {
+                Command::TogglePlayPause => {
+                    if let Some(controller) = self.as_mut().controller_pin() {
+                        controller.toggle_play_pause();
+                    } else if let Some(core) = runtime::core() {
+                        core.send(Command::TogglePlayPause);
+                    }
                 }
-            }
+                Command::Next => {
+                    if let Some(controller) = self.as_mut().controller_pin() {
+                        controller.next();
+                    } else if let Some(core) = runtime::core() {
+                        core.send(Command::Next);
+                    }
+                }
+                Command::Previous => {
+                    if let Some(controller) = self.as_mut().controller_pin() {
+                        controller.previous();
+                    } else if let Some(core) = runtime::core() {
+                        core.send(Command::Previous);
+                    }
+                }
+                Command::Stop => {
+                    if let Some(controller) = self.as_mut().controller_pin() {
+                        controller.stop();
+                    } else if let Some(core) = runtime::core() {
+                        core.send(Command::Stop);
+                    }
+                }
+                other => {
+                    if let Some(core) = runtime::core() {
+                        core.send(other);
+                    }
+                }
+            },
             ShortcutAction::ShowApp => {
                 let window = self.rust().window;
                 if !window.is_null() {
@@ -624,6 +666,9 @@ impl GlobalShortcuts {
             }
             ShortcutAction::StepVolume(steps) => {
                 self.as_mut().step_volume(steps);
+            }
+            ShortcutAction::StepSpeed(steps) => {
+                self.as_mut().step_speed(steps);
             }
         }
     }

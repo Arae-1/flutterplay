@@ -12,7 +12,7 @@ use araeplay_core::{
 };
 use araeplay_offline::{OfflineStorage, OfflineStore};
 use araeplay_platform::{BoxFuture, Paths, SecretError, SecretStore};
-use araeplay_queue::{QueueCode, QueueEntry, RepeatMode, ShuffleStyle};
+use araeplay_queue::{PlayOrderEntry, QueueCode, QueueEntry, RepeatMode, ShuffleStyle};
 use araeplay_store::{
     HomeListStore, LibraryEntity, LibraryQuery, LibraryStore, PlayHistoryStore, PlayQueueCopyStore,
     SortSpec, sort_field,
@@ -132,6 +132,8 @@ mod ffi {
         fn play_queue_feed_reset(spec: &str);
         /// The play order of the queue, as the rows of the queue in order (separated by commas).
         fn play_queue_feed_order(rows: &str);
+        /// The full play order of the queue, as row indices (prefix `!` for unplayable, e.g. `"2,0,!3,1"`).
+        fn play_queue_feed_play_order(rows: &str);
         /// Send an insert of songs at a row.
         fn play_queue_feed_insert(at: i32, spec: &str);
         /// Send the removal of rows.
@@ -721,6 +723,29 @@ fn play_queue_feed_order(rows: &str) {
             .collect()
     };
     global().dispatch(&Update::QueueOrder(ids));
+}
+
+/// The full play order of the queue, as row indices (prefix `!` for unplayable, e.g. `"2,0,!3,1"`).
+fn play_queue_feed_play_order(rows: &str) {
+    let order: Vec<PlayOrderEntry> = {
+        let mirror = lock(&QUEUE_MIRROR);
+        rows.split(',')
+            .filter(|token| !token.is_empty())
+            .filter_map(|token| {
+                let (row_str, playable) = match token.strip_prefix('!') {
+                    Some(rest) => (rest, false),
+                    None => (token, true),
+                };
+                let row = row_str.parse::<usize>().ok()?;
+                let entry = mirror.get(row)?;
+                Some(PlayOrderEntry {
+                    id: entry.id,
+                    playable,
+                })
+            })
+            .collect()
+    };
+    global().dispatch(&Update::PlayOrder(order));
 }
 
 fn play_queue_feed_change(at: i32, rating: i32, starred_at: &str) {

@@ -6,6 +6,8 @@
 // The view takes the updates of the core. The test sends them with the feed hooks of testing.rs (play_queue_feed_*), in the order that the
 // core would send them. The hooks run on this thread, so two updates sent one after the other reach the view as one delta.
 #include "araeplay_desktop/src/play_queue_model.cxxqt.h"
+#include "araeplay_desktop/src/playback.cxxqt.h"
+#include "araeplay_desktop/src/playback_controller.cxxqt.h"
 #include "araeplay_desktop/src/playback_modes.cxxqt.h"
 #include "araeplay_desktop/src/testing.cxx.h"
 #include "ui/shim/recordsdata.h"
@@ -388,6 +390,54 @@ private Q_SLOTS:
         actual.insert(QStringLiteral("roles"), Testing::dumpRoles(queue));
         const QByteArray actualText = QJsonDocument(actual).toJson();
         QCOMPARE(QString::fromUtf8(actualText).split(QLatin1Char('\n')), QString::fromUtf8(goldenText).split(QLatin1Char('\n')));
+    }
+
+    /// Next and previous in shuffle mode move currentIndex and controller currentSong at once, respecting RepeatMode and playability.
+    void nextAndPreviousInShuffleModeUpdateImmediately()
+    {
+        Rust::Playback playback;
+        Rust::PlayQueueModel &queue = *playback.getQueue();
+        Rust::PlaybackController &controller = *playback.getController();
+        controller.recordCommands();
+        QAbstractItemModelTester tester(&queue);
+
+        Araeplay::Testing::play_queue_feed_reset(::rust::Str("a,b,c,d"));
+        Araeplay::Testing::play_queue_feed_player(2, true, 0);
+        // Shuffle order: row 2 ("c") -> row 0 ("a") -> row 3 ("d", unplayable) -> row 1 ("b").
+        Araeplay::Testing::play_queue_feed_play_order(::rust::Str("2,0,!3,1"));
+        flush();
+
+        QCOMPARE(currentRowOf(queue), 2);
+        QCOMPARE(controller.property("currentSong").value<Song>().id, QStringLiteral("c"));
+
+        // Rapid Next twice without flushing core replies: skips unplayable row 3 ("d").
+        controller.next();
+        QCOMPARE(currentRowOf(queue), 0);
+        QCOMPARE(controller.property("currentSong").value<Song>().id, QStringLiteral("a"));
+
+        controller.next();
+        QCOMPARE(currentRowOf(queue), 1);
+        QCOMPARE(controller.property("currentSong").value<Song>().id, QStringLiteral("b"));
+
+        // At end with RepeatOff, Next stays at row 1.
+        controller.next();
+        QCOMPARE(currentRowOf(queue), 1);
+        QCOMPARE(controller.property("currentSong").value<Song>().id, QStringLiteral("b"));
+
+        // Previous rewinds back over unplayable row 3 to row 0 ("a").
+        controller.previous();
+        QCOMPARE(currentRowOf(queue), 0);
+        QCOMPARE(controller.property("currentSong").value<Song>().id, QStringLiteral("a"));
+
+        // Enable RepeatAll optimistically: Previous from row 2 wraps to row 1 ("b").
+        controller.previous();
+        QCOMPARE(currentRowOf(queue), 2);
+        QCOMPARE(controller.property("currentSong").value<Song>().id, QStringLiteral("c"));
+
+        controller.setRepeat(Rust::PlaybackController::PlaybackControllerRepeatMode::RepeatAll);
+        controller.previous();
+        QCOMPARE(currentRowOf(queue), 1);
+        QCOMPARE(controller.property("currentSong").value<Song>().id, QStringLiteral("b"));
     }
 };
 

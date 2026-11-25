@@ -310,6 +310,42 @@ private Q_SLOTS:
         QCOMPARE(controllerOf(f).property("speed").toDouble(), 4.0);
     }
 
+    void rapidSpeedActionsStepFromLiveControllerAndReconcile()
+    {
+        FakeNavidrome server(1, 1, 1);
+        QVERIFY(server.start());
+        Fixture f;
+        startCore(server, f);
+
+        controllerOf(f).setSpeed(1.0);
+        QTRY_COMPARE_WITH_TIMEOUT(controllerOf(f).property("speed").toDouble(), 1.0, waitMs);
+        QCoreApplication::processEvents();
+
+        // Rapid presses without waiting for core must step from live controller speed, not a stale snapshot.
+        f.shortcuts->fakeTrigger(QStringLiteral("speedUp"), true);
+        QCOMPARE(controllerOf(f).property("speed").toDouble(), 1.05);
+        f.shortcuts->fakeTrigger(QStringLiteral("speedUp"), true);
+        QCOMPARE(controllerOf(f).property("speed").toDouble(), 1.10);
+        f.shortcuts->fakeTrigger(QStringLiteral("speedUp"), true);
+        QCOMPARE(controllerOf(f).property("speed").toDouble(), 1.15);
+
+        QTRY_COMPARE_WITH_TIMEOUT(controllerOf(f).property("speed").toDouble(), 1.15, waitMs);
+        QTest::qWait(50);
+        QCOMPARE(controllerOf(f).property("speed").toDouble(), 1.15);
+
+        // Rapid up then down-down must also step from live optimistic state and settle cleanly.
+        f.shortcuts->fakeTrigger(QStringLiteral("speedUp"), true);
+        QCOMPARE(controllerOf(f).property("speed").toDouble(), 1.20);
+        f.shortcuts->fakeTrigger(QStringLiteral("speedDown"), true);
+        QCOMPARE(controllerOf(f).property("speed").toDouble(), 1.15);
+        f.shortcuts->fakeTrigger(QStringLiteral("speedDown"), true);
+        QCOMPARE(controllerOf(f).property("speed").toDouble(), 1.10);
+
+        QTRY_COMPARE_WITH_TIMEOUT(controllerOf(f).property("speed").toDouble(), 1.10, waitMs);
+        QTest::qWait(50);
+        QCOMPARE(controllerOf(f).property("speed").toDouble(), 1.10);
+    }
+
     void theVolumeActionsStepAndClamp()
     {
         FakeNavidrome server(1, 1, 1);

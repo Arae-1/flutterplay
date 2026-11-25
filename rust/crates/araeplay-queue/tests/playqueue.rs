@@ -816,3 +816,61 @@ fn queue_mode_setters_emit_an_event_only_when_the_value_changes() {
     queue.set_auto_continue(true);
     assert!(queue.take_events().is_empty());
 }
+
+#[test]
+fn play_order_keeps_full_shuffle_order_and_playable_flags() {
+    use araeplay_queue::PlayOrderEntry;
+
+    let mut queue = PlayQueue::with_seed(7);
+    queue.replace(make_songs(&["a", "b", "c", "d", "e"]), 0);
+    queue.set_shuffle(true);
+    queue.set_playable_filter(Some(Box::new(|song| song.id != "c")));
+
+    let initial_order = queue.play_order();
+    assert_eq!(initial_order.len(), 5);
+    assert_eq!(initial_order[0].id, queue.current_entry_id());
+    assert!(initial_order.iter().all(|entry| {
+        let row = queue
+            .entries()
+            .iter()
+            .position(|e| e.id == entry.id)
+            .expect("entry in queue");
+        entry.playable == (queue.entries()[row].song.id != "c")
+    }));
+
+    // Advancing and rewinding does not alter the play order; stepping skips unplayable entries.
+    assert!(queue.go_to_next());
+    assert_eq!(queue.play_order(), initial_order);
+    let second_id = queue.current_entry_id();
+    while queue.go_to_next() {
+        assert_ne!(queue.current_song().expect("song").id, "c");
+    }
+    assert_eq!(queue.play_order(), initial_order);
+    while queue.go_to_previous() {
+        assert_ne!(queue.current_song().expect("song").id, "c");
+    }
+    assert_eq!(queue.current_entry_id(), initial_order[0].id);
+
+    // Repeat All wraps across the ends of the full play order.
+    queue.set_repeat(RepeatMode::All);
+    assert!(queue.go_to_previous());
+    let expected_last = initial_order
+        .iter()
+        .rev()
+        .find(|entry| entry.playable)
+        .copied()
+        .expect("last playable");
+    assert_eq!(
+        PlayOrderEntry {
+            id: queue.current_entry_id(),
+            playable: true
+        },
+        expected_last
+    );
+
+    // Next wraps forward back to initial_order[0], then advances to second_id.
+    assert!(queue.go_to_next());
+    assert_eq!(queue.current_entry_id(), initial_order[0].id);
+    assert!(queue.go_to_next());
+    assert_eq!(queue.current_entry_id(), second_id);
+}

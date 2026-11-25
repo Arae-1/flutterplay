@@ -31,6 +31,7 @@ mod types;
 
 pub use araeplay_offline::OfflinePin;
 pub use araeplay_playback::TrackerClock;
+pub use araeplay_queue::PlayOrderEntry;
 pub use core::{Core, UpdateStream, is_plain_http};
 pub use listdiff::ListDiff;
 pub use lyrics::{Lyrics, LyricsRequest, LyricsResult, LyricsSource, current_line_index};

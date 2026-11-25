@@ -30,8 +30,8 @@ use araeplay_playback::{
     PlaybackController, SleepTimer, SleepTimerOutput, built_in_equalizer_presets, equalizer,
 };
 use araeplay_queue::{
-    PlayQueue, PlayQueueSync, PlayQueueSyncTiming, QueueDiff, RepeatMode, SavePayload, SyncOutput,
-    SyncTimer, TimerCommand,
+    PlayOrderEntry, PlayQueue, PlayQueueSync, PlayQueueSyncTiming, QueueDiff, RepeatMode,
+    SavePayload, SyncOutput, SyncTimer, TimerCommand,
 };
 use araeplay_store::{
     LibraryEntity, LibraryItem, LibraryQuery, LibraryStore, PlayQueueCopy, PlayQueueCopyStore,
@@ -498,6 +498,7 @@ impl Core {
             user_presets: Vec::new(),
             equalizer_sent: None,
             queue_order_sent: None,
+            play_order_sent: None,
             sleep: SleepTimer::new(),
             sleep_sent: None,
             sleep_clock: platform.sleep_clock.clone(),
@@ -1196,6 +1197,8 @@ struct Actor {
     equalizer_sent: Option<EqualizerState>,
     /// The last play order that the core sent (`Update::QueueOrder`).
     queue_order_sent: Option<Vec<u64>>,
+    /// The last full play order that the core sent (`Update::PlayOrder`).
+    play_order_sent: Option<Vec<PlayOrderEntry>>,
     sleep: SleepTimer,
     sleep_sent: Option<SleepTimerState>,
     /// The clock of the sleep timer. The platform gives it (`Platform::sleep_clock`).
@@ -2192,10 +2195,18 @@ impl Actor {
 
     /// Send the play order of the queue when it changed. The view of the queue shows the time of each song from it.
     fn publish_queue_order(&mut self) {
-        let order = self.controller.lock().queue().upcoming_entry_ids();
+        let (order, play_order) = {
+            let controller = self.controller.lock();
+            let queue = controller.queue();
+            (queue.upcoming_entry_ids(), queue.play_order())
+        };
         if self.queue_order_sent.as_ref() != Some(&order) {
             self.queue_order_sent = Some(order.clone());
             self.send(Update::QueueOrder(order));
+        }
+        if self.play_order_sent.as_ref() != Some(&play_order) {
+            self.play_order_sent = Some(play_order.clone());
+            self.send(Update::PlayOrder(play_order));
         }
     }
 

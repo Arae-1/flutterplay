@@ -77,6 +77,13 @@ pub struct QueueEntry {
     pub song: Song,
 }
 
+/// One entry in the full play order of the queue, with whether it can play now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlayOrderEntry {
+    pub id: u64,
+    pub playable: bool,
+}
+
 /// List diff emitted by [`PlayQueue`] mutations.
 #[derive(Debug, Clone, PartialEq)]
 pub enum QueueDiff {
@@ -376,6 +383,21 @@ impl PlayQueue {
             .iter()
             .copied()
             .filter(|&uid| self.row_of_uid(uid).is_some())
+            .collect()
+    }
+
+    /// Return every entry in the full play order with whether it can play now.
+    /// Entries before the current song stay in the order so backward steps match [`Self::previous_index`].
+    pub fn play_order(&self) -> Vec<PlayOrderEntry> {
+        self.order
+            .iter()
+            .filter_map(|&id| {
+                let row = self.row_of_uid(id)?;
+                Some(PlayOrderEntry {
+                    id,
+                    playable: self.is_playable(row),
+                })
+            })
             .collect()
     }
 

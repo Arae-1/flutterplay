@@ -12,7 +12,7 @@ use araeplay_platform::{
     AnalysisFrame, AudioPlayer, DiscoveryBrowser, DiscoveryPublisher, Paths, PlayerEvents,
     SecretStore,
 };
-use araeplay_queue::{QueueEntry, RepeatMode, ShuffleStyle};
+use araeplay_queue::{PlayOrderEntry, QueueEntry, RepeatMode, ShuffleStyle};
 use araeplay_types::{ApiError, ErrorKind, ItemKind, Song};
 
 pub use araeplay_group::{
@@ -828,6 +828,9 @@ pub enum Update {
     /// The ids of the entries after the current song, in the order in which they play (the shuffle and the style of the queue give it).
     /// The core sends it after a change of the queue, of the current song, or of the shuffle.
     QueueOrder(Vec<u64>),
+    /// The full play order of the queue (entry ids and whether each entry can play), in the order in which they play.
+    /// The core sends it when the play order or playability changes.
+    PlayOrder(Vec<PlayOrderEntry>),
     /// The library cache changed. The UI pulls its pages again.
     LibraryChanged {
         revision: u64,

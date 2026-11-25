@@ -102,8 +102,8 @@ pub struct ControllerState {
     pub volume_sent: Vec<SentCommand<i32>>,
     /// The speeds that the user set at once and the core has not answered yet, oldest first.
     pub speed_sent: Vec<SentCommand<f64>>,
-    /// Command id of an optimistic `apply_offered_song`, cleared once core answers or acks.
-    pub offered_song_cmd: Option<CommandId>,
+    /// The song ids (or `None` after clear) that the view set optimistically and the core has not answered yet, oldest first.
+    pub songs_sent: Vec<SentCommand<Option<String>>>,
     /// Command id of an optimistic `apply_queue_cleared`, cleared once core answers or acks.
     pub cleared_cmd: Option<CommandId>,
 }
@@ -182,12 +182,32 @@ fn apply_player<H: ControllerHost>(host: &mut H, state: &PlayerState) {
         );
         view.loading = state.loading;
         // The core sends a bare song (no album, no artist) until it fills it. The view keeps the filled song of the same id.
-        if !same_optional_song(&view.core_song, &state.song)
-            && !core_bare_over_filled(view, &state.song)
-        {
-            view.song = state.song.clone();
-            view.offered_song_cmd = None;
-            view.cleared_cmd = None;
+        if !same_optional_song(&view.core_song, &state.song) {
+            let incoming_id = state.song.as_ref().map(|s| s.id.clone());
+            let core_id = view.core_song.as_ref().map(|s| s.id.clone());
+            if incoming_id != core_id {
+                match view
+                    .songs_sent
+                    .iter()
+                    .position(|item| item.value == incoming_id)
+                {
+                    Some(position) => {
+                        view.songs_sent.drain(..=position);
+                    }
+                    None => {
+                        view.songs_sent.clear();
+                    }
+                }
+            }
+            if view.songs_sent.is_empty() && !core_bare_over_filled(view, &state.song) {
+                view.song = state.song.clone();
+                view.cleared_cmd = None;
+            }
+        } else if let Some(last) = view.songs_sent.last() {
+            let incoming_id = state.song.as_ref().map(|s| s.id.clone());
+            if last.value == incoming_id {
+                view.songs_sent.clear();
+            }
         }
         view.core_song = state.song.clone();
         if state.has_next != view.core_has_next {
@@ -247,11 +267,17 @@ fn apply_command_done<H: ControllerHost>(host: &mut H, done_id: CommandId) {
         if had_seeks && view.seeks_sent.is_empty() {
             view.position_ms = view.core_position_ms;
         }
-        if ack_cmd(&mut view.offered_song_cmd, done_id) || ack_cmd(&mut view.cleared_cmd, done_id) {
+        let had_songs = !view.songs_sent.is_empty();
+        view.songs_sent
+            .retain(|item| !item.id.is_some_and(|id| id <= done_id));
+        let had_cleared = ack_cmd(&mut view.cleared_cmd, done_id);
+        if (had_songs && view.songs_sent.is_empty()) || had_cleared {
             if !core_bare_over_filled(view, &view.core_song) {
                 view.song = view.core_song.clone();
             }
-            view.has_next = view.core_has_next;
+            if had_cleared {
+                view.has_next = view.core_has_next;
+            }
         }
     }
     emit_player_diff(host, &before);
@@ -300,8 +326,11 @@ fn emit_player_diff<H: ControllerHost>(host: &mut H, before: &ControllerState) {
 /// The queue was cleared at once. The current song and the next song go with it, as the C++ controller has neither without a queue.
 /// The core sends the empty song later; it replaces the song only when it changed.
 pub fn apply_queue_cleared<H: ControllerHost>(host: &mut H, cmd_id: Option<CommandId>) {
-    host.controller_state_mut().cleared_cmd = cmd_id;
-    host.controller_state_mut().offered_song_cmd = None;
+    {
+        let view = host.controller_state_mut();
+        view.cleared_cmd = cmd_id;
+        view.songs_sent.push(SentCommand::new(cmd_id, None));
+    }
     // An empty queue has no next song, as the C++ controller computes it from its queue.
     if host.controller_state().has_next {
         host.controller_state_mut().has_next = false;
@@ -323,14 +352,22 @@ pub fn apply_offered_song<H: ControllerHost>(
     cmd_id: Option<CommandId>,
 ) {
     if same_optional_song(&host.controller_state().song, &song) {
+        if cmd_id.is_none() && same_optional_song(&host.controller_state().core_song, &song) {
+            host.controller_state_mut().songs_sent.clear();
+        }
         return;
     }
     let was_some = host.controller_state().song.is_some();
     let shown_same = same_shown_song(&host.controller_state().song, &song);
     {
         let view = host.controller_state_mut();
+        let song_id = song.as_ref().map(|s| s.id.clone());
+        if cmd_id.is_none() && same_optional_song(&view.core_song, &song) {
+            view.songs_sent.clear();
+        } else {
+            view.songs_sent.push(SentCommand::new(cmd_id, song_id));
+        }
         view.song = song;
-        view.offered_song_cmd = cmd_id;
         view.cleared_cmd = None;
     }
     if shown_same {
@@ -746,5 +783,81 @@ mod tests {
             }))],
         );
         assert_eq!(host.log, vec!["position"]);
+    }
+
+    #[test]
+    fn rapid_offered_songs_keep_latest_across_intermediate_updates_and_reconcile() {
+        let mut host = Recorder::default();
+        host.state.song = Some(song("a"));
+        host.state.core_song = Some(song("a"));
+
+        apply_offered_song(&mut host, Some(song("b")), Some(CommandId(1)));
+        apply_offered_song(&mut host, Some(song("c")), Some(CommandId(2)));
+        assert_eq!(host.state.song.as_ref().map(|s| s.id.as_str()), Some("c"));
+
+        // Intermediate update from cmd 1 ("b") must not overwrite optimistic "c".
+        apply_feeds(
+            &mut host,
+            vec![
+                ControllerFeed::Player(Box::new(PlayerState {
+                    song: Some(song("b")),
+                    ..PlayerState::default()
+                })),
+                ControllerFeed::CommandDone(CommandId(1)),
+            ],
+        );
+        assert_eq!(host.state.song.as_ref().map(|s| s.id.as_str()), Some("c"));
+        assert_eq!(host.state.songs_sent.len(), 1);
+
+        // If cmd 2 is rejected/no-op, CommandDone(2) reconciles to core_song ("b").
+        apply_feeds(&mut host, vec![ControllerFeed::CommandDone(CommandId(2))]);
+        assert!(host.state.songs_sent.is_empty());
+        assert_eq!(host.state.song.as_ref().map(|s| s.id.as_str()), Some("b"));
+    }
+
+    #[test]
+    fn rapid_speed_steps_keep_latest_across_intermediate_updates_and_reconcile() {
+        let mut host = Recorder::default();
+        host.state.speed = 1.0;
+        host.state.core_speed = 1.0;
+
+        host.state.speed = 1.05;
+        host.state
+            .speed_sent
+            .push(SentCommand::new(Some(CommandId(1)), 1.05));
+        host.state.speed = 1.1;
+        host.state
+            .speed_sent
+            .push(SentCommand::new(Some(CommandId(2)), 1.1));
+
+        // Intermediate update from cmd 1 (1.05) keeps optimistic 1.10.
+        apply_feeds(
+            &mut host,
+            vec![
+                ControllerFeed::Player(Box::new(PlayerState {
+                    speed: 1.05,
+                    ..PlayerState::default()
+                })),
+                ControllerFeed::CommandDone(CommandId(1)),
+            ],
+        );
+        assert_eq!(host.state.speed, 1.1);
+        assert_eq!(host.state.speed_sent.len(), 1);
+
+        // Core locks speed and rejects cmd 2: CommandDone(2) reconciles back to 1.05.
+        apply_feeds(
+            &mut host,
+            vec![
+                ControllerFeed::Player(Box::new(PlayerState {
+                    speed: 1.05,
+                    speed_locked: true,
+                    ..PlayerState::default()
+                })),
+                ControllerFeed::CommandDone(CommandId(2)),
+            ],
+        );
+        assert!(host.state.speed_sent.is_empty());
+        assert_eq!(host.state.speed, 1.05);
+        assert!(host.state.speed_locked);
     }
 }

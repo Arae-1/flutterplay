@@ -17,6 +17,7 @@
 #include "araeplay_desktop/src/play_queue_model.cxxqt.h"
 #include "araeplay_desktop/src/playback.cxxqt.h"
 #include "araeplay_desktop/src/playback_controller.cxxqt.h"
+#include "araeplay_desktop/src/queue_schedule.cxxqt.h"
 #include "araeplay_desktop/src/song_links.cxxqt.h"
 #include "araeplay_desktop/src/testing.cxx.h"
 #include "testing/fakenavidrome.h"
@@ -1013,6 +1014,73 @@ private Q_SLOTS:
         ctrl.setRepeat(Rust::PlaybackController::PlaybackControllerRepeatMode::RepeatOne);
         QTest::qWait(150);
         QCOMPARE(queue.property("repeat").toInt(), static_cast<int>(Rust::PlayQueueModel::PlayQueueModelRepeatMode::RepeatOne));
+    }
+
+    /// Next and previous in shuffle mode update currentIndex and currentSong immediately and match the core's eventual order.
+    void shuffleNextAndPreviousUpdateImmediatelyAndMatchCore()
+    {
+        FakeNavidrome server(1, 1, 5);
+        QVERIFY(server.start());
+        auto f = makeFixture(server, false);
+        waitForLibrary(*f.session);
+
+        f.playback->play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 0);
+        QTRY_COMPARE_WITH_TIMEOUT(queueOf(f).property("count").toInt(), 5, 10'000);
+        waitForLoaded(f);
+
+        Rust::PlayQueueModel &queue = queueOf(f);
+        Rust::PlaybackController &ctrl = controllerOf(f);
+        QCoreApplication::processEvents();
+
+        QSignalSpy scheduleChanged(f.playback->getSchedule(), &Rust::QueueSchedule::changed);
+        queue.setProperty("shuffle", true);
+        QVERIFY(queue.property("shuffle").toBool());
+        // Wait for the core to finish processing SetShuffle(true) and deliver Player + PlayOrder.
+        QTRY_VERIFY_WITH_TIMEOUT(scheduleChanged.count() >= 1, 10'000);
+        QCoreApplication::processEvents();
+
+        const int firstRow = queue.property("currentIndex").toInt();
+        const QString firstSong = ctrl.property("currentSong").value<Song>().id;
+        QCOMPARE(firstSong, currentId(queue));
+
+        // Single Next moves immediately before the core replies.
+        ctrl.next();
+        const int secondRow = queue.property("currentIndex").toInt();
+        const QString secondSong = ctrl.property("currentSong").value<Song>().id;
+        QVERIFY(secondRow != firstRow);
+        QCOMPARE(secondSong, currentId(queue));
+        QVERIFY(secondSong != firstSong);
+
+        // Wait for the core to load and confirm the same row and song.
+        waitForLoaded(f);
+        QCOMPARE(queue.property("currentIndex").toInt(), secondRow);
+        QCOMPARE(ctrl.property("currentSong").value<Song>().id, secondSong);
+
+        // Rapid Next twice in shuffle mode advances immediately through two distinct songs and settles on the third.
+        ctrl.next();
+        const int thirdRow = queue.property("currentIndex").toInt();
+        const QString thirdSong = ctrl.property("currentSong").value<Song>().id;
+        QVERIFY(thirdRow != secondRow);
+        QCOMPARE(thirdSong, currentId(queue));
+
+        ctrl.next();
+        const int fourthRow = queue.property("currentIndex").toInt();
+        const QString fourthSong = ctrl.property("currentSong").value<Song>().id;
+        QVERIFY(fourthRow != thirdRow);
+        QCOMPARE(fourthSong, currentId(queue));
+
+        QTRY_COMPARE_WITH_TIMEOUT(queue.property("currentIndex").toInt(), fourthRow, 10'000);
+        waitForLoaded(f);
+        QCOMPARE(queue.property("currentIndex").toInt(), fourthRow);
+        QCOMPARE(ctrl.property("currentSong").value<Song>().id, fourthSong);
+
+        // Previous in shuffle mode rewinds immediately back to thirdRow and matches the core.
+        ctrl.previous();
+        QCOMPARE(queue.property("currentIndex").toInt(), thirdRow);
+        QCOMPARE(ctrl.property("currentSong").value<Song>().id, thirdSong);
+        waitForLoaded(f);
+        QCOMPARE(queue.property("currentIndex").toInt(), thirdRow);
+        QCOMPARE(ctrl.property("currentSong").value<Song>().id, thirdSong);
     }
 };
 
