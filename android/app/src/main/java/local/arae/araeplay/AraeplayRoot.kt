@@ -17,6 +17,7 @@ import local.arae.araeplay.core.PhaseView
 import local.arae.araeplay.ui.common.CoverSource
 import local.arae.araeplay.ui.common.LocalCore
 import local.arae.araeplay.ui.common.LocalCoverSource
+import local.arae.araeplay.ui.common.coverServerKey
 import local.arae.araeplay.ui.signin.SignInScreen
 import local.arae.araeplay.ui.signin.SignInViewModel
 import local.arae.araeplay.ui.theme.AraeplayTheme
@@ -28,7 +29,7 @@ fun AraeplayRoot(input: ShellInput) {
     val session by core.session.collectAsStateWithLifecycle()
     val signIn: SignInViewModel = viewModel()
     val signInState by signIn.state.collectAsStateWithLifecycle()
-    val serverKey = "${session?.serverUrl}|${session?.userName}"
+    val serverKey = session.coverServerKey()
     val covers = remember(core, serverKey) { CoverSource(serverKey) { id, size -> core.library.coverUrl(id, size) } }
     AraeplayTheme(input.theme) {
         val phase = session?.phase

@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import local.arae.araeplay.R
+import local.arae.araeplay.core.SessionView
 
 /**
  * Where the covers come from. [serverKey] names the server, so two servers never share a cache entry.
@@ -39,6 +40,9 @@ internal fun coverSizeFor(displayPx: Int): Int = CoverSizes.firstOrNull { it >= 
 
 /** The key of a cover in the memory cache and in the disk cache. The address cannot be the key: its salt changes at each call. */
 internal fun coverCacheKey(serverKey: String, coverArtId: String, sizePx: Int): String = "cover|$serverKey|$coverArtId|$sizePx"
+
+/** The name of the server in the cache keys of the covers. It changes with the server and with the user. */
+fun SessionView?.coverServerKey(): String = "${this?.serverUrl}|${this?.userName}"
 
 /**
  * A cover. The image has the server size that fits [width] (the displayed width), so the app does not load more pixels than it shows.

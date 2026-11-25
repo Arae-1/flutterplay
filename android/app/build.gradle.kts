@@ -64,6 +64,7 @@ dependencies {
     implementation(libs.androidx.navigation3.ui)
     implementation(libs.kotlinx.serialization.core)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.coroutines.guava)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.viewmodel.navigation3)
@@ -72,6 +73,7 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.datasource.okhttp)
+    implementation(libs.media3.session)
     implementation("org.rustls:rustls-platform-verifier:$rustlsVerifierVersion")
     // The UniFFI bindings need JNA. The library comes as an AAR, because it holds the native library for Android.
     implementation("net.java.dev.jna:jna:${libs.versions.jna.get()}@aar")

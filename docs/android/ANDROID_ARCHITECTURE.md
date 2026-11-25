@@ -47,7 +47,7 @@ Sources are official. "Metadata" means the file `maven-metadata.xml` of the repo
 | SDK platform | `android-37.2` (API 37) | none | SDK repository and `~/Android/Sdk/platforms/` |
 | Build tools | 37.0.0 | none | `~/Android/Sdk/build-tools/` (AGP 9.5 needs 36.0.0 or newer) |
 | Coil (image loading) | 3.6.3 (`coil-compose`, `coil-network-okhttp`), used from A4 | none | Maven Central metadata. Sources of 3.6.3 read for `OkHttpNetworkFetcherFactory`, `ImageRequest` cache keys, `DiskCache`, `SingletonImageLoader.Factory` |
-| kotlinx.coroutines | 1.11.0 | none | Maven Central metadata |
+| kotlinx.coroutines (`android`, and `guava` from A6, for `future {}` in the cover loader of the session) | 1.11.0 | none | Maven Central metadata (`kotlinx-coroutines-guava` 1.11.0 is the newest) |
 | `activity-compose` | 1.13.0 | 1.14.0-alpha03 | Google Maven metadata |
 | `lifecycle-runtime-compose` | 2.11.1 | none | Google Maven metadata |
 | DataStore (preferences) | 1.3.0 | none | Google Maven metadata |
@@ -254,13 +254,15 @@ Use no minification in version 1 if the keep rules cost time. The APK size is no
 - Decided at A5: the ExoPlayer does not live in the service. The core calls `AudioPlayer::load` from the first start of the app, and `Platform::player` is a factory that
   `Core::start` runs in `Application.onCreate`, long before any service exists. So `ExoAudioPlayer` belongs to the `Application` (`AraeplayApplication.audio`) and creates its
   ExoPlayer at the first load (on the main thread). The `PlaybackService` of milestone A6 builds its `MediaSession` around that player (`ExoAudioPlayer.player()`),
-  and it does not create or release the player. A6 needs no change of `ExoAudioPlayer`. The callbacks of the session shall not call the player directly: a `ForwardingPlayer` sends
+  and it does not create or release the player. A6 needs no change of `ExoAudioPlayer`. The session shall not call the player directly: a forwarding player (`CoreSessionPlayer`, see "Decided at A6" below) sends
   play, pause, next, previous, and seek to the core commands, because the core holds the queue and the state.
-- Class `PlaybackService : MediaSessionService`. Create the `MediaSession` in `onCreate`. Release the session in `onDestroy`. Override `onGetSession`.
+- Class `PlaybackService : MediaSessionService`. Create the `MediaSession` in `onCreate` and add it with `addSession` (see "Decided at A6"). Release the session in `onDestroy`
+  (the release does not release the player). Override `onGetSession`.
 - Decided at A5: the user interface reads the state from the core (`CoreSession.player`) and sends commands to the core. It uses no `MediaController`. A second path
   to the engine would need a second source of truth. The notification (A6) uses the session.
 - Engine events that the core does not know: audio focus and the headphones that are unplugged pause ExoPlayer by itself. `PlayerEvents` has no event for this.
   `ExoAudioPlayer` reports such a change to its owner, and the `Application` sends `pause` or `resume` to the core. This is a gap of the trait (RUST_PLAN.md, section 4.3).
+  Tested at A6: a request for audio focus (`AUDIOFOCUS_GAIN`) from another component makes ExoPlayer pause, and the core shows "paused" (`PlaybackServiceTest`).
 - The sources of Media3 1.11.1 and the official page (developer.android.com/media/media3/session/background-playback) say:
   - Manifest: the permissions `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_MEDIA_PLAYBACK`.
     The service element has `android:foregroundServiceType="mediaPlayback"`, `android:exported="true"`,
@@ -275,15 +277,49 @@ Use no minification in version 1 if the keep rules cost time. The APK size is no
 - Stop by the user: the user stops playback with the media notification or with the foreground-service task list.
   - Add a custom session command "Stop" and show it as a media button in the notification (media button preferences of the session).
     The command pauses the player, clears the media items, and stops the service.
-  - The list of active apps in the system (Android 13 and newer) lists apps with a foreground service and lets the user stop them.
-    The documentation that was read does not confirm the exact behaviour. Test it on the devices (milestone A6).
+  - The list of active apps (the Task Manager, Android 13 and newer). Source: developer.android.com/develop/background-work/services/fgs/handle-user-stopping.
+  When the user presses "Stop", the system removes the whole app from memory, removes the back stack, stops the media playback, removes the notification, and
+  keeps the app in the history. The system sends no callback. Tested at A6 on the emulator `araeplay-api37` (Android 17): the "Stop" button of the
+  dialog "Active apps" (the entry "N app is active" in the quick settings) and `adb shell cmd activity stop-app local.arae.araeplay` give the same result.
+  The process ends, the service and the notification are gone, and the exit reason is `REASON_USER_REQUESTED` (sub reason `STOP_APP`). After the next start
+  of the app nothing plays and no service runs: the core does not resume playback by itself.
+  The app does nothing for this case. It cannot, because there is no callback.
+
 - Android 17 background audio hardening (target 37): an app with a foreground service that has "while-in-use" capabilities may play
   in the background. The Android page says that an app that uses `MediaSessionService` is not likely to be impacted.
   Start playback from the user interface (a visible activity) or from the media notification and the media buttons (they give the capability).
   Do not start playback from a boot receiver.
 - The pill progress is a fill that a draw modifier paints (ANDROID_DESIGN.md, section 5.3). The pill uses no progress component.
-- The pill and the player show state from the `MediaController` and from the core `Update` stream. Use the core as the source of truth
-  for the queue and the song, and Media3 for the state of the engine.
+- The pill and the player show state from the core `Update` stream only (the app has no `MediaController`, see A5 above). The core is the source of truth
+  for the queue, the song, and the play state.
+
+- Decided at A6 (the design of A5 holds; two things were added, because the app has no `MediaController`):
+  - The app starts the service itself. A `MediaController` that binds is what normally creates a `MediaSessionService`. So `MainActivity` calls `startService`
+    when the core reports loading or playing, while the activity is started (STARTED). The system allows this because an activity is visible.
+    The service calls `addSession` in `onCreate`, because `onGetSession` runs only when a controller connects, and only an added session gets the media
+    notification and the foreground state. The media buttons and the system media controls start the service by themselves (`onStartCommand`).
+  - `CoreSessionPlayer` is a `ForwardingSimpleBasePlayer` around the ExoPlayer. It reads from ExoPlayer, and it sends every command to the core
+    (`handleSetPlayWhenReady` for play and pause, `handleSeek` for next, previous, and seek), also the calls that Media3 makes itself
+    (`pauseAllPlayersAndStopSelf` calls `setPlayWhenReady(false)`). It offers only these commands: play and pause, seek in the song, previous, next (when the core has a next
+    song), and the read commands. A controller cannot change the media items, the modes, or the speed behind the back of the core. The service is exported,
+    so this matters. The object lives as long as the application, because its constructor adds a listener to ExoPlayer that only `release` removes, and `release` would
+    release ExoPlayer. It reads `isPlaying` from ExoPlayer, so the default `onTaskRemoved` sees the real state.
+  - The title, artist, and album of the notification come from the queue of the core (`currentEntryId` joined to its `QueueRow`), because the media items have only a token and an
+    address. The cover address of the metadata is `araeplay-cover:<cover id>`. It has no login token, because other controller apps can read the metadata. `CoverBitmapLoader` (the
+    bitmap loader of the session) asks the core for the real address and loads it through Coil, so the OkHttp client with the plain-HTTP rule and the cover caches apply.
+  - The Stop command: `SessionCommand("local.arae.araeplay.STOP")` and a `CommandButton` (`ICON_STOP`) in the media button preferences of the session. Trusted controllers (the media
+    notification, the system, this app) get the command in `onConnectAsync`, because the default commands have no custom command and the button would be disabled. The command calls
+    `pause`, then `queue_clear` of the core (the core unloads the file, ExoPlayer clears its items, and the notification goes), then `pauseAllPlayersAndStopSelf()`.
+    Not `stopSelf()`: the service stays in the foreground state for 10 minutes after a pause, and `stopSelf()` ends the service only when playback is not ongoing.
+  - `onTaskRemoved` is not overridden (tested, see "Done tests at A6" in MOBILE_TESTING.md).
+  - Permission: `POST_NOTIFICATIONS` is asked once for each run of the process, before the first playback of a list (`rememberNotificationPermission`). The playback starts after the answer, also
+    after a refusal. Notifications of media sessions are exempt from the permission (developer.android.com/develop/ui/views/notifications/notification-permission, "Exemptions"): tested with the
+    permission denied, the service runs and the session plays (`PlaybackServiceTest`). Not checked by eye: the media controls of the system in that case.
+  - Manifest: `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `POST_NOTIFICATIONS`, `INTERNET`, `ACCESS_NETWORK_STATE`, `WAKE_LOCK`. The service has `exported="true"`,
+    `foregroundServiceType="mediaPlayback"` (the merged manifest shows `0x2`), and the action `androidx.media3.session.MediaSessionService`. The action `android.media.browse.MediaBrowserService` is
+    not declared (it is for `MediaLibraryService`).
+  - Known limits: if the user leaves the app in the moment between the press of "Play" and the first sound, the system can refuse the start of the foreground state
+    (`ForegroundServiceStartNotAllowedException`). Media3 reports it to `MediaSessionService.Listener`. The app does not handle it yet. After the 10 minutes of pause the service leaves the foreground state and stays started.
 
 ### 6.3 Output device and format chips
 
@@ -294,7 +330,10 @@ Use no minification in version 1 if the keep rules cost time. The APK size is no
   gives the routes and `MediaRoute2Info.getName()` gives the name. The page says that a router with no registered route callback is not registered in the system and all its
   calls do nothing, so `OutputDevice` registers a `RouteCallback` (feature `FEATURE_LIVE_AUDIO`, no active scan) and a `ControllerCallback`.
   `showSystemOutputSwitcher()` (API level 34) opens the system output switcher. It returns false when the app is in the background. The page names a variant with a session token
-  (version 36.1) that the system prefers. The app has no `MediaSession` before A6: use the variant with the token then.
+  (version 36.1) that the system prefers. The variant with the token is used since A6 (`OutputDevice`): the service puts `MediaSession.getPlatformToken()` in `AraeplayApplication.playbackSessionToken`.
+  The reference page says "Added in version 36.1" for this variant, and `api-versions.xml` of `android-37.2` says `since="36.1"`. The minimum SDK is 36 (36.0), so the call is guarded with
+  `Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1` (both exist since level 36). Without a token (no service) or on 36.0, the call without argument is used.
+  An invalid token throws `IllegalArgumentException`: the code then uses the call without argument.
   The Android 17 page says that an app that uses the output switcher as its picker does not need the local network permission.
 
 ## 7. Network and security
@@ -497,7 +536,7 @@ the headless emulator, the fake server bridge, and wireless debugging on a Pixel
 - Resolved at A4 for Coil: Coil 3.6.3 (built with OkHttp 4.12.0) works with OkHttp 5.5.1 (`CoverLoadingTest` on the emulator: the cover loads through the shared client, the memory and disk caches hit with the explicit keys, and an unconfirmed `http` origin fails in the interceptor). Gradle resolves `okhttp:4.12.0 -> 5.5.1`. Resolved at A5 for Media3: `media3-datasource-okhttp` 1.11.1 (built with OkHttp 4.12.0) plays the streams of the fake server through OkHttp 5.5.1 (`PlaybackTest` on the emulator: the stream loads through the shared client with the plain-HTTP interceptor, and the position moves).
 - Found at A4: a network interceptor runs after the connection opened. A request to an unconfirmed address that cannot be reached fails with a connect error first. The rule still holds, because no request is sent.
 - Not in A4 (the core or the milestone has no support): the artist "Top songs" (the core has no call for top songs), the playlist writes (create, rename, delete, reorder), and the playback actions of the buttons and menus (A5). These controls show as in the design and do nothing yet.
-- The behaviour of the list of active apps (stop of the foreground service): test at milestone A6.
+- Resolved at A6: the list of active apps (section 6.2). Not tested at A6: a real Pixel and GrapheneOS, Bluetooth media buttons, and the 10 minute timeout of the foreground state.
 - Resolved at A5: the output device name and the output switcher (section 6.3).
 - Open after A5: the format chip has no bit depth (neither `Song` nor `StreamInfo` has it), and the chip for a transcoded stream has no data (the app sets no maximum bit rate before A7). The queue screen has no "Playing from" source (the core keeps no source of the queue). Drag in the queue with the shuffle on moves the entry in the list order, not in the play order. Audio focus and headphones: see section 6.2.
 - Open after A5: the song lists of Search and Favourites play only the tapped song (the screens hold rows, not the whole list). The playlist menu (Rename, Delete) and the reorder of a playlist stay without a function (not A5).

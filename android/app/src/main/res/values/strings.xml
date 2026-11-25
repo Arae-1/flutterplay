@@ -2,6 +2,8 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
     <string name="app_name">araeplay</string>
+    <string name="notification_channel_playback">Playback</string>
+    <string name="notification_stop">Stop</string>
     <string name="tab_home">Home</string>
     <string name="tab_library">Library</string>
     <string name="tab_search">Search</string>

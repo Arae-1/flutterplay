@@ -17,6 +17,7 @@ import local.arae.araeplay.ui.player.LocalPlaybackActions
 import local.arae.araeplay.ui.player.LocalPlaybackFacts
 import local.arae.araeplay.ui.player.PillSong
 import local.arae.araeplay.ui.player.PlaybackActions
+import local.arae.araeplay.ui.player.rememberNotificationPermission
 import local.arae.araeplay.ui.player.PlaybackFacts
 import local.arae.araeplay.ui.player.PlayerScreen
 import local.arae.araeplay.ui.player.PlaylistPicker
@@ -133,7 +134,8 @@ fun AraeplayApp(input: ShellInput) {
     }
     var playerOpen by rememberSaveable { mutableStateOf(false) }
     var picking by remember { mutableStateOf<List<String>?>(null) }
-    val actions = remember(core, scope) { PlaybackActions(core, scope) { picking = it } }
+    val beforePlayback = rememberNotificationPermission()
+    val actions = remember(core, scope, beforePlayback) { PlaybackActions(core, scope, beforePlayback) { picking = it } }
     val position = rememberPositionMs(core)
 
     val open: (NavKey) -> Unit = { key -> backStack.add(key) }

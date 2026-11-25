@@ -44,6 +44,10 @@ class ScreenshotsTest {
     fun setUp() {
         assumeNotNull(FakeServerSession.serverUrl)
         assumeTrue(InstrumentationRegistry.getArguments().getString("screenshots") == "true")
+        // The question for the notification permission comes before the first playback and would stop the test.
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().let {
+            it.uiAutomation.grantRuntimePermission(it.targetContext.packageName, "android.permission.POST_NOTIFICATIONS")
+        }
         FakeServerSession.signInAndSync()
     }
 

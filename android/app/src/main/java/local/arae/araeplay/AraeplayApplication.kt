@@ -2,6 +2,7 @@
 package local.arae.araeplay
 
 import android.app.Application
+import android.media.session.MediaSession
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -12,6 +13,7 @@ import local.arae.araeplay.core.AppPaths
 import local.arae.araeplay.data.CoreSession
 import local.arae.araeplay.data.KeystoreSecretStore
 import local.arae.araeplay.network.createHttpClient
+import local.arae.araeplay.playback.CoreSessionPlayer
 import local.arae.araeplay.playback.ExoAudioPlayer
 import local.arae.araeplay.platform.TlsVerifier
 
@@ -29,6 +31,15 @@ class AraeplayApplication : Application(), SingletonImageLoader.Factory {
      */
     lateinit var audio: ExoAudioPlayer
         private set
+
+    /**
+     * The player of the media session. It forwards the commands of the session to the core. One object lives as long as the
+     * application, because the listener that it adds to ExoPlayer cannot be removed (see [CoreSessionPlayer]). Main thread only.
+     */
+    val sessionPlayer by lazy { CoreSessionPlayer(audio.player(), core) }
+
+    /** The platform token of the media session while the `PlaybackService` runs, else null. The output switcher needs it. Main thread only. */
+    var playbackSessionToken: MediaSession.Token? = null
 
     /** The OkHttp client of the app, with the rule for plain HTTP. */
     val httpClient by lazy { createHttpClient(core.requestPolicy) }

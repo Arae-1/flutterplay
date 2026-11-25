@@ -5,19 +5,24 @@ import android.content.Context
 import android.media.MediaRoute2Info
 import android.media.MediaRouter2
 import android.media.RouteDiscoveryPreference
+import android.media.session.MediaSession
+import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import local.arae.araeplay.AraeplayApplication
 
 /**
  * The audio output that the system routes the media to, and the system output switcher.
  * `MediaRouter2` (API level 30) gives the selected routes of the system controller, with their names.
  * `showSystemOutputSwitcher` (API level 34) opens the switcher of the system. The minimum SDK of the app is 36.
+ * The variant with the token of the media session (platform version 36.1) is the one that the system prefers: it names the session
+ * whose playback the switcher shows. The caller gives the token while the playback service runs.
  */
-class OutputDevice(context: Context) {
+class OutputDevice(context: Context, private val sessionToken: () -> MediaSession.Token?) {
     private val router = MediaRouter2.getInstance(context)
     private val executor = context.mainExecutor
     private val routeCallback = object : MediaRouter2.RouteCallback() {}
@@ -45,7 +50,16 @@ class OutputDevice(context: Context) {
     }
 
     /** Open the output switcher of the system. The result is false when the system ignores the call (the app is in the background). */
-    fun showSwitcher(): Boolean = router.showSystemOutputSwitcher()
+    fun showSwitcher(): Boolean {
+        val token = sessionToken()
+        if (token == null || Build.VERSION.SDK_INT_FULL < Build.VERSION_CODES_FULL.BAKLAVA_1) return router.showSystemOutputSwitcher()
+        return try {
+            router.showSystemOutputSwitcher(token)
+        } catch (_: IllegalArgumentException) {
+            // The token is not valid any more, for example while the service stops.
+            router.showSystemOutputSwitcher()
+        }
+    }
 
     private fun refresh() {
         name.value = router.systemController.selectedRoutes.firstOrNull()?.name?.toString()
@@ -56,7 +70,10 @@ class OutputDevice(context: Context) {
 @Composable
 fun rememberOutputDevice(): Pair<State<String?>, () -> Boolean> {
     val context = LocalContext.current
-    val device = remember { OutputDevice(context) }
+    val device = remember {
+        val app = context.applicationContext as AraeplayApplication
+        OutputDevice(context) { app.playbackSessionToken }
+    }
     DisposableEffect(device) {
         device.start()
         onDispose { device.stop() }

@@ -37,15 +37,17 @@ val LocalPlaybackFacts = compositionLocalOf { PlaybackFacts() }
 class PlaybackActions(
     private val core: CoreSession,
     private val scope: CoroutineScope,
+    /** Runs the playback after the user answered the question for the permission to show notifications (the first time only). */
+    private val beforePlayback: (proceed: () -> Unit) -> Unit,
     /** Opens the picker of a playlist for the songs. */
     val pickPlaylist: (songIds: List<String>) -> Unit,
 ) {
     /** Replace the queue with a list (an album, an artist, all songs) and play the song at [row]. */
     fun playList(filter: ListFilter, row: Int = 0) {
-        scope.launch { runCatching { core.library.playList(filter, row) } }
+        beforePlayback { scope.launch { runCatching { core.library.playList(filter, row) } } }
     }
 
-    fun playSongs(songIds: List<String>, start: Int) = core.library.playSongs(songIds, start.toUInt())
+    fun playSongs(songIds: List<String>, start: Int) = beforePlayback { core.library.playSongs(songIds, start.toUInt()) }
 
     fun playNext(songIds: List<String>) = core.library.queuePlayNext(songIds)
 
