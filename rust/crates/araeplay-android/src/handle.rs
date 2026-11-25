@@ -7,8 +7,13 @@ use araeplay_core::{
     Command, Core, CoreConfig, Platform, SessionPhase, SessionState, Update, system_tracker_clock,
 };
 use araeplay_platform::Paths;
+use araeplay_store::SortSpec;
 use url::Url;
 
+use crate::library::{
+    AlbumListKind, AlbumPage, AlbumRow, ArtistPage, ArtistRow, GenrePage, LibraryError, ListFilter,
+    PlaylistPage, PlaylistRow, SearchView, SongPage, artist_query, page_request,
+};
 use crate::player::SilentPlayer;
 use crate::secrets::{ForeignSecretStore, SecretBridge};
 use crate::session::{CoreUpdate, SessionView};
@@ -80,14 +85,22 @@ impl CoreHandle {
             .spawn(move || {
                 let mut sent: Option<SessionView> = None;
                 while let Some(update) = stream.blocking_recv() {
-                    if let Update::Session(state) = update {
-                        let view = SessionView::from(&state);
-                        *lock(&shared) = state;
-                        // The core sends a session update for each step of the sync. The UI needs only the changes of its view.
-                        if sent.as_ref() != Some(&view) {
-                            sent = Some(view.clone());
-                            listener.on_update(CoreUpdate::Session { session: view });
+                    match update {
+                        Update::Session(state) => {
+                            let view = SessionView::from(&state);
+                            *lock(&shared) = state;
+                            // The core sends a session update for each step of the sync. The UI needs only the changes of its view.
+                            if sent.as_ref() != Some(&view) {
+                                sent = Some(view.clone());
+                                listener.on_update(CoreUpdate::Session { session: view });
+                            }
                         }
+                        Update::LibraryChanged { revision } => {
+                            listener.on_update(CoreUpdate::LibraryChanged {
+                                revision: i64::try_from(revision).unwrap_or(i64::MAX),
+                            });
+                        }
+                        _ => {}
                     }
                 }
             })
@@ -136,6 +149,128 @@ impl CoreHandle {
     /// The OkHttp client of the player and the image loader call this before each request.
     pub fn allows_request(&self, url: String) -> bool {
         allows_request(&lock(&self.session), &url)
+    }
+
+    /// The address of a cover for a size in pixels, or `None` without a server. Each call gives a new address
+    /// (a new login salt), so the caller makes the cache key of the image from the id and the size. The address
+    /// holds the login token: give it to the image loader and to nothing else. Do not log it.
+    pub fn cover_url(&self, cover_art_id: String, size: i32) -> Option<String> {
+        self.core.cover_url(&cover_art_id, size)
+    }
+
+    /// A range of the albums of the library cache. `total` is the number of all rows that match the filter.
+    pub async fn albums(
+        &self,
+        filter: ListFilter,
+        offset: i32,
+        limit: i32,
+    ) -> Result<AlbumPage, LibraryError> {
+        let page = self
+            .core
+            .albums(filter.into(), page_request(offset, limit))
+            .await?;
+        Ok(page.into())
+    }
+
+    pub async fn artists(
+        &self,
+        filter: ListFilter,
+        offset: i32,
+        limit: i32,
+    ) -> Result<ArtistPage, LibraryError> {
+        let page = self
+            .core
+            .artists(filter.into(), page_request(offset, limit))
+            .await?;
+        Ok(page.into())
+    }
+
+    pub async fn songs(
+        &self,
+        filter: ListFilter,
+        offset: i32,
+        limit: i32,
+    ) -> Result<SongPage, LibraryError> {
+        let page = self
+            .core
+            .songs(filter.into(), page_request(offset, limit))
+            .await?;
+        Ok(page.into())
+    }
+
+    pub async fn genres(
+        &self,
+        filter: ListFilter,
+        offset: i32,
+        limit: i32,
+    ) -> Result<GenrePage, LibraryError> {
+        let page = self
+            .core
+            .genres(filter.into(), page_request(offset, limit))
+            .await?;
+        Ok(page.into())
+    }
+
+    pub async fn playlists(
+        &self,
+        filter: ListFilter,
+        offset: i32,
+        limit: i32,
+    ) -> Result<PlaylistPage, LibraryError> {
+        let page = self
+            .core
+            .playlists(filter.into(), page_request(offset, limit))
+            .await?;
+        Ok(page.into())
+    }
+
+    /// One album of the library cache, or `None` when the cache has no album with the id.
+    pub async fn album(&self, id: String) -> Result<Option<AlbumRow>, LibraryError> {
+        Ok(self.core.album(id).await?.as_ref().map(AlbumRow::from))
+    }
+
+    /// One artist of the library cache, or `None` when the cache has no artist with the id.
+    pub async fn artist(&self, id: String) -> Result<Option<ArtistRow>, LibraryError> {
+        let page = self
+            .core
+            .artists(artist_query(&id), page_request(0, 1))
+            .await?;
+        Ok(page.items.first().map(ArtistRow::from))
+    }
+
+    /// One playlist of the library cache, or `None` when the cache has no playlist with the id.
+    pub async fn playlist(&self, id: String) -> Result<Option<PlaylistRow>, LibraryError> {
+        Ok(self
+            .core
+            .playlist(id)
+            .await?
+            .as_ref()
+            .map(PlaylistRow::from))
+    }
+
+    /// The album list of a kind as the cache holds it. It is empty before the first refresh.
+    pub async fn home_albums(&self, kind: AlbumListKind) -> Result<Vec<AlbumRow>, LibraryError> {
+        let list = self.core.home_albums(kind.api_name().to_owned()).await?;
+        Ok(list.albums.iter().map(AlbumRow::from).collect())
+    }
+
+    /// Ask the server for the album list of a kind. The answer is `None` when no request was needed:
+    /// the cached list is young enough and `force` is false.
+    pub async fn refresh_home_albums(
+        &self,
+        kind: AlbumListKind,
+        force: bool,
+    ) -> Result<Option<Vec<AlbumRow>>, LibraryError> {
+        let list = self
+            .core
+            .refresh_home_albums(kind.api_name().to_owned(), force)
+            .await?;
+        Ok(list.map(|list| list.albums.iter().map(AlbumRow::from).collect()))
+    }
+
+    /// Ask the server to search. An empty text gives an empty result.
+    pub async fn search(&self, text: String) -> Result<SearchView, LibraryError> {
+        Ok(self.core.search(text, SortSpec::default()).await?.into())
     }
 }
 

@@ -1,0 +1,534 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The library for the screens: the rows, the pages, and the filters of the lists.
+//! The core answers from the library cache (SQLite). The rows hold only what the screens show.
+//! Each row has the letter of its section, so Kotlin does not repeat the sort rules of the core.
+
+use araeplay_core::{CoreError, PageRequest};
+use araeplay_store::{
+    LibraryQuery, SortContext, SortSpec, default_sort, sort_field, sort_fields, sort_text,
+};
+use araeplay_types::{Album, Artist, Genre, Page, Playlist, SearchResults, Song};
+
+use crate::session::{Problem, ProblemKind};
+
+/// Why a query failed. The screen shows a text for each kind.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, uniffi::Error)]
+pub enum LibraryError {
+    // The field has no name `message`: the Kotlin bindings would declare a second `message` in an exception.
+    #[error("{detail}")]
+    Failed { kind: ProblemKind, detail: String },
+}
+
+impl From<CoreError> for LibraryError {
+    fn from(error: CoreError) -> Self {
+        let Problem { kind, detail } = Problem::from(&error);
+        Self::Failed { kind, detail }
+    }
+}
+
+/// A sort order: the name of a field and the direction.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SortOrder {
+    pub field: String,
+    pub descending: bool,
+}
+
+impl From<SortSpec> for SortOrder {
+    fn from(spec: SortSpec) -> Self {
+        Self {
+            field: spec.field,
+            descending: spec.descending,
+        }
+    }
+}
+
+/// The lists that have a sort order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SortScope {
+    Albums,
+    ArtistAlbums,
+    Artists,
+    Songs,
+    AlbumSongs,
+    PlaylistSongs,
+    Playlists,
+}
+
+impl From<SortScope> for SortContext {
+    fn from(scope: SortScope) -> Self {
+        match scope {
+            SortScope::Albums => Self::Albums,
+            SortScope::ArtistAlbums => Self::ArtistAlbums,
+            SortScope::Artists => Self::Artists,
+            SortScope::Songs => Self::Songs,
+            SortScope::AlbumSongs => Self::AlbumSongs,
+            SortScope::PlaylistSongs => Self::PlaylistSongs,
+            SortScope::Playlists => Self::Playlists,
+        }
+    }
+}
+
+/// The names of the fields that the user can choose for a list, in the order of the menu.
+#[uniffi::export]
+pub fn sort_choices(scope: SortScope) -> Vec<String> {
+    sort_fields(scope.into())
+        .iter()
+        .map(|field| (*field).to_owned())
+        .collect()
+}
+
+/// The order that a list has until the user chooses another one.
+#[uniffi::export]
+pub fn default_sort_order(scope: SortScope) -> SortOrder {
+    default_sort(scope.into()).into()
+}
+
+/// What a list shows. An empty text means that the filter is off. An empty sort field selects the default order.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ListFilter {
+    #[uniffi(default = None)]
+    pub sort: Option<SortOrder>,
+    /// Songs of this album.
+    #[uniffi(default = "")]
+    pub album_id: String,
+    /// Albums and songs of this artist, or only this artist.
+    #[uniffi(default = "")]
+    pub artist_id: String,
+    /// Albums and songs of this genre.
+    #[uniffi(default = "")]
+    pub genre: String,
+    /// Songs of this playlist.
+    #[uniffi(default = "")]
+    pub playlist_id: String,
+    #[uniffi(default = false)]
+    pub starred_only: bool,
+    /// Only the items that contain this text in their names.
+    #[uniffi(default = "")]
+    pub text: String,
+}
+
+impl From<ListFilter> for LibraryQuery {
+    fn from(filter: ListFilter) -> Self {
+        Self {
+            sort: filter
+                .sort
+                .map(|sort| SortSpec::new(sort.field, sort.descending))
+                .unwrap_or_default(),
+            album_id: filter.album_id,
+            artist_id: filter.artist_id,
+            genre: filter.genre,
+            playlist_id: filter.playlist_id,
+            starred_only: filter.starred_only,
+            text: filter.text.trim().to_owned(),
+            ..Self::default()
+        }
+    }
+}
+
+/// The letter of the section of a name in a sorted list: the first letter without accent, in upper case.
+/// A name that starts with a digit or a sign has the section `#`.
+pub(crate) fn section_of(name: &str) -> String {
+    sort_text(name.trim())
+        .chars()
+        .next()
+        .filter(|first| first.is_alphabetic())
+        .map_or_else(|| "#".to_owned(), |first| first.to_uppercase().collect())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct AlbumRow {
+    pub id: String,
+    pub name: String,
+    pub artist_id: String,
+    pub artist_name: String,
+    /// 0 when the year is not known.
+    pub year: i32,
+    pub song_count: i32,
+    pub duration_ms: i64,
+    pub cover_art_id: String,
+    pub starred: bool,
+    pub section: String,
+}
+
+impl From<&Album> for AlbumRow {
+    fn from(album: &Album) -> Self {
+        Self {
+            id: album.id.clone(),
+            name: album.name.clone(),
+            artist_id: album.artist_id.clone(),
+            artist_name: album.artist_name.clone(),
+            year: album.year,
+            song_count: album.song_count,
+            duration_ms: album.duration_ms,
+            cover_art_id: album.cover_art_id.clone(),
+            starred: album.is_starred(),
+            section: section_of(&album.name),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ArtistRow {
+    pub id: String,
+    pub name: String,
+    pub album_count: i32,
+    pub cover_art_id: String,
+    pub starred: bool,
+    pub section: String,
+}
+
+impl From<&Artist> for ArtistRow {
+    fn from(artist: &Artist) -> Self {
+        Self {
+            id: artist.id.clone(),
+            name: artist.name.clone(),
+            album_count: artist.album_count,
+            cover_art_id: artist.cover_art_id.clone(),
+            starred: artist.is_starred(),
+            section: section_of(&artist.name),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SongRow {
+    pub id: String,
+    pub title: String,
+    pub album_id: String,
+    pub album_name: String,
+    pub artist_id: String,
+    pub artist_name: String,
+    pub track_number: i32,
+    pub disc_number: i32,
+    pub duration_ms: i64,
+    /// The id for the cover of the song: its own cover, else the cover of its album.
+    pub cover_art_id: String,
+    pub starred: bool,
+    pub section: String,
+}
+
+impl From<&Song> for SongRow {
+    fn from(song: &Song) -> Self {
+        Self {
+            id: song.id.clone(),
+            title: song.title.clone(),
+            album_id: song.album_id.clone(),
+            album_name: song.album_name.clone(),
+            artist_id: song.artist_id.clone(),
+            artist_name: song.artist_name.clone(),
+            track_number: song.track_number,
+            disc_number: song.disc_number,
+            duration_ms: song.duration_ms,
+            cover_art_id: song.cover_art_key().to_owned(),
+            starred: song.is_starred(),
+            section: section_of(&song.title),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct GenreRow {
+    pub name: String,
+    pub song_count: i32,
+    pub album_count: i32,
+    pub section: String,
+}
+
+impl From<&Genre> for GenreRow {
+    fn from(genre: &Genre) -> Self {
+        Self {
+            name: genre.name.clone(),
+            song_count: genre.song_count,
+            album_count: genre.album_count,
+            section: section_of(&genre.name),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PlaylistRow {
+    pub id: String,
+    pub name: String,
+    pub owner: String,
+    pub song_count: i32,
+    pub duration_ms: i64,
+    pub cover_art_id: String,
+    pub section: String,
+}
+
+impl From<&Playlist> for PlaylistRow {
+    fn from(playlist: &Playlist) -> Self {
+        Self {
+            id: playlist.id.clone(),
+            name: playlist.name.clone(),
+            owner: playlist.owner.clone(),
+            song_count: playlist.song_count,
+            duration_ms: playlist.duration_ms,
+            cover_art_id: playlist.cover_art_id.clone(),
+            section: section_of(&playlist.name),
+        }
+    }
+}
+
+/// A range of a list, with the number of all rows of the list.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct AlbumPage {
+    pub rows: Vec<AlbumRow>,
+    pub total: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ArtistPage {
+    pub rows: Vec<ArtistRow>,
+    pub total: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SongPage {
+    pub rows: Vec<SongRow>,
+    pub total: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct GenrePage {
+    pub rows: Vec<GenreRow>,
+    pub total: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PlaylistPage {
+    pub rows: Vec<PlaylistRow>,
+    pub total: i32,
+}
+
+fn page_of<T, R: for<'a> From<&'a T>>(page: Page<T>) -> (Vec<R>, i32) {
+    (page.items.iter().map(R::from).collect(), page.total_count)
+}
+
+impl From<Page<Album>> for AlbumPage {
+    fn from(page: Page<Album>) -> Self {
+        let (rows, total) = page_of(page);
+        Self { rows, total }
+    }
+}
+
+impl From<Page<Artist>> for ArtistPage {
+    fn from(page: Page<Artist>) -> Self {
+        let (rows, total) = page_of(page);
+        Self { rows, total }
+    }
+}
+
+impl From<Page<Song>> for SongPage {
+    fn from(page: Page<Song>) -> Self {
+        let (rows, total) = page_of(page);
+        Self { rows, total }
+    }
+}
+
+impl From<Page<Genre>> for GenrePage {
+    fn from(page: Page<Genre>) -> Self {
+        let (rows, total) = page_of(page);
+        Self { rows, total }
+    }
+}
+
+impl From<Page<Playlist>> for PlaylistPage {
+    fn from(page: Page<Playlist>) -> Self {
+        let (rows, total) = page_of(page);
+        Self { rows, total }
+    }
+}
+
+/// The album lists of the Home page. The server makes each list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum AlbumListKind {
+    Recent,
+    Frequent,
+    Newest,
+    Random,
+}
+
+impl AlbumListKind {
+    /// The name of the list type in the API.
+    pub(crate) fn api_name(self) -> &'static str {
+        match self {
+            Self::Recent => "recent",
+            Self::Frequent => "frequent",
+            Self::Newest => "newest",
+            Self::Random => "random",
+        }
+    }
+}
+
+/// The result of a search: at most 30 rows of each kind.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SearchView {
+    pub artists: Vec<ArtistRow>,
+    pub albums: Vec<AlbumRow>,
+    pub songs: Vec<SongRow>,
+}
+
+impl From<SearchResults> for SearchView {
+    fn from(results: SearchResults) -> Self {
+        Self {
+            artists: results.artists.iter().map(ArtistRow::from).collect(),
+            albums: results.albums.iter().map(AlbumRow::from).collect(),
+            songs: results.songs.iter().map(SongRow::from).collect(),
+        }
+    }
+}
+
+pub(crate) fn page_request(offset: i32, limit: i32) -> PageRequest {
+    PageRequest {
+        offset: offset.max(0),
+        limit: limit.max(0),
+    }
+}
+
+/// A query for one artist.
+pub(crate) fn artist_query(id: &str) -> LibraryQuery {
+    LibraryQuery {
+        artist_id: id.to_owned(),
+        sort: SortSpec::new(sort_field::NAME, false),
+        ..LibraryQuery::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use araeplay_core::ErrorCode;
+    use araeplay_types::ErrorKind;
+
+    use super::*;
+
+    #[test]
+    fn a_section_is_the_first_letter_without_accent_in_upper_case() {
+        assert_eq!(section_of("Mira Vance"), "M");
+        assert_eq!(section_of("  émile"), "E");
+        assert_eq!(section_of("Ärger"), "A");
+        assert_eq!(section_of("ñandú"), "N");
+    }
+
+    #[test]
+    fn a_name_with_no_letter_at_the_start_has_the_section_hash() {
+        assert_eq!(section_of("1999"), "#");
+        assert_eq!(section_of("(untitled)"), "#");
+        assert_eq!(section_of(""), "#");
+    }
+
+    #[test]
+    fn a_filter_becomes_a_query_with_a_trimmed_text() {
+        let query = LibraryQuery::from(ListFilter {
+            sort: Some(SortOrder {
+                field: "year".to_owned(),
+                descending: true,
+            }),
+            album_id: "al1".to_owned(),
+            artist_id: "ar1".to_owned(),
+            genre: "Rock".to_owned(),
+            playlist_id: "pl1".to_owned(),
+            starred_only: true,
+            text: "  glass ".to_owned(),
+        });
+        assert_eq!(query.sort, SortSpec::new("year", true));
+        assert_eq!(query.album_id, "al1");
+        assert_eq!(query.artist_id, "ar1");
+        assert_eq!(query.genre, "Rock");
+        assert_eq!(query.playlist_id, "pl1");
+        assert!(query.starred_only);
+        assert_eq!(query.text, "glass");
+        assert!(!query.playable_only);
+    }
+
+    #[test]
+    fn a_filter_with_no_sort_has_the_default_order_of_the_core() {
+        let query = LibraryQuery::from(ListFilter {
+            sort: None,
+            album_id: String::new(),
+            artist_id: String::new(),
+            genre: String::new(),
+            playlist_id: String::new(),
+            starred_only: false,
+            text: String::new(),
+        });
+        assert!(query.sort.is_empty());
+    }
+
+    #[test]
+    fn the_sort_choices_come_from_the_core() {
+        assert_eq!(
+            sort_choices(SortScope::Artists),
+            ["name", "albums", "plays", "rating"]
+        );
+        assert_eq!(
+            default_sort_order(SortScope::ArtistAlbums),
+            SortOrder {
+                field: "year".to_owned(),
+                descending: true
+            }
+        );
+        assert_eq!(default_sort_order(SortScope::Songs).field, "title");
+    }
+
+    #[test]
+    fn a_song_row_has_the_cover_key_and_the_section_of_its_title() {
+        let song = Song {
+            id: "s1".to_owned(),
+            title: "Éclair".to_owned(),
+            album_id: "al1".to_owned(),
+            starred_at: "2026-01-01T00:00:00Z".to_owned(),
+            ..Song::default()
+        };
+        let row = SongRow::from(&song);
+        assert_eq!(row.cover_art_id, "al1");
+        assert_eq!(row.section, "E");
+        assert!(row.starred);
+    }
+
+    #[test]
+    fn a_page_keeps_the_total_of_the_list() {
+        let page = Page {
+            items: vec![Artist {
+                id: "ar1".to_owned(),
+                name: "Dren".to_owned(),
+                album_count: 2,
+                ..Artist::default()
+            }],
+            total_count: 86,
+        };
+        let page = ArtistPage::from(page);
+        assert_eq!(page.total, 86);
+        assert_eq!(page.rows[0].section, "D");
+        assert_eq!(page.rows[0].album_count, 2);
+    }
+
+    #[test]
+    fn an_error_of_the_core_keeps_its_kind_and_its_detail() {
+        let error = LibraryError::from(CoreError::new(
+            ErrorCode::Api(ErrorKind::Network),
+            "no route",
+        ));
+        assert_eq!(
+            error,
+            LibraryError::Failed {
+                kind: ProblemKind::Unreachable,
+                detail: "no route".to_owned()
+            }
+        );
+        let error = LibraryError::from(CoreError::new(ErrorCode::NoServer, "No server"));
+        assert!(matches!(
+            error,
+            LibraryError::Failed {
+                kind: ProblemKind::Unreachable,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn a_negative_range_is_a_range_from_zero() {
+        let request = page_request(-5, -1);
+        assert_eq!((request.offset, request.limit), (0, 0));
+    }
+}

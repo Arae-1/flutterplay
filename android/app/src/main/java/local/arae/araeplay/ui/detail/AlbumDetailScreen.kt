@@ -1,0 +1,218 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package local.arae.araeplay.ui.detail
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.launch
+import local.arae.araeplay.R
+import local.arae.araeplay.ui.common.ListTag
+import local.arae.araeplay.core.AlbumRow
+import local.arae.araeplay.core.ListFilter
+import local.arae.araeplay.core.SongRow
+import local.arae.araeplay.data.CoreSession
+import local.arae.araeplay.ui.common.ListLoading
+import local.arae.araeplay.ui.common.ListMessage
+import local.arae.araeplay.ui.common.LoadMoreEffect
+import local.arae.araeplay.ui.common.ListPage
+import local.arae.araeplay.ui.common.PagedList
+import local.arae.araeplay.ui.common.PagedListStatus
+import local.arae.araeplay.ui.common.ScreenMargin
+import local.arae.araeplay.ui.common.SongMenu
+import local.arae.araeplay.ui.common.bottomListPadding
+import local.arae.araeplay.ui.common.countText
+import local.arae.araeplay.ui.common.formatDuration
+import local.arae.araeplay.ui.common.reloadOnLibraryChange
+import local.arae.araeplay.ui.common.rememberSyncing
+
+/** The album and its songs. */
+class AlbumDetailViewModel(private val core: CoreSession, val id: String) : ViewModel() {
+    var album: AlbumRow? by mutableStateOf(null)
+        private set
+
+    /** The core read the cache and has no album with this id. */
+    var missing: Boolean by mutableStateOf(false)
+        private set
+
+    val songs = PagedList(viewModelScope) { offset, limit ->
+        core.library.songs(ListFilter(albumId = id), offset, limit).let { ListPage(it.rows, it.total) }
+    }
+
+    init {
+        loadAlbum()
+        reloadOnLibraryChange(core) {
+            loadAlbum()
+            songs.refresh()
+        }
+    }
+
+    private fun loadAlbum() {
+        viewModelScope.launch {
+            runCatching { core.library.album(id) }.onSuccess {
+                album = it
+                missing = it == null
+            }
+        }
+    }
+}
+
+/** A row of the song list of an album: a header of a disc, or a song. */
+private sealed interface AlbumEntry {
+    data class Disc(val number: Int) : AlbumEntry
+    data class Song(val row: SongRow, val index: Int) : AlbumEntry
+}
+
+private fun albumEntries(songs: List<SongRow>): List<AlbumEntry> {
+    val manyDiscs = songs.any { it.discNumber > 1 }
+    val entries = ArrayList<AlbumEntry>(songs.size)
+    var disc = -1
+    songs.forEachIndexed { index, song ->
+        if (manyDiscs && song.discNumber != disc) entries += AlbumEntry.Disc(song.discNumber)
+        disc = song.discNumber
+        entries += AlbumEntry.Song(song, index)
+    }
+    return entries
+}
+
+@Composable
+fun AlbumDetailScreen(
+    model: AlbumDetailViewModel,
+    onBack: () -> Unit,
+    onArtist: (String) -> Unit,
+    onSong: (SongRow) -> Unit,
+) {
+    val album = model.album
+    val songs = model.songs
+    val entries = remember(songs.rows) { albumEntries(songs.rows) }
+    LazyColumn(contentPadding = bottomListPadding(), modifier = Modifier.fillMaxSize().testTag(ListTag)) {
+        item(key = "hero") {
+            DetailHero(coverArtId = album?.coverArtId.orEmpty(), onBack = onBack) {
+                HeroMenu { close ->
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.song_go_to_artist)) },
+                        enabled = !album?.artistId.isNullOrEmpty(),
+                        onClick = {
+                            close()
+                            album?.let { onArtist(it.artistId) }
+                        },
+                    )
+                }
+            }
+        }
+        if (album != null) {
+            item(key = "title") {
+                DetailTitle(
+                    title = album.name,
+                    meta = metaLine(
+                        album.artistName,
+                        album.year.takeIf { it > 0 }?.toString(),
+                        countText(R.plurals.count_songs, album.songCount),
+                        minutesText(album.durationMs),
+                    ),
+                )
+            }
+            item(key = "actions") {
+                ActionRow {
+                    PlaySplitButton()
+                    ShuffleToggle()
+                    ActionToggle(
+                        checked = album.starred,
+                        onChange = {},
+                        icon = if (album.starred) R.drawable.ic_favorite else R.drawable.ic_favorite_outline,
+                        description = R.string.action_favourite,
+                    )
+                }
+            }
+        } else if (model.missing) {
+            item(key = "missing") { ListMessage(stringResource(R.string.error_not_found)) }
+        } else {
+            item(key = "loading") { ListLoading() }
+        }
+        items(
+            count = entries.size,
+            key = { index ->
+                when (val entry = entries[index]) {
+                    is AlbumEntry.Disc -> "disc-${entry.number}"
+                    is AlbumEntry.Song -> entry.row.id
+                }
+            },
+        ) { index ->
+            when (val entry = entries[index]) {
+                is AlbumEntry.Disc -> Text(
+                    text = stringResource(R.string.disc_number, entry.number),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = ScreenMargin, top = 16.dp, bottom = 4.dp),
+                )
+                is AlbumEntry.Song -> {
+                    LoadMoreEffect(songs, entry.index)
+                    TrackRow(song = entry.row, onClick = { onSong(entry.row) }, onGoToArtist = { onArtist(entry.row.artistId) })
+                }
+            }
+        }
+        item(key = "status") { PagedListStatus(songs, rememberSyncing(), stringResource(R.string.empty_songs)) }
+    }
+}
+
+/** A song of an album: the number, the title, the length, and the menu. */
+@Composable
+private fun TrackRow(song: SongRow, onClick: () -> Unit, onGoToArtist: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .heightIn(min = 56.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(start = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = if (song.trackNumber > 0) song.trackNumber.toString() else "",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Start,
+            modifier = Modifier.width(36.dp),
+        )
+        Text(
+            text = song.title,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = formatDuration(song.durationMs),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 8.dp),
+        )
+        SongMenu(song = song, onGoToArtist = onGoToArtist)
+    }
+}

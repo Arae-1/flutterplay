@@ -3,6 +3,7 @@
 //! Only this crate depends on UniFFI (RUST_PLAN.md section 4.1, rule 1).
 
 mod handle;
+mod library;
 mod player;
 mod secrets;
 mod session;

@@ -1376,6 +1376,16 @@ impl LibraryStore {
         Ok(ids)
     }
 
+    /// Return one album by id when present in the cache.
+    pub fn album_by_id(&self, album_id: &str) -> StoreResult<Option<Album>> {
+        let conn = self.connection()?;
+        let sql = format!("SELECT {ALBUM_COLUMNS} FROM album WHERE id = ?1");
+        let album = conn
+            .query_row(&sql, [album_id], album_from_row)
+            .optional()?;
+        Ok(album)
+    }
+
     /// Return one playlist by id when present in the cache.
     pub fn playlist_by_id(&self, playlist_id: &str) -> StoreResult<Option<Playlist>> {
         let conn = self.connection()?;

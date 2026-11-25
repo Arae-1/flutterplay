@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package local.arae.araeplay.ui.lists
+
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.launch
+import local.arae.araeplay.R
+import local.arae.araeplay.core.AlbumListKind
+import local.arae.araeplay.data.CoreSession
+import local.arae.araeplay.navigation.AlbumListId
+import local.arae.araeplay.ui.common.ListLoading
+import local.arae.araeplay.ui.common.ListMessage
+import local.arae.araeplay.ui.common.TopRow
+import local.arae.araeplay.ui.home.HomeAlbumList
+
+/** The core kind of an album list of the navigation. */
+fun AlbumListId.toKind(): AlbumListKind = when (this) {
+    AlbumListId.RECENT -> AlbumListKind.RECENT
+    AlbumListId.FREQUENT -> AlbumListKind.FREQUENT
+    AlbumListId.NEWEST -> AlbumListKind.NEWEST
+    AlbumListId.RANDOM -> AlbumListKind.RANDOM
+}
+
+/** The title of an album list. */
+@StringRes
+fun AlbumListId.title(): Int = when (this) {
+    AlbumListId.RECENT -> R.string.section_recently_played
+    AlbumListId.FREQUENT -> R.string.section_frequently_played
+    AlbumListId.NEWEST -> R.string.section_recently_added
+    AlbumListId.RANDOM -> R.string.section_random_albums
+}
+
+/** An album list that the server makes. The user can ask for a new random list. */
+class AlbumKindViewModel(core: CoreSession, val list: AlbumListId) : ViewModel() {
+    val albums = HomeAlbumList(core, list.toKind())
+
+    init {
+        viewModelScope.launch { albums.load(force = false) }
+    }
+
+    fun refresh() {
+        viewModelScope.launch { albums.load(force = true) }
+    }
+}
+
+@Composable
+fun AlbumKindScreen(model: AlbumKindViewModel, onBack: () -> Unit, onAlbum: (String) -> Unit) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        TopRow(onBack = onBack) {
+            if (model.list == AlbumListId.RANDOM) {
+                IconButton(onClick = model::refresh) {
+                    Icon(painterResource(R.drawable.ic_refresh), contentDescription = stringResource(R.string.action_refresh))
+                }
+            }
+        }
+        val albums = model.albums
+        AlbumGridList(
+            title = stringResource(model.list.title()),
+            subtitle = null,
+            albums = albums.albums,
+            sections = false,
+            onAlbum = onAlbum,
+            modifier = Modifier.weight(1f),
+            status = {
+                when {
+                    !albums.loaded -> ListLoading()
+                    albums.albums.isEmpty() && albums.failed -> ListMessage(stringResource(R.string.error_list))
+                    albums.albums.isEmpty() -> ListMessage(stringResource(R.string.empty_albums))
+                }
+            },
+        )
+    }
+}

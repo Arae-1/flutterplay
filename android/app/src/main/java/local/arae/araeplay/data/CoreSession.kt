@@ -33,8 +33,16 @@ class CoreSession(paths: AppPaths, secrets: ForeignSecretStore) : UpdateListener
 
     val updates: SharedFlow<CoreUpdate> = updateEvents.asSharedFlow()
 
+    private val libraryRevisionState = MutableStateFlow(0L)
+
+    /** Grows each time the library cache changes. A list that the screen shows reads its rows again. */
+    val libraryRevision: StateFlow<Long> = libraryRevisionState.asStateFlow()
+
     // The flows come first: the core can call onUpdate while `start` runs.
     private val handle = CoreHandle.start(paths, secrets, this)
+
+    /** The library queries of the core: lists as pages, details, search, and the cover addresses. */
+    val library: CoreHandle get() = handle
 
     /** The rule of the app for plain HTTP: the core knows which address the user confirmed. */
     val requestPolicy = RequestPolicy { url -> handle.allowsRequest(url.toString()) }
@@ -42,6 +50,7 @@ class CoreSession(paths: AppPaths, secrets: ForeignSecretStore) : UpdateListener
     override fun onUpdate(update: CoreUpdate) {
         when (update) {
             is CoreUpdate.Session -> sessionState.value = update.session
+            is CoreUpdate.LibraryChanged -> libraryRevisionState.value = update.revision
         }
         updateEvents.tryEmit(update)
     }

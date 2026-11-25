@@ -1,0 +1,204 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package local.arae.araeplay.ui.detail
+
+import androidx.annotation.StringRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalIconToggleButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SplitButtonDefaults
+import androidx.compose.material3.SplitButtonLayout
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import local.arae.araeplay.R
+import local.arae.araeplay.ui.common.CoverImage
+import local.arae.araeplay.ui.common.ScreenMargin
+import local.arae.araeplay.ui.lists.SEPARATOR
+
+private val HeroShape = RoundedCornerShape(bottomStart = 44.dp, bottomEnd = 44.dp)
+private const val HERO_ASPECT = 1.15f
+
+/**
+ * The big cover at the top of a detail screen, with rounded bottom corners (ANDROID_DESIGN.md, section 7.6).
+ * The back button and [actions] lie on the cover.
+ */
+@Composable
+fun DetailHero(coverArtId: String, onBack: () -> Unit, modifier: Modifier = Modifier, actions: @Composable BoxScope.() -> Unit = {}) {
+    Box(modifier = modifier.fillMaxWidth().statusBarsPadding()) {
+        CoverImage(
+            coverArtId = coverArtId,
+            width = LocalConfiguration.current.screenWidthDp.dp,
+            modifier = Modifier.fillMaxWidth().aspectRatio(HERO_ASPECT),
+            shape = HeroShape,
+        )
+        HeroButton(onClick = onBack, icon = R.drawable.ic_arrow_back, description = R.string.action_back, modifier = Modifier.align(Alignment.TopStart))
+        actions()
+    }
+}
+
+/** A round button on the cover. The scrim keeps the icon readable on any cover. */
+@Composable
+fun HeroButton(onClick: () -> Unit, icon: Int, @StringRes description: Int, modifier: Modifier = Modifier) {
+    IconButton(
+        onClick = onClick,
+        modifier = modifier.padding(12.dp).size(40.dp).background(Color.Black.copy(alpha = SCRIM_ALPHA), CircleShape),
+    ) {
+        Icon(painterResource(icon), contentDescription = stringResource(description), tint = Color.White)
+    }
+}
+
+private const val SCRIM_ALPHA = 0.4f
+
+/** The menu button on the cover. [items] are the entries of the menu. */
+@Composable
+fun BoxScope.HeroMenu(items: @Composable ColumnScope.(close: () -> Unit) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier = Modifier.align(Alignment.TopEnd)) {
+        HeroButton(onClick = { expanded = true }, icon = R.drawable.ic_more_vert, description = R.string.action_more_options)
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) { items { expanded = false } }
+    }
+}
+
+/** The title of a detail screen and the line under it. */
+@Composable
+fun DetailTitle(title: String, meta: String, modifier: Modifier = Modifier) {
+    Column(modifier = modifier.fillMaxWidth().padding(horizontal = ScreenMargin, vertical = 16.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        if (meta.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Text(text = meta, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** The parts of a meta line, joined with the separator. */
+fun metaLine(vararg parts: String?): String = parts.filterNot { it.isNullOrEmpty() }.joinToString(SEPARATOR)
+
+/**
+ * The split button "Play". The playback commands come with milestone A5: the buttons of this file do nothing until then,
+ * as the keys of the pill. The menu entries only close the menu.
+ */
+@Composable
+fun PlaySplitButton(modifier: Modifier = Modifier) {
+    var expanded by remember { mutableStateOf(false) }
+    val height = SplitButtonDefaults.MediumContainerHeight
+    Box(modifier = modifier) {
+        SplitButtonLayout(
+            leadingButton = {
+                SplitButtonDefaults.LeadingButton(
+                    onClick = {},
+                    modifier = Modifier.heightIn(min = height),
+                    shapes = SplitButtonDefaults.leadingButtonShapesFor(height),
+                    contentPadding = SplitButtonDefaults.leadingButtonContentPaddingFor(height),
+                ) {
+                    Icon(painterResource(R.drawable.ic_play_arrow), contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.action_play))
+                }
+            },
+            trailingButton = {
+                SplitButtonDefaults.TrailingButton(
+                    checked = expanded,
+                    onCheckedChange = { expanded = it },
+                    modifier = Modifier.heightIn(min = height),
+                    shapes = SplitButtonDefaults.trailingButtonShapesFor(height),
+                    contentPadding = SplitButtonDefaults.trailingButtonContentPaddingFor(height),
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_keyboard_arrow_down),
+                        contentDescription = stringResource(R.string.action_play_options),
+                    )
+                }
+            },
+        )
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            for (label in listOf(R.string.song_play_next, R.string.song_add_to_queue)) {
+                DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = { expanded = false })
+            }
+        }
+    }
+}
+
+private val ActionShape = RoundedCornerShape(16.dp)
+
+/** A toggle button of the action row: a tonal square with an icon. */
+@Composable
+fun ActionToggle(checked: Boolean, onChange: (Boolean) -> Unit, icon: Int, @StringRes description: Int) {
+    FilledTonalIconToggleButton(
+        checked = checked,
+        onCheckedChange = onChange,
+        shape = ActionShape,
+        colors = IconButtonDefaults.filledTonalIconToggleButtonColors(
+            checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+            checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        ),
+        modifier = Modifier.size(56.dp),
+    ) {
+        Icon(painterResource(icon), contentDescription = stringResource(description))
+    }
+}
+
+/** The shuffle toggle. */
+@Composable
+fun ShuffleToggle() {
+    var on by remember { mutableStateOf(false) }
+    ActionToggle(checked = on, onChange = { on = it }, icon = R.drawable.ic_shuffle, description = R.string.action_shuffle)
+}
+
+/** The action row: [content] is a row of the buttons. */
+@Composable
+fun ActionRow(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Row(
+        modifier = modifier.fillMaxWidth().padding(horizontal = ScreenMargin).padding(bottom = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) { content() }
+}
+
+/** The length of a list of songs as "41 min". */
+@Composable
+fun minutesText(durationMs: Long): String {
+    val minutes = ((durationMs + HALF_MINUTE_MS) / MINUTE_MS).coerceAtLeast(if (durationMs > 0) 1 else 0)
+    return stringResource(R.string.duration_minutes, minutes.toInt())
+}
+
+private const val MINUTE_MS = 60_000L
+private const val HALF_MINUTE_MS = 30_000L

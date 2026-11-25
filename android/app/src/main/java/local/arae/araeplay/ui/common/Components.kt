@@ -1,0 +1,384 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package local.arae.araeplay.ui.common
+
+import androidx.annotation.DrawableRes
+import androidx.annotation.PluralsRes
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import local.arae.araeplay.R
+import local.arae.araeplay.data.CoreSession
+import local.arae.araeplay.core.AlbumRow
+import local.arae.araeplay.core.SongRow
+
+/** The test tag of the scrolling list of a screen. */
+const val ListTag = "list"
+
+/** The margin at the left and at the right of lists and tiles (ANDROID_DESIGN.md, section 4). */
+val ScreenMargin = 24.dp
+
+/**
+ * The space that a scrolling screen leaves below its last row, so that the bottom bar and the pill do not cover the row.
+ * The shell sets the value. The default is for a screen that has no bar.
+ */
+val LocalBottomInset = compositionLocalOf { 0.dp }
+
+/** The core of the app. The root of the app sets it. */
+val LocalCore = staticCompositionLocalOf<CoreSession> { error("The root of the app sets the core.") }
+
+/** True while the core reads the library from the server. A list that is empty then is not empty for good. */
+@Composable
+fun rememberSyncing(): Boolean {
+    val session by LocalCore.current.session.collectAsStateWithLifecycle()
+    return session?.syncing == true
+}
+
+/** The top row of a screen: the back arrow at the left and the actions at the right. */
+@Composable
+fun TopRow(
+    modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    Row(
+        modifier = modifier.fillMaxWidth().statusBarsPadding().height(TopRowHeight).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (onBack != null) {
+            IconButton(onClick = onBack) {
+                Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.action_back))
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        actions()
+    }
+}
+
+private val TopRowHeight = 64.dp
+
+/** The title of a screen, and an optional line under it. */
+@Composable
+fun ScreenTitle(title: String, modifier: Modifier = Modifier, subtitle: String? = null) {
+    Column(modifier = modifier.fillMaxWidth().padding(horizontal = ScreenMargin)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.headlineMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        if (subtitle != null) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** The letter of a section in a sorted list. */
+@Composable
+fun SectionLetter(letter: String, modifier: Modifier = Modifier) {
+    Text(
+        text = letter,
+        style = MaterialTheme.typography.bodyLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier.fillMaxWidth().padding(horizontal = ScreenMargin, vertical = 12.dp),
+    )
+}
+
+/** A tile of the shortcut grid (ANDROID_DESIGN.md, sections 7.2 and 7.3): an icon and a label. */
+@Composable
+fun ShortcutTile(
+    @DrawableRes icon: Int,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.height(TileHeight),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                painterResource(icon),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(32.dp),
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+private val TileHeight = 108.dp
+
+/** The title of a section with the text button "See all". */
+@Composable
+fun SectionHeader(title: String, onSeeAll: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier.fillMaxWidth().padding(start = ScreenMargin, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onSeeAll) { Text(stringResource(R.string.see_all)) }
+    }
+}
+
+/** An album in a row or in a grid: the cover with the name and the artist under it. */
+@Composable
+fun AlbumCard(album: AlbumRow, width: Dp, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier = modifier.width(width).clickable(role = Role.Button, onClick = onClick)) {
+        CoverImage(
+            coverArtId = album.coverArtId,
+            width = width,
+            modifier = Modifier.size(width),
+            shape = RoundedCornerShape(20.dp),
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = album.name,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = album.artistName,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** A row of a list: a leading element, two lines of text, and an optional element at the end. */
+@Composable
+fun ListRow(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    leading: @Composable () -> Unit,
+    trailing: (@Composable RowScope.() -> Unit)? = null,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(start = ScreenMargin, end = if (trailing == null) ScreenMargin else 8.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        leading()
+        Spacer(Modifier.width(16.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        trailing?.invoke(this)
+    }
+}
+
+/** The size of the cover in a row of a list. */
+val RowCoverSize = 56.dp
+
+/** A cover in a row of a list. */
+@Composable
+fun RowCover(coverArtId: String, modifier: Modifier = Modifier, shape: Shape = CoverShape) {
+    CoverImage(coverArtId = coverArtId, width = RowCoverSize, modifier = modifier.size(RowCoverSize), shape = shape)
+}
+
+/** A song in a list: the cover, the title, a second line, the duration, and the menu of the song. */
+@Composable
+fun SongListRow(
+    song: SongRow,
+    subtitle: String,
+    onClick: () -> Unit,
+    onGoToArtist: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    ListRow(
+        title = song.title,
+        subtitle = subtitle,
+        onClick = onClick,
+        modifier = modifier,
+        leading = { RowCover(song.coverArtId) },
+        trailing = {
+            Text(
+                text = formatDuration(song.durationMs),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 8.dp),
+            )
+            SongMenu(song = song, onGoToArtist = onGoToArtist)
+        },
+    )
+}
+
+/**
+ * The menu of a song (ANDROID_DESIGN.md, section 7.6). The queue, the playlists, and the favourites come with milestone A5.
+ * Until then these entries only close the menu.
+ */
+@Composable
+fun SongMenu(song: SongRow, onGoToArtist: () -> Unit, modifier: Modifier = Modifier) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier = modifier) {
+        IconButton(onClick = { expanded = true }) {
+            Icon(
+                painterResource(R.drawable.ic_more_vert),
+                contentDescription = stringResource(R.string.action_more_options),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            for (label in listOf(R.string.song_play_next, R.string.song_add_to_queue, R.string.song_add_to_playlist)) {
+                DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = { expanded = false })
+            }
+            DropdownMenuItem(
+                text = { Text(stringResource(if (song.starred) R.string.song_unfavourite else R.string.song_favourite)) },
+                onClick = { expanded = false },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.song_go_to_artist)) },
+                enabled = song.artistId.isNotEmpty(),
+                onClick = {
+                    expanded = false
+                    onGoToArtist()
+                },
+            )
+        }
+    }
+}
+
+/** The loading indicator of a list that has no row yet. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun ListLoading(modifier: Modifier = Modifier) {
+    Box(modifier = modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) {
+        LoadingIndicator()
+    }
+}
+
+/** The text of a list that has no row. */
+@Composable
+fun ListMessage(text: String, modifier: Modifier = Modifier, actionLabel: String? = null, onAction: () -> Unit = {}) {
+    Column(
+        modifier = modifier.fillMaxWidth().padding(horizontal = ScreenMargin, vertical = 48.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (actionLabel != null) {
+            TextButton(onClick = onAction) { Text(actionLabel) }
+        }
+    }
+}
+
+/** The state text of a paged list that has no row: loading, an error, or an empty list. */
+@Composable
+fun <T> PagedListStatus(list: PagedList<T>, syncing: Boolean, emptyText: String, modifier: Modifier = Modifier) {
+    when {
+        list.rows.isNotEmpty() -> Unit
+        list.failed -> ListMessage(
+            text = stringResource(R.string.error_list),
+            modifier = modifier,
+            actionLabel = stringResource(R.string.action_retry),
+            onAction = list::retry,
+        )
+        list.loading || list.total == null || syncing -> ListLoading(modifier)
+        else -> ListMessage(text = emptyText, modifier = modifier)
+    }
+}
+
+/** The text "86 artists". */
+@Composable
+fun countText(@PluralsRes plural: Int, count: Int): String = pluralStringResource(plural, count, count)
+
+/** The length of a song as `m:ss`, or `h:mm:ss` from one hour. */
+fun formatDuration(milliseconds: Long): String {
+    val seconds = (milliseconds / 1000).coerceAtLeast(0)
+    val hours = seconds / 3600
+    val minutes = seconds % 3600 / 60
+    val rest = seconds % 60
+    return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, rest) else "%d:%02d".format(minutes, rest)
+}
+
+/** The padding of a scrolling list: the space for the bar and the pill at the end. */
+@Composable
+fun bottomListPadding(): PaddingValues = PaddingValues(bottom = LocalBottomInset.current)

@@ -46,7 +46,7 @@ Sources are official. "Metadata" means the file `maven-metadata.xml` of the repo
 | Android NDK | r30, `30.0.16248370` | none | The newest `ndk;30.*` package in the SDK repository (`repository2-3.xml`). This version is installed in `~/Android/Sdk/ndk/` |
 | SDK platform | `android-37.2` (API 37) | none | SDK repository and `~/Android/Sdk/platforms/` |
 | Build tools | 37.0.0 | none | `~/Android/Sdk/build-tools/` (AGP 9.5 needs 36.0.0 or newer) |
-| Coil (image loading) | 3.6.3 (`coil-compose`, `coil-network-okhttp`) | none | Maven Central metadata |
+| Coil (image loading) | 3.6.3 (`coil-compose`, `coil-network-okhttp`), used from A4 | none | Maven Central metadata. Sources of 3.6.3 read for `OkHttpNetworkFetcherFactory`, `ImageRequest` cache keys, `DiskCache`, `SingletonImageLoader.Factory` |
 | kotlinx.coroutines | 1.11.0 | none | Maven Central metadata |
 | `activity-compose` | 1.13.0 | 1.14.0-alpha03 | Google Maven metadata |
 | `lifecycle-runtime-compose` | 2.11.1 | none | Google Maven metadata |
@@ -55,7 +55,8 @@ Sources are official. "Metadata" means the file `maven-metadata.xml` of the repo
 | kotlinx.serialization (core) and its Gradle plugin | 1.13.0, plugin 2.4.21 (the Kotlin version) | plugin 2.5.0-RC2 | Maven Central metadata. The back stack keys need `@Serializable` |
 | JUnit, `androidx.test` runner, `androidx.test.ext` JUnit | 4.13.2, 1.7.0, 1.3.0 | 1.8.0-alpha04 and 1.4.0-alpha04 | Maven Central and Google Maven metadata |
 | OkHttp (`okhttp`, `mockwebserver3` for tests) | 5.5.1 (2026-10-22) | none | Maven Central metadata. The changelog (github.com/lysine-dev/okhttp, the new home of square/okhttp) lists a security fix for compromised intermediate certificates. `media3-datasource-okhttp` 1.11.1 and `coil-network-okhttp` 3.6.3 ask for 4.12.0. Gradle uses 5.5.1 for all of them. Re-check this at A4 and A5 |
-| `lifecycle-viewmodel-compose`, `lifecycle-runtime-compose` | 2.11.1 | 2.12.0-alpha06 | Google Maven metadata |
+| `lifecycle-viewmodel-compose`, `lifecycle-runtime-compose`, `lifecycle-viewmodel-navigation3` | 2.11.1 | 2.12.0-alpha06 | Google Maven metadata (2.11.1 exists for `lifecycle-viewmodel-navigation3`). Sources read for `rememberViewModelStoreNavEntryDecorator`. Used from A4 |
+| `kotlinx-coroutines-test`, Compose `ui-test-junit4` and `ui-test-manifest` (test only) | 1.11.0, BOM 2026.11.01 | none | Maven Central metadata and the BOM. Added at A4 |
 | `rustls-platform-verifier` (Rust) and `rustls-platform-verifier-android` (Rust and Kotlin part) | 0.7.1 and 0.2.0 | none | `Cargo.lock`. The Maven archive of the Kotlin part (`org.rustls:rustls-platform-verifier:0.2.0`) is at github.com/rustls/rustls-platform-verifier (branch `maven-archive`). The README names the group `rustls` in one place and `org.rustls` in another. The Maven metadata and the POM say `org.rustls` |
 | `jni` (Rust) | 0.22.4 | none | `Cargo.lock`. The verifier crate uses this version |
 | `adb` on the laptop | 37.0.0p1 | none | `adb server-status` |
@@ -138,7 +139,7 @@ rust/crates/uniffi-bindgen    a small crate that runs the UniFFI bindgen (needed
   Kotlin has the package `local.arae.araeplay.core`. The Rust tests of the contrast rule run for many seeds (`tests/material.rs`).
 - The crate `araeplay_android` (milestone A3) has these modules: `handle.rs` (`CoreHandle`, the `UpdateListener` trait, `AppPaths`),
   `session.rs` (the view of the session, the sign-in problem kinds), `secrets.rs` (the foreign `ForeignSecretStore` trait and the adapter to
-  the `SecretStore` trait), `player.rs` (`SilentPlayer`, the player of the core until A5), `theme.rs`, and `tls.rs`
+  the `SecretStore` trait), `player.rs` (`SilentPlayer`, the player of the core until A5), `library.rs` (A4: the rows, the pages, the filters, and the sort tables), `theme.rs`, and `tls.rs`
   (only for Android: the start of the TLS verifier, section 7.4).
 - Do not copy the Rust logic to Kotlin. The UI holds only presentation state.
 
@@ -160,6 +161,18 @@ Follow RUST_PLAN.md section 4.2. Short form:
   `Session` (a `SessionView`: phase, server, user, plain HTTP flag, and a `Problem` with a flat `ProblemKind`).
   Each milestone adds the cases that its screens need. This differs from the sketch in RUST_PLAN.md section 4.2.
   The thread `araeplay-updates` reads the `UpdateStream` and calls `UpdateListener.on_update`. It sends a session view only when the view changes.
+- Decided at A4: the library queries are `suspend fun` methods of `CoreHandle`. They read the library cache of the core (SQLite), not the server.
+  The rows are slim records (`AlbumRow`, `ArtistRow`, `SongRow`, `GenreRow`, `PlaylistRow`) with the id of the cover and the letter of the section
+  (`section`, from the sort key of the core, so Kotlin has no sort rules). A list is a range: `albums(filter, offset, limit)` gives an `AlbumPage`
+  (`rows` and `total`). `ListFilter` has the sort order, `album_id`, `artist_id`, `genre`, `playlist_id`, `starred_only`, and a text.
+  The methods are `albums`, `artists`, `songs`, `genres`, `playlists`, `album`, `artist`, `playlist`, `home_albums`, `refresh_home_albums`, and `search`.
+  `sort_choices` and `default_sort_order` give the sort fields of a list. `cover_url(id, size)` gives the address of a cover (see section 8).
+  `CoreUpdate` has a second case, `LibraryChanged { revision }`, and `SessionView` has `syncing`. A list reads its rows again at each revision.
+  The core got three thin queries for this (`Core::album`, `Core::playlist`, `Core::cover_url`) and the store got `album_by_id`.
+  A test polls the queries on an executor that is not tokio (`library_queries.rs`), as Kotlin does.
+  The lists are pages, not diffs (RUST_PLAN.md section 4.2): a library list is pulled. Kotlin keeps the pages in `PagedList` (100 rows a page,
+  the next page loads 20 rows before the end, a change of the library replaces the rows in place so the scroll position stays).
+  Paging 3 is not used: the core gives the total and a stable order, so a small own class is enough and adds no library.
 - Kotlin: `CoreSession` implements `UpdateListener`. It holds the state in a `StateFlow` (`session`) and sends every update to a `SharedFlow` (`updates`).
   A screen that needs each change (the sign-in screen waits for the end of the connect attempt) collects `updates`, because a `StateFlow` can skip a short state.
 
@@ -360,6 +373,11 @@ Version 1 trusts the system CAs. It has no screen for custom CAs.
 
 - Covers: Coil 3.6.3 (`coil-compose`, `coil-network-okhttp`). The core builds the cover URL. Use the same OkHttp client as the player
   (with the plain-HTTP interceptor). Size the request to the displayed size.
+  Implementation (A4): `AraeplayApplication` is the `SingletonImageLoader.Factory`. The loader has `OkHttpNetworkFetcherFactory` with
+  `AraeplayApplication.httpClient` and a disk cache of 128 MiB in `cacheDir/covers`. `CoverImage` asks the core for the address with the smallest
+  server size (64, 128, 256, 512, or 1024 pixels) that is not below the displayed width. Each address has a new login salt, so the address cannot be
+  the cache key. The request sets `memoryCacheKey` and `diskCacheKey` from the server, the cover id, and the size. The address holds the token:
+  the app installs no Coil logger and logs no address.
 - Colour sources (`ui/theme/`, `ColorSource`): `Wallpaper`, `Seed(argb)`, and `AlbumArt(cover)`. `buildColorScheme(context, source, dark, pureBlack)`
   is the one function that builds every scheme of the app. `AraeplayTheme` calls it.
   - Wallpaper: `dynamicLightColorScheme(context)` and `dynamicDarkColorScheme(context)`.
@@ -373,8 +391,8 @@ Version 1 trusts the system CAs. It has no screen for custom CAs.
   album art (orange, blue, grey, no cover), each in light, dark, and pure black. The test runs on the emulator
   (`ColorSchemesContrastTest`), because the wallpaper colours need the system and the other colours need the Rust library.
   `RustColorSchemeTest` (JVM) checks the mapping of the roles.
-- The Rust call for an album cover runs on the composition thread. The data has 64 KiB, and the call takes a few milliseconds.
-  Move it to a coroutine when the player (A5) loads covers.
+- The Rust call for an album cover runs in a coroutine on `Dispatchers.Default` (A4). `AraeplayTheme` keeps the scheme that it has until the new one is
+  ready. The wallpaper and the seed schemes are fast and build in the composition. `buildColorScheme` stays synchronous for the tests.
 
 ## 9. State and navigation in the app
 
@@ -385,11 +403,14 @@ Version 1 trusts the system CAs. It has no screen for custom CAs.
   (`rememberNavBackStack`, keys are `@Serializable` objects that implement `NavKey`) and `NavDisplay` shows the top key.
   Reasons: the stack survives a configuration change and process death with no own code; `NavDisplay` handles the back gesture
   and the predictive back animation (milestone A8 needs both); it can scope a `ViewModel` to one entry
-  (`lifecycle-viewmodel-navigation3`, 2.11.1, add it at milestone A4 with the first `ViewModel`). A hand made back stack in a
+  (`lifecycle-viewmodel-navigation3`, 2.11.1, added at A4: `NavDisplay` gets `rememberViewModelStoreNavEntryDecorator`). A hand made back stack in a
   `ViewModel` would need the same code for saving and for the back gesture.
   The structure: the seven tabs are `Destination` keys. A tab key sits above `Home` in the stack, so back from a tab shows Home.
   Detail screens are keys above the tab. The bottom bar and the pill are outside `NavDisplay`, so they stay while a screen changes.
   A destination that has no bar (Settings and its sub-screens) sets `showsBar = false` in `Tab`.
+- A4: the lists and the detail screens are keys above a tab (`Albums`, `Artists`, `Songs`, `Genres`, `GenreAlbums`, `AlbumList`, `AlbumDetail`,
+  `ArtistDetail`, `PlaylistDetail`). The tab that the bar shows is the last tab key of the stack (`Tab.ofStack`). A tap on a tab that the stack holds
+  closes the screens above it. Each entry has its own `ViewModel`.
 - The player screen is a layer over the app. It is not a navigation destination. A swipe down or the back gesture closes it.
 - Edge-to-edge display with real window insets. Do not hard-code the status bar and the gesture area sizes.
 
@@ -421,6 +442,7 @@ Never build on the laptop. Use `/home/nova/araeplay-build-lxc/remote-build-cat.s
   - The POM files of `media3-exoplayer`, `media3-session`, `media3-common`, `media3-datasource`, and `media3-datasource-okhttp` 1.11.1 contain no Google Play services dependency.
     The POM files of `coil-compose` and `coil-network-okhttp` 3.6.3 list OkHttp and Kotlin only.
   - Test at milestone A1 and milestone A6 on a GrapheneOS device. Check the `dependencies` output for any `com.google.android.gms` entry.
+  - Checked at A4 (`./gradlew :app:dependencies --configuration releaseRuntimeClasspath`, with Coil and Navigation 3): no `com.google.android.gms`, no `play-services`, no `firebase` entry.
 - Wireless debugging works as on AOSP (MOBILE_TESTING.md). This was not tested on GrapheneOS.
 
 ## 12. Milestones for the implementation
@@ -453,7 +475,9 @@ the headless emulator, the fake server bridge, and wireless debugging on a Pixel
 - Open after A3: the other address ranges and `.local` names for the local network permission need a test on a device with such a network.
 - Open after A3: an https login that succeeds needs a server with a trusted certificate (the fake server has no TLS option).
 - Open after A3: the app has no way to sign out and no screen for the confirmation of a plain HTTP address (Settings, Server: milestone A7).
-- Open after A3: OkHttp 5.5.1 is above the 4.12.0 that Media3 1.11.1 and Coil 3.6.3 were built with. Check playback at A5 and covers at A4.
+- Resolved at A4 for Coil: Coil 3.6.3 (built with OkHttp 4.12.0) works with OkHttp 5.5.1 (`CoverLoadingTest` on the emulator: the cover loads through the shared client, the memory and disk caches hit with the explicit keys, and an unconfirmed `http` origin fails in the interceptor). Gradle resolves `okhttp:4.12.0 -> 5.5.1`. Still open for Media3: check playback at A5.
+- Found at A4: a network interceptor runs after the connection opened. A request to an unconfirmed address that cannot be reached fails with a connect error first. The rule still holds, because no request is sent.
+- Not in A4 (the core or the milestone has no support): the artist "Top songs" (the core has no call for top songs), the playlist writes (create, rename, delete, reorder), and the playback actions of the buttons and menus (A5). These controls show as in the design and do nothing yet.
 - The behaviour of the list of active apps (stop of the foreground service): test at milestone A6.
 - The class that gives the output device name and the output switcher: verify at milestone A5.
 - Resolved at A2: `ShortNavigationBar` cannot have 56 dp or a wide active tab (see section 3). The app has a custom bar.

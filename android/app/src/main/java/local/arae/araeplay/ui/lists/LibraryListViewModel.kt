@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package local.arae.araeplay.ui.lists
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import local.arae.araeplay.core.ListFilter
+import local.arae.araeplay.core.SortOrder
+import local.arae.araeplay.core.SortScope
+import local.arae.araeplay.core.defaultSortOrder
+import local.arae.araeplay.data.CoreSession
+import local.arae.araeplay.ui.common.ListPage
+import local.arae.araeplay.ui.common.PagedList
+import local.arae.araeplay.ui.common.reloadOnLibraryChange
+
+/**
+ * The state of a list screen: the rows (in pages), the sort order, and the text filter.
+ * [sortScope] names the list for the sort menu. It is `null` for a list that has no sort order.
+ * [fetch] reads a range of the list for a filter. [baseFilter] has the part of the filter that the screen fixes (an artist, a genre).
+ */
+class LibraryListViewModel<T>(
+    core: CoreSession,
+    val sortScope: SortScope?,
+    private val baseFilter: ListFilter = ListFilter(),
+    private val fetch: suspend (filter: ListFilter, offset: Int, limit: Int) -> ListPage<T>,
+) : ViewModel() {
+    /** The order that the user chose. `null` is the default order of the core. */
+    var sort: SortOrder? by mutableStateOf(sortScope?.let(::defaultSortOrder))
+        private set
+
+    /** The text that the rows shall contain. Empty means no filter. */
+    var filterText: String by mutableStateOf("")
+        private set
+
+    /** The filter field shows. */
+    var filterOpen: Boolean by mutableStateOf(false)
+        private set
+
+    val list = PagedList(viewModelScope) { offset, limit -> fetch(currentFilter(), offset, limit) }
+
+    private var filterJob: Job? = null
+
+    init {
+        reloadOnLibraryChange(core) { list.refresh() }
+    }
+
+    private fun currentFilter() = baseFilter.copy(sort = sort, text = filterText)
+
+    fun chooseSort(order: SortOrder) {
+        if (order == sort) return
+        sort = order
+        list.reset()
+    }
+
+    fun changeFilterText(text: String) {
+        filterText = text
+        filterJob?.cancel()
+        filterJob = viewModelScope.launch {
+            delay(FILTER_DELAY_MS)
+            list.reset()
+        }
+    }
+
+    fun toggleFilter() {
+        filterOpen = !filterOpen
+        if (!filterOpen && filterText.isNotEmpty()) changeFilterText("")
+    }
+
+    private companion object {
+        /** The filter starts when the user did not type for this time. */
+        const val FILTER_DELAY_MS = 300L
+    }
+}

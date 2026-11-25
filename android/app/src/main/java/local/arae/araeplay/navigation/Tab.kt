@@ -3,6 +3,7 @@ package local.arae.araeplay.navigation
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.navigation3.runtime.NavKey
 import local.arae.araeplay.R
 
 /** A tab that the bottom bar or the More menu can show. */
@@ -26,6 +27,11 @@ enum class Tab(
         /** The tabs in the bar by default. The other tabs are in the More menu. */
         val defaultBar = listOf(Home, Library, Search, Queue)
 
-        fun of(destination: Destination): Tab = entries.first { it.destination == destination }
+        /** The tab of a destination, or `null` for a screen that opens above a tab. */
+        fun ofDestination(destination: Destination): Tab? = entries.firstOrNull { it.destination == destination }
+
+        /** The tab that a back stack shows: the last tab key of the stack. A list or a detail screen belongs to the tab below it. */
+        fun ofStack(stack: List<NavKey>): Tab =
+            stack.asReversed().firstNotNullOf { (it as? Destination)?.let(::ofDestination) }
     }
 }

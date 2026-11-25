@@ -495,3 +495,122 @@ fn the_pages_pass_the_sort_and_the_filters_of_the_query_to_the_store() {
     let songs = block_on(harness.core.songs(songs, page)).expect("page");
     assert_eq!(songs.total_count, 1);
 }
+
+#[test]
+fn one_album_and_one_playlist_come_from_the_cache() {
+    let harness = Harness::connected(RecordingTransport::ok());
+    seed(&harness, |store| {
+        store.upsert_albums(&[album("al1")], 1)?;
+        store.upsert_playlist(&araeplay_types::Playlist {
+            id: "pl1".to_owned(),
+            name: "Mix".to_owned(),
+            ..Default::default()
+        })
+    });
+    let found = block_on(harness.core.album("al1".to_owned())).expect("the call");
+    assert_eq!(found.map(|a| a.name), Some("Album al1".to_owned()));
+    assert_eq!(
+        block_on(harness.core.album("none".to_owned())).expect("the call"),
+        None
+    );
+    let found = block_on(harness.core.playlist("pl1".to_owned())).expect("the call");
+    assert_eq!(found.map(|p| p.name), Some("Mix".to_owned()));
+    assert_eq!(
+        block_on(harness.core.playlist("none".to_owned())).expect("the call"),
+        None
+    );
+}
+
+#[test]
+fn the_cover_address_holds_the_id_and_the_size_and_a_new_salt_each_time() {
+    let harness = Harness::connected(RecordingTransport::ok());
+    let first = harness.core.cover_url("al1", 128).expect("an address");
+    let second = harness.core.cover_url("al1", 128).expect("an address");
+    assert!(first.contains("getCoverArt"), "{first}");
+    assert!(
+        first.contains("id=al1") && first.contains("size=128"),
+        "{first}"
+    );
+    assert_ne!(first, second);
+    let original = harness.core.cover_url("al1", 0).expect("an address");
+    assert!(!original.contains("size="), "{original}");
+}
+
+/// Run a future on a thread that has no tokio runtime. Kotlin polls the futures of the UniFFI crate in the same way.
+fn block_on_plain<T>(future: impl std::future::Future<Output = T>) -> T {
+    use std::task::{Context, Poll, Wake, Waker};
+
+    struct Unpark(std::thread::Thread);
+    impl Wake for Unpark {
+        fn wake(self: Arc<Self>) {
+            self.0.unpark();
+        }
+    }
+    let waker = Waker::from(Arc::new(Unpark(std::thread::current())));
+    let mut context = Context::from_waker(&waker);
+    let mut future = std::pin::pin!(future);
+    loop {
+        match future.as_mut().poll(&mut context) {
+            Poll::Ready(value) => return value,
+            Poll::Pending => std::thread::park(),
+        }
+    }
+}
+
+#[test]
+fn the_library_queries_run_on_an_executor_that_is_not_tokio() {
+    let transport = list_transport();
+    transport.route(
+        "search3",
+        r#"{"subsonic-response":{"status":"ok","version":"1.16.1","searchResult3":{"album":[{"id":"n1","name":"New One"}]}}}"#,
+    );
+    let harness = Harness::connected(transport);
+    seed(&harness, |store| {
+        store.upsert_artists(&[artist("ar1")], 1)?;
+        store.upsert_albums(&[album("al1")], 1)?;
+        store.upsert_songs(&[song_of("s1", "al1")], 1)
+    });
+    let page = crate::PageRequest {
+        offset: 0,
+        limit: 10,
+    };
+    let query = araeplay_store::LibraryQuery::default();
+    assert_eq!(
+        block_on_plain(harness.core.albums(query.clone(), page))
+            .expect("albums")
+            .total_count,
+        1
+    );
+    assert_eq!(
+        block_on_plain(harness.core.artists(query.clone(), page))
+            .expect("artists")
+            .total_count,
+        1
+    );
+    assert_eq!(
+        block_on_plain(harness.core.songs(query.clone(), page))
+            .expect("songs")
+            .total_count,
+        1
+    );
+    block_on_plain(harness.core.genres(query.clone(), page)).expect("genres");
+    block_on_plain(harness.core.playlists(query, page)).expect("playlists");
+    assert!(
+        block_on_plain(harness.core.album("al1".to_owned()))
+            .expect("album")
+            .is_some()
+    );
+    block_on_plain(harness.core.playlist("none".to_owned())).expect("playlist");
+    block_on_plain(harness.core.home_albums("recent".to_owned())).expect("home list");
+    let refreshed = block_on_plain(harness.core.refresh_home_albums("newest".to_owned(), true))
+        .expect("refresh")
+        .expect("an answer");
+    assert_eq!(refreshed.albums.len(), 2);
+    let found = block_on_plain(
+        harness
+            .core
+            .search("new".to_owned(), araeplay_store::SortSpec::default()),
+    )
+    .expect("search");
+    assert_eq!(found.albums.len(), 1);
+}

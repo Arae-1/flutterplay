@@ -126,6 +126,30 @@ impl Core {
         .await
     }
 
+    /// Return one album of the library cache. The answer is `None` when the cache has no album with the id.
+    pub async fn album(&self, album_id: String) -> Result<Option<Album>, CoreError> {
+        let server = self.server()?;
+        self.on_runtime(async move {
+            server
+                .library
+                .run(move |store| store.album_by_id(&album_id))
+                .await
+        })
+        .await
+    }
+
+    /// Return one playlist of the library cache. The answer is `None` when the cache has no playlist with the id.
+    pub async fn playlist(&self, playlist_id: String) -> Result<Option<Playlist>, CoreError> {
+        let server = self.server()?;
+        self.on_runtime(async move {
+            server
+                .library
+                .run(move |store| store.playlist_by_id(&playlist_id))
+                .await
+        })
+        .await
+    }
+
     /// Return all plays of the history in the order of `sort`.
     /// A play shows the song of the library cache when the cache has it. Otherwise it shows the copy that the history made at the play.
     /// The store uses the sort as given. The caller applies `effective_sort` for the context `History` first.
@@ -500,6 +524,18 @@ impl Core {
             Ok(Arc::unwrap_or_clone(data))
         })
         .await
+    }
+
+    /// Return the address of a cover on the server, for a size in pixels. A size of 0 asks for the original size.
+    /// Return `None` without a server. Each call makes a new login salt, so two calls give two different addresses for the same cover.
+    /// The address holds the login token. The caller gives it to an image loader and nowhere else: it shall not log it.
+    pub fn cover_url(&self, cover_art_id: &str, size: i32) -> Option<String> {
+        let server = self.current_server()?;
+        server
+            .subsonic
+            .cover_art_url(cover_art_id, size)
+            .ok()
+            .map(String::from)
     }
 
     /// Return the path of a file that has the cover now: the offline file, or else the cache file for the size.

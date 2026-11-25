@@ -63,6 +63,7 @@ version = "0.1.0"
 dependencies = [
  "araeplay_core",
  "araeplay_platform",
+ "araeplay_store",
  "araeplay_theme",
  "araeplay_types",
  "async-trait",

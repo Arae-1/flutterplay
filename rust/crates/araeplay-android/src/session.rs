@@ -56,13 +56,21 @@ pub struct SessionView {
     pub user_name: String,
     /// The connection to the server has no TLS.
     pub uses_plain_http: bool,
+    /// The core reads the library from the server. Lists that the screens show can be incomplete until this is false.
+    pub syncing: bool,
     pub problem: Option<Problem>,
 }
 
 /// What the core tells the UI. The UI gets the updates that its screens use. Later milestones add more cases.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum CoreUpdate {
-    Session { session: SessionView },
+    Session {
+        session: SessionView,
+    },
+    /// The library cache changed: a list that the screen shows can be out of date. `revision` grows with each change.
+    LibraryChanged {
+        revision: i64,
+    },
 }
 
 impl From<SessionPhase> for PhaseView {
@@ -118,6 +126,7 @@ impl From<&SessionState> for SessionView {
             server_url: state.server_url.clone(),
             user_name: state.user_name.clone(),
             uses_plain_http: state.uses_plain_http,
+            syncing: state.syncing,
             problem: state.error.as_ref().map(Problem::from),
         }
     }
@@ -163,6 +172,7 @@ mod tests {
             server_url: "http://music.example:4533".to_owned(),
             user_name: "ann".to_owned(),
             uses_plain_http: true,
+            syncing: true,
             error: Some(CoreError::new(
                 ErrorCode::Api(ErrorKind::Auth),
                 "Wrong username or password",
@@ -173,6 +183,7 @@ mod tests {
         assert_eq!(view.phase, PhaseView::NoServer);
         assert_eq!(view.server_url, "http://music.example:4533");
         assert!(view.uses_plain_http);
+        assert!(view.syncing);
         let problem = view.problem.expect("a problem");
         assert_eq!(problem.kind, ProblemKind::WrongCredentials);
         assert_eq!(problem.detail, "Wrong username or password");

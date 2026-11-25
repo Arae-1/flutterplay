@@ -122,6 +122,7 @@ class SignInViewModel(application: Application) : AndroidViewModel(application) 
             core.updates.collect { update ->
                 when (update) {
                     is CoreUpdate.Session -> onSession(update.session)
+                    is CoreUpdate.LibraryChanged -> Unit
                 }
             }
         }

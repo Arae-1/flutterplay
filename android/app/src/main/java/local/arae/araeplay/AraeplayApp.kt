@@ -5,24 +5,76 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
+import local.arae.araeplay.core.ListFilter
+import local.arae.araeplay.core.SortScope
+import local.arae.araeplay.data.CoreSession
 import local.arae.araeplay.navigation.BottomBar
+import local.arae.araeplay.navigation.BottomBarHeight
 import local.arae.araeplay.navigation.Destination
 import local.arae.araeplay.navigation.Tab
+import local.arae.araeplay.ui.common.ListPage
+import local.arae.araeplay.ui.common.LocalBottomInset
+import local.arae.araeplay.ui.common.LocalCore
+import local.arae.araeplay.ui.detail.AlbumDetailScreen
+import local.arae.araeplay.ui.detail.AlbumDetailViewModel
+import local.arae.araeplay.ui.detail.ArtistDetailScreen
+import local.arae.araeplay.ui.detail.ArtistDetailViewModel
+import local.arae.araeplay.ui.detail.PlaylistDetailScreen
+import local.arae.araeplay.ui.detail.PlaylistDetailViewModel
+import local.arae.araeplay.ui.home.HomeScreen
+import local.arae.araeplay.ui.home.HomeViewModel
+import local.arae.araeplay.ui.home.LibraryScreen
+import local.arae.araeplay.ui.home.LibraryViewModel
+import local.arae.araeplay.ui.lists.AlbumKindScreen
+import local.arae.araeplay.ui.lists.AlbumKindViewModel
+import local.arae.araeplay.ui.lists.AlbumsScreen
+import local.arae.araeplay.ui.lists.ArtistsScreen
+import local.arae.araeplay.ui.lists.FavouritesScreen
+import local.arae.araeplay.ui.lists.FavouritesViewModel
+import local.arae.araeplay.ui.lists.GenresScreen
+import local.arae.araeplay.ui.lists.LibraryListViewModel
+import local.arae.araeplay.ui.lists.PlaylistsScreen
+import local.arae.araeplay.ui.lists.SongsScreen
 import local.arae.araeplay.ui.player.NowPlayingPill
 import local.arae.araeplay.ui.screens.EmptyScreen
+import local.arae.araeplay.ui.search.SearchScreen
+import local.arae.araeplay.ui.search.SearchViewModel
+
+/** The space under the last row of a list that the pill covers (ANDROID_DESIGN.md, section 4). */
+private val PillClearance = 66.dp
+
+/** The ViewModel of a screen. The factory gets the core. The entry of the back stack owns the ViewModel. */
+@Composable
+private inline fun <reified VM : ViewModel> coreViewModel(crossinline create: (CoreSession) -> VM): VM {
+    val core = LocalCore.current
+    return viewModel(factory = viewModelFactory { initializer { create(core) } })
+}
 
 /**
  * The shell of the app: the screens of the tabs, the bottom bar, and the pill. The caller sets the theme.
@@ -31,18 +83,162 @@ import local.arae.araeplay.ui.screens.EmptyScreen
 @Composable
 fun AraeplayApp(input: ShellInput) {
     val backStack = rememberNavBackStack(Destination.Home)
-    val current = Tab.of(backStack.last() as Destination)
+    val current = Tab.ofStack(backStack)
     val barTabs = Tab.defaultBar
     val hiddenTabs = Tab.entries - barTabs.toSet()
+    val navigationBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val bottomInset = if (current.showsBar) BottomBarHeight + navigationBottom + PillClearance else navigationBottom
 
-    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-        NavDisplay(
-            backStack = backStack,
-            onBack = { backStack.removeLastOrNull() },
-            entryProvider = entryProvider<NavKey> {
-                Tab.entries.forEach { tab -> entry(tab.destination) { EmptyScreen(tab.label) } }
-            },
-        )
+    val open: (NavKey) -> Unit = { key -> backStack.add(key) }
+    val selectTab: (Tab) -> Unit = { tab -> backStack.selectTab(tab.destination) }
+    val back: () -> Unit = { backStack.removeLastOrNull() }
+    val openAlbum: (String) -> Unit = { open(Destination.AlbumDetail(it)) }
+    val openArtist: (String) -> Unit = { open(Destination.ArtistDetail(it)) }
+
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface) {
+      Box(modifier = Modifier.fillMaxSize()) {
+        CompositionLocalProvider(LocalBottomInset provides bottomInset) {
+            NavDisplay(
+                backStack = backStack,
+                onBack = back,
+                entryDecorators = listOf(
+                    rememberSaveableStateHolderNavEntryDecorator(),
+                    rememberViewModelStoreNavEntryDecorator(),
+                ),
+                entryProvider = entryProvider<NavKey> {
+                    entry<Destination.Home> {
+                        HomeScreen(
+                            model = coreViewModel { HomeViewModel(it) },
+                            onOpen = open,
+                            onSearch = { selectTab(Tab.Search) },
+                            onSettings = { selectTab(Tab.Settings) },
+                            onAlbum = openAlbum,
+                        )
+                    }
+                    entry<Destination.Library> {
+                        LibraryScreen(
+                            model = coreViewModel { LibraryViewModel(it) },
+                            onOpen = open,
+                            onSearch = { selectTab(Tab.Search) },
+                            onSettings = { selectTab(Tab.Settings) },
+                            onAlbum = openAlbum,
+                        )
+                    }
+                    entry<Destination.Search> {
+                        SearchScreen(
+                            model = coreViewModel { SearchViewModel(it) },
+                            onBack = back,
+                            onArtist = openArtist,
+                            onAlbum = openAlbum,
+                            // The playback commands arrive with milestone A5.
+                            onSong = {},
+                        )
+                    }
+                    entry<Destination.Queue> { EmptyScreen(Tab.Queue.label) }
+                    entry<Destination.Settings> { EmptyScreen(Tab.Settings.label) }
+                    entry<Destination.Playlists> {
+                        PlaylistsScreen(
+                            model = coreViewModel { core ->
+                                LibraryListViewModel(core, SortScope.PLAYLISTS) { filter, offset, limit ->
+                                    core.library.playlists(filter, offset, limit).let { ListPage(it.rows, it.total) }
+                                }
+                            },
+                            onBack = back,
+                            onPlaylist = { open(Destination.PlaylistDetail(it)) },
+                        )
+                    }
+                    entry<Destination.Favourites> {
+                        FavouritesScreen(
+                            model = coreViewModel { FavouritesViewModel(it) },
+                            onBack = back,
+                            onArtist = openArtist,
+                            onAlbum = openAlbum,
+                            onSong = {},
+                        )
+                    }
+                    entry<Destination.Albums> {
+                        AlbumsScreen(
+                            model = coreViewModel { albumListModel(it, ListFilter()) },
+                            title = stringResource(R.string.title_albums),
+                            onBack = back,
+                            onAlbum = openAlbum,
+                        )
+                    }
+                    entry<Destination.GenreAlbums> { key ->
+                        AlbumsScreen(
+                            model = coreViewModel { albumListModel(it, ListFilter(genre = key.genre)) },
+                            title = key.genre,
+                            onBack = back,
+                            onAlbum = openAlbum,
+                        )
+                    }
+                    entry<Destination.Artists> {
+                        ArtistsScreen(
+                            model = coreViewModel { core ->
+                                LibraryListViewModel(core, SortScope.ARTISTS) { filter, offset, limit ->
+                                    core.library.artists(filter, offset, limit).let { ListPage(it.rows, it.total) }
+                                }
+                            },
+                            onBack = back,
+                            onArtist = openArtist,
+                        )
+                    }
+                    entry<Destination.Songs> {
+                        SongsScreen(
+                            model = coreViewModel { core ->
+                                LibraryListViewModel(core, SortScope.SONGS) { filter, offset, limit ->
+                                    core.library.songs(filter, offset, limit).let { ListPage(it.rows, it.total) }
+                                }
+                            },
+                            onBack = back,
+                            onSong = {},
+                            onArtist = openArtist,
+                        )
+                    }
+                    entry<Destination.Genres> {
+                        GenresScreen(
+                            model = coreViewModel { core ->
+                                LibraryListViewModel(core, null) { filter, offset, limit ->
+                                    core.library.genres(filter, offset, limit).let { ListPage(it.rows, it.total) }
+                                }
+                            },
+                            onBack = back,
+                            onGenre = { open(Destination.GenreAlbums(it)) },
+                        )
+                    }
+                    entry<Destination.AlbumList> { key ->
+                        AlbumKindScreen(
+                            model = coreViewModel { AlbumKindViewModel(it, key.list) },
+                            onBack = back,
+                            onAlbum = openAlbum,
+                        )
+                    }
+                    entry<Destination.AlbumDetail> { key ->
+                        AlbumDetailScreen(
+                            model = coreViewModel { AlbumDetailViewModel(it, key.id) },
+                            onBack = back,
+                            onArtist = openArtist,
+                            onSong = {},
+                        )
+                    }
+                    entry<Destination.ArtistDetail> { key ->
+                        ArtistDetailScreen(
+                            model = coreViewModel { ArtistDetailViewModel(it, key.id) },
+                            onBack = back,
+                            onAlbum = openAlbum,
+                        )
+                    }
+                    entry<Destination.PlaylistDetail> { key ->
+                        PlaylistDetailScreen(
+                            model = coreViewModel { PlaylistDetailViewModel(it, key.id) },
+                            onBack = back,
+                            onArtist = openArtist,
+                            onSong = {},
+                        )
+                    }
+                },
+            )
+        }
         if (current.showsBar) {
             Column(modifier = Modifier.align(Alignment.BottomCenter)) {
                 input.pill?.let { pill ->
@@ -62,17 +258,31 @@ fun AraeplayApp(input: ShellInput) {
                     tabs = barTabs,
                     hidden = hiddenTabs,
                     selected = current,
-                    onSelect = { tab -> backStack.selectTab(tab.destination) },
+                    onSelect = selectTab,
                 )
-                Spacer(Modifier.navigationBarsPadding())
+                Spacer(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).navigationBarsPadding())
             }
         }
     }
+  }
 }
 
-/** Show a tab. The tabs have one level: the stack holds Home and the tab above it. */
+/** The albums of the library (all, or the filter), as a list that has the sort menu. */
+private fun albumListModel(core: CoreSession, base: ListFilter) =
+    LibraryListViewModel(core, SortScope.ALBUMS, base) { filter, offset, limit ->
+        core.library.albums(filter, offset, limit).let { ListPage(it.rows, it.total) }
+    }
+
+/**
+ * Show a tab. A tab key sits above Home in the stack. A tab that the stack holds already becomes the top of the stack:
+ * the lists and the detail screens above it close. Any other tab starts a new stack.
+ */
 private fun MutableList<NavKey>.selectTab(destination: Destination) {
-    if (last() == destination) return
+    val index = lastIndexOf(destination)
+    if (index >= 0) {
+        while (lastIndex > index) removeAt(lastIndex)
+        return
+    }
     clear()
     add(Destination.Home)
     if (destination != Destination.Home) add(destination)
