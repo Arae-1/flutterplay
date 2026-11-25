@@ -23,51 +23,48 @@ import local.arae.araeplay.navigation.Destination
 import local.arae.araeplay.navigation.Tab
 import local.arae.araeplay.ui.player.NowPlayingPill
 import local.arae.araeplay.ui.screens.EmptyScreen
-import local.arae.araeplay.ui.theme.AraeplayTheme
 
 /**
- * The shell of the app: the screens of the tabs, the bottom bar, and the pill.
+ * The shell of the app: the screens of the tabs, the bottom bar, and the pill. The caller sets the theme.
  * The tab choice of the user (Settings, Bottom bar) arrives with milestone A7. Until then the bar has the default tabs.
  */
 @Composable
 fun AraeplayApp(input: ShellInput) {
-    AraeplayTheme(input.theme) {
-        val backStack = rememberNavBackStack(Destination.Home)
-        val current = Tab.of(backStack.last() as Destination)
-        val barTabs = Tab.defaultBar
-        val hiddenTabs = Tab.entries - barTabs.toSet()
+    val backStack = rememberNavBackStack(Destination.Home)
+    val current = Tab.of(backStack.last() as Destination)
+    val barTabs = Tab.defaultBar
+    val hiddenTabs = Tab.entries - barTabs.toSet()
 
-        Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-            NavDisplay(
-                backStack = backStack,
-                onBack = { backStack.removeLastOrNull() },
-                entryProvider = entryProvider<NavKey> {
-                    Tab.entries.forEach { tab -> entry(tab.destination) { EmptyScreen(tab.label) } }
-                },
-            )
-            if (current.showsBar) {
-                Column(modifier = Modifier.align(Alignment.BottomCenter)) {
-                    input.pill?.let { pill ->
-                        // The playback commands arrive with milestone A5. The keys do nothing until then.
-                        NowPlayingPill(
-                            state = pill,
-                            onOpen = {},
-                            onPrevious = {},
-                            onPlayPause = {},
-                            onNext = {},
-                            onFavourite = {},
-                            modifier = Modifier.padding(horizontal = 8.dp),
-                        )
-                        Spacer(Modifier.height(8.dp))
-                    }
-                    BottomBar(
-                        tabs = barTabs,
-                        hidden = hiddenTabs,
-                        selected = current,
-                        onSelect = { tab -> backStack.selectTab(tab.destination) },
+    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+        NavDisplay(
+            backStack = backStack,
+            onBack = { backStack.removeLastOrNull() },
+            entryProvider = entryProvider<NavKey> {
+                Tab.entries.forEach { tab -> entry(tab.destination) { EmptyScreen(tab.label) } }
+            },
+        )
+        if (current.showsBar) {
+            Column(modifier = Modifier.align(Alignment.BottomCenter)) {
+                input.pill?.let { pill ->
+                    // The playback commands arrive with milestone A5. The keys do nothing until then.
+                    NowPlayingPill(
+                        state = pill,
+                        onOpen = {},
+                        onPrevious = {},
+                        onPlayPause = {},
+                        onNext = {},
+                        onFavourite = {},
+                        modifier = Modifier.padding(horizontal = 8.dp),
                     )
-                    Spacer(Modifier.navigationBarsPadding())
+                    Spacer(Modifier.height(8.dp))
                 }
+                BottomBar(
+                    tabs = barTabs,
+                    hidden = hiddenTabs,
+                    selected = current,
+                    onSelect = { tab -> backStack.selectTab(tab.destination) },
+                )
+                Spacer(Modifier.navigationBarsPadding())
             }
         }
     }

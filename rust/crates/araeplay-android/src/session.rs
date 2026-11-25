@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The view of the session that the Android UI reads: the phase, the server, and the reason of a failed sign in.
+//! The core sends more than the UI needs (sync progress, the offline state). This module keeps what the screens use.
+
+use araeplay_core::{CoreError, ErrorCode, SessionPhase, SessionState};
+use araeplay_types::ErrorKind;
+
+/// Where the session is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum PhaseView {
+    /// No server is set up. The UI shows the sign-in screen.
+    NoServer,
+    /// A connect attempt runs.
+    Connecting,
+    /// A server is set up. The library is available.
+    Ready,
+}
+
+/// Why a sign in or a start failed. The UI turns each value into a text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ProblemKind {
+    /// The address or the user name is missing or not valid.
+    InvalidAddress,
+    PasswordMissing,
+    /// The server refused the user name or the password.
+    WrongCredentials,
+    /// No connection, a time-out, or a refused connection.
+    Unreachable,
+    CertificateNotTrusted,
+    /// The address uses https, but the port does not speak TLS.
+    NotTls,
+    /// The address uses http, but the port speaks TLS.
+    NeedsTls,
+    TlsFailed,
+    /// The server answered, but the answer is not usable.
+    UnusableAnswer,
+    /// The saved password cannot be read or cannot be saved in the secret store.
+    PasswordNotAvailable,
+    /// A failure on this device (storage, database). The detail has the reason.
+    Internal,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Problem {
+    pub kind: ProblemKind,
+    /// The English text of the lower layer. It never holds a secret. The UI shows it only as a hint for a report.
+    pub detail: String,
+}
+
+/// The state of the session for the UI.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SessionView {
+    pub phase: PhaseView,
+    /// The address of the saved profile, or of the last form input.
+    pub server_url: String,
+    pub user_name: String,
+    /// The connection to the server has no TLS.
+    pub uses_plain_http: bool,
+    pub problem: Option<Problem>,
+}
+
+/// What the core tells the UI. The UI gets the updates that its screens use. Later milestones add more cases.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum CoreUpdate {
+    Session { session: SessionView },
+}
+
+impl From<SessionPhase> for PhaseView {
+    fn from(phase: SessionPhase) -> Self {
+        match phase {
+            SessionPhase::NoServer => Self::NoServer,
+            SessionPhase::Connecting => Self::Connecting,
+            SessionPhase::Ready => Self::Ready,
+        }
+    }
+}
+
+impl From<&CoreError> for Problem {
+    fn from(error: &CoreError) -> Self {
+        let kind = match error.code {
+            ErrorCode::Api(ErrorKind::Auth) => ProblemKind::WrongCredentials,
+            ErrorCode::Api(ErrorKind::Network | ErrorKind::Offline) | ErrorCode::NoServer => {
+                ProblemKind::Unreachable
+            }
+            ErrorCode::Api(ErrorKind::Certificate) => ProblemKind::CertificateNotTrusted,
+            ErrorCode::Api(ErrorKind::NotTls) => ProblemKind::NotTls,
+            ErrorCode::Api(ErrorKind::NeedsTls) => ProblemKind::NeedsTls,
+            ErrorCode::Api(ErrorKind::TlsFailed) => ProblemKind::TlsFailed,
+            ErrorCode::Api(ErrorKind::Http | ErrorKind::Server | ErrorKind::Parse) => {
+                ProblemKind::UnusableAnswer
+            }
+            ErrorCode::ServerInputInvalid => ProblemKind::InvalidAddress,
+            ErrorCode::PasswordMissing => ProblemKind::PasswordMissing,
+            ErrorCode::PasswordNotSaved
+            | ErrorCode::SecretReadFailed
+            | ErrorCode::SecretWriteFailed => ProblemKind::PasswordNotAvailable,
+            ErrorCode::Api(ErrorKind::Storage)
+            | ErrorCode::Offline
+            | ErrorCode::AppDatabaseOpenFailed
+            | ErrorCode::ProfileSaveFailed
+            | ErrorCode::FolderCreateFailed
+            | ErrorCode::LibraryOpenFailed
+            | ErrorCode::TaskFailed
+            | ErrorCode::PlaysNotSaved
+            | ErrorCode::NoCachedLibrary => ProblemKind::Internal,
+        };
+        Self {
+            kind,
+            detail: error.detail.clone(),
+        }
+    }
+}
+
+impl From<&SessionState> for SessionView {
+    fn from(state: &SessionState) -> Self {
+        Self {
+            phase: state.phase.into(),
+            server_url: state.server_url.clone(),
+            user_name: state.user_name.clone(),
+            uses_plain_http: state.uses_plain_http,
+            problem: state.error.as_ref().map(Problem::from),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn kind_of(code: ErrorCode) -> ProblemKind {
+        Problem::from(&CoreError::new(code, "")).kind
+    }
+
+    #[test]
+    fn each_failure_of_a_sign_in_has_its_own_kind() {
+        assert_eq!(
+            kind_of(ErrorCode::Api(ErrorKind::Auth)),
+            ProblemKind::WrongCredentials
+        );
+        assert_eq!(
+            kind_of(ErrorCode::Api(ErrorKind::Network)),
+            ProblemKind::Unreachable
+        );
+        assert_eq!(
+            kind_of(ErrorCode::Api(ErrorKind::Certificate)),
+            ProblemKind::CertificateNotTrusted
+        );
+        assert_eq!(
+            kind_of(ErrorCode::ServerInputInvalid),
+            ProblemKind::InvalidAddress
+        );
+        assert_eq!(
+            kind_of(ErrorCode::SecretReadFailed),
+            ProblemKind::PasswordNotAvailable
+        );
+        assert_eq!(kind_of(ErrorCode::LibraryOpenFailed), ProblemKind::Internal);
+    }
+
+    #[test]
+    fn the_view_keeps_the_detail_and_the_server() {
+        let state = SessionState {
+            phase: SessionPhase::NoServer,
+            server_url: "http://music.example:4533".to_owned(),
+            user_name: "ann".to_owned(),
+            uses_plain_http: true,
+            error: Some(CoreError::new(
+                ErrorCode::Api(ErrorKind::Auth),
+                "Wrong username or password",
+            )),
+            ..SessionState::default()
+        };
+        let view = SessionView::from(&state);
+        assert_eq!(view.phase, PhaseView::NoServer);
+        assert_eq!(view.server_url, "http://music.example:4533");
+        assert!(view.uses_plain_http);
+        let problem = view.problem.expect("a problem");
+        assert_eq!(problem.kind, ProblemKind::WrongCredentials);
+        assert_eq!(problem.detail, "Wrong username or password");
+    }
+}

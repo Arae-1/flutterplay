@@ -13,6 +13,13 @@ val rustDir = rootProject.layout.projectDirectory.dir("../rust")
 val rustJniLibs = layout.buildDirectory.dir("rust/jniLibs")
 val uniffiKotlin = layout.buildDirectory.dir("generated/source/uniffi/kotlin")
 
+// The Kotlin part of rustls-platform-verifier shall have the version of the Rust crate rustls-platform-verifier-android
+// (the README of the crate says so). The version comes from Cargo.lock, so that the two cannot differ.
+val rustlsVerifierVersion: String = rustDir.file("Cargo.lock").asFile.readText()
+    .let { Regex("""name = "rustls-platform-verifier-android"\s+version = "([^"]+)"""").find(it) }
+    ?.groupValues?.get(1)
+    ?: error("rustls-platform-verifier-android is not in rust/Cargo.lock")
+
 android {
     namespace = "local.arae.araeplay"
     // The installed platform is android-37.2. The minor level selects it.
@@ -57,10 +64,15 @@ dependencies {
     implementation(libs.androidx.navigation3.ui)
     implementation(libs.kotlinx.serialization.core)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.okhttp)
+    implementation("org.rustls:rustls-platform-verifier:$rustlsVerifierVersion")
     // The UniFFI bindings need JNA. The library comes as an AAR, because it holds the native library for Android.
     implementation("net.java.dev.jna:jna:${libs.versions.jna.get()}@aar")
 
     testImplementation(libs.junit)
+    testImplementation(libs.okhttp.mockwebserver3)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
 }

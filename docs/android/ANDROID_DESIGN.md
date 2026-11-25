@@ -194,7 +194,7 @@ Contrast numbers (WCAG, computed for the tones of the mockup; the minimum over t
 
 ![Sign in](images/sign-in.png)
 
-- Fields: Server address, User name, Password. The password field has a toggle to show the text.
+- Fields: Server address, User name, Password. The password field has a toggle to show the text (an eye icon; the mockup draws a three-dot icon).
 - A button "Sign in" fills the width. It is disabled while a field is empty.
 - If the address starts with `http://`, a warning card shows: "Connection is not encrypted. This address uses HTTP.
   Your password travels as plain text." The card has a check box "Connect anyway".

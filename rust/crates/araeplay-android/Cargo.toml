@@ -13,6 +13,18 @@ crate-type = ["cdylib"]
 # The `bundled` feature compiles SQLite from source. Android has no SQLite library for native code.
 araeplay_core = { path = "../araeplay-core", features = ["bundled"] }
 araeplay_platform = { path = "../araeplay-platform" }
+araeplay_types = { path = "../araeplay-types" }
 # No cxx bridge: Android has no Qt.
 araeplay_theme = { path = "../araeplay-theme", default-features = false }
+async-trait.workspace = true
+thiserror.workspace = true
 uniffi.workspace = true
+url.workspace = true
+
+# The TLS verifier of Android calls into the JVM. The Kotlin side starts it (see `tls.rs`).
+[target.'cfg(target_os = "android")'.dependencies]
+jni.workspace = true
+rustls-platform-verifier.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true

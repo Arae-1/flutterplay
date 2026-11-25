@@ -54,6 +54,10 @@ Sources are official. "Metadata" means the file `maven-metadata.xml` of the repo
 | Navigation 3 (`navigation3-runtime`, `navigation3-ui`) | 1.2.2 | 1.3.0-alpha05 | Google Maven metadata (2026-11-26). Sources of 1.2.2 read for `NavDisplay`, `entryProvider`, `rememberNavBackStack` |
 | kotlinx.serialization (core) and its Gradle plugin | 1.13.0, plugin 2.4.21 (the Kotlin version) | plugin 2.5.0-RC2 | Maven Central metadata. The back stack keys need `@Serializable` |
 | JUnit, `androidx.test` runner, `androidx.test.ext` JUnit | 4.13.2, 1.7.0, 1.3.0 | 1.8.0-alpha04 and 1.4.0-alpha04 | Maven Central and Google Maven metadata |
+| OkHttp (`okhttp`, `mockwebserver3` for tests) | 5.5.1 (2026-10-22) | none | Maven Central metadata. The changelog (github.com/lysine-dev/okhttp, the new home of square/okhttp) lists a security fix for compromised intermediate certificates. `media3-datasource-okhttp` 1.11.1 and `coil-network-okhttp` 3.6.3 ask for 4.12.0. Gradle uses 5.5.1 for all of them. Re-check this at A4 and A5 |
+| `lifecycle-viewmodel-compose`, `lifecycle-runtime-compose` | 2.11.1 | 2.12.0-alpha06 | Google Maven metadata |
+| `rustls-platform-verifier` (Rust) and `rustls-platform-verifier-android` (Rust and Kotlin part) | 0.7.1 and 0.2.0 | none | `Cargo.lock`. The Maven archive of the Kotlin part (`org.rustls:rustls-platform-verifier:0.2.0`) is at github.com/rustls/rustls-platform-verifier (branch `maven-archive`). The README names the group `rustls` in one place and `org.rustls` in another. The Maven metadata and the POM say `org.rustls` |
+| `jni` (Rust) | 0.22.4 | none | `Cargo.lock`. The verifier crate uses this version |
 | `adb` on the laptop | 37.0.0p1 | none | `adb server-status` |
 | JDK | 17 or newer | none | AGP 9.5 needs 17. Gradle 9.9.2 runs on 17 up to 27 (docs.gradle.org compatibility table) |
 
@@ -132,6 +136,10 @@ rust/crates/uniffi-bindgen    a small crate that runs the UniFFI bindgen (needed
   A grey seed or an image with no clear colour gives a neutral scheme.
   `araeplay_android` exports them through UniFFI (`material_palette_from_seed`, `material_palette_from_image`; the types are remote records).
   Kotlin has the package `local.arae.araeplay.core`. The Rust tests of the contrast rule run for many seeds (`tests/material.rs`).
+- The crate `araeplay_android` (milestone A3) has these modules: `handle.rs` (`CoreHandle`, the `UpdateListener` trait, `AppPaths`),
+  `session.rs` (the view of the session, the sign-in problem kinds), `secrets.rs` (the foreign `ForeignSecretStore` trait and the adapter to
+  the `SecretStore` trait), `player.rs` (`SilentPlayer`, the player of the core until A5), `theme.rs`, and `tls.rs`
+  (only for Android: the start of the TLS verifier, section 7.4).
 - Do not copy the Rust logic to Kotlin. The UI holds only presentation state.
 
 ## 5. Rust core through UniFFI
@@ -146,6 +154,14 @@ Follow RUST_PLAN.md section 4.2. Short form:
 - The updates go out through a foreign trait: `#[uniffi::export(with_foreign)] trait UpdateListener`.
   Kotlin wraps it in a `StateFlow` (state) and a `SharedFlow` (events).
 - The `Core` is a process singleton. The `Application` class owns it. The `MainActivity` and the `PlaybackService` use the same object.
+- Decided at A3: the boundary is narrow. The crate does not export `Command` and `Update` as they are (`Update` holds dozens of types of
+  many crates). It exports the object `CoreHandle` with one method for each action of the UI (`sign_in`, `cancel_plain_http`,
+  `sign_in_again`, `forget_server`), and the enum `CoreUpdate` with only the updates that the screens use. The first case is
+  `Session` (a `SessionView`: phase, server, user, plain HTTP flag, and a `Problem` with a flat `ProblemKind`).
+  Each milestone adds the cases that its screens need. This differs from the sketch in RUST_PLAN.md section 4.2.
+  The thread `araeplay-updates` reads the `UpdateStream` and calls `UpdateListener.on_update`. It sends a session view only when the view changes.
+- Kotlin: `CoreSession` implements `UpdateListener`. It holds the state in a `StateFlow` (`session`) and sends every update to a `SharedFlow` (`updates`).
+  A screen that needs each change (the sign-in screen waits for the end of the connect attempt) collects `updates`, because a `StateFlow` can skip a short state.
 
 ### 5.2 Platform traits that version 1 implements in Kotlin
 
@@ -156,6 +172,9 @@ Follow RUST_PLAN.md section 4.2. Short form:
 | `Paths` | `Context.filesDir`, `Context.cacheDir` |
 | `NetworkState` | `ConnectivityManager` callbacks |
 | `MediaControls` | Not needed. The Media3 session gives the media notification and the media buttons |
+
+State at A3: `SecretStore` and `Paths` are done (`KeystoreSecretStore`, `AppPaths`). The core runs with `SilentPlayer` (it plays nothing)
+until A5, with no second player, no group platform, and the default HTTP transport (reqwest). `NetworkState` comes later.
 
 Not implemented in version 1: `Discovery*` (no group playing), `Downloader` (no offline UI), `Notifier`, `Tray`, `Shortcuts`.
 The core must run with these traits absent. Check this at milestone A1.
@@ -258,7 +277,16 @@ Use no minification in version 1 if the keep rules cost time. The APK size is no
   at run time before the first connection to a local address (at sign in). Do this in the sign-in flow when the address is a private or `.local` address.
   Handle denial: show an error that tells the user to allow "Nearby devices" in the app settings.
 - If the user already granted another permission of the group `NEARBY_DEVICES`, the system does not ask again.
-- Which addresses the system counts as local: the page does not give a list. Test with a private address (192.168.x.x as a placeholder) on a device.
+- Which addresses the system counts as local: the page does not give a list. Tested at A3 on the emulator `araeplay-api37` (Android 17):
+  - A connection to `10.0.2.2` (the host, a private address) with the permission denied: the OS blocks it. The core gets `Unreachable`
+    after 20 seconds (the time-out of the transport). With the permission granted, the same connection works at once.
+  - A connection to `127.0.0.1` (the fake server bridge) works with the permission denied. Loopback is not blocked.
+  - Not tested: other ranges (link-local, 100.64.0.0/10, IPv6) and `.local` names. They are in the rule of `LocalNetwork` because the page says
+    that `.local` names count and the ranges are private by their RFCs.
+- Implementation (A3): `LocalNetwork.addressIsLocal` resolves the host off the main thread (a DNS request to a local DNS server is not blocked),
+  then checks the addresses: IPv4 private (10/8, 172.16/12, 192.168/16), link-local (169.254/16), 100.64/10, IPv6 fc00::/7 and fe80::/10,
+  and names that end in `.local`. Loopback does not count. The `SignInViewModel` checks the permission before it connects, and asks if needed.
+  After a denial the screen shows the error "Allow Nearby devices ...". The user can try again: the system then asks again, or refuses at once.
 
 ### 7.2 Plain HTTP
 
@@ -277,8 +305,22 @@ Decision:
    - the OkHttp client of the Media3 data source: an interceptor that fails an `http` request for an unconfirmed address;
    - the Coil network fetcher (OkHttp): the same interceptor.
 3. The core stores the confirmation for each address (as on desktop). The sign-in screen asks for it.
-4. The Android page does not say which networking stacks honour the network security config. The Rust sockets do not use it.
-   Test on a device: an `http://` stream must play after the confirmation and must fail before it.
+4. The Android page does not say which networking stacks honour the network security config. Tested at A3 on the emulator
+   (`CleartextConfigTest`, and `SignInFlowTest` with `cleartextTrafficPermitted="false"` as an experiment):
+   - OkHttp honours it. With `false`, a request to `10.0.2.2` fails with "CLEARTEXT communication to 10.0.2.2 not permitted by network
+     security policy". With `true`, it works. Plain HTTP to loopback (127.0.0.1) works with both values.
+   - The Rust sockets (reqwest in the core) do not use it. The sign in worked with `false` and with `true`.
+   - So the app cannot rely on the config for the core. The core enforces the confirmation itself.
+5. How the three places work now (A3):
+   - Core: `Command::Connect` for an `http` address that the user did not confirm sends no request. The core waits for `ConfirmPlainHttp`.
+     It saves the confirmation in the profile (the whole address text, as the desktop app does). A changed address (also a changed port) asks again.
+     Tests: `core_tests/plain_http.rs`. The stream and cover URLs come from the address of the open session, so they are always confirmed.
+   - OkHttp: `PlainHttpInterceptor` (a network interceptor, so each redirect is checked) asks `CoreHandle.allows_request`. This allows `https`, and an `http`
+     address with the same scheme, host, and port as the open session. `createHttpClient` makes the client. Tests: `PlainHttpInterceptorTest`.
+   - Coil: not needed at A3 (no cover is shown). Milestone A4 gives Coil the client of `AraeplayApplication.httpClient`. Milestone A5 gives it to Media3.
+   - Known gap (found at A3, not changed): the redirect rule of the reqwest transport (`araeplay_api`, shared with the desktop app) stops only a
+     redirect from `https` to `http`. A confirmed `http` server can redirect to another `http` address, and the core follows it. The OkHttp client stops this.
+     Decide whether the transport shall also stop a redirect to another unconfirmed `http` origin (it needs the confirmed origin in the transport).
 
 Android 17 changes for apps that target 37: Certificate Transparency is on by default (certificates from public CAs are logged,
 so Let's Encrypt and similar work). Certificates from user-added CAs are exempt by default. Encrypted Client Hello is on when the library supports it.
@@ -293,6 +335,26 @@ Version 1 trusts the system CAs. It has no screen for custom CAs.
   The core never writes a password to a file or to the SQLite database (RUST_PLAN.md section 9).
 - Use the platform API (`java.security.KeyStore`, `javax.crypto.Cipher`). Do not add a library.
 - Backup: exclude the secret file from the auto backup (`android:allowBackup="false"` for version 1).
+- Implementation (A3): `KeystoreSecretStore` uses `KeyGenerator` with `KeyGenParameterSpec` (GCM, no padding, 256 bits, StrongBox first, and the
+  key again without StrongBox after a `StrongBoxUnavailableException`). Encryption uses no own IV: the Keystore makes a random IV (`cipher.iv`).
+  Decryption uses `GCMParameterSpec(128, iv)`. The name of the secret is authenticated data. Each secret is a file in `noBackupFilesDir/secrets/`
+  (written with `AtomicFile`): IV length, IV, cipher text. A lost key gives "no secret", and a changed file gives a failure. Tests: `KeystoreSecretStoreTest`.
+  The UniFFI bindings cannot name a field `message` in an error (Kotlin 2.4 reports a conflict with `Throwable.message`), so `SecretFailure::Failed` has the field `reason`.
+
+### 7.4 TLS (rustls-platform-verifier)
+
+- The core uses reqwest with rustls. reqwest 0.13 creates `rustls_platform_verifier::Verifier` (the certificate checker of the system)
+  when the client starts. On Android the verifier calls the JVM, so it needs the application context and a small Kotlin component.
+  Source: the README and `src/android.rs` of `rustls-platform-verifier` 0.7.1.
+- Setup (A3): `rust/crates/araeplay-android/src/tls.rs` has the JNI function `start_verifier` (macro `jni_mangle`). It calls
+  `rustls_platform_verifier::android::init_with_env`. Kotlin: `TlsVerifier.start(context)` loads the library with `System.loadLibrary` (JNA does not bind
+  JNI methods) and calls it. `AraeplayApplication.onCreate` calls it before it starts the core. Without it the TLS path panics.
+- Gradle: the AAR `org.rustls:rustls-platform-verifier` has the version of the crate `rustls-platform-verifier-android` in `Cargo.lock` (the build file
+  reads it). The Maven repository of the project is in `settings.gradle.kts`, limited to the group `org.rustls`. There is no R8 rule yet (no minification).
+- Tested on the emulator (by hand, against public hosts; no host name is in the repository): a sign in to a public https host gets through the TLS
+  handshake (the error is "the server gave an answer that the app cannot use"). A sign in to a host with a self-signed certificate shows
+  "The certificate of the server is not trusted". Not tested: an https login that succeeds, because `araeplay-fakeserver` has no TLS option
+  (the C++ `MockHttpServer` can do TLS with the test certificate, but the binary does not expose it, and the system would not trust that certificate).
 
 ## 8. Images and colours
 
@@ -385,7 +447,13 @@ the headless emulator, the fake server bridge, and wireless debugging on a Pixel
 
 ## 14. Open points
 
-- The exact network behaviour of the cleartext rule with OkHttp and the Rust sockets: test at milestone A3.
+- Resolved at A3: the cleartext rule with OkHttp and the Rust sockets (section 7.2), the local network rule for a private address and loopback (section 7.1),
+  and the TLS verifier on Android (section 7.4).
+- Open after A3: a redirect from a confirmed `http` address to another `http` address in the reqwest transport (section 7.2).
+- Open after A3: the other address ranges and `.local` names for the local network permission need a test on a device with such a network.
+- Open after A3: an https login that succeeds needs a server with a trusted certificate (the fake server has no TLS option).
+- Open after A3: the app has no way to sign out and no screen for the confirmation of a plain HTTP address (Settings, Server: milestone A7).
+- Open after A3: OkHttp 5.5.1 is above the 4.12.0 that Media3 1.11.1 and Coil 3.6.3 were built with. Check playback at A5 and covers at A4.
 - The behaviour of the list of active apps (stop of the foreground service): test at milestone A6.
 - The class that gives the output device name and the output switcher: verify at milestone A5.
 - Resolved at A2: `ShortNavigationBar` cannot have 56 dp or a wide active tab (see section 3). The app has a custom bar.

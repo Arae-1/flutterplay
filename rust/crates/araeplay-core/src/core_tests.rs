@@ -26,6 +26,7 @@ mod history;
 mod library_changes;
 mod library_queries;
 mod mobile_profile;
+mod plain_http;
 mod playback_events;
 mod playback_modes;
 mod player_errors;

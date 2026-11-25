@@ -16,4 +16,26 @@
     <string name="pill_next">Next</string>
     <string name="pill_favourite_on">Remove from favourites</string>
     <string name="pill_favourite_off">Add to favourites</string>
+    <string name="sign_in_subtitle">Sign in to your server</string>
+    <string name="sign_in_address">Server address</string>
+    <string name="sign_in_user">User name</string>
+    <string name="sign_in_password">Password</string>
+    <string name="sign_in_show_password">Show password</string>
+    <string name="sign_in_hide_password">Hide password</string>
+    <string name="sign_in_action">Sign in</string>
+    <string name="plain_http_title">Connection is not encrypted</string>
+    <string name="plain_http_text">This address uses HTTP. Your password travels as plain text.</string>
+    <string name="plain_http_confirm">Connect anyway</string>
+    <string name="error_local_network">Access to the local network is off. Allow \"Nearby devices\" for this app in the app settings.</string>
+    <string name="error_invalid_address">The server address is not valid.</string>
+    <string name="error_password_missing">Enter the password.</string>
+    <string name="error_wrong_credentials">The user name or the password is wrong.</string>
+    <string name="error_unreachable">The server cannot be reached. Check the address and the network.</string>
+    <string name="error_certificate">The certificate of the server is not trusted.</string>
+    <string name="error_not_tls">The address uses HTTPS, but the server does not answer with TLS on this port.</string>
+    <string name="error_needs_tls">This port needs HTTPS. Start the address with https://.</string>
+    <string name="error_tls_failed">The secure connection failed.</string>
+    <string name="error_unusable_answer">The server gave an answer that the app cannot use.</string>
+    <string name="error_password_not_available">The saved password is not available. Sign in again.</string>
+    <string name="error_internal">The app cannot save its data on this device.</string>
 </resources>

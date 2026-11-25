@@ -64,7 +64,14 @@ dependencies = [
  "araeplay_core",
  "araeplay_platform",
  "araeplay_theme",
+ "araeplay_types",
+ "async-trait",
+ "jni",
+ "rustls-platform-verifier",
+ "thiserror 2.0.21",
+ "tokio",
  "uniffi",
+ "url",
 ]
 
 [[package]]

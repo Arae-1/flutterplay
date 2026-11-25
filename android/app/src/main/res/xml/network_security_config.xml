@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!--
+    The user enters the server address at run time, so a list of domains cannot work. Plain HTTP is allowed for every address
+    here. The app enforces the confirmation of each address itself (the core, and PlainHttpInterceptor).
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

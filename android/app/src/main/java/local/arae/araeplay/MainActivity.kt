@@ -11,6 +11,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val input = startupInput(intent)
-        setContent { AraeplayApp(input) }
+        setContent { AraeplayRoot(input) }
     }
 }

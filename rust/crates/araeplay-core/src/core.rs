@@ -211,6 +211,11 @@ pub fn is_plain_http(url: &str) -> bool {
     profile_from_form("", url, "").uses_plain_http()
 }
 
+/// True when the address (as typed) has a scheme and a host that the clients can use. An address with no scheme is https.
+pub fn is_valid_address(url: &str) -> bool {
+    profile_from_form("", url, "user").is_valid()
+}
+
 impl Core {
     /// Start the runtime, the actor, and the saved session. `platform` holds the trait objects of section 4.3.
     ///

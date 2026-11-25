@@ -52,3 +52,6 @@ tempfile = "=3.27.0"
 oo7 = "=0.7.2"
 zbus = { version = "=6.4.0", default-features = false }
 uniffi = { version = "=0.32.2", default-features = false }
+async-trait = "=0.1.92"
+jni = { version = "=0.22.4", default-features = false }
+rustls-platform-verifier = "=0.7.1"
