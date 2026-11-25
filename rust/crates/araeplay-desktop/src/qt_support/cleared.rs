@@ -22,7 +22,7 @@ pub struct ClearRegistration {
     id: u64,
 }
 
-/// Register a listener for the clears that are applied.
+/// Register a listener for the clears that the object applies.
 pub fn subscribe(
     listener: impl Fn(Option<CommandId>) + Send + Sync + 'static,
 ) -> ClearRegistration {
@@ -39,7 +39,7 @@ impl Drop for ClearRegistration {
     }
 }
 
-/// Tell all listeners that the queue was cleared.
+/// Tell all listeners that the queue is cleared.
 pub fn publish(cmd_id: Option<CommandId>) {
     for (_, listener) in &listeners().1 {
         listener(cmd_id);

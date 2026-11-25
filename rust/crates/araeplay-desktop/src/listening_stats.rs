@@ -175,7 +175,7 @@ pub struct ListeningStatsRust {
     daily_plays: QList<QVariant>,
     loading: bool,
     loaded: bool,
-    /// Changes with each refresh. The answer of an older one is dropped.
+    /// Changes with each refresh. The object drops the answer of an older one.
     generation: u64,
     watch: SessionWatch,
     registration: Option<Registration>,

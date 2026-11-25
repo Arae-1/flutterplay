@@ -184,7 +184,7 @@ impl cxx_qt::Initialize for QueueSchedule {
 }
 
 impl QueueSchedule {
-    /// Apply the updates of the core, in their order. The texts are computed once for the batch.
+    /// Apply the updates of the core, in their order. The function computes the texts once for the batch.
     fn apply_feeds(mut self: Pin<&mut Self>, delta: ScheduleDelta) {
         let mut content_changed = false;
         for feed in delta.0 {

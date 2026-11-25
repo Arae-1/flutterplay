@@ -100,7 +100,7 @@ impl Delta for CoreSettings {
 /// The state of the object.
 pub struct ReplayGainRust {
     settings: ReplayGainSettings,
-    /// A change waits for the core, which is not running yet.
+    /// A change waits for the core. The core is not running yet.
     pending: bool,
     /// The first state of the core has come.
     core_started: bool,
@@ -162,7 +162,7 @@ impl ReplayGain {
         }
     }
 
-    /// Show new options. The values are moved to their ranges, and nothing happens when they are the same.
+    /// Show new options. The object moves the values to their ranges. Nothing happens when they are the same.
     fn update(mut self: Pin<&mut Self>, settings: ReplayGainSettings) {
         let clamped = settings.clamped();
         if clamped == self.rust().settings {

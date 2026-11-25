@@ -209,7 +209,7 @@ pub struct LibraryModelRust {
     loading: bool,
     kind: Entity,
     rows: Vec<Record>,
-    /// Changes with every reset and reload. An answer of an older generation is dropped.
+    /// Changes with every reset and reload. The model drops an answer of an older generation.
     generation: u64,
     /// The subscription to the core. It exists once a library is set.
     registration: Option<Registration>,

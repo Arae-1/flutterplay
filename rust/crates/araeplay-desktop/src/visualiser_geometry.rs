@@ -30,7 +30,7 @@ mod ffi {
 
     #[namespace = "Araeplay::VisualiserRules"]
     extern "Rust" {
-        /// The bars stand on the lower edge and go up. A list of heights that is shorter than 32 is filled with zeros.
+        /// The bars stand on the lower edge and go up. The function fills a list of heights that is shorter than 32 with zeros.
         fn bar_triangles(
             heights: &[f32],
             width: f64,

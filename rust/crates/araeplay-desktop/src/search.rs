@@ -110,7 +110,7 @@ pub struct SearchRust {
     error_message: QString,
     results: SearchResults,
     song_sort: SortSpec,
-    /// Changes with each search and each clear. The answer of an older search is dropped.
+    /// Changes with each search and each clear. The object drops the answer of an older search.
     run: u64,
     /// The number of the server that the object saw last.
     epoch: Option<u64>,

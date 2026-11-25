@@ -31,7 +31,7 @@ pub struct OfflineModeRust {
     pub(crate) manual_offline: bool,
     pub(crate) group_available: bool,
     pub(crate) probing: bool,
-    /// True while the device is in a group. A group needs the server, so the manual offline mode is refused.
+    /// True while the device is in a group. A group needs the server. So the manual offline mode is refused.
     in_group: bool,
     /// The last state that the object showed. It holds the state of the user choice too, until the core answers.
     shown: OfflineState,
@@ -153,7 +153,7 @@ impl OfflineMode {
         }
     }
 
-    /// Show a state. The signals follow the change from the state that was shown before.
+    /// Show a state. The signals follow the change from the state that the object showed before.
     fn show(mut self: Pin<&mut Self>, new: OfflineState) {
         let signals = offline_signals(self.rust().shown, new);
         {

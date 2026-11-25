@@ -358,7 +358,8 @@ fn sample_source_colour(file: &QString, data: &[u8]) -> i64 {
     araeplay_theme::source_colour(&rgba, width as usize, height as usize).map_or(-1, i64::from)
 }
 
-/// The source colour of a cover. A file of the cache is read first (the cover of a size, no request). Else one request of the core.
+/// The source colour of a cover. The object reads a file of the cache first. That file is the cover of a size, and it needs no request.
+/// Otherwise the object makes one request to the core.
 /// `None` when the cover is not there.
 fn fetch_source(core: &araeplay_core::Core, key: &str) -> Option<i64> {
     for size in LOOKUP_SIZES {

@@ -64,7 +64,7 @@ pub struct MarkRegistration {
     id: u64,
 }
 
-/// Register a listener for the marks that are applied.
+/// Register a listener for the marks that the object applies.
 pub fn subscribe(listener: impl Fn(&MarkApplied) + Send + Sync + 'static) -> MarkRegistration {
     let mut all = listeners();
     all.next += 1;

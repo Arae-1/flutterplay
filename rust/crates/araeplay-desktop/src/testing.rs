@@ -132,7 +132,7 @@ mod ffi {
         fn play_queue_feed_reset(spec: &str);
         /// The play order of the queue, as the rows of the queue in order (separated by commas).
         fn play_queue_feed_order(rows: &str);
-        /// The full play order of the queue, as row indices (prefix `!` for unplayable, e.g. `"2,0,!3,1"`).
+        /// The full play order of the queue, as row indices (prefix `!` for unplayable, for example `"2,0,!3,1"`).
         fn play_queue_feed_play_order(rows: &str);
         /// Send an insert of songs at a row.
         fn play_queue_feed_insert(at: i32, spec: &str);
@@ -608,7 +608,7 @@ fn group_feed_event(kind: &str, first: &str, second: &str, number: i32) -> bool 
     true
 }
 
-/// The groups of the rows of `group_feed_found`. A row that is not complete is dropped.
+/// The groups of the rows of `group_feed_found`. The function drops a row that is not complete.
 fn found_groups_of(rows: &[String]) -> Vec<araeplay_core::FoundGroup> {
     rows.iter()
         .filter_map(|row| {
@@ -730,7 +730,7 @@ fn play_queue_feed_order(rows: &str) {
     global().dispatch(&Update::QueueOrder(ids));
 }
 
-/// The full play order of the queue, as row indices (prefix `!` for unplayable, e.g. `"2,0,!3,1"`).
+/// The full play order of the queue, as row indices (prefix `!` for unplayable, for example `"2,0,!3,1"`).
 fn play_queue_feed_play_order(rows: &str) {
     let order: Vec<PlayOrderEntry> = {
         let mirror = lock(&QUEUE_MIRROR);

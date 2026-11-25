@@ -290,7 +290,7 @@ impl Default for OfflineModeState {
     }
 }
 
-/// The three parts of `Backend`. The parts are children of `Backend`: Qt ends them with it.
+/// The three parts of `Backend`. They are children of `Backend`. Qt ends them with it.
 struct Parts {
     library: *mut LibraryService,
     offline: *mut OfflineMode,

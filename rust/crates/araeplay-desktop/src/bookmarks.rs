@@ -213,7 +213,7 @@ pub struct BookmarksRust {
     offline: bool,
     offline_mode: *mut ffi::OfflineMode,
     current_song: Option<Box<Song>>,
-    /// Changes with each read and each clear. An answer of an older read is dropped.
+    /// Changes with each read and each clear. The object drops an answer of an older read.
     serial: u64,
     registration: Option<Registration>,
 }

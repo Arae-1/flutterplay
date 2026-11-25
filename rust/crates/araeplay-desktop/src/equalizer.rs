@@ -88,7 +88,7 @@ mod ffi {
         #[qsignal]
         fn presets_changed(self: Pin<&mut Equalizer>);
 
-        /// Set the gain of one band in dB. A band outside the range does nothing; a gain outside the range is moved to it.
+        /// Set the gain of one band in dB. A band outside the range does nothing. A gain outside the range moves to the range.
         #[qinvokable]
         fn set_gain(self: Pin<&mut Equalizer>, band: i32, db: f64);
         /// Set the gains and the preamp of a preset. The switch on and off stays.
@@ -136,7 +136,7 @@ impl Delta for CoreState {
 pub struct EqualizerRust {
     settings: EqSettings,
     user_presets: Vec<EqualizerPreset>,
-    /// A change or a list of user presets waits for the core, which is not running yet.
+    /// A change or a list of user presets waits for the core. The core is not running yet.
     pending: bool,
     /// The first state of the core has come (the core sends its values once it runs).
     core_started: bool,
@@ -195,7 +195,7 @@ impl Equalizer {
         }
     }
 
-    /// Show new values. The values are moved to their ranges, and nothing happens when they are the same.
+    /// Show new values. The object moves the values to their ranges. Nothing happens when they are the same.
     fn update(mut self: Pin<&mut Self>, settings: EqSettings) {
         let clamped = clamp(&settings);
         if clamped == self.rust().settings {

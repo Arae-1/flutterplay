@@ -583,7 +583,7 @@ impl VisualiserController {
     }
 }
 
-/// Send a command to the core. Without a core (no application), the command is dropped.
+/// Send a command to the core. Without a core (no application), the object drops the command.
 fn send(command: Command) {
     if let Some(core) = runtime::core() {
         core.send(command);

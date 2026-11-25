@@ -207,7 +207,7 @@ pub struct PlayHistoryCoreModelRust {
     loaded: bool,
     grouped: bool,
     entries: RowsModel<PlayHistoryEntry>,
-    /// Changes with each reload. The answer of an older read is dropped.
+    /// Changes with each reload. The object drops the answer of an older read.
     generation: u64,
     /// True while a read runs. A reload during a read does not start a second read.
     reading: bool,

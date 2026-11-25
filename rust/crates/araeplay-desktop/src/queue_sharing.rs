@@ -102,7 +102,7 @@ mod ffi {
 
         #[qsignal]
         fn changed(self: Pin<&mut QueueSharing>);
-        /// An export did not work. The text is translated.
+        /// An export did not work. The UI translates the text.
         #[qsignal]
         fn failed(self: Pin<&mut QueueSharing>, text: &QString);
 
@@ -202,7 +202,7 @@ pub struct QueueSharingRust {
     /// The number of ids that are done (`resolved` of the C++ class).
     resolved: i32,
     duration_ms: i64,
-    /// A new value for each lookup and each reset. The answers of an old lookup are dropped.
+    /// A new value for each lookup and each reset. The object drops the answers of an old lookup.
     serial: u64,
     /// The server that the lookup belongs to (the epoch of the session). None before the first state of the session.
     epoch: Option<u64>,

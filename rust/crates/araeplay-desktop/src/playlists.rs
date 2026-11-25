@@ -233,7 +233,7 @@ pub struct PlaylistsRust {
     epoch: Option<u64>,
     offline: bool,
     revision: i32,
-    /// Changes with each read. An answer of an older read is dropped.
+    /// Changes with each read. The object drops an answer of an older read.
     serial: u64,
     registration: Option<Registration>,
 }
@@ -487,7 +487,7 @@ impl Playlists {
         self.create(name, is_public, vec![id]);
     }
 
-    /// The songs of a list are read on a thread. The core makes the playlist with their ids.
+    /// A thread reads the songs of a list. The core makes the playlist with their ids.
     fn create_playlist_from_list(
         self: Pin<&mut Self>,
         name: &QString,

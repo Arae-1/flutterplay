@@ -89,7 +89,7 @@ pub struct ArtistInfoSourceRust {
     loading: bool,
     /// The time of the answer that the object holds, in milliseconds since 1 January 1970. 0 when uncached.
     cached_at_ms: i64,
-    /// Changes with each reload and each request. The answer of an older one is dropped.
+    /// Changes with each reload and each request. The module drops the answer of an older one.
     generation: u64,
     watch: SessionWatch,
     registration: Option<Registration>,

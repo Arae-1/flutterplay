@@ -53,7 +53,7 @@ fn install_group_log_sink() {
     })));
 }
 
-/// The player of one deck. A player that cannot start is replaced by a silent player. The reason goes to stderr.
+/// The player of one deck. A player that cannot start becomes a silent player. The reason goes to stderr.
 fn player_factory() -> PlayerFactory {
     Box::new(|events: Arc<dyn PlayerEvents>| -> Arc<dyn AudioPlayer> {
         match MpvAudioPlayer::new(&Options::default(), events) {

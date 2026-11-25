@@ -238,7 +238,7 @@ pub struct RadioStationsRust {
     syncing: bool,
     offline: bool,
     offline_mode: *mut ffi::OfflineMode,
-    /// Changes with each read and each clear. An answer of an older read is dropped.
+    /// Changes with each read and each clear. The object drops an answer of an older read.
     serial: u64,
     registration: Option<Registration>,
 }

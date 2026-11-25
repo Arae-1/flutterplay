@@ -124,7 +124,7 @@ pub fn secondary_equalizer_is(enabled: bool, preamp_db: f64, gains_db: &[f64]) -
     }
 }
 
-/// The script of the last player, or None when no scripted player was made.
+/// The script of the last player. It is `None` when the code made no scripted player.
 fn script() -> Option<Arc<Mutex<Script>>> {
     lock(&CURRENT).clone()
 }

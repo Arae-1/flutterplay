@@ -369,7 +369,7 @@ pub(crate) mod ffi {
             name: &QString,
             pinned: bool,
         );
-        /// The first choice of the folder. A pin that waits for the choice starts after the folder is set.
+        /// The first choice of the folder. A pin that waits for the choice starts after the user sets the folder.
         #[qinvokable]
         fn confirm_folder(self: Pin<&mut OfflineController>, directory: &QString);
         /// Drop the pin that waits for the choice of the folder.

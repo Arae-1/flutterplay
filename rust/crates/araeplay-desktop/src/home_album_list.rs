@@ -125,7 +125,7 @@ pub struct HomeAlbumListRust {
     /// The time of the list that the cache holds, in milliseconds since 1 January 1970. 0 when it holds none.
     fetched_at_ms: i64,
     rows: Vec<Record>,
-    /// Changes with each read and each request. The answer of an older one is dropped.
+    /// Changes with each read and each request. The object drops the answer of an older one.
     generation: u64,
     /// The server number, the library state, and the offline mode that the model saw last.
     watch: SessionWatch,
@@ -233,7 +233,7 @@ impl HomeAlbumList {
         }
     }
 
-    /// Show the albums of a list. The rows are replaced.
+    /// Show the albums of a list. The object replaces the rows.
     fn set_albums(mut self: Pin<&mut Self>, albums: Vec<Album>) {
         let before = self.rust().count;
         self.as_mut().begin_reset_model();

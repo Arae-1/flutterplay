@@ -131,7 +131,7 @@ mod ffi {
         fn mini_player_text(self: &AppShortcuts) -> QString;
         fn sleep_timer_text(self: &AppShortcuts) -> QString;
 
-        /// The file of the settings. Called once by the factory, before the object is used.
+        /// The file of the settings. The factory calls this once, before the object is used.
         unsafe fn attach(self: Pin<&mut AppShortcuts>, file: *mut ShortcutFile);
 
         /// The active sequence of an id, or an empty text for an id that is not an action.
@@ -304,7 +304,7 @@ impl AppShortcuts {
         self.rust().sequence_of("sleepTimer")
     }
 
-    /// The file is attached once. The rows load from it.
+    /// The file attaches once. The rows load from it.
     unsafe fn attach(mut self: Pin<&mut Self>, file: *mut ShortcutFile) {
         // SAFETY: the factory gives a file that lives as long as the object.
         let store = FileStore(unsafe { &*file });

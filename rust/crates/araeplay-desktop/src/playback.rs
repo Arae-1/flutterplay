@@ -273,7 +273,7 @@ pub(crate) mod ffi {
 
 pub use ffi::Playback;
 
-/// The state of the object. The children are owned by the object (they are its Qt children).
+/// The state of the object. The object owns the children, which are its Qt children.
 pub struct PlaybackRust {
     controller: *mut PlaybackController,
     queue: *mut PlayQueueModel,
@@ -741,7 +741,7 @@ impl Playback {
         unsafe { (&*group).controls_at_once() }
     }
 
-    /// Start a list action. The count and the songs are read on the list thread; the command follows them.
+    /// Start a list action. The list thread reads the count and the songs. The command follows them.
     fn start_list(&self, list: &VariantMap, row: i32, mode: ListMode) {
         let state = self.rust();
         let Some(lists) = state.lists.clone() else {
