@@ -202,11 +202,6 @@ impl<C: Clock, P: SyncPlayer> SyncGuest<C, P> {
         }
     }
 
-    /// Set the function that makes the address of a track.
-    pub fn set_url_resolver(&mut self, resolver: UrlResolver) {
-        self.resolve_url = resolver;
-    }
-
     pub fn player(&self) -> &P {
         &self.player
     }
