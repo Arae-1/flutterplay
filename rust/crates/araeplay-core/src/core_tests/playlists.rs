@@ -1,5 +1,5 @@
-//! The playlist writes of the core, on the mock transport (`playlist_writes`). The answers of the server are canned bodies. The cache
-//! of the library is the one of the harness; a created playlist is in it, so the moves and the deletes find it.
+//! The playlist writes of the core, on the mock transport (`playlist_writes`). The server answers with fixed bodies.
+//! The cache of the library is the one of the harness. A created playlist is in it, so the moves and the deletes find it.
 
 use super::*;
 

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The bridge between the playback controller of the core and the group (`GroupPlayback` of the C++ code).
+//! The bridge between the playback controller of the core and the group. It matches `GroupPlayback` of the C++ code.
 //!
-//! The actor and the group share one controller. The group calls it from its own tasks, with `&self` methods. The actor
-//! calls it with the lock too. The rules that keep this free of deadlocks:
-//! - The group delegate never runs inside the controller lock. The controller gets a forwarder that only sends a message.
-//!   The actor then calls the delegate of the group with no lock held.
+//! The actor and the group share one controller. The group calls it from its own tasks, with `&self` methods.
+//! The actor also calls it, with the lock. These rules keep the bridge free of deadlocks:
+//! - The group delegate never runs inside the controller lock. The controller gets a forwarder. The forwarder only sends a message.
+//!   The actor then calls the delegate of the group. No lock is held.
 //! - Only the actor reads the events of the controller. It gives the events of the group to `GroupControl::emit`.
-//! - Each call that changes the controller wakes the actor, so that the actor sends the new events at once.
+//! - Each call that changes the controller wakes the actor. The actor then sends the new events at once.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};

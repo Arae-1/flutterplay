@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Scrobbling (`scrobbler.*` of the C++ code).
+//! Scrobbling. It matches `scrobbler.*` of the C++ code.
 //!
-//! The rule: when the audio of a song runs, the server gets "now playing". When the song has played for at least half of
-//! its length or 4 minutes, and the song is longer than 30 seconds, the play counts. The play goes to the server with the time
-//! at which it started, through the write queue: at once when online, and later when the application is offline or the connection
-//! fails. The "now playing" call is never kept. Only the time in which the audio runs counts.
+//! The rule: when the audio of a song runs, the server gets "now playing".
+//! When the song has played for at least half of its length or 4 minutes, and the song is longer than 30 seconds, the play counts.
+//! The play goes to the server with the time at which it started. It goes through the write queue.
+//! It is sent at once when online. Otherwise it goes out later, when the application is offline or the connection fails.
+//! The "now playing" call is never kept. Only the time in which the audio runs counts.
 //!
-//! The user can turn the function off or turn on the private mode. With one of them, the core sends no "now playing" and stores
-//! no play. The settings apply at the moment of the event.
+//! The user can turn the function off, or turn on the private mode. With either one, the core sends no "now playing".
+//! The core also stores no play. The settings apply at the moment of the event.
 //!
 //! `Scrobbler` holds the rule and has no input or output. `ScrobbleTarget` does the work for one server.
 
@@ -25,7 +26,7 @@ use tokio::runtime::Handle;
 
 use crate::library::LibraryDb;
 
-/// The clock of the play tracker. The platform gives the clock (`Platform::tracker_clock`); the real clock is the default.
+/// The clock of the play tracker. The platform gives the clock (`Platform::tracker_clock`). The real clock is the default.
 #[derive(Clone)]
 pub(crate) struct SharedTrackerClock(pub(crate) TrackerClockHandle);
 
@@ -39,8 +40,8 @@ impl TrackerClock for SharedTrackerClock {
     }
 }
 
-/// The system clock with a monotonic time that runs `factor` times faster. The wall-clock time stays real. It exists only
-/// for the tests (`cfg(test)`), so the product core has no such clock.
+/// The system clock. Its monotonic time runs `factor` times faster. The wall-clock time stays real.
+/// It exists only for the tests (`cfg(test)`). So the product core has no such clock.
 #[cfg(test)]
 #[derive(Debug, Clone)]
 pub(crate) struct ScaledTrackerClock {
@@ -126,7 +127,7 @@ impl<C: TrackerClock> Scrobbler<C> {
         self.private_mode
     }
 
-    /// True when plays are recorded now: the function is on and the private mode is off.
+    /// True when plays are recorded now. The function is on and the private mode is off.
     pub(crate) fn is_recording(&self) -> bool {
         self.enabled && !self.private_mode
     }
@@ -149,7 +150,7 @@ impl<C: TrackerClock> Scrobbler<C> {
         self.collect();
     }
 
-    /// Set the play state. `at_ms` is the time of the request when the request has one (see `Actor::transport_ms`). None means now.
+    /// Set the play state. `at_ms` is the time of the request, when the request has one (see `Actor::transport_ms`). `None` means now.
     pub(crate) fn set_playing(&mut self, playing: bool, at_ms: Option<i64>) {
         self.playing = playing;
         self.update_running(at_ms);
@@ -230,8 +231,8 @@ pub(crate) struct ScrobbleTarget {
 }
 
 impl ScrobbleTarget {
-    /// The server shows the song as "now playing". The call is never kept for later: offline, the next song replaces it anyway.
-    /// A failed call is not worth a retry.
+    /// The server shows the song as "now playing". The call is never kept for later. Offline, the next song replaces it anyway.
+    /// A failed call is not retried.
     pub(crate) fn now_playing(&self, song: &Song, started_at_ms: i64) {
         if self.offline.is_offline() {
             return;
@@ -258,7 +259,7 @@ impl ScrobbleTarget {
         self.writes.scrobble(song.id.clone(), started_at_ms, |_| {});
     }
 
-    /// The server took a play: count it in the library cache, so that the weighted shuffle sees it.
+    /// The server took a play. Count it in the library cache, so that the weighted shuffle sees it.
     pub(crate) fn count_in_cache(&self, song_id: String) {
         let (library, touched) = (Arc::clone(&self.library), Arc::clone(&self.touched));
         self.handle.spawn(async move {
@@ -321,7 +322,7 @@ mod tests {
     fn now_playing_comes_when_the_audio_runs_and_the_play_counts_at_half() {
         let clock = FakeClock::default();
         let mut scrobbler = playing_scrobbler(&clock);
-        // The player loads the file: the audio does not run yet.
+        // The player loads the file. The audio does not run yet.
         scrobbler.set_loading(true);
         scrobbler.begin(song("s1", 60_000));
         let actions = scrobbler.take_actions();
@@ -465,7 +466,7 @@ mod tests {
                 .iter()
                 .any(|a| matches!(a, ScrobbleAction::NowPlaying { .. }))
         );
-        // The private mode starts after the start of the song: the play is not stored.
+        // The private mode starts after the start of the song. So the play is not stored.
         scrobbler.set_private_mode(true);
         clock.advance(31_000);
         scrobbler.check();
@@ -618,7 +619,7 @@ mod tests {
         })
         .await;
         assert!(t.transport.queries_of("scrobble").is_empty());
-        // The server answers again: the queue sends the play with the time of the start.
+        // The server answers again. The queue sends the play with the time of the start.
         t.target.offline.go_online();
         until("the probe", || !t.target.offline.is_offline()).await;
         t.target.writes.flush();

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The core facade of araeplay: `Core::start`, `Core::send`, the `Update` stream, and the pull queries.
 //!
-//! The core owns its tokio runtime and one actor task. The actor holds the session, the library sync, and the playback
-//! controller. State goes out as `Update` values. Commands come in through `Core::send`, which never blocks.
-//! The core has no Qt type, no KDE type, no fixed file path, and no text for the user: it sends codes and values.
+//! The core owns its tokio runtime and one actor task. The actor holds the session, the library sync, and the playback controller.
+//! The core sends the state as `Update` values. Commands arrive through `Core::send`. `Core::send` never blocks.
+//! The core has no Qt type, no KDE type, and no fixed file path. It has no text for the user. It sends codes and values.
 
 mod core;
 #[cfg(test)]

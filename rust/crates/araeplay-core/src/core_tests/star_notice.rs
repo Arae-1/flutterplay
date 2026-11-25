@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The notices of a star. A star writes the library cache, and the core must tell the UI about the change (`LibraryChanged`), or the
-//! lists keep the old flag until another change comes.
+//! The notices of a star. A star writes the library cache. The core must tell the UI about the change (`LibraryChanged`).
+//! Otherwise the lists keep the old flag until another change comes.
 
 use araeplay_types::ItemKind;
 

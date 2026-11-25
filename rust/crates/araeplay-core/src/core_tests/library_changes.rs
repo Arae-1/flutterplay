@@ -16,7 +16,7 @@ fn a_change_of_the_playable_songs_in_offline_mode_reads_the_lists_again_at_most_
         h.offline.kind == OfflineKind::Manual
     });
     let before = harness.revision;
-    // A new quality of the files sends two notices at once: the first one goes out, and the second one waits.
+    // A new quality of the files sends two notices at once. The first notice goes out. The second notice waits.
     harness.core.send(Command::RedownloadAll);
     harness.until("the first notice", |h| h.revision == before + 1);
     harness.until("the second notice", |h| h.revision == before + 2);

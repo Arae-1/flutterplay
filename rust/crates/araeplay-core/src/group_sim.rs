@@ -146,7 +146,7 @@ impl SimPlayer {
         }
     }
 
-    /// Let each song end after the length. The player then starts the next song, or reports the end.
+    /// Set the length of each song. The song ends after this length. The player then starts the next song, or reports the end.
     pub(crate) fn set_song_length(&self, length: Duration) {
         self.inner.lock().expect("lock").song_length_us =
             Some(i64::try_from(length.as_micros()).unwrap_or(i64::MAX));
@@ -248,7 +248,7 @@ impl FakeBrowser {
         }
     }
 
-    /// The service with the key leaves the network.
+    /// Remove the service with `key` from the network.
     pub(crate) fn remove(&self, key: &str) {
         let listener = self.listener.lock().expect("lock").clone();
         if let Some(listener) = listener {

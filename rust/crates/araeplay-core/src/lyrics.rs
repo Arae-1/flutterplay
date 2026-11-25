@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Find the lyrics of a song (`lyricsservice.*` and `lyrics.*` of the C++ code).
+//! Find the lyrics of a song. It matches `lyricsservice.*` and `lyrics.*` of the C++ code.
 //!
-//! Order: (0) the local source, the offline cache. (1) The Navidrome server. The call getLyricsBySongId is used when the server has
-//! the extension "songLyrics", else the older call getLyrics (artist and title). (2) Only when the server has no lyrics, and the setting
-//! `Command::SetLookupOnLrclib` is on: lrclib.net. When the server fails (network or API error), the core does not ask lrclib.net.
-//! In offline mode the core asks no server and not lrclib.net.
+//! The order of the sources is:
+//! (0) The local source. That is the offline cache.
+//! (1) The Navidrome server. The core calls getLyricsBySongId when the server has the extension "songLyrics".
+//!     Otherwise, the core calls the older getLyrics (artist and title).
+//! (2) lrclib.net. The core asks lrclib.net only when the server has no lyrics and the setting `Command::SetLookupOnLrclib` is on.
+//!     When the server fails (network or API error), the core does not ask lrclib.net.
+//!     In offline mode, the core asks no server and does not ask lrclib.net.
 //!
-//! The cache keeps the results by song id, also "no lyrics". A failure (network error, offline mode) is not cached, so the next
-//! request tries again. The cache belongs to one server: it is gone when the server changes, and when the setting changes. A lookup
-//! that ends after such a change starts again.
+//! The cache keeps the results by song id. It also keeps "no lyrics". A failure (network error, offline mode) does not go into the cache.
+//! So the next request tries again.
+//! The cache belongs to one server. The core clears it when the server changes, and when the setting changes.
+//! A lookup that ends after such a change starts again.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -61,8 +65,9 @@ impl Lyrics {
     }
 }
 
-/// The answer of a lookup. "Not found" and "failed" differ: a song that has no lyrics is a final answer (the core keeps it), and a
-/// failed lookup (network error, offline mode) may work next time.
+/// The answer of a lookup. "Not found" and "failed" differ.
+/// A song that has no lyrics gets a final answer. The core keeps it.
+/// A failed lookup (network error, offline mode) can work next time.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LyricsResult {
     Found(Lyrics),
@@ -80,8 +85,9 @@ pub fn current_line_index(lines: &[LyricLine], position_ms: i64) -> Option<usize
         .checked_sub(1)
 }
 
-/// A bounded cache of lyrics by song id, in memory. A song that has no lyrics is also an entry ("none"), so the core does not ask
-/// again. The least recently used entry goes out first.
+/// A bounded cache of lyrics by song id, in memory.
+/// A song that has no lyrics is also an entry ("none"). So the core does not ask again.
+/// The least recently used entry is removed first.
 pub(crate) struct LyricsCache {
     capacity: usize,
     entries: HashMap<String, Option<Lyrics>>,
@@ -191,7 +197,7 @@ impl LyricsState {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// Forget all entries. The "none" entries are not true any more when lrclib.net can answer.
+    /// Forget all entries. The "none" entries are no longer true when lrclib.net can answer.
     pub(crate) fn clear(&self) {
         let mut cache = self.cache();
         *cache = LyricsCache::new(LyricsCache::DEFAULT_CAPACITY);
@@ -209,8 +215,8 @@ async fn ask_server(server: &ServerHandles, request: &LyricsRequest) -> Option<O
         return None;
     }
     let client: &Arc<SubsonicClient> = &server.subsonic;
-    // The extensions are read once for the client. A read that fails leaves the flag unset. The lookup then goes on with the plain
-    // capabilities and probably fails with the same network error.
+    // The extensions are read once for each client. A read that fails leaves the flag unset.
+    // The lookup then goes on with the plain capabilities. It probably fails with the same network error.
     {
         let _reading = server.lyrics.extensions.lock().await;
         if !client.capabilities_detected() {
@@ -229,7 +235,7 @@ async fn ask_server(server: &ServerHandles, request: &LyricsRequest) -> Option<O
     }
 }
 
-/// The lyrics that the offline cache stores for a song. `None` means that the cache has no record of the song.
+/// The lyrics that the offline cache holds for a song. `None` means the cache has no record of the song.
 async fn ask_local_source(server: &ServerHandles, song_id: &str) -> Option<Option<Lyrics>> {
     match server.downloads.as_ref()?.look_up_lyrics(song_id).await? {
         LyricsFetchOutcome::Found { lyrics, source } => Some(Some(Lyrics {
@@ -316,7 +322,7 @@ impl Core {
     /// Find the lyrics of a song. The answer comes from the cache when the core has it.
     ///
     /// # Errors
-    /// Returns an error only when the task of the query ends without an answer.
+    /// Return an error only when the task of the query ends without an answer.
     pub async fn lyrics(&self, request: LyricsRequest) -> Result<LyricsResult, CoreError> {
         let shared = self.shared_handle();
         self.on_runtime(async move { Ok(find_lyrics(&shared, &request).await) })
@@ -324,8 +330,8 @@ impl Core {
     }
 }
 
-/// Gives the lyrics lookup of the core to the downloader of the offline files, which stores the lyrics with the songs.
-/// It holds a weak reference: the downloader lives as long as the core.
+/// Give the lyrics lookup of the core to the downloader of the offline files. The downloader stores the lyrics with the songs.
+/// The struct holds a weak reference. The downloader lives as long as the core.
 pub(crate) struct OfflineLyricsFetcher {
     shared: Weak<Shared>,
 }

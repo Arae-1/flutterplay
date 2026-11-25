@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Cover art: the bytes of an image from the server, and the cache directory that keeps them (`CoverArtCache` of the C++ code).
+//! Cover art. This module has the bytes of an image from the server, and the cache directory that keeps them.
+//! It matches `CoverArtCache` of the C++ code.
 //!
-//! The cache has one file for each pair of cover art id and size. The file holds the image as the server sent it. The cache does not
-//! limit the size of the directory. Offline covers: the offline files of the cache can hold a cover. This file is the cover at one size,
-//! and it serves every size. It comes before the cache directory and before the server, so a cover that it has causes no request. A file
-//! that is not there or is empty counts as no file.
+//! The cache has one file for each pair of cover art id and size. The file holds the image as the server sent it.
+//! The cache does not limit the size of the directory.
+//! Offline covers: an offline file of the cache can hold a cover. That file is the cover at one size, and it serves every size.
+//! It comes before the cache directory and before the server. So a cover that it has causes no request.
+//! A file that is missing or empty counts as no file.
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -25,9 +27,9 @@ pub(crate) struct CoverArtCache {
     transport: Arc<ApiTransport>,
     directory: PathBuf,
     offline: Option<Arc<OfflineLocalFiles>>,
-    /// The callers that wait for a download, by the key of the file. A key with a download has an entry.
+    /// The callers that wait for a download, by file key. A key that has a download has an entry.
     waiting: Mutex<HashMap<PathBuf, Vec<Waiter>>>,
-    /// Makes the names of the temporary files of the writes different.
+    /// Make each temporary file name different.
     writes: AtomicU64,
 }
 
@@ -48,8 +50,8 @@ impl CoverArtCache {
         }
     }
 
-    /// The path of the cache file for an id and a size. The id comes from the server. A hash makes sure that it cannot name a path
-    /// outside the cache directory.
+    /// The path of the cache file for an id and a size. The id comes from the server.
+    /// A hash ensures that the id cannot name a path outside the cache directory.
     pub(crate) fn cache_path(&self, cover_art_id: &str, size: i32) -> PathBuf {
         let mut name = String::new();
         for byte in Sha1::digest(cover_art_id.as_bytes()) {
@@ -58,7 +60,7 @@ impl CoverArtCache {
         self.directory.join(format!("{name}_{size}"))
     }
 
-    /// The path of the offline file of a cover when it exists and is not empty. It asks the disk.
+    /// The path of the offline file of a cover when it exists and is not empty. It checks the disk.
     pub(crate) fn offline_file(&self, cover_art_id: &str) -> Option<PathBuf> {
         if cover_art_id.is_empty() {
             return None;
@@ -67,7 +69,7 @@ impl CoverArtCache {
         (!path.is_empty() && is_filled_file(Path::new(&path))).then(|| PathBuf::from(path))
     }
 
-    /// The path of a file that has the cover now: the offline file, else the cache file for the size.
+    /// The path of a file that has the cover now. It is the offline file, or else the cache file for the size.
     pub(crate) fn existing_file(&self, cover_art_id: &str, size: i32) -> Option<PathBuf> {
         self.offline_file(cover_art_id).or_else(|| {
             let path = self.cache_path(cover_art_id, size);
@@ -75,12 +77,13 @@ impl CoverArtCache {
         })
     }
 
-    /// Give the image data for a cover art id. A size of zero asks for the original size. Requests for the same id and size at the
-    /// same time share one download. With `use_offline_file` false the offline file is not used. A caller that found that the file is no
-    /// image asks again so.
+    /// Return the image data for a cover art id. A size of zero asks for the original size.
+    /// Requests for the same id and size at the same time share one download.
+    /// When `use_offline_file` is `false`, the offline file is not used.
+    /// A caller that finds that the file is not an image asks again with `use_offline_file` set to `false`.
     ///
-    /// The function reads files and waits for the network. Call it on a runtime. Run the call as a task: a caller that stops
-    /// waiting must not stop the download that other callers wait for.
+    /// The function reads files and waits for the network. Call it on a runtime.
+    /// Run the call as a task. A caller that stops waiting does not stop the download. Other callers can still wait for it.
     pub(crate) async fn request(
         self: &Arc<Self>,
         cover_art_id: &str,
@@ -145,7 +148,7 @@ impl CoverArtCache {
 
     async fn download(&self, cover_art_id: &str, size: i32, key: &Path) -> ApiResult<Arc<Vec<u8>>> {
         let url = self.client.cover_art_url(cover_art_id, size)?;
-        // A cover does not count as a request of the API: a slow cover is no failure of the server.
+        // A cover request does not count as an API request. A slow cover is not a failure of the server.
         let response = self
             .transport
             .fetch(HttpRequest::get(url, None), Gate::Respect)
@@ -163,7 +166,7 @@ impl CoverArtCache {
         let (path, directory, bytes) =
             (key.to_path_buf(), self.directory.clone(), Arc::clone(&data));
         let number = self.writes.fetch_add(1, Ordering::Relaxed);
-        // A failed write is not an error of the request: the cache is a help.
+        // A failed write is not an error of the request. The cache is only a help.
         let _ =
             tokio::task::spawn_blocking(move || save_file(&directory, &path, &bytes, number)).await;
         Ok(data)
@@ -174,7 +177,7 @@ fn is_filled_file(path: &Path) -> bool {
     std::fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.len() > 0)
 }
 
-/// Write the file with a temporary file and a rename, so a reader never sees half of an image.
+/// Write the file with a temporary file and a rename. So a reader never sees part of an image.
 fn save_file(directory: &Path, path: &Path, data: &[u8], number: u64) -> std::io::Result<()> {
     std::fs::create_dir_all(directory)?;
     let mut temporary = path.as_os_str().to_owned();
@@ -389,7 +392,7 @@ mod tests {
         let remote = f.cache.request("al-1", 256, false).await.expect("image");
         assert_eq!(remote.as_slice(), IMAGE.as_bytes());
 
-        // Another cover has no offline file: the server is asked.
+        // Another cover has no offline file. So the test asks the server.
         f.cache.request("al-other", 64, true).await.expect("image");
         assert_eq!(hits(&f), 2);
 

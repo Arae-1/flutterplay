@@ -1,6 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-//! The pull queries that the UI objects of the library use: the lists of the Home page, the artist information, the statistics, the
-//! details of songs, and the search.
+//! The pull queries that the UI objects of the library use. They are the lists of the Home page, the artist information,
+//! the statistics, the details of songs, and the search.
 
 use std::sync::Arc;
 
@@ -100,7 +99,7 @@ fn the_home_list_comes_from_the_cache_and_offline_it_has_only_the_ready_albums()
     assert_eq!(ids, ["al1"]);
     assert_eq!(list.fetched_at_ms, 5_000);
 
-    // A kind that the cache does not hold, and an empty kind, give an empty list.
+    // A kind that the cache does not hold gives an empty list. An empty kind gives an empty list too.
     let none = block_on(harness.core.home_albums("random".to_owned())).expect("the list");
     assert!(none.albums.is_empty() && none.fetched_at_ms == 0);
     let none = block_on(harness.core.home_albums(String::new())).expect("the list");
@@ -142,7 +141,7 @@ fn the_home_list_asks_the_server_when_it_is_old_and_keeps_the_answer() {
         .expect("an answer");
     assert_eq!(transport.queries_of("getAlbumList2").len(), 2);
 
-    // A list that is older than its lifetime is read again. The lifetime depends on the kind.
+    // The core reads a list again when the list is older than its lifetime. The lifetime depends on the kind.
     seed(&harness, |store| {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -226,7 +225,7 @@ fn the_artist_information_is_asked_once_and_the_view_comes_from_the_cache() {
     seed(&harness, |store| {
         store.upsert_artists(&[artist("ar1"), artist("ar2")], 1)
     });
-    // Nothing is stored yet.
+    // The cache holds nothing yet.
     let empty = block_on(harness.core.artist_info("ar1".to_owned())).expect("the view");
     assert!(!empty.stored.is_stored() && empty.similar_artists.is_empty());
 

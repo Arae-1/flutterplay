@@ -96,8 +96,8 @@ impl QueueFiller {
     }
 }
 
-/// The song ids of `wanted` from the library cache first, then from the server for the ids the cache lacks.
-/// A cache that fails gives no cached song, so the server answers for all ids. An id that nobody gives is missing.
+/// Return the songs of the ids in `wanted`. The library cache answers first. The server answers for the ids that the cache lacks.
+/// A cache that fails gives no cached song. So the server answers for all ids. An id that nobody gives is missing.
 pub(crate) async fn lookup_songs(
     library: Option<Arc<LibraryDb>>,
     subsonic: Arc<SubsonicClient>,

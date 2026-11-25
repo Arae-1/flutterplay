@@ -11,7 +11,7 @@ const SIMILAR_ANSWER: &str = r#"{"subsonic-response":{"status":"ok","version":"1
 const NO_SIMILAR_ANSWER: &str =
     r#"{"subsonic-response":{"status":"ok","version":"1.16.1","similarSongs2":{}}}"#;
 
-/// A queue of two songs. The second song has an artist, so that auto-continue asks for the similar songs first.
+/// A queue of two songs. The second song has an artist. So auto-continue asks for the similar songs first.
 const QUEUE_WITH_ARTIST: &str = r#"{"subsonic-response":{"status":"ok","version":"1.16.1","playQueue":{"current":"s2","position":0,"entry":[{"id":"s1","title":"Title s1","duration":200},{"id":"s2","title":"Title s2","duration":200,"artistId":"ar1"}]}}}"#;
 
 fn queued_ids(harness: &Harness) -> Vec<String> {

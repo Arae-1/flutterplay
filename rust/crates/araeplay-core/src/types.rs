@@ -34,8 +34,8 @@ pub struct CoreConfig {
     pub worker_threads: usize,
     /// The timings of the write queue of the server (the scrobbles and the other writes). The product uses the defaults.
     pub write_timings: WriteTimings,
-    /// The address of lrclib.net. `None` is the service on the internet. A test sets a local address with plain http. The product
-    /// keeps `None`.
+    /// The address of lrclib.net. `None` is the service on the internet.
+    /// A test sets a local address with plain http. The product keeps `None`.
     pub lrclib_address: Option<String>,
     /// Test hooks of the offline downloads. The product keeps the defaults.
     pub offline_hooks: OfflineHooks,
@@ -52,8 +52,8 @@ impl Default for CoreConfig {
     }
 }
 
-/// Test hooks of the offline downloads: the wait between two retries, the interval of the server probe, and the free space of the
-/// folder. `None` keeps the value of the product.
+/// Test hooks of the offline downloads: the wait between two retries, the interval of the server probe, and the free space of the folder.
+/// `None` keeps the value of the product.
 #[derive(Clone, Default)]
 pub struct OfflineHooks {
     pub retry_delays_ms: Option<Vec<i32>>,
@@ -109,11 +109,11 @@ impl Default for WriteTimings {
     }
 }
 
-/// Makes the audio player. The core gives the sink for the events of the player.
+/// Create the audio player. The core gives it the sink for the events of the player.
 pub type PlayerFactory = Box<dyn FnOnce(Arc<dyn PlayerEvents>) -> Arc<dyn AudioPlayer> + Send>;
 
-/// The clock of the group. Only the difference between two readings has a meaning. The clock of a position sample of the
-/// player and this clock shall be the same clock.
+/// The clock of the group. Only the difference between two readings has a meaning.
+/// The clock of a position sample of the player shall be the same clock as this clock.
 pub type GroupClock = Arc<dyn Clock + Send + Sync>;
 
 /// What the core needs for a group. The clock belongs to the platform: the core never reads a system clock.
@@ -131,8 +131,8 @@ pub struct Platform {
     pub paths: Arc<dyn Paths>,
     pub secrets: Arc<dyn SecretStore>,
     pub player: PlayerFactory,
-    /// The second player for the crossfade. Without it the core cannot crossfade, and the crossfade time has no effect.
-    /// The core gives it the sink for its events, like the first player.
+    /// The second player for the crossfade. Without it, the core cannot crossfade. The crossfade time has no effect.
+    /// The core gives it the sink for its events, as it does for the first player.
     pub secondary_player: Option<PlayerFactory>,
     /// The HTTP transport. `None` selects the transport on reqwest.
     pub transport: Option<Arc<dyn HttpTransport>>,
@@ -160,7 +160,7 @@ pub enum ErrorCode {
     NoServer,
     /// The action needs the server, and the core is in offline mode.
     Offline,
-    /// The application database cannot be opened. The detail is the reason.
+    /// The application database cannot open. The detail is the reason.
     AppDatabaseOpenFailed,
     PasswordNotSaved,
     /// The saved password cannot be read from the secret store. The detail is the reason.
@@ -175,7 +175,7 @@ pub enum ErrorCode {
     LibraryOpenFailed,
     /// The background task of a query ended before it gave an answer.
     TaskFailed,
-    /// Plays cannot be saved for the server. The detail is the reason.
+    /// The server cannot save plays. The detail is the reason.
     PlaysNotSaved,
     /// The server cannot be reached, and its library cache never synced. There is nothing to show.
     NoCachedLibrary,
@@ -271,10 +271,11 @@ pub struct SessionState {
     pub last_sync: Option<String>,
     /// The core waits for the first answer of the server (or for the offline mode) before the first sync.
     pub awaiting_server: bool,
-    /// A sync runs, or the core waits for the first answer of the server before the first sync. False when no server is set up.
+    /// A sync runs. Before the first sync, the core waits for the first answer of the server. False when no server is set up.
     pub syncing: bool,
-    /// Changes when a server is set up or discarded. A list that belongs to one server (search results, the home lists, the
-    /// information about an artist) reads again when the number changes. `Update::LibraryChanged` also comes for a change of the rows.
+    /// Changes when a server is set up or discarded.
+    /// A list that belongs to one server reads again when the number changes. Such a list is the search results, the home lists,
+    /// or the information about an artist. `Update::LibraryChanged` also comes for a change of the rows.
     pub server_epoch: u64,
     /// The number of writes (marks, plays, the saved queue) that wait for the server. 0 when no server is set up.
     pub pending_writes: i32,
@@ -332,8 +333,9 @@ pub struct DownloadsState {
     pub move_progress: MoveProgress,
     /// The pin that waits for the choice of the folder. The core starts it after `Command::ConfirmFolder`.
     pub pending_pin: Option<PinRequest>,
-    /// Counts the changes of the pins and of the sync: the pin list changed, a pin was removed, or a sync ended. A change that
-    /// moves no count (a removed pin whose songs another pin needs) still makes a new state, so the UI reads the pins again.
+    /// Counts the changes of the pins and of the sync. The pin list changed, a pin was removed, or a sync ended.
+    /// A change that moves no count still makes a new state. An example is a removed pin whose songs another pin needs. So the UI reads the pins again.
+    /// So the UI reads the pins again.
     pub revision: u64,
     /// The quality of the next downloads, as the key of the settings (`original` or `mp3@192`).
     pub quality_key: String,
@@ -442,8 +444,8 @@ pub struct PlayerState {
     pub repeat: RepeatMode,
     /// The seconds of the crossfade between two songs. 0 means off.
     pub crossfade_seconds: i32,
-    /// The playback stops after the current song ends. The sleep timer and the user set the flag. The controller clears it
-    /// when it stops.
+    /// The playback stops after the current song ends. The sleep timer and the user set this flag.
+    /// The controller clears the flag when it stops.
     pub stop_after_current: bool,
     /// The way that the shuffle puts the songs in order.
     pub shuffle_style: ShuffleStyle,
@@ -472,7 +474,7 @@ pub enum NoticeCode {
     RedownloadQueued,
     /// All songs have the quality of the settings already.
     RedownloadNothingToDo,
-    /// The library cache failed, so the core could not queue the songs.
+    /// The library cache failed. So the core could not queue the songs.
     RedownloadFailed,
     /// The user must choose the folder of the offline files first. The core did not start the pin.
     FolderChoiceNeeded,
@@ -533,8 +535,8 @@ pub enum PlaylistExportError {
     FileWrite,
 }
 
-/// What a playlist write changed. The UI shows the text of the event and emits its signal. The names are the stored names (empty when
-/// the cache has none); the UI uses its own name then.
+/// What a playlist write changed. The UI shows the text of the event and emits its signal.
+/// The names are the stored names. A name is empty when the cache has none. The UI then uses its own name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlaylistEvent {
     /// The server made the playlist. An empty `id` means that the server gave none: the UI reads the playlists again and shows the text.
@@ -733,14 +735,14 @@ pub enum GroupEvent {
     MemberJoined(String),
     MemberLeft(String),
     SuggestionAdded(GroupSuggestion),
-    /// A member in the mode "host controls" used the queue functions, and the songs went to the host as suggestions.
+    /// A member in the mode "host controls" used the queue functions. The songs went to the host as suggestions.
     /// The number is the number of songs.
     Suggested(usize),
     SuggestionResolved {
         suggestion: GroupSuggestion,
         end: SuggestionEnd,
     },
-    /// A command did not work. For `Stale`, `PlayWins`, and `SeekTaken` the name is the name of the member whose command won.
+    /// A command did not work. For `Stale`, `PlayWins`, and `SeekTaken`, the name is the name of the member whose command won.
     CommandRefused {
         reason: GroupCommandResult,
         winner_name: String,
@@ -751,7 +753,7 @@ pub enum GroupEvent {
         title: String,
         reason: String,
     },
-    /// The group ended for this device: the host ended it, the host removed the device, or the connection was lost.
+    /// The group ended for this device. The host ended it, the host removed the device, or the connection was lost.
     SessionEnded(GroupError),
     JoinFailed(GroupError),
     JoinKeyRotated(String),
@@ -825,11 +827,11 @@ pub enum Update {
     },
     MarkFailed(MarkFailure),
     Queue(ListDiff<QueueEntry>),
-    /// The ids of the entries after the current song, in the order in which they play (the shuffle and the style of the queue give it).
+    /// The ids of the entries after the current song, in the order in which they play. The shuffle and the style of the queue set this order.
     /// The core sends it after a change of the queue, of the current song, or of the shuffle.
     QueueOrder(Vec<u64>),
-    /// The full play order of the queue (entry ids and whether each entry can play), in the order in which they play.
-    /// The core sends it when the play order or playability changes.
+    /// The full play order of the queue. It has the entry ids and whether each entry can play, in the order in which they play.
+    /// The core sends it when the play order or the playability changes.
     PlayOrder(Vec<PlayOrderEntry>),
     /// The library cache changed. The UI pulls its pages again.
     LibraryChanged {
@@ -846,7 +848,7 @@ pub enum Update {
 /// The input of the UI. A command never returns state.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
-    /// Test the login and save the profile and the password. The address may omit the scheme: then `https` is used.
+    /// Test the login and save the profile and the password. The address may omit the scheme. Then `https` is used.
     Connect {
         name: String,
         url: String,
@@ -855,7 +857,7 @@ pub enum Command {
     },
     ConfirmPlainHttp,
     CancelPlainHttp,
-    /// Read the library from the server again. With `force` the sync also reads the albums and songs when the server reports no change.
+    /// Read the library from the server again. With `force`, the sync also reads the albums and songs when the server reports no change.
     Refresh {
         force: bool,
     },
@@ -874,8 +876,8 @@ pub enum Command {
         song_ids: Vec<String>,
         start: usize,
     },
-    /// Replace the queue with these song records and play the song at `start`. The records are used as they are; the library
-    /// is not read (C++ `Playback::playSongList`).
+    /// Replace the queue with these song records, and play the song at `start`.
+    /// The records are used as they are. The library is not read (C++ `Playback::playSongList`).
     PlaySongs {
         songs: Vec<Song>,
         start: usize,
@@ -892,8 +894,8 @@ pub enum Command {
     },
     SetVolume(i32),
     SetSpeed(f64),
-    /// Set the pitch correction of the user. On: the pitch stays the same when the speed changes. The call has no effect while
-    /// `PlayerState::speed_locked` is true.
+    /// Set the pitch correction of the user. On: the pitch stays the same when the speed changes.
+    /// The call has no effect while `PlayerState::speed_locked` is true.
     SetPitchCorrection(bool),
     SetShuffle(bool),
     SetRepeat(RepeatMode),
@@ -909,8 +911,8 @@ pub enum Command {
     DismissPlayerError,
     /// Switch the measurement of the audio levels on or off (the visualiser).
     SetAnalysisEnabled(bool),
-    /// Ask for the newest levels. The answer comes with `Update::Levels`. A request while the last request has no answer is
-    /// ignored.
+    /// Ask for the newest levels. The answer comes with `Update::Levels`.
+    /// A request is ignored while the last request has no answer.
     RequestAnalysis,
     QueueAppend {
         song_ids: Vec<String>,
@@ -918,20 +920,18 @@ pub enum Command {
     QueuePlayNext {
         song_ids: Vec<String>,
     },
-    /// Append these song records to the queue. The records are used as they are; the library is not read (C++
-    /// `Playback::addSongToQueue`).
+    /// Append these song records to the queue. The records are used as they are. The library is not read (C++ `Playback::addSongToQueue`).
     QueueAppendSongs {
         songs: Vec<Song>,
     },
-    /// Put these song records after the current song. The records are used as they are; the library is not read (C++
-    /// `Playback::playSongNext`).
+    /// Put these song records after the current song. The records are used as they are. The library is not read (C++ `Playback::playSongNext`).
     QueuePlayNextSongs {
         songs: Vec<Song>,
     },
     QueueRemove {
         entry_ids: Vec<u64>,
     },
-    /// Move the entry so that it ends at row `to`.
+    /// Move the entry, so that it ends at row `to`.
     QueueMove {
         entry_id: u64,
         to: usize,
@@ -941,9 +941,8 @@ pub enum Command {
     SetScrobbleEnabled(bool),
     /// With the private mode on, the core sends no "now playing" and stores no play.
     SetPrivateMode(bool),
-    /// Choose manual offline mode (`true`), or leave offline mode (`false`). Leaving probes the server at once, also from the
-    /// automatic offline state. The UI sends the stored choice at the start. The core does not store it: the UI reads the
-    /// choice from `Update::Offline`.
+    /// Choose manual offline mode (`true`), or leave offline mode (`false`). Leaving probes the server at once, also from the automatic offline state.
+    /// The UI sends the stored choice at the start. The core does not store it. The UI reads the choice from `Update::Offline`.
     SetOfflineMode(bool),
     /// Set the settings of the offline files. The UI sends the stored values at the start and after each change.
     /// An invalid directory or quality key gives the defaults.
@@ -952,7 +951,7 @@ pub enum Command {
         quality_key: String,
         storage_chosen: bool,
     },
-    /// Make an album, a playlist, or a song available offline. Not possible in offline mode.
+    /// Make an album, a playlist, or a song available offline. This is not possible in offline mode.
     /// The core sends `NoticeCode::FolderChoiceNeeded` when the user did not choose a folder.
     Pin {
         kind: PinKind,
@@ -1014,7 +1013,7 @@ pub enum Command {
     /// Cancel the timer when one runs. Else start it with the minutes of the last timer.
     ToggleSleepTimer,
     /// Store a bookmark for a song at a position on the server. The position is cut at 0. The comment is trimmed.
-    /// A bookmark of the same song on the server is replaced. Not possible in offline mode.
+    /// A bookmark of the same song on the server is replaced. This is not possible in offline mode.
     CreateBookmark {
         song_id: String,
         position_ms: i64,
@@ -1107,7 +1106,7 @@ pub enum Command {
         public: bool,
         song_ids: Vec<String>,
     },
-    /// Rename a playlist. The name is trimmed; an empty name does nothing.
+    /// Rename a playlist. The name is trimmed. An empty name does nothing.
     PlaylistRename {
         id: String,
         name: String,

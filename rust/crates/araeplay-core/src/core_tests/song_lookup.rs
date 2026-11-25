@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Play, append, and play next by song id. A song that the library cache lacks comes from the server. The order and the start row
-//! of the request hold.
+//! of the request stay the same.
 
 use super::{Harness, group_song};
 use crate::testing::RecordingTransport;

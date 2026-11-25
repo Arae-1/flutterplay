@@ -126,9 +126,10 @@ impl Core {
         .await
     }
 
-    /// All plays of the history in the order of `sort`. A play shows the song of the library cache when the cache has it, and else the
-    /// copy that the history made at the play. The sort is as the store takes it: the caller applies `effective_sort` for the context
-    /// `History` first (an empty sort is the order by time with the oldest play first).
+    /// Return all plays of the history in the order of `sort`.
+    /// A play shows the song of the library cache when the cache has it. Otherwise it shows the copy that the history made at the play.
+    /// The store uses the sort as given. The caller applies `effective_sort` for the context `History` first.
+    /// An empty sort is the order by time, with the oldest play first.
     pub async fn play_history(&self, sort: SortSpec) -> Result<Vec<PlayHistoryEntry>, CoreError> {
         let server = self.server()?;
         self.on_runtime(async move {
@@ -140,8 +141,9 @@ impl Core {
         .await
     }
 
-    /// The statistics of the plays between two times (milliseconds since 1 January 1970). A bound of 0 or less means no bound. `limit`
-    /// is the length of each top list. The UI makes the bounds, because the period starts at midnight of the local day.
+    /// Return the statistics of the plays between two times, in milliseconds since 1 January 1970.
+    /// A bound of 0 or less means no bound. `limit` is the length of each top list.
+    /// The UI makes the bounds. The period starts at midnight of the local day.
     pub async fn listening_stats(
         &self,
         since_ms: i64,
@@ -158,8 +160,9 @@ impl Core {
         .await
     }
 
-    /// The album list of one kind (`recent`, `frequent`, `newest`, `random`) as the cache holds it. In offline mode the list has only
-    /// the albums that are ready offline. An empty kind gives an empty list.
+    /// Return the album list of one kind (`recent`, `frequent`, `newest`, `random`) as the cache holds it.
+    /// In offline mode, the list has only the albums that are ready offline.
+    /// An empty kind gives an empty list.
     pub async fn home_albums(&self, kind: String) -> Result<HomeAlbums, CoreError> {
         let server = self.server()?;
         let offline = is_offline(&server);
@@ -175,9 +178,10 @@ impl Core {
         .await
     }
 
-    /// Ask the server for the list of a kind and keep it in the cache. The answer is `None` when no request is needed: in offline mode,
-    /// or when the cached list is younger than the lifetime of the kind and `force` is false. The call does not raise
-    /// `Update::LibraryChanged`. The caller shows the answer.
+    /// Ask the server for the list of a kind. Keep the list in the cache.
+    /// The answer is `None` when no request is needed. That is the case in offline mode.
+    /// It is also the case when the cached list is younger than the lifetime of the kind, and `force` is false.
+    /// The call does not raise `Update::LibraryChanged`. The caller shows the answer.
     pub async fn refresh_home_albums(
         &self,
         kind: String,
@@ -217,8 +221,9 @@ impl Core {
         .await
     }
 
-    /// The cached information about an artist, and the similar artists that the library has. In offline mode the similar artists are
-    /// only the ones that are ready offline. Nothing is stored for the artist: the view is empty (`stored.is_stored()` is false).
+    /// Return the cached information about an artist, and the similar artists that the library has.
+    /// In offline mode, the similar artists are only the ones that are ready offline.
+    /// Nothing is stored for the artist. The view is empty, and `stored.is_stored()` is false.
     pub async fn artist_info(&self, artist_id: String) -> Result<ArtistInfoView, CoreError> {
         let server = self.server()?;
         let offline = is_offline(&server);
@@ -231,9 +236,11 @@ impl Core {
         .await
     }
 
-    /// Ask the server for the information about an artist and keep it in the cache. The answer is the view after the write, as the
-    /// page shows it. It is `None` when no request is needed: in offline mode, or when the cache holds an answer that is younger than
-    /// `ARTIST_INFO_LIFETIME_MS`. Navidrome may ask outside services, so the caller asks only when the user allowed it.
+    /// Ask the server for the information about an artist. Keep the answer in the cache.
+    /// The answer is the view after the write, as the page shows it.
+    /// The answer is `None` when no request is needed. That is the case in offline mode.
+    /// It is also the case when the cache holds an answer that is younger than `ARTIST_INFO_LIFETIME_MS`.
+    /// Navidrome can ask outside services. So the caller asks only when the user allowed it.
     pub async fn refresh_artist_info(
         &self,
         artist_id: String,
@@ -259,7 +266,7 @@ impl Core {
                 .subsonic
                 .get_artist_info(&artist_id, ARTIST_INFO_SIMILAR_COUNT)
                 .await?;
-            // The page shows what the cache holds after the write, so an old answer and a new answer show the same way.
+            // The page shows what the cache holds after the write. So an old answer and a new answer show in the same way.
             let view = server
                 .library
                 .run(move |store| {
@@ -272,9 +279,10 @@ impl Core {
         .await
     }
 
-    /// The songs with the ids, for the places that have bare ids (a shared queue, a link). The cache answers first. The server answers
-    /// for the ids that the cache lacks, at most 4 calls at the same time. Empty and double ids are left out. Without a server every id
-    /// is missing. The memory of the missing ids belongs to the caller.
+    /// Return the songs with the ids. The places that have bare ids use this, for example a shared queue or a link.
+    /// The cache answers first. The server answers for the ids that the cache lacks, with at most 4 calls at the same time.
+    /// Empty ids and double ids are left out. Without a server, every id is missing.
+    /// The caller keeps the memory of the missing ids.
     pub async fn song_details(&self, ids: Vec<String>) -> Result<SongDetails, CoreError> {
         let mut wanted: Vec<String> = Vec::new();
         for id in ids {
@@ -320,10 +328,13 @@ impl Core {
         .await
     }
 
-    /// Look up the ids of a shared queue or playlist (C++ `QueueSharing`). The cache answers first. The server answers for the ids that
-    /// the cache lacks: at most `SHARE_MAX_LOOKUPS` requests, `SHARE_MAX_PARALLEL` at the same time. A request that says "not found" counts
-    /// as a failure; after `SHARE_MAX_FAILURES_IN_ROW` of them in a row, and in offline mode, the lookup stops asking. The ids that were
-    /// not asked are not found. A failure of the connection ends the whole lookup with an error. Without a server the call fails.
+    /// Look up the ids of a shared queue or playlist (C++ `QueueSharing`). The cache answers first.
+    /// The server answers for the ids that the cache lacks. At most `SHARE_MAX_LOOKUPS` requests run.
+    /// At most `SHARE_MAX_PARALLEL` requests run at the same time.
+    /// A request that says "not found" counts as a failure.
+    /// After `SHARE_MAX_FAILURES_IN_ROW` such failures in a row, the lookup stops asking. In offline mode, the lookup also stops.
+    /// The ids that were not asked are not found. A failure of the connection ends the whole lookup with an error.
+    /// Without a server, the call fails.
     pub async fn share_lookup(&self, ids: Vec<String>) -> Result<ShareLookup, CoreError> {
         let mut wanted: Vec<String> = Vec::new();
         for id in ids {
@@ -389,10 +400,11 @@ impl Core {
         .await
     }
 
-    /// Search for artists, albums, and songs, at most 30 of each kind. An empty text gives an empty result.
-    /// Online the server answers, and the songs keep the order of the server: the caller sorts them with `araeplay_store::sort_songs`
-    /// when the sort changes, without a new request. In offline mode the library cache answers, with only the items that are ready
-    /// offline, and `song_sort` decides which 30 songs come first.
+    /// Search for artists, albums, and songs. Each kind gives at most 30 results. An empty text gives an empty result.
+    /// Online, the server answers. The songs keep the order of the server.
+    /// The caller sorts them with `araeplay_store::sort_songs` when the sort changes. No new request is needed for that.
+    /// In offline mode, the library cache answers. It has only the items that are ready offline.
+    /// `song_sort` decides which 30 songs come first.
     pub async fn search(
         &self,
         text: String,
@@ -441,7 +453,7 @@ impl Core {
         .await
     }
 
-    /// Read the bookmarks of the user from the server. Not possible in offline mode.
+    /// Read the bookmarks of the user from the server. This is not possible in offline mode.
     pub async fn bookmarks(&self) -> Result<Vec<Bookmark>, CoreError> {
         let server = self.server()?;
         if server
@@ -455,7 +467,7 @@ impl Core {
             .await
     }
 
-    /// Read the internet radio stations from the server. Not possible in offline mode.
+    /// Read the internet radio stations from the server. This is not possible in offline mode.
     pub async fn radio_stations(&self) -> Result<Vec<InternetRadioStation>, CoreError> {
         let server = self.server()?;
         if server
@@ -469,9 +481,10 @@ impl Core {
             .await
     }
 
-    /// The image data of a cover (the bytes as the server sent them). A size of 0 asks for the original size. The core keeps the images
-    /// in a cache directory, and it reads the offline file of the cover first, unless `use_offline_file` is false.
-    /// A caller that finds that the offline file is no image asks again with `use_offline_file` false.
+    /// Return the image data of a cover, as the server sent the bytes. A size of 0 asks for the original size.
+    /// The core keeps the images in a cache directory.
+    /// The core reads the offline file of the cover first. It skips that file when `use_offline_file` is false.
+    /// A caller that finds that the offline file is no image asks again with `use_offline_file` set to false.
     pub async fn cover_art(
         &self,
         cover_art_id: String,
@@ -489,9 +502,9 @@ impl Core {
         .await
     }
 
-    /// The path of a file that has the cover now: the offline file, else the file of the cache for the size. `None` when there is
-    /// none. The call asks the disk.
-    /// The path of the cache file of a cover for a size: the file that `cover_art_file` finds. `None` without a server.
+    /// Return the path of a file that has the cover now: the offline file, or else the cache file for the size.
+    /// Return `None` when there is none. The call asks the disk.
+    /// Return the path of the cache file of a cover for a size. This is the file that `cover_art_file` finds. Return `None` without a server.
     pub fn cover_cache_path(&self, cover_art_id: &str, size: i32) -> Option<String> {
         let server = self.current_server()?;
         Some(
@@ -519,8 +532,8 @@ impl Core {
         .flatten()
     }
 
-    /// The path of the offline file of a cover, when the offline cache holds one. `cover_art` reads that file first. `None` when there is
-    /// none. The call asks the disk.
+    /// Return the path of the offline file of a cover. Return `None` when the offline cache holds no file.
+    /// `cover_art` reads that file first. The call asks the disk.
     pub async fn cover_art_offline_file(&self, cover_art_id: String) -> Option<String> {
         let server = self.current_server()?;
         self.on_runtime(async move {
@@ -576,8 +589,8 @@ impl Core {
     }
 }
 
-/// How long a cached list of the Home page stays current. The plays change while the user listens. New albums come with a scan. The
-/// random list changes only when the user asks.
+/// How long a cached list of the Home page stays current. The plays change while the user listens. New albums come with a scan.
+/// The random list changes only when the user asks.
 pub fn home_list_lifetime_ms(kind: &str) -> i64 {
     const MINUTE: i64 = 60_000;
     match kind {
@@ -625,7 +638,8 @@ fn read_home_list(store: &mut LibraryStore, kind: &str, offline: bool) -> StoreR
     })
 }
 
-/// The stored answer for an artist and the similar artists of the library. A similar artist that the library does not have is left out.
+/// Return the stored answer for an artist, and the similar artists of the library.
+/// A similar artist that the library does not have is left out.
 fn read_artist_view(
     store: &mut LibraryStore,
     artist_id: &str,
@@ -658,8 +672,8 @@ pub const SHARE_MAX_PARALLEL: usize = 6;
 /// The number of answers in a row that say "not found" (an API error) after which a share lookup stops asking.
 pub const SHARE_MAX_FAILURES_IN_ROW: usize = 20;
 
-/// Ask the server for each song id, at most `MAX_PARALLEL_SONG_REQUESTS` calls at the same time. Each id comes back with the song, or with
-/// `None` when the server gave no song for it.
+/// Ask the server for each song id. At most `MAX_PARALLEL_SONG_REQUESTS` calls run at the same time.
+/// Each id returns the song. It returns `None` when the server gave no song for it.
 pub(crate) async fn fetch_songs(
     subsonic: &SubsonicClient,
     ids: Vec<String>,

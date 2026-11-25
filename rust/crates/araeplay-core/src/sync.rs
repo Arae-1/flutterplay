@@ -90,7 +90,7 @@ impl LibrarySync {
         (self.emit)(SyncEvent::LibraryChanged);
     }
 
-    /// Run the sync and report the end. The task that runs this can be aborted at any await.
+    /// Run the sync and report the end. The task that runs this can be aborted at any await point.
     pub(crate) async fn run(self, force: bool) {
         match self.sync(force).await {
             Ok(synced_at) => (self.emit)(SyncEvent::Finished { synced_at }),
@@ -205,7 +205,7 @@ impl LibrarySync {
                 start,
                 end: start + SONG_PAGE_SIZE,
                 sort: "id".to_owned(),
-                // Without this filter the server also lists the records of files that have gone from the disk.
+                // Without this filter, the server also lists the records of files that have gone from the disk.
                 filters: vec![("missing".to_owned(), "false".to_owned())],
                 ..NativeListRequest::default()
             };
@@ -216,7 +216,7 @@ impl LibrarySync {
                 total = page.total_count;
             }
             received += page.items.len() as i32;
-            // The filter should remove the missing rows. Skip them anyway.
+            // The filter removes the missing rows. Skip them anyway.
             let songs: Vec<Song> = page
                 .items
                 .iter()

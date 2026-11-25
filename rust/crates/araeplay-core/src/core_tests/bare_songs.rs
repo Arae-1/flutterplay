@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The bare songs of the queue (no artist id and no album id) get their data from the server, and the entry changes in place.
+//! The bare songs of the queue have no artist id and no album id. They get their data from the server. The entry changes in place.
 
 use super::*;
 use araeplay_types::Song;
@@ -73,7 +73,7 @@ fn a_song_with_an_artist_id_is_not_asked_for() {
 /// The second entry is bare and the server refuses it. The first entry has its artist and album.
 const FULL_AND_BARE_ENTRIES: &str = r#"{"subsonic-response":{"status":"ok","version":"1.16.1","playQueue":{"current":"s1","position":0,"entry":[{"id":"s1","title":"One","duration":300,"artistId":"ar1","albumId":"al1"},{"id":"s2","title":"Two","duration":200}]}}}"#;
 
-/// True when the last next track of the player is set, false when it is cleared. None before the first call.
+/// True when the player last set a next track. False when it cleared one. None before the first call.
 fn last_next_is_set(calls: &Arc<Mutex<PlayerCalls>>) -> Option<bool> {
     calls
         .lock()
@@ -101,7 +101,7 @@ fn a_song_that_nobody_gives_is_armed_as_next_again_after_the_queue_is_replaced()
         last_next_is_set(&calls) == Some(true)
     });
 
-    // The same songs replace the queue. Nobody gives the bare song, so the core does not ask again. The song must still end its wait.
+    // The same songs replace the queue. Nobody gives the bare song. So the core does not ask again. The song must still end its wait.
     let songs: Vec<Song> = harness.queue.iter().map(|e| e.song.clone()).collect();
     let armed_before = calls.lock().expect("lock").nexts.len();
     harness.core.send(Command::PlaySongs { songs, start: 0 });

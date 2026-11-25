@@ -16,7 +16,7 @@ pub enum ListDiff<T> {
         at: usize,
         count: usize,
     },
-    /// Move `count` rows from `from` so that the first of them ends at `to` (the rule of `QList::move`).
+    /// Move `count` rows from `from`. The first moved row ends at `to`. This is the rule of `QList::move`.
     Move {
         from: usize,
         to: usize,
@@ -29,7 +29,7 @@ pub enum ListDiff<T> {
 }
 
 impl<T> ListDiff<T> {
-    /// Apply the change to a copy of the list. A change outside the list is ignored.
+    /// Apply the change to a copy of the list. The function ignores a change outside the list.
     pub fn apply(self, list: &mut Vec<T>) {
         match self {
             Self::Reset(items) => *list = items,
@@ -52,7 +52,7 @@ impl<T> ListDiff<T> {
 }
 
 impl ListDiff<QueueEntry> {
-    /// The list diff of a queue change. The change of the current flag has none: the player state names the current entry.
+    /// Return the list diff of a queue change. A change of the current flag has no list diff. The player state names the current entry.
     pub fn from_queue(diff: QueueDiff) -> Option<Self> {
         Some(match diff {
             QueueDiff::Reset(entries) => Self::Reset(entries),

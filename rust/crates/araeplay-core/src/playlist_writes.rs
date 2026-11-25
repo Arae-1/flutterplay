@@ -1,10 +1,11 @@
-//! The writes of the playlists on the server, with the cache writes that follow each answer (the C++ class `Playlists`, its calls).
+//! The writes of the playlists on the server. Each write is followed by the cache write for the answer.
+//! It matches the C++ class `Playlists` and its calls.
 //!
-//! Each function makes one call of the server, then writes the library cache, then returns its `PlaylistAnswer`. The core sends the
-//! answer. The events are in order: a failure of a second call comes before the event of the first call. `touched` is true when the
-//! cache changed, so the lists read the cache again before the events.
+//! Each function makes one call to the server. Then it writes the library cache. Then it returns its `PlaylistAnswer`.
+//! The core sends the answer. The events are in order. A failure of a second call comes before the event of the first call.
+//! `touched` is true when the cache changed. So the lists read the cache again before the events.
 //!
-//! The rules of the object (the owner of a playlist, the texts, the fallback names) are not here. The core only makes the calls.
+//! The rules of the object are not here. These are the owner of a playlist, the texts, and the fallback names. The core only makes the calls.
 
 use std::sync::Arc;
 
@@ -45,7 +46,7 @@ pub(crate) struct Writer {
 }
 
 impl Writer {
-    /// Run one job on the cache. None when the core has no cache or the job failed.
+    /// Run one job on the cache. Return `None` when the core has no cache or the job failed.
     async fn write<R: Send + 'static>(
         &self,
         job: impl FnOnce(&mut LibraryStore) -> StoreResult<R> + Send + 'static,
@@ -54,7 +55,7 @@ impl Writer {
     }
 }
 
-/// Create a playlist with the songs. A second call makes it public when the server did not (the C++ order).
+/// Create a playlist with the songs. A second call makes it public when the server did not, which is the C++ order.
 pub(crate) async fn create(
     writer: Writer,
     user_name: String,
@@ -157,7 +158,7 @@ pub(crate) async fn set_public(writer: Writer, id: String, public: bool) -> Play
     PlaylistAnswer::done(event)
 }
 
-/// Add songs at the end of a playlist. The name of the event is the stored name; it is empty when the cache has none.
+/// Add songs at the end of a playlist. The name of the event is the stored name. It is empty when the cache has none.
 pub(crate) async fn add_songs(writer: Writer, id: String, song_ids: Vec<String>) -> PlaylistAnswer {
     if let Err(error) = writer
         .client
@@ -216,8 +217,9 @@ pub(crate) async fn remove_at(writer: Writer, id: String, row: usize) -> Playlis
     PlaylistAnswer::done(PlaylistEvent::SongRemoved { id: event_id, name })
 }
 
-/// Move a song in a playlist. The cache changes first, then the server gets the whole list. A failure gives only the error: the cache
-/// keeps the new order (the C++ `moveSong`). No event is sent for a move that works.
+/// Move a song in a playlist. The cache changes first. Then the server gets the whole list.
+/// A failure gives only the error. The cache keeps the new order (the C++ `moveSong`).
+/// No event is sent for a move that works.
 pub(crate) async fn move_song(
     writer: Writer,
     id: String,
@@ -249,7 +251,7 @@ pub(crate) async fn move_song(
     answer
 }
 
-/// Delete a playlist on the server and in the cache. The event has the stored name; it is empty when the cache has none.
+/// Delete a playlist on the server and in the cache. The event has the stored name. It is empty when the cache has none.
 pub(crate) async fn delete(writer: Writer, id: String) -> PlaylistAnswer {
     if let Err(error) = writer.client.delete_playlist(&id).await {
         return PlaylistAnswer::failed(error);

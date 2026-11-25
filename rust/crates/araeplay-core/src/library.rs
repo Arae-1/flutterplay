@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The library cache. One thread owns the one connection, so the sync, the queries, and the write queue use the same jobs queue.
+//! The library cache. One thread owns the one connection. The sync, the queries, and the write queue use the same jobs queue.
 
 use std::sync::Arc;
 
@@ -36,7 +36,7 @@ impl LibraryDb {
             .map_err(storage_error)
     }
 
-    /// Run a short job and wait for it on the calling thread. Only for one indexed read, where the order against later commands matters.
+    /// Run a short job and wait for it on the calling thread. Use it only for one indexed read, when the order against later commands matters.
     pub(crate) fn run_now<R: Send + 'static>(
         &self,
         job: impl FnOnce(&mut LibraryStore) -> StoreResult<R> + Send + 'static,

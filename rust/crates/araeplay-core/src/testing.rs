@@ -25,7 +25,7 @@ pub(crate) struct RecordingTransport {
     statuses: Mutex<HashMap<String, u16>>,
     /// The address of the answer for an endpoint. An endpoint without an entry gets the address of the request.
     answer_urls: Mutex<HashMap<String, araeplay_api::Url>>,
-    /// The bodies for the requests of an endpoint whose arguments contain a text: (endpoint, text, body). They win over `routes`.
+    /// The bodies for the requests of an endpoint whose arguments contain a text: (endpoint, text, body). They take priority over `routes`.
     matching: Mutex<Vec<(String, String, String)>>,
 }
 
@@ -59,7 +59,7 @@ impl RecordingTransport {
             .insert(endpoint.to_owned(), body.to_owned());
     }
 
-    /// Answer the requests of an endpoint whose arguments contain `text` with a body. Such a route wins over `route`.
+    /// Answer the requests of an endpoint whose arguments contain `text` with a body. Such a route takes priority over `route`.
     pub(crate) fn route_matching(&self, endpoint: &str, text: &str, body: &str) {
         self.matching.lock().expect("lock").push((
             endpoint.to_owned(),

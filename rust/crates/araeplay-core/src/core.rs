@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! `Core` and its actor. One task owns the session, the sync, and the playback controller. It reads one channel of messages:
-//! commands, events of the player, and results of background tasks. A result carries the run number of the attempt that started it,
-//! and the actor drops a result of an old run (`m_connectRun` and `m_run` of the C++ code).
+//! commands, events of the player, and results of background tasks. A result carries the run number of the attempt that started it.
+//! The actor drops a result of an old run (`m_connectRun` and `m_run` of the C++ code).
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
@@ -81,9 +81,9 @@ const QUEUE_WRITE_INTERVALS: [i32; 5] = [5, 10, 15, 30, 60];
 /// The shortest time between two player updates: at most 20 a second.
 const PLAYER_UPDATE_INTERVAL: Duration = Duration::from_millis(50);
 
-/// True when the play state, the loading state, or the current entry changed since the last update that was sent. Such a change
-/// is sent at once. Otherwise a play and a pause within one interval would leave no trace, and the view would keep a playing state
-/// that the core does not have.
+/// True when the play state, the loading state, or the current entry changed since the last update the core sent.
+/// Such a change goes out at once. Otherwise a play and a pause within one interval would leave no trace.
+/// The view would then keep a playing state that the core does not have.
 fn is_player_transition(sent: &PlayerState, state: &PlayerState) -> bool {
     sent.playing != state.playing
         || sent.loading != state.loading
@@ -106,9 +106,9 @@ struct Inner {
     command_gate: Mutex<u64>,
     handle: Handle,
     shared: Arc<Shared>,
-    /// The clock of the sleep timer. A start command takes its time here, when the call is made.
+    /// The clock of the sleep timer. A start command takes its time here, at the moment of the call.
     sleep_clock: TrackerClockHandle,
-    /// The clock of the play tracker. A play or pause command takes its time here, when the call is made.
+    /// The clock of the play tracker. A play or pause command takes its time here, at the moment of the call.
     tracker_clock: TrackerClockHandle,
     runtime: Mutex<Option<Runtime>>,
 }
@@ -189,7 +189,7 @@ impl Shared {
         self.lookup_on_lrclib.load(Ordering::Relaxed)
     }
 
-    /// Change the setting. The cache of the lyrics forgets its entries: a "none" is not true when lrclib.net can answer.
+    /// Change the setting. The lyrics cache forgets its entries. A "none" entry is no longer true when lrclib.net can answer.
     fn set_lookup_on_lrclib(&self, enabled: bool) {
         if self.lookup_on_lrclib.swap(enabled, Ordering::Relaxed) != enabled
             && let Some(server) = self.get()
@@ -255,7 +255,7 @@ impl Core {
         controller.set_seek_url_provider(Some(Box::new(move |song, offset_seconds| {
             provider.seek_url(song, offset_seconds)
         })));
-        // The queue keeps all songs. The songs that cannot play now are skipped.
+        // The queue keeps all songs. It skips the songs that cannot play now.
         let provider = Arc::clone(&shared);
         controller.mutate_queue(|queue| {
             queue.set_playable_filter(Some(Box::new(move |song| provider.is_playable(song))));
@@ -267,7 +267,7 @@ impl Core {
                 .map(|transport| Arc::new(transport) as Arc<dyn HttpTransport>)
                 .map_err(CoreError::from),
         };
-        // The client of lrclib.net has its own wrapper of the transport: it shares nothing with the API of the server.
+        // The client of lrclib.net has its own transport wrapper. It shares nothing with the API of the server.
         let lrclib = raw_transport.as_ref().ok().map(|transport| {
             Arc::new(LrclibClient::with_address(
                 Arc::clone(transport),
@@ -563,8 +563,8 @@ impl Core {
         )
     }
 
-    /// Like `start`, with a play tracker that counts the song time `factor` times faster than the real time. A song counts as
-    /// a play after a short real time then. The function exists only in the tests.
+    /// Like `start`, with a play tracker. The tracker counts the song time `factor` times faster than the real time.
+    /// A song then counts as a play after a short real time. The function exists only in the tests.
     ///
     /// # Panics
     /// Panics when the operating system cannot start the threads of the runtime.
@@ -581,8 +581,9 @@ impl Core {
         Self::start(config, platform)
     }
 
-    /// Stop the sends of the write queue, and wait for the plays that are in flight. The wait ends after 2 seconds at most. The core
-    /// keeps running, and the queue of the play is not written (`Scrobbler::shutdown` of the C++ class). Wait for the answer.
+    /// Stop the sends of the write queue. Wait for the plays that are in flight. The wait ends after 2 seconds at most.
+    /// The core keeps running. The queue of the play is not written (`Scrobbler::shutdown` of the C++ class).
+    /// Wait for the answer.
     pub async fn wait_for_scrobbles(&self) {
         let (done, finished) = oneshot::channel();
         if self
@@ -596,8 +597,9 @@ impl Core {
         }
     }
 
-    /// Prepare the end of the program. The core writes the play queue at once, stops the retries of the write queue, and waits for the
-    /// plays that are in flight. Each wait ends after 2 seconds. Call this before the core goes away, and wait for the answer.
+    /// Prepare the end of the program. The core writes the play queue at once.
+    /// It stops the retries of the write queue. It waits for the plays that are in flight.
+    /// Each wait ends after 2 seconds. Call this before the core goes away, and wait for the answer.
     pub async fn shutdown(&self) {
         let (done, finished) = oneshot::channel();
         if self.inner.commands.send(Msg::Shutdown(done)).is_ok() {
@@ -606,9 +608,9 @@ impl Core {
         }
     }
 
-    /// Start a group and wait for the state of the new group, at most 2 seconds. The answer is `None` when the group does not start, or
-    /// when the actor does not answer in time. After a timeout the device sends a leave: the actor handles the leave after the start, so no
-    /// group stays behind.
+    /// Start a group. Wait for the state of the new group, at most 2 seconds.
+    /// The answer is `None` when the group does not start, or when the actor does not answer in time.
+    /// After a timeout, the device sends a leave. The actor handles the leave after the start. So no group stays behind.
     pub fn host_group_now(
         &self,
         group_name: &str,
@@ -636,7 +638,7 @@ impl Core {
         }
     }
 
-    /// One-way input. Returns the command id acknowledged by `Update::CommandDone`. It never blocks and never returns state.
+    /// One-way input. Return the command id that `Update::CommandDone` acknowledges. It never blocks and never returns state.
     pub fn send(&self, command: Command) -> CommandId {
         // Apply the lookup setting at once, as the C++ setter does. A lookup that starts after this call gets the new setting.
         // The actor can handle the command later.
@@ -697,7 +699,7 @@ struct Server {
     library: Option<Arc<LibraryDb>>,
     /// The write queue and the plays of the server. They exist after `install`.
     scrobble: Option<Arc<ScrobbleTarget>>,
-    /// The server was just set up by the user (a connect). The saved server at the start is not fresh.
+    /// The user just set up the server (a connect). The saved server at the start is not fresh.
     fresh: bool,
 }
 
@@ -895,7 +897,7 @@ enum Msg {
         epoch: u64,
         export: PlaylistExport,
     },
-    /// A mark was refused. The failure holds the value from before.
+    /// The server refused a mark. The failure holds the value from before.
     MarkFailed {
         epoch: u64,
         failure: MarkFailure,
@@ -1060,8 +1062,8 @@ fn sample_probe_songs(pool: &Mutex<Vec<SongInfo>>, count: usize) -> Vec<SongInfo
     samples
 }
 
-/// Look up a probe song on the own server. Only an answer of the server that the song is not there says that the group has
-/// another server. A network error or a refused login says nothing about the songs.
+/// Look up a probe song on the own server. Only an answer that the song is not there shows that the group has another server.
+/// A network error or a refused login says nothing about the songs.
 fn check_probe_song(
     shared: &Shared,
     handle: &Handle,
@@ -1146,14 +1148,14 @@ struct Actor {
     /// Changes when a connect attempt starts or ends. A result of an old attempt does nothing.
     connect_run: u64,
     server: Option<Server>,
-    /// Changes when a server is set up or discarded.
+    /// The number changes each time the user sets up or discards a server.
     epoch: u64,
     sync_run: u64,
     sync_running: bool,
     sync_task: Option<JoinHandle<()>>,
     revision: u64,
 
-    /// The controller is shared with the group (see `group_control`). Lock it for one statement at a time.
+    /// The group shares the controller (see `group_control`). Lock it for one statement at a time.
     controller: SharedController,
     /// `None` when the platform gives no group.
     group: Option<GroupPlayback<GroupClock>>,
@@ -1179,14 +1181,14 @@ struct Actor {
     player_sent_at: Option<Instant>,
     player_pending: bool,
 
-    /// `None` when the transport cannot start. Then no server can be set up.
+    /// `None` when the transport cannot start. Then the core cannot set up a server.
     offline: Option<Arc<OfflineMode>>,
     offline_sent: Option<OfflineState>,
     /// The manager of the offline files and its downloader. It lives as long as the core, and it serves the set-up server.
     downloads: Option<Arc<OfflineManager>>,
     downloads_sent: Option<DownloadsState>,
     downloads_revision: u64,
-    /// The last pin that the user asked for while no folder was chosen. Only the last request is kept.
+    /// The last pin that the user asked for while no folder was chosen. The core keeps only the last request.
     pending_pin: Option<PinRequest>,
     move_progress: MoveProgress,
     async_runtime: Arc<dyn AsyncRuntime>,
@@ -1218,7 +1220,7 @@ struct Actor {
     sleep_restore: Option<JoinHandle<()>>,
     sleep_restore_run: u64,
 
-    /// The sync of the play queue with the server. It exists while a server is set up.
+    /// The sync of the play queue with the server. It exists while the core has a set-up server.
     queue_sync: Option<PlayQueueSync>,
     sync_timers: SyncTimers,
     restore_queue: bool,
@@ -1236,7 +1238,7 @@ struct Actor {
     notify_timer: Option<JoinHandle<()>>,
     notify_pending: bool,
     notify_run: u64,
-    /// Changes with each request of similar songs. The answer of an older request is dropped.
+    /// Changes with each request of similar songs. The core drops the answer of an older request.
     similar_run: u64,
     /// The lookups of the songs that the queue lacks the data of (see `queue_filler`).
     queue_filler: QueueFiller,
@@ -1337,7 +1339,7 @@ impl Actor {
     /// unless `flush_player` is true (command completion).
     fn publish(&mut self, flush_player: bool) {
         self.drain_controller_events();
-        // The events of a play or pause command are drained now. Later events have no request time.
+        // The core drains the events of a play or pause command now. Later events have no request time.
         self.transport_ms = None;
         self.run_sync_outputs();
         self.run_scrobble_actions();
@@ -1525,16 +1527,16 @@ impl Actor {
         });
     }
 
-    /// While the device is in a group, or joins one, the offline mode counts no failure and never switches by itself. It refuses
-    /// the manual offline mode.
+    /// While the device is in a group, or joins one, the offline mode counts no failure and never switches by itself.
+    /// It refuses the manual offline mode.
     fn follow_group_in_offline_mode(&self) {
         if let (Some(group), Some(offline)) = (&self.group, &self.offline) {
             offline.set_group_active(group.in_group() || group.is_joining());
         }
     }
 
-    /// The timer for the end of a song needs the queue of the device, so it ends when a group starts. A device that cannot control
-    /// the group cannot pause it, so it cannot start a timer for a time.
+    /// The timer for the end of a song needs the queue of the device. So the timer ends when a group starts.
+    /// A device that cannot control the group cannot pause it. So it cannot start a timer for a time.
     fn follow_group_in_sleep_timer(&mut self) {
         if let Some(group) = &self.group {
             self.sleep
@@ -1639,7 +1641,7 @@ impl Actor {
         }
     }
 
-    /// Remove a pin. A pin that waits for the choice of the folder is dropped.
+    /// Remove a pin. The core drops a pin that waits for the choice of the folder.
     fn unpin(&mut self, kind: PinKind, item_id: &str) {
         let Some(downloads) = &self.downloads else {
             return;
@@ -1654,7 +1656,7 @@ impl Actor {
         downloads.unpin(kind, item_id);
     }
 
-    /// The settings as the UI stores them. The default folder is stored as an empty text.
+    /// The settings as the UI stores them. The UI stores the default folder as an empty text.
     fn stored_settings(settings: &OfflineSettings) -> StoredOfflineSettings {
         StoredOfflineSettings {
             storage_directory: settings.storage_directory.clone(),
@@ -1663,8 +1665,8 @@ impl Actor {
         }
     }
 
-    /// The user chose a folder. Before the first choice the core checks the folder, stores it, and starts the sync. Then the pin that
-    /// waited starts.
+    /// The user chose a folder. Before the first choice, the core checks the folder, stores it, and starts the sync.
+    /// Then the pin that waited starts.
     fn confirm_folder(&mut self, directory: &str) {
         let Some(downloads) = self.downloads.clone() else {
             return;
@@ -1789,9 +1791,9 @@ impl Actor {
                 continue;
             }
             for event in events {
-                // The controller can clear the flag "stop after the current song" and then change the queue (the index), with both
-                // changes in one batch. The timer must see the flag first, as it does when it is told at once. Else a queue change
-                // of the batch disarms it before the flag ends it.
+                // The controller can clear the flag "stop after the current song", and then change the queue (the index).
+                // Both changes can come in one batch. The timer must see the flag first, as it does when it is told at once.
+                // Otherwise a queue change of the batch disarms the timer before the flag ends it.
                 self.check_stop_flag();
                 self.on_controller_event(event);
             }
@@ -2464,7 +2466,7 @@ impl Actor {
                 answers,
             } if self.resolving == Some(run) => {
                 self.resolving = None;
-                // An answer of another server is dropped.
+                // The actor drops an answer of another server.
                 if epoch == self.epoch {
                     let found = fill_found(&ids, found, answers);
                     self.apply_songs(action, found);
@@ -2578,7 +2580,7 @@ impl Actor {
                 }
                 for event in answer.events {
                     match event {
-                        // The server gave no id: the playlists are read again, as the C++ class does.
+                        // The server gave no id. So the core reads the playlists again, as the C++ class does.
                         Ok(PlaylistEvent::Created { id, name }) if id.is_empty() => {
                             self.refresh(false);
                             self.send(Update::PlaylistDone(PlaylistEvent::Created { id, name }));
@@ -2616,7 +2618,7 @@ impl Actor {
                 self.sleep.on_restore_timeout();
             }
             Msg::WentOnline => {
-                // The stored queue could not be read at the start. The queue that the user made in the meantime wins.
+                // The core could not read the stored queue at the start. The queue that the user made in the meantime wins.
                 if self.restore_queue
                     && let Some(sync) = self.queue_sync.as_mut().filter(|sync| !sync.is_enabled())
                 {
@@ -2811,8 +2813,8 @@ impl Actor {
                     // The offline mode refuses the manual mode while the device is in a group: the state stays as it is.
                     offline.set_manual_offline(manual);
                 }
-                // The answer of the offline mode comes later as a message. The next command can come first, so the
-                // change applies here at once, as the C++ class does.
+                // The answer of the offline mode comes later, as a message. The next command can come first.
+                // So the change applies here at once, as the C++ class does.
                 self.offline_changed();
             }
             Command::SignInAgain => {
@@ -3104,7 +3106,7 @@ impl Actor {
             Command::PlayBookmark { song, position_ms } => self.play_bookmark(*song, position_ms),
             Command::PlaySimilar { id, seed } => self.play_similar(id, seed),
             // The view shows a sleep timer command at once. So each command gets an answer with the state, even when the state
-            // did not change (a refused command): `sleep_sent` is cleared to send it.
+            // did not change (a refused command). The core clears `sleep_sent` to send it.
             Command::StartSleepTimer { .. } | Command::ToggleSleepTimer => {
                 self.sleep_command(command, self.sleep_clock.monotonic_ms());
             }
@@ -3232,9 +3234,10 @@ impl Actor {
         ids.iter().map(|id| found.get(id).cloned()).collect()
     }
 
-    /// Start a command that gives its songs by id. The cache answers first. The ids that the cache lacks go to the server, at most 4
-    /// calls at the same time. Offline or without a server the ids that the cache lacks are dropped. A lookup holds the later commands
-    /// until it ends (see `handle_message`).
+    /// Start a command that gives its songs by id. The cache answers first.
+    /// The ids that the cache lacks go to the server, with at most 4 calls at the same time.
+    /// Offline, or without a server, the core drops the ids that the cache lacks.
+    /// A lookup holds the later commands until it ends (see `handle_message`).
     fn start_songs(&mut self, id: CommandId, action: SongsAction, ids: Vec<String>) {
         let found = self.cached_songs(&ids);
         let mut seen = HashSet::new();
@@ -3301,8 +3304,8 @@ impl Actor {
         }
     }
 
-    /// Apply a command to its songs. An id without a song is left out, and the start row moves back by the songs that are left out
-    /// before it (the row counts the ids, the play counts the songs).
+    /// Apply a command to its songs. An id without a song is left out.
+    /// The start row moves back by the songs that are left out before it. The row counts the ids. The play counts the songs.
     fn apply_songs(&mut self, action: SongsAction, found: Vec<Option<Song>>) {
         let mut songs = Vec::new();
         let mut new_start = 0;
@@ -3370,7 +3373,7 @@ impl Actor {
             self.session.error = Some(CoreError::new(ErrorCode::AppDatabaseOpenFailed, detail));
             return;
         }
-        // One profile is supported in the interface for now.
+        // The interface supports one profile for now.
         let Some(profile) = self
             .profiles
             .profiles()
@@ -3690,8 +3693,9 @@ impl Actor {
         self.import_old_plays(writes, server.profile.id.clone());
     }
 
-    /// A mark takes effect at once: the copies in the play queue change. The write queue changes the library cache and sends the
-    /// call, or keeps it for the server (offline, or no connection). When the server refuses the call, the earlier value comes back.
+    /// A mark takes effect at once. The copies in the play queue change.
+    /// The write queue changes the library cache. It sends the call, or it keeps the call for the server (offline, or no connection).
+    /// When the server refuses the call, the earlier value comes back.
     fn set_starred(&mut self, kind: ItemKind, id: String, starred: bool) {
         let Some(target) = self.scrobble_target().filter(|_| !id.is_empty()) else {
             return;
@@ -3884,8 +3888,9 @@ impl Actor {
         });
     }
 
-    /// The checks of a radio station that the user made: the name and the stream address are needed, and a home page address must be
-    /// valid when it is not empty. The result holds the values that go to the server. A failed check sends a notice.
+    /// Check a radio station that the user made. The name and the stream address are needed.
+    /// A home page address must be valid when it is not empty. The result holds the values that go to the server.
+    /// A failed check sends a notice.
     fn checked_station(
         &self,
         name: &str,
@@ -3911,7 +3916,7 @@ impl Actor {
         Some((name, stream_url, home_page_url))
     }
 
-    /// The writer of a playlist call. None without a server, without a cache, or offline (the notice of the offline mode is sent).
+    /// The writer of a playlist call. None without a server, without a cache, or offline (the core sends the notice of the offline mode).
     fn playlist_writer(&self) -> Option<playlist_writes::Writer> {
         let library = self.server.as_ref()?.library.clone()?;
         let client = self.client_for_write()?;
@@ -4152,8 +4157,8 @@ impl Actor {
         self.controller.lock().play_songs(vec![song], 0);
     }
 
-    /// The bare songs of the queue get their data (`queue_filler`). Called after each change of the rows, as the queue does
-    /// its `contentChanged`. Without a server every song is missing.
+    /// The bare songs of the queue get their data (`queue_filler`). Call this after each change of the rows, as the queue does for its `contentChanged`.
+    /// Without a server, every song is missing.
     fn request_bare_songs(&mut self) {
         let ids = bare_song_ids(self.controller.lock().queue());
         let Begin { requested, missing } = self.queue_filler.begin(ids);
@@ -4199,13 +4204,13 @@ impl Actor {
                 });
             });
         }
-        // The fill ended. A song that the library does not know stays bare, and the next song is armed now.
+        // The fill ended. A song that the library does not know stays bare. The core arms the next song now.
         self.controller.lock().settle_bare_songs(requested);
     }
 
     /// "Play similar": ask the server for the songs that are like `id`. The answer replaces the queue (see `similar_queue`).
-    /// The check of the client and of the offline mode comes first, like the other requests that write to the server. Offline, the
-    /// notice is `SimilarOffline`.
+    /// The check of the client and of the offline mode comes first. The other requests that write to the server do the same.
+    /// Offline, the notice is `SimilarOffline`.
     fn play_similar(&mut self, id: String, seed: Option<Box<Song>>) {
         if id.is_empty() {
             return;
@@ -4301,7 +4306,7 @@ impl Actor {
         }
     }
 
-    /// Start the sync of the play queue for the server that is set up. The queue comes back from the server, or from the local copy.
+    /// Start the sync of the play queue for the set-up server. The queue comes back from the server, or from the local copy.
     fn start_queue_sync(&mut self) {
         let mut sync = PlayQueueSync::new(PlayQueueSyncTiming {
             position_interval_ms: self.queue_write_interval * 1000,
@@ -4371,7 +4376,7 @@ impl Actor {
         });
     }
 
-    /// The server wins when it answers. When it cannot be read, the queue comes from the local copy.
+    /// The server wins when it answers. When the read fails, the queue comes from the local copy.
     fn read_local_queue(&self) {
         let Some(library) = self
             .server
@@ -4452,9 +4457,8 @@ impl Actor {
         Path::new(&self.data_dir).join("app.sqlite")
     }
 
-    /// Move the plays that an older version stored in `app.sqlite` into the write queue. A play stays in the old store until the
-    /// queue has it. A stop between the two steps gives the play twice to the queue at the next start, and the queue keeps one play
-    /// for a song and a time.
+    /// Move the plays that an older version stored in `app.sqlite` into the write queue. A play stays in the old store until the queue has it.
+    /// A stop between the two steps gives the play twice to the queue at the next start. The queue then keeps one play for a song and a time.
     fn import_old_plays(&self, writes: Arc<WriteQueue>, profile_id: String) {
         let (path, commands, epoch) = (self.app_database(), self.commands.clone(), self.epoch);
         self.handle.spawn_blocking(move || {
@@ -4579,8 +4583,8 @@ impl Actor {
         self.session.sync_total = -1;
     }
 
-    /// The lists of the offline mode show only the songs that are ready. They read again when the set changes: at most once in
-    /// `LIBRARY_NOTIFY_DELAY`, and only in offline mode.
+    /// The lists of the offline mode show only the songs that are ready. They read again when the set changes.
+    /// They read at most once in `LIBRARY_NOTIFY_DELAY`, and only in offline mode.
     fn request_library_notify(&mut self) {
         if self
             .offline

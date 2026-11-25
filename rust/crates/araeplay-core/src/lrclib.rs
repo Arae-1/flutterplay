@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Client for the service lrclib.net (`GET /api/get`).
 //!
-//! Privacy: the client has its own transport wrapper. It never sends the address, the credentials, or a token of the Navidrome
-//! server. A request holds only the artist, the title, the album, and the length of the song, and the User-Agent. The client does not
-//! follow a redirect: a redirect counts as a failure.
+//! Privacy: the client has its own transport wrapper. It never sends the address, the credentials, or a token of the Navidrome server.
+//! A request holds only the artist, the title, the album, the length of the song, and the User-Agent.
+//! The client does not follow a redirect. A redirect counts as a failure.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -26,8 +26,9 @@ pub(crate) struct LrclibQuery<'a> {
     pub duration_ms: i64,
 }
 
-/// The answer of the service. "Not found" and "failed" differ: a song that has no lyrics is a final answer, and a failed request
-/// (network error, time-out, a redirect, an HTTP error, or an answer that is not valid) may work next time.
+/// The answer of the service. "Not found" and "failed" differ.
+/// A song that has no lyrics gets a final answer. A failed request can work next time.
+/// A failed request has a network error, a time-out, a redirect, an HTTP error, or an answer that is not valid.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum LrclibAnswer {
     Found(Lyrics),
@@ -48,7 +49,7 @@ impl LrclibClient {
     pub(crate) const DEFAULT_BASE_URL: &'static str = "https://lrclib.net";
     pub(crate) const DEFAULT_TIMEOUT: Duration = Duration::from_millis(8000);
 
-    /// A client for the service on the internet. It has its own wrapper of the transport: no gate, no observer of the API.
+    /// A client for the service on the internet. It has its own transport wrapper. It has no gate and no API observer.
     pub(crate) fn new(transport: Arc<dyn HttpTransport>) -> Self {
         Self {
             transport: ApiTransport::new(transport),
@@ -59,8 +60,8 @@ impl LrclibClient {
         }
     }
 
-    /// A client for the service at `address`. `None` is the service on the internet. An address of the configuration is the only
-    /// way to use plain http (a local test server).
+    /// A client for the service at `address`. `None` selects the service on the internet.
+    /// Only an address from the configuration allows plain http, for example a local test server.
     pub(crate) fn with_address(transport: Arc<dyn HttpTransport>, address: Option<&str>) -> Self {
         match address {
             None => Self::new(transport),

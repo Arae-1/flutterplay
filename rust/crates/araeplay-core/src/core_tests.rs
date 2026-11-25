@@ -94,10 +94,10 @@ impl AudioPlayer for SilentPlayer {
     fn set_equalizer(&self, _: Option<EqSettings>) {}
 }
 
-/// What a `RecordingPlayer` was asked to do.
+/// The calls that a `RecordingPlayer` received.
 #[derive(Default)]
 struct PlayerCalls {
-    /// The sink for the events of the player, so that a test can play the part of the engine.
+    /// The sink for the events of the player. A test uses it to play the part of the engine.
     events: Option<Arc<dyn PlayerEvents>>,
     loads: Vec<LoadRequest>,
     equalizers: Vec<Option<EqSettings>>,
@@ -1250,7 +1250,7 @@ fn the_next_song_starts_on_the_second_deck_and_the_first_deck_stops_after_the_fa
     harness.until("the next song is current", |h| {
         h.player.queue_index == Some(1)
     });
-    // The fade ends after its time. Then the first deck is stopped: it loads an empty address.
+    // The fade ends after its time. Then the core stops the first deck, which loads an empty address.
     harness.until("the stop of the first deck", |_| {
         last_load_url(&first).is_empty()
     });
@@ -1267,7 +1267,7 @@ fn a_sleep_timer_counts_down_is_cancelled_and_starts_again_with_the_last_minutes
     let mut harness = Harness::connected(RecordingTransport::ok());
     harness.until("the first state", |h| h.sleep.is_some());
     assert_eq!(sleep_mode(&harness), Some(SleepTimerMode::Off));
-    // A time of 0 minutes is raised to 1 minute.
+    // The time of 0 minutes becomes 1 minute.
     harness.core.send(Command::StartSleepTimer { minutes: 0 });
     harness.until("the timer", |h| {
         h.sleep.is_some_and(|state| {
@@ -1459,7 +1459,7 @@ fn a_refused_bookmark_gives_the_error_and_offline_mode_gives_a_notice() {
     harness.until("the refusal", |h| !h.bookmark_failures.is_empty());
     assert_eq!(harness.bookmark_failures[0].api_code, 70);
     assert_eq!(harness.bookmark_changes, 0);
-    // A negative position is sent as 0.
+    // The core sends a negative position as 0.
     assert!(transport.queries_of("createBookmark")[0].contains("position=0"));
 
     harness.core.send(Command::SetOfflineMode(true));
@@ -1665,7 +1665,7 @@ fn a_radio_station_is_checked_and_then_created_changed_and_deleted_on_the_server
 
     let transport = RecordingTransport::ok();
     let mut harness = Harness::connected(Arc::clone(&transport));
-    // The name and the stream address are needed. The home page address must be valid when it is there.
+    // The name and the stream address are needed. The home page address must be valid when it is not empty.
     for (name, stream, home) in [
         ("  ", "http://radio.example/live", ""),
         ("Radio", "ftp://radio.example/live", ""),
@@ -1961,7 +1961,7 @@ fn a_pin_without_a_folder_waits_and_starts_when_the_folder_is_confirmed() {
     });
     assert!(transport.queries_of("getAlbum").is_empty());
 
-    // Only the last request is kept.
+    // The core keeps only the last request.
     harness.core.send(Command::Pin {
         kind: PinKind::Playlist,
         item_id: "pl1".to_owned(),
@@ -2278,13 +2278,13 @@ fn a_lookup_in_flight_starts_again_when_the_setting_changes() {
             .expect("the task ends")
             .expect("answer");
         if turned_on {
-            // The "none" of the old setting is dropped. The new lookup asks lrclib.net.
+            // The core drops the "none" of the old setting. The new lookup asks lrclib.net.
             assert!(
                 matches!(result, crate::LyricsResult::Found(_)),
                 "{result:?}"
             );
         } else {
-            // The lrclib.net lyrics of the old setting are dropped.
+            // The core drops the lrclib.net lyrics of the old setting.
             assert_eq!(result, crate::LyricsResult::NotFound);
         }
     }
@@ -2345,7 +2345,7 @@ fn store_offline_lyrics(harness: &Harness, song_id: &str, found: bool) {
         Ok(())
     }))
     .expect("the record is stored");
-    // The manager reads the index of the records when a server is set.
+    // The manager reads the index of the records when the core sets a server.
     let downloads = server.downloads.clone().expect("the downloads");
     downloads.set_server(
         Some(server.library.handle()),
@@ -2595,7 +2595,7 @@ fn a_wrong_key_gives_a_failed_join_and_no_group() {
     assert_eq!(pair.host.group.members.len(), 2);
 }
 
-/// Put songs into the library cache of a core, so that the commands with song ids find them.
+/// Put songs into the library cache of a core. The commands with song ids then find them.
 fn fill_library(harness: &Harness, ids: &[&str]) {
     let songs: Vec<araeplay_types::Song> = ids.iter().map(|id| group_song(id)).collect();
     let server = harness.core.current_server().expect("a set-up server");
@@ -3012,7 +3012,7 @@ fn a_group_refuses_the_manual_offline_mode_and_the_offline_mode_ends_the_availab
         port: 0,
     });
     host.until("the group", |h| h.group.in_group);
-    // The manual offline mode is refused in a group.
+    // The core refuses the manual offline mode in a group.
     host.core.send(Command::SetOfflineMode(true));
     let end = Instant::now() + Duration::from_millis(500);
     host.until("the time", |_| Instant::now() >= end);
@@ -3038,8 +3038,8 @@ fn a_group_refuses_the_manual_offline_mode_and_the_offline_mode_ends_the_availab
 }
 
 /// Three connection failures of a server call, each from a refresh. The refresh calls the scan status of the server.
-/// A refresh during a running sync does nothing (the syncs of the connect may still run). So a refresh that did not
-/// reach the server is sent again after the running sync ends, which the next session update shows.
+/// A refresh during a running sync does nothing. The syncs of the connect may still run.
+/// So a refresh that did not reach the server runs again after the running sync ends. The next session update shows it.
 fn fail_the_server_three_times(harness: &mut Harness, transport: &RecordingTransport) {
     transport.fail_endpoint("getScanStatus", true);
     let start = transport.queries_of("getScanStatus").len();
@@ -3728,7 +3728,7 @@ fn group_queue_clear_resends_queue_after_ack_until_group_clears() {
     pair.member
         .until("two songs on member", |h| h.queue.len() == 2);
 
-    // Host switches to HostControl: member QueueClear is refused and triggers a Queue Reset after CommandDone.
+    // The host switches to HostControl. The core refuses the member QueueClear and starts a Queue Reset after CommandDone.
     pair.host
         .core
         .send(Command::GroupSetMode(crate::GroupMode::HostControl));

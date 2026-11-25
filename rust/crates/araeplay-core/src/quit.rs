@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The end of the program (`Playback::shutdown` and `Scrobbler::shutdown` of the C++ code).
+//! The end of the program. It matches `Playback::shutdown` and `Scrobbler::shutdown` of the C++ code.
 //!
-//! Two steps, in this order. (1) The queue sync writes the queue at once, and the core waits for the write. (2) The write queue
-//! stops its retries and its new sends, and the core waits for the plays that are in flight. Each wait ends after `QUIT_WAIT`.
-//! The actor cannot block, because the answers come in its own channel. `QuitWait` is the state of the waits.
+//! The end has two steps, in this order.
+//! (1) The queue sync writes the queue at once. The core waits for the write.
+//! (2) The write queue stops its retries and its new sends. The core waits for the plays that are in flight.
+//! Each wait ends after `QUIT_WAIT`. The actor cannot block, because the answers come in its own channel.
+//! `QuitWait` is the state of the waits.
 
 use std::time::Duration;
 
@@ -59,7 +61,7 @@ impl QuitWait {
         self.exit_on_done = true;
     }
 
-    /// Whether the actor should exit when `QuitStep::Done` is reached.
+    /// Whether the actor exits when `QuitStep::Done` is reached.
     pub(crate) fn exit_on_done(&self) -> bool {
         self.exit_on_done
     }
@@ -105,7 +107,7 @@ impl QuitWait {
         }
     }
 
-    /// Extract the waiting callers so they can be notified after cleanup completes.
+    /// Extract the waiting callers, so that the core notifies them after the cleanup completes.
     pub(crate) fn into_waiters(self) -> Vec<oneshot::Sender<()>> {
         self.waiters
     }
