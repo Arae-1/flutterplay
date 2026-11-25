@@ -8,12 +8,16 @@
 use std::sync::Arc;
 
 use araeplay_core::{CoreConfig, Platform, PlayerFactory};
+use araeplay_group::log::set_log_sink;
 use araeplay_mpv::{MpvAudioPlayer, Options};
 use araeplay_platform::{AudioPlayer, PlayerEvents};
 use araeplay_platform_linux::{SecretServiceStore, XdgPaths};
+use cxx_qt_lib::QString;
 
 use crate::runtime;
 use crate::silent_player::SilentPlayer;
+
+use ffi::group_sync_debug;
 
 /// The name of the application. It is the application name of the C++ program, and the service name of the secret store.
 const APP_NAME: &str = "araeplay";
@@ -27,6 +31,26 @@ mod ffi {
         /// Let the core write its state and stop it. The call blocks for at most a few seconds.
         fn shutdown();
     }
+
+    unsafe extern "C++" {
+        include!("cxx-qt-lib/qstring.h");
+        type QString = cxx_qt_lib::QString;
+    }
+
+    // The Qt log of the group sync trace (src/ui/shim/groupsynclog.h).
+    #[namespace = "Araeplay::Shim"]
+    unsafe extern "C++" {
+        include!("ui/shim/groupsynclog.h");
+        #[rust_name = "group_sync_debug"]
+        fn groupSyncDebug(line: &QString);
+    }
+}
+
+/// Send each line of the group module to the Qt log category "araeplay.group.sync" at the level debug.
+fn install_group_log_sink() {
+    set_log_sink(Some(Arc::new(|line: &str| {
+        group_sync_debug(&QString::from(line));
+    })));
 }
 
 /// The player of one deck. A player that cannot start is replaced by a silent player. The reason goes to stderr.
@@ -47,6 +71,7 @@ fn shutdown() {
 }
 
 fn prepare() -> String {
+    install_group_log_sink();
     let paths = match XdgPaths::from_env(APP_NAME) {
         Ok(paths) => paths,
         Err(error) => return error.to_string(),

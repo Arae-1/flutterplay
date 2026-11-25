@@ -18,6 +18,7 @@
 #  - groupmode.h and groupdata.h: the plain group types and enums (header only; used by group/ headers, ui/shim/groupmeta.h, and src/ui/qmltypes.h).
 #  - recordsdata.h, streaminfo.h, liststatsdata.h: the plain data gadgets and enums (used by core/ headers and the shims).
 #  - starttrace.{h,cpp}: the song start trace.
+#  - groupsynclog.{h,cpp}: the Qt log of the group sync trace (category araeplay.group.sync). The crate araeplay_desktop compiles it (build.rs).
 #  - shortcuts.{h,cpp}: the Qt calls of the Rust object AppShortcuts (key sequences, labels, the row map).
 #  - shortcutfile.{h,cpp} and shortcutstore.h: the group "Shortcuts" of the settings file, as the Rust object reads it.
 #  - visualiserfile.{h,cpp} and visualiserstore.h: the group "Visualiser" of the settings file, the colour parser, and the style names of the Rust object VisualiserController.

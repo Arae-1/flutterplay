@@ -65,6 +65,7 @@ fn main() {
         .cpp_file(source_root.join("ui/shim/lyricsparts.cpp"))
         .cpp_file(source_root.join("ui/shim/dynamictheme.cpp"))
         .cpp_file(source_root.join("ui/shim/offlineparts.cpp"))
+        .cpp_file(source_root.join("ui/shim/groupsynclog.cpp"))
         .cpp_file(source_root.join("ui/shim/sortoptions.h"))
         .cpp_file(source_root.join("ui/shim/sortoptions.cpp"))
         .cpp_file(source_root.join("ui/shim/coverprovider.h"))
