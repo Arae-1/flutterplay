@@ -170,7 +170,8 @@ impl Client {
                     | Update::SimilarSongsFailed(_)
                     | Update::Group(_)
                     | Update::GroupEvent(_)
-                    | Update::GroupsFound(_) => {}
+                    | Update::GroupsFound(_)
+                    | Update::CommandDone(_) => {}
                 }
             }
         })

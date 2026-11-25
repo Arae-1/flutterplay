@@ -5,7 +5,9 @@
 
 use std::sync::Mutex;
 
-type Listener = Box<dyn Fn() + Send + Sync>;
+use araeplay_core::CommandId;
+
+type Listener = Box<dyn Fn(Option<CommandId>) + Send + Sync>;
 
 static LISTENERS: Mutex<(u64, Vec<(u64, Listener)>)> = Mutex::new((0, Vec::new()));
 
@@ -21,7 +23,9 @@ pub struct ClearRegistration {
 }
 
 /// Register a listener for the clears that are applied.
-pub fn subscribe(listener: impl Fn() + Send + Sync + 'static) -> ClearRegistration {
+pub fn subscribe(
+    listener: impl Fn(Option<CommandId>) + Send + Sync + 'static,
+) -> ClearRegistration {
     let mut all = listeners();
     all.0 += 1;
     let id = all.0;
@@ -36,8 +40,8 @@ impl Drop for ClearRegistration {
 }
 
 /// Tell all listeners that the queue was cleared.
-pub fn publish() {
+pub fn publish(cmd_id: Option<CommandId>) {
     for (_, listener) in &listeners().1 {
-        listener();
+        listener(cmd_id);
     }
 }

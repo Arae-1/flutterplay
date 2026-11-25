@@ -8,17 +8,19 @@
 //! reset: the signal `currentSongChanged` comes between `modelAboutToBeReset` and `modelReset`, as in the C++ class. The listener
 //! then sees the new rows.
 
-use araeplay_core::{ListDiff, PlayerState, Update};
+use araeplay_core::{CommandId, ListDiff, PlayerState, Update};
 use araeplay_queue::{QueueEntry, RepeatMode};
 
 use crate::dispatcher::Delta;
 use crate::rows::{RowsHost, apply_diff};
+use crate::sent::{SentCommand, ack_sent, apply_core_value};
 
 /// One update of the core for the queue view.
 #[derive(Debug, Clone, PartialEq)]
 pub enum QueueFeed {
     Queue(ListDiff<QueueEntry>),
     Player(PlayerState),
+    CommandDone(CommandId),
 }
 
 /// The updates for the queue view, in the order of the core. The merge keeps the order.
@@ -31,11 +33,12 @@ impl Delta for QueueDelta {
     }
 }
 
-/// The filter of the dispatcher: the queue and the player updates.
+/// The filter of the dispatcher: the queue, player, and command-ack updates.
 pub fn queue_delta(update: &Update) -> Option<QueueDelta> {
     match update {
         Update::Queue(diff) => Some(QueueDelta(vec![QueueFeed::Queue(diff.clone())])),
         Update::Player(state) => Some(QueueDelta(vec![QueueFeed::Player(state.clone())])),
+        Update::CommandDone(id) => Some(QueueDelta(vec![QueueFeed::CommandDone(*id)])),
         _ => None,
     }
 }
@@ -43,7 +46,7 @@ pub fn queue_delta(update: &Update) -> Option<QueueDelta> {
 /// The values of the view besides the rows.
 ///
 /// The `core_*` values are the last values that the core sent. A value that the view sets at once (a setter, or a clear) is
-/// replaced only by a core value that differs from the last core value. So an old answer of the core does not undo it.
+/// replaced only by a core value that differs from the last core value, or reconciled when `CommandDone` finishes all pending commands.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct QueueState {
     /// The row of the current song. -1 when the queue is empty.
@@ -56,11 +59,15 @@ pub struct QueueState {
     core_entry_id: u64,
     core_shuffle: bool,
     core_repeat: RepeatMode,
-    /// A clear was set at once. The updates of the core are older than the clear until the reset of the empty queue comes.
+    /// A clear was set at once. The updates of the core are older than the clear until the reset of the empty queue or `CommandDone` comes.
     clear_pending: bool,
-    /// The repeat modes that the user set and the core has not answered yet, oldest first. An answer of the core that is not the
-    /// newest of them is older than a later command, so it does not show.
-    pub repeat_sent: Vec<RepeatMode>,
+    clear_cmd: Option<CommandId>,
+    /// The repeat modes that the user set and the core has not answered yet, oldest first.
+    pub repeat_sent: Vec<SentCommand<RepeatMode>>,
+    /// The shuffle switches that the user set and the core has not answered yet, oldest first.
+    pub shuffle_sent: Vec<SentCommand<bool>>,
+    /// The current-row overrides that the user set at once and the core has not answered yet, oldest first.
+    pub index_sent: Vec<SentCommand<i32>>,
 }
 
 /// The Qt side of the view. The Qt object implements it with its signals.
@@ -76,9 +83,9 @@ pub trait QueueHost: RowsHost<QueueEntry> {
     fn repeat_changed(&mut self);
 }
 
-/// Clear the rows at once, as the C++ queue does. The core sends the reset of the empty queue later. Until that reset comes, the
-/// updates of the core are older than the clear, and `apply_feeds` drops them. An empty queue has nothing to clear.
-pub fn clear_at_once<H: QueueHost>(host: &mut H) {
+/// Clear the rows at once, as the C++ queue does. The core sends the reset of the empty queue later. Until that reset or `CommandDone`
+/// comes, the updates of the core are older than the clear, and `apply_feeds` drops them. An empty queue has nothing to clear.
+pub fn clear_at_once<H: QueueHost>(host: &mut H, cmd_id: Option<CommandId>) {
     if host.rows().is_empty() {
         return;
     }
@@ -87,7 +94,11 @@ pub fn clear_at_once<H: QueueHost>(host: &mut H) {
     host.end_reset_model();
     host.count_changed();
     host.content_changed();
-    host.queue_state_mut().clear_pending = true;
+    {
+        let state = host.queue_state_mut();
+        state.clear_pending = true;
+        state.clear_cmd = cmd_id;
+    }
     if host.queue_state().current_index != -1 {
         host.queue_state_mut().current_index = -1;
         host.current_index_changed();
@@ -103,13 +114,18 @@ pub fn apply_feeds<H: QueueHost>(host: &mut H, feeds: Vec<QueueFeed>) {
     let mut feeds = feeds.into_iter().peekable();
     while let Some(feed) = feeds.next() {
         if host.queue_state().clear_pending {
-            // Only the reset of the empty queue answers the clear. Everything before it is older than the clear.
-            let answers_clear =
+            let done_clears = matches!(
+                &feed,
+                QueueFeed::CommandDone(done_id)
+                    if host.queue_state().clear_cmd.is_some_and(|id| id <= *done_id)
+            );
+            let reset_clears =
                 matches!(&feed, QueueFeed::Queue(ListDiff::Reset(items)) if items.is_empty());
-            if !answers_clear {
+            if !reset_clears && !done_clears {
                 continue;
             }
             host.queue_state_mut().clear_pending = false;
+            host.queue_state_mut().clear_cmd = None;
         }
         match feed {
             QueueFeed::Queue(ListDiff::Reset(items)) => {
@@ -144,6 +160,7 @@ pub fn apply_feeds<H: QueueHost>(host: &mut H, feeds: Vec<QueueFeed>) {
                 }
             }
             QueueFeed::Player(state) => apply_player(host, &state, true),
+            QueueFeed::CommandDone(done_id) => apply_command_done(host, done_id),
         }
     }
 }
@@ -153,6 +170,19 @@ fn count_if_changed<H: QueueHost>(host: &mut H, before: usize) {
     if host.rows().len() != before {
         host.count_changed();
     }
+}
+
+fn announce_index_change<H: QueueHost>(host: &mut H, old: i32, new: i32, announce_rows: bool) {
+    if old == new {
+        return;
+    }
+    // The flag of the current row is a role of each row: Qt gets the old row and the new row.
+    for row in [old, new] {
+        if announce_rows && row >= 0 && (row as usize) < host.rows().len() {
+            host.rows_changed(row as usize, row as usize);
+        }
+    }
+    host.current_index_changed();
 }
 
 /// Apply the player update: the current song, the current row, the shuffle switch, and the repeat mode.
@@ -167,50 +197,62 @@ fn apply_player<H: QueueHost>(host: &mut H, state: &PlayerState, announce_rows: 
         }
     }
     let index = state.queue_index.map_or(-1, |row| row as i32);
-    if index != host.queue_state().core_index {
-        host.queue_state_mut().core_index = index;
-        let old = host.queue_state().current_index;
-        if index != old {
-            host.queue_state_mut().current_index = index;
-            // The flag of the current row is a role of each row: Qt gets the old row and the new row.
-            for row in [old, index] {
-                if announce_rows && row >= 0 && (row as usize) < host.rows().len() {
-                    host.rows_changed(row as usize, row as usize);
-                }
-            }
-            host.current_index_changed();
-        }
+    let old_index = host.queue_state().current_index;
+    let old_shuffle = host.queue_state().shuffle;
+    let old_repeat = host.queue_state().repeat;
+    {
+        let q = host.queue_state_mut();
+        apply_core_value(
+            &mut q.index_sent,
+            &mut q.current_index,
+            &mut q.core_index,
+            index,
+        );
+        apply_core_value(
+            &mut q.shuffle_sent,
+            &mut q.shuffle,
+            &mut q.core_shuffle,
+            state.shuffle,
+        );
+        apply_core_value(
+            &mut q.repeat_sent,
+            &mut q.repeat,
+            &mut q.core_repeat,
+            state.repeat,
+        );
     }
-    if state.shuffle != host.queue_state().core_shuffle {
-        host.queue_state_mut().core_shuffle = state.shuffle;
-        if state.shuffle != host.queue_state().shuffle {
-            host.queue_state_mut().shuffle = state.shuffle;
-            host.shuffle_changed();
-        }
+    let new_index = host.queue_state().current_index;
+    announce_index_change(host, old_index, new_index, announce_rows);
+    if host.queue_state().shuffle != old_shuffle {
+        host.shuffle_changed();
     }
-    if state.repeat != host.queue_state().core_repeat {
-        host.queue_state_mut().core_repeat = state.repeat;
-        if take_repeat_answer(host.queue_state_mut(), state.repeat)
-            && state.repeat != host.queue_state().repeat
-        {
-            host.queue_state_mut().repeat = state.repeat;
-            host.repeat_changed();
-        }
+    if host.queue_state().repeat != old_repeat {
+        host.repeat_changed();
     }
 }
 
-/// Take the answer of the core for a repeat mode. An answer that is older than a command of the user does not show, and the
-/// answers that the user sent are taken off the list. An answer that is no sent mode is a change of the core, so it shows.
-fn take_repeat_answer(state: &mut QueueState, repeat: RepeatMode) -> bool {
-    match state.repeat_sent.iter().position(|sent| *sent == repeat) {
-        Some(position) => {
-            state.repeat_sent.drain(..=position);
-            state.repeat_sent.is_empty()
-        }
-        None => {
-            state.repeat_sent.clear();
-            true
-        }
+fn apply_command_done<H: QueueHost>(host: &mut H, done_id: CommandId) {
+    let old_index = host.queue_state().current_index;
+    let old_shuffle = host.queue_state().shuffle;
+    let old_repeat = host.queue_state().repeat;
+    {
+        let q = host.queue_state_mut();
+        ack_sent(
+            &mut q.index_sent,
+            &mut q.current_index,
+            q.core_index,
+            done_id,
+        );
+        ack_sent(&mut q.shuffle_sent, &mut q.shuffle, q.core_shuffle, done_id);
+        ack_sent(&mut q.repeat_sent, &mut q.repeat, q.core_repeat, done_id);
+    }
+    let new_index = host.queue_state().current_index;
+    announce_index_change(host, old_index, new_index, true);
+    if host.queue_state().shuffle != old_shuffle {
+        host.shuffle_changed();
+    }
+    if host.queue_state().repeat != old_repeat {
+        host.repeat_changed();
     }
 }
 
@@ -453,5 +495,53 @@ mod tests {
         first.merge(QueueDelta(vec![QueueFeed::Player(player(2, Some(1)))]));
         assert_eq!(first.0.len(), 2);
         assert_eq!(first.0[1], QueueFeed::Player(player(2, Some(1))));
+    }
+
+    #[test]
+    fn command_done_reconciles_repeat_shuffle_index_and_clear_pending() {
+        let mut host = Recorder::default();
+        apply_feeds(
+            &mut host,
+            vec![
+                QueueFeed::Queue(ListDiff::Reset(vec![entry(1), entry(2)])),
+                QueueFeed::Player(player(1, Some(0))),
+            ],
+        );
+        host.state.repeat = RepeatMode::All;
+        host.state
+            .repeat_sent
+            .push(SentCommand::new(Some(CommandId(1)), RepeatMode::All));
+        host.state.shuffle = true;
+        host.state
+            .shuffle_sent
+            .push(SentCommand::new(Some(CommandId(2)), true));
+        host.state.current_index = 1;
+        host.state
+            .index_sent
+            .push(SentCommand::new(Some(CommandId(3)), 1));
+        clear_at_once(&mut host, Some(CommandId(4)));
+        assert!(host.state.clear_pending);
+        host.log.clear();
+
+        // Commands 1..=3 complete before clear (4) is acknowledged; clear_pending still drops them until 4 finishes.
+        // Command 4 completes (e.g. rejected/already empty): clear_pending clears and repeat/shuffle/index reconcile.
+        apply_feeds(&mut host, vec![QueueFeed::CommandDone(CommandId(4))]);
+        assert!(!host.state.clear_pending);
+        assert!(host.state.repeat_sent.is_empty());
+        assert_eq!(host.state.repeat, RepeatMode::Off);
+        assert!(host.state.shuffle_sent.is_empty());
+        assert!(!host.state.shuffle);
+        assert!(host.state.index_sent.is_empty());
+        assert_eq!(host.state.current_index, 0);
+        assert!(host.log.iter().any(|e| e == "repeat"));
+        assert!(host.log.iter().any(|e| e == "shuffle"));
+        assert!(host.log.iter().any(|e| e == "index"));
+
+        // Subsequent queue updates are no longer dropped after clear_pending clears.
+        apply_feeds(
+            &mut host,
+            vec![QueueFeed::Queue(ListDiff::Reset(vec![entry(10)]))],
+        );
+        assert_eq!(host.rows.len(), 1);
     }
 }

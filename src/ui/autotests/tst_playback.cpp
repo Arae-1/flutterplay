@@ -972,6 +972,48 @@ private Q_SLOTS:
         QCOMPARE(QString::fromUtf8(QJsonDocument(rustPart).toJson()).split(QLatin1Char('\n')),
                  QString::fromUtf8(QJsonDocument(cppPart).toJson()).split(QLatin1Char('\n')));
     }
+
+    /// No-op commands sent to a live Core still emit CommandDone cleanly and reconcile state.
+    void noopCommandsReconcileOptimisticUiState()
+    {
+        FakeNavidrome server(1, 1, 2);
+        QVERIFY(server.start());
+        auto f = makeFixture(server);
+        waitForLibrary(*f.session);
+
+        Rust::PlaybackController &ctrl = controllerOf(f);
+        Rust::PlayQueueModel &queue = queueOf(f);
+        QVERIFY(!ctrl.property("playing").toBool());
+        QCOMPARE(ctrl.property("positionMs").toLongLong(), 0LL);
+
+        // No-op commands on an empty queue leave UI properties clean and do not leave pending state.
+        ctrl.togglePlayPause();
+        queue.clear();
+        ctrl.seek(5000);
+        QTest::qWait(100);
+        QVERIFY(!ctrl.property("playing").toBool());
+        QCOMPARE(ctrl.property("positionMs").toLongLong(), 0LL);
+        QCOMPARE(queue.property("count").toInt(), 0);
+
+        // Play a song, adjust repeat/volume/speed, and verify repeat stays consistent after a no-op repeat command.
+        f.playback->play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 0);
+        QTRY_COMPARE_WITH_TIMEOUT(queue.property("count").toInt(), 2, 10'000);
+        QTRY_VERIFY_WITH_TIMEOUT(ctrl.property("hasSong").toBool(), 10'000);
+
+        ctrl.setVolume(42);
+        QCOMPARE(ctrl.property("volume").toInt(), 42);
+        QTRY_COMPARE_WITH_TIMEOUT(ctrl.property("volume").toInt(), 42, 5'000);
+
+        ctrl.setRepeat(Rust::PlaybackController::PlaybackControllerRepeatMode::RepeatOne);
+        QCOMPARE(queue.property("repeat").toInt(), static_cast<int>(Rust::PlayQueueModel::PlayQueueModelRepeatMode::RepeatOne));
+        QTest::qWait(150);
+        QCOMPARE(queue.property("repeat").toInt(), static_cast<int>(Rust::PlayQueueModel::PlayQueueModelRepeatMode::RepeatOne));
+
+        // Repeat with the same mode is a Core no-op and reconciles cleanly via CommandDone.
+        ctrl.setRepeat(Rust::PlaybackController::PlaybackControllerRepeatMode::RepeatOne);
+        QTest::qWait(150);
+        QCOMPARE(queue.property("repeat").toInt(), static_cast<int>(Rust::PlayQueueModel::PlayQueueModelRepeatMode::RepeatOne));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestPlaybackRs)

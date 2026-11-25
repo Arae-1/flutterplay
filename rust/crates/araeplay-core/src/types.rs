@@ -762,9 +762,15 @@ pub enum GroupEvent {
     },
 }
 
+/// Monotonically increasing sequence number assigned by `Core::send` for one command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+pub struct CommandId(pub u64);
+
 /// What the core pushes to the UI.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Update {
+    /// The core finished processing command `id` and has emitted all resulting state updates.
+    CommandDone(CommandId),
     Session(SessionState),
     Player(PlayerState),
     /// A song began to play.

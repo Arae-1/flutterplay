@@ -4,14 +4,14 @@
 //! order and tells Qt what changed. The commands of the QML calls go to the core. A setter that the QML calls keeps the values of the
 //! C++ class: a value outside its limits goes to the nearest limit, and a value that does not change sends nothing.
 
-use araeplay_core::{Command, PlayerState, Update};
+use araeplay_core::{Command, CommandId, PlayerState, Update};
 use araeplay_platform::StreamInfo;
 use araeplay_queue::RepeatMode;
 use araeplay_types::{ItemKind, Song};
 
 use crate::annotations::MarkApplied;
-
 use crate::dispatcher::Delta;
+use crate::sent::{SentCommand, ack_cmd, ack_sent, apply_core_value};
 
 /// The volume steps of the keys: one step is 5 percent (`kVolumeStep` of the C++ class).
 pub const VOLUME_STEP: i32 = 5;
@@ -31,6 +31,8 @@ pub enum ControllerFeed {
     StreamInfo(StreamInfo),
     /// The core answered a seek. The position of the samples after it is the new one.
     Seeked,
+    /// The core finished handling a command.
+    CommandDone(CommandId),
 }
 
 /// The updates for the playback view, in the order of the core. The merge keeps the order.
@@ -43,7 +45,7 @@ impl Delta for ControllerDelta {
     }
 }
 
-/// The filter of the dispatcher: the player and the stream updates.
+/// The filter of the dispatcher: the player, stream, and command-ack updates.
 pub fn controller_delta(update: &Update) -> Option<ControllerDelta> {
     match update {
         Update::Player(state) => Some(ControllerDelta(vec![ControllerFeed::Player(Box::new(
@@ -53,6 +55,7 @@ pub fn controller_delta(update: &Update) -> Option<ControllerDelta> {
         Update::StreamInfo(info) => Some(ControllerDelta(vec![ControllerFeed::StreamInfo(
             info.clone(),
         )])),
+        Update::CommandDone(id) => Some(ControllerDelta(vec![ControllerFeed::CommandDone(*id)])),
         _ => None,
     }
 }
@@ -73,6 +76,8 @@ pub struct ControllerState {
     /// The has-next value of the last update of the core. An update that repeats it does not change `has_next`.
     pub core_has_next: bool,
     pub position_ms: i64,
+    /// The position of the last update of the core.
+    pub core_position_ms: i64,
     pub duration_ms: i64,
     pub stream_info: StreamInfo,
     /// The volume. A volume that the view sets at once stays until the core changes its volume (see `core_volume`).
@@ -80,18 +85,27 @@ pub struct ControllerState {
     /// The volume of the last update of the core. An update that repeats it does not change `volume`.
     pub core_volume: i32,
     pub crossfade_seconds: i32,
+    /// The speed. A speed that the view sets at once stays until the core answers it (see `speed_sent`).
     pub speed: f64,
+    /// The speed of the last update of the core.
+    pub core_speed: f64,
     /// The pitch correction of the speed.
     pub pitch_correction: bool,
     /// The speed is locked by the group.
     pub speed_locked: bool,
-    /// The seeks that the view shows and the core has not answered yet. While one is open, the positions of the core do not move
+    /// The seeks that the view shows and the core has not answered yet. While non-empty, core position samples do not move
     /// the position back to the samples before the seek.
-    pub seeks_open: u32,
-    /// The play states that the user set at once and the core has not answered yet, oldest first (see `take_playing_answer`).
-    pub playing_sent: Vec<bool>,
-    /// The volumes that the user set at once and the core has not answered yet, oldest first (see `take_volume_answer`).
-    pub volume_sent: Vec<i32>,
+    pub seeks_sent: Vec<Option<CommandId>>,
+    /// The play states that the user set at once and the core has not answered yet, oldest first.
+    pub playing_sent: Vec<SentCommand<bool>>,
+    /// The volumes that the user set at once and the core has not answered yet, oldest first.
+    pub volume_sent: Vec<SentCommand<i32>>,
+    /// The speeds that the user set at once and the core has not answered yet, oldest first.
+    pub speed_sent: Vec<SentCommand<f64>>,
+    /// Command id of an optimistic `apply_offered_song`, cleared once core answers or acks.
+    pub offered_song_cmd: Option<CommandId>,
+    /// Command id of an optimistic `apply_queue_cleared`, cleared once core answers or acks.
+    pub cleared_cmd: Option<CommandId>,
 }
 
 /// The Qt side of the view. The Qt object implements it with its signals.
@@ -126,53 +140,18 @@ pub fn apply_feeds<H: ControllerHost>(host: &mut H, feeds: Vec<ControllerFeed>) 
             }
             ControllerFeed::Seeked => {
                 let view = host.controller_state_mut();
-                view.seeks_open = view.seeks_open.saturating_sub(1);
+                if !view.seeks_sent.is_empty() {
+                    view.seeks_sent.remove(0);
+                }
             }
-        }
-    }
-}
-
-/// The core reports a value that did not change. The core answers in order. So the sent values before the newest one cannot
-/// arrive any more. When the newest sent value equals this value, clear the list. The core never sends answers for the old values.
-fn drop_overtaken<T: PartialEq>(sent: &mut Vec<T>, value: &T) {
-    if sent.last() == Some(value) {
-        sent.clear();
-    }
-}
-
-/// Take the answer of the core for a play state. An answer that is older than a command of the user does not show, and the answers
-/// that the user sent are taken off the list. An answer that is no sent state is a change of the core, so it shows.
-fn take_playing_answer(state: &mut ControllerState, playing: bool) -> bool {
-    match state.playing_sent.iter().position(|sent| *sent == playing) {
-        Some(position) => {
-            state.playing_sent.drain(..=position);
-            state.playing_sent.is_empty()
-        }
-        None => {
-            state.playing_sent.clear();
-            true
-        }
-    }
-}
-
-/// Take the answer of the core for a volume. An answer of an older volume than one that the user set does not show: the core
-/// answers in order, so the answer of a volume that the user has set later comes last. An answer that is no sent volume shows.
-pub fn take_volume_answer(state: &mut ControllerState, volume: i32) -> bool {
-    match state.volume_sent.iter().position(|sent| *sent == volume) {
-        Some(position) => {
-            state.volume_sent.drain(..=position);
-            state.volume_sent.is_empty()
-        }
-        None => {
-            state.volume_sent.clear();
-            true
+            ControllerFeed::CommandDone(id) => apply_command_done(host, id),
         }
     }
 }
 
 /// Show a seek at once, as the C++ controller does. The position is clamped like the core does. The core answer ends the wait.
 /// Without a song the core answers nothing, so nothing is shown.
-pub fn show_seek<H: ControllerHost>(host: &mut H, position_ms: i64) {
+pub fn show_seek<H: ControllerHost>(host: &mut H, position_ms: i64, cmd_id: Option<CommandId>) {
     if host.controller_state().song.is_none() {
         return;
     }
@@ -183,7 +162,7 @@ pub fn show_seek<H: ControllerHost>(host: &mut H, position_ms: i64) {
         position_ms.max(0)
     };
     let view = host.controller_state_mut();
-    view.seeks_open += 1;
+    view.seeks_sent.push(cmd_id);
     if view.position_ms != position {
         view.position_ms = position;
         host.position_changed();
@@ -195,84 +174,134 @@ fn apply_player<H: ControllerHost>(host: &mut H, state: &PlayerState) {
     let before = host.controller_state().clone();
     {
         let view = host.controller_state_mut();
-        if state.playing != view.core_playing && take_playing_answer(view, state.playing) {
-            view.playing = state.playing;
-        }
-        if state.playing == view.core_playing {
-            drop_overtaken(&mut view.playing_sent, &state.playing);
-        }
-        view.core_playing = state.playing;
+        apply_core_value(
+            &mut view.playing_sent,
+            &mut view.playing,
+            &mut view.core_playing,
+            state.playing,
+        );
         view.loading = state.loading;
         // The core sends a bare song (no album, no artist) until it fills it. The view keeps the filled song of the same id.
         if !same_optional_song(&view.core_song, &state.song)
             && !core_bare_over_filled(view, &state.song)
         {
             view.song = state.song.clone();
+            view.offered_song_cmd = None;
+            view.cleared_cmd = None;
         }
         view.core_song = state.song.clone();
         if state.has_next != view.core_has_next {
             view.has_next = state.has_next;
         }
         view.core_has_next = state.has_next;
-        // A seek that the view shows keeps its position until the core answers it (see `seeks_open`).
-        if view.seeks_open == 0 {
+        view.core_position_ms = state.position_ms;
+        // A seek that the view shows keeps its position until the core answers it (see `seeks_sent`).
+        if view.seeks_sent.is_empty() {
             view.position_ms = state.position_ms;
         }
         view.duration_ms = state.duration_ms;
-        if state.volume != view.core_volume && take_volume_answer(view, state.volume) {
-            view.volume = state.volume;
-        }
-        if state.volume == view.core_volume {
-            drop_overtaken(&mut view.volume_sent, &state.volume);
-        }
-        view.core_volume = state.volume;
+        apply_core_value(
+            &mut view.volume_sent,
+            &mut view.volume,
+            &mut view.core_volume,
+            state.volume,
+        );
         view.crossfade_seconds = state.crossfade_seconds;
-        view.speed = state.speed;
+        apply_core_value(
+            &mut view.speed_sent,
+            &mut view.speed,
+            &mut view.core_speed,
+            state.speed,
+        );
         view.pitch_correction = state.pitch_correction;
         view.speed_locked = state.speed_locked;
     }
-    if before.playing != state.playing {
+    emit_player_diff(host, &before);
+}
+
+fn apply_command_done<H: ControllerHost>(host: &mut H, done_id: CommandId) {
+    let before = host.controller_state().clone();
+    {
+        let view = host.controller_state_mut();
+        ack_sent(
+            &mut view.playing_sent,
+            &mut view.playing,
+            view.core_playing,
+            done_id,
+        );
+        ack_sent(
+            &mut view.volume_sent,
+            &mut view.volume,
+            view.core_volume,
+            done_id,
+        );
+        ack_sent(
+            &mut view.speed_sent,
+            &mut view.speed,
+            view.core_speed,
+            done_id,
+        );
+        let had_seeks = !view.seeks_sent.is_empty();
+        view.seeks_sent
+            .retain(|id| !id.is_some_and(|id| id <= done_id));
+        if had_seeks && view.seeks_sent.is_empty() {
+            view.position_ms = view.core_position_ms;
+        }
+        if ack_cmd(&mut view.offered_song_cmd, done_id) || ack_cmd(&mut view.cleared_cmd, done_id) {
+            if !core_bare_over_filled(view, &view.core_song) {
+                view.song = view.core_song.clone();
+            }
+            view.has_next = view.core_has_next;
+        }
+    }
+    emit_player_diff(host, &before);
+}
+
+fn emit_player_diff<H: ControllerHost>(host: &mut H, before: &ControllerState) {
+    let after = host.controller_state().clone();
+    if before.playing != after.playing {
         host.playing_changed();
     }
-    if before.loading != state.loading {
+    if before.loading != after.loading {
         host.loading_changed();
     }
-    let song = host.controller_state().song.clone();
-    if before.song.is_some() != song.is_some() {
+    if before.song.is_some() != after.song.is_some() {
         host.current_song_changed();
     }
-    if !same_shown_song(&before.song, &song) {
+    if !same_shown_song(&before.song, &after.song) {
         host.current_song_info_changed();
     }
-    if before.has_next != host.controller_state().has_next {
+    if before.has_next != after.has_next {
         host.has_next_changed();
     }
-    if before.position_ms != host.controller_state().position_ms {
+    if before.position_ms != after.position_ms {
         host.position_changed();
     }
-    if before.duration_ms != state.duration_ms {
+    if before.duration_ms != after.duration_ms {
         host.duration_changed();
     }
-    if before.volume != state.volume {
+    if before.volume != after.volume {
         host.volume_changed();
     }
-    if before.crossfade_seconds != state.crossfade_seconds {
+    if before.crossfade_seconds != after.crossfade_seconds {
         host.crossfade_seconds_changed();
     }
-    if before.speed != state.speed {
+    if before.speed != after.speed {
         host.speed_changed();
     }
-    if before.pitch_correction != state.pitch_correction {
+    if before.pitch_correction != after.pitch_correction {
         host.pitch_correction_changed();
     }
-    if before.speed_locked != state.speed_locked {
+    if before.speed_locked != after.speed_locked {
         host.speed_locked_changed();
     }
 }
 
 /// The queue was cleared at once. The current song and the next song go with it, as the C++ controller has neither without a queue.
 /// The core sends the empty song later; it replaces the song only when it changed.
-pub fn apply_queue_cleared<H: ControllerHost>(host: &mut H) {
+pub fn apply_queue_cleared<H: ControllerHost>(host: &mut H, cmd_id: Option<CommandId>) {
+    host.controller_state_mut().cleared_cmd = cmd_id;
+    host.controller_state_mut().offered_song_cmd = None;
     // An empty queue has no next song, as the C++ controller computes it from its queue.
     if host.controller_state().has_next {
         host.controller_state_mut().has_next = false;
@@ -288,13 +317,22 @@ pub fn apply_queue_cleared<H: ControllerHost>(host: &mut H) {
 
 /// The queue offers the song of its current row, at once. The C++ controller reads the song from its queue, so the song shows at
 /// the same time as the queue shows it. The core sends the song later; it replaces the song only when it changed.
-pub fn apply_offered_song<H: ControllerHost>(host: &mut H, song: Option<Song>) {
+pub fn apply_offered_song<H: ControllerHost>(
+    host: &mut H,
+    song: Option<Song>,
+    cmd_id: Option<CommandId>,
+) {
     if same_optional_song(&host.controller_state().song, &song) {
         return;
     }
     let was_some = host.controller_state().song.is_some();
     let shown_same = same_shown_song(&host.controller_state().song, &song);
-    host.controller_state_mut().song = song;
+    {
+        let view = host.controller_state_mut();
+        view.song = song;
+        view.offered_song_cmd = cmd_id;
+        view.cleared_cmd = None;
+    }
     if shown_same {
         return;
     }
@@ -562,7 +600,7 @@ mod tests {
         // The core never answered "true" and "false" again. Its steady "false" is the newest sent state, so the older
         // "true" cannot arrive any more. A later core change to "true" must show.
         let mut host = Recorder::default();
-        host.state.playing_sent = vec![true, false];
+        host.state.playing_sent = vec![SentCommand::new(None, true), SentCommand::new(None, false)];
         apply_feeds(&mut host, vec![ControllerFeed::Player(Box::default())]);
         assert!(host.state.playing_sent.is_empty());
         apply_feeds(
@@ -580,7 +618,7 @@ mod tests {
         let mut host = Recorder::default();
         host.state.volume = 55;
         host.state.core_volume = 55;
-        host.state.volume_sent = vec![60, 55];
+        host.state.volume_sent = vec![SentCommand::new(None, 60), SentCommand::new(None, 55)];
         apply_feeds(
             &mut host,
             vec![ControllerFeed::Player(Box::new(PlayerState {
@@ -597,6 +635,54 @@ mod tests {
             }))],
         );
         assert_eq!(host.state.volume, 60);
+    }
+
+    #[test]
+    fn command_done_clears_noop_or_rejected_optimistic_states() {
+        let mut host = Recorder::default();
+        host.state.volume = 50;
+        host.state.core_volume = 50;
+        host.state.speed = 1.0;
+        host.state.core_speed = 1.0;
+        host.state.song = Some(song("a"));
+        host.state.core_song = Some(song("a"));
+        host.state.position_ms = 1_000;
+        host.state.core_position_ms = 1_000;
+
+        // Optimistically set playing, volume, speed, seek, and offered song.
+        host.state.playing = true;
+        host.state
+            .playing_sent
+            .push(SentCommand::new(Some(CommandId(1)), true));
+        host.state.volume = 70;
+        host.state
+            .volume_sent
+            .push(SentCommand::new(Some(CommandId(2)), 70));
+        host.state.speed = 1.5;
+        host.state
+            .speed_sent
+            .push(SentCommand::new(Some(CommandId(3)), 1.5));
+        show_seek(&mut host, 5_000, Some(CommandId(4)));
+        apply_offered_song(&mut host, Some(song("b")), Some(CommandId(5)));
+        host.log.clear();
+
+        // Core rejects/ignores all 5 commands without emitting Player/Seeked deltas.
+        apply_feeds(&mut host, vec![ControllerFeed::CommandDone(CommandId(5))]);
+
+        assert!(host.state.playing_sent.is_empty());
+        assert!(!host.state.playing);
+        assert!(host.state.volume_sent.is_empty());
+        assert_eq!(host.state.volume, 50);
+        assert!(host.state.speed_sent.is_empty());
+        assert_eq!(host.state.speed, 1.0);
+        assert!(host.state.seeks_sent.is_empty());
+        assert_eq!(host.state.position_ms, 1_000);
+        assert_eq!(host.state.song.as_ref().map(|s| s.id.as_str()), Some("a"));
+        assert!(host.log.contains(&"playing"));
+        assert!(host.log.contains(&"volume"));
+        assert!(host.log.contains(&"speed"));
+        assert!(host.log.contains(&"position"));
+        assert!(host.log.contains(&"song info"));
     }
 
     #[test]

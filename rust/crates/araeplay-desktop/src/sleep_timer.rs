@@ -11,8 +11,9 @@
 
 use std::pin::Pin;
 
-use araeplay_core::{Command, SleepTimerMode as CoreMode, SleepTimerState, Update};
+use araeplay_core::{Command, CommandId, SleepTimerMode as CoreMode, SleepTimerState, Update};
 use araeplay_desktop_logic::dispatcher::{Delta, Registration};
+use araeplay_desktop_logic::sent::ack_cmd;
 use araeplay_desktop_logic::sleep_timer::{
     Badge, Status, badge, remaining_text, starts_at_end, status,
 };
@@ -136,6 +137,7 @@ impl Default for SleepTimerMode {
 enum Feed {
     State(SleepTimerState),
     Finished,
+    CommandDone(CommandId),
 }
 
 struct Feeds(Vec<Feed>);
@@ -149,20 +151,25 @@ impl Delta for Feeds {
 /// The state of the object. The defaults are the defaults of the core timer: no timer, and 30 minutes.
 pub struct SleepTimerRust {
     state: SleepTimerState,
+    core_state: SleepTimerState,
+    pending_cmd: Option<CommandId>,
     registration: Option<Registration>,
 }
 
 impl Default for SleepTimerRust {
     fn default() -> Self {
+        let initial = SleepTimerState {
+            mode: CoreMode::Off,
+            remaining_seconds: 0,
+            fading: false,
+            last_minutes: 30,
+            time_available: true,
+            end_available: true,
+        };
         Self {
-            state: SleepTimerState {
-                mode: CoreMode::Off,
-                remaining_seconds: 0,
-                fading: false,
-                last_minutes: 30,
-                time_available: true,
-                end_available: true,
-            },
+            state: initial,
+            core_state: initial,
+            pending_cmd: None,
             registration: None,
         }
     }
@@ -175,6 +182,7 @@ impl cxx_qt::Initialize for SleepTimer {
             |update| match update {
                 Update::SleepTimer(state) => Some(Feeds(vec![Feed::State(*state)])),
                 Update::SleepTimerFinished => Some(Feeds(vec![Feed::Finished])),
+                Update::CommandDone(id) => Some(Feeds(vec![Feed::CommandDone(*id)])),
                 _ => None,
             },
             Self::apply_feeds,
@@ -187,8 +195,21 @@ impl SleepTimer {
     fn apply_feeds(mut self: Pin<&mut Self>, feeds: Feeds) {
         for feed in feeds.0 {
             match feed {
-                Feed::State(state) => self.as_mut().apply_state(state),
+                Feed::State(state) => {
+                    self.as_mut().rust_mut().get_mut().core_state = state;
+                    if self.rust().pending_cmd.is_none() {
+                        self.as_mut().apply_state(state);
+                    }
+                }
                 Feed::Finished => self.as_mut().finished(),
+                Feed::CommandDone(done_id) => {
+                    let acked =
+                        ack_cmd(&mut self.as_mut().rust_mut().get_mut().pending_cmd, done_id);
+                    if acked {
+                        let core_state = self.rust().core_state;
+                        self.as_mut().apply_state(core_state);
+                    }
+                }
             }
         }
     }
@@ -216,12 +237,15 @@ impl SleepTimer {
 
     // The methods below show the new state at once, as the C++ class does. The core sends the exact state later.
 
-    fn start_minutes(self: Pin<&mut Self>, minutes: i32) {
+    fn start_minutes(mut self: Pin<&mut Self>, minutes: i32) {
         let current = self.rust().state;
         if !current.time_available {
             return;
         }
-        send(Command::StartSleepTimer { minutes });
+        let id = send(Command::StartSleepTimer { minutes });
+        if id.is_some() {
+            self.as_mut().rust_mut().get_mut().pending_cmd = id;
+        }
         let minutes = minutes.clamp(
             araeplay_playback::sleep_timer::SleepTimer::MIN_MINUTES,
             araeplay_playback::sleep_timer::SleepTimer::MAX_MINUTES,
@@ -235,13 +259,16 @@ impl SleepTimer {
         });
     }
 
-    fn start_at_end(self: Pin<&mut Self>, mode: SleepTimerMode) {
+    fn start_at_end(mut self: Pin<&mut Self>, mode: SleepTimerMode) {
         let current = self.rust().state;
         let mode = core_mode(mode);
         if !starts_at_end(mode) || !current.end_available {
             return;
         }
-        send(Command::StartSleepTimerAtEnd(mode));
+        let id = send(Command::StartSleepTimerAtEnd(mode));
+        if id.is_some() {
+            self.as_mut().rust_mut().get_mut().pending_cmd = id;
+        }
         self.apply_state(SleepTimerState {
             mode,
             remaining_seconds: 0,
@@ -250,15 +277,21 @@ impl SleepTimer {
         });
     }
 
-    fn cancel(self: Pin<&mut Self>) {
+    fn cancel(mut self: Pin<&mut Self>) {
         let current = self.rust().state;
-        send(Command::CancelSleepTimer);
+        let id = send(Command::CancelSleepTimer);
+        if id.is_some() {
+            self.as_mut().rust_mut().get_mut().pending_cmd = id;
+        }
         self.apply_state(off_state(current));
     }
 
-    fn toggle(self: Pin<&mut Self>) {
+    fn toggle(mut self: Pin<&mut Self>) {
         let current = self.rust().state;
-        send(Command::ToggleSleepTimer);
+        let id = send(Command::ToggleSleepTimer);
+        if id.is_some() {
+            self.as_mut().rust_mut().get_mut().pending_cmd = id;
+        }
         if current.mode != CoreMode::Off {
             self.apply_state(off_state(current));
         } else if current.time_available {
@@ -356,8 +389,6 @@ fn off_state(current: SleepTimerState) -> SleepTimerState {
     }
 }
 
-fn send(command: Command) {
-    if let Some(core) = runtime::core() {
-        core.send(command);
-    }
+fn send(command: Command) -> Option<CommandId> {
+    runtime::core().map(|core| core.send(command))
 }

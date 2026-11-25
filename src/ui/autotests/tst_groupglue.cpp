@@ -177,6 +177,40 @@ private Q_SLOTS:
         QCOMPARE(queue.item(0).value<Song>().id, QStringLiteral("s0-0-0"));
     }
 
+    void aMemberWithoutControlReconcilesOptimisticCommandsOnCommandDone()
+    {
+        FakeNavidrome server(1, 1, 3);
+        serveAudio(server);
+        QVERIFY(server.start());
+        Fixture f;
+        makeFixture(server, f);
+        CppDevice host(server, m_credentials);
+        QVERIFY(host.waitReady());
+        QVERIFY(host.group()->host(QStringLiteral("Room"), QStringLiteral("Room"), Araeplay::GroupMode::HostControl));
+        joinHost(f, host);
+        host.playback.play(album(0), 0);
+        Rust::PlayQueueModel &queue = *f.playback->getQueue();
+        Rust::PlaybackController &controller = *f.playback->getController();
+        QTRY_COMPARE_WITH_TIMEOUT(queue.property("count").toInt(), 3, waitMs);
+        QTRY_VERIFY_WITH_TIMEOUT(controller.hasSongValue(), waitMs);
+
+        // Repeat and shuffle are updated optimistically on the UI queue, refused/ignored by Core
+        // because the member lacks control in HostControl mode, and reconciled back via CommandDone.
+        controller.setRepeat(Rust::PlaybackController::PlaybackControllerRepeatMode::RepeatOne);
+        QCOMPARE(queue.property("repeat").toInt(), static_cast<int>(Rust::PlayQueueModel::PlayQueueModelRepeatMode::RepeatOne));
+        QTRY_COMPARE_WITH_TIMEOUT(queue.property("repeat").toInt(), static_cast<int>(Rust::PlayQueueModel::PlayQueueModelRepeatMode::RepeatOff), waitMs);
+
+        controller.setShuffle(true);
+        QVERIFY(queue.property("shuffle").toBool());
+        QTRY_VERIFY_WITH_TIMEOUT(!queue.property("shuffle").toBool(), waitMs);
+
+        // TogglePlayPause flips playing optimistically when a song is loaded, then CommandDone reconciles it back.
+        const bool wasPlaying = controller.property("playing").toBool();
+        controller.togglePlayPause();
+        QCOMPARE(controller.property("playing").toBool(), !wasPlaying);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.property("playing").toBool(), wasPlaying, waitMs);
+    }
+
     void localPlayOfAStreamWithoutALengthKeepsTheLengthOfTheLibrary()
     {
         QSKIP("not ported: the Rust device has the scripted player, which makes no stream request (see the head of the file)");

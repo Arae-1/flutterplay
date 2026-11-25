@@ -10,13 +10,14 @@
 
 use std::pin::Pin;
 
-use araeplay_core::Command;
+use araeplay_core::{Command, CommandId};
 use araeplay_desktop_logic::dispatcher::Registration;
 use araeplay_desktop_logic::fields::{FIRST_ROLE, SONG_ROLES, role_value};
 use araeplay_desktop_logic::play_queue::{
     QueueDelta, QueueFeed, QueueHost, QueueState, apply_feeds, clear_at_once, is_row, queue_delta,
 };
 use araeplay_desktop_logic::rows::RowsModel;
+use araeplay_desktop_logic::sent::SentCommand;
 use araeplay_queue::{QueueEntry, RepeatMode, step_in_order};
 use araeplay_types::Song;
 use cxx_qt::{CxxQtType, Threading};
@@ -299,33 +300,43 @@ impl PlayQueueModel {
 
     /// Set the shuffle switch at once, as the C++ queue does. The core confirms it later.
     fn set_shuffle(mut self: Pin<&mut Self>, shuffle: bool) {
-        if self.as_mut().show_shuffle_mode(shuffle) {
-            self.send_command(Command::SetShuffle(shuffle));
+        if self.rust().state.shuffle == shuffle {
+            return;
         }
+        let id = self.send_command(Command::SetShuffle(shuffle));
+        self.as_mut().show_shuffle_mode(shuffle, id);
     }
 
     /// Show the shuffle switch at once. Returns false when it is shown already.
-    pub(crate) fn show_shuffle_mode(mut self: Pin<&mut Self>, shuffle: bool) -> bool {
+    pub(crate) fn show_shuffle_mode(
+        mut self: Pin<&mut Self>,
+        shuffle: bool,
+        id: Option<CommandId>,
+    ) -> bool {
         if self.rust().state.shuffle == shuffle {
             return false;
         }
-        self.as_mut().rust_mut().get_mut().state.shuffle = shuffle;
+        let state = &mut self.as_mut().rust_mut().get_mut().state;
+        state.shuffle = shuffle;
+        state.shuffle_sent.push(SentCommand::new(id, shuffle));
         self.as_mut().shuffle_changed();
         true
     }
 
     /// Show the current row at once. The playback object offers the song of the play. The rows of the new list come later.
-    pub(crate) fn show_current_index(mut self: Pin<&mut Self>, row: i32) {
+    pub(crate) fn show_current_index(mut self: Pin<&mut Self>, row: i32, id: Option<CommandId>) {
         if self.rust().state.current_index == row {
             return;
         }
-        self.as_mut().rust_mut().get_mut().state.current_index = row;
+        let state = &mut self.as_mut().rust_mut().get_mut().state;
+        state.current_index = row;
+        state.index_sent.push(SentCommand::new(id, row));
         self.as_mut().current_index_changed();
     }
 
     /// Show the next or previous row at once, as the C++ queue does. The core answer corrects it only when it differs.
     /// With shuffle on, the view does not hold the play order, so it waits for the core.
-    pub(crate) fn show_step(self: Pin<&mut Self>, forward: bool) {
+    pub(crate) fn show_step(self: Pin<&mut Self>, forward: bool, id: Option<CommandId>) {
         if self.rust().state.shuffle || !self.controls_at_once() {
             return;
         }
@@ -341,7 +352,7 @@ impl PlayQueueModel {
             |_| true,
         );
         if let Some(row) = row {
-            self.show_current_index(row as i32);
+            self.show_current_index(row as i32, id);
         }
     }
 
@@ -362,26 +373,32 @@ impl PlayQueueModel {
             // SAFETY: the playback object links the controller and this queue, and both live as long as the playback object. The
             // controller is not borrowed here.
             let controller = unsafe { Pin::new_unchecked(&mut *controller) };
-            controller.offer_current_song(song);
+            controller.offer_current_song(song, None);
         }
     }
 
     /// Set the repeat mode at once, as the C++ queue does. The core confirms it later.
     fn set_repeat(mut self: Pin<&mut Self>, repeat: ffi::PlayQueueModelRepeatMode) {
         let repeat = to_queue_mode(repeat);
-        if self.as_mut().show_repeat_mode(repeat) {
-            self.send_command(Command::SetRepeat(repeat));
+        if self.rust().state.repeat == repeat {
+            return;
         }
+        let id = self.send_command(Command::SetRepeat(repeat));
+        self.as_mut().show_repeat_mode(repeat, id);
     }
 
     /// Show a repeat mode at once. The core confirms it later. Returns false when the mode is shown already.
-    pub(crate) fn show_repeat_mode(mut self: Pin<&mut Self>, repeat: RepeatMode) -> bool {
+    pub(crate) fn show_repeat_mode(
+        mut self: Pin<&mut Self>,
+        repeat: RepeatMode,
+        id: Option<CommandId>,
+    ) -> bool {
         if self.rust().state.repeat == repeat {
             return false;
         }
         let state = &mut self.as_mut().rust_mut().get_mut().state;
         state.repeat = repeat;
-        state.repeat_sent.push(repeat);
+        state.repeat_sent.push(SentCommand::new(id, repeat));
         self.as_mut().repeat_changed();
         true
     }
@@ -449,11 +466,12 @@ impl PlayQueueModel {
         }
     }
 
-    fn send_command(&self, command: Command) {
+    fn send_command(&self, command: Command) -> Option<CommandId> {
         if let Some(sender) = &self.rust().command_sender {
             // A closed receiver means the core is gone. Nothing to do then.
-            sender.send(command);
+            return sender.send(command);
         }
+        None
     }
 
     fn set_current_index(self: Pin<&mut Self>, row: i32) -> bool {
@@ -493,13 +511,13 @@ impl PlayQueueModel {
 
     /// Clear the rows at once, as the C++ queue does. The core sends the empty queue later.
     fn clear(mut self: Pin<&mut Self>) {
+        let id = self.send_command(Command::QueueClear);
         // A member that may not control the queue waits for the group, so it does not clear the rows here.
         if self.controls_at_once() {
             let mut host = QueueRows(self.as_mut());
-            clear_at_once(&mut host);
-            cleared::publish();
+            clear_at_once(&mut host, id);
+            cleared::publish(id);
         }
-        self.send_command(Command::QueueClear);
     }
 
     fn item(&self, row: i32) -> QVariant {

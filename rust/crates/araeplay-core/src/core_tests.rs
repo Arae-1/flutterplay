@@ -192,6 +192,8 @@ struct Harness {
     plays_ended: usize,
     seeks: Vec<i64>,
     engine_speeds: Vec<f64>,
+    commands_done: Vec<crate::CommandId>,
+    player_updates: usize,
     _paths: tempfile::TempDir,
 }
 
@@ -427,6 +429,8 @@ impl Harness {
             plays_ended: 0,
             seeks: Vec::new(),
             engine_speeds: Vec::new(),
+            commands_done: Vec::new(),
+            player_updates: 0,
             _paths: directory,
         };
         harness.until("the setup form", |h| {
@@ -461,7 +465,10 @@ impl Harness {
                     self.session_updates += 1;
                     self.first_update = true;
                 }
-                Some(Update::Player(state)) => self.player = state,
+                Some(Update::Player(state)) => {
+                    self.player = state;
+                    self.player_updates += 1;
+                }
                 Some(Update::MarkFailed(failure)) => self.failures.push(failure),
                 Some(Update::Offline(state)) => self.offline = state,
                 Some(Update::Downloads(state)) => self.downloads = state,
@@ -501,6 +508,7 @@ impl Harness {
                 Some(Update::PlayEnded) => self.plays_ended += 1,
                 Some(Update::Seeked(position_ms)) => self.seeks.push(position_ms),
                 Some(Update::EngineSpeedChanged(speed)) => self.engine_speeds.push(speed),
+                Some(Update::CommandDone(id)) => self.commands_done.push(id),
                 Some(_) => {}
                 None => std::thread::sleep(Duration::from_millis(10)),
             }
@@ -3651,4 +3659,60 @@ fn shutting_down_the_core_with_a_group_drops_the_players_and_server_handles() {
             "server handles leaked (with_hosted_group={with_hosted_group})"
         );
     }
+}
+
+#[test]
+fn noop_commands_emit_command_done_without_spurious_player_deltas() {
+    let transport = RecordingTransport::ok();
+    let mut harness = Harness::connected(transport);
+    harness.until("initial player update", |h| h.player_updates > 0);
+    let initial_player_updates = harness.player_updates;
+    let current_volume = harness.player.volume;
+    let current_repeat = harness.player.repeat;
+
+    let id_toggle = harness.core.send(Command::TogglePlayPause);
+    let id_volume = harness.core.send(Command::SetVolume(current_volume));
+    let id_repeat = harness.core.send(Command::SetRepeat(current_repeat));
+    let id_seek = harness.core.send(Command::Seek { position_ms: 5_000 });
+    let id_clear = harness.core.send(Command::QueueClear);
+
+    assert!(id_toggle < id_volume);
+    assert!(id_volume < id_repeat);
+    assert!(id_repeat < id_seek);
+    assert!(id_seek < id_clear);
+
+    harness.until("all no-op commands acknowledged", |h| {
+        h.commands_done.contains(&id_clear)
+    });
+
+    let tail: Vec<_> = harness
+        .commands_done
+        .iter()
+        .copied()
+        .filter(|id| *id >= id_toggle)
+        .collect();
+    assert_eq!(
+        tail,
+        vec![id_toggle, id_volume, id_repeat, id_seek, id_clear]
+    );
+    assert_eq!(harness.player_updates, initial_player_updates);
+    assert!(!harness.player.playing);
+    assert_eq!(harness.player.position_ms, 0);
+}
+
+#[test]
+fn rapid_player_commands_flush_player_state_before_command_done() {
+    let transport = RecordingTransport::ok();
+    let mut harness = Harness::connected(transport);
+    harness.until("initial player update", |h| h.player_updates > 0);
+
+    let id_first = harness.core.send(Command::SetVolume(40));
+    let id_second = harness.core.send(Command::SetVolume(25));
+
+    harness.until("second command done", |h| {
+        h.commands_done.contains(&id_second)
+    });
+
+    assert!(harness.commands_done.contains(&id_first));
+    assert_eq!(harness.player.volume, 25);
 }

@@ -10,11 +10,12 @@
 
 use std::pin::Pin;
 
-use araeplay_core::{Command, OfflineKind, OfflineState, Update};
+use araeplay_core::{Command, CommandId, OfflineKind, OfflineState, Update};
 use araeplay_desktop_logic::backend::{
     OfflineSignals, api_error_kind_code, manual_choice, offline_signals,
 };
 use araeplay_desktop_logic::dispatcher::{Delta, Registration};
+use araeplay_desktop_logic::sent::ack_cmd;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 
@@ -34,9 +35,13 @@ pub struct OfflineModeRust {
     in_group: bool,
     /// The last state that the object showed. It holds the state of the user choice too, until the core answers.
     shown: OfflineState,
+    /// The latest authoritative state received from the core.
+    core_state: OfflineState,
     /// The user choice that the core has not answered yet: `Some(true)` waits for the manual state, `Some(false)` waits for the
     /// state that is not manual. A state of the core that does not match is an older one, and it is not shown.
     pending_manual: Option<bool>,
+    /// Command id of the pending manual/online choice.
+    pending_cmd: Option<CommandId>,
     registration: Option<Registration>,
 }
 
@@ -50,7 +55,9 @@ impl Default for OfflineModeRust {
             probing: false,
             in_group: false,
             shown: OfflineState::default(),
+            core_state: OfflineState::default(),
             pending_manual: None,
+            pending_cmd: None,
             registration: None,
         }
     }
@@ -63,6 +70,7 @@ struct Offline {
     state: Option<OfflineState>,
     in_group: Option<bool>,
     go_online_failures: Vec<araeplay_types::ApiError>,
+    command_done: Option<CommandId>,
 }
 
 impl Delta for Offline {
@@ -71,6 +79,10 @@ impl Delta for Offline {
         self.state = newer.state.or(self.state);
         self.in_group = newer.in_group.or(self.in_group);
         self.go_online_failures.extend(newer.go_online_failures);
+        self.command_done = match (self.command_done, newer.command_done) {
+            (Some(a), Some(b)) => Some(a.max(b)),
+            (a, b) => a.or(b),
+        };
     }
 }
 
@@ -89,6 +101,10 @@ impl cxx_qt::Initialize for OfflineMode {
                 }),
                 Update::Group(group) => Some(Offline {
                     in_group: Some(group.in_group),
+                    ..Offline::default()
+                }),
+                Update::CommandDone(id) => Some(Offline {
+                    command_done: Some(*id),
                     ..Offline::default()
                 }),
                 _ => None,
@@ -110,13 +126,26 @@ impl OfflineMode {
             self.as_mut().rust_mut().get_mut().in_group = in_group;
         }
         if let Some(new) = offline.state {
+            self.as_mut().rust_mut().get_mut().core_state = new;
             let answers_choice = match self.rust().pending_manual {
                 Some(manual) => (new.kind == OfflineKind::Manual) == manual,
                 None => true,
             };
             if answers_choice {
-                self.as_mut().rust_mut().get_mut().pending_manual = None;
+                let state = self.as_mut().rust_mut().get_mut();
+                state.pending_manual = None;
+                state.pending_cmd = None;
                 self.as_mut().show(new);
+            }
+        }
+        if let Some(done_id) = offline.command_done {
+            let acked = ack_cmd(&mut self.as_mut().rust_mut().get_mut().pending_cmd, done_id);
+            if acked {
+                self.as_mut().rust_mut().get_mut().pending_manual = None;
+                let core_state = self.rust().core_state;
+                if self.rust().shown != core_state {
+                    self.as_mut().show(core_state);
+                }
             }
         }
         for error in &offline.go_online_failures {
@@ -186,11 +215,13 @@ impl OfflineMode {
             return false;
         }
         let new = manual_choice(self.rust().shown, true);
-        self.as_mut().rust_mut().get_mut().pending_manual = Some(true);
-        self.as_mut().show(new);
-        if let Some(core) = runtime::core() {
-            core.send(Command::SetOfflineMode(true));
+        let cmd_id = runtime::core().map(|core| core.send(Command::SetOfflineMode(true)));
+        {
+            let state = self.as_mut().rust_mut().get_mut();
+            state.pending_manual = Some(true);
+            state.pending_cmd = cmd_id;
         }
+        self.as_mut().show(new);
         true
     }
 
@@ -200,10 +231,12 @@ impl OfflineMode {
             return;
         }
         let new = manual_choice(self.rust().shown, false);
-        self.as_mut().rust_mut().get_mut().pending_manual = Some(false);
-        self.as_mut().show(new);
-        if let Some(core) = runtime::core() {
-            core.send(Command::SetOfflineMode(false));
+        let cmd_id = runtime::core().map(|core| core.send(Command::SetOfflineMode(false)));
+        {
+            let state = self.as_mut().rust_mut().get_mut();
+            state.pending_manual = Some(false);
+            state.pending_cmd = cmd_id;
         }
+        self.as_mut().show(new);
     }
 }

@@ -10,10 +10,10 @@
 
 use std::pin::Pin;
 
-use araeplay_core::Command;
+use araeplay_core::{Command, CommandId};
 use araeplay_desktop_logic::dispatcher::Registration;
-use araeplay_desktop_logic::playback_modes::{ModesValues, modes_delta};
-use araeplay_queue::{PlaybackModes as Modes, ShuffleStyle};
+use araeplay_desktop_logic::playback_modes::{ModesFeed, ModesState, modes_delta};
+use araeplay_queue::ShuffleStyle;
 use cxx_qt::{CxxQtType, Threading};
 
 use crate::playback::CommandSender;
@@ -74,7 +74,7 @@ pub use ffi::PlaybackModes;
 /// (the playback object sets it at its start).
 #[derive(Default)]
 pub struct PlaybackModesRust {
-    modes: Modes,
+    state: ModesState,
     command_sender: Option<CommandSender>,
     registration: Option<Registration>,
 }
@@ -85,11 +85,10 @@ impl PlaybackModesRust {
         self.command_sender = Some(sender);
     }
 
-    fn send_command(&self, command: Command) {
-        if let Some(sender) = &self.command_sender {
-            // A closed receiver means the core is gone. Nothing to do then.
-            sender.send(command);
-        }
+    fn send_command(&self, command: Command) -> Option<CommandId> {
+        self.command_sender
+            .as_ref()
+            .and_then(|sender| sender.send(command))
     }
 }
 
@@ -112,19 +111,19 @@ fn from_rules(style: ShuffleStyle) -> ffi::PlaybackModesShuffleStyle {
 
 impl PlaybackModes {
     fn stop_after_current_value(&self) -> bool {
-        self.rust().modes.stop_after_current()
+        self.rust().state.modes.stop_after_current()
     }
 
     fn shuffle_style_value(&self) -> ffi::PlaybackModesShuffleStyle {
-        from_rules(self.rust().modes.shuffle_style())
+        from_rules(self.rust().state.modes.shuffle_style())
     }
 
     fn auto_continue_value(&self) -> bool {
-        self.rust().modes.auto_continue()
+        self.rust().state.modes.auto_continue()
     }
 
     fn repeat_count_value(&self) -> i32 {
-        self.rust().modes.repeat_count()
+        self.rust().state.modes.repeat_count()
     }
 
     fn set_command_forwarder(self: Pin<&mut Self>) {
@@ -145,58 +144,89 @@ impl PlaybackModes {
     }
 
     /// Set the values of the core. The setters send no command, and a value that does not change sends no signal.
-    fn apply_updates(mut self: Pin<&mut Self>, values: ModesValues) {
-        let state = self.as_mut().rust_mut().get_mut();
-        let stop_changed = state
-            .modes
-            .set_stop_after_current(values.stop_after_current);
-        let style_changed = state.modes.set_shuffle_style(values.shuffle_style);
-        let auto_changed = state.modes.set_auto_continue(values.auto_continue);
-        let count_changed = state.modes.set_repeat_count(values.repeat_count);
-        if stop_changed {
+    fn apply_updates(mut self: Pin<&mut Self>, feeds: Vec<ModesFeed>) {
+        let changed = self.as_mut().rust_mut().get_mut().state.apply_feeds(feeds);
+        if changed.stop_after_current {
             self.as_mut().stop_after_current_changed();
         }
-        if style_changed {
+        if changed.shuffle_style {
             self.as_mut().shuffle_style_changed();
         }
-        if auto_changed {
+        if changed.auto_continue {
             self.as_mut().auto_continue_changed();
         }
-        if count_changed {
+        if changed.repeat_count {
             self.as_mut().repeat_count_changed();
         }
     }
 
     fn set_stop_after_current(mut self: Pin<&mut Self>, stop: bool) {
-        let state = self.as_mut().rust_mut().get_mut();
-        if state.modes.set_stop_after_current(stop) {
-            state.send_command(Command::SetStopAfterCurrent(stop));
+        if self.rust().state.modes.stop_after_current() == stop {
+            return;
+        }
+        let id = self.rust().send_command(Command::SetStopAfterCurrent(stop));
+        if self
+            .as_mut()
+            .rust_mut()
+            .get_mut()
+            .state
+            .set_stop_after_current(stop, id)
+        {
             self.as_mut().stop_after_current_changed();
         }
     }
 
     fn set_shuffle_style(mut self: Pin<&mut Self>, style: ffi::PlaybackModesShuffleStyle) {
         let style = to_rules(style);
-        let state = self.as_mut().rust_mut().get_mut();
-        if state.modes.set_shuffle_style(style) {
-            state.send_command(Command::SetShuffleStyle(style));
+        if self.rust().state.modes.shuffle_style() == style {
+            return;
+        }
+        let id = self.rust().send_command(Command::SetShuffleStyle(style));
+        if self
+            .as_mut()
+            .rust_mut()
+            .get_mut()
+            .state
+            .set_shuffle_style(style, id)
+        {
             self.as_mut().shuffle_style_changed();
         }
     }
 
     fn set_auto_continue(mut self: Pin<&mut Self>, auto_continue: bool) {
-        let state = self.as_mut().rust_mut().get_mut();
-        if state.modes.set_auto_continue(auto_continue) {
-            state.send_command(Command::SetAutoContinue(auto_continue));
+        if self.rust().state.modes.auto_continue() == auto_continue {
+            return;
+        }
+        let id = self
+            .rust()
+            .send_command(Command::SetAutoContinue(auto_continue));
+        if self
+            .as_mut()
+            .rust_mut()
+            .get_mut()
+            .state
+            .set_auto_continue(auto_continue, id)
+        {
             self.as_mut().auto_continue_changed();
         }
     }
 
     fn set_repeat_count(mut self: Pin<&mut Self>, count: i32) {
-        let state = self.as_mut().rust_mut().get_mut();
-        if state.modes.set_repeat_count(count) {
-            // The count that the rules keep (the range from 1 to 10) goes to the core.
-            state.send_command(Command::SetRepeatCount(state.modes.repeat_count()));
+        let clamped = {
+            let mut probe = self.rust().state.modes;
+            if !probe.set_repeat_count(count) {
+                return;
+            }
+            probe.repeat_count()
+        };
+        let id = self.rust().send_command(Command::SetRepeatCount(clamped));
+        if self
+            .as_mut()
+            .rust_mut()
+            .get_mut()
+            .state
+            .set_repeat_count(count, id)
+        {
             self.as_mut().repeat_count_changed();
         }
     }

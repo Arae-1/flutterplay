@@ -8,6 +8,7 @@
 //! - Only the actor reads the events of the controller. It gives the events of the group to `GroupControl::emit`.
 //! - Each call that changes the controller wakes the actor, so that the actor sends the new events at once.
 
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use araeplay_group::{
@@ -39,8 +40,6 @@ impl SharedController {
 pub(crate) enum Wake {
     /// The group changed the controller. The actor sends the new events.
     Touched,
-    /// The user called a transport function of the controller while the group has the delegate.
-    Transport(TransportCall),
 }
 
 /// Sends a wake message to the actor.
@@ -61,12 +60,19 @@ pub(crate) enum TransportCall {
     SetRepeat(RepeatMode),
 }
 
-/// The delegate that the controller sees. It sends the call to the actor and returns.
-struct Forwarder(Notify);
+/// The delegate that the controller sees. It queues the call and wakes the actor.
+struct Forwarder {
+    pending: Arc<Mutex<VecDeque<TransportCall>>>,
+    wake: Notify,
+}
 
 impl Forwarder {
     fn forward(&self, call: TransportCall) {
-        (self.0)(Wake::Transport(call));
+        self.pending
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push_back(call);
+        (self.wake)(Wake::Touched);
     }
 }
 
@@ -107,6 +113,7 @@ impl ControllerDelegate for Forwarder {
 pub(crate) struct GroupControl {
     controller: SharedController,
     wake: Notify,
+    pending_transport: Arc<Mutex<VecDeque<TransportCall>>>,
     subscribers: Mutex<Vec<mpsc::UnboundedSender<GroupControllerEvent>>>,
     delegate: Mutex<Option<Arc<dyn GroupDelegate>>>,
 }
@@ -116,9 +123,19 @@ impl GroupControl {
         Arc::new(Self {
             controller,
             wake,
+            pending_transport: Arc::new(Mutex::new(VecDeque::new())),
             subscribers: Mutex::new(Vec::new()),
             delegate: Mutex::new(None),
         })
+    }
+
+    /// Take all queued transport calls in FIFO order.
+    pub(crate) fn take_transport_calls(&self) -> Vec<TransportCall> {
+        self.pending_transport
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .drain(..)
+            .collect()
     }
 
     /// Give an event of the controller to the group.
@@ -293,9 +310,12 @@ impl PlaybackControl for GroupControl {
     }
 
     fn set_transport_delegate(&self, delegate: Option<Arc<dyn GroupDelegate>>) {
-        let forwarder: Option<Arc<dyn ControllerDelegate>> = delegate
-            .is_some()
-            .then(|| Arc::new(Forwarder(Arc::clone(&self.wake))) as Arc<dyn ControllerDelegate>);
+        let forwarder: Option<Arc<dyn ControllerDelegate>> = delegate.is_some().then(|| {
+            Arc::new(Forwarder {
+                pending: Arc::clone(&self.pending_transport),
+                wake: Arc::clone(&self.wake),
+            }) as Arc<dyn ControllerDelegate>
+        });
         *self
             .delegate
             .lock()

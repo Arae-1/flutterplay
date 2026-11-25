@@ -17,7 +17,9 @@ use std::hash::{BuildHasher, Hasher};
 
 use crate::play_queue_model::PlayQueueModel as PlayQueueModelRust;
 use crate::playback_controller::PlaybackController as PlaybackControllerRust;
-use araeplay_core::{Command, Core, CoreError, Notice, PageRequest, PlayerState, Update};
+use araeplay_core::{
+    Command, CommandId, Core, CoreError, Notice, PageRequest, PlayerState, Update,
+};
 use araeplay_desktop_logic::backend::message_of;
 use araeplay_desktop_logic::dispatcher::{Delta, Registration};
 use araeplay_desktop_logic::playback::{
@@ -422,11 +424,9 @@ fn set_error_text(mut object: Pin<&mut Playback>, text: QString) {
     object.as_mut().error_changed();
 }
 
-/// Send a command to the core. Nothing happens before the core starts.
-fn send(command: Command) {
-    if let Some(core) = runtime::core() {
-        core.send(command);
-    }
+/// Send a command to the core. Returns its command id, or `None` before the core starts.
+fn send(command: Command) -> Option<CommandId> {
+    runtime::core().map(|core| core.send(command))
 }
 
 /// The sender of the commands of the views. The core gets a command at the time of the call, in the order of the calls, as the C++
@@ -440,12 +440,13 @@ pub(crate) enum CommandSender {
 }
 
 impl CommandSender {
-    pub(crate) fn send(&self, command: Command) {
+    pub(crate) fn send(&self, command: Command) -> Option<CommandId> {
         match self {
             CommandSender::Core => send(command),
             CommandSender::Recorder(sender) => {
                 // A closed receiver means that nobody reads the commands any more.
                 let _ = sender.send(command);
+                None
             }
         }
     }
@@ -577,7 +578,7 @@ fn deliver(songs: &[Song], start: i32, mode: ListMode, queue_shuffles: bool, sty
                     send(Command::Play {
                         song_ids: ids_of(&shuffled),
                         start: 0,
-                    });
+                    })
                 }
             }
         }
@@ -587,7 +588,7 @@ fn deliver(songs: &[Song], start: i32, mode: ListMode, queue_shuffles: bool, sty
         ListMode::Append => send(Command::QueueAppend {
             song_ids: ids_of(songs),
         }),
-    }
+    };
 }
 
 fn song_gadget_ids(values: &[QVariant]) -> Vec<bool> {
@@ -773,28 +774,29 @@ impl Playback {
         if records.is_empty() {
             return;
         }
-        self.show_play(start, records.get(start).cloned());
-        send(Command::PlaySongs {
+        let song = records.get(start).cloned();
+        let cmd_id = send(Command::PlaySongs {
             songs: records,
             start,
         });
+        self.show_play(start, song, cmd_id);
     }
 
     /// Show the row and the song of a play at once, as the C++ playback does. The queue shows the row, and the controller shows the
     /// song. The core answers later.
-    fn show_play(&self, row: usize, song: Option<Song>) {
+    fn show_play(&self, row: usize, song: Option<Song>, cmd_id: Option<CommandId>) {
         // The pointers of this module name the C++ classes. The Rust types of the children have the methods.
         let queue = self.rust().queue as *mut PlayQueueModelRust;
         if !queue.is_null() {
             // SAFETY: the playback object owns the queue and the controller. They are not borrowed here.
             let queue = unsafe { Pin::new_unchecked(&mut *queue) };
-            queue.show_current_index(row as i32);
+            queue.show_current_index(row as i32, cmd_id);
         }
         let controller = self.rust().controller as *mut PlaybackControllerRust;
         if !controller.is_null() {
             // SAFETY: as above.
             let controller = unsafe { Pin::new_unchecked(&mut *controller) };
-            controller.offer_current_song(song);
+            controller.offer_current_song(song, cmd_id);
         }
     }
 
@@ -805,11 +807,11 @@ impl Playback {
     fn play_song(self: Pin<&mut Self>, song: &QVariant) {
         if ffi::is_song(song) {
             let record = song_of(song);
-            self.show_play(0, Some(record.clone()));
-            send(Command::PlaySongs {
-                songs: vec![record],
+            let cmd_id = send(Command::PlaySongs {
+                songs: vec![record.clone()],
                 start: 0,
             });
+            self.show_play(0, Some(record), cmd_id);
         }
     }
 

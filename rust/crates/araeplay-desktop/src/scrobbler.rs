@@ -9,10 +9,11 @@
 
 use std::pin::Pin;
 
-use araeplay_core::{Command, CoreError, ScrobbleState, Update};
+use araeplay_core::{Command, CommandId, CoreError, ScrobbleState, Update};
 use araeplay_desktop_logic::backend::message_of;
 use araeplay_desktop_logic::dispatcher::{Delta, Registration};
 use araeplay_desktop_logic::scrobbler::is_recording;
+use araeplay_desktop_logic::sent::{SentCommand, ack_sent, apply_core_value};
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
 
@@ -94,6 +95,7 @@ pub(crate) fn run_event_loop_briefly() {
 /// What the object takes from the core.
 enum Feed {
     State(ScrobbleState),
+    CommandDone(CommandId),
 }
 
 struct Feeds(Vec<Feed>);
@@ -111,6 +113,8 @@ pub struct ScrobblerRust {
     /// The values that the core reported last. A state of the core applies only when it changes these.
     core_enabled: bool,
     core_private_mode: bool,
+    enabled_sent: Vec<SentCommand<bool>>,
+    private_mode_sent: Vec<SentCommand<bool>>,
     recording: bool,
     pending_count: i32,
     error_message: QString,
@@ -125,6 +129,8 @@ impl Default for ScrobblerRust {
             private_mode: false,
             core_enabled: true,
             core_private_mode: false,
+            enabled_sent: Vec::new(),
+            private_mode_sent: Vec::new(),
             recording: true,
             pending_count: 0,
             error_message: QString::default(),
@@ -139,6 +145,7 @@ impl cxx_qt::Initialize for Scrobbler {
             self.qt_thread(),
             |update| match update {
                 Update::Scrobble(state) => Some(Feeds(vec![Feed::State(state.clone())])),
+                Update::CommandDone(id) => Some(Feeds(vec![Feed::CommandDone(*id)])),
                 _ => None,
             },
             Self::apply_feeds,
@@ -152,21 +159,32 @@ impl Scrobbler {
         for feed in feeds.0 {
             match feed {
                 Feed::State(state) => self.as_mut().apply_state(state),
+                Feed::CommandDone(done_id) => self.as_mut().apply_command_done(done_id),
             }
         }
     }
 
     fn apply_state(mut self: Pin<&mut Self>, state: ScrobbleState) {
-        // The core answers each command with its state. An answer to an older command must not undo a newer local value (the
-        // setters change the value at once). So only a change that the core made since its last answer is applied.
-        if state.enabled != self.rust().core_enabled {
-            self.as_mut().rust_mut().get_mut().core_enabled = state.enabled;
-            self.as_mut().set_enabled_value(state.enabled);
-        }
-        if state.private_mode != self.rust().core_private_mode {
-            self.as_mut().rust_mut().get_mut().core_private_mode = state.private_mode;
-            self.as_mut().set_private_mode_value(state.private_mode);
-        }
+        let (target_enabled, target_private) = {
+            let rust = self.as_mut().rust_mut().get_mut();
+            let mut shown_enabled = rust.enabled;
+            let mut shown_private = rust.private_mode;
+            apply_core_value(
+                &mut rust.enabled_sent,
+                &mut shown_enabled,
+                &mut rust.core_enabled,
+                state.enabled,
+            );
+            apply_core_value(
+                &mut rust.private_mode_sent,
+                &mut shown_private,
+                &mut rust.core_private_mode,
+                state.private_mode,
+            );
+            (shown_enabled, shown_private)
+        };
+        self.as_mut().set_enabled_value(target_enabled);
+        self.as_mut().set_private_mode_value(target_private);
         if self.rust().pending_count != state.pending_count {
             self.as_mut().rust_mut().get_mut().pending_count = state.pending_count;
             self.as_mut().pending_count_changed();
@@ -176,6 +194,29 @@ impl Scrobbler {
             None => QString::default(),
         };
         self.as_mut().set_error_text(text);
+    }
+
+    fn apply_command_done(mut self: Pin<&mut Self>, done_id: CommandId) {
+        let (target_enabled, target_private) = {
+            let rust = self.as_mut().rust_mut().get_mut();
+            let mut shown_enabled = rust.enabled;
+            let mut shown_private = rust.private_mode;
+            ack_sent(
+                &mut rust.enabled_sent,
+                &mut shown_enabled,
+                rust.core_enabled,
+                done_id,
+            );
+            ack_sent(
+                &mut rust.private_mode_sent,
+                &mut shown_private,
+                rust.core_private_mode,
+                done_id,
+            );
+            (shown_enabled, shown_private)
+        };
+        self.as_mut().set_enabled_value(target_enabled);
+        self.as_mut().set_private_mode_value(target_private);
     }
 
     fn set_enabled_value(mut self: Pin<&mut Self>, enabled: bool) {
@@ -233,16 +274,26 @@ impl Scrobbler {
         if self.rust().enabled == enabled {
             return;
         }
+        let id = send(Command::SetScrobbleEnabled(enabled));
+        self.as_mut()
+            .rust_mut()
+            .get_mut()
+            .enabled_sent
+            .push(SentCommand::new(id, enabled));
         self.as_mut().set_enabled_value(enabled);
-        send(Command::SetScrobbleEnabled(enabled));
     }
 
     pub(crate) fn set_private_mode(mut self: Pin<&mut Self>, private_mode: bool) {
         if self.rust().private_mode == private_mode {
             return;
         }
+        let id = send(Command::SetPrivateMode(private_mode));
+        self.as_mut()
+            .rust_mut()
+            .get_mut()
+            .private_mode_sent
+            .push(SentCommand::new(id, private_mode));
         self.as_mut().set_private_mode_value(private_mode);
-        send(Command::SetPrivateMode(private_mode));
     }
 }
 
@@ -253,8 +304,6 @@ fn storage_error_text(error: &CoreError) -> QString {
     scrobble_storage_text(&reason)
 }
 
-fn send(command: Command) {
-    if let Some(core) = runtime::core() {
-        core.send(command);
-    }
+fn send(command: Command) -> Option<CommandId> {
+    runtime::core().map(|core| core.send(command))
 }

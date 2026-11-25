@@ -14,7 +14,7 @@
 
 use std::pin::Pin;
 
-use araeplay_core::Command;
+use araeplay_core::{Command, CommandId};
 use araeplay_desktop_logic::annotations::MarkApplied;
 use araeplay_desktop_logic::dispatcher::Registration;
 use araeplay_desktop_logic::playback_controller::{
@@ -23,6 +23,7 @@ use araeplay_desktop_logic::playback_controller::{
     crossfade_command, pitch_command, repeat_command, show_seek, speed_command, step_speed_command,
     step_volume_command, volume_command,
 };
+use araeplay_desktop_logic::sent::SentCommand;
 use araeplay_queue::RepeatMode;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QString, QVariant};
@@ -200,6 +201,7 @@ impl Default for PlaybackControllerRust {
                 volume: 100,
                 core_volume: 100,
                 speed: 1.0,
+                core_speed: 1.0,
                 pitch_correction: true,
                 ..ControllerState::default()
             },
@@ -394,11 +396,12 @@ impl PlaybackController {
         SPEED_STEP
     }
 
-    fn send_command(&self, command: Option<Command>) {
+    fn send_command(&self, command: Option<Command>) -> Option<CommandId> {
         if let (Some(command), Some(sender)) = (command, &self.rust().command_sender) {
             // A closed receiver means the core is gone. Nothing to do then.
-            sender.send(command);
+            return sender.send(command);
         }
+        None
     }
 
     fn set_volume(self: Pin<&mut Self>, percent: i32) {
@@ -409,12 +412,12 @@ impl PlaybackController {
     /// Send a volume command. The new volume shows at once, as the C++ controller shows it. The core answer keeps it.
     fn send_volume_command(mut self: Pin<&mut Self>, command: Option<Command>) {
         if let Some(Command::SetVolume(volume)) = command {
+            let id = self.send_command(Some(Command::SetVolume(volume)));
             let state = &mut self.as_mut().rust_mut().get_mut().state;
             state.volume = volume;
-            state.volume_sent.push(volume);
+            state.volume_sent.push(SentCommand::new(id, volume));
             self.as_mut().volume_changed();
         }
-        self.send_command(command);
     }
 
     fn set_crossfade_seconds(self: Pin<&mut Self>, seconds: i32) {
@@ -432,10 +435,12 @@ impl PlaybackController {
     /// moment starts from it. The core confirms the speed later, and its update gives the same value.
     fn send_speed_command(mut self: Pin<&mut Self>, command: Option<Command>) {
         if let Some(Command::SetSpeed(speed)) = command {
-            self.as_mut().rust_mut().get_mut().state.speed = speed;
+            let id = self.send_command(Some(Command::SetSpeed(speed)));
+            let state = &mut self.as_mut().rust_mut().get_mut().state;
+            state.speed = speed;
+            state.speed_sent.push(SentCommand::new(id, speed));
             self.as_mut().speed_changed();
         }
-        self.send_command(command);
     }
 
     /// The pitch correction of the user. The core applies it and sends the new state.
@@ -469,8 +474,8 @@ impl PlaybackController {
             let _ = marks_thread.queue(move |object| object.apply_mark(mark));
         });
         let cleared_thread = self.qt_thread();
-        let cleared = cleared::subscribe(move || {
-            let _ = cleared_thread.queue(|object| object.apply_queue_cleared());
+        let cleared = cleared::subscribe(move |cmd_id| {
+            let _ = cleared_thread.queue(move |object| object.apply_queue_cleared(cmd_id));
         });
         let state = CxxQtType::rust_mut(self.as_mut()).get_mut();
         state.registration = Some(registration);
@@ -484,8 +489,8 @@ impl PlaybackController {
     }
 
     /// Drop the current song after a clear of the queue. Runs on the thread of the object.
-    fn apply_queue_cleared(self: Pin<&mut Self>) {
-        apply_queue_cleared(&mut ControllerRows(self));
+    fn apply_queue_cleared(self: Pin<&mut Self>, cmd_id: Option<CommandId>) {
+        apply_queue_cleared(&mut ControllerRows(self), cmd_id);
     }
 
     fn record_commands(mut self: Pin<&mut Self>) {
@@ -498,32 +503,32 @@ impl PlaybackController {
     }
 
     fn play(mut self: Pin<&mut Self>) {
+        let id = self.send_command(Some(Command::Resume));
         if self.rust().state.song.is_some() {
-            self.as_mut().show_playing(true);
+            self.as_mut().show_playing(true, id);
         }
-        self.send_command(Some(Command::Resume));
     }
 
     fn pause(mut self: Pin<&mut Self>) {
-        self.as_mut().show_playing(false);
-        self.send_command(Some(Command::Pause));
+        let id = self.send_command(Some(Command::Pause));
+        self.as_mut().show_playing(false, id);
     }
 
     fn toggle_play_pause(mut self: Pin<&mut Self>) {
+        let id = self.send_command(Some(Command::TogglePlayPause));
         if self.rust().state.playing {
-            self.as_mut().show_playing(false);
+            self.as_mut().show_playing(false, id);
         } else if self.rust().state.song.is_some() {
-            self.as_mut().show_playing(true);
+            self.as_mut().show_playing(true, id);
         }
-        self.send_command(Some(Command::TogglePlayPause));
     }
 
     /// Show the playing state at once, as the C++ controller does. The core answer that the user does not expect corrects it (see `playing_sent`).
-    fn show_playing(mut self: Pin<&mut Self>, playing: bool) {
+    fn show_playing(mut self: Pin<&mut Self>, playing: bool, id: Option<CommandId>) {
         if self.rust().state.playing != playing {
             let state = &mut self.as_mut().rust_mut().get_mut().state;
             state.playing = playing;
-            state.playing_sent.push(playing);
+            state.playing_sent.push(SentCommand::new(id, playing));
             self.as_mut().playing_changed();
         }
     }
@@ -533,22 +538,22 @@ impl PlaybackController {
     }
 
     fn next(mut self: Pin<&mut Self>) {
-        self.as_mut().show_step(true);
-        self.send_command(Some(Command::Next));
+        let id = self.send_command(Some(Command::Next));
+        self.as_mut().show_step(true, id);
     }
 
     fn previous(mut self: Pin<&mut Self>) {
-        self.as_mut().show_step(false);
-        self.send_command(Some(Command::Previous));
+        let id = self.send_command(Some(Command::Previous));
+        self.as_mut().show_step(false, id);
     }
 
     /// Move the queue to the next or previous row at once, as the C++ controller does. The core answer corrects it if needed.
-    fn show_step(self: Pin<&mut Self>, forward: bool) {
+    fn show_step(self: Pin<&mut Self>, forward: bool, cmd_id: Option<CommandId>) {
         let queue = self.rust().queue;
         if !queue.is_null() {
             // SAFETY: as in `set_repeat`.
             let queue = unsafe { Pin::new_unchecked(&mut *queue) };
-            queue.show_step(forward);
+            queue.show_step(forward, cmd_id);
         }
     }
 
@@ -560,41 +565,45 @@ impl PlaybackController {
 
     fn seek(mut self: Pin<&mut Self>, position_ms: cxx_qt_lib::qint64) {
         let position_ms = i64::from(position_ms);
+        let id = self.send_command(Some(Command::Seek { position_ms }));
         // The position moves at once, as the C++ controller does. The core answer ends the wait (see `show_seek`).
         if self.controls_at_once() {
             let mut host = ControllerRows(self.as_mut());
-            show_seek(&mut host, position_ms);
+            show_seek(&mut host, position_ms, id);
         }
-        self.send_command(Some(Command::Seek { position_ms }));
     }
 
     fn set_repeat(self: Pin<&mut Self>, repeat: ffi::PlaybackControllerRepeatMode) {
         let repeat = to_queue_mode(repeat);
+        let id = self.send_command(Some(repeat_command(repeat)));
         // The queue shows the mode at once: the C++ controller sets it on its queue the same way.
         let queue = self.rust().queue;
         if !queue.is_null() {
             // SAFETY: the playback object links the queue and the controller, and both live as long as it does. The queue is not
             // borrowed here.
             let queue = unsafe { Pin::new_unchecked(&mut *queue) };
-            queue.show_repeat_mode(repeat);
+            queue.show_repeat_mode(repeat, id);
         }
-        self.send_command(Some(repeat_command(repeat)));
     }
 
     fn set_shuffle(self: Pin<&mut Self>, shuffle: bool) {
+        let id = self.send_command(Some(Command::SetShuffle(shuffle)));
         let queue = self.rust().queue;
         if !queue.is_null() {
             // SAFETY: as in `set_repeat`.
             let queue = unsafe { Pin::new_unchecked(&mut *queue) };
-            queue.show_shuffle_mode(shuffle);
+            queue.show_shuffle_mode(shuffle, id);
         }
-        self.send_command(Some(Command::SetShuffle(shuffle)));
     }
 
     /// The queue offers the song of its current row, or none. The controller shows it at once, as the C++ controller reads it from
     /// the queue.
-    pub(crate) fn offer_current_song(self: Pin<&mut Self>, song: Option<araeplay_types::Song>) {
-        apply_offered_song(&mut ControllerRows(self), song);
+    pub(crate) fn offer_current_song(
+        self: Pin<&mut Self>,
+        song: Option<araeplay_types::Song>,
+        cmd_id: Option<CommandId>,
+    ) {
+        apply_offered_song(&mut ControllerRows(self), song, cmd_id);
     }
 
     /// Link the queue of the playback object. Called once, before the first update.

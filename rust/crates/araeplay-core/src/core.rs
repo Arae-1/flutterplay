@@ -63,10 +63,10 @@ use crate::similar::{SIMILAR_SONG_COUNT, similar_queue};
 use crate::stream_urls::{STREAM_BIT_RATES, normalized_http_url};
 use crate::sync::{LibrarySync, STATE_SYNCED_AT, SyncEvent, now_iso_utc};
 use crate::types::{
-    Command, CoreConfig, CoreError, DownloadsState, EqualizerState, ErrorCode, FoundGroup,
-    FoundGroupStatus, GroupClock, GroupEvent, GroupMember, GroupQueueItem, GroupRole, GroupSong,
-    GroupState, GroupSuggestion, Mark, MarkChange, MarkFailure, Notice, NoticeCode, OfflineKind,
-    OfflineState, PinError, PinFailure, PinKind, PinRequest, Platform, PlayerError,
+    Command, CommandId, CoreConfig, CoreError, DownloadsState, EqualizerState, ErrorCode,
+    FoundGroup, FoundGroupStatus, GroupClock, GroupEvent, GroupMember, GroupQueueItem, GroupRole,
+    GroupSong, GroupState, GroupSuggestion, Mark, MarkChange, MarkFailure, Notice, NoticeCode,
+    OfflineKind, OfflineState, PinError, PinFailure, PinKind, PinRequest, Platform, PlayerError,
     PlayerErrorCode, PlayerState, ReplayGainSettings, ScrobbleState, SessionPhase, SessionState,
     SleepTimerState, SongDetails, StoredOfflineSettings, SyncPhase, TrackerClockHandle, Update,
     WriteTimings,
@@ -103,6 +103,7 @@ pub struct Core {
 
 struct Inner {
     commands: mpsc::UnboundedSender<Msg>,
+    command_gate: Mutex<u64>,
     handle: Handle,
     shared: Arc<Shared>,
     /// The clock of the sleep timer. A start command takes its time here, when the call is made.
@@ -523,8 +524,11 @@ impl Core {
             queue_filler: QueueFiller::default(),
             player_error: None,
             resolving: None,
+            resolving_command: None,
             resolve_run: 0,
             deferred: VecDeque::new(),
+            pending_acks: Vec::new(),
+            resend_queue_after_ack: false,
         };
         runtime.spawn(async move {
             actor.start();
@@ -538,6 +542,7 @@ impl Core {
         let core = Core {
             inner: Arc::new(Inner {
                 commands,
+                command_gate: Mutex::new(0),
                 handle,
                 shared,
                 sleep_clock: platform.sleep_clock.clone(),
@@ -626,27 +631,37 @@ impl Core {
         }
     }
 
-    /// One-way input. It never blocks and never returns state.
-    pub fn send(&self, command: Command) {
+    /// One-way input. Returns the command id acknowledged by `Update::CommandDone`. It never blocks and never returns state.
+    pub fn send(&self, command: Command) -> CommandId {
         // Apply the lookup setting at once, as the C++ setter does. A lookup that starts after this call gets the new setting.
         // The actor can handle the command later.
         if let Command::SetLookupOnLrclib(enabled) = command {
             self.inner.shared.set_lookup_on_lrclib(enabled);
         }
+        let mut seq = self
+            .inner
+            .command_gate
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *seq += 1;
+        let id = CommandId(*seq);
         let message = match command {
             // The sleep timer starts at the time of the call, as the C++ timer does. The queue can delay the command.
             Command::StartSleepTimer { .. } | Command::ToggleSleepTimer => Msg::SleepCommand {
+                id,
                 command,
                 requested_ms: self.inner.sleep_clock.monotonic_ms(),
             },
             // The play state changes at the time of the call, as the C++ controller does. The play tracker counts from that time.
             Command::Pause | Command::Resume | Command::TogglePlayPause => Msg::Transport {
+                id,
                 command,
                 requested_ms: self.inner.tracker_clock.monotonic_ms(),
             },
-            command => Msg::Command(command),
+            command => Msg::Command { id, command },
         };
         let _ = self.inner.commands.send(message);
+        id
     }
 
     /// True while the measurement of the levels is on: the last command SetAnalysisEnabled set it. Off by default.
@@ -682,14 +697,19 @@ struct Server {
 }
 
 enum Msg {
-    Command(Command),
+    Command {
+        id: CommandId,
+        command: Command,
+    },
     /// A sleep timer start or toggle, with the sleep clock time of its call.
     SleepCommand {
+        id: CommandId,
         command: Command,
         requested_ms: i64,
     },
     /// A play or pause command, with the play tracker clock time of its call. The play state changes at that time.
     Transport {
+        id: CommandId,
         command: Command,
         requested_ms: i64,
     },
@@ -1217,9 +1237,15 @@ struct Actor {
     player_error: Option<PlayerError>,
     /// The lookup of the songs that a command gives by id, for the ids that the cache lacks. The commands wait while it runs.
     resolving: Option<u64>,
+    /// The command id waiting for `resolving` to finish.
+    resolving_command: Option<CommandId>,
     resolve_run: u64,
     /// The commands that came in during a lookup, in their order.
     deferred: VecDeque<Msg>,
+    /// Command ids completed in the current turn, acknowledged after `publish`.
+    pending_acks: Vec<CommandId>,
+    /// True when a `QueueClear` was locally refused in group mode and needs a queue reset after ack.
+    resend_queue_after_ack: bool,
 }
 
 /// The server answers fill the ids that the cache lacks. The result keeps the order of `ids`.
@@ -1258,7 +1284,7 @@ impl Actor {
         &mut self,
         mut receiver: mpsc::UnboundedReceiver<Msg>,
     ) -> Vec<oneshot::Sender<()>> {
-        self.publish();
+        self.publish(false);
         loop {
             let deadline = self
                 .player_sent_at
@@ -1274,7 +1300,26 @@ impl Actor {
             if self.exiting {
                 return std::mem::take(&mut self.finished_waiters);
             }
-            self.publish();
+            self.finish_turn();
+        }
+    }
+
+    fn drain_transport_calls(&mut self) {
+        for call in self.group_control.take_transport_calls() {
+            self.group_control.run_transport(call);
+        }
+    }
+
+    fn finish_turn(&mut self) {
+        self.drain_transport_calls();
+        let flush_player = !self.pending_acks.is_empty();
+        self.publish(flush_player);
+        for id in std::mem::take(&mut self.pending_acks) {
+            self.send(Update::CommandDone(id));
+        }
+        if std::mem::take(&mut self.resend_queue_after_ack) {
+            let entries = self.controller.lock().queue().entries().to_vec();
+            self.send(Update::Queue(ListDiff::Reset(entries)));
         }
     }
 
@@ -1282,8 +1327,9 @@ impl Actor {
         let _ = self.updates.send(update);
     }
 
-    /// Send the state values that have changed. A player update waits when the last one is younger than the interval.
-    fn publish(&mut self) {
+    /// Send the state values that have changed. A player update waits when the last one is younger than the interval,
+    /// unless `flush_player` is true (command completion).
+    fn publish(&mut self, flush_player: bool) {
         self.drain_controller_events();
         // The events of a play or pause command are drained now. Later events have no request time.
         self.transport_ms = None;
@@ -1302,9 +1348,10 @@ impl Actor {
         let state = self.player_state();
         if self.player_sent.as_ref() == Some(&state) {
             self.player_pending = false;
-        } else if self
-            .player_sent_at
-            .is_none_or(|sent| sent.elapsed() >= PLAYER_UPDATE_INTERVAL)
+        } else if flush_player
+            || self
+                .player_sent_at
+                .is_none_or(|sent| sent.elapsed() >= PLAYER_UPDATE_INTERVAL)
             || self
                 .player_sent
                 .as_ref()
@@ -2338,24 +2385,27 @@ impl Actor {
     fn handle_message(&mut self, message: Msg) {
         match message {
             // A lookup of songs holds the later commands, so that they keep their order.
-            Msg::Command(command) if self.resolving.is_some() => {
-                self.deferred.push_back(Msg::Command(command));
+            Msg::Command { id, command } if self.resolving.is_some() => {
+                self.deferred.push_back(Msg::Command { id, command });
             }
             Msg::Transport {
+                id,
                 command,
                 requested_ms,
             } if self.resolving.is_some() => {
                 self.deferred.push_back(Msg::Transport {
+                    id,
                     command,
                     requested_ms,
                 });
             }
             Msg::Transport {
+                id,
                 command,
                 requested_ms,
             } => {
                 self.transport_ms = Some(requested_ms);
-                self.command(command);
+                self.command(id, command);
             }
             Msg::GroupHostNow {
                 group_name,
@@ -2371,20 +2421,26 @@ impl Actor {
                 };
                 let _ = answer.send(state);
             }
-            Msg::Command(command) => self.command(command),
+            Msg::Command { id, command } => self.command(id, command),
             Msg::SleepCommand {
+                id,
                 command,
                 requested_ms,
             } if self.resolving.is_some() => {
                 self.deferred.push_back(Msg::SleepCommand {
+                    id,
                     command,
                     requested_ms,
                 });
             }
             Msg::SleepCommand {
+                id,
                 command,
                 requested_ms,
-            } => self.sleep_command(command, requested_ms),
+            } => {
+                self.sleep_command(command, requested_ms);
+                self.pending_acks.push(id);
+            }
             Msg::SongsFetched {
                 epoch,
                 run,
@@ -2399,10 +2455,13 @@ impl Actor {
                     let found = fill_found(&ids, found, answers);
                     self.apply_songs(action, found);
                 }
+                if let Some(id) = self.resolving_command.take() {
+                    self.pending_acks.push(id);
+                }
+                self.finish_turn();
                 self.run_deferred();
             }
             Msg::GroupWake(Wake::Touched) => {}
-            Msg::GroupWake(Wake::Transport(call)) => self.group_control.run_transport(call),
             Msg::Group(event) => self.on_group_event(event),
             Msg::GroupBrowserChanged => self.groups_dirty = true,
             Msg::Engine(deck, event) => {
@@ -2652,7 +2711,26 @@ impl Actor {
         }
     }
 
-    fn command(&mut self, command: Command) {
+    fn command(&mut self, id: CommandId, command: Command) {
+        match command {
+            Command::Play { song_ids, start } => {
+                self.start_songs(id, SongsAction::Play { start }, song_ids);
+                return;
+            }
+            Command::QueueAppend { song_ids } => {
+                self.start_songs(id, SongsAction::Append, song_ids);
+                return;
+            }
+            Command::QueuePlayNext { song_ids } => {
+                self.start_songs(id, SongsAction::PlayNext, song_ids);
+                return;
+            }
+            command => self.run_sync_command(command),
+        }
+        self.pending_acks.push(id);
+    }
+
+    fn run_sync_command(&mut self, command: Command) {
         match command {
             Command::Connect {
                 name,
@@ -2736,9 +2814,7 @@ impl Actor {
                 }
             }
             Command::NotifyLibraryChanged => self.touch_library(async {}),
-            Command::Play { song_ids, start } => {
-                self.start_songs(SongsAction::Play { start }, song_ids);
-            }
+            Command::Play { .. } | Command::QueueAppend { .. } | Command::QueuePlayNext { .. } => {}
             Command::PlaySongs { songs, start } => {
                 if !songs.is_empty() {
                     self.controller.lock().play_songs(songs, start);
@@ -2796,10 +2872,6 @@ impl Actor {
                 self.controller.lock().set_analysis_enabled(enabled);
             }
             Command::RequestAnalysis => self.controller.lock().request_analysis(),
-            Command::QueueAppend { song_ids } => self.start_songs(SongsAction::Append, song_ids),
-            Command::QueuePlayNext { song_ids } => {
-                self.start_songs(SongsAction::PlayNext, song_ids);
-            }
             Command::QueueAppendSongs { songs } => self.add_songs(false, songs),
             Command::QueuePlayNextSongs { songs } => self.add_songs(true, songs),
             // In a group the queue of the player mirrors the queue of the group: an edit goes to the group, and the mirror follows.
@@ -2832,7 +2904,12 @@ impl Actor {
                     group.move_item(item_id, after);
                 }
             }
-            Command::QueueClear if self.in_group() => self.with_group(GroupPlayback::clear),
+            Command::QueueClear if self.in_group() => {
+                if !self.group.as_ref().is_some_and(GroupPlayback::can_control) {
+                    self.resend_queue_after_ack = true;
+                }
+                self.with_group(GroupPlayback::clear);
+            }
             Command::QueueRemove { entry_ids } => self.controller.lock().mutate_queue(|queue| {
                 let mut rows: Vec<usize> = queue
                     .entries()
@@ -2879,13 +2956,21 @@ impl Actor {
             Command::GroupLeave => {
                 if let Some(group) = &self.group {
                     group.leave();
+                    self.group_dirty = true;
                 }
             }
-            Command::GroupSetMode(mode) => self.with_group(|group| group.set_mode(mode)),
+            Command::GroupSetMode(mode) => {
+                self.with_group(|group| group.set_mode(mode));
+                self.group_dirty = true;
+            }
             Command::GroupKick { member_id } => self.with_group(|group| group.kick(member_id)),
-            Command::GroupSetMute(muted) => self.with_group(|group| group.set_mute(muted)),
+            Command::GroupSetMute(muted) => {
+                self.with_group(|group| group.set_mute(muted));
+                self.group_dirty = true;
+            }
             Command::GroupSetLatencyOffset(offset_ms) => {
                 self.with_group(|group| group.set_latency_offset_ms(offset_ms));
+                self.group_dirty = true;
             }
             Command::GroupResend => {
                 // A new object of the device asks for the state again, so it shows the group at once.
@@ -3125,7 +3210,7 @@ impl Actor {
     /// Start a command that gives its songs by id. The cache answers first. The ids that the cache lacks go to the server, at most 4
     /// calls at the same time. Offline or without a server the ids that the cache lacks are dropped. A lookup holds the later commands
     /// until it ends (see `handle_message`).
-    fn start_songs(&mut self, action: SongsAction, ids: Vec<String>) {
+    fn start_songs(&mut self, id: CommandId, action: SongsAction, ids: Vec<String>) {
         let found = self.cached_songs(&ids);
         let mut seen = HashSet::new();
         let missing: Vec<String> = ids
@@ -3143,11 +3228,13 @@ impl Actor {
             Some(server) if !missing.is_empty() && !offline => Arc::clone(&server.subsonic),
             _ => {
                 self.apply_songs(action, found);
+                self.pending_acks.push(id);
                 return;
             }
         };
         self.resolve_run += 1;
         self.resolving = Some(self.resolve_run);
+        self.resolving_command = Some(id);
         let (commands, epoch, run) = (self.commands.clone(), self.epoch, self.resolve_run);
         self.handle.spawn(async move {
             let answers = fetch_songs(&subsonic, missing).await;
@@ -3182,6 +3269,10 @@ impl Actor {
                 break;
             };
             self.handle_message(message);
+            if self.exiting {
+                break;
+            }
+            self.finish_turn();
         }
     }
 

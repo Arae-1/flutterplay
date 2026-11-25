@@ -17,12 +17,13 @@
 
 use std::pin::Pin;
 
-use araeplay_core::{Command, GroupEvent, GroupMode, GroupRole, GroupState, Update};
+use araeplay_core::{Command, CommandId, GroupEvent, GroupMode, GroupRole, GroupState, Update};
 use araeplay_desktop_logic::dispatcher::{Delta, Registration};
 use araeplay_desktop_logic::group_playback::{
     Change, MAX_LATENCY_OFFSET_MS, MIN_LATENCY_OFFSET_MS, changes, clamp_latency_offset,
     is_valid_join_key, mute_changed, suggests_other_server,
 };
+use araeplay_desktop_logic::sent::{SentCommand, ack_sent, apply_core_value};
 use araeplay_queue::RepeatMode;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QString, QVariant};
@@ -367,6 +368,7 @@ pub use ffi::GroupPlayback;
 pub enum Feed {
     State(Box<GroupState>),
     Event(GroupEvent),
+    CommandDone(CommandId),
 }
 
 pub struct Feeds(Vec<Feed>);
@@ -381,6 +383,12 @@ impl Delta for Feeds {
 pub struct GroupPlaybackRust {
     /// What the properties show. It changes with the state of the core, and with a mute or an offset that the user sets.
     state: GroupState,
+    core_muted: bool,
+    core_latency_offset_ms: i32,
+    core_mode: GroupMode,
+    mute_sent: Vec<SentCommand<bool>>,
+    offset_sent: Vec<SentCommand<i32>>,
+    mode_sent: Vec<SentCommand<GroupMode>>,
     members: *mut QAbstractItemModel,
     queue: *mut QAbstractItemModel,
     suggestions: *mut QAbstractItemModel,
@@ -396,8 +404,15 @@ pub struct GroupPlaybackRust {
 
 impl Default for GroupPlaybackRust {
     fn default() -> Self {
+        let initial = GroupState::default();
         Self {
-            state: GroupState::default(),
+            core_muted: initial.muted,
+            core_latency_offset_ms: initial.latency_offset_ms,
+            core_mode: initial.mode,
+            state: initial,
+            mute_sent: Vec::new(),
+            offset_sent: Vec::new(),
+            mode_sent: Vec::new(),
             members: std::ptr::null_mut(),
             queue: std::ptr::null_mut(),
             suggestions: std::ptr::null_mut(),
@@ -430,6 +445,7 @@ impl cxx_qt::Initialize for GroupPlayback {
             |update| match update {
                 Update::Group(state) => Some(Feeds(vec![Feed::State(Box::new(state.clone()))])),
                 Update::GroupEvent(event) => Some(Feeds(vec![Feed::Event(event.clone())])),
+                Update::CommandDone(id) => Some(Feeds(vec![Feed::CommandDone(*id)])),
                 _ => None,
             },
             Self::apply_feeds,
@@ -448,10 +464,8 @@ impl cxx_qt::Initialize for GroupPlayback {
     }
 }
 
-fn send(command: Command) {
-    if let Some(core) = runtime::core() {
-        core.send(command);
-    }
+fn send(command: Command) -> Option<CommandId> {
+    runtime::core().map(|core| core.send(command))
 }
 
 fn core_mode(mode: GroupPlaybackGroupMode) -> GroupMode {
@@ -483,12 +497,40 @@ impl GroupPlayback {
             match feed {
                 Feed::State(state) => self.as_mut().apply_state(*state),
                 Feed::Event(event) => self.as_mut().apply_event(event),
+                Feed::CommandDone(done_id) => self.as_mut().apply_command_done(done_id),
             }
         }
     }
 
     /// Show the new state and emit the notify signals of the properties that changed.
-    fn apply_state(mut self: Pin<&mut Self>, new: GroupState) {
+    fn apply_state(mut self: Pin<&mut Self>, mut new: GroupState) {
+        {
+            let rust = self.as_mut().rust_mut().get_mut();
+            let mut shown_muted = rust.state.muted;
+            let mut shown_offset = rust.state.latency_offset_ms;
+            let mut shown_mode = rust.state.mode;
+            apply_core_value(
+                &mut rust.mute_sent,
+                &mut shown_muted,
+                &mut rust.core_muted,
+                new.muted,
+            );
+            apply_core_value(
+                &mut rust.offset_sent,
+                &mut shown_offset,
+                &mut rust.core_latency_offset_ms,
+                new.latency_offset_ms,
+            );
+            apply_core_value(
+                &mut rust.mode_sent,
+                &mut shown_mode,
+                &mut rust.core_mode,
+                new.mode,
+            );
+            new.muted = shown_muted;
+            new.latency_offset_ms = shown_offset;
+            new.mode = shown_mode;
+        }
         let changed = changes(&self.rust().state, &new);
         self.as_mut().rust_mut().get_mut().state = new;
         self.show_at_once();
@@ -510,6 +552,47 @@ impl GroupPlayback {
                 Change::LatencyOffset => self.as_mut().latency_offset_ms_changed(),
                 Change::OtherServerSuspected => self.as_mut().other_server_suspected_changed(),
             }
+        }
+    }
+
+    fn apply_command_done(mut self: Pin<&mut Self>, done_id: CommandId) {
+        let (mute_changed, offset_changed, mode_changed) = {
+            let rust = self.as_mut().rust_mut().get_mut();
+            let before_muted = rust.state.muted;
+            let before_offset = rust.state.latency_offset_ms;
+            let before_mode = rust.state.mode;
+            ack_sent(
+                &mut rust.mute_sent,
+                &mut rust.state.muted,
+                rust.core_muted,
+                done_id,
+            );
+            ack_sent(
+                &mut rust.offset_sent,
+                &mut rust.state.latency_offset_ms,
+                rust.core_latency_offset_ms,
+                done_id,
+            );
+            ack_sent(
+                &mut rust.mode_sent,
+                &mut rust.state.mode,
+                rust.core_mode,
+                done_id,
+            );
+            (
+                rust.state.muted != before_muted,
+                rust.state.latency_offset_ms != before_offset,
+                rust.state.mode != before_mode,
+            )
+        };
+        if mode_changed {
+            self.as_mut().mode_changed();
+        }
+        if mute_changed {
+            self.as_mut().mute_changed();
+        }
+        if offset_changed {
+            self.as_mut().latency_offset_ms_changed();
         }
     }
 
@@ -654,8 +737,10 @@ impl GroupPlayback {
     /// Mute the output of this device. The object shows the new value at once, and the core gets the command.
     fn set_mute(mut self: Pin<&mut Self>, muted: bool) {
         if mute_changed(self.rust().state.muted, muted) {
-            self.as_mut().rust_mut().get_mut().state.muted = muted;
-            send(Command::GroupSetMute(muted));
+            let id = send(Command::GroupSetMute(muted));
+            let rust = self.as_mut().rust_mut().get_mut();
+            rust.state.muted = muted;
+            rust.mute_sent.push(SentCommand::new(id, muted));
             self.mute_changed();
         }
     }
@@ -676,8 +761,10 @@ impl GroupPlayback {
     fn set_latency_offset_ms(mut self: Pin<&mut Self>, offset_ms: i32) {
         let offset_ms = clamp_latency_offset(offset_ms);
         if offset_ms != self.rust().state.latency_offset_ms {
-            self.as_mut().rust_mut().get_mut().state.latency_offset_ms = offset_ms;
-            send(Command::GroupSetLatencyOffset(offset_ms));
+            let id = send(Command::GroupSetLatencyOffset(offset_ms));
+            let rust = self.as_mut().rust_mut().get_mut();
+            rust.state.latency_offset_ms = offset_ms;
+            rust.offset_sent.push(SentCommand::new(id, offset_ms));
             self.latency_offset_ms_changed();
         }
     }
@@ -846,12 +933,17 @@ impl GroupPlayback {
 
     fn set_mode(mut self: Pin<&mut Self>, mode: GroupPlaybackGroupMode) {
         let mode = core_mode(mode);
+        let id = send(Command::GroupSetMode(mode));
         if self.rust().state.role == GroupRole::Host && self.rust().state.mode != mode {
             let mut next = self.rust().state.clone();
             next.mode = mode;
+            self.as_mut()
+                .rust_mut()
+                .get_mut()
+                .mode_sent
+                .push(SentCommand::new(id, mode));
             self.as_mut().apply_state(next);
         }
-        send(Command::GroupSetMode(mode));
     }
 
     /// Remove a member. Only the host can, and not itself.

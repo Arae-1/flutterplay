@@ -42,16 +42,16 @@ pub use stream_urls::normalized_http_url;
 pub use sync::now_iso_utc;
 pub use types::WriteTimings;
 pub use types::{
-    ArtistInfoView, Command, CoreConfig, CoreError, DownloadsState, EqSettings, EqualizerPreset,
-    EqualizerState, ErrorCode, FileProgress, FoundGroup, FoundGroupStatus, GroupClock,
-    GroupCommandResult, GroupError, GroupEvent, GroupMember, GroupMemberAction, GroupMode,
-    GroupPlatform, GroupQueueItem, GroupRole, GroupSong, GroupState, GroupSuggestion, HomeAlbums,
-    Mark, MarkChange, MarkFailure, MoveProgress, Notice, NoticeCode, OfflineHooks, OfflineKind,
-    OfflineState, Overview, PageRequest, PinError, PinFailure, PinKind, PinRequest, Platform,
-    PlayerError, PlayerErrorCode, PlayerFactory, PlayerState, ReplayGainSettings, RootProblem,
-    ScrobbleState, SessionPhase, SessionState, ShareLookup, SleepTimerMode, SleepTimerState,
-    SongDetails, StopReason, StorageMoveError, StoredOfflineSettings, SuggestionEnd, SyncPhase,
-    Update,
+    ArtistInfoView, Command, CommandId, CoreConfig, CoreError, DownloadsState, EqSettings,
+    EqualizerPreset, EqualizerState, ErrorCode, FileProgress, FoundGroup, FoundGroupStatus,
+    GroupClock, GroupCommandResult, GroupError, GroupEvent, GroupMember, GroupMemberAction,
+    GroupMode, GroupPlatform, GroupQueueItem, GroupRole, GroupSong, GroupState, GroupSuggestion,
+    HomeAlbums, Mark, MarkChange, MarkFailure, MoveProgress, Notice, NoticeCode, OfflineHooks,
+    OfflineKind, OfflineState, Overview, PageRequest, PinError, PinFailure, PinKind, PinRequest,
+    Platform, PlayerError, PlayerErrorCode, PlayerFactory, PlayerState, ReplayGainSettings,
+    RootProblem, ScrobbleState, SessionPhase, SessionState, ShareLookup, SleepTimerMode,
+    SleepTimerState, SongDetails, StopReason, StorageMoveError, StoredOfflineSettings,
+    SuggestionEnd, SyncPhase, Update,
 };
 pub use types::{
     PlaylistEvent, PlaylistExport, PlaylistExportError, TrackerClockHandle, system_tracker_clock,

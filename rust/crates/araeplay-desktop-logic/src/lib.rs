@@ -76,6 +76,7 @@ pub mod rows;
 pub mod runtime;
 pub mod scrobbler;
 pub mod search;
+pub mod sent;
 pub mod session_watch;
 pub mod sleep_timer;
 pub mod song_links;
