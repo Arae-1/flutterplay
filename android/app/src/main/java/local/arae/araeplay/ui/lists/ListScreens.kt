@@ -30,6 +30,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import local.arae.araeplay.R
+import local.arae.araeplay.ui.player.LocalPlaybackActions
 import local.arae.araeplay.ui.common.ListTag
 import local.arae.araeplay.core.AlbumRow
 import local.arae.araeplay.core.ArtistRow
@@ -154,9 +155,9 @@ fun ArtistsScreen(model: LibraryListViewModel<ArtistRow>, onBack: () -> Unit, on
 fun SongsScreen(
     model: LibraryListViewModel<SongRow>,
     onBack: () -> Unit,
-    onSong: (SongRow) -> Unit,
     onArtist: (String) -> Unit,
 ) {
+    val actions = LocalPlaybackActions.current
     ListFrame(model, onBack) {
         ColumnList(
             model = model,
@@ -169,7 +170,8 @@ fun SongsScreen(
             SongListRow(
                 song = song,
                 subtitle = song.artistName,
-                onClick = { onSong(song) },
+                // The queue gets the songs of the list in its order, and the song that the user tapped plays.
+                onClick = { actions.playList(model.currentFilter(), model.list.rows.indexOfFirst { it.id == song.id }) },
                 onGoToArtist = { onArtist(song.artistId) },
             )
         }

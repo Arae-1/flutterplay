@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package local.arae.araeplay.ui.player
+
+import android.os.SystemClock
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import local.arae.araeplay.core.ListFilter
+import local.arae.araeplay.core.MarkKind
+import local.arae.araeplay.core.PlayerView
+import local.arae.araeplay.data.CoreSession
+
+/**
+ * What the lists need to know about the playback: the song that plays now and the shuffle mode.
+ * The values change rarely. The position is not here: it changes four times each second (see [rememberPositionMs]).
+ */
+data class PlaybackFacts(
+    /** The id of the song that plays now. Null when no song is loaded. */
+    val currentSongId: String? = null,
+    val playing: Boolean = false,
+    val shuffle: Boolean = false,
+)
+
+val LocalPlaybackFacts = compositionLocalOf { PlaybackFacts() }
+
+/** The commands of the playback for the screens. Each command goes to the core. */
+@Stable
+class PlaybackActions(
+    private val core: CoreSession,
+    private val scope: CoroutineScope,
+    /** Opens the picker of a playlist for the songs. */
+    val pickPlaylist: (songIds: List<String>) -> Unit,
+) {
+    /** Replace the queue with a list (an album, an artist, all songs) and play the song at [row]. */
+    fun playList(filter: ListFilter, row: Int = 0) {
+        scope.launch { runCatching { core.library.playList(filter, row) } }
+    }
+
+    fun playSongs(songIds: List<String>, start: Int) = core.library.playSongs(songIds, start.toUInt())
+
+    fun playNext(songIds: List<String>) = core.library.queuePlayNext(songIds)
+
+    fun addToQueue(songIds: List<String>) = core.library.queueAppend(songIds)
+
+    fun setFavourite(kind: MarkKind, id: String, favourite: Boolean) = core.library.setFavourite(kind, id, favourite)
+
+    fun setShuffle(shuffle: Boolean) = core.library.setShuffle(shuffle)
+}
+
+val LocalPlaybackActions = staticCompositionLocalOf<PlaybackActions> { error("The shell of the app sets the playback actions.") }
+
+/**
+ * The position of the song in milliseconds. The state changes four times each second while the song plays.
+ * The caller reads the state in a draw block or in a small composable, so the rest of the screen does not recompose.
+ */
+@Composable
+fun rememberPositionMs(core: CoreSession): State<Long> {
+    val position = remember { mutableLongStateOf(0L) }
+    LaunchedEffect(core) {
+        while (true) {
+            position.longValue = core.player.value?.positionNow() ?: 0L
+            delay(POSITION_STEP_MS)
+        }
+    }
+    return position
+}
+
+/** The position now: the last sample, moved forward by the time since the sample while the song plays. */
+fun PlayerView.positionNow(): Long {
+    val elapsedMs = if (playing && positionClockNs != 0L) {
+        ((SystemClock.elapsedRealtimeNanos() - positionClockNs) / NANOSECONDS_PER_MILLISECOND * speed).toLong()
+    } else {
+        0L
+    }
+    val position = positionMs + elapsedMs.coerceAtLeast(0L)
+    return if (durationMs > 0) position.coerceAtMost(durationMs) else position
+}
+
+private const val POSITION_STEP_MS = 250L
+private const val NANOSECONDS_PER_MILLISECOND = 1_000_000L

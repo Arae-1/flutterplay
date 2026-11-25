@@ -5,6 +5,8 @@
 use araeplay_core::{CoreError, ErrorCode, SessionPhase, SessionState};
 use araeplay_types::ErrorKind;
 
+use crate::playback::{PlayerView, QueueChange, SleepView, StreamView};
+
 /// Where the session is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum PhaseView {
@@ -62,7 +64,7 @@ pub struct SessionView {
 }
 
 /// What the core tells the UI. The UI gets the updates that its screens use. Later milestones add more cases.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
 pub enum CoreUpdate {
     Session {
         session: SessionView,
@@ -70,6 +72,25 @@ pub enum CoreUpdate {
     /// The library cache changed: a list that the screen shows can be out of date. `revision` grows with each change.
     LibraryChanged {
         revision: i64,
+    },
+    /// The state of the player.
+    Player {
+        player: PlayerView,
+    },
+    /// A change of the queue. The first update after the start is a `Reset`.
+    Queue {
+        change: QueueChange,
+    },
+    /// The ids of the queue entries after the current song, in the order in which they play. The shuffle sets this order.
+    UpNext {
+        entry_ids: Vec<u64>,
+    },
+    SleepTimer {
+        sleep: SleepView,
+    },
+    /// The stream information of the file that plays. A new load sends an empty value first.
+    Stream {
+        stream: StreamView,
     },
 }
 

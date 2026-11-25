@@ -87,7 +87,7 @@ fun ArtistDetailScreen(model: ArtistDetailViewModel, onBack: () -> Unit, onAlbum
             }
             item(key = "actions") {
                 ActionRow {
-                    PlaySplitButton()
+                    PlayListButton(ListFilter(artistId = model.id))
                     ShuffleToggle()
                 }
             }

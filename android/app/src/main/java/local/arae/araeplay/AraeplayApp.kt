@@ -1,6 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.araeplay
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import local.arae.araeplay.core.MarkKind
+import local.arae.araeplay.ui.player.LocalPlaybackActions
+import local.arae.araeplay.ui.player.LocalPlaybackFacts
+import local.arae.araeplay.ui.player.PillSong
+import local.arae.araeplay.ui.player.PlaybackActions
+import local.arae.araeplay.ui.player.PlaybackFacts
+import local.arae.araeplay.ui.player.PlayerScreen
+import local.arae.araeplay.ui.player.PlaylistPicker
+import local.arae.araeplay.ui.player.QueueScreen
+import local.arae.araeplay.ui.player.rememberPositionMs
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -89,6 +110,32 @@ fun AraeplayApp(input: ShellInput) {
     val navigationBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val bottomInset = if (current.showsBar) BottomBarHeight + navigationBottom + PillClearance else navigationBottom
 
+    val core = LocalCore.current
+    val scope = rememberCoroutineScope()
+    val playerState = core.player.collectAsStateWithLifecycle()
+    val queueState = core.queue.collectAsStateWithLifecycle()
+    // The player state changes four times each second. The derived values change only when the song or a mode changes,
+    // so the shell does not recompose with the position.
+    val currentRow by remember {
+        derivedStateOf {
+            val id = playerState.value?.currentEntryId ?: 0uL
+            queueState.value.firstOrNull { it.entryId == id }
+        }
+    }
+    val facts by remember {
+        derivedStateOf {
+            PlaybackFacts(
+                currentSongId = currentRow?.song?.id,
+                playing = playerState.value?.playing == true,
+                shuffle = playerState.value?.shuffle == true,
+            )
+        }
+    }
+    var playerOpen by rememberSaveable { mutableStateOf(false) }
+    var picking by remember { mutableStateOf<List<String>?>(null) }
+    val actions = remember(core, scope) { PlaybackActions(core, scope) { picking = it } }
+    val position = rememberPositionMs(core)
+
     val open: (NavKey) -> Unit = { key -> backStack.add(key) }
     val selectTab: (Tab) -> Unit = { tab -> backStack.selectTab(tab.destination) }
     val back: () -> Unit = { backStack.removeLastOrNull() }
@@ -97,7 +144,11 @@ fun AraeplayApp(input: ShellInput) {
 
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface) {
       Box(modifier = Modifier.fillMaxSize()) {
-        CompositionLocalProvider(LocalBottomInset provides bottomInset) {
+        CompositionLocalProvider(
+            LocalBottomInset provides bottomInset,
+            LocalPlaybackFacts provides facts,
+            LocalPlaybackActions provides actions,
+        ) {
             NavDisplay(
                 backStack = backStack,
                 onBack = back,
@@ -130,11 +181,10 @@ fun AraeplayApp(input: ShellInput) {
                             onBack = back,
                             onArtist = openArtist,
                             onAlbum = openAlbum,
-                            // The playback commands arrive with milestone A5.
-                            onSong = {},
+                            onSong = { song -> actions.playSongs(listOf(song.id), 0) },
                         )
                     }
-                    entry<Destination.Queue> { EmptyScreen(Tab.Queue.label) }
+                    entry<Destination.Queue> { QueueScreen(core) }
                     entry<Destination.Settings> { EmptyScreen(Tab.Settings.label) }
                     entry<Destination.Playlists> {
                         PlaylistsScreen(
@@ -153,7 +203,7 @@ fun AraeplayApp(input: ShellInput) {
                             onBack = back,
                             onArtist = openArtist,
                             onAlbum = openAlbum,
-                            onSong = {},
+                            onSong = { song -> actions.playSongs(listOf(song.id), 0) },
                         )
                     }
                     entry<Destination.Albums> {
@@ -191,7 +241,6 @@ fun AraeplayApp(input: ShellInput) {
                                 }
                             },
                             onBack = back,
-                            onSong = {},
                             onArtist = openArtist,
                         )
                     }
@@ -218,7 +267,6 @@ fun AraeplayApp(input: ShellInput) {
                             model = coreViewModel { AlbumDetailViewModel(it, key.id) },
                             onBack = back,
                             onArtist = openArtist,
-                            onSong = {},
                         )
                     }
                     entry<Destination.ArtistDetail> { key ->
@@ -233,7 +281,6 @@ fun AraeplayApp(input: ShellInput) {
                             model = coreViewModel { PlaylistDetailViewModel(it, key.id) },
                             onBack = back,
                             onArtist = openArtist,
-                            onSong = {},
                         )
                     }
                 },
@@ -241,15 +288,19 @@ fun AraeplayApp(input: ShellInput) {
         }
         if (current.showsBar) {
             Column(modifier = Modifier.align(Alignment.BottomCenter)) {
-                input.pill?.let { pill ->
-                    // The playback commands arrive with milestone A5. The keys do nothing until then.
+                currentRow?.let { row ->
                     NowPlayingPill(
-                        state = pill,
-                        onOpen = {},
-                        onPrevious = {},
-                        onPlayPause = {},
-                        onNext = {},
-                        onFavourite = {},
+                        song = PillSong(row.song.title, row.song.artistName, row.song.coverArtId, row.song.starred),
+                        playing = facts.playing,
+                        progress = {
+                            val duration = playerState.value?.durationMs ?: 0L
+                            if (duration > 0) position.value.toFloat() / duration else 0f
+                        },
+                        onOpen = { playerOpen = true },
+                        onPrevious = { core.library.previous() },
+                        onPlayPause = { core.library.togglePlayPause() },
+                        onNext = { core.library.next() },
+                        onFavourite = { actions.setFavourite(MarkKind.SONG, row.song.id, !row.song.starred) },
                         modifier = Modifier.padding(horizontal = 8.dp),
                     )
                     Spacer(Modifier.height(8.dp))
@@ -263,6 +314,20 @@ fun AraeplayApp(input: ShellInput) {
                 Spacer(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).navigationBarsPadding())
             }
         }
+        AnimatedVisibility(
+            visible = playerOpen && currentRow != null,
+            enter = slideInVertically { it },
+            exit = slideOutVertically { it },
+        ) {
+            PlayerScreen(
+                core = core,
+                onClose = { playerOpen = false },
+                onAlbum = openAlbum,
+                onArtist = openArtist,
+                onPickPlaylist = { picking = it },
+            )
+        }
+        picking?.let { songIds -> PlaylistPicker(core, songIds) { picking = null } }
     }
   }
 }

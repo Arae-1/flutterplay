@@ -122,7 +122,8 @@ class SignInViewModel(application: Application) : AndroidViewModel(application) 
             core.updates.collect { update ->
                 when (update) {
                     is CoreUpdate.Session -> onSession(update.session)
-                    is CoreUpdate.LibraryChanged -> Unit
+                    // The player and the queue have flows of their own in the core session.
+                    else -> Unit
                 }
             }
         }

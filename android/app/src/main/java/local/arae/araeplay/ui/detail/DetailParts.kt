@@ -43,7 +43,13 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import local.arae.araeplay.R
+import local.arae.araeplay.core.ListFilter
+import local.arae.araeplay.ui.common.LocalCore
+import local.arae.araeplay.ui.player.LocalPlaybackActions
+import local.arae.araeplay.ui.player.LocalPlaybackFacts
 import local.arae.araeplay.ui.common.CoverImage
 import local.arae.araeplay.ui.common.ScreenMargin
 import local.arae.araeplay.ui.lists.SEPARATOR
@@ -112,19 +118,21 @@ fun DetailTitle(title: String, meta: String, modifier: Modifier = Modifier) {
 /** The parts of a meta line, joined with the separator. */
 fun metaLine(vararg parts: String?): String = parts.filterNot { it.isNullOrEmpty() }.joinToString(SEPARATOR)
 
-/**
- * The split button "Play". The playback commands come with milestone A5: the buttons of this file do nothing until then,
- * as the keys of the pill. The menu entries only close the menu.
- */
+/** The split button "Play". The arrow opens the menu with "Play next" and "Add to queue". */
 @Composable
-fun PlaySplitButton(modifier: Modifier = Modifier) {
+fun PlaySplitButton(
+    onPlay: () -> Unit,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     var expanded by remember { mutableStateOf(false) }
     val height = SplitButtonDefaults.MediumContainerHeight
     Box(modifier = modifier) {
         SplitButtonLayout(
             leadingButton = {
                 SplitButtonDefaults.LeadingButton(
-                    onClick = {},
+                    onClick = onPlay,
                     modifier = Modifier.heightIn(min = height),
                     shapes = SplitButtonDefaults.leadingButtonShapesFor(height),
                     contentPadding = SplitButtonDefaults.leadingButtonContentPaddingFor(height),
@@ -150,9 +158,20 @@ fun PlaySplitButton(modifier: Modifier = Modifier) {
             },
         )
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            for (label in listOf(R.string.song_play_next, R.string.song_add_to_queue)) {
-                DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = { expanded = false })
-            }
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.song_play_next)) },
+                onClick = {
+                    expanded = false
+                    onPlayNext()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.song_add_to_queue)) },
+                onClick = {
+                    expanded = false
+                    onAddToQueue()
+                },
+            )
         }
     }
 }
@@ -176,11 +195,26 @@ fun ActionToggle(checked: Boolean, onChange: (Boolean) -> Unit, icon: Int, @Stri
     }
 }
 
-/** The shuffle toggle. */
+/** The shuffle toggle. It shows and sets the shuffle mode of the player. */
 @Composable
 fun ShuffleToggle() {
-    var on by remember { mutableStateOf(false) }
-    ActionToggle(checked = on, onChange = { on = it }, icon = R.drawable.ic_shuffle, description = R.string.action_shuffle)
+    val actions = LocalPlaybackActions.current
+    val on = LocalPlaybackFacts.current.shuffle
+    ActionToggle(checked = on, onChange = actions::setShuffle, icon = R.drawable.ic_shuffle, description = R.string.action_shuffle)
+}
+
+/** The split button "Play" for the songs of a list: [filter] names the list. */
+@Composable
+fun PlayListButton(filter: ListFilter, modifier: Modifier = Modifier) {
+    val actions = LocalPlaybackActions.current
+    val core = LocalCore.current
+    val scope = rememberCoroutineScope()
+    PlaySplitButton(
+        onPlay = { actions.playList(filter) },
+        onPlayNext = { scope.launch { runCatching { core.library.queueListNext(filter) } } },
+        onAddToQueue = { scope.launch { runCatching { core.library.queueListEnd(filter) } } },
+        modifier = modifier,
+    )
 }
 
 /** The action row: [content] is a row of the buttons. */

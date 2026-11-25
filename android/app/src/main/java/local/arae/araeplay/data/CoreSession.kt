@@ -11,8 +11,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import local.arae.araeplay.core.AppPaths
 import local.arae.araeplay.core.CoreHandle
 import local.arae.araeplay.core.CoreUpdate
+import local.arae.araeplay.core.ForeignAudioPlayer
 import local.arae.araeplay.core.ForeignSecretStore
+import local.arae.araeplay.core.PlayerView
+import local.arae.araeplay.core.QueueChange
+import local.arae.araeplay.core.QueueRow
 import local.arae.araeplay.core.SessionView
+import local.arae.araeplay.core.SleepView
+import local.arae.araeplay.core.StreamView
 import local.arae.araeplay.core.UpdateListener
 import local.arae.araeplay.network.RequestPolicy
 
@@ -21,7 +27,7 @@ import local.arae.araeplay.network.RequestPolicy
  * The core calls [onUpdate] from a thread of its own. The state goes to [session] (a `StateFlow`: the screens read the latest value).
  * Every update also goes to [updates] (a `SharedFlow`: an event reaches the collectors that are active at that time).
  */
-class CoreSession(paths: AppPaths, secrets: ForeignSecretStore) : UpdateListener {
+class CoreSession(paths: AppPaths, secrets: ForeignSecretStore, audio: ForeignAudioPlayer) : UpdateListener {
     private val sessionState = MutableStateFlow<SessionView?>(null)
     private val updateEvents = MutableSharedFlow<CoreUpdate>(
         extraBufferCapacity = EVENT_BUFFER,
@@ -38,8 +44,28 @@ class CoreSession(paths: AppPaths, secrets: ForeignSecretStore) : UpdateListener
     /** Grows each time the library cache changes. A list that the screen shows reads its rows again. */
     val libraryRevision: StateFlow<Long> = libraryRevisionState.asStateFlow()
 
+    private val playerState = MutableStateFlow<PlayerView?>(null)
+    private val queueRows = MutableStateFlow<List<QueueRow>>(emptyList())
+    private val upNextIds = MutableStateFlow<List<ULong>>(emptyList())
+    private val sleepState = MutableStateFlow<SleepView?>(null)
+    private val streamState = MutableStateFlow(StreamView("", 0, 0, 0))
+
+    /** The state of the player. `null` until the core sent the first state. The player has flows of its own: it updates often. */
+    val player: StateFlow<PlayerView?> = playerState.asStateFlow()
+
+    /** The rows of the queue, in list order. */
+    val queue: StateFlow<List<QueueRow>> = queueRows.asStateFlow()
+
+    /** The ids of the queue entries after the current song, in the order in which they play. */
+    val upNext: StateFlow<List<ULong>> = upNextIds.asStateFlow()
+
+    val sleepTimer: StateFlow<SleepView?> = sleepState.asStateFlow()
+
+    /** What the player knows about the stream that plays now. */
+    val stream: StateFlow<StreamView> = streamState.asStateFlow()
+
     // The flows come first: the core can call onUpdate while `start` runs.
-    private val handle = CoreHandle.start(paths, secrets, this)
+    private val handle = CoreHandle.start(paths, secrets, audio, this)
 
     /** The library queries of the core: lists as pages, details, search, and the cover addresses. */
     val library: CoreHandle get() = handle
@@ -51,8 +77,14 @@ class CoreSession(paths: AppPaths, secrets: ForeignSecretStore) : UpdateListener
         when (update) {
             is CoreUpdate.Session -> sessionState.value = update.session
             is CoreUpdate.LibraryChanged -> libraryRevisionState.value = update.revision
+            is CoreUpdate.Player -> playerState.value = update.player
+            is CoreUpdate.Queue -> queueRows.value = update.change.applyTo(queueRows.value)
+            is CoreUpdate.UpNext -> upNextIds.value = update.entryIds
+            is CoreUpdate.SleepTimer -> sleepState.value = update.sleep
+            is CoreUpdate.Stream -> streamState.value = update.stream
         }
-        updateEvents.tryEmit(update)
+        // The player updates come often. They stay out of the event flow, which drops the oldest events.
+        if (update is CoreUpdate.Session || update is CoreUpdate.LibraryChanged) updateEvents.tryEmit(update)
     }
 
     /**
@@ -68,5 +100,28 @@ class CoreSession(paths: AppPaths, secrets: ForeignSecretStore) : UpdateListener
 
     private companion object {
         const val EVENT_BUFFER = 64
+    }
+}
+
+/** The queue after the change. The core sends the changes in order, and the rows of the old list stay as they are. */
+internal fun QueueChange.applyTo(rows: List<QueueRow>): List<QueueRow> = when (this) {
+    is QueueChange.Reset -> this.rows
+    is QueueChange.Insert -> rows.toMutableList().also { it.addAll(at.toInt().coerceAtMost(rows.size), this.rows) }
+    is QueueChange.Remove -> rows.toMutableList().also {
+        val from = at.toInt()
+        if (from + count.toInt() <= it.size) it.subList(from, from + count.toInt()).clear()
+    }
+    is QueueChange.Move -> rows.toMutableList().also {
+        val first = from.toInt()
+        val size = count.toInt()
+        if (first + size <= it.size) {
+            val moved = ArrayList(it.subList(first, first + size))
+            it.subList(first, first + size).clear()
+            it.addAll(to.toInt().coerceAtMost(it.size), moved)
+        }
+    }
+    is QueueChange.Replace -> rows.toMutableList().also { list ->
+        val first = at.toInt()
+        this.rows.forEachIndexed { offset, row -> if (first + offset < list.size) list[first + offset] = row }
     }
 }

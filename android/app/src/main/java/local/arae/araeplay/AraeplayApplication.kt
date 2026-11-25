@@ -12,6 +12,7 @@ import local.arae.araeplay.core.AppPaths
 import local.arae.araeplay.data.CoreSession
 import local.arae.araeplay.data.KeystoreSecretStore
 import local.arae.araeplay.network.createHttpClient
+import local.arae.araeplay.playback.ExoAudioPlayer
 import local.arae.araeplay.platform.TlsVerifier
 
 /**
@@ -20,6 +21,13 @@ import local.arae.araeplay.platform.TlsVerifier
  */
 class AraeplayApplication : Application(), SingletonImageLoader.Factory {
     lateinit var core: CoreSession
+        private set
+
+    /**
+     * The audio engine of the core. The application owns it, so the playback does not depend on an activity
+     * (ANDROID_ARCHITECTURE.md, section 6.2).
+     */
+    lateinit var audio: ExoAudioPlayer
         private set
 
     /** The OkHttp client of the app, with the rule for plain HTTP. */
@@ -35,7 +43,12 @@ class AraeplayApplication : Application(), SingletonImageLoader.Factory {
             configDir = filesDir.resolve("config").path,
             downloadDir = filesDir.resolve("downloads").path,
         )
-        core = CoreSession(paths, KeystoreSecretStore(noBackupFilesDir.resolve("secrets")))
+        audio = ExoAudioPlayer(
+            context = this,
+            callFactory = { httpClient },
+            onEngineChoice = { playing -> if (playing) core.library.resume() else core.library.pause() },
+        )
+        core = CoreSession(paths, KeystoreSecretStore(noBackupFilesDir.resolve("secrets")), audio)
     }
 
     /** The covers go through [httpClient], so the rule for plain HTTP applies to them. The cache has covers only. */

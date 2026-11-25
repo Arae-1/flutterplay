@@ -70,6 +70,8 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
     implementation(libs.okhttp)
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.datasource.okhttp)
     implementation("org.rustls:rustls-platform-verifier:$rustlsVerifierVersion")
     // The UniFFI bindings need JNA. The library comes as an AAR, because it holds the native library for Android.
     implementation("net.java.dev.jna:jna:${libs.versions.jna.get()}@aar")

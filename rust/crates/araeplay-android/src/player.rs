@@ -1,12 +1,154 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The audio player of the core until milestone A5. It plays nothing. `ExoAudioPlayer` (Media3) replaces it.
+//! The audio player of the core. Kotlin implements `ForeignAudioPlayer` with Media3 (`ExoAudioPlayer`).
+//! The core calls it through the `AudioPlayer` trait of `araeplay_platform`. This module joins the two.
+//! The events go the other way: Kotlin calls the methods of `PlayerEventSink`, and the sink gives them to the core.
 
-use araeplay_platform::{AudioPlayer, EqSettings, LoadRequest, PlayerCaps};
+use std::sync::Arc;
 
-/// The capabilities of ANDROID_ARCHITECTURE.md, section 5.2.
-pub(crate) struct SilentPlayer;
+use araeplay_platform::{
+    AudioPlayer, EngineState, EqSettings, LoadRequest, NextTrack, PlayerCaps, PlayerEvents,
+    PositionSample, StreamInfo,
+};
 
-impl AudioPlayer for SilentPlayer {
+/// The file that plays after the current file, without a gap.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct NextTrackSpec {
+    pub token: u64,
+    pub url: String,
+    pub replaygain_db: Option<f64>,
+}
+
+/// What the player loads. An empty address stops the player.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct LoadSpec {
+    pub token: u64,
+    pub url: String,
+    pub start_paused: bool,
+    pub start_position_ms: u64,
+    pub replaygain_db: Option<f64>,
+    pub next: Option<NextTrackSpec>,
+}
+
+/// The state of the audio engine that Kotlin reports.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum EngineStateView {
+    Idle,
+    Loading,
+    Ready,
+    Ended,
+    /// The field has no name `message`: the Kotlin bindings would declare a second `message` in an exception.
+    Error {
+        reason: String,
+    },
+}
+
+impl From<EngineStateView> for EngineState {
+    fn from(state: EngineStateView) -> Self {
+        match state {
+            EngineStateView::Idle => Self::Idle,
+            EngineStateView::Loading => Self::Loading,
+            EngineStateView::Ready => Self::Ready,
+            EngineStateView::Ended => Self::Ended,
+            EngineStateView::Error { reason } => Self::Error(reason),
+        }
+    }
+}
+
+impl From<NextTrack> for NextTrackSpec {
+    fn from(next: NextTrack) -> Self {
+        Self {
+            token: next.token,
+            url: next.url,
+            replaygain_db: next.replaygain_db,
+        }
+    }
+}
+
+impl From<LoadRequest> for LoadSpec {
+    fn from(request: LoadRequest) -> Self {
+        Self {
+            token: request.token,
+            url: request.url,
+            start_paused: request.start_paused,
+            start_position_ms: request.start_position_ms,
+            replaygain_db: request.replaygain_db,
+            next: request.next.map(NextTrackSpec::from),
+        }
+    }
+}
+
+/// The player that Kotlin implements. The core calls these methods from a thread of its own.
+/// Each method shall return at once and shall not throw. A call shall not call `PlayerEventSink` before it returns.
+#[uniffi::export(with_foreign)]
+pub trait ForeignAudioPlayer: Send + Sync {
+    /// Give the player the sink for its events. The core calls this once, before the first `load`.
+    fn attach(&self, events: Arc<PlayerEventSink>);
+    fn load(&self, request: LoadSpec);
+    fn set_paused(&self, paused: bool);
+    fn seek(&self, position_ms: u64);
+    fn set_speed(&self, speed: f64);
+    fn set_pitch_correction(&self, enabled: bool);
+    fn set_volume(&self, volume: f32);
+    /// Set the file that plays after the current file, or remove it with `None`.
+    fn set_next(&self, next: Option<NextTrackSpec>);
+    /// True when the player can seek to the position without a new load. The call shall not wait for the player.
+    fn can_seek_to(&self, position_ms: u64) -> bool;
+}
+
+/// The sink of the events of the player. Kotlin calls it from any thread.
+#[derive(uniffi::Object)]
+pub struct PlayerEventSink {
+    events: Arc<dyn PlayerEvents>,
+}
+
+#[uniffi::export]
+impl PlayerEventSink {
+    /// The position of the file that plays, with the reading of the clock at the same instant.
+    pub fn position(&self, media_us: i64, clock_ns: i64) {
+        self.events.position(PositionSample { media_us, clock_ns });
+    }
+
+    pub fn state(&self, state: EngineStateView) {
+        self.events.state(state.into());
+    }
+
+    /// The file with this token began to play without a gap.
+    pub fn track_changed(&self, token: u64) {
+        self.events.track_changed(token);
+    }
+
+    /// The duration of the file that plays. `None` means that it is not known.
+    pub fn duration(&self, duration_ms: Option<i64>) {
+        self.events.duration(duration_ms);
+    }
+
+    /// What the player knows about the stream. A value of 0 or an empty text means "not known".
+    pub fn stream_info(&self, codec: String, bit_rate: i32, sample_rate: i32, channels: i32) {
+        self.events.stream_info(StreamInfo {
+            codec,
+            bit_rate,
+            sample_rate,
+            channels,
+        });
+    }
+}
+
+/// Gives the player of Kotlin to the core.
+pub(crate) struct AudioBridge(Arc<dyn ForeignAudioPlayer>);
+
+impl AudioBridge {
+    /// Attach the sink of the core to the player of Kotlin, and return the player for the core.
+    pub(crate) fn attach(
+        player: Arc<dyn ForeignAudioPlayer>,
+        events: Arc<dyn PlayerEvents>,
+    ) -> Arc<dyn AudioPlayer> {
+        player.attach(Arc::new(PlayerEventSink { events }));
+        Arc::new(Self(player))
+    }
+}
+
+impl AudioPlayer for AudioBridge {
+    /// The capabilities of ANDROID_ARCHITECTURE.md, section 5.2.
     fn capabilities(&self) -> PlayerCaps {
         PlayerCaps {
             equalizer: false,
@@ -18,10 +160,183 @@ impl AudioPlayer for SilentPlayer {
             speed_steps: 0.01,
         }
     }
-    fn load(&self, _request: LoadRequest) {}
-    fn set_paused(&self, _paused: bool) {}
-    fn seek(&self, _position_ms: u64) {}
-    fn set_speed(&self, _speed: f64) {}
-    fn set_volume(&self, _volume: f32) {}
+    fn load(&self, request: LoadRequest) {
+        self.0.load(request.into());
+    }
+    fn set_paused(&self, paused: bool) {
+        self.0.set_paused(paused);
+    }
+    fn seek(&self, position_ms: u64) {
+        self.0.seek(position_ms);
+    }
+    fn set_speed(&self, speed: f64) {
+        self.0.set_speed(speed);
+    }
+    fn set_pitch_correction(&self, enabled: bool) {
+        self.0.set_pitch_correction(enabled);
+    }
+    fn set_volume(&self, volume: f32) {
+        self.0.set_volume(volume);
+    }
     fn set_equalizer(&self, _eq: Option<EqSettings>) {}
+    fn set_next(&self, next: Option<NextTrack>) {
+        self.0.set_next(next.map(NextTrackSpec::from));
+    }
+    fn can_seek_to(&self, position_ms: u64) -> bool {
+        self.0.can_seek_to(position_ms)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use super::*;
+
+    /// Records the calls of the core.
+    #[derive(Default)]
+    struct FakePlayer {
+        calls: Mutex<Vec<String>>,
+        sink: Mutex<Option<Arc<PlayerEventSink>>>,
+    }
+
+    impl FakePlayer {
+        fn note(&self, text: impl Into<String>) {
+            self.calls.lock().expect("lock").push(text.into());
+        }
+    }
+
+    impl ForeignAudioPlayer for FakePlayer {
+        fn attach(&self, events: Arc<PlayerEventSink>) {
+            *self.sink.lock().expect("lock") = Some(events);
+        }
+        fn load(&self, request: LoadSpec) {
+            self.note(format!(
+                "load {} {} {} next={:?}",
+                request.token,
+                request.url,
+                request.start_paused,
+                request.next.map(|next| next.token)
+            ));
+        }
+        fn set_paused(&self, paused: bool) {
+            self.note(format!("paused {paused}"));
+        }
+        fn seek(&self, position_ms: u64) {
+            self.note(format!("seek {position_ms}"));
+        }
+        fn set_speed(&self, speed: f64) {
+            self.note(format!("speed {speed}"));
+        }
+        fn set_pitch_correction(&self, enabled: bool) {
+            self.note(format!("pitch {enabled}"));
+        }
+        fn set_volume(&self, volume: f32) {
+            self.note(format!("volume {volume}"));
+        }
+        fn set_next(&self, next: Option<NextTrackSpec>) {
+            self.note(format!("next {:?}", next.map(|next| next.token)));
+        }
+        fn can_seek_to(&self, position_ms: u64) -> bool {
+            position_ms < 1000
+        }
+    }
+
+    /// Records the events that reach the core.
+    #[derive(Default)]
+    struct Events(Mutex<Vec<String>>);
+
+    impl PlayerEvents for Events {
+        fn position(&self, sample: PositionSample) {
+            self.0
+                .lock()
+                .expect("lock")
+                .push(format!("position {} {}", sample.media_us, sample.clock_ns));
+        }
+        fn state(&self, state: EngineState) {
+            self.0
+                .lock()
+                .expect("lock")
+                .push(format!("state {state:?}"));
+        }
+        fn track_changed(&self, token: u64) {
+            self.0.lock().expect("lock").push(format!("track {token}"));
+        }
+        fn levels(&self, _frame: araeplay_platform::AnalysisFrame) {}
+        fn duration(&self, duration_ms: Option<i64>) {
+            self.0
+                .lock()
+                .expect("lock")
+                .push(format!("duration {duration_ms:?}"));
+        }
+        fn stream_info(&self, info: StreamInfo) {
+            self.0
+                .lock()
+                .expect("lock")
+                .push(format!("info {} {}", info.codec, info.bit_rate));
+        }
+    }
+
+    #[test]
+    fn the_calls_of_the_core_reach_the_player_of_kotlin() {
+        let fake = Arc::new(FakePlayer::default());
+        let events = Arc::new(Events::default());
+        let player = AudioBridge::attach(fake.clone(), events);
+        assert!(!player.capabilities().exact_position);
+        assert!(player.capabilities().gapless);
+        player.load(LoadRequest {
+            token: 7,
+            url: "http://example/a".to_owned(),
+            start_paused: true,
+            next: Some(NextTrack {
+                token: 8,
+                url: "http://example/b".to_owned(),
+                replaygain_db: None,
+            }),
+            ..LoadRequest::default()
+        });
+        player.set_paused(false);
+        player.seek(1500);
+        player.set_next(None);
+        player.stop();
+        assert_eq!(
+            *fake.calls.lock().expect("lock"),
+            vec![
+                "load 7 http://example/a true next=Some(8)",
+                "paused false",
+                "seek 1500",
+                "next None",
+                "load 0  true next=None",
+            ]
+        );
+        assert!(player.can_seek_to(10));
+        assert!(!player.can_seek_to(5000));
+    }
+
+    #[test]
+    fn the_events_of_kotlin_reach_the_core() {
+        let fake = Arc::new(FakePlayer::default());
+        let events = Arc::new(Events::default());
+        let _player = AudioBridge::attach(fake.clone(), events.clone());
+        let sink = fake.sink.lock().expect("lock").clone().expect("a sink");
+        sink.state(EngineStateView::Loading);
+        sink.position(250_000, 99);
+        sink.track_changed(8);
+        sink.duration(Some(61_000));
+        sink.stream_info("flac".to_owned(), 900_000, 44_100, 2);
+        sink.state(EngineStateView::Error {
+            reason: "no".to_owned(),
+        });
+        assert_eq!(
+            *events.0.lock().expect("lock"),
+            vec![
+                "state Loading",
+                "position 250000 99",
+                "track 8",
+                "duration Some(61000)",
+                "info flac 900000",
+                "state Error(\"no\")",
+            ]
+        );
+    }
 }

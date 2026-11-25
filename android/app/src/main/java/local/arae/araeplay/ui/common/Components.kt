@@ -4,6 +4,7 @@ package local.arae.araeplay.ui.common
 import androidx.annotation.DrawableRes
 import androidx.annotation.PluralsRes
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -50,7 +52,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import local.arae.araeplay.R
 import local.arae.araeplay.data.CoreSession
 import local.arae.araeplay.core.AlbumRow
+import local.arae.araeplay.core.MarkKind
 import local.arae.araeplay.core.SongRow
+import local.arae.araeplay.ui.player.LocalPlaybackActions
+import local.arae.araeplay.ui.player.LocalPlaybackFacts
 
 /** The test tag of the scrolling list of a screen. */
 const val ListTag = "list"
@@ -270,11 +275,13 @@ fun SongListRow(
     onGoToArtist: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val current = LocalPlaybackFacts.current.currentSongId == song.id
+    val colors = MaterialTheme.colorScheme
     ListRow(
         title = song.title,
         subtitle = subtitle,
         onClick = onClick,
-        modifier = modifier,
+        modifier = if (current) modifier.clip(RoundedCornerShape(28.dp)).background(colors.primaryContainer) else modifier,
         leading = { RowCover(song.coverArtId) },
         trailing = {
             Text(
@@ -288,13 +295,11 @@ fun SongListRow(
     )
 }
 
-/**
- * The menu of a song (ANDROID_DESIGN.md, section 7.6). The queue, the playlists, and the favourites come with milestone A5.
- * Until then these entries only close the menu.
- */
+/** The menu of a song (ANDROID_DESIGN.md, section 7.6). */
 @Composable
 fun SongMenu(song: SongRow, onGoToArtist: () -> Unit, modifier: Modifier = Modifier) {
     var expanded by remember { mutableStateOf(false) }
+    val actions = LocalPlaybackActions.current
     Box(modifier = modifier) {
         IconButton(onClick = { expanded = true }) {
             Icon(
@@ -304,12 +309,33 @@ fun SongMenu(song: SongRow, onGoToArtist: () -> Unit, modifier: Modifier = Modif
             )
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            for (label in listOf(R.string.song_play_next, R.string.song_add_to_queue, R.string.song_add_to_playlist)) {
-                DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = { expanded = false })
-            }
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.song_play_next)) },
+                onClick = {
+                    expanded = false
+                    actions.playNext(listOf(song.id))
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.song_add_to_queue)) },
+                onClick = {
+                    expanded = false
+                    actions.addToQueue(listOf(song.id))
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.song_add_to_playlist)) },
+                onClick = {
+                    expanded = false
+                    actions.pickPlaylist(listOf(song.id))
+                },
+            )
             DropdownMenuItem(
                 text = { Text(stringResource(if (song.starred) R.string.song_unfavourite else R.string.song_favourite)) },
-                onClick = { expanded = false },
+                onClick = {
+                    expanded = false
+                    actions.setFavourite(MarkKind.SONG, song.id, !song.starred)
+                },
             )
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.song_go_to_artist)) },

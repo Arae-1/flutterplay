@@ -13,6 +13,7 @@ crate-type = ["cdylib"]
 # The `bundled` feature compiles SQLite from source. Android has no SQLite library for native code.
 araeplay_core = { path = "../araeplay-core", features = ["bundled"] }
 araeplay_platform = { path = "../araeplay-platform" }
+araeplay_queue = { path = "../araeplay-queue" }
 araeplay_store = { path = "../araeplay-store" }
 araeplay_types = { path = "../araeplay-types" }
 # No cxx bridge: Android has no Qt.

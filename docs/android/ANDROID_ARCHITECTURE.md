@@ -173,6 +173,15 @@ Follow RUST_PLAN.md section 4.2. Short form:
   The lists are pages, not diffs (RUST_PLAN.md section 4.2): a library list is pulled. Kotlin keeps the pages in `PagedList` (100 rows a page,
   the next page loads 20 rows before the end, a change of the library replaces the rows in place so the scroll position stays).
   Paging 3 is not used: the core gives the total and a stable order, so a small own class is enough and adds no library.
+- Decided at A5: `CoreHandle` has the commands of the player and of the queue (`play_songs`, `play_list`, `queue_list_next`, `queue_list_end`, `pause`, `resume`,
+  `toggle_play_pause`, `next`, `previous`, `seek`, `set_shuffle`, `set_repeat`, `set_speed`, `start_sleep_timer`, `play_index`, `queue_play_next`, `queue_append`, `queue_remove`,
+  `queue_move`, `queue_clear`, `set_favourite`, `set_rating`, `playlist_add_songs`, `playlist_create`, `playlist_create_from_queue`). `play_list` takes a `ListFilter`, reads the
+  song ids in Rust (up to 5000 songs around the row), and sends `Command::Play`. So Kotlin never holds all ids of a list.
+  `CoreUpdate` has the cases `Player` (a `PlayerView`, sent only when it changes), `Queue` (a `QueueChange`: the diffs of the core, applied in Kotlin), `UpNext` (the entry ids after the
+  current song in play order), `SleepTimer`, and `Stream`. `CoreSession` keeps each of them in its own `StateFlow`. These updates do not go to the `updates` `SharedFlow`:
+  the player sends 4 or more updates each second, and the buffer of 64 slots would drop the session events that the sign-in screen needs.
+  `CoreHandle::start` takes the player (`ForeignAudioPlayer`, a foreign trait). The core gives the sink of its events to the player with `attach`. The sink (`PlayerEventSink`) is a
+  Rust object that Kotlin calls: `PlayerEvents` is implemented in Rust, so it is not a foreign trait.
 - Kotlin: `CoreSession` implements `UpdateListener`. It holds the state in a `StateFlow` (`session`) and sends every update to a `SharedFlow` (`updates`).
   A screen that needs each change (the sign-in screen waits for the end of the connect attempt) collects `updates`, because a `StateFlow` can skip a short state.
 
@@ -186,8 +195,8 @@ Follow RUST_PLAN.md section 4.2. Short form:
 | `NetworkState` | `ConnectivityManager` callbacks |
 | `MediaControls` | Not needed. The Media3 session gives the media notification and the media buttons |
 
-State at A3: `SecretStore` and `Paths` are done (`KeystoreSecretStore`, `AppPaths`). The core runs with `SilentPlayer` (it plays nothing)
-until A5, with no second player, no group platform, and the default HTTP transport (reqwest). `NetworkState` comes later.
+State at A5: `SecretStore`, `Paths`, and `AudioPlayer` are done (`KeystoreSecretStore`, `AppPaths`, `ExoAudioPlayer`). The core runs with no second player,
+no group platform, and the default HTTP transport (reqwest). `NetworkState` comes later.
 
 Not implemented in version 1: `Discovery*` (no group playing), `Downloader` (no offline UI), `Notifier`, `Tray`, `Shortcuts`.
 The core must run with these traits absent. Check this at milestone A1.
@@ -242,9 +251,16 @@ Use no minification in version 1 if the keep rules cost time. The APK size is no
 
 ### 6.2 Service and session
 
-- Class `PlaybackService : MediaSessionService`. Create the player and the `MediaSession` in `onCreate`.
-  Release both in `onDestroy`. Override `onGetSession`.
-- The user interface uses a `MediaController` for the player. It does not touch the player directly.
+- Decided at A5: the ExoPlayer does not live in the service. The core calls `AudioPlayer::load` from the first start of the app, and `Platform::player` is a factory that
+  `Core::start` runs in `Application.onCreate`, long before any service exists. So `ExoAudioPlayer` belongs to the `Application` (`AraeplayApplication.audio`) and creates its
+  ExoPlayer at the first load (on the main thread). The `PlaybackService` of milestone A6 builds its `MediaSession` around that player (`ExoAudioPlayer.player()`),
+  and it does not create or release the player. A6 needs no change of `ExoAudioPlayer`. The callbacks of the session shall not call the player directly: a `ForwardingPlayer` sends
+  play, pause, next, previous, and seek to the core commands, because the core holds the queue and the state.
+- Class `PlaybackService : MediaSessionService`. Create the `MediaSession` in `onCreate`. Release the session in `onDestroy`. Override `onGetSession`.
+- Decided at A5: the user interface reads the state from the core (`CoreSession.player`) and sends commands to the core. It uses no `MediaController`. A second path
+  to the engine would need a second source of truth. The notification (A6) uses the session.
+- Engine events that the core does not know: audio focus and the headphones that are unplugged pause ExoPlayer by itself. `PlayerEvents` has no event for this.
+  `ExoAudioPlayer` reports such a change to its owner, and the `Application` sends `pause` or `resume` to the core. This is a gap of the trait (RUST_PLAN.md, section 4.3).
 - The sources of Media3 1.11.1 and the official page (developer.android.com/media/media3/session/background-playback) say:
   - Manifest: the permissions `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_MEDIA_PLAYBACK`.
     The service element has `android:foregroundServiceType="mediaPlayback"`, `android:exported="true"`,
@@ -273,9 +289,12 @@ Use no minification in version 1 if the keep rules cost time. The APK size is no
 
 - Format: the core provides the song data (suffix, bit rate, sampling rate, bit depth). Fields that the server does not give do not show.
   For a transcoded stream the core knows the requested format and bit rate.
-- Output device: read the routed audio output and its name. Candidates: `MediaRouter2` (system controller selected routes) and
-  `AudioManager`. Verify the API level and the class at milestone A5.
-  The system output switcher opens when the user taps the chip. Candidate: `MediaRouter2.showSystemOutputSwitcher()`.
+- Output device: resolved at A5 (checked on developer.android.com/reference/android/media/MediaRouter2 on 2026-11-26). The class is `android.media.MediaRouter2`
+  (API level 30). `getSystemController()` (API level 30) gives the controller of the system routes (phone speaker, wired headset, Bluetooth). Its `getSelectedRoutes()`
+  gives the routes and `MediaRoute2Info.getName()` gives the name. The page says that a router with no registered route callback is not registered in the system and all its
+  calls do nothing, so `OutputDevice` registers a `RouteCallback` (feature `FEATURE_LIVE_AUDIO`, no active scan) and a `ControllerCallback`.
+  `showSystemOutputSwitcher()` (API level 34) opens the system output switcher. It returns false when the app is in the background. The page names a variant with a session token
+  (version 36.1) that the system prefers. The app has no `MediaSession` before A6: use the variant with the token then.
   The Android 17 page says that an app that uses the output switcher as its picker does not need the local network permission.
 
 ## 7. Network and security
@@ -475,11 +494,13 @@ the headless emulator, the fake server bridge, and wireless debugging on a Pixel
 - Open after A3: the other address ranges and `.local` names for the local network permission need a test on a device with such a network.
 - Open after A3: an https login that succeeds needs a server with a trusted certificate (the fake server has no TLS option).
 - Open after A3: the app has no way to sign out and no screen for the confirmation of a plain HTTP address (Settings, Server: milestone A7).
-- Resolved at A4 for Coil: Coil 3.6.3 (built with OkHttp 4.12.0) works with OkHttp 5.5.1 (`CoverLoadingTest` on the emulator: the cover loads through the shared client, the memory and disk caches hit with the explicit keys, and an unconfirmed `http` origin fails in the interceptor). Gradle resolves `okhttp:4.12.0 -> 5.5.1`. Still open for Media3: check playback at A5.
+- Resolved at A4 for Coil: Coil 3.6.3 (built with OkHttp 4.12.0) works with OkHttp 5.5.1 (`CoverLoadingTest` on the emulator: the cover loads through the shared client, the memory and disk caches hit with the explicit keys, and an unconfirmed `http` origin fails in the interceptor). Gradle resolves `okhttp:4.12.0 -> 5.5.1`. Resolved at A5 for Media3: `media3-datasource-okhttp` 1.11.1 (built with OkHttp 4.12.0) plays the streams of the fake server through OkHttp 5.5.1 (`PlaybackTest` on the emulator: the stream loads through the shared client with the plain-HTTP interceptor, and the position moves).
 - Found at A4: a network interceptor runs after the connection opened. A request to an unconfirmed address that cannot be reached fails with a connect error first. The rule still holds, because no request is sent.
 - Not in A4 (the core or the milestone has no support): the artist "Top songs" (the core has no call for top songs), the playlist writes (create, rename, delete, reorder), and the playback actions of the buttons and menus (A5). These controls show as in the design and do nothing yet.
 - The behaviour of the list of active apps (stop of the foreground service): test at milestone A6.
-- The class that gives the output device name and the output switcher: verify at milestone A5.
+- Resolved at A5: the output device name and the output switcher (section 6.3).
+- Open after A5: the format chip has no bit depth (neither `Song` nor `StreamInfo` has it), and the chip for a transcoded stream has no data (the app sets no maximum bit rate before A7). The queue screen has no "Playing from" source (the core keeps no source of the queue). Drag in the queue with the shuffle on moves the entry in the list order, not in the play order. Audio focus and headphones: see section 6.2.
+- Open after A5: the song lists of Search and Favourites play only the tapped song (the screens hold rows, not the whole list). The playlist menu (Rename, Delete) and the reorder of a playlist stay without a function (not A5).
 - Resolved at A2: `ShortNavigationBar` cannot have 56 dp or a wide active tab (see section 3). The app has a custom bar.
 - Resolved at A2: the icons are vector files (section 2). Navigation 3 is the navigation (section 9).
 - Resolved at A2: the seed colour and the album art colour use the Rust function `material_from_source` and `material_from_image` (section 4). The cxx bridge of `araeplay_theme` is a cargo feature.

@@ -14,6 +14,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,6 +39,9 @@ import local.arae.araeplay.R
 import local.arae.araeplay.ui.common.ListTag
 import local.arae.araeplay.core.AlbumRow
 import local.arae.araeplay.core.ListFilter
+import local.arae.araeplay.core.MarkKind
+import local.arae.araeplay.ui.player.LocalPlaybackActions
+import local.arae.araeplay.ui.player.LocalPlaybackFacts
 import local.arae.araeplay.core.SongRow
 import local.arae.araeplay.data.CoreSession
 import local.arae.araeplay.ui.common.ListLoading
@@ -105,9 +112,9 @@ fun AlbumDetailScreen(
     model: AlbumDetailViewModel,
     onBack: () -> Unit,
     onArtist: (String) -> Unit,
-    onSong: (SongRow) -> Unit,
 ) {
     val album = model.album
+    val actions = LocalPlaybackActions.current
     val songs = model.songs
     val entries = remember(songs.rows) { albumEntries(songs.rows) }
     LazyColumn(contentPadding = bottomListPadding(), modifier = Modifier.fillMaxSize().testTag(ListTag)) {
@@ -139,11 +146,11 @@ fun AlbumDetailScreen(
             }
             item(key = "actions") {
                 ActionRow {
-                    PlaySplitButton()
+                    PlayListButton(ListFilter(albumId = model.id))
                     ShuffleToggle()
                     ActionToggle(
                         checked = album.starred,
-                        onChange = {},
+                        onChange = { actions.setFavourite(MarkKind.ALBUM, album.id, it) },
                         icon = if (album.starred) R.drawable.ic_favorite else R.drawable.ic_favorite_outline,
                         description = R.string.action_favourite,
                     )
@@ -172,7 +179,7 @@ fun AlbumDetailScreen(
                 )
                 is AlbumEntry.Song -> {
                     LoadMoreEffect(songs, entry.index)
-                    TrackRow(song = entry.row, onClick = { onSong(entry.row) }, onGoToArtist = { onArtist(entry.row.artistId) })
+                    TrackRow(song = entry.row, onClick = { actions.playList(ListFilter(albumId = model.id), entry.index) }, onGoToArtist = { onArtist(entry.row.artistId) })
                 }
             }
         }
@@ -183,26 +190,39 @@ fun AlbumDetailScreen(
 /** A song of an album: the number, the title, the length, and the menu. */
 @Composable
 private fun TrackRow(song: SongRow, onClick: () -> Unit, onGoToArtist: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val current = LocalPlaybackFacts.current.currentSongId == song.id
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
             .heightIn(min = 56.dp)
+            .clip(RoundedCornerShape(28.dp))
+            .background(if (current) colors.primaryContainer else Color.Transparent)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(start = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = if (song.trackNumber > 0) song.trackNumber.toString() else "",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Start,
-            modifier = Modifier.width(36.dp),
-        )
+        if (current) {
+            Icon(
+                painterResource(R.drawable.ic_equalizer),
+                contentDescription = null,
+                tint = colors.onPrimaryContainer,
+                modifier = Modifier.width(36.dp).padding(end = 12.dp),
+            )
+        } else {
+            Text(
+                text = if (song.trackNumber > 0) song.trackNumber.toString() else "",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+                textAlign = TextAlign.Start,
+                modifier = Modifier.width(36.dp),
+            )
+        }
         Text(
             text = song.title,
             style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = if (current) colors.onPrimaryContainer else colors.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
@@ -210,7 +230,7 @@ private fun TrackRow(song: SongRow, onClick: () -> Unit, onGoToArtist: () -> Uni
         Text(
             text = formatDuration(song.durationMs),
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = if (current) colors.onPrimaryContainer else colors.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 8.dp),
         )
         SongMenu(song = song, onGoToArtist = onGoToArtist)

@@ -10,6 +10,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import local.arae.araeplay.core.AppPaths
+import local.arae.araeplay.core.ForeignAudioPlayer
+import local.arae.araeplay.core.LoadSpec
+import local.arae.araeplay.core.NextTrackSpec
+import local.arae.araeplay.core.PlayerEventSink
 import local.arae.araeplay.core.PhaseView
 import local.arae.araeplay.core.ProblemKind
 import local.arae.araeplay.core.SessionView
@@ -55,7 +59,7 @@ class SignInFlowTest {
             configDir = File(root, "config").path,
             downloadDir = File(root, "downloads").path,
         )
-        return CoreSession(paths, KeystoreSecretStore(File(root, "secrets"), alias))
+        return CoreSession(paths, KeystoreSecretStore(File(root, "secrets"), alias), SilentAudio())
     }
 
     private fun CoreSession.await(what: String, done: (SessionView) -> Boolean): SessionView = runBlocking {
@@ -136,4 +140,17 @@ class SignInFlowTest {
     private companion object {
         const val TIMEOUT_MS = 30_000L
     }
+}
+
+/** A player that plays nothing: the sign-in tests need no audio. */
+private class SilentAudio : ForeignAudioPlayer {
+    override fun attach(events: PlayerEventSink) = Unit
+    override fun load(request: LoadSpec) = Unit
+    override fun setPaused(paused: Boolean) = Unit
+    override fun seek(positionMs: ULong) = Unit
+    override fun setSpeed(speed: Double) = Unit
+    override fun setPitchCorrection(enabled: Boolean) = Unit
+    override fun setVolume(volume: Float) = Unit
+    override fun setNext(next: NextTrackSpec?) = Unit
+    override fun canSeekTo(positionMs: ULong) = false
 }

@@ -7,6 +7,7 @@ use araeplay_core::{
     Command, Core, CoreConfig, Platform, SessionPhase, SessionState, Update, system_tracker_clock,
 };
 use araeplay_platform::Paths;
+use araeplay_queue::RepeatMode;
 use araeplay_store::SortSpec;
 use url::Url;
 
@@ -14,7 +15,10 @@ use crate::library::{
     AlbumListKind, AlbumPage, AlbumRow, ArtistPage, ArtistRow, GenrePage, LibraryError, ListFilter,
     PlaylistPage, PlaylistRow, SearchView, SongPage, artist_query, page_request,
 };
-use crate::player::SilentPlayer;
+use crate::playback::{
+    MarkKind, PlayerView, QueueChange, RepeatView, SleepModeView, SleepView, StreamView,
+};
+use crate::player::{AudioBridge, ForeignAudioPlayer};
 use crate::secrets::{ForeignSecretStore, SecretBridge};
 use crate::session::{CoreUpdate, SessionView};
 
@@ -65,12 +69,13 @@ impl CoreHandle {
     pub fn start(
         paths: AppPaths,
         secrets: Arc<dyn ForeignSecretStore>,
+        player: Arc<dyn ForeignAudioPlayer>,
         listener: Arc<dyn UpdateListener>,
     ) -> Arc<Self> {
         let platform = Platform {
             paths: Arc::new(paths),
             secrets: Arc::new(SecretBridge(secrets)),
-            player: Box::new(|_events| Arc::new(SilentPlayer)),
+            player: Box::new(move |events| AudioBridge::attach(player, events)),
             secondary_player: None,
             transport: None,
             group: None,
@@ -84,6 +89,7 @@ impl CoreHandle {
             .name("araeplay-updates".to_owned())
             .spawn(move || {
                 let mut sent: Option<SessionView> = None;
+                let mut sent_player: Option<PlayerView> = None;
                 while let Some(update) = stream.blocking_recv() {
                     match update {
                         Update::Session(state) => {
@@ -100,6 +106,25 @@ impl CoreHandle {
                                 revision: i64::try_from(revision).unwrap_or(i64::MAX),
                             });
                         }
+                        Update::Player(state) => {
+                            let view = PlayerView::from(&state);
+                            if sent_player.as_ref() != Some(&view) {
+                                sent_player = Some(view.clone());
+                                listener.on_update(CoreUpdate::Player { player: view });
+                            }
+                        }
+                        Update::Queue(diff) => listener.on_update(CoreUpdate::Queue {
+                            change: QueueChange::from(diff),
+                        }),
+                        Update::QueueOrder(entry_ids) => {
+                            listener.on_update(CoreUpdate::UpNext { entry_ids });
+                        }
+                        Update::SleepTimer(state) => listener.on_update(CoreUpdate::SleepTimer {
+                            sleep: SleepView::from(&state),
+                        }),
+                        Update::StreamInfo(info) => listener.on_update(CoreUpdate::Stream {
+                            stream: StreamView::from(&info),
+                        }),
                         _ => {}
                     }
                 }
@@ -149,6 +174,160 @@ impl CoreHandle {
     /// The OkHttp client of the player and the image loader call this before each request.
     pub fn allows_request(&self, url: String) -> bool {
         allows_request(&lock(&self.session), &url)
+    }
+
+    /// Replace the queue with the songs (ids of the library cache) and play the song at `start`.
+    pub fn play_songs(&self, song_ids: Vec<String>, start: u32) {
+        self.core.send(Command::Play {
+            song_ids,
+            start: start as usize,
+        });
+    }
+
+    /// Replace the queue with the songs of a list and play the song at `row` of the list. A list of more than
+    /// `MAX_LIST_SONGS` songs gives the window of that size around the row. With the shuffle on, the queue plays the
+    /// songs in shuffled order and starts with the song at `row`.
+    pub async fn play_list(&self, filter: ListFilter, row: i32) -> Result<(), LibraryError> {
+        let (song_ids, start) = self.list_song_ids(filter, row).await?;
+        if !song_ids.is_empty() {
+            self.core.send(Command::Play {
+                song_ids,
+                start: start.max(0) as usize,
+            });
+        }
+        Ok(())
+    }
+
+    /// Put the songs of a list after the song that plays now.
+    pub async fn queue_list_next(&self, filter: ListFilter) -> Result<(), LibraryError> {
+        let (song_ids, _) = self.list_song_ids(filter, 0).await?;
+        if !song_ids.is_empty() {
+            self.core.send(Command::QueuePlayNext { song_ids });
+        }
+        Ok(())
+    }
+
+    /// Put the songs of a list at the end of the queue.
+    pub async fn queue_list_end(&self, filter: ListFilter) -> Result<(), LibraryError> {
+        let (song_ids, _) = self.list_song_ids(filter, 0).await?;
+        if !song_ids.is_empty() {
+            self.core.send(Command::QueueAppend { song_ids });
+        }
+        Ok(())
+    }
+
+    pub fn pause(&self) {
+        self.core.send(Command::Pause);
+    }
+
+    pub fn resume(&self) {
+        self.core.send(Command::Resume);
+    }
+
+    pub fn toggle_play_pause(&self) {
+        self.core.send(Command::TogglePlayPause);
+    }
+
+    pub fn next(&self) {
+        self.core.send(Command::Next);
+    }
+
+    pub fn previous(&self) {
+        self.core.send(Command::Previous);
+    }
+
+    pub fn seek(&self, position_ms: i64) {
+        self.core.send(Command::Seek { position_ms });
+    }
+
+    pub fn set_shuffle(&self, shuffle: bool) {
+        self.core.send(Command::SetShuffle(shuffle));
+    }
+
+    pub fn set_repeat(&self, repeat: RepeatView) {
+        self.core.send(Command::SetRepeat(RepeatMode::from(repeat)));
+    }
+
+    pub fn set_speed(&self, speed: f64) {
+        self.core.send(Command::SetSpeed(speed));
+    }
+
+    /// Start the sleep timer for a time in minutes, or for the end of the song, the album, or the queue.
+    /// `Off` cancels the timer. The minutes count only for `Time`.
+    pub fn start_sleep_timer(&self, mode: SleepModeView, minutes: i32) {
+        self.core.send(match mode {
+            SleepModeView::Off => Command::CancelSleepTimer,
+            SleepModeView::Time => Command::StartSleepTimer { minutes },
+            end => Command::StartSleepTimerAtEnd(end.into()),
+        });
+    }
+
+    /// Play the entry at a row of the queue.
+    pub fn play_index(&self, row: u32) {
+        self.core.send(Command::PlayIndex(row as usize));
+    }
+
+    pub fn queue_play_next(&self, song_ids: Vec<String>) {
+        self.core.send(Command::QueuePlayNext { song_ids });
+    }
+
+    pub fn queue_append(&self, song_ids: Vec<String>) {
+        self.core.send(Command::QueueAppend { song_ids });
+    }
+
+    pub fn queue_remove(&self, entry_ids: Vec<u64>) {
+        self.core.send(Command::QueueRemove { entry_ids });
+    }
+
+    /// Move the entry, so that it ends at row `to` of the queue.
+    pub fn queue_move(&self, entry_id: u64, to: u32) {
+        self.core.send(Command::QueueMove {
+            entry_id,
+            to: to as usize,
+        });
+    }
+
+    pub fn queue_clear(&self) {
+        self.core.send(Command::QueueClear);
+    }
+
+    /// Mark a song, an album, or an artist as a favourite, or take the mark away.
+    pub fn set_favourite(&self, kind: MarkKind, id: String, favourite: bool) {
+        let kind = kind.into();
+        self.core.send(if favourite {
+            Command::Star { kind, id }
+        } else {
+            Command::Unstar { kind, id }
+        });
+    }
+
+    /// Set the rating of a song from 1 to 5. A rating of 0 takes the rating away.
+    pub fn set_rating(&self, song_id: String, rating: i32) {
+        self.core.send(Command::SetRating { song_id, rating });
+    }
+
+    pub fn playlist_add_songs(&self, playlist_id: String, song_ids: Vec<String>) {
+        self.core.send(Command::PlaylistAddSongs {
+            id: playlist_id,
+            song_ids,
+        });
+    }
+
+    /// Create a private playlist with the songs.
+    pub fn playlist_create(&self, name: String, song_ids: Vec<String>) {
+        self.core.send(Command::PlaylistCreate {
+            name,
+            public: false,
+            song_ids,
+        });
+    }
+
+    /// Create a private playlist with the songs of the queue.
+    pub fn playlist_create_from_queue(&self, name: String) {
+        self.core.send(Command::PlaylistCreateFromQueue {
+            name,
+            public: false,
+        });
     }
 
     /// The address of a cover for a size in pixels, or `None` without a server. Each call gives a new address
@@ -274,6 +453,44 @@ impl CoreHandle {
     }
 }
 
+impl CoreHandle {
+    /// The ids of the songs of a list, and the row of the start in them (see `list_window`).
+    async fn list_song_ids(
+        &self,
+        filter: ListFilter,
+        row: i32,
+    ) -> Result<(Vec<String>, i32), LibraryError> {
+        let query: araeplay_store::LibraryQuery = filter.into();
+        let total = self
+            .core
+            .songs(query.clone(), page_request(0, 1))
+            .await?
+            .total_count;
+        let (first, start) = list_window(total, row);
+        let page = self
+            .core
+            .songs(query, page_request(first, MAX_LIST_SONGS))
+            .await?;
+        Ok((
+            page.items.iter().map(|song| song.id.clone()).collect(),
+            start,
+        ))
+    }
+}
+
+/// The most songs that one list gives to the queue.
+const MAX_LIST_SONGS: i32 = 5000;
+
+/// The first row to read and the row of the song to start with, for a list of `total` songs.
+fn list_window(total: i32, row: i32) -> (i32, i32) {
+    let row = row.clamp(0, (total - 1).max(0));
+    if total <= MAX_LIST_SONGS {
+        return (0, row);
+    }
+    let first = (row - MAX_LIST_SONGS / 2).clamp(0, total - MAX_LIST_SONGS);
+    (first, row - first)
+}
+
 /// True when the address of the application text uses a connection without TLS (the core rule: no scheme means https).
 #[uniffi::export]
 pub fn address_uses_plain_http(url: String) -> bool {
@@ -323,6 +540,16 @@ mod tests {
             server_url: server_url.to_owned(),
             ..SessionState::default()
         }
+    }
+
+    #[test]
+    fn a_short_list_starts_at_its_row_and_a_long_list_gives_a_window() {
+        assert_eq!(list_window(10, 4), (0, 4));
+        assert_eq!(list_window(10, 40), (0, 9));
+        assert_eq!(list_window(0, 3), (0, 0));
+        assert_eq!(list_window(9000, 100), (0, 100));
+        assert_eq!(list_window(9000, 4500), (2000, 2500));
+        assert_eq!(list_window(9000, 8999), (4000, 4999));
     }
 
     #[test]

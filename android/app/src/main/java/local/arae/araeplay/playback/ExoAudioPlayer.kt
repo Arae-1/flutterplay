@@ -1,0 +1,280 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package local.arae.araeplay.playback
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.common.Tracks
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import local.arae.araeplay.core.EngineStateView
+import local.arae.araeplay.core.ForeignAudioPlayer
+import local.arae.araeplay.core.LoadSpec
+import local.arae.araeplay.core.NextTrackSpec
+import local.arae.araeplay.core.PlayerEventSink
+import okhttp3.Call
+
+/**
+ * The audio engine of the core on Media3 ExoPlayer (ANDROID_ARCHITECTURE.md, section 6.1).
+ *
+ * The core calls the methods from a thread of its own. Each method posts its work to the main thread, where ExoPlayer lives,
+ * and returns at once. The events go to the [PlayerEventSink] from the main thread, never from inside a call of the core.
+ *
+ * ExoPlayer is created at the first load, so the HTTP client (it needs the core) exists by then. The object belongs to the
+ * `Application`, not to an activity. The `PlaybackService` of milestone A6 builds its `MediaSession` around [player].
+ *
+ * [onEngineChoice] reports a pause or a resume that ExoPlayer made by itself (audio focus, headphones unplugged).
+ * The `PlayerEvents` trait of the core has no event for it, so the owner sends the matching command to the core.
+ */
+@OptIn(UnstableApi::class)
+class ExoAudioPlayer(
+    private val context: Context,
+    private val callFactory: () -> Call.Factory,
+    private val onEngineChoice: (playing: Boolean) -> Unit,
+) : ForeignAudioPlayer {
+    private val handler = Handler(Looper.getMainLooper())
+
+    @Volatile
+    private var sink: PlayerEventSink? = null
+
+    /** The answer of `can_seek_to`. The listener sets it, so the call of the core never touches ExoPlayer. */
+    @Volatile
+    private var seekable = false
+
+    // The fields below belong to the main thread.
+    private var exo: ExoPlayer? = null
+    private var currentToken = 0L
+    private var holdPaused = false
+    private var awaitingReady = false
+    private var speed = 1f
+    private var pitchCorrection = true
+    private var lastStream: Triple<String, Int, Int>? = null
+
+    /** The ExoPlayer, for the session of milestone A6. Call it on the main thread only. */
+    fun player(): ExoPlayer = exo ?: createPlayer().also { exo = it }
+
+    override fun attach(events: PlayerEventSink) {
+        sink = events
+    }
+
+    override fun load(request: LoadSpec) = post {
+        if (request.url.isEmpty()) {
+            stopPlayer()
+            return@post
+        }
+        val player = player()
+        currentToken = request.token.toLong()
+        holdPaused = request.startPaused
+        awaitingReady = true
+        seekable = false
+        lastStream = null
+        sink?.streamInfo(codec = "", bitRate = 0, sampleRate = 0, channels = 0)
+        sink?.state(EngineStateView.Loading)
+        val items = listOfNotNull(item(request.token, request.url), request.next?.let { item(it.token, it.url) })
+        player.setMediaItems(items, 0, request.startPositionMs.toLong())
+        player.playWhenReady = !request.startPaused
+        player.prepare()
+    }
+
+    override fun setPaused(paused: Boolean) = post {
+        holdPaused = paused
+        exo?.playWhenReady = !paused
+        sendPosition()
+    }
+
+    override fun seek(positionMs: ULong) = post {
+        exo?.let {
+            awaitingReady = true
+            it.seekTo(positionMs.toLong())
+        }
+    }
+
+    override fun setSpeed(speed: Double) = post {
+        this.speed = speed.toFloat()
+        applySpeed()
+    }
+
+    override fun setPitchCorrection(enabled: Boolean) = post {
+        pitchCorrection = enabled
+        applySpeed()
+    }
+
+    override fun setVolume(volume: Float) = post {
+        exo?.volume = volume.coerceIn(0f, 1f)
+    }
+
+    override fun setNext(next: NextTrackSpec?) = post {
+        val player = exo ?: return@post
+        if (currentToken == 0L) return@post
+        val index = player.currentMediaItemIndex + 1
+        when {
+            next == null && player.mediaItemCount > index -> player.removeMediaItems(index, player.mediaItemCount)
+            next == null -> Unit
+            player.mediaItemCount > index -> player.replaceMediaItem(index, item(next.token, next.url))
+            else -> player.addMediaItem(item(next.token, next.url))
+        }
+    }
+
+    override fun canSeekTo(positionMs: ULong): Boolean = seekable
+
+    private fun post(work: () -> Unit) {
+        handler.post(work)
+    }
+
+    private fun item(token: ULong, url: String): MediaItem = MediaItem.Builder().setUri(url).setMediaId(token.toString()).build()
+
+    private fun applySpeed() {
+        exo?.playbackParameters = PlaybackParameters(speed, if (pitchCorrection) 1f else speed)
+    }
+
+    private fun stopPlayer() {
+        currentToken = 0L
+        seekable = false
+        awaitingReady = false
+        exo?.let {
+            it.stop()
+            it.clearMediaItems()
+        }
+        sink?.state(EngineStateView.Idle)
+    }
+
+    private fun createPlayer(): ExoPlayer {
+        val sources = DefaultMediaSourceFactory(context).setDataSourceFactory(OkHttpDataSource.Factory(callFactory()))
+        val audio = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .build()
+        val player = ExoPlayer.Builder(context)
+            .setLooper(Looper.getMainLooper())
+            .setMediaSourceFactory(sources)
+            .setAudioAttributes(audio, /* handleAudioFocus = */ true)
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .build()
+        player.addListener(Listener())
+        return player
+    }
+
+    private fun sendPosition() {
+        val player = exo ?: return
+        if (currentToken == 0L) return
+        sink?.position(player.currentPosition * MICROSECONDS_PER_MILLISECOND, SystemClock.elapsedRealtimeNanos())
+    }
+
+    private val ticker = object : Runnable {
+        override fun run() {
+            sendPosition()
+            if (exo?.isPlaying == true) handler.postDelayed(this, POSITION_INTERVAL_MS)
+        }
+    }
+
+    private fun sendDuration() {
+        val duration = exo?.duration ?: C.TIME_UNSET
+        sink?.duration(if (duration == C.TIME_UNSET) null else duration)
+    }
+
+    private inner class Listener : Player.Listener {
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            val player = exo ?: return
+            when (playbackState) {
+                Player.STATE_READY -> {
+                    seekable = player.isCurrentMediaItemSeekable
+                    sendDuration()
+                    if (awaitingReady) {
+                        awaitingReady = false
+                        sendPosition()
+                        sink?.state(EngineStateView.Ready)
+                    }
+                }
+                Player.STATE_ENDED -> if (currentToken != 0L) {
+                    sendPosition()
+                    sink?.state(EngineStateView.Ended)
+                }
+                else -> Unit
+            }
+        }
+
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int,
+        ) {
+            if (reason != Player.DISCONTINUITY_REASON_SEEK) return
+            sendPosition()
+            // A seek inside the buffer keeps the state READY, so no state callback follows.
+            if (exo?.playbackState == Player.STATE_READY && awaitingReady) {
+                awaitingReady = false
+                sink?.state(EngineStateView.Ready)
+            }
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) return
+            val token = mediaItem?.mediaId?.toLongOrNull() ?: return
+            val player = exo ?: return
+            currentToken = token
+            seekable = player.isCurrentMediaItemSeekable
+            // The core holds the pause state, as it does for a file that starts the first time.
+            if (player.playWhenReady == holdPaused) player.playWhenReady = !holdPaused
+            // Drop the file that ended. The next set_next call then finds the new file at index 0.
+            handler.post {
+                val index = exo?.currentMediaItemIndex ?: 0
+                if (index > 0) exo?.removeMediaItems(0, index)
+            }
+            sink?.trackChanged(token.toULong())
+            sendDuration()
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            handler.removeCallbacks(ticker)
+            if (isPlaying) {
+                ticker.run()
+            } else {
+                sendPosition()
+            }
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS ||
+                reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY
+            ) {
+                holdPaused = !playWhenReady
+                onEngineChoice(playWhenReady)
+            }
+        }
+
+        override fun onTracksChanged(tracks: Tracks) {
+            val format = tracks.groups
+                .firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }
+                ?.getTrackFormat(0)
+                ?: return
+            val bitRate = (if (format.averageBitrate > 0) format.averageBitrate else format.bitrate).coerceAtLeast(0)
+            val codec = (format.sampleMimeType ?: "").substringAfter('/').removePrefix("x-")
+            val info = Triple(codec, bitRate, format.sampleRate.coerceAtLeast(0))
+            if (info == lastStream) return
+            lastStream = info
+            sink?.streamInfo(codec, bitRate, info.third, format.channelCount.coerceAtLeast(0))
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            // The text holds no address: the cause can name the request.
+            val cause = error.cause?.javaClass?.simpleName.orEmpty()
+            sink?.state(EngineStateView.Error(reason = "${error.errorCodeName} $cause".trim()))
+        }
+    }
+
+    private companion object {
+        const val POSITION_INTERVAL_MS = 250L
+        const val MICROSECONDS_PER_MILLISECOND = 1000L
+    }
+}

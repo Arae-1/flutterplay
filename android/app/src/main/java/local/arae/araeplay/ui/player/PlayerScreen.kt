@@ -1,0 +1,747 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package local.arae.araeplay.ui.player
+
+import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import local.arae.araeplay.R
+import local.arae.araeplay.core.MarkKind
+import local.arae.araeplay.core.QueueRow
+import local.arae.araeplay.core.RepeatView
+import local.arae.araeplay.core.SleepModeView
+import local.arae.araeplay.core.SleepView
+import local.arae.araeplay.core.StreamView
+import local.arae.araeplay.data.CoreSession
+import local.arae.araeplay.playback.rememberOutputDevice
+import local.arae.araeplay.ui.common.CoverImage
+import local.arae.araeplay.ui.common.formatDuration
+
+/** The test tags of the player. */
+object PlayerTags {
+    const val Screen = "player"
+    const val Play = "player-play"
+    const val Queue = "player-queue-list"
+}
+
+private val SideMargin = 20.dp
+private val CoverMaxWidth = 372.dp
+private val PanelShape = RoundedCornerShape(topStart = 44.dp, topEnd = 44.dp)
+private val SwipeDistance = 80.dp
+private val QuietKey = 50.dp
+private val RoundKey = 66.dp
+private val PlayKeyWidth = 131.dp
+private val PlayKeyHeight = 81.dp
+private val ChipHeight = 32.dp
+private val Speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+private val SleepMinutes = listOf(15, 30, 45, 60, 90)
+
+/**
+ * The full-screen player (ANDROID_DESIGN.md, section 7.8). It is a layer over the app, not a destination.
+ * The panel has two states: normal, and expanded with the queue list.
+ */
+@Composable
+fun PlayerScreen(
+    core: CoreSession,
+    onClose: () -> Unit,
+    onAlbum: (String) -> Unit,
+    onArtist: (String) -> Unit,
+    onPickPlaylist: (List<String>) -> Unit,
+) {
+    val player by core.player.collectAsStateWithLifecycle()
+    val queue by core.queue.collectAsStateWithLifecycle()
+    val stream by core.stream.collectAsStateWithLifecycle()
+    val sleep by core.sleepTimer.collectAsStateWithLifecycle()
+    val entryId = player?.currentEntryId ?: 0uL
+    val row = remember(queue, entryId) { queue.firstOrNull { it.entryId == entryId } }
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var overflowOpen by rememberSaveable { mutableStateOf(false) }
+    val position = rememberPositionMs(core)
+
+    // The player closes when the queue has no current song (the user cleared the queue).
+    LaunchedEffect(row == null) { if (row == null) onClose() }
+    BackHandler { if (expanded) expanded = false else onClose() }
+    val current = row ?: return
+    val state = player ?: return
+
+    Surface(
+        modifier = Modifier.fillMaxSize().testTag(PlayerTags.Screen),
+        color = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            TopBar(current, onClose = onClose, onMore = { overflowOpen = true })
+            if (expanded) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = SideMargin).padding(top = 8.dp, bottom = 16.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    CoverImage(current.song.coverArtId, 104.dp, Modifier.size(104.dp), RoundedCornerShape(16.dp))
+                    Spacer(Modifier.width(16.dp))
+                    Heading(
+                        row = current,
+                        modifier = Modifier.weight(1f),
+                        onFavourite = { core.library.setFavourite(MarkKind.SONG, current.song.id, !current.song.starred) },
+                        onAlbum = { onAlbum(current.song.albumId); onClose() },
+                        onArtist = { onArtist(current.song.artistId); onClose() },
+                    )
+                }
+            } else {
+                CoverZone(
+                    row = current,
+                    modifier = Modifier.weight(1f),
+                    onSwipeDown = onClose,
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .then(if (expanded) Modifier.weight(1f) else Modifier)
+                    .fillMaxWidth()
+                    .clip(PanelShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .padding(start = SideMargin, end = SideMargin, top = if (expanded) 8.dp else 26.dp, bottom = 14.dp)
+                    .navigationBarsPadding(),
+            ) {
+                Column(
+                    modifier = Modifier.verticalSwipe(
+                        onUp = { expanded = true },
+                        onDown = { if (expanded) expanded = false },
+                    ),
+                ) {
+                    if (expanded) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterHorizontally)
+                                .padding(bottom = 12.dp)
+                                .size(width = 40.dp, height = 4.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.outline),
+                        )
+                    } else {
+                        Heading(
+                            row = current,
+                            modifier = Modifier.fillMaxWidth(),
+                            onFavourite = { core.library.setFavourite(MarkKind.SONG, current.song.id, !current.song.starred) },
+                            onAlbum = { onAlbum(current.song.albumId); onClose() },
+                            onArtist = { onArtist(current.song.artistId); onClose() },
+                        )
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    SeekBar(
+                        position = position,
+                        durationMs = state.durationMs,
+                        playing = state.playing,
+                        onSeek = { core.library.seek(it) },
+                    )
+                    Spacer(Modifier.height(18.dp))
+                    Cluster(
+                        playing = state.playing,
+                        shuffle = state.shuffle,
+                        repeat = state.repeat,
+                        onShuffle = { core.library.setShuffle(!state.shuffle) },
+                        onPrevious = { core.library.previous() },
+                        onPlayPause = { core.library.togglePlayPause() },
+                        onNext = { core.library.next() },
+                        onRepeat = { core.library.setRepeat(state.repeat.next()) },
+                    )
+                    Spacer(Modifier.height(18.dp))
+                    Chips(
+                        core = core,
+                        row = current,
+                        stream = stream,
+                        queueSize = queue.size,
+                        index = state.queueIndex?.toInt() ?: 0,
+                        speed = state.speed.toFloat(),
+                        sleep = sleep,
+                        onQueue = { expanded = !expanded },
+                    )
+                }
+                if (expanded) {
+                    Spacer(Modifier.height(12.dp))
+                    QueueList(
+                        queue = queue,
+                        currentEntryId = entryId,
+                        onPlay = { index -> core.library.playIndex(index.toUInt()) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+    if (overflowOpen) {
+        OverflowSheet(
+            core = core,
+            row = current,
+            shuffle = state.shuffle,
+            repeat = state.repeat,
+            onDismiss = { overflowOpen = false },
+            onPickPlaylist = { overflowOpen = false; onPickPlaylist(listOf(current.song.id)) },
+            onAlbum = { overflowOpen = false; onAlbum(current.song.albumId); onClose() },
+            onArtist = { overflowOpen = false; onArtist(current.song.artistId); onClose() },
+        )
+    }
+}
+
+internal fun RepeatView.next(): RepeatView = when (this) {
+    RepeatView.OFF -> RepeatView.ALL
+    RepeatView.ALL -> RepeatView.ONE
+    RepeatView.ONE -> RepeatView.OFF
+}
+
+/** A drag up or down of at least [SwipeDistance] calls [onUp] or [onDown]. */
+private fun Modifier.verticalSwipe(onUp: () -> Unit, onDown: () -> Unit): Modifier = composed {
+    val up by rememberUpdatedState(onUp)
+    val down by rememberUpdatedState(onDown)
+    pointerInput(Unit) {
+        val distance = SwipeDistance.toPx()
+        var total = 0f
+        detectVerticalDragGestures(
+            onDragStart = { total = 0f },
+            onDragEnd = {
+                if (total < -distance) up() else if (total > distance) down()
+            },
+            onVerticalDrag = { _, amount -> total += amount },
+        )
+    }
+}
+
+@Composable
+private fun TopBar(row: QueueRow, onClose: () -> Unit, onMore: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().statusBarsPadding().height(48.dp).padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onClose) {
+            Icon(painterResource(R.drawable.ic_keyboard_arrow_down), contentDescription = stringResource(R.string.player_collapse))
+        }
+        val album = row.song.albumName
+        val year = row.year.takeIf { it > 0 }
+        Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.Center) {
+            Text(
+                text = album,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (year != null) {
+                Text(
+                    text = " · $year",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+        }
+        IconButton(onClick = onMore) {
+            Icon(painterResource(R.drawable.ic_more_vert), contentDescription = stringResource(R.string.action_more_options))
+        }
+    }
+}
+
+@Composable
+private fun CoverZone(row: QueueRow, onSwipeDown: () -> Unit, modifier: Modifier = Modifier) {
+    val swipe by rememberUpdatedState(onSwipeDown)
+    BoxWithConstraints(
+        modifier = modifier.fillMaxWidth().pointerInput(Unit) {
+            val distance = SwipeDistance.toPx()
+            var total = 0f
+            detectVerticalDragGestures(
+                onDragStart = { total = 0f },
+                onDragEnd = { if (total > distance) swipe() },
+                onVerticalDrag = { _, amount -> total += amount },
+            )
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        val side = minOf(CoverMaxWidth, maxWidth - SideMargin * 2, maxHeight - 16.dp).coerceAtLeast(0.dp)
+        CoverImage(row.song.coverArtId, side, Modifier.size(side), RoundedCornerShape(20.dp))
+    }
+}
+
+/** The title with the heart, and the line with the links to the artist and to the album. */
+@Composable
+private fun Heading(
+    row: QueueRow,
+    onFavourite: () -> Unit,
+    onAlbum: () -> Unit,
+    onArtist: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier) {
+        Row(verticalAlignment = Alignment.Top) {
+            Text(
+                text = row.song.title,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Heart(row.song.starred, onFavourite)
+        }
+        Row {
+            Text(
+                text = row.song.artistName,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false).clickable(role = Role.Button, onClick = onArtist),
+            )
+            Text(
+                text = " · ",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                text = row.song.albumName,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false).clickable(role = Role.Button, onClick = onAlbum),
+            )
+        }
+    }
+}
+
+@Composable
+private fun Heart(favourite: Boolean, onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        if (favourite) {
+            Icon(
+                painterResource(R.drawable.ic_favorite),
+                contentDescription = stringResource(R.string.pill_favourite_on),
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(32.dp),
+            )
+        } else {
+            Icon(
+                painterResource(R.drawable.ic_favorite_outline),
+                contentDescription = stringResource(R.string.pill_favourite_off),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(32.dp),
+            )
+        }
+    }
+}
+
+/**
+ * The progress line, with the elapsed time at the left and the remaining time at the right. The line is wavy while the song
+ * plays and flat while it is paused. A drag or a tap on the line seeks.
+ */
+@Composable
+private fun SeekBar(
+    position: androidx.compose.runtime.State<Long>,
+    durationMs: Long,
+    playing: Boolean,
+    onSeek: (Long) -> Unit,
+) {
+    var dragShare by remember { mutableStateOf<Float?>(null) }
+    val seek by rememberUpdatedState(onSeek)
+    val share = { dragShare ?: if (durationMs > 0) (position.value.toFloat() / durationMs).coerceIn(0f, 1f) else 0f }
+    val strokeWidth = with(androidx.compose.ui.platform.LocalDensity.current) { 6.dp.toPx() }
+    val stroke = remember(strokeWidth) { Stroke(width = strokeWidth, cap = StrokeCap.Round) }
+    Column {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(30.dp)
+                .pointerInput(durationMs) {
+                    detectTapGestures { offset ->
+                        if (durationMs > 0) seek((offset.x / size.width).coerceIn(0f, 1f).times(durationMs).toLong())
+                    }
+                }
+                .pointerInput(durationMs) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset -> dragShare = (offset.x / size.width).coerceIn(0f, 1f) },
+                        onDragEnd = {
+                            dragShare?.let { if (durationMs > 0) seek((it * durationMs).toLong()) }
+                            dragShare = null
+                        },
+                        onDragCancel = { dragShare = null },
+                        onHorizontalDrag = { change, _ -> dragShare = (change.position.x / size.width).coerceIn(0f, 1f) },
+                    )
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            LinearWavyProgressIndicator(
+                progress = share,
+                modifier = Modifier.fillMaxWidth(),
+                stroke = stroke,
+                trackStroke = stroke,
+                amplitude = { if (playing) 1f else 0f },
+                wavelength = 30.dp,
+            )
+        }
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Elapsed(position, durationMs, remaining = false, modifier = Modifier.weight(1f), dragShare = { dragShare })
+            Elapsed(position, durationMs, remaining = true, modifier = Modifier.weight(1f), dragShare = { dragShare })
+        }
+    }
+}
+
+/** The elapsed or the remaining time. Only this text recomposes when the position changes. */
+@Composable
+private fun Elapsed(
+    position: androidx.compose.runtime.State<Long>,
+    durationMs: Long,
+    remaining: Boolean,
+    dragShare: () -> Float?,
+    modifier: Modifier = Modifier,
+) {
+    val millis = dragShare()?.let { (it * durationMs).toLong() } ?: position.value
+    val text = if (remaining) "−" + formatDuration((durationMs - millis).coerceAtLeast(0)) else formatDuration(millis)
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = if (remaining) TextAlign.End else TextAlign.Start,
+        modifier = modifier,
+    )
+}
+
+/** The five keys: shuffle, previous, play or pause, next, repeat. */
+@Composable
+private fun Cluster(
+    playing: Boolean,
+    shuffle: Boolean,
+    repeat: RepeatView,
+    onShuffle: () -> Unit,
+    onPrevious: () -> Unit,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+    onRepeat: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        QuietKey(
+            icon = R.drawable.ic_shuffle,
+            description = stringResource(R.string.player_shuffle),
+            tint = if (shuffle) colors.primary else colors.onSurfaceVariant,
+            onClick = onShuffle,
+        )
+        RoundKey(R.drawable.ic_skip_previous, stringResource(R.string.pill_previous), onPrevious)
+        Box(
+            modifier = Modifier
+                .size(width = PlayKeyWidth, height = PlayKeyHeight)
+                .clip(RoundedCornerShape(PlayKeyHeight / 2))
+                .background(colors.primary)
+                .testTag(PlayerTags.Play)
+                .clickable(role = Role.Button, onClick = onPlayPause),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painterResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play_arrow),
+                contentDescription = stringResource(if (playing) R.string.pill_pause else R.string.pill_play),
+                tint = colors.onPrimary,
+                modifier = Modifier.size(40.dp),
+            )
+        }
+        RoundKey(R.drawable.ic_skip_next, stringResource(R.string.pill_next), onNext)
+        QuietKey(
+            icon = if (repeat == RepeatView.ONE) R.drawable.ic_repeat_one else R.drawable.ic_repeat,
+            description = stringResource(R.string.player_repeat),
+            tint = if (repeat == RepeatView.OFF) colors.onSurfaceVariant else colors.primary,
+            onClick = onRepeat,
+        )
+    }
+}
+
+@Composable
+private fun QuietKey(@DrawableRes icon: Int, description: String, tint: Color, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier.size(QuietKey).clip(CircleShape).clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(painterResource(icon), contentDescription = description, tint = tint)
+    }
+}
+
+@Composable
+private fun RoundKey(@DrawableRes icon: Int, description: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(RoundKey)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(painterResource(icon), contentDescription = description, tint = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+/** The chips: format, queue position, output device, speed, and sleep timer. The row scrolls and fades out at the right end. */
+@Composable
+private fun Chips(
+    core: CoreSession,
+    row: QueueRow,
+    stream: StreamView,
+    queueSize: Int,
+    index: Int,
+    speed: Float,
+    sleep: SleepView?,
+    onQueue: () -> Unit,
+) {
+    val (outputName, showSwitcher) = rememberOutputDevice()
+    var speedOpen by remember { mutableStateOf(false) }
+    var sleepOpen by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        0.88f to Color.Black,
+                        1f to Color.Transparent,
+                    ),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        formatText(row, stream)?.let { text ->
+            PlayerChip(icon = null, text = text, onClick = null)
+        }
+        PlayerChip(
+            icon = R.drawable.ic_queue_music,
+            text = stringResource(R.string.player_queue_position, index + 1, queueSize),
+            onClick = onQueue,
+        )
+        outputName.value?.let { name ->
+            PlayerChip(icon = R.drawable.ic_headphones, text = name, onClick = { showSwitcher() })
+        }
+        Box {
+            PlayerChip(
+                icon = R.drawable.ic_speed,
+                text = stringResource(R.string.player_speed, "%.1f".format(speed)),
+                onClick = { speedOpen = true },
+            )
+            DropdownMenu(expanded = speedOpen, onDismissRequest = { speedOpen = false }) {
+                for (value in Speeds) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.player_speed, "%.1f".format(value))) },
+                        onClick = {
+                            speedOpen = false
+                            core.library.setSpeed(value.toDouble())
+                        },
+                    )
+                }
+            }
+        }
+        Box {
+            PlayerChip(icon = R.drawable.ic_bedtime, text = sleepText(sleep), onClick = { sleepOpen = true })
+            DropdownMenu(expanded = sleepOpen, onDismissRequest = { sleepOpen = false }) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.player_sleep_cancel)) },
+                    onClick = {
+                        sleepOpen = false
+                        core.library.startSleepTimer(SleepModeView.OFF, 0)
+                    },
+                )
+                for (minutes in SleepMinutes) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.player_sleep_minutes, minutes)) },
+                        onClick = {
+                            sleepOpen = false
+                            core.library.startSleepTimer(SleepModeView.TIME, minutes)
+                        },
+                    )
+                }
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.player_sleep_end_song)) },
+                    onClick = {
+                        sleepOpen = false
+                        core.library.startSleepTimer(SleepModeView.END_OF_SONG, 0)
+                    },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.player_sleep_end_queue)) },
+                    onClick = {
+                        sleepOpen = false
+                        core.library.startSleepTimer(SleepModeView.END_OF_QUEUE, 0)
+                    },
+                )
+            }
+        }
+        Spacer(Modifier.width(24.dp))
+    }
+}
+
+@Composable
+private fun sleepText(sleep: SleepView?): String = when (sleep?.mode) {
+    null, SleepModeView.OFF -> stringResource(R.string.player_sleep_off)
+    SleepModeView.TIME -> stringResource(R.string.player_sleep_on, formatDuration(sleep.remainingSeconds * 1000L))
+    SleepModeView.END_OF_SONG -> stringResource(R.string.player_sleep_end_song)
+    SleepModeView.END_OF_ALBUM, SleepModeView.END_OF_QUEUE -> stringResource(R.string.player_sleep_end_queue)
+}
+
+@Composable
+private fun PlayerChip(@DrawableRes icon: Int?, text: String, onClick: (() -> Unit)?) {
+    val colors = MaterialTheme.colorScheme
+    val modifier = Modifier.height(ChipHeight)
+    val content: @Composable () -> Unit = {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp).height(ChipHeight),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (icon != null) Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(18.dp), tint = colors.onSurface)
+            Text(text = text, style = MaterialTheme.typography.labelMedium, color = colors.onSurface, maxLines = 1)
+        }
+    }
+    if (onClick == null) {
+        Surface(modifier = modifier, shape = RoundedCornerShape(10.dp), color = colors.surfaceContainerHighest, content = content)
+    } else {
+        Surface(onClick = onClick, modifier = modifier, shape = RoundedCornerShape(10.dp), color = colors.surfaceContainerHighest, content = content)
+    }
+}
+
+private val LosslessSuffixes = setOf("FLAC", "WAV", "ALAC", "AIFF", "APE", "WV")
+
+/** The format chip, for example "FLAC 44.1 kHz" or "MP3 320 kbps". It is null when nothing is known. */
+@Composable
+private fun formatText(row: QueueRow, stream: StreamView): String? {
+    val name = row.suffix.ifEmpty { stream.codec }.uppercase()
+    if (name.isEmpty()) return null
+    val detail = if (name in LosslessSuffixes) {
+        stream.sampleRate.takeIf { it > 0 }?.let {
+            stringResource(R.string.player_format_khz, "%.1f".format(it / 1000.0).removeSuffix(".0"))
+        }
+    } else {
+        val kbps = row.bitRate.takeIf { it > 0 } ?: (stream.bitRate / 1000).takeIf { it > 0 }
+        kbps?.let { stringResource(R.string.player_format_kbps, it) }
+    }
+    return listOfNotNull(name, detail).joinToString(" ")
+}
+
+/** The queue in the expanded panel: the number, the title, and the length. A tap plays the song. */
+@Composable
+private fun QueueList(
+    queue: List<QueueRow>,
+    currentEntryId: ULong,
+    onPlay: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val state = rememberLazyListState()
+    val currentIndex = queue.indexOfFirst { it.entryId == currentEntryId }
+    LaunchedEffect(currentEntryId) { if (currentIndex >= 0) state.scrollToItem(currentIndex) }
+    LazyColumn(
+        state = state,
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(28.dp))
+            .background(colors.surfaceContainer)
+            .padding(8.dp)
+            .testTag(PlayerTags.Queue),
+    ) {
+        itemsIndexed(queue, key = { _, row -> row.entryId.toLong() }) { index, row ->
+            val isCurrent = row.entryId == currentEntryId
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(if (isCurrent) colors.primaryContainer else Color.Transparent)
+                    .clickable(role = Role.Button) { onPlay(index) }
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = (index + 1).toString(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (isCurrent) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                    modifier = Modifier.width(36.dp),
+                )
+                Text(
+                    text = row.song.title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (isCurrent) colors.onPrimaryContainer else colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = formatDuration(row.song.durationMs),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (isCurrent) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}

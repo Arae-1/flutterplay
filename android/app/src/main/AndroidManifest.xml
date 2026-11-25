@@ -3,6 +3,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- The player keeps the CPU and the network on while it plays. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Android 17 blocks connections to the local network until the user allows "Nearby devices". -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 

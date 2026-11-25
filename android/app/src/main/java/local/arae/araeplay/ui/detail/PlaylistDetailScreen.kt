@@ -22,6 +22,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
 import local.arae.araeplay.R
+import local.arae.araeplay.ui.player.LocalPlaybackActions
 import local.arae.araeplay.ui.common.ListTag
 import local.arae.araeplay.core.ListFilter
 import local.arae.araeplay.core.PlaylistRow
@@ -73,9 +74,9 @@ fun PlaylistDetailScreen(
     model: PlaylistDetailViewModel,
     onBack: () -> Unit,
     onArtist: (String) -> Unit,
-    onSong: (SongRow) -> Unit,
 ) {
     val playlist = model.playlist
+    val actions = LocalPlaybackActions.current
     val songs = model.songs
     LazyColumn(contentPadding = bottomListPadding(), modifier = Modifier.fillMaxSize().testTag(ListTag)) {
         item(key = "hero") { DetailHero(coverArtId = playlist?.coverArtId.orEmpty(), onBack = onBack) }
@@ -92,7 +93,7 @@ fun PlaylistDetailScreen(
             }
             item(key = "actions") {
                 ActionRow {
-                    PlaySplitButton()
+                    PlayListButton(ListFilter(playlistId = model.id))
                     ShuffleToggle()
                     PlaylistMenu()
                 }
@@ -108,7 +109,7 @@ fun PlaylistDetailScreen(
             SongListRow(
                 song = song,
                 subtitle = song.artistName,
-                onClick = { onSong(song) },
+                onClick = { actions.playList(ListFilter(playlistId = model.id), index) },
                 onGoToArtist = { onArtist(song.artistId) },
             )
         }

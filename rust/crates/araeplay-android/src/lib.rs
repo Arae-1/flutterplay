@@ -4,6 +4,7 @@
 
 mod handle;
 mod library;
+mod playback;
 mod player;
 mod secrets;
 mod session;

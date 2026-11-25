@@ -49,7 +49,8 @@ class LibraryListViewModel<T>(
         reloadOnLibraryChange(core) { list.refresh() }
     }
 
-    private fun currentFilter() = baseFilter.copy(sort = sort, text = filterText)
+    /** The filter of the rows on the screen (the sort and the text included). */
+    fun currentFilter() = baseFilter.copy(sort = sort, text = filterText)
 
     fun chooseSort(order: SortOrder) {
         if (order == sort) return

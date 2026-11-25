@@ -3,6 +3,7 @@ package local.arae.araeplay.ui.player
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +31,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -37,19 +40,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import local.arae.araeplay.R
+import local.arae.araeplay.ui.common.CoverImage
 import local.arae.araeplay.ui.theme.isAppInDarkTheme
 import local.arae.araeplay.ui.theme.pillFill
 import local.arae.araeplay.ui.theme.pillTrack
 
 /** The song that the pill shows. */
-data class PillState(
+data class PillSong(
     val title: String,
     val artist: String,
-    val playing: Boolean,
+    val coverArtId: String,
     val favourite: Boolean,
-    /** The share of the song that has played, from 0 up to 1. */
-    val progress: Float,
 )
+
+/** The test tag of the pill. */
+const val PILL_TAG = "pill"
 
 val PillHeight = 56.dp
 private val PillShape = RoundedCornerShape(20.dp)
@@ -60,6 +65,7 @@ private val KeyOverlap = 4.dp
 private val PlayKeySize = 40.dp
 private val PlayKeyShape = RoundedCornerShape(14.dp)
 private val FillEndRadius = 4.dp
+private val SwipeUpDistance = 24.dp
 
 /**
  * The mini player. The pill fills its background from the left edge to show the progress
@@ -67,7 +73,10 @@ private val FillEndRadius = 4.dp
  */
 @Composable
 fun NowPlayingPill(
-    state: PillState,
+    song: PillSong,
+    playing: Boolean,
+    /** The share of the song that has played, from 0 up to 1. The pill reads it while it draws, so a change does not recompose the pill. */
+    progress: () -> Float,
     onOpen: () -> Unit,
     onPrevious: () -> Unit,
     onPlayPause: () -> Unit,
@@ -83,35 +92,47 @@ fun NowPlayingPill(
         modifier = modifier
             .fillMaxWidth()
             .height(PillHeight)
+            .testTag(PILL_TAG)
             .shadow(elevation = 4.dp, shape = PillShape)
             .clip(PillShape)
             .background(track)
             .drawBehind {
-                if (showProgressFill && state.progress > 0f) {
+                val share = progress().coerceIn(0f, 1f)
+                if (showProgressFill && share > 0f) {
                     val radius = FillEndRadius.toPx()
                     // The left end lies outside the pill. The clip of the pill shape cuts it.
                     drawRoundRect(
                         color = fill,
                         topLeft = Offset(-radius, 0f),
-                        size = Size(size.width * state.progress + radius, size.height),
+                        size = Size(size.width * share + radius, size.height),
                         cornerRadius = CornerRadius(radius),
                     )
                 }
             }
             .clickable(role = Role.Button, onClick = onOpen)
+            .pointerInput(Unit) {
+                // A swipe up opens the player, like a tap.
+                val distance = SwipeUpDistance.toPx()
+                var total = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { total = 0f },
+                    onDragEnd = { if (total < -distance) onOpen() },
+                    onVerticalDrag = { _, amount -> total += amount },
+                )
+            }
             .padding(start = 8.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier.size(CoverSize).clip(CoverShape).background(colors.tertiaryContainer),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(painterResource(R.drawable.ic_music_note), contentDescription = null, tint = colors.onTertiaryContainer)
-        }
+        CoverImage(
+            coverArtId = song.coverArtId,
+            width = CoverSize,
+            modifier = Modifier.size(CoverSize),
+            shape = CoverShape,
+        )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
             Text(
-                text = state.title,
+                text = song.title,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Medium,
                 color = colors.onSurface,
@@ -119,7 +140,7 @@ fun NowPlayingPill(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = state.artist,
+                text = song.artist,
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.onSurface,
                 maxLines = 1,
@@ -129,9 +150,9 @@ fun NowPlayingPill(
         // The hit areas of two keys overlap by 4 dp, so the key centres are 44 dp apart.
         Row(horizontalArrangement = Arrangement.spacedBy(-KeyOverlap)) {
             Key(R.drawable.ic_skip_previous, stringResource(R.string.pill_previous), onPrevious)
-            PlayKey(playing = state.playing, onClick = onPlayPause)
+            PlayKey(playing = playing, onClick = onPlayPause)
             Key(R.drawable.ic_skip_next, stringResource(R.string.pill_next), onNext)
-            if (state.favourite) {
+            if (song.favourite) {
                 Key(R.drawable.ic_favorite, stringResource(R.string.pill_favourite_on), onFavourite, colors.primary)
             } else {
                 Key(R.drawable.ic_favorite_outline, stringResource(R.string.pill_favourite_off), onFavourite)
