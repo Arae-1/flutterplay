@@ -376,7 +376,7 @@ Appearance:
 - Colour source: Wallpaper, Seed colour (with six preset swatches and one custom colour swatch), Album art.
   The selected source has the colour `primary-container`. The selected swatch shows a check mark.
 - Preview: a strip of six colours (primary, primary container, secondary container, tertiary container, two surface containers).
-- Pure black background: a switch. It works in dark mode only.
+- Pure black background: a switch. It works in dark mode only (see section 7.12 for the colours).
 
 Bottom bar:
 
@@ -411,10 +411,42 @@ About (not drawn): version, licence (GPL-3.0-or-later), and the licences of the 
 
 ### 7.12 Dark mode
 
-These images show the dark mode (seed colour):
+Dark mode has the same layout as light mode. Only the colour roles change.
 
-![Home dark](images/dark/home.png) ![Library dark](images/dark/library.png) ![Queue dark](images/dark/queue.png)
-![Search dark](images/dark/search.png) ![Expanded player dark](images/dark/player-expanded-queue.png) ![Settings dark](images/dark/settings-root.png)
+- Container surfaces in the mockup (HSL lightness): standard dark: surface 7, `surface-container-low` 10, `surface-container` 13,
+  `surface-container-high` 17, `surface-container-highest` 22.
+  Pure black option: surface black, and the containers 5, 9, 13, and 18. The containers stay lighter than the surface,
+  so tiles, chips, and the pill stay visible.
+- The heart is filled in the colour `primary` when the song is a favourite. It is an outline in `on-surface-variant` when it is not.
+- The border of an outlined chip (for example the search filters) uses the colour `outline`, not `outline-variant`.
+- Every pair in the table below passes (text 4.5:1, shapes and icons 3:1). Test the pairs again for every colour scheme that the app builds.
+
+Contrast ratios in dark mode (WCAG, computed for the tones of the mockup):
+
+| Pair | Seed | Seed, pure black | Wallpaper | Wallpaper, pure black | Album art | Album art, pure black |
+|---|---|---|---|---|---|---|
+| Body text on surface | 14.81 | 16.43 | 15.07 | 17.01 | 14.93 | 16.68 |
+| Secondary text on surface | 9.86 | 10.94 | 10.53 | 11.89 | 10.15 | 11.34 |
+| Chip text on chip (`surface-container-highest`) | 9.53 | 10.96 | 9.17 | 10.73 | 9.37 | 10.87 |
+| Active tab label on indicator, selected chip text | 7.70 | 7.70 | 6.37 | 6.37 | 7.11 | 7.11 |
+| Play key icon on key (`on-primary` on `primary`) | 7.43 | 7.43 | 7.01 | 7.01 | 7.60 | 7.60 |
+| Pill text on track | 11.37 | 12.84 | 11.11 | 12.78 | 11.26 | 12.82 |
+| Pill text on fill | 6.80 | 7.62 | 5.56 | 6.30 | 6.20 | 6.99 |
+| Link text on panel (`primary` on `surface-container-high`) | 6.89 | 7.77 | 10.55 | 12.14 | 8.48 | 9.65 |
+| Current row text (`on-primary-container` on `primary-container`) | 8.07 | 8.07 | 5.28 | 5.28 | 6.78 | 6.78 |
+| Tile text on tile | 12.84 | 14.19 | 12.78 | 14.38 | 12.82 | 14.28 |
+| Warning card text | 8.23 | 8.23 | 8.23 | 8.23 | 8.23 | 8.23 |
+| Play key and heart (`primary`) on pill fill, shape rule 3:1 | 4.12 | 4.61 | 5.28 | 5.98 | 4.67 | 5.26 |
+| Chip border (`outline`) on surface, shape rule 3:1 | 5.32 | 5.90 | 5.83 | 6.59 | 5.54 | 6.19 |
+
+Dark images (all screens are in `images/dark/`, with the same names as the light images):
+
+![Home dark](images/dark/home.png) ![Player dark](images/dark/player.png) ![Queue dark](images/dark/queue.png)
+
+Other colour sources and pure black (`home-wallpaper`, `player-wallpaper`, `home-album-art`, `player-album-art`, `home-pure-black`,
+`player-pure-black` in `images/dark/`):
+
+![Player dark, wallpaper](images/dark/player-wallpaper.png) ![Player dark, album art](images/dark/player-album-art.png) ![Home dark, pure black](images/dark/home-pure-black.png)
 
 ## 8. Shapes and motion
 

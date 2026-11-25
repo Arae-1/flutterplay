@@ -63,7 +63,7 @@ svg.ic.s{width:20px;height:20px}svg.ic.l{width:32px;height:32px}
 .cov i{position:absolute;display:block}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px 12px;padding:0 20px 12px}
 .chips{display:flex;gap:8px;padding:2px 20px 10px;overflow:hidden;flex:none}
-.chip{height:34px;padding:0 14px;border-radius:10px;border:1px solid var(--outline-variant);display:flex;align-items:center;gap:6px;font-weight:500;white-space:nowrap;flex:none}
+.chip{height:34px;padding:0 14px;border-radius:10px;border:1px solid var(--outline);display:flex;align-items:center;gap:6px;font-weight:500;white-space:nowrap;flex:none}
 .chip.on{background:var(--secondary-container);color:var(--on-secondary-container);border-color:transparent;border-radius:17px}
 .item{display:flex;align-items:center;gap:12px;padding:6px 20px}
 .item .cov{width:48px;border-radius:12px}
@@ -298,6 +298,7 @@ svg.ic.s{width:20px;height:20px}svg.ic.l{width:32px;height:32px}
 
 <div class="ctl" role="toolbar" aria-label="Mockup controls">
   <div class="grp"><span>Mode</span><div class="seg" id="c-mode"><button data-v="light" aria-pressed="true">Light</button><button data-v="dark" aria-pressed="false">Dark</button></div></div>
+  <div class="grp"><span>Dark surface</span><div class="seg" id="c-black"><button data-v="std" aria-pressed="true">Standard</button><button data-v="pure" aria-pressed="false">Pure black</button></div></div>
   <div class="grp"><span>Colours</span><div class="seg" id="c-scheme"><button data-v="seed" aria-pressed="true">Seed colour</button><button data-v="dyn" aria-pressed="false">Wallpaper</button><button data-v="art" aria-pressed="false">Album art</button></div></div>
 </div>
 
@@ -399,7 +400,7 @@ const tile=(t)=>`<div class="tile">${ic(t[2],'l')}<span>${t[1]}</span></div>`;
 /* one bar layout: 56 dp bottom bar C with a floating 56 dp mini player pill 8 dp above it. Drawn at 0.7913 px per dp (326 px = 412 dp). */
 const U=.7913,d=n=>(n*U).toFixed(1)+'px';
 const TABS=[['home','Home'],['lib','Library'],['search','Search'],['queue','Queue']];
-const mb=(k,c='')=>`<div class="mb ${c}">${ic(k)}</div>`;
+const mb=(k,c='')=>`<div class="mb ${c}"${k==='heart'?' style="color:var(--primary)"':''}>${ic(k)}</div>`;
 const barThin=(on,h=56)=>`<div class="nbar" style="height:${d(h)}">${TABS.map((t,i)=>`<div class="ni ${i===on?'on':''}">${ic(t[0])}${i===on?t[1]:''}</div>`).join('')}<div class="ni">${ic('more')}</div></div>`;
 const mt=(k,c='')=>`<div class="mt">${mb(k,c)}</div>`;
 /* Pill keys: four keys, 44 dp between centres, each hit area 48 dp wide (overlap of 4 dp with the next key). */
@@ -468,7 +469,7 @@ const sQueue=()=>shell(bar('Queue',`<div class="btn tx">Clear</div>`)+
 const times=`<div class="tm"><span>1:28</span><span>−2:44</span></div>`;
 const stars=(n)=>`<div class="stars">${[1,2,3,4,5].map(i=>`<span class="${i>n?'off':''}">${ic('star')}</span>`).join('')}</div>`;
 const cookie=(()=>{const p=[];for(let i=0;i<180;i++){const t=2*Math.PI*i/180,r=.47*(1+.06*Math.cos(9*t));p.push((50+r*100*Math.cos(t)).toFixed(1)+'% '+(50+r*100*Math.sin(t)).toFixed(1)+'%')}return `polygon(${p.join(',')})`})();
-const q=(k,c='')=>`<div class="qb ${c}">${ic(k)}</div>`;
+const q=(k,c='')=>`<div class="qb ${c}"${k==='heart'?' style="color:var(--primary)"':''}>${ic(k)}</div>`;
 
 Object.assign(P,{spd:"M20.38 8.57l-1.23 1.85a8 8 0 01-.22 7.58H5.07A8 8 0 0115.58 6.85l1.85-1.23A10 10 0 003.35 19a2 2 0 001.72 1h13.85a2 2 0 001.74-1 10 10 0 00-.27-10.44zm-9.79 6.84a2 2 0 002.83 0l5.66-8.49-8.49 5.66a2 2 0 000 2.83z",
 slp:"M12 3a9 9 0 109 9c0-.46-.04-.92-.1-1.36a5.389 5.389 0 01-4.4 2.26 5.403 5.403 0 01-3.14-9.8c-.44-.06-.9-.1-1.36-.1z",
@@ -492,7 +493,7 @@ const sheetHtml=`<div class="scrim"></div><div class="sheet"><div class="gr"></d
 const ptopB=(mid,right=`<div class="ib">${ic('more')}</div>`)=>`<div class="ptop"><div class="ib">${ic('down')}</div><div class="c">${mid}</div><div style="display:flex">${right}</div></div>`;
 const crumb=`<span class="lk">Glass Orchard</span> · 2023`;
 const tkc=(w,h,r,k)=>`<div class="tkb" style="width:${w}px;height:${h}px;border-radius:${r}">${ic(k)}</div>`;
-const varsFor=(sc,md)=>{const [h,s]=HUE[sc],t=tone(h,md==='dark',s);return Object.entries(t).map(([k,v])=>`--${k}:${v}`).join(';')};
+const varsFor=(sc,md,pure)=>{const [h,s]=HUE[sc],t=tone(h,md==='dark',s,pure);return Object.entries(t).map(([k,v])=>`--${k}:${v}`).join(';')};
 /* Player. Cover up to 364 dp square, 20 dp corners, 24 dp side margins. The cover sits above the panel with no overlap. Chip row scrolls. */
 const SIDE=d(20),panelHead=()=>`<div style="display:flex;align-items:center;gap:6px"><div style="flex:1;min-width:0"><div class="ttl" style="font-size:26px">Orchard Lights</div><div style="font-size:14px">${links}</div></div>${q('heart')}</div>`;
 const cluster=()=>`<div style="display:flex;align-items:center;justify-content:space-between">${q('shuf')}${tkc(52,52,'50%','prev')}<div class="pk" style="width:104px;height:64px;border-radius:32px">${ic('pause')}</div>${tkc(52,52,'50%','next')}${q('rep')}</div>`;
@@ -514,7 +515,7 @@ const playerPX=()=>phone(`<div class="pl">${ptopB(crumb)}
   ${chipRow()}
   <div style="background:var(--surface-container-highest);border-radius:24px;padding:6px 4px;flex:1;min-height:0;overflow:hidden">
    ${[['Orchard Lights','4:12',1],['Second Moon','3:38'],['Glasshouse','5:01'],['Quiet Engines','3:24'],['Salt Meadow','4:47'],['Paper Crown','2:58'],['Low Sun, Long Road','6:15'],['Harbour Clock','3:49'],['Fieldwork','4:02'],['Last Tram Home','5:33']].map((s,i)=>`<div class="qrow ${s[2]?'cur':''}"><span class="n">${4+i}</span><span class="t">${s[0]}</span><span class="d">${s[1]}</span></div>`).join('')}</div></div></div>${gest()}`);
-const sch=(html,sc,md)=>`<div style="${varsFor(sc,md)}">${html}</div>`;
+const sch=(html,sc,md,pure)=>`<div style="${varsFor(sc,md,pure)}">${html}</div>`;
 
 /* Settings: grouped cards */
 const sc=(i,t,a,pos)=>`<div class="scard ${pos}"><div class="ci">${ic(i)}</div><div class="tx"><div class="t">${t}</div><div class="a">${a}</div></div></div>`;
@@ -524,15 +525,15 @@ const sSet=()=>phone(`<div class="body">${subbar('Settings')}
 
 const SEEDS=[265,340,18,45,145,205];
 const sTheme=()=>phone(`<div class="body">${subbar('Appearance')}
- <div class="slabel">Mode</div><div style="padding:6px 20px"><div class="bg" style="width:100%">${['System','Light','Dark'].map((x,i)=>`<div class="btn ${i===2?'sel':'tn'}" style="flex:1">${i===2?ic('check','s'):''}${x}</div>`).join('')}</div></div>
+ <div class="slabel">Mode</div><div style="padding:6px 20px"><div class="bg" style="width:100%">${['System','Light','Dark'].map((x,i)=>`<div class="btn ${i===(state.mode==='dark'?2:1)?'sel':'tn'}" style="flex:1">${i===(state.mode==='dark'?2:1)?ic('check','s'):''}${x}</div>`).join('')}</div></div>
  <div class="slabel">Colour source</div>
- <div class="opt"><span class="rad"></span><div><div style="font-weight:500">Wallpaper</div><div class="sub" style="font-size:12px">Follows the system colours</div></div></div>
- <div class="opt on"><span class="rad"></span><div><div style="font-weight:500">Seed colour</div></div></div>
- <div style="display:flex;gap:8px;padding:4px 20px 8px">${SEEDS.map((h,i)=>`<div class="sw-swatch ${i===0?'on':''}" style="background:hsl(${h} 60% 45%)">${i===0?ic('check','s'):''}</div>`).join('')}</div>
- <div class="opt"><span class="rad"></span><div><div style="font-weight:500">Album art</div><div class="sub" style="font-size:12px">Changes with the playing song</div></div></div>
+ <div class="opt ${state.scheme==='dyn'?'on':''}"><span class="rad"></span><div><div style="font-weight:500">Wallpaper</div><div class="sub" style="font-size:12px">Follows the system colours</div></div></div>
+ <div class="opt ${state.scheme==='seed'?'on':''}"><span class="rad"></span><div><div style="font-weight:500">Seed colour</div></div></div>
+ <div style="display:flex;gap:8px;padding:4px 20px 8px">${SEEDS.map((h,i)=>`<div class="sw-swatch ${i===0&&state.scheme==='seed'?'on':''}" style="background:hsl(${h} 60% 45%)">${i===0&&state.scheme==='seed'?ic('check','s'):''}</div>`).join('')}</div>
+ <div class="opt ${state.scheme==='art'?'on':''}"><span class="rad"></span><div><div style="font-weight:500">Album art</div><div class="sub" style="font-size:12px">Changes with the playing song</div></div></div>
  <div class="slabel">Preview</div>
  <div class="tone">${['primary','primary-container','secondary-container','tertiary-container','surface-container-high','surface-container'].map(k=>`<i style="background:var(--${k})"></i>`).join('')}</div>
- <div class="sw"><div class="tx"><div class="t">Pure black background</div></div><div class="tg on"></div></div></div>${gest()}`);
+ <div class="sw"><div class="tx"><div class="t">Pure black background</div></div><div class="tg ${state.black==='pure'?'on':''}"></div></div></div>${gest()}`);
 
 const tgl=(key,on)=>`<div class="tg ${on?'on':''}" data-tog="${key}" role="switch" aria-checked="${!!on}" tabindex="0"></div>`;
 const sBar=()=>phone(`<div class="body">${subbar('Bottom bar')}
@@ -551,7 +552,7 @@ const sGrid=()=>phone(`<div class="body">${subbar('Home grid')}
 
 /* mount */
 const $=id=>document.getElementById(id);
-const state={mode:'light',scheme:'seed'};
+const state={mode:'light',scheme:'seed',black:'std'};
 function render(){
  $('r-home').innerHTML=fig(sHome(),'<b>Home.</b> Shortcut tiles, then sections.')+fig(sLibrary(),'<b>Library tab.</b> Every tile. The More menu holds hidden tabs.')+fig(sArtists(),'<b>Opened from a tile.</b>')+fig(sGrid(),'<b>Settings, Home grid.</b> The toggles change Home.');
  $('r-player').innerHTML=fig(sch(playerP(),'seed','light'),'<b>Light, seed colour.</b>')+fig(sch(playerP(),'dyn','light'),'<b>Light, wallpaper colours.</b>')+fig(playerPX(),'<b>Expanded.</b> Swipe up on the panel. Follows the controls above.')+fig(playerP(true),'<b>Overflow sheet</b> from the more button. Follows the controls above.');
@@ -559,7 +560,7 @@ function render(){
  $('r-a').innerHTML=fig(sLogin(),'<b>Sign in.</b>')+fig(sSearch(),'<b>Search.</b>')+fig(sAlbum(),'<b>Album.</b>')+fig(sQueue(),'<b>Queue.</b>');
  $('r-s').innerHTML=fig(sSet(),'<b>Settings.</b>')+fig(sTheme(),'<b>Appearance.</b>')+fig(sBar(),'<b>Bottom bar.</b>')+fig(sGrid(),'<b>Home grid.</b>');
 }
-function tone(h,dark,sat){
+function toneBase(h,dark,sat){
  const H=(x,s,l)=>`hsl(${(x+360)%360} ${s}% ${l}%)`,t=h+60,k=sat;
  return dark?{primary:H(h,k+25,80),'on-primary':H(h,60,20),'primary-container':H(h,45,30),'on-primary-container':H(h,80,90),
  'secondary-container':H(h,20,28),'on-secondary-container':H(h,25,88),'tertiary-container':H(t,35,28),'on-tertiary-container':H(t,50,90),
@@ -569,13 +570,19 @@ function tone(h,dark,sat){
  'secondary-container':H(h,25,89),'on-secondary-container':H(h,25,18),'tertiary-container':H(t,50,88),'on-tertiary-container':H(t,50,18),
  surface:H(h,25,98),'surface-container-low':H(h,22,96),'surface-container':H(h,20,93),'surface-container-high':H(h,18,90),'surface-container-highest':H(h,16,87),
  'on-surface':H(h,15,10),'on-surface-variant':H(h,10,30),outline:H(h,8,50),'outline-variant':H(h,12,80),error:'hsl(5 70% 40%)','error-container':'hsl(5 100% 91%)','on-error-container':'hsl(5 80% 18%)','pill-pct':'30%'}}
+/* Pure black option (dark mode only): the surface is black. The containers stay a little lighter so that they stay visible. */
+function tone(h,dark,sat,pure){
+ const t=toneBase(h,dark,sat);
+ if(pure&&dark)Object.assign(t,{surface:'hsl(0 0% 0%)','surface-container-low':`hsl(${h} 8% 5%)`,'surface-container':`hsl(${h} 8% 9%)`,'surface-container-high':`hsl(${h} 8% 13%)`,'surface-container-highest':`hsl(${h} 7% 18%)`});
+ return t;
+}
 const HUE={seed:[265,55],dyn:[165,45],art:[18,60]};
 function apply(){
- const [h,s]=HUE[state.scheme],t=tone(h,state.mode==='dark',s),st=$('stage');
+ const [h,s]=HUE[state.scheme],t=tone(h,state.mode==='dark',s,state.black==='pure'),st=$('stage');
  for(const k in t)st.style.setProperty('--'+k,t[k]);
- document.querySelectorAll('.seg').forEach(g=>{const key={'c-mode':'mode','c-scheme':'scheme'}[g.id];g.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===state[key]))});
+ document.querySelectorAll('.seg').forEach(g=>{const key={'c-mode':'mode','c-scheme':'scheme','c-black':'black'}[g.id];g.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===state[key]))});
 }
-['c-mode','c-scheme'].forEach(id=>$(id).addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;state[{'c-mode':'mode','c-scheme':'scheme'}[id]]=b.dataset.v;apply()}));
+['c-mode','c-scheme','c-black'].forEach(id=>$(id).addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;state[{'c-mode':'mode','c-scheme':'scheme','c-black':'black'}[id]]=b.dataset.v;apply();render()}));
 function act(e){const t=e.target.closest('[data-tog]'),c=e.target.closest('[data-cols]');
  if(t){const [k,n]=t.dataset.tog.split(':');(k==='tile'?st.tiles:st.secs)[n]=(k==='tile'?st.tiles:st.secs)[n]?0:1;}
  else if(c){st.cols=+c.dataset.cols}else return;
