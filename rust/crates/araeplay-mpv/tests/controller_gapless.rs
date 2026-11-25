@@ -204,3 +204,70 @@ fn one_load_and_one_seek_give_one_restart_each() {
         2
     );
 }
+
+#[test]
+fn gapless_next_song_plays_after_stop() {
+    let mut rig = Rig::new();
+    rig.make_file("t1", 2);
+    rig.make_file("t2", 2);
+    rig.controller
+        .mutate_queue(|queue| queue.append(vec![song("t1", 2), song("t2", 2)]));
+    rig.controller.play();
+    assert!(
+        rig.run_until(|rig| rig.count(|e| matches!(e, ControllerEvent::PlaybackRestarted)) >= 1)
+    );
+    rig.controller.stop();
+    rig.settle();
+    rig.events.clear();
+    rig.controller.play();
+    assert!(
+        rig.run_until(|rig| rig.count(|e| matches!(e, ControllerEvent::PlaybackRestarted)) >= 1)
+    );
+    assert!(rig.run_until(|rig| rig.controller.queue().current_index() == Some(1)));
+    assert!(rig.run_until(|rig| rig.controller.position_ms() >= 500));
+}
+
+#[test]
+fn gapless_next_song_plays_after_restore() {
+    let mut rig = Rig::new();
+    rig.make_file("t1", 2);
+    rig.make_file("t2", 2);
+    rig.controller
+        .restore(vec![song("t1", 2), song("t2", 2)], 0, 0);
+    rig.settle();
+    rig.events.clear();
+    rig.controller.play();
+    assert!(
+        rig.run_until(|rig| rig.count(|e| matches!(e, ControllerEvent::PlaybackRestarted)) >= 1)
+    );
+    assert!(rig.run_until(|rig| rig.controller.queue().current_index() == Some(1)));
+    assert!(
+        rig.run_until(|rig| rig.controller.position_ms() >= 500),
+        "t2 must advance instead of staying paused after restore()"
+    );
+}
+
+#[test]
+fn gapless_next_song_plays_after_queue_finished_halt() {
+    let mut rig = Rig::new();
+    rig.make_file("t0", 2);
+    rig.make_file("t1", 2);
+    rig.make_file("t2", 2);
+    rig.controller
+        .mutate_queue(|queue| queue.append(vec![song("t0", 2)]));
+    rig.controller.play();
+    assert!(rig.run_until(|rig| !rig.controller.is_playing()));
+    rig.settle();
+
+    rig.events.clear();
+    rig.controller
+        .play_songs(vec![song("t1", 2), song("t2", 2)], 0);
+    assert!(
+        rig.run_until(|rig| rig.count(|e| matches!(e, ControllerEvent::PlaybackRestarted)) >= 1)
+    );
+    assert!(rig.run_until(|rig| rig.controller.queue().current_index() == Some(1)));
+    assert!(
+        rig.run_until(|rig| rig.controller.position_ms() >= 500),
+        "t2 must advance instead of staying paused after prior queue end"
+    );
+}

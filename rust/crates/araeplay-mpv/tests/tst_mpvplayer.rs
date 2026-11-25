@@ -353,3 +353,41 @@ fn removes_the_stream_information_at_the_end_of_the_last_file() {
     assert!(h.wait_until(WAIT, |h| h.player.state() == PlaybackState::Stopped));
     assert!(h.player.stream_info().is_empty());
 }
+
+#[test]
+fn gapless_next_file_does_not_inherit_prior_pause() {
+    let files = Fixture::new();
+    let mut h = Harness::null();
+    h.player.set_paused(true);
+    h.player.load(&files.short_track, false, 0.0);
+    h.player.set_next(&files.short_track, "second", 0.0);
+    assert!(h.wait_count(0, 2, is_loaded));
+    assert_eq!(h.player.state(), PlaybackState::Playing);
+    assert!(h.wait_count(0, 2, is_ended));
+    assert!(h.wait_until(WAIT, |h| h.player.state() == PlaybackState::Stopped));
+}
+
+#[test]
+fn async_pause_and_load_keep_latest_pause_intent() {
+    let files = Fixture::new();
+    let mut h = Harness::null();
+    // Paused load immediately followed by unpause must play and continue gaplessly.
+    h.player.load(&files.short_track, true, 0.0);
+    h.player.set_paused(false);
+    h.player.set_next(&files.short_track, "second", 0.0);
+    assert!(h.wait_count(0, 2, is_loaded));
+    assert_eq!(h.player.state(), PlaybackState::Playing);
+    assert!(h.wait_count(0, 2, is_ended));
+    assert!(h.wait_until(WAIT, |h| h.player.state() == PlaybackState::Stopped));
+
+    // Pause + stop immediately followed by playing load must play and continue gaplessly.
+    let mark = h.events.len();
+    h.player.set_paused(true);
+    h.player.stop();
+    h.player.load(&files.short_track, false, 0.0);
+    h.player.set_next(&files.short_track, "third", 0.0);
+    assert!(h.wait_count(mark, 2, is_loaded));
+    assert_eq!(h.player.state(), PlaybackState::Playing);
+    assert!(h.wait_count(mark, 2, is_ended));
+    assert!(h.wait_until(WAIT, |h| h.player.state() == PlaybackState::Stopped));
+}

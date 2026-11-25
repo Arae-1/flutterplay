@@ -58,6 +58,8 @@ const ANALYSIS_REPLY: u64 = 9;
 const GAIN_REPLY: u64 = 10;
 /// The `reply_userdata` of the observed property `audio-bitrate`.
 const BIT_RATE_OBSERVER: u64 = 11;
+/// The reply of setting `pause`. Tracked so async pause commands never lose to stale pause state.
+const PAUSE_REPLY: u64 = 12;
 
 /// The time that the bit rate waits after a report.
 const BIT_RATE_INTERVAL: Duration = Duration::from_millis(1000);
@@ -147,6 +149,12 @@ pub struct MpvPlayer {
     file_loaded: bool,
     loading: bool,
     paused: bool,
+    /// The desired pause state from the newest `load` or `set_paused` call.
+    target_paused: bool,
+    /// Pending `PAUSE_REPLY` commands whose replies have not arrived yet.
+    pending_pause_replies: u32,
+    /// Pending `LOAD_REPLY` / `STOP_REPLY` commands whose replies have not arrived yet.
+    pending_playlist_ops: u32,
     /// `set_next` gave an address, and no later call removed it.
     next_requested: bool,
     /// The next file in the playlist of mpv, as the replies of mpv say.
@@ -184,8 +192,8 @@ pub struct MpvPlayer {
     stream_open: bool,
     /// The time when the bit rate may change again. `None` when no report waits.
     bit_rate_deadline: Option<Instant>,
-    /// The events that the owner has not taken yet.
-    out: Vec<PlayerEvent>,
+    /// The events that the owner has not taken yet, tagged with whether they belong to the current load/stop generation.
+    out: Vec<(bool, PlayerEvent)>,
 }
 
 /// The filter "amerge" of FFmpeg warns each time it joins streams that have no channel layout.
@@ -231,10 +239,13 @@ impl MpvPlayer {
         let mut out = Vec::new();
         let mut set = |name: &str, value: &str| {
             if let Err(error) = handle.set_option(name, value) {
-                out.push(PlayerEvent::Warning(format!(
-                    "Cannot set mpv option {name}: {}",
-                    error.message()
-                )));
+                out.push((
+                    true,
+                    PlayerEvent::Warning(format!(
+                        "Cannot set mpv option {name}: {}",
+                        error.message()
+                    )),
+                ));
             }
         };
         set("config", "no");
@@ -283,6 +294,9 @@ impl MpvPlayer {
             file_loaded: false,
             loading: false,
             paused: false,
+            target_paused: false,
+            pending_pause_replies: 0,
+            pending_playlist_ops: 0,
             next_requested: false,
             next_in_mpv: None,
             append_names: VecDeque::new(),
@@ -315,18 +329,16 @@ impl MpvPlayer {
         self.reset_stream_info();
         self.gain_db = gain_db;
         self.file_gain_db = gain_db;
+        self.target_paused = start_paused;
+        self.send_pause(start_paused);
         // The fourth argument is the index of the playlist entry. -1 means that mpv picks the default.
-        // The fifth argument is the list of options of this file only.
-        let options = format!(
-            "{},{}",
-            if start_paused {
-                "pause=yes"
-            } else {
-                "pause=no"
-            },
-            gain_option(gain_db)
-        );
-        self.send_command(&["loadfile", url, "replace", "-1", &options], LOAD_REPLY);
+        // The fifth argument is the list of options of this file only. Do not pass `pause` here:
+        // mpv restores per-file options on end-of-file, which would revert `pause` to a stale
+        // prior value right before a gapless next file starts.
+        let options = gain_option(gain_db);
+        if self.send_command(&["loadfile", url, "replace", "-1", &options], LOAD_REPLY) {
+            self.pending_playlist_ops += 1;
+        }
     }
 
     /// Set the file that mpv plays without a gap after the current file. This replaces an earlier next file.
@@ -366,11 +378,35 @@ impl MpvPlayer {
         self.next_requested = false;
         self.transition = false;
         self.reset_stream_info();
-        self.send_command(&["stop"], STOP_REPLY);
+        if self.send_command(&["stop"], STOP_REPLY) {
+            self.pending_playlist_ops += 1;
+        }
     }
 
     pub fn set_paused(&mut self, paused: bool) {
-        let _ = self.handle.set_flag_async(COMMAND_REPLY, "pause", paused);
+        self.target_paused = paused;
+        self.send_pause(paused);
+    }
+
+    /// Return the last observed `pause` property of mpv.
+    pub fn is_paused(&self) -> bool {
+        self.paused
+    }
+
+    fn send_pause(&mut self, paused: bool) {
+        let value = if paused { "yes" } else { "no" };
+        if self.send_command(&["set", "pause", value], PAUSE_REPLY) {
+            self.pending_pause_replies += 1;
+        }
+    }
+
+    fn reconcile_pause(&mut self) {
+        if self.pending_pause_replies == 0
+            && (self.file_loaded || self.loading || self.transition)
+            && self.paused != self.target_paused
+        {
+            self.send_pause(self.target_paused);
+        }
     }
 
     /// Seek to an exact position in the current file.
@@ -676,13 +712,17 @@ impl MpvPlayer {
         self.bit_rate_deadline
     }
 
+    fn push_event(&mut self, event: PlayerEvent) {
+        self.out.push((self.pending_playlist_ops == 0, event));
+    }
+
     /// Send a command to mpv. The reply comes as an event. Return false when mpv did not take the
     /// command.
     fn send_command(&mut self, arguments: &[&str], reply_id: u64) -> bool {
         match self.handle.command_async(reply_id, arguments) {
             Ok(()) => true,
             Err(error) => {
-                self.out.push(PlayerEvent::ErrorOccurred(error.message()));
+                self.push_event(PlayerEvent::ErrorOccurred(error.message()));
                 false
             }
         }
@@ -690,6 +730,14 @@ impl MpvPlayer {
 
     /// Read all events of mpv and the timers, and return the events of the player in order.
     pub fn process_events(&mut self) -> Vec<PlayerEvent> {
+        self.process_tagged_events()
+            .into_iter()
+            .map(|(_, event)| event)
+            .collect()
+    }
+
+    /// Read all events of mpv and the timers, tagged with whether the event belongs to the current load/stop generation.
+    pub(crate) fn process_tagged_events(&mut self) -> Vec<(bool, PlayerEvent)> {
         // Clear the flag first. A wakeup during the loop then calls the owner again.
         self.wakeup_pending.store(false, Ordering::Release);
         if self
@@ -702,7 +750,7 @@ impl MpvPlayer {
         while let Some(event) = self.handle.next_event() {
             self.handle_event(event);
         }
-        self.take_events()
+        std::mem::take(&mut self.out)
     }
 
     /// Return the events that the calls of the player made, without a read of mpv. The C++ player
@@ -710,6 +758,9 @@ impl MpvPlayer {
     /// [`Self::process_events`] returns them too.
     pub fn take_events(&mut self) -> Vec<PlayerEvent> {
         std::mem::take(&mut self.out)
+            .into_iter()
+            .map(|(_, event)| event)
+            .collect()
     }
 
     fn handle_event(&mut self, event: Event) {
@@ -730,6 +781,7 @@ impl MpvPlayer {
                 self.loading = false;
                 self.file_loaded = true;
                 self.set_state();
+                self.reconcile_pause();
                 self.write_gain(); // The gain may have changed while the file loaded.
                 // The chain of this file came from the value of "af" that mpv had when the file started.
                 if self.equalizer_chain != self.equalizer.filter_spec() {
@@ -737,12 +789,13 @@ impl MpvPlayer {
                 } else if self.analysis_in_chain != self.analysis {
                     self.write_filter_chain(ANALYSIS_CHAIN_REPLY);
                 }
-                self.out.push(PlayerEvent::FileLoaded);
+                self.push_event(PlayerEvent::FileLoaded);
             }
             Event::EndFile { reason, error } => self.handle_end_file(reason, error),
             Event::PlaybackRestart => {
+                self.reconcile_pause();
                 self.read_stream_format();
-                self.out.push(PlayerEvent::PlaybackRestarted);
+                self.push_event(PlayerEvent::PlaybackRestarted);
             }
             Event::PropertyChange { name, value } => self.handle_property_change(&name, &value),
             Event::Reply {
@@ -758,7 +811,7 @@ impl MpvPlayer {
             Event::LogMessage { prefix, text } => {
                 if !is_merge_notice(&text) {
                     // The text can hold a stream address with the login token.
-                    self.out.push(PlayerEvent::Warning(format!(
+                    self.push_event(PlayerEvent::Warning(format!(
                         "{prefix} {}",
                         redact_url_queries(text.trim_end())
                     )));
@@ -787,16 +840,16 @@ impl MpvPlayer {
             self.file_gain_db = next.gain_db;
             self.next_requested = false;
             self.transition = true;
+            self.reconcile_pause();
         } else {
             self.loading = false;
             self.file_loaded = false;
             self.set_state();
         }
         if reason == EndFileReason::Error {
-            self.out
-                .push(PlayerEvent::ErrorOccurred(error_string(error)));
+            self.push_event(PlayerEvent::ErrorOccurred(error_string(error)));
         }
-        self.out.push(PlayerEvent::FileEnded {
+        self.push_event(PlayerEvent::FileEnded {
             reason: to_end_reason(reason),
             continues,
             next_id,
@@ -805,7 +858,20 @@ impl MpvPlayer {
 
     fn handle_reply(&mut self, userdata: u64, error: i32) {
         match userdata {
-            LOAD_REPLY | STOP_REPLY | CLEAR_REPLY => self.next_in_mpv = None,
+            LOAD_REPLY => {
+                self.next_in_mpv = None;
+                self.pending_playlist_ops = self.pending_playlist_ops.saturating_sub(1);
+                self.reconcile_pause();
+            }
+            STOP_REPLY => {
+                self.next_in_mpv = None;
+                self.pending_playlist_ops = self.pending_playlist_ops.saturating_sub(1);
+            }
+            CLEAR_REPLY => self.next_in_mpv = None,
+            PAUSE_REPLY => {
+                self.pending_pause_replies = self.pending_pause_replies.saturating_sub(1);
+                self.reconcile_pause();
+            }
             EQUALIZER_LIVE_REPLY => {
                 // A live filter that does not exist, or that does not take the value, makes the chain wrong.
                 // Build the chain again.
@@ -816,17 +882,17 @@ impl MpvPlayer {
                         self.equalizer_command_failed = false;
                         self.write_filter_chain(EQUALIZER_CHAIN_REPLY);
                     } else {
-                        self.out.push(PlayerEvent::EqualizerUpdated { live: true });
+                        self.push_event(PlayerEvent::EqualizerUpdated { live: true });
                     }
                 }
                 return; // A failed live command is not an error for the user. The chain is built again.
             }
-            EQUALIZER_CHAIN_REPLY => self.out.push(PlayerEvent::EqualizerUpdated { live: false }),
+            EQUALIZER_CHAIN_REPLY => self.push_event(PlayerEvent::EqualizerUpdated { live: false }),
             GAIN_REPLY => {
                 if error < 0 {
                     // The file ended in the moment of the command. The gain of the next file comes
                     // with that file.
-                    self.out.push(PlayerEvent::Warning(format!(
+                    self.push_event(PlayerEvent::Warning(format!(
                         "Cannot set the gain of the file: {}",
                         error_string(error)
                     )));
@@ -843,8 +909,7 @@ impl MpvPlayer {
             _ => {}
         }
         if error < 0 {
-            self.out
-                .push(PlayerEvent::ErrorOccurred(error_string(error)));
+            self.push_event(PlayerEvent::ErrorOccurred(error_string(error)));
         }
     }
 
@@ -869,7 +934,7 @@ impl MpvPlayer {
             })
             .collect();
         if let Some(frame) = parse_analysis(&metadata) {
-            self.out.push(PlayerEvent::AnalysisReady(frame));
+            self.push_event(PlayerEvent::AnalysisReady(frame));
         }
     }
 
@@ -878,16 +943,17 @@ impl MpvPlayer {
             ("pause", PropertyValue::Flag(paused)) => {
                 self.paused = *paused;
                 self.set_state();
+                self.reconcile_pause();
             }
             ("duration", value) => {
                 self.duration = match value {
                     PropertyValue::Double(seconds) => Some(*seconds),
                     _ => None,
                 };
-                self.out.push(PlayerEvent::DurationChanged(self.duration));
+                self.push_event(PlayerEvent::DurationChanged(self.duration));
             }
             ("time-pos", PropertyValue::Double(seconds)) => {
-                self.out.push(PlayerEvent::PositionChanged(*seconds));
+                self.push_event(PlayerEvent::PositionChanged(*seconds));
             }
             ("audio-bitrate", value) if self.stream_open => {
                 self.pending_bit_rate = match value {
@@ -942,8 +1008,7 @@ impl MpvPlayer {
         self.bit_rate_deadline = None;
         if !self.stream_info.is_empty() {
             self.stream_info = StreamInfo::default();
-            self.out
-                .push(PlayerEvent::StreamInfoChanged(self.stream_info.clone()));
+            self.push_event(PlayerEvent::StreamInfoChanged(self.stream_info.clone()));
         }
     }
 
@@ -965,8 +1030,7 @@ impl MpvPlayer {
         }
         if info != self.stream_info {
             self.stream_info = info;
-            self.out
-                .push(PlayerEvent::StreamInfoChanged(self.stream_info.clone()));
+            self.push_event(PlayerEvent::StreamInfoChanged(self.stream_info.clone()));
         }
     }
 
@@ -974,7 +1038,7 @@ impl MpvPlayer {
         let state = derive_playback_state(self.file_loaded, self.loading, self.paused);
         if state != self.state {
             self.state = state;
-            self.out.push(PlayerEvent::StateChanged(state));
+            self.push_event(PlayerEvent::StateChanged(state));
         }
     }
 }

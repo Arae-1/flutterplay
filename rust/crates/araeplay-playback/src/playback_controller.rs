@@ -169,9 +169,13 @@ impl<P: AudioPlayer> AudioPlayerDeck<P> {
     pub fn record_engine_state(&self, state: &EngineState, paused: bool) {
         let mut guard = self.state.lock().expect("deck state lock");
         guard.playback_state = match state {
-            EngineState::Idle | EngineState::Ended | EngineState::Error(_) => {
+            EngineState::Idle | EngineState::Ended => {
+                if guard.playback_state == PlaybackState::Loading {
+                    return;
+                }
                 PlaybackState::Stopped
             }
+            EngineState::Error(_) => PlaybackState::Stopped,
             EngineState::Loading => PlaybackState::Loading,
             EngineState::Ready => {
                 if paused {
@@ -443,6 +447,10 @@ pub struct PlaybackController {
 
     next_token: u64,
     token_songs: HashMap<u64, String>,
+    /// True per deck while a non-empty load has been sent and `EngineState::Ready` has not arrived yet.
+    deck_awaiting_ready: [bool; 2],
+    /// Next-track tokens armed on each deck since its latest load; stale `TrackChanged` events from prior loads are dropped.
+    deck_next_tokens: [HashSet<u64>; 2],
     events: Vec<ControllerEvent>,
 }
 
@@ -533,6 +541,8 @@ impl PlaybackController {
             following_player: false,
             next_token: 1,
             token_songs: HashMap::new(),
+            deck_awaiting_ready: [false, false],
+            deck_next_tokens: [HashSet::new(), HashSet::new()],
             events: Vec::new(),
         };
         controller.update_has_next();
@@ -571,6 +581,13 @@ impl PlaybackController {
         match id {
             DeckId::Primary => Some(self.primary.as_ref()),
             DeckId::Secondary => self.secondary.as_deref(),
+        }
+    }
+
+    fn deck_slot(id: DeckId) -> usize {
+        match id {
+            DeckId::Primary => 0,
+            DeckId::Secondary => 1,
         }
     }
 
@@ -1018,6 +1035,7 @@ impl PlaybackController {
         if self.crossfading {
             self.end_crossfade();
         }
+        self.followed_song_id.clear();
         self.pending_seek_ms = 0;
         self.repeats_done = 0;
         self.set_want_playing(true);
@@ -1040,6 +1058,7 @@ impl PlaybackController {
         if self.crossfading {
             self.end_crossfade();
         }
+        self.followed_song_id.clear();
         self.pending_seek_ms = 0;
         self.set_want_playing(true);
         self.set_active(true);
@@ -1153,6 +1172,10 @@ impl PlaybackController {
         }
         self.queue.append(songs);
         self.process_queue_events();
+        if self.queue.next_index().is_none() {
+            self.halt();
+            return;
+        }
         self.step(true);
     }
 
@@ -1202,6 +1225,7 @@ impl PlaybackController {
                     self.on_state_changed(deck);
                 }
                 EngineState::Ready => {
+                    self.deck_awaiting_ready[Self::deck_slot(deck)] = false;
                     let was_loading = self.was_loading;
                     self.on_state_changed(deck);
                     if deck == self.active_deck {
@@ -1214,16 +1238,25 @@ impl PlaybackController {
                     }
                 }
                 EngineState::Ended => {
+                    if self.deck_awaiting_ready[Self::deck_slot(deck)] {
+                        return;
+                    }
                     self.on_state_changed(deck);
                     self.on_file_ended(deck, EndReason::EndOfFile, false, "");
                 }
                 EngineState::Error(message) => {
+                    self.deck_awaiting_ready[Self::deck_slot(deck)] = false;
                     self.on_state_changed(deck);
                     self.on_error(deck, &message);
                     self.on_file_ended(deck, EndReason::Error, false, "");
                 }
             },
             EngineEvent::TrackChanged(token) => {
+                let slot = Self::deck_slot(deck);
+                if !self.deck_next_tokens[slot].contains(&token) {
+                    return;
+                }
+                self.deck_next_tokens[slot].clear();
                 let next_id = self.token_songs.get(&token).cloned().unwrap_or_default();
                 self.on_file_ended(deck, EndReason::EndOfFile, true, &next_id);
             }
@@ -1585,6 +1618,9 @@ impl PlaybackController {
             .map_or_else(String::new, |song| song.id.clone());
         let token = self.alloc_token(&song_id);
         let start_paused = !self.want_playing;
+        let slot = Self::deck_slot(self.active_deck);
+        self.deck_awaiting_ready[slot] = !start.url.is_empty();
+        self.deck_next_tokens[slot].clear();
         self.active_deck().load(LoadRequest {
             token,
             url: start.url.clone(),
@@ -1837,6 +1873,8 @@ impl PlaybackController {
                 self.active_deck().set_next(None);
             } else {
                 let token = self.alloc_token(&song_id);
+                let slot = Self::deck_slot(self.active_deck);
+                self.deck_next_tokens[slot].insert(token);
                 self.active_deck().set_next(Some(NextTrack {
                     token,
                     url,
@@ -1844,6 +1882,13 @@ impl PlaybackController {
                 }));
             }
         }
+    }
+
+    fn stop_deck(&mut self, id: DeckId) {
+        let slot = Self::deck_slot(id);
+        self.deck_awaiting_ready[slot] = false;
+        self.deck_next_tokens[slot].clear();
+        self.deck(id).stop();
     }
 
     fn halt(&mut self) {
@@ -1854,7 +1899,7 @@ impl PlaybackController {
         self.crossfading = false;
         if let Some(outgoing) = self.outgoing_deck.take() {
             self.deck(outgoing).set_volume(0.0);
-            self.deck(outgoing).stop();
+            self.stop_deck(outgoing);
         }
         self.active = false;
         self.want_playing = false;
@@ -1862,7 +1907,7 @@ impl PlaybackController {
         self.pending_seek_ms = 0;
         self.followed_song_id.clear();
         self.forget_prefetch();
-        self.active_deck().stop();
+        self.stop_deck(self.active_deck);
         self.apply_volumes();
         self.set_position(0);
         if was_playing {
@@ -1898,6 +1943,7 @@ impl PlaybackController {
         if skipped > 0 {
             self.events.push(ControllerEvent::SongsSkipped(skipped));
         }
+        self.followed_song_id.clear();
         self.pending_seek_ms = 0;
         if Some(row) == self.queue.current_index() {
             self.set_position(0);
@@ -1972,11 +2018,14 @@ impl PlaybackController {
                 self.halt();
                 return;
             }
-        } else if self.queue.repeat() == RepeatMode::One
-            && self.repeats_done >= self.queue.modes().repeat_count()
-        {
-            self.queue.set_repeat(RepeatMode::Off);
-            self.process_queue_events();
+        } else {
+            self.consecutive_errors = 0;
+            if self.queue.repeat() == RepeatMode::One
+                && self.repeats_done >= self.queue.modes().repeat_count()
+            {
+                self.queue.set_repeat(RepeatMode::Off);
+                self.process_queue_events();
+            }
         }
 
         let next = if failed {
@@ -1999,7 +2048,7 @@ impl PlaybackController {
         self.forget_prefetch();
         self.offset_ms = 0;
         if continues && !player_follows {
-            self.active_deck().stop();
+            self.stop_deck(self.active_deck);
         }
 
         match next.kind {
@@ -2069,7 +2118,7 @@ impl PlaybackController {
             self.events.push(ControllerEvent::PlayBegan(next_song));
         } else {
             if continues {
-                self.active_deck().stop();
+                self.stop_deck(self.active_deck);
             }
             self.halt();
         }
@@ -2168,6 +2217,9 @@ impl PlaybackController {
 
         let gain_db = self.gain_for_row(next_row);
         let token = self.alloc_token(&next_song.id);
+        let incoming_slot = Self::deck_slot(incoming_id);
+        self.deck_awaiting_ready[incoming_slot] = true;
+        self.deck_next_tokens[incoming_slot].clear();
         {
             let incoming = self.deck(incoming_id);
             incoming.set_volume(0.0);
@@ -2236,7 +2288,7 @@ impl PlaybackController {
         self.crossfading = false;
         if let Some(outgoing) = self.outgoing_deck.take() {
             self.deck(outgoing).set_volume(0.0);
-            self.deck(outgoing).stop();
+            self.stop_deck(outgoing);
         }
         self.apply_volumes();
     }

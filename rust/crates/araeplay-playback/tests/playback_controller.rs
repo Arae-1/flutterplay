@@ -1732,3 +1732,99 @@ fn plain_audio_player_adapter_drives_playback_controller() {
     assert_eq!(controller.position_ms(), 2500);
     assert!(controller.is_playing());
 }
+
+#[test]
+fn stale_ended_and_track_changed_from_prior_load_are_ignored() {
+    use araeplay_platform::EngineState;
+    use araeplay_playback::{DeckId, EngineEvent};
+
+    let mut rig = FakeControllerRig::new(false);
+    rig.controller
+        .mutate_queue(|q| q.append(make_songs(&["s1", "s2", "s3"], 10_000)));
+    rig.play_and_load();
+    let stale_next_token = rig.primary.next_track().expect("prefetched s2").token;
+
+    // User jumps to s3: s3 is now loading (deck_awaiting_ready = true).
+    rig.controller.play_index(2);
+    rig.pump();
+    assert_eq!(rig.controller.queue().current_index(), Some(2));
+    assert!(rig.controller.is_playing());
+    assert!(rig.controller.is_loading());
+
+    // Inject stale events from s1 that crossed paths with play_index(2).
+    rig.controller
+        .on_engine_event(DeckId::Primary, EngineEvent::TrackChanged(stale_next_token));
+    rig.controller
+        .on_engine_event(DeckId::Primary, EngineEvent::State(EngineState::Ended));
+    rig.controller
+        .on_engine_event(DeckId::Primary, EngineEvent::State(EngineState::Idle));
+    rig.pump();
+
+    assert_eq!(rig.controller.queue().current_index(), Some(2));
+    assert!(rig.controller.is_playing());
+    assert!(rig.controller.is_loading());
+
+    rig.finish_active_load();
+    assert_eq!(rig.controller.queue().current_index(), Some(2));
+    assert!(rig.controller.is_playing());
+    assert!(!rig.controller.is_loading());
+    assert_eq!(rig.primary.playback_state(), PlaybackState::Playing);
+}
+
+#[test]
+fn consecutive_errors_reset_after_successful_gapless_song() {
+    use araeplay_platform::EngineState;
+    use araeplay_playback::{DeckId, EndReason, EngineEvent};
+
+    let mut rig = FakeControllerRig::new(false);
+    rig.controller.set_repeat(RepeatMode::All);
+    rig.controller
+        .mutate_queue(|q| q.append(make_songs(&["s1", "s2"], 5_000)));
+    rig.play_and_load();
+
+    // s1 hits a mid-stream error while s2 is prefetched (continues = true, consecutive_errors = 1),
+    // then s2 plays gaplessly and finishes cleanly (EndOfFile resets consecutive_errors to 0).
+    rig.controller
+        .on_file_ended(DeckId::Primary, EndReason::Error, true, "s2");
+    rig.pump();
+    assert_eq!(rig.controller.queue().current_index(), Some(1));
+    assert!(rig.controller.is_playing());
+
+    // s2 finishes cleanly (EndOfFile), resetting any prior error count; wrap to s1.
+    rig.finish_active_track();
+    assert_eq!(rig.controller.queue().current_index(), Some(0));
+    assert!(rig.controller.is_playing());
+
+    // Now s1 fails at load (Error with continues = false). Since consecutive_errors was reset,
+    // controller advances to s2 instead of halting!
+    rig.controller.on_engine_event(
+        DeckId::Primary,
+        EngineEvent::State(EngineState::Error("read error".to_owned())),
+    );
+    rig.pump();
+    assert!(rig.controller.is_playing());
+    assert_eq!(rig.controller.queue().current_index(), Some(1));
+}
+
+#[test]
+fn auto_continue_halts_when_appended_songs_are_unplayable() {
+    let mut rig = FakeControllerRig::new(false);
+    rig.controller.mutate_queue(|q| {
+        q.set_playable_filter(Some(Box::new(|song| song.id == "s1")));
+        q.append(make_songs(&["s1"], 1000));
+        q.set_auto_continue(true);
+    });
+    rig.play_and_load();
+    rig.finish_active_track();
+    assert!(
+        rig.events
+            .iter()
+            .any(|e| matches!(e, ControllerEvent::MoreSongsNeeded(_)))
+    );
+
+    rig.controller
+        .continue_with(make_songs(&["blocked1", "blocked2"], 1000));
+    rig.pump();
+    assert!(!rig.controller.is_playing());
+    assert!(!rig.controller.is_active());
+}

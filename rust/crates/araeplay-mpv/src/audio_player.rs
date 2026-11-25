@@ -204,7 +204,15 @@ impl Worker {
 
     /// Read the events of the player and push them to the sink.
     fn dispatch(&mut self) {
-        for event in self.player.process_events() {
+        for (current, event) in self.player.process_tagged_events() {
+            if !current {
+                match event {
+                    PlayerEvent::AnalysisReady(frame) => self.events.levels(frame),
+                    PlayerEvent::Warning(text) => eprintln!("araeplay.player: {text}"),
+                    _ => {}
+                }
+                continue;
+            }
             match event {
                 PlayerEvent::StateChanged(PlaybackState::Loading) => {
                     self.events.state(EngineState::Loading);
@@ -259,12 +267,22 @@ impl Worker {
 
     fn file_ended(&mut self, reason: EndReason, continues: bool, next_id: &str) {
         let message = std::mem::take(&mut self.last_error);
+        if self.current_token == 0 {
+            self.events.state(EngineState::Idle);
+            return;
+        }
         if continues {
+            if self.player.is_paused() != self.hold_paused {
+                self.player.set_paused(self.hold_paused);
+            }
             if let Ok(token) = next_id.parse::<u64>() {
                 self.current_token = token;
                 self.pending_start_ms = 0;
                 self.events.track_changed(token);
             }
+            return;
+        }
+        if reason == EndReason::Stopped {
             return;
         }
         self.events.state(match reason {

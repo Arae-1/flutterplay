@@ -450,3 +450,58 @@ fn the_position_follows_mpv_again_after_the_file_plays_on() {
         last_position_us(&recorder).is_some_and(|position| position > 800_000)
     }));
 }
+
+#[test]
+fn gapless_next_track_plays_after_prior_pause() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = dir.path().join("first.wav");
+    let second = dir.path().join("second.wav");
+    write_click_track(&first, 2);
+    write_click_track(&second, 2);
+    let recorder = Arc::new(Recorder::default());
+    let engine = player(&recorder);
+    engine.set_paused(true);
+    engine.load(LoadRequest {
+        next: Some(NextTrack {
+            token: 7,
+            url: second.to_str().unwrap().to_owned(),
+            replaygain_db: None,
+        }),
+        ..request(1, first.to_str().unwrap())
+    });
+    assert!(recorder.wait(|seen| seen.contains(&Seen::Track(7))));
+    assert!(recorder.wait(|seen| {
+        seen.iter()
+            .any(|s| matches!(s, Seen::State(EngineState::Ended)))
+    }));
+    assert!(last_position_us(&recorder).is_some_and(|pos| pos > 1_000_000));
+}
+
+#[test]
+fn superseded_load_does_not_emit_idle_or_ended_for_replaced_track() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = dir.path().join("first.wav");
+    let second = dir.path().join("second.wav");
+    write_click_track(&first, 10);
+    write_click_track(&second, 2);
+    let recorder = Arc::new(Recorder::default());
+    let engine = player(&recorder);
+    engine.load(request(1, first.to_str().unwrap()));
+    assert!(recorder.wait(|seen| ready_in(seen, 0) >= 1));
+    let mark = recorder.states().len();
+    engine.load(request(2, second.to_str().unwrap()));
+    assert!(recorder.wait(|seen| ready_in(seen, mark) >= 1));
+    let after_replace: Vec<_> = recorder.states().into_iter().skip(mark).collect();
+    assert!(
+        !after_replace.contains(&EngineState::Idle),
+        "replacing a playing track must not emit Idle: {after_replace:?}"
+    );
+    assert!(
+        !after_replace.contains(&EngineState::Ended),
+        "replacing a playing track must not emit Ended before the new track finishes: {after_replace:?}"
+    );
+    assert!(recorder.wait(|seen| {
+        seen.iter()
+            .any(|s| matches!(s, Seen::State(EngineState::Ended)))
+    }));
+}

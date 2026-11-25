@@ -58,3 +58,44 @@ fn song_end_and_engine_speed_changes_emit_discrete_updates() {
     harness.core.send(Command::SetSpeed(1.0));
     harness.until("engine speed 1.0", |h| h.engine_speeds == [1.5, 1.0]);
 }
+
+#[test]
+fn stale_end_event_after_play_index_does_not_skip_or_halt_new_song() {
+    let transport = RecordingTransport::ok();
+    transport.route(
+        "getPlayQueue",
+        &play_queue_answer(&["s1", "s2", "s3"], "s1", 0),
+    );
+    let (mut harness, calls) = Harness::connected_recording(transport, &[], PlayerCaps::default());
+    harness.until("the queue", |h| h.queue.len() == 3);
+
+    harness.core.send(Command::PlayIndex(0));
+    harness.until("the load of s1", |_| {
+        last_load_url(&calls).contains("id=s1")
+    });
+    let events = engine_events(&calls);
+    events.state(EngineState::Ready);
+    harness.until("s1 playing", |h| h.player.playing);
+    let stale_token = calls
+        .lock()
+        .expect("lock")
+        .nexts
+        .iter()
+        .flatten()
+        .last()
+        .expect("prefetched s2")
+        .token;
+
+    harness.core.send(Command::PlayIndex(2));
+    harness.until("the load of s3", |_| {
+        last_load_url(&calls).contains("id=s3")
+    });
+    events.track_changed(stale_token);
+    events.state(EngineState::Ended);
+    events.state(EngineState::Ready);
+    harness.until("s3 stays current and playing", |h| {
+        h.player.playing && !h.player.loading && h.player.queue_index == Some(2)
+    });
+    assert_eq!(harness.player.queue_index, Some(2));
+    assert!(harness.player.playing);
+}
