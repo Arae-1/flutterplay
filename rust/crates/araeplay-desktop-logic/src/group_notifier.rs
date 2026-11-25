@@ -119,7 +119,7 @@ impl Rules {
         }
     }
 
-    /// An event of the group. The join dialog shows a failed join itself, so a failed join is no error notification while it is open.
+    /// An event of the group. The join dialog shows a failed join itself. So a failed join is no error notification while the dialog is open.
     pub fn event(&mut self, event: &GroupEvent, join_dialog_open: bool) -> Vec<Action> {
         match event {
             GroupEvent::MemberJoined(name) => {

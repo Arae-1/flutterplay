@@ -120,7 +120,7 @@ pub fn playing(
 mod tests {
     use super::*;
 
-    /// English words, so that the rules show as text.
+    /// English words. The rules show them as text.
     struct English;
 
     impl Words for English {

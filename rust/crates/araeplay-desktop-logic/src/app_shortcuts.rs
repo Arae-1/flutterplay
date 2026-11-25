@@ -2,9 +2,9 @@
 //! The rules of the shortcuts of the windows: the 16 actions, their defaults, the conflicts, and the file.
 //!
 //! It is the Rust port of the logic of the C++ class `AppShortcuts` (`src/ui/glue/appshortcuts.cpp`). The class stores each
-//! changed shortcut in the group "Shortcuts". A stored value that equals the default is removed from the file. A new value that
-//! another action has clears that other action. The key texts are normalized by Qt (`QKeySequence`), so the caller gives a
-//! `normalize` function. The labels are translated text and stay in the C++ shim.
+//! changed shortcut in the group "Shortcuts". The file drops a stored value that equals the default. A new value that
+//! another action has clears that other action. Qt normalizes the key texts (`QKeySequence`). So the caller gives a
+//! `normalize` function. The C++ shim keeps the labels, which are translated text.
 
 /// One action of the shortcuts, with its default key sequence. The empty default means that the action has no shortcut.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,7 +48,7 @@ const DEFAULTS: [(&str, &str); 16] = [
 pub trait ShortcutStore {
     /// The stored text of an id, or `None` when the file has no key for it.
     fn read(&self, id: &str) -> Option<String>;
-    /// Write the text of an id. An id that matches its default is deleted by the caller, not here.
+    /// Write the text of an id. The caller deletes an id that matches its default, not this function.
     fn write(&mut self, id: &str, sequence: &str);
     /// Remove the key of an id.
     fn delete(&mut self, id: &str);
@@ -63,7 +63,7 @@ pub struct Change {
     pub rows: Vec<usize>,
     /// The action that lost its sequence to a new conflicting one (`setShortcut` returns this).
     pub conflict_cleared: bool,
-    /// True when a sequence changed, so the file was saved.
+    /// True when a sequence changed. The function then saved the file.
     pub changed: bool,
 }
 
@@ -74,7 +74,7 @@ pub struct Shortcuts {
 }
 
 impl Shortcuts {
-    /// Read the shortcuts. A stored text is normalized. An id without a stored text takes its default.
+    /// Read the shortcuts. The function normalizes a stored text. An id without a stored text takes its default.
     pub fn load(store: &dyn ShortcutStore, normalize: &dyn Fn(&str) -> String) -> Self {
         let entries = DEFAULTS
             .iter()
@@ -168,7 +168,7 @@ impl Shortcuts {
         }
     }
 
-    /// Set every shortcut back to its default. The file loses every key of the group. The file is saved once.
+    /// Set every shortcut back to its default. The file loses every key of the group. The function saves the file once.
     pub fn reset_all(&mut self, store: &mut dyn ShortcutStore) -> Change {
         let mut change = Change::default();
         for (row, entry) in self.entries.iter_mut().enumerate() {
@@ -184,7 +184,7 @@ impl Shortcuts {
     }
 }
 
-/// Write an entry to the file: a default is removed, any other text is written.
+/// Write an entry to the file. A default is removed. Any other text is written.
 fn write_entry(store: &mut dyn ShortcutStore, entry: &Entry) {
     if entry.is_default() {
         store.delete(entry.id);
@@ -331,7 +331,7 @@ mod tests {
         let mut shortcuts = Shortcuts::load(&store, &normalize);
         shortcuts.set_shortcut(&mut store, &normalize, "next", "Ctrl+N");
         assert_eq!(store.read("next").as_deref(), Some("Ctrl+N"));
-        // A text that equals the default ("") is removed from the file.
+        // The file drops a text that equals the default ("").
         shortcuts.set_shortcut(&mut store, &normalize, "next", "");
         assert_eq!(store.read("next"), None);
         shortcuts.reset_shortcut(&mut store, &normalize, "back");

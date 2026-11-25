@@ -91,7 +91,7 @@ pub struct ControllerState {
     pub core_speed: f64,
     /// The pitch correction of the speed.
     pub pitch_correction: bool,
-    /// The speed is locked by the group.
+    /// The group locks the speed.
     pub speed_locked: bool,
     /// The seeks that the view shows and the core has not answered yet. While non-empty, core position samples do not move
     /// the position back to the samples before the seek.
@@ -323,7 +323,7 @@ fn emit_player_diff<H: ControllerHost>(host: &mut H, before: &ControllerState) {
     }
 }
 
-/// The queue was cleared at once. The current song and the next song go with it, as the C++ controller has neither without a queue.
+/// The queue clears at once. The current song and the next song go with it. The C++ controller has neither without a queue.
 /// The core sends the empty song later; it replaces the song only when it changed.
 pub fn apply_queue_cleared<H: ControllerHost>(host: &mut H, cmd_id: Option<CommandId>) {
     {
@@ -517,7 +517,7 @@ pub fn pitch_command(current: bool, locked: bool, enabled: bool) -> Option<Comma
     (current != enabled).then_some(Command::SetPitchCorrection(enabled))
 }
 
-/// The command for a repeat mode. The mode is set on the queue by the core.
+/// The command for a repeat mode. The core sets the mode on the queue.
 pub fn repeat_command(repeat: RepeatMode) -> Command {
     Command::SetRepeat(repeat)
 }

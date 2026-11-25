@@ -64,7 +64,7 @@ pub struct QueueState {
     core_entry_id: u64,
     core_shuffle: bool,
     core_repeat: RepeatMode,
-    /// A clear was set at once. The updates of the core are older than the clear until the reset of the empty queue or `CommandDone` comes.
+    /// The clear takes effect at once. The updates of the core are older than the clear until the reset of the empty queue or `CommandDone` comes.
     clear_pending: bool,
     clear_cmd: Option<CommandId>,
     /// The repeat modes that the user set and the core has not answered yet, oldest first.
@@ -648,7 +648,7 @@ mod tests {
         host.log.clear();
 
         // Commands 1..=3 complete before clear (4) is acknowledged; clear_pending still drops them until 4 finishes.
-        // Command 4 completes (e.g. rejected/already empty): clear_pending clears and repeat/shuffle/index reconcile.
+        // Command 4 completes. It was rejected or it was already empty. Then clear_pending clears, and repeat, shuffle, and index reconcile.
         apply_feeds(&mut host, vec![QueueFeed::CommandDone(CommandId(4))]);
         assert!(!host.state.clear_pending);
         assert!(host.state.repeat_sent.is_empty());

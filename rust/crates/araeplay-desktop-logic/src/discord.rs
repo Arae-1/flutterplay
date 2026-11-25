@@ -738,7 +738,7 @@ mod tests {
         discord.set_status_display(&mut store, -5);
         assert_eq!(discord.status_display(), 0);
 
-        // Stored values outside the range are also cut on load.
+        // The load also cuts stored values that are outside the range.
         store.write_int(TIMER_KEY, 99);
         store.write_int(STATUS_DISPLAY_KEY, -8);
         let reloaded = Discord::load(&store);

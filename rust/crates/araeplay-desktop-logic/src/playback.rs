@@ -130,7 +130,7 @@ impl PlayerMirror {
 /// What the object shows for a notice of the core.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NoticeAction {
-    /// Songs were skipped because they are not ready offline. The count is in the notice.
+    /// The core skipped songs that are not ready offline. The count is in the notice.
     SongsSkipped(i32),
     /// No song of the queue can play offline.
     NoSongCanPlay,

@@ -37,7 +37,7 @@ pub struct DynamicThemeState {
     song_cover: Option<String>,
     /// The cover key of the palette in use or of the request that runs. None when the state follows no cover.
     key: Option<String>,
-    /// The number of the last request. An answer of an older request is dropped.
+    /// The number of the last request. The module drops an answer of an older request.
     request: u64,
     /// The palette in use. None while the colours of the system are in use.
     palette: Option<Palette>,
@@ -112,7 +112,7 @@ impl DynamicThemeState {
         self.refresh()
     }
 
-    /// The library of the server changed. The palettes of the old server are gone, and the cover of the song is looked up again.
+    /// The library of the server changed. The palettes of the old server are gone. The module looks up the cover of the song again.
     pub fn library_changed(&mut self) -> Step {
         self.cache.clear();
         self.key = None;
@@ -145,7 +145,7 @@ impl DynamicThemeState {
         self.set_palette(None)
     }
 
-    /// The source colour of a cover was calculated (`None`: the image has no clear colour). The palette stays in the cache for the key.
+    /// The Qt side calculated the source colour of a cover (`None`: the image has no clear colour). The palette stays in the cache for the key.
     /// The palette is in use when the request is the last one.
     pub fn calculated(&mut self, key: &str, request: u64, source: Option<u32>) -> Step {
         let palette = source.and_then(palette_from_source);

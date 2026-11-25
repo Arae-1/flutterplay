@@ -85,7 +85,7 @@ pub fn changes(old: &GroupState, new: &GroupState) -> Vec<Change> {
     result
 }
 
-/// The command for a mute of this device is sent only when the value changed, as the C++ setter does.
+/// The command for a mute of this device goes out only when the value changed, as the C++ setter does.
 pub fn mute_changed(current: bool, wanted: bool) -> bool {
     current != wanted
 }

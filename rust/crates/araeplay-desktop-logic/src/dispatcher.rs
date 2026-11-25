@@ -4,8 +4,8 @@
 //! The delta is a small plain value that holds only what the object needs. The sink brings the delta to the object. The pump thread
 //! calls `Dispatcher::dispatch`. It never touches a QObject: the sink of a QObject queues a call on the thread of the object.
 //!
-//! The registration ends when the `Registration` value is dropped (the object does that in its destructor), or when the sink says that
-//! its object is gone. A dead sink is dropped without an error.
+//! The registration ends when the `Registration` value is dropped. The object does that in its destructor. It also ends when the sink says that
+//! its object is gone. The dispatcher drops a dead sink without an error.
 
 use std::marker::PhantomData;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};

@@ -380,7 +380,7 @@ impl AppSettings {
         Ok(settings)
     }
 
-    /// Write every later change to this file. The values in memory stay as they are, and nothing is written until the next change.
+    /// Write every later change to this file. The values in memory stay as they are. Nothing is written until the next change.
     pub fn set_path(&mut self, path: impl AsRef<Path>) {
         self.path = Some(path.as_ref().to_path_buf());
     }
@@ -510,7 +510,7 @@ impl AppSettings {
         self.last_write_error.as_deref()
     }
 
-    /// Write the file to disk when a path is set.
+    /// Write the file to disk when the code sets a path.
     pub fn sync(&mut self) -> io::Result<()> {
         let Some(path) = &self.path else {
             return Ok(());

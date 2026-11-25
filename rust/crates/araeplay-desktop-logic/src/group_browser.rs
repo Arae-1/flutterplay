@@ -80,9 +80,9 @@ pub fn group_value(group: &FoundGroup, role: i32) -> Option<GroupValue> {
 
 /// The changes that turn the list `old` into the list `new`, in the order to apply them. A group is the same row when its key is the same.
 ///
-/// 1. A group of `old` that `new` lacks goes away (the rows from the last to the first, so that the numbers stay right).
-/// 2. Then each row of `new` is checked in order. A new group is inserted. A group that is in a row after its place is moved. A group
-///    with other data is changed.
+/// 1. Remove each group of `old` that `new` lacks. Go from the last row to the first, so that the numbers stay right.
+/// 2. Then check each row of `new` in order. Insert a new group. Move a group that is in a row after its place. A group
+///    with other data gets new data.
 ///
 /// Groups that stay in the same order give no move. A list that does not change gives no change.
 pub fn diff_groups(old: &[FoundGroup], new: &[FoundGroup]) -> Vec<ListDiff<FoundGroup>> {

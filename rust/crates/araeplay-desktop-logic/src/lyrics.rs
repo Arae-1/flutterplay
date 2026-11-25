@@ -56,7 +56,7 @@ impl CurrentSong {
 }
 
 /// The signals that a change needs. Each flag says that the value of the matching property or signal changed.
-/// `lines` is set for each apply of lines, also when the lines are the same: the model resets each time.
+/// Set `lines` on each apply, also when the lines are the same. The model resets each time.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Changes {
     pub active: bool,
@@ -92,7 +92,7 @@ pub struct LyricsState {
     song: CurrentSong,
     /// The song of the lines, or of the lookup that runs. Empty when there is none.
     song_id: String,
-    /// Counts the lookups. An answer of an older lookup is dropped.
+    /// Counts the lookups. The module drops an answer of an older lookup.
     token: u64,
 }
 
@@ -193,7 +193,7 @@ impl LyricsState {
         (changes, lookup)
     }
 
-    /// The server changed. The lyrics of the old server are gone, so the song is looked up again when the module is on.
+    /// The server changed. The lyrics of the old server are gone. The module looks up the song again when the module is on.
     pub fn server_changed(&mut self) -> (Changes, Option<Lookup>) {
         let mut changes = Changes::default();
         self.song_id.clear();
@@ -211,7 +211,7 @@ impl LyricsState {
         changes
     }
 
-    /// The setting of lrclib.net. The lookups of the old setting are not valid, so the song is looked up again.
+    /// The setting of lrclib.net. The lookups of the old setting are not valid. The module looks up the song again.
     pub fn set_lookup_on_lrclib(&mut self, enabled: bool) -> (Changes, Option<Lookup>) {
         let mut changes = Changes::default();
         if enabled == self.lookup_on_lrclib {
@@ -250,7 +250,7 @@ impl LyricsState {
     }
 
     /// Start a new lookup for the current song, when the song changed and the module is on.
-    /// The empty song and the radio station have no lookup. Their lines are removed at once.
+    /// The empty song and the radio station have no lookup. The module removes their lines at once.
     fn refresh(&mut self, changes: &mut Changes) -> Option<Lookup> {
         if !self.active {
             return None;

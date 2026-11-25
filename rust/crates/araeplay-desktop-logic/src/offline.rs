@@ -215,7 +215,7 @@ impl Controller {
         }
     }
 
-    /// The folder that the files use now: the stored folder, or the default folder when none is stored.
+    /// The folder that the files use now. It is the stored folder, or the default folder when the app stores no folder.
     pub fn effective_directory(&self) -> String {
         if self.stored_directory.is_empty() {
             self.default_directory.clone()
@@ -346,7 +346,7 @@ impl Controller {
             .is_some_and(|request| key_of(request.kind, &request.item_id) == key)
     }
 
-    /// A pin failed. Returns the name of the item and the error when the message shows, else `None`.
+    /// A pin failed. Return the name of the item and the error when the message shows. Otherwise return `None`.
     pub fn pin_failed(
         &mut self,
         kind: PinKind,
@@ -662,7 +662,7 @@ impl Controller {
         (changes, FolderEffect::Nothing)
     }
 
-    /// The folder dialog was closed. The pin that waited is dropped. Returns true when a request was dropped.
+    /// The user closed the folder dialog. The pin that waited is dropped. Return true when a request was dropped.
     pub fn cancel_folder_choice(&mut self) -> (Changes, bool) {
         let mut changes = Changes::default();
         if self.request.take().is_some() {
