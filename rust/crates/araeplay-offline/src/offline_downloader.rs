@@ -62,7 +62,7 @@ pub struct TransferMetadata {
 /// Listener notified when HTTP headers arrive for an active transfer.
 pub type TransferMetadataListener = Arc<dyn Fn(u64, TransferMetadata) + Send + Sync>;
 
-/// Free space lookup function returning available bytes for a root path, or `-1` when unknown.
+/// Function that returns the available bytes for a root path. It returns `-1` when the value is unknown.
 pub type FreeSpaceFn = Arc<dyn Fn(&str) -> i64 + Send + Sync>;
 
 /// Reason why downloads are currently paused or stopped.
@@ -529,7 +529,7 @@ impl OfflineDownloader {
             .retry_delays = delays_ms;
     }
 
-    /// Reset interrupted downloads from a prior run and start pumping the queue.
+    /// Reset interrupted downloads from a prior run. Then start the queue.
     pub fn start(self: &Arc<Self>) {
         {
             let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -1792,8 +1792,9 @@ impl OfflineDownloader {
         );
     }
 
-    /// Write a cover to the storage root that is current at the time of the write. The lock stays held during the write,
-    /// so [`Self::set_moving`] waits until the write ends. No cover is written while the storage moves.
+    /// Write a cover to the storage root that is current at the time of the write.
+    /// The lock stays held during the write. So [`Self::set_moving`] waits until the write ends.
+    /// No cover is written while the storage moves.
     fn write_cover_now(&self, cover_art_id: &str, data: &[u8]) -> bool {
         let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         if inner.moving || !inner.storage.is_valid() {

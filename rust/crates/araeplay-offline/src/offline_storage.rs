@@ -314,7 +314,7 @@ fn is_dir_writable(path: &Path) -> bool {
     }
 }
 
-/// Manages the offline cache files of one server profile inside a root directory.
+/// Manage the offline cache files of one server profile in a root directory.
 ///
 /// Layout: `<root>/<profile-id>/media/<xx>/<yy>/<name>.<suffix>` for songs and
 /// `<root>/<profile-id>/covers/<xx>/<yy>/<name>` for covers.
@@ -326,7 +326,7 @@ pub struct OfflineStorage {
 
 impl OfflineStorage {
     /// Create a storage view for `root` and `profile_id`.
-    /// An invalid `profile_id` produces an invalid storage whose path helpers return empty strings.
+    /// An invalid `profile_id` makes an invalid storage. Its path helpers return empty strings.
     pub fn new(root: &str, profile_id: &str) -> Self {
         Self {
             root: clean_path(root),

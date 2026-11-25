@@ -14,7 +14,7 @@ use crate::offline_mode::OfflineMode;
 use crate::runtime::{AsyncRuntime, BoxFuture, LibraryHandle, system_now_ms};
 use crate::write_queue_store::{WriteCounts, WriteKind, WriteQueueStore, WriteRow};
 
-/// One scrobble play record for adoption from legacy stores.
+/// One scrobble play record. It is adopted from legacy stores.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Play {
     pub song_id: String,

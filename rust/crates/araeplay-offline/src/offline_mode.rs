@@ -251,7 +251,7 @@ impl OfflineMode {
         inner.failures = 0;
     }
 
-    /// Enable or disable manual offline mode. Refused (`false`) while in a group.
+    /// Enable or disable manual offline mode. Return `false` when the change is refused, which happens while in a group.
     pub fn set_manual_offline(self: &Arc<Self>, manual: bool) -> bool {
         if !manual {
             self.go_online();

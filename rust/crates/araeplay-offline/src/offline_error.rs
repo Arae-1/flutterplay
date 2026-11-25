@@ -6,7 +6,7 @@ use std::fmt;
 /// The reason why the file of a song could not be made.
 ///
 /// The database stores the key text (see [`OfflineError::key`]).
-/// Any unknown text reads as [`OfflineErrorCode::Unknown`].
+/// Unknown text gives [`OfflineErrorCode::Unknown`].
 /// This type never holds a request URL or a login token.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum OfflineErrorCode {
@@ -50,7 +50,7 @@ pub struct OfflineError {
 
 impl OfflineError {
     /// Create a new error with `code` and optional HTTP `status`.
-    /// Only [`OfflineErrorCode::HttpError`] keeps `status`; other codes store `0`.
+    /// Only [`OfflineErrorCode::HttpError`] keeps the `status`. Other codes store `0`.
     pub fn new(code: OfflineErrorCode, status: i32) -> Self {
         Self {
             code,

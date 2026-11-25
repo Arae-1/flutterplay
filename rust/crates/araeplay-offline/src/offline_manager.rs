@@ -259,7 +259,7 @@ impl OfflineManager {
         manager
     }
 
-    /// Create a manager wired to a [`crate::ReqwestDownloader`] with header metadata callbacks.
+    /// Create a manager. It uses a [`crate::ReqwestDownloader`] with header metadata callbacks.
     #[cfg(feature = "reqwest-downloader")]
     pub fn with_reqwest_downloader(
         transport: Arc<ApiTransport>,
@@ -418,7 +418,7 @@ impl OfflineManager {
         self.local_files.set_storage(&root, &profile_id);
     }
 
-    /// Apply new offline settings. Ignored while a storage move is in flight.
+    /// Apply new offline settings. The call does nothing while a storage move runs.
     pub fn set_settings(self: &Arc<Self>, settings: OfflineSettings) {
         let quality = {
             let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -507,7 +507,7 @@ impl OfflineManager {
     }
 
     /// Look up cached offline lyrics for `song_id`.
-    /// Returns `None` when no offline record exists for `song_id`.
+    /// Return `None` when no offline record exists for `song_id`.
     pub fn look_up_lyrics(&self, song_id: &str) -> BoxFuture<Option<LyricsFetchOutcome>> {
         let (library, has_record) = {
             let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());

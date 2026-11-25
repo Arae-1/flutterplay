@@ -33,8 +33,8 @@ pub fn system_clock() -> Clock {
 
 /// Runtime abstraction for spawning async tasks, blocking work, and timers.
 ///
-/// Core crates use this trait so builds without the default `reqwest-downloader`
-/// feature compile without `tokio`.
+/// Core crates use this trait. So a build without the default `reqwest-downloader`
+/// feature compiles without `tokio`.
 pub trait AsyncRuntime: Send + Sync {
     fn spawn(&self, future: BoxFuture<()>);
     fn spawn_blocking(&self, work: Box<dyn FnOnce() + Send + 'static>);
@@ -151,8 +151,7 @@ type DbJob = Box<dyn FnOnce(&mut LibraryStore) + Send + 'static>;
 
 /// Single-thread owner of a [`LibraryStore`] connection.
 ///
-/// Jobs run sequentially in FIFO order on one dedicated thread, keeping SQLite writes
-/// serialized on one connection.
+/// Jobs run in FIFO order on one dedicated thread. SQLite writes stay serialized on one connection.
 pub struct LibraryHandle {
     sender: Mutex<Option<mpsc::Sender<DbJob>>>,
     worker: Mutex<Option<thread::JoinHandle<()>>>,

@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 
 use crate::offline_store::with_savepoint;
 
-/// Operation kind stored in `write_queue`. Numeric values are persisted in SQLite.
+/// Operation kind of a `write_queue` row. SQLite saves the numeric values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum WriteKind {
     #[default]

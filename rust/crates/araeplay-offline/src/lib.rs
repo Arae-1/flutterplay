@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Offline storage, SQLite stores, download scheduler, write queue, and offline mode.
 //!
-//! This crate has zero Qt or KDE types and uses [`araeplay_platform::Paths`] and
-//! [`araeplay_platform::Downloader`] at platform boundaries.
+//! The crate has no Qt or KDE types. It uses [`araeplay_platform::Paths`] and
+//! [`araeplay_platform::Downloader`] at the platform boundaries.
 
 pub mod offline_downloader;
 pub mod offline_error;

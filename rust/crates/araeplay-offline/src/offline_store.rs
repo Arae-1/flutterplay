@@ -34,7 +34,7 @@ const PIN_COLUMNS: &str = "p.kind, p.item_id, p.name, p.cover_art_id, p.pinned_a
 const PIN_FROM: &str = "offline_pin p LEFT JOIN offline_pin_member m ON m.kind = p.kind AND m.item_id = p.item_id \
     LEFT JOIN offline_file f ON f.song_id = m.song_id";
 
-/// Target kind of an offline pin. Numeric values are stored in SQLite.
+/// Target kind of an offline pin. SQLite saves the numeric values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum PinKind {
     #[default]
@@ -53,7 +53,7 @@ impl PinKind {
     }
 }
 
-/// Transfer state of an offline song file. Numeric values are stored in SQLite.
+/// Transfer state of an offline song file. SQLite saves the numeric values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum FileState {
     #[default]
@@ -74,7 +74,7 @@ impl FileState {
     }
 }
 
-/// Server synchronization state of an offline song file. Numeric values are stored in SQLite.
+/// Server synchronization state of an offline song file. SQLite saves the numeric values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum RemoteState {
     #[default]
