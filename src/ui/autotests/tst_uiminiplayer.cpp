@@ -535,6 +535,48 @@ private Q_SLOTS:
         QVERIFY(text(artist).isEmpty());
     }
 
+    /// The Stop button of the bar ends the playback and goes back to the start of the song. The queue stays. The mini player has no Stop button.
+    void theStopButtonEndsThePlaybackAndKeepsTheQueue()
+    {
+        UiFixture fixture(configFile("stopbutton"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(fixture.activate());
+        QObject *controller = fixture.controllerObject();
+        QQuickItem *stop = itemNamed(fixture.window, QStringLiteral("stopButton"));
+        QQuickItem *playPause = itemNamed(fixture.window, QStringLiteral("playPauseButton"));
+        QVERIFY(stop && playPause);
+        QCOMPARE(text(stop), QStringLiteral("Stop"));
+        QVERIFY(!stop->isEnabled());
+
+        QQuickWindow *mini = miniPlayer(fixture.window);
+        QVERIFY(toggle(fixture.window));
+        QTRY_VERIFY(mini->isVisible());
+        QQuickItem *miniStop = itemNamed(mini, QStringLiteral("stopButton"));
+        QVERIFY(!miniStop || !miniStop->isVisible());
+
+        playAlbum(fixture);
+        QTRY_VERIFY_WITH_TIMEOUT(Testing::prop<bool>(controller, "playing"), 15'000);
+        QTRY_VERIFY_WITH_TIMEOUT(Testing::prop<int>(controller, "positionMs") > 600, 15'000);
+        QTRY_VERIFY(stop->isEnabled());
+        const int count = Testing::prop<int>(fixture.queueObject(), "count");
+        const int current = Testing::prop<int>(fixture.queueObject(), "currentIndex");
+
+        click(fixture.window, stop);
+        QTRY_VERIFY(!Testing::prop<bool>(controller, "playing"));
+        QTRY_COMPARE(Testing::prop<int>(controller, "positionMs"), 0);
+        QVERIFY(Testing::prop<bool>(controller, "hasSong"));
+        QCOMPARE(Testing::prop<int>(fixture.queueObject(), "count"), count);
+        QCOMPARE(Testing::prop<int>(fixture.queueObject(), "currentIndex"), current);
+        QCOMPARE(text(playPause), QStringLiteral("Play"));
+        QTRY_VERIFY(!stop->isEnabled());
+
+        // Play starts the same song again.
+        click(fixture.window, playPause);
+        QTRY_VERIFY_WITH_TIMEOUT(Testing::prop<bool>(controller, "playing"), 15'000);
+        QCOMPARE(Testing::prop<int>(fixture.queueObject(), "currentIndex"), current);
+    }
+
     /// The names of the mini player are links. A click opens the page in the main window.
     void theNamesOfTheMiniPlayerOpenPagesOfTheMainWindow()
     {

@@ -308,6 +308,27 @@ fn stop_resets_the_position() {
 }
 
 #[test]
+fn play_after_a_stop_starts_the_same_song_again() {
+    let mut rig = FakeControllerRig::new(false);
+    rig.controller
+        .mutate_queue(|q| q.append(make_songs(&["a", "b"], 30_000)));
+    rig.play_and_load();
+    rig.emit_active_position(400);
+    let current = rig.controller.queue().current_index();
+
+    rig.controller.stop();
+    rig.pump();
+    assert_eq!(rig.controller.queue().count(), 2);
+    assert_eq!(rig.controller.queue().current_index(), current);
+
+    rig.play_and_load();
+    assert!(rig.controller.is_playing());
+    assert_eq!(rig.controller.position_ms(), 0);
+    assert_eq!(rig.controller.queue().current_index(), current);
+    assert_eq!(rig.primary.playback_state(), PlaybackState::Playing);
+}
+
+#[test]
 fn seek_moves_the_position() {
     let mut rig = FakeControllerRig::new(false);
     rig.controller

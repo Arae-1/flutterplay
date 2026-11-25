@@ -189,6 +189,7 @@ QQC2.ApplicationWindow {
 
                     TransportButtons {
                         objectName: "miniTransport"
+                        showStop: false
                     }
                     Item {
                         Layout.fillWidth: true
