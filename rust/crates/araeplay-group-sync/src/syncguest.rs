@@ -92,6 +92,15 @@ pub enum GuestOutput {
     /// Send this ping to the host (`pingReady` of the C++ code).
     Ping(PingMessage),
     Timer(TimerCommand<GuestTimer>),
+    /// The member changed its phase. The owner logs it. The names are the names of the phases.
+    Phase {
+        from: &'static str,
+        to: &'static str,
+    },
+    /// The member loads the stream of this track. The owner logs the id. The stream address is not in the output.
+    Track {
+        id: String,
+    },
 }
 
 /// What the control of the position did since the object exists. A seek can break the audio, a change of the speed
@@ -124,6 +133,20 @@ enum Phase {
     Following,
     /// The host pauses: the player is held paused at the position of the host.
     Paused,
+}
+
+impl Phase {
+    fn name(self) -> &'static str {
+        match self {
+            Phase::Idle => "idle",
+            Phase::Loading => "loading",
+            Phase::Waiting => "waiting",
+            Phase::Seeking => "seeking",
+            Phase::Starting => "starting",
+            Phase::Following => "following",
+            Phase::Paused => "paused",
+        }
+    }
 }
 
 /// The function that makes the stream address of a track from its id.
@@ -173,6 +196,16 @@ fn clamp(value: i64, low: i64, high: i64) -> i64 {
 }
 
 impl<C: Clock, P: SyncPlayer> SyncGuest<C, P> {
+    fn set_phase(&mut self, phase: Phase) {
+        if self.phase != phase {
+            self.output.push(GuestOutput::Phase {
+                from: self.phase.name(),
+                to: phase.name(),
+            });
+            self.phase = phase;
+        }
+    }
+
     /// `clock` is the clock of this member. `player` is the player of this member. The default of the function that
     /// makes the address of a track is the track id as it is.
     pub fn new(clock: C, player: P, config: SyncGuestConfig) -> Self {
@@ -236,7 +269,7 @@ impl<C: Clock, P: SyncPlayer> SyncGuest<C, P> {
         self.stop_timer(GuestTimer::Control);
         self.stop_timer(GuestTimer::Start);
         self.stop_timer(GuestTimer::Wait);
-        self.phase = Phase::Idle;
+        self.set_phase(Phase::Idle);
     }
 
     /// There is no track any more. The owner stops the player.
@@ -247,7 +280,7 @@ impl<C: Clock, P: SyncPlayer> SyncGuest<C, P> {
         self.stop_timer(GuestTimer::Wait);
         self.loaded_track = Text::null();
         self.applied_seq = None;
-        self.phase = Phase::Idle;
+        self.set_phase(Phase::Idle);
     }
 
     /// Change the manual offset of the audio device while the member runs. The control loop applies it with its next
@@ -337,7 +370,7 @@ impl<C: Clock, P: SyncPlayer> SyncGuest<C, P> {
         if self.phase == Phase::Loading {
             self.begin();
         } else if self.phase == Phase::Seeking {
-            self.phase = Phase::Starting;
+            self.set_phase(Phase::Starting);
             self.schedule_start();
         }
     }
@@ -392,7 +425,10 @@ impl<C: Clock, P: SyncPlayer> SyncGuest<C, P> {
         self.applied_seq = Some(self.state.seq);
         if !self.loaded_track.same_text(&self.state.track_id) {
             self.loaded_track = self.state.track_id.clone();
-            self.phase = Phase::Loading;
+            self.set_phase(Phase::Loading);
+            self.output.push(GuestOutput::Track {
+                id: self.loaded_track.to_string_lossy(),
+            });
             let url = (self.resolve_url)(&self.loaded_track);
             self.player.load(&url, true);
             return;
@@ -427,7 +463,7 @@ impl<C: Clock, P: SyncPlayer> SyncGuest<C, P> {
             let now = self.clock.now_ns();
             self.note_reload(now);
             position = start; // A whole second. The next start of the playback seeks again.
-            self.phase = Phase::Paused;
+            self.set_phase(Phase::Paused);
             self.player.seek(position);
             return;
         }
@@ -435,7 +471,7 @@ impl<C: Clock, P: SyncPlayer> SyncGuest<C, P> {
             self.wait_for_data();
             return;
         }
-        self.phase = Phase::Paused;
+        self.set_phase(Phase::Paused);
         self.player.seek(position);
     }
 
@@ -451,7 +487,7 @@ impl<C: Clock, P: SyncPlayer> SyncGuest<C, P> {
             if let Some(start) = self.player.reload_start(ahead) {
                 self.held_position_ns = (start * 1e9) as i64;
                 self.note_reload(now);
-                self.phase = Phase::Seeking;
+                self.set_phase(Phase::Seeking);
                 self.player.seek(start);
                 return;
             }
@@ -465,7 +501,7 @@ impl<C: Clock, P: SyncPlayer> SyncGuest<C, P> {
             self.wait_for_data();
             return;
         }
-        self.phase = Phase::Seeking;
+        self.set_phase(Phase::Seeking);
         self.player.seek(self.held_position_ns as f64 / 1e9);
     }
 
@@ -477,7 +513,7 @@ impl<C: Clock, P: SyncPlayer> SyncGuest<C, P> {
             self.stats.waits += 1;
             self.wait_start_ns = self.clock.now_ns();
         }
-        self.phase = Phase::Waiting;
+        self.set_phase(Phase::Waiting);
         let interval = i64::from(self.config.wait_interval_ms);
         self.output.push(GuestOutput::Timer(start_command(
             GuestTimer::Wait,
@@ -523,7 +559,7 @@ impl<C: Clock, P: SyncPlayer> SyncGuest<C, P> {
     }
 
     fn unpause(&mut self) {
-        self.phase = Phase::Following;
+        self.set_phase(Phase::Following);
         self.applied_speed = self.state.speed;
         self.drift.reset();
         self.player.set_speed(self.applied_speed);

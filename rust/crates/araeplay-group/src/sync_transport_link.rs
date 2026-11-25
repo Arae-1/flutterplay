@@ -611,6 +611,12 @@ fn apply_guest_output<C: Clock + Send + Sync + 'static, P: SyncPlayer + Send + '
             GuestOutput::Ping(ping) => {
                 transport.send(MessageType::Ping as u8, &encode_ping(&ping));
             }
+            GuestOutput::Phase { from, to } => {
+                sync_debug(&format!("guest phase {from} -> {to}"));
+            }
+            GuestOutput::Track { id } => {
+                sync_debug(&format!("guest load track {id}"));
+            }
             GuestOutput::Timer(cmd) => {
                 let mut tguard = timers.lock().unwrap_or_else(|e| e.into_inner());
                 match cmd {

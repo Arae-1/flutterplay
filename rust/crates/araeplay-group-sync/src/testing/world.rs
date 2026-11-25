@@ -242,6 +242,7 @@ impl World {
                                     .apply(now, |timer| Key::Link(index, timer), command);
                             }
                         }
+                        GuestOutput::Phase { .. } | GuestOutput::Track { .. } => {}
                         GuestOutput::Timer(command) => {
                             self.timers
                                 .apply(now, |timer| Key::Guest(index, timer), command);

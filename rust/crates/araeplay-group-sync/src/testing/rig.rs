@@ -97,6 +97,7 @@ impl GuestRig {
                         t2: ping.t1,
                         t3: ping.t1,
                     }),
+                    GuestOutput::Phase { .. } | GuestOutput::Track { .. } => {}
                     GuestOutput::Timer(command) => {
                         self.timers
                             .apply(self.clock.now_ns(), |timer| timer, command)

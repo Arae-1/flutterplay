@@ -31,6 +31,7 @@ use crate::guest_transport::{
 use crate::host_transport::{
     GroupHostTransport, HostTransportConfig, HostTransportEvent, random_bytes,
 };
+use crate::log::sync_debug;
 use crate::session_messages::{
     Command, CommandKind, CommandResult, Notice, Placement, SuggestionEnd,
 };
@@ -804,6 +805,9 @@ impl<C: Clock + Clone + Send + Sync + 'static> PlaybackInner<C> {
             .session_link
             .update(|session| session.send_command(command));
         if id != 0 {
+            if command.kind == CommandKind::PlayItem {
+                sync_debug(&format!("play-item sent id {} request {id}", command.id));
+            }
             (CommandResult::Ok, id)
         } else {
             (CommandResult::NotMember, 0)
@@ -1050,6 +1054,9 @@ impl<C: Clock + Clone + Send + Sync + 'static> PlaybackInner<C> {
                             result,
                             winner_name,
                         } => {
+                            sync_debug(&format!(
+                                "command finished request {request_id} result {result:?}"
+                            ));
                             if result != CommandResult::Ok {
                                 guard.emit(GroupPlaybackEvent::CommandRefused {
                                     reason: result,
@@ -1062,12 +1069,22 @@ impl<C: Clock + Clone + Send + Sync + 'static> PlaybackInner<C> {
                                 if result == CommandResult::Ok
                                     && let Some(item) = current.queue.get(guard.play_row)
                                 {
+                                    sync_debug(&format!(
+                                        "play-item after request {request_id} row {} id {}",
+                                        guard.play_row, item.item_id
+                                    ));
                                     let cmd = Command {
                                         kind: CommandKind::PlayItem,
                                         id: item.item_id,
                                         ..Command::default()
                                     };
                                     guard.submit(&cmd, &arc);
+                                } else if result == CommandResult::Ok {
+                                    sync_debug(&format!(
+                                        "play-item skipped request {request_id} row {} queue items {:?}",
+                                        guard.play_row,
+                                        current.queue.iter().map(|item| item.item_id).collect::<Vec<_>>()
+                                    ));
                                 }
                             }
                         }

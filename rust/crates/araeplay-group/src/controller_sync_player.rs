@@ -11,6 +11,8 @@ use araeplay_queue::{PlayQueue, QueueEvent, RepeatMode};
 use araeplay_types::Song;
 use tokio::sync::mpsc;
 
+use crate::log::sync_debug;
+
 /// Intercepts user transport commands while a group session owns playback.
 pub trait TransportDelegate: Send + Sync {
     fn play(&self);
@@ -100,8 +102,12 @@ impl SyncPlayer for ControllerSyncPlayer {
     }
 
     fn seek(&mut self, seconds: f64) {
-        self.controller
-            .local_seek((seconds * 1000.0).round() as i64);
+        let target_ms = (seconds * 1000.0).round() as i64;
+        sync_debug(&format!(
+            "guest seek target {target_ms} ms audio-pts {:?} reason sync",
+            self.controller.audio_pts()
+        ));
+        self.controller.local_seek(target_ms);
     }
 
     fn set_paused(&mut self, paused: bool) {
@@ -126,9 +132,15 @@ impl SyncPlayer for ControllerSyncPlayer {
     }
 
     fn reload_start(&self, seconds: f64) -> Option<f64> {
-        self.controller
-            .reload_start_ms((seconds * 1000.0).round() as i64)
-            .map(|ms| ms as f64 / 1000.0)
+        let target_ms = (seconds * 1000.0).round() as i64;
+        let start = self.controller.reload_start_ms(target_ms);
+        if let Some(start_ms) = start {
+            sync_debug(&format!(
+                "guest reload target {target_ms} ms offset {start_ms} ms audio-pts {:?}",
+                self.controller.audio_pts()
+            ));
+        }
+        start.map(|ms| ms as f64 / 1000.0)
     }
 }
 
