@@ -280,7 +280,7 @@ fn tray_config() -> TrayConfig {
     TrayConfig {
         app_id: "araeplay".to_owned(),
         title: "araeplay".to_owned(),
-        icon_name: "multimedia-audio-player".to_owned(),
+        icon_name: "local.arae.araeplay".to_owned(),
     }
 }
 

@@ -267,7 +267,7 @@ async fn a_song_notification_has_the_fields_of_the_kde_sender() {
     let call = &f.calls(1).await[0];
     assert_eq!(call.app_name, "testapp");
     assert_eq!(call.replaces_id, 0);
-    assert_eq!(call.icon, "multimedia-audio-player");
+    assert_eq!(call.icon, "local.arae.araeplay");
     assert_eq!(call.summary, "Title 1");
     assert_eq!(call.body, "Artist 1 - Album 1");
     assert!(call.actions.is_empty());
@@ -286,26 +286,26 @@ async fn the_kinds_have_the_urgency_the_icon_and_the_event_of_the_notify_file() 
         (
             NotificationKind::Song,
             0,
-            "multimedia-audio-player",
+            "local.arae.araeplay",
             "songChanged",
         ),
         (NotificationKind::Error, 1, "dialog-error", "error"),
         (
             NotificationKind::GroupMember,
             0,
-            "multimedia-audio-player",
+            "local.arae.araeplay",
             "group-member",
         ),
         (
             NotificationKind::GroupSuggestion,
             0,
-            "multimedia-audio-player",
+            "local.arae.araeplay",
             "group-suggestion",
         ),
         (
             NotificationKind::GroupNotice,
             0,
-            "multimedia-audio-player",
+            "local.arae.araeplay",
             "group-notice",
         ),
         (

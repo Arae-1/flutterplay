@@ -45,7 +45,7 @@ struct Setup {
     events: mpsc::UnboundedReceiver<TrayEvent>,
 }
 
-const CONFIG_ICON: &str = "multimedia-audio-player";
+const CONFIG_ICON: &str = "local.arae.araeplay";
 
 fn config() -> TrayConfig {
     TrayConfig {

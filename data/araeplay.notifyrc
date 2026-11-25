@@ -1,5 +1,5 @@
 [Global]
-IconName=multimedia-audio-player
+IconName=local.arae.araeplay
 Name=araeplay
 Comment=Music player for Navidrome
 DesktopEntry=local.arae.araeplay

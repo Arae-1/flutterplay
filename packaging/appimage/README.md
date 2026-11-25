@@ -38,7 +38,6 @@ When `rust/Cargo.lock` changes, the image build fetches the crates again.
 - `Containerfile`: the build environment. The base is `ubuntu:26.04`, pinned by digest. It adds rustup and the Rust toolchain, the CMake sources of Corrosion and cxx-qt-cmake, and the crates of `rust/Cargo.lock`.
 - `build-in-container.sh`: configure and build with CMake (Release, no tests, no network), install into an AppDir, bundle with linuxdeploy and its Qt plugin, and pack with appimagetool.
 - `AppRun`: start script. It adds the AppDir to `XDG_DATA_DIRS` and selects the Plasma platform theme.
-- `multimedia-audio-player.svg`: the icon file that the AppImage format needs.
 
 ## Versions
 
@@ -75,7 +74,7 @@ The AppImage is about 148 MB. About 400 MB is used after the extraction.
 Most of the size is libmpv with FFmpeg and its codec libraries, ICU, and Qt.
 `libKF6BreezeIcons` has the Breeze icons inside the library (about 26 MB). It cannot be removed without a break of the link.
 No icon theme directory is in the AppDir. The program uses the icon theme of the system, because the AppRun keeps the system data directories in `XDG_DATA_DIRS`.
-The only icon file is `multimedia-audio-player.svg`, a fallback for the AppImage format.
+The only icon file is `data/icons/local.arae.araeplay.svg`, the icon of the application.
 
 ## Theme
 

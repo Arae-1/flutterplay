@@ -35,7 +35,7 @@
 namespace
 {
 /// The name of the icon of the application in the icon theme. The tray shows the same icon as the window.
-const QString kAppIconName = QStringLiteral("multimedia-audio-player");
+const QString kAppIconName = QStringLiteral("local.arae.araeplay");
 } // namespace
 
 int main(int argc, char *argv[])

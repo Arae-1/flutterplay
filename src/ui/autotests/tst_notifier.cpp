@@ -470,7 +470,7 @@ private Q_SLOTS:
         QTRY_COMPARE_WITH_TIMEOUT(fakeDaemon.calls.size(), 1, waitMs);
         const auto songCall = fakeDaemon.calls.first();
         QCOMPARE(songCall.appName, QStringLiteral("araeplay"));
-        QCOMPARE(songCall.icon, QStringLiteral("multimedia-audio-player"));
+        QCOMPARE(songCall.icon, QStringLiteral("local.arae.araeplay"));
         QCOMPARE(songCall.summary, QStringLiteral("Title 1"));
         QCOMPARE(songCall.body, QStringLiteral("Artist 1 - Album 1"));
         QCOMPARE(songCall.hints.value(QStringLiteral("x-kde-eventId")).toString(), QStringLiteral("songChanged"));

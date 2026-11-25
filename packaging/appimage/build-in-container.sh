@@ -10,6 +10,7 @@ SRC=/src
 BUILD=/work/build
 APPDIR=/work/AppDir
 PACKAGING="$SRC/packaging/appimage"
+ICON_FILE="$SRC/data/icons/local.arae.araeplay.svg"
 
 # The AppImage tools run without FUSE inside the container.
 export APPIMAGE_EXTRACT_AND_RUN=1
@@ -74,7 +75,7 @@ linuxdeploy-x86_64.AppImage \
     --appdir "$APPDIR" \
     --executable "$APPDIR/usr/bin/araeplay" \
     --desktop-file "$APPDIR/usr/share/applications/local.arae.araeplay.desktop" \
-    --icon-file "$PACKAGING/multimedia-audio-player.svg" \
+    --icon-file "$ICON_FILE" \
     --custom-apprun "$PACKAGING/AppRun" \
     --deploy-deps-only "$APPDIR/usr/plugins/kf6/kirigami" \
     --deploy-deps-only "$APPDIR/usr/plugins/kf6/kwindowsystem" \

@@ -10,7 +10,7 @@
 //!   When the daemon closes a notification for any reason, the service forgets the id.
 //!   The next notification is new.
 //! - The urgency is low for song and group information, and normal for the two error kinds.
-//! - The icon is `dialog-error` for the error kinds and `multimedia-audio-player` for the rest.
+//! - The icon is `dialog-error` for the error kinds and `local.arae.araeplay` for the rest.
 //! - The cover goes out as the hint `image-path` (a `file:` URL).
 //!   The service writes the encoded bytes to a file in the image directory.
 //!   It removes the file when the notification is replaced or closed.
@@ -34,7 +34,7 @@ use zbus::{Connection, Proxy, Variant};
 const SERVICE: &str = "org.freedesktop.Notifications";
 const PATH: &str = "/org/freedesktop/Notifications";
 const INTERFACE: &str = "org.freedesktop.Notifications";
-const APP_ICON: &str = "multimedia-audio-player";
+const APP_ICON: &str = "local.arae.araeplay";
 const ERROR_ICON: &str = "dialog-error";
 
 /// The time in milliseconds that a song notification waits for its cover.
