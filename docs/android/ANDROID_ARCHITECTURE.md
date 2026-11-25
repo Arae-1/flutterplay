@@ -1,0 +1,357 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+# araeplay for Android: architecture and technical decisions
+
+This document gives the technical decisions for the Android app.
+The product and UX design is in [ANDROID_DESIGN.md](ANDROID_DESIGN.md).
+The plan for the Rust core is in `RUST_PLAN.md` (sections 4.2, 4.3, 8, 9, and 11) at the root of the repository.
+The state of the project is in `STATE.md`. Read both files before you start.
+
+Date of all version checks in this document: 2026-11-25.
+
+## 1. Decisions in short
+
+| Topic | Decision |
+|---|---|
+| UI | Jetpack Compose with Material 3 Expressive (Compose Material3 1.5.0) |
+| Core | The Rust core of the repository, used through UniFFI (Kotlin bindings, library mode) |
+| Audio | Media3 ExoPlayer, behind the `AudioPlayer` trait of `araeplay-platform` |
+| Background playback | A `MediaSessionService` with the foreground service type `mediaPlayback` |
+| Secrets | Android Keystore, behind the `SecretStore` trait |
+| Plain HTTP | Allowed for any host in the network security config. The app enforces the per-URL confirmation itself |
+| ABIs | `arm64-v8a` (release and debug), `x86_64` (emulator) |
+| Application ID | `local.arae.araeplay` |
+| SDK | `minSdk` 36, `compileSdk` 37, `targetSdk` 37 |
+| Rust to Android build | `cargo-ndk`, called from a Gradle task |
+| Build place | Only the remote builder. Never on the laptop |
+| Google services | None. The app works on GrapheneOS without Google Play services |
+| Distribution | Sideload only (`adb install`) |
+
+## 2. Verified versions
+
+Sources are official. "Metadata" means the file `maven-metadata.xml` of the repository.
+
+| Item | Version used | Newer or other versions seen | Source |
+|---|---|---|---|
+| Android Gradle Plugin (AGP) | 9.5.2 | 9.6.0-alpha06 | Google Maven metadata (`com/android/tools/build/gradle`). Release notes: developer.android.com/build/releases/agp-9-5-0-release-notes |
+| Gradle | 9.9.2 | none | services.gradle.org/versions/current |
+| Kotlin | 2.4.21 | 2.5.0-RC2 | Maven Central metadata of `kotlin-gradle-plugin` |
+| Compose BOM | 2026.11.01 | none | Google Maven metadata. The BOM pom maps `material3` to 1.5.0 and `ui`, `foundation`, and `runtime` to 1.13.0 |
+| Compose Material3 | 1.5.0 (2026-11-18) | 1.6.0-alpha01 | developer.android.com/jetpack/androidx/releases/compose-material3 |
+| Media3 (`exoplayer`, `session`, `datasource-okhttp`) | 1.11.1 | 1.12.0-rc01 (2026-11-25) | Google Maven metadata |
+| UniFFI | 0.32.2 | none | crates.io |
+| JNA (needed by the UniFFI bindings) | 5.19.1 (`@aar`) | none | Maven Central metadata |
+| cargo-ndk | 4.1.2 | none | crates.io |
+| rust-android-gradle (not used) | v0.11.0 (2026-11-16) | none | GitHub release |
+| Rust | 1.100.0 | none | `rust/rust-toolchain.toml` and RUST_PLAN.md section 2.1 |
+| Android NDK | r30, `30.0.16248370` | none | The newest `ndk;30.*` package in the SDK repository (`repository2-3.xml`). This version is installed in `~/Android/Sdk/ndk/` |
+| SDK platform | `android-37.2` (API 37) | none | SDK repository and `~/Android/Sdk/platforms/` |
+| Build tools | 37.0.0 | none | `~/Android/Sdk/build-tools/` (AGP 9.5 needs 36.0.0 or newer) |
+| Coil (image loading) | 3.6.3 (`coil-compose`, `coil-network-okhttp`) | none | Maven Central metadata |
+| kotlinx.coroutines | 1.11.0 | none | Maven Central metadata |
+| `activity-compose` | 1.13.0 | 1.14.0-alpha03 | Google Maven metadata |
+| `lifecycle-runtime-compose` | 2.11.1 | none | Google Maven metadata |
+| DataStore (preferences) | 1.3.0 | none | Google Maven metadata |
+| `adb` on the laptop | 37.0.0p1 | none | `adb server-status` |
+| JDK | 17 or newer | none | AGP 9.5 needs 17. Gradle 9.9.2 runs on 17 up to 27 (docs.gradle.org compatibility table) |
+
+Notes on the table:
+
+- AGP 9.5 needs Gradle 9.6.0 or newer, JDK 17 or newer, and supports API 37 as the highest level.
+- The table of docs.gradle.org lists Kotlin 2.4.21 as the Kotlin version embedded in Gradle 9.9.
+- AGP 9 has built-in Kotlin. Do not apply the plugin `org.jetbrains.kotlin.android`.
+  AGP 9.0 depends on the Kotlin Gradle plugin 2.2.10 at run time. To use Kotlin 2.4.21, add
+  `classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21")` in the `buildscript` block of the top-level build file
+  (source: AGP 9.0 release notes, section "Upgrade to a higher KGP version").
+- The Compose compiler is a Gradle plugin: `org.jetbrains.kotlin.plugin.compose`, with the same version as Kotlin (2.4.21).
+- Media3 1.12.0-rc01 exists. Use the stable 1.11.1 until 1.12.0 is stable.
+- Use the ranges of the BOM. Add `androidx.compose.material3:material3` without a version (the BOM gives 1.5.0).
+- The icon set: add `androidx.compose.material:material-icons-extended` (1.7.8, from the BOM) or draw the icons as vector files.
+  Select by the size of the APK at milestone A2.
+
+## 3. Compose component names (verified)
+
+How the names were verified: the author downloaded `material3-android-1.5.0-sources.jar` and `material3-android-1.6.0-alpha01-sources.jar`
+from `dl.google.com/dl/android/maven2/androidx/compose/material3/material3-android/` and read the public function names.
+The author also read the raw text of the release notes page. The sources are the reference. The release notes contain two errors
+(they name `SplitButton` and `WavyLinearProgressIndicator`, which do not exist in the sources).
+
+| Need in the design | Name in Compose Material3 1.5.0 | Notes |
+|---|---|---|
+| Wavy progress (full-screen player only) | `LinearWavyProgressIndicator` | In the sources of 1.5.0 and 1.6.0-alpha01. The circular form is `CircularWavyProgressIndicator`. Defaults object: `WavyProgressIndicatorDefaults` |
+| Split button (Play with a menu) | `SplitButtonLayout` | The function `SplitButton` does not exist in 1.5.0 and in 1.6.0-alpha01. Use `SplitButtonLayout` with `SplitButtonDefaults` |
+| Button group (Shuffle and Save, Mode) | `ButtonGroup` | In 1.5.0. The release notes say it is stable |
+| Toggle buttons | `ToggleButton` and `FilledTonalToggleButton` | In 1.5.0 |
+| Bottom bar | `ShortNavigationBar` and `ShortNavigationBarItem` | The item has `iconPosition` (`Top` or `Start`). The mockup bar is custom (56 dp). Use a custom bar that follows the item style, or `ShortNavigationBar` with a custom height. Check at milestone A2 |
+| Floating toolbar | `HorizontalFloatingToolbar` and `VerticalFloatingToolbar` | There is no function with the name `FloatingToolbar`. The design needs no floating toolbar |
+| Expressive theme | `MaterialExpressiveTheme` | In `MaterialTheme.kt`. Also `expressiveLightColorScheme` |
+| Dynamic (wallpaper) colours | `dynamicLightColorScheme` and `dynamicDarkColorScheme` | Platform feature. It works on AOSP based systems |
+| Shapes | `MaterialShapes` (Cookie9Sided, Clover4Leaf, Pill, Arch, Square and others) | The player cover uses a plain rounded rectangle, not these shapes |
+| Loading | `LoadingIndicator`, `ContainedLoadingIndicator` | Experimental in 1.5.0 (release notes). Opt in with `@OptIn(ExperimentalMaterial3ExpressiveApi::class)` |
+| Bottom sheet (overflow sheet) | `ModalBottomSheet` | In 1.5.0 |
+
+The source file read for each name: `WavyProgressIndicator.kt`, `SplitButton.kt`, `ButtonGroup.kt`, `ShortNavigationBar.kt`,
+`FloatingToolbar.kt`, `MaterialShapes.kt`, `MaterialTheme.kt`.
+The annotation `ExperimentalMaterial3ExpressiveApi` does not appear on the wavy progress, split button layout, short navigation bar,
+floating toolbar, and button group functions of 1.5.0.
+Re-check the names after any update of Material3 (a new version can add `SplitButton`).
+
+## 4. Project layout
+
+```
+android/                      Gradle project (outside the Cargo workspace, see RUST_PLAN.md section 4.1)
+  settings.gradle.kts
+  build.gradle.kts            top level (KGP classpath, plugin versions)
+  gradle/libs.versions.toml   version catalog
+  app/                        the application module (package local.arae.araeplay)
+rust/crates/araeplay-android  the UniFFI crate (cdylib). RUST_PLAN.md names it. It does not exist yet.
+rust/crates/uniffi-bindgen    a small crate that runs the UniFFI bindgen (needed by UniFFI 0.32, see section 5.3)
+```
+
+- The Rust workspace stays where it is. The crate `araeplay-android` is a member of the workspace.
+  It depends on `araeplay_core` and on the platform crate `araeplay_platform` (traits).
+  No other core crate depends on UniFFI (RUST_PLAN.md section 4.1, rule 1).
+- The file `rust/rust-toolchain.toml` pins Rust 1.100.0. Add the targets `aarch64-linux-android` and `x86_64-linux-android`.
+- `araeplay_theme` has a `cxx` bridge and a build script that needs `cxx-qt-build`. Android cannot use it as it is.
+  At milestone A2, add a cargo feature to `araeplay_theme` that switches off the bridge (the functions `palette_from_source`
+  and `palette_from_image` are plain Rust). Then call the functions through UniFFI.
+  Use these functions for the seed colour and the album-art colour scheme (RUST_PLAN.md section 4.1: `araeplay-theme` is pure).
+- Do not copy the Rust logic to Kotlin. The UI holds only presentation state.
+
+## 5. Rust core through UniFFI
+
+### 5.1 The boundary
+
+Follow RUST_PLAN.md section 4.2. Short form:
+
+- Commands go in. State comes out as `Update` values. Lists go as diffs (`ListDiff`).
+  The library queries are `suspend fun` in Kotlin (UniFFI turns an async Rust function into a Kotlin `suspend fun`).
+- The core owns a tokio runtime. UniFFI calls can come from any Kotlin thread. The `Core` handle is `Send + Sync`.
+- The updates go out through a foreign trait: `#[uniffi::export(with_foreign)] trait UpdateListener`.
+  Kotlin wraps it in a `StateFlow` (state) and a `SharedFlow` (events).
+- The `Core` is a process singleton. The `Application` class owns it. The `MainActivity` and the `PlaybackService` use the same object.
+
+### 5.2 Platform traits that version 1 implements in Kotlin
+
+| Trait (RUST_PLAN.md 4.3) | Kotlin implementation |
+|---|---|
+| `AudioPlayer` and `PlayerEvents` | `ExoAudioPlayer`, on Media3 (section 6) |
+| `SecretStore` | `KeystoreSecretStore` (section 7.3) |
+| `Paths` | `Context.filesDir`, `Context.cacheDir` |
+| `NetworkState` | `ConnectivityManager` callbacks |
+| `MediaControls` | Not needed. The Media3 session gives the media notification and the media buttons |
+
+Not implemented in version 1: `Discovery*` (no group playing), `Downloader` (no offline UI), `Notifier`, `Tray`, `Shortcuts`.
+The core must run with these traits absent. Check this at milestone A1.
+
+`PlayerCaps` for Android version 1: `gapless = true`, `exact_position = false`, `equalizer = false`, `analysis = false`,
+`replaygain = false`, `crossfade = false`. The sleep timer and the speed are core features. The speed goes to
+`Player.setPlaybackParameters`.
+
+### 5.3 Build of the Rust library
+
+Decision: use `cargo-ndk` 4.1.2, called from a Gradle `Exec` task. Do not use `rust-android-gradle`.
+
+Reasons:
+
+- `cargo-ndk` is a small command. It builds for the ABIs that you name and writes the `.so` files in the `jniLibs` layout.
+  The Gradle task is about 30 lines. It has no coupling to AGP internals.
+- `rust-android-gradle` v0.11.0 needs AGP 9 and Gradle 9.1. It works with AGP 9.5.2, but it is a plugin that reads AGP variant
+  objects and changes with AGP versions. A failure in the plugin blocks the whole build. The Exec task fails with a clear cargo error.
+- The remote builder runs the same `cargo` commands as the tests (MOBILE_TESTING.md uses `cargo ndk` already).
+
+Build steps (the Gradle task `buildRust` runs them from the `rust/` directory):
+
+1. `cargo ndk -t arm64-v8a -t x86_64 -o ../android/app/src/main/jniLibs build --release -p araeplay_android`.
+   Set `ANDROID_NDK_HOME` to the NDK r30 path. Set `CARGO_NDK_PLATFORM=36` (the minimum SDK).
+2. `cargo run -p uniffi-bindgen generate --library <path to the arm64 libaraeplay_android.so> --language kotlin --out-dir <generated dir>`.
+   The library mode reads the metadata from the library. The UniFFI manual says the metadata does not depend on the architecture,
+   but conditional code in the crate can change it. Use the arm64 library, because it is the release target.
+3. Add the generated directory as a Kotlin source directory (AGP 9: `android.sourceSets["main"].kotlin.directories`).
+
+Rules for the task: declare the inputs (the Rust sources and `Cargo.lock`) and the outputs (the `.so` files and the generated Kotlin)
+so that Gradle skips the task when nothing changed. Make `preBuild` depend on `buildRust`. Use `--locked`.
+Use the same `CARGO_HOME` and `RUSTUP_HOME` as the other builds on the builder (see STATE.md, "BUILDERS").
+
+Dependencies of the app module: `net.java.dev.jna:jna:5.19.1@aar` (the UniFFI bindings need JNA 5.12.0 or newer),
+`org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0`.
+The release build needs R8 keep rules for JNA and for the generated bindings (`-keep class com.sun.jna.** { *; }` and the generated package).
+Use no minification in version 1 if the keep rules cost time. The APK size is not a goal.
+
+## 6. Playback
+
+### 6.1 Player
+
+- Use ExoPlayer (`androidx.media3:media3-exoplayer:1.11.1`) in the `PlaybackService`. ExoPlayer runs on one thread
+  (the application looper, the main thread). The `ExoAudioPlayer` receives calls from Rust threads and posts them to the main handler.
+- The core gives the stream URL and the next URL (gapless). Use two media items in the player playlist.
+- `PlayerEvents`: send `position` about every 250 ms while the song plays, and send `state` and `track_changed` from `Player.Listener`.
+  Version 1 does not need the exact position of RUST_PLAN.md section 8 (that is for group playing).
+- Audio attributes: `USAGE_MEDIA`, `CONTENT_TYPE_MUSIC`. Set `handleAudioFocus = true` and `handleAudioBecomingNoisy = true`.
+  Set a wake mode (`setWakeMode(C.WAKE_MODE_NETWORK)`) so that the CPU and Wi-Fi stay on while the screen is off.
+- Data source: `OkHttpDataSource.Factory` from `media3-datasource-okhttp`. Do not use `media3-datasource-cronet`
+  (it needs Google services).
+
+### 6.2 Service and session
+
+- Class `PlaybackService : MediaSessionService`. Create the player and the `MediaSession` in `onCreate`.
+  Release both in `onDestroy`. Override `onGetSession`.
+- The user interface uses a `MediaController` for the player. It does not touch the player directly.
+- The sources of Media3 1.11.1 and the official page (developer.android.com/media/media3/session/background-playback) say:
+  - Manifest: the permissions `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_MEDIA_PLAYBACK`.
+    The service element has `android:foregroundServiceType="mediaPlayback"`, `android:exported="true"`,
+    and the intent filter action `androidx.media3.session.MediaSessionService`.
+  - Also declare `POST_NOTIFICATIONS` (runtime permission on Android 13 and newer), `INTERNET`, `ACCESS_NETWORK_STATE`,
+    and `WAKE_LOCK`. Ask for the notification permission before the first playback.
+  - The service creates the media notification by itself. The notification cannot be removed while the service is in the foreground.
+    After 10 minutes of pause, stop, or failure, the service leaves the foreground state.
+- Playback continues after the user swipes the app away: this is the default of `MediaSessionService.onTaskRemoved`.
+  The default code keeps the service if the service is in the foreground and a session plays. Otherwise it stops the service.
+  This comes from the code in the sources of 1.11.1 and from the text of the page. Do not override `onTaskRemoved`.
+- Stop by the user: the user stops playback with the media notification or with the foreground-service task list.
+  - Add a custom session command "Stop" and show it as a media button in the notification (media button preferences of the session).
+    The command pauses the player, clears the media items, and stops the service.
+  - The list of active apps in the system (Android 13 and newer) lists apps with a foreground service and lets the user stop them.
+    The documentation that was read does not confirm the exact behaviour. Test it on the devices (milestone A6).
+- Android 17 background audio hardening (target 37): an app with a foreground service that has "while-in-use" capabilities may play
+  in the background. The Android page says that an app that uses `MediaSessionService` is not likely to be impacted.
+  Start playback from the user interface (a visible activity) or from the media notification and the media buttons (they give the capability).
+  Do not start playback from a boot receiver.
+- The pill progress is a fill that a draw modifier paints (ANDROID_DESIGN.md, section 5.3). The pill uses no progress component.
+- The pill and the player show state from the `MediaController` and from the core `Update` stream. Use the core as the source of truth
+  for the queue and the song, and Media3 for the state of the engine.
+
+### 6.3 Output device and format chips
+
+- Format: the core provides the song data (suffix, bit rate, sampling rate, bit depth). Fields that the server does not give do not show.
+  For a transcoded stream the core knows the requested format and bit rate.
+- Output device: read the routed audio output and its name. Candidates: `MediaRouter2` (system controller selected routes) and
+  `AudioManager`. Verify the API level and the class at milestone A5.
+  The system output switcher opens when the user taps the chip. Candidate: `MediaRouter2.showSystemOutputSwitcher()`.
+  The Android 17 page says that an app that uses the output switcher as its picker does not need the local network permission.
+
+## 7. Network and security
+
+### 7.1 Local network permission (target 37)
+
+- For apps that target Android 17 (API 37), the system blocks traffic to local network addresses by default.
+  The runtime permission `ACCESS_LOCAL_NETWORK` (group `NEARBY_DEVICES`) gives access.
+  The restriction applies to all networking APIs, including native sockets and libraries (the page developer.android.com/privacy-and-security/local-network-permission).
+  A TCP connection that the system blocks times out.
+- A Navidrome server on the home network is a local network address. The app shall declare the permission in the manifest and ask for it
+  at run time before the first connection to a local address (at sign in). Do this in the sign-in flow when the address is a private or `.local` address.
+  Handle denial: show an error that tells the user to allow "Nearby devices" in the app settings.
+- If the user already granted another permission of the group `NEARBY_DEVICES`, the system does not ask again.
+- Which addresses the system counts as local: the page does not give a list. Test with a private address (192.168.x.x as a placeholder) on a device.
+
+### 7.2 Plain HTTP
+
+Facts from developer.android.com/privacy-and-security/security-config:
+
+- From Android 9 (API 28), cleartext traffic is off by default for apps that target API 28 or newer.
+- The network security config is a static XML file in the APK. The `domain-config` entries name domains at build time.
+  The page gives no way to add a domain at run time. The user enters the server address at run time, so a `domain-config` list cannot work.
+- To allow cleartext for any destination, set `cleartextTrafficPermitted="true"` in `base-config`.
+
+Decision:
+
+1. Set `<base-config cleartextTrafficPermitted="true">` in `res/xml/network_security_config.xml`. Reference the file in the manifest.
+2. The app enforces the rule "plain HTTP only after the user confirmed that address". Three places enforce it:
+   - the Rust core (`reqwest` and the stream and cover URL builders): refuse an `http://` URL whose scheme, host, and port are not confirmed;
+   - the OkHttp client of the Media3 data source: an interceptor that fails an `http` request for an unconfirmed address;
+   - the Coil network fetcher (OkHttp): the same interceptor.
+3. The core stores the confirmation for each address (as on desktop). The sign-in screen asks for it.
+4. The Android page does not say which networking stacks honour the network security config. The Rust sockets do not use it.
+   Test on a device: an `http://` stream must play after the confirmation and must fail before it.
+
+Android 17 changes for apps that target 37: Certificate Transparency is on by default (certificates from public CAs are logged,
+so Let's Encrypt and similar work). Certificates from user-added CAs are exempt by default. Encrypted Client Hello is on when the library supports it.
+Version 1 trusts the system CAs. It has no screen for custom CAs.
+
+### 7.3 Secret store (Keystore)
+
+- `KeystoreSecretStore` implements the `SecretStore` trait (async get, put, delete by key).
+- Create one AES-256 key in the `AndroidKeyStore` provider (`KeyGenParameterSpec`, `GCM`, no user authentication, key not exportable).
+  Use a hardware-backed key (StrongBox where the device has it, otherwise the TEE). Pixel devices have both.
+- Encrypt each secret with AES-GCM (random IV for each value). Store IV and cipher text in a private file or in DataStore.
+  The core never writes a password to a file or to the SQLite database (RUST_PLAN.md section 9).
+- Use the platform API (`java.security.KeyStore`, `javax.crypto.Cipher`). Do not add a library.
+- Backup: exclude the secret file from the auto backup (`android:allowBackup="false"` for version 1).
+
+## 8. Images and colours
+
+- Covers: Coil 3.6.3 (`coil-compose`, `coil-network-okhttp`). The core builds the cover URL. Use the same OkHttp client as the player
+  (with the plain-HTTP interceptor). Size the request to the displayed size.
+- Album-art colours: decode a small bitmap (for example 128 by 128 px), give the RGBA bytes to the Rust function
+  `palette_from_image` (section 4), and build the Compose `ColorScheme` from the roles.
+  Check the contrast rule of ANDROID_DESIGN.md (section 6) in a unit test for every scheme that the code builds.
+- Wallpaper colours: `dynamicLightColorScheme(context)` and `dynamicDarkColorScheme(context)`.
+
+## 9. State and navigation in the app
+
+- One `ViewModel` for each screen. The `ViewModel` collects the flows of the core (`StateFlow`) and exposes immutable UI state.
+- Settings of the UI (colour source, seed, mode, pure black, bottom bar tabs and order, Home grid) live in DataStore (preferences).
+  The server profile and the playback state live in the core.
+- Navigation: Navigation 3 (`androidx.navigation3`, stable 1.2.2) or the simplest back stack that you can hold in a `ViewModel`.
+  Pick one at milestone A2. The structure: five top-level destinations (the tabs), detail screens above them, the player as a full-screen layer.
+- The player screen is a layer over the app. It is not a navigation destination. A swipe down or the back gesture closes it.
+- Edge-to-edge display with real window insets. Do not hard-code the status bar and the gesture area sizes.
+
+## 10. Build and run (only on the remote builder)
+
+Never build on the laptop. Use `/home/nova/araeplay-build-lxc/remote-build-cat.sh` (see its header):
+
+```sh
+/home/nova/araeplay-build-lxc/remote-build-cat.sh sync
+/home/nova/araeplay-build-lxc/remote-build-cat.sh run 'cd android && ./gradlew --no-daemon assembleDebug'
+/home/nova/araeplay-build-lxc/remote-build-cat.sh fetch android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+- `fetch` copies the file to `/home/nova/araeplay-build-lxc/fetched/`. Then run `adb install -r` on the laptop (see MOBILE_TESTING.md).
+- Each remote command shall finish within about 9 minutes. For a longer job, start a `nohup` job and poll it.
+- The builder container needs: JDK 17 or newer, the Android SDK (platform `android-37.x`, build tools 37.0.0, NDK `30.0.16248370`),
+  `cargo-ndk` 4.1.2, and a persistent `GRADLE_USER_HOME` (for example `/work/.gradle`). Milestone 0 checks and installs them.
+  Set `ANDROID_HOME`, `ANDROID_NDK_HOME`, and `GRADLE_USER_HOME` in the command with `-e` or in the `run` string.
+- Use the Gradle wrapper with Gradle 9.9.2 (`gradle-wrapper.properties`). AGP 9.5.2 needs Gradle 9.6.0 or newer.
+- Signing: the APK for sideload needs a signature. Create a local keystore outside the repository. Never commit a keystore or a password.
+  Debug builds use the standard debug key.
+
+## 11. Target devices and GrapheneOS
+
+- Devices: Pixel 10 Pro and Pixel 6 Pro. Both have an arm64 CPU. Both run GrapheneOS. Check the Android version of each with
+  `adb shell getprop ro.build.version.sdk`. `minSdk` 36 needs Android 16 or newer.
+- GrapheneOS has no Google Play services. Rules for the dependencies:
+  - Do not add `play-services-*`, Firebase, `media3-datasource-cronet`, or the Google Cast framework.
+  - The POM files of `media3-exoplayer`, `media3-session`, `media3-common`, `media3-datasource`, and `media3-datasource-okhttp` 1.11.1 contain no Google Play services dependency.
+    The POM files of `coil-compose` and `coil-network-okhttp` 3.6.3 list OkHttp and Kotlin only.
+  - Test at milestone A1 and milestone A6 on a GrapheneOS device. Check the `dependencies` output for any `com.google.android.gms` entry.
+- Wireless debugging works as on AOSP (MOBILE_TESTING.md). This was not tested on GrapheneOS.
+
+## 12. Milestones for the implementation
+
+Do the milestones in this order. Each milestone is small. Each has a done test.
+Commit after each milestone (the main chat commits).
+
+| Id | Task | Done when |
+|---|---|---|
+| A0 | Builder check. Install or check JDK 17 or newer, the Android SDK, NDK r30, `cargo-ndk` 4.1.2, and the Gradle cache on the builder. Create the empty `android/` Gradle project with the versions of section 2 | `./gradlew --no-daemon assembleDebug` builds an APK on the builder. `tools/mobile/check-mobile-env.sh` passes on the laptop |
+| A1 | Skeleton with a Hello screen that calls the Rust core. Create the crates `araeplay-android` and `uniffi-bindgen`. Add the `buildRust` task. Show the core version string in a Compose screen | The APK installs on the emulator `araeplay-api37` and on a Pixel. The screen shows the version from Rust. `cargo test` of the workspace stays green |
+| A2 | Theme and navigation shell. `MaterialExpressiveTheme`, the three colour sources, light, dark, pure black, the bottom bar of 56 dp, the More menu, the empty screens, the pill placeholder. Add the feature that switches off the `cxx` bridge of `araeplay_theme` | Unit test of the contrast rule (4.5:1 for `primary` on `on-primary` and all text pairs) passes for all schemes. Screenshots match `docs/android/images/` in layout |
+| A3 | Sign in. The sign-in screen, the plain-HTTP card, the per-URL confirmation, `KeystoreSecretStore`, the local network permission flow, the core login call | Sign in works against `araeplay-fakeserver` on the emulator (MOBILE_TESTING.md, "Fake server bridge"). No password in the files of the app (check with `adb shell run-as`) |
+| A4 | Library browsing. Home with tiles and rows, Library, the list screens, the detail screens, Search | Instrumented tests list and scroll the fake server data. Paging works for 1000 items |
+| A5 | Player and queue. `ExoAudioPlayer`, the pill, the full-screen player, the expanded queue, the overflow sheet, the Queue screen, favourite and rating | An instrumented test plays a fake server stream. The play key and the pill keys change state. The queue edits reach the core |
+| A6 | Service and session. `PlaybackService`, the media notification, the Stop command, audio focus, continue after swipe-away | Manual check on a Pixel: playback continues with the screen off and after the swipe-away. The notification and the Stop command stop playback |
+| A7 | Settings. All screens of ANDROID_DESIGN.md section 7.11, DataStore, the live Home grid, the bottom bar editor, playback quality, cache | Changes in Settings show at once in Home and in the bar. Settings survive a restart |
+| A8 | Polish. TalkBack labels, touch targets of 48 dp, back handling, edge-to-edge, dark mode check against `images/dark/`, release signing, R8 rules | The check list in ANDROID_DESIGN.md section 10 is done. A release APK installs and runs on both Pixels |
+
+## 13. Testing on a device
+
+Read [MOBILE_TESTING.md](../../MOBILE_TESTING.md). It covers the environment check, the core boundary check,
+the headless emulator, the fake server bridge, and wireless debugging on a Pixel.
+
+## 14. Open points
+
+- The exact network behaviour of the cleartext rule with OkHttp and the Rust sockets: test at milestone A3.
+- The behaviour of the list of active apps (stop of the foreground service): test at milestone A6.
+- The class that gives the output device name and the output switcher: verify at milestone A5.
+- `ShortNavigationBar` with a custom height of 56 dp: check at milestone A2 whether the component allows it.
+- A later `SplitButton` in Compose Material3: check after each update.

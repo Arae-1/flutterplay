@@ -1,0 +1,443 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+# araeplay for Android: product and UX design
+
+This document defines what the Android app of araeplay looks like and how it behaves.
+A reader who builds the user interface shall find all decisions here.
+The technical decisions are in [ANDROID_ARCHITECTURE.md](ANDROID_ARCHITECTURE.md).
+
+Related files:
+
+- `images/`: renders of every screen (light mode). `images/dark/`: renders in dark mode.
+- `mockup/araeplay-android-mockup.html`: the interactive mockup. Open the file in a browser.
+  It needs no network, except for the font Roboto Flex. Use the controls at the top to change mode and colour scheme.
+
+How to read the images:
+
+- Each image shows a phone of 412 by 915 dp. The scale is 0.7913 pixels per dp.
+- The images show layout, order, and proportions. They do not show exact text sizes.
+  Use the Material 3 type roles (section 9) for text.
+- All names, covers, and server data in the images are invented.
+
+## 1. Scope of version 1
+
+Version 1 has the core features of Navidrome and no other features.
+
+In version 1:
+
+- Sign in with server URL, user name, and password. A plain-HTTP warning with a confirmation for each URL.
+- Home with shortcut tiles and album rows (recently played, frequently played, random).
+- Library: Artists, Albums, Songs, Genres, Playlists, Favourites.
+- Search.
+- Queue management.
+- Mini player (a floating pill) and full-screen player.
+- Detail screens for album, artist, and playlist.
+- Settings.
+
+Not in version 1. Do not build the user interface for these:
+
+- Lyrics.
+- Group playing.
+- Equalizer.
+- ReplayGain and crossfade.
+- Download and offline UI.
+- Scrobble UI.
+- Radio, bookmarks, and any feature that Navidrome does not have.
+
+## 2. Platform and distribution
+
+- Phone only. No tablet, foldable, TV, or Wear layout.
+- Light, dark, and system modes. An optional pure black background in dark mode.
+- Minimum SDK 36 (Android 16). Target the newest stable SDK (37 on 2026-11-25).
+- Distribution: sideload only. No store listing and no update service.
+- Application ID: `local.arae.araeplay`.
+- Target devices: Pixel 10 Pro and Pixel 6 Pro, both with GrapheneOS.
+  The app shall not need Google Play services or any other Google service.
+- The look is native Material 3 Expressive. The app does not copy the look of the desktop app.
+
+## 3. Rules for the text in the user interface
+
+- Do not write marketing text. A utility does its task and nothing more.
+- Do not show permanent text that explains an element that a user needs to know only once.
+- Use a tooltip only when an icon alone is not clear.
+- Use short labels. Use the same word for the same thing in all screens.
+- An error message says what went wrong and what the user can do.
+
+## 4. Numbers (dp)
+
+These numbers come from the mockup. The mockup is drawn for a phone of 412 by 915 dp.
+Use real window insets for the status bar and the gesture area. The values of 24 dp are only the typical values.
+
+| Item | Value |
+|---|---|
+| Reference phone | 412 by 915 dp |
+| Status bar (typical) | 24 dp |
+| Gesture area (typical) | 24 dp |
+| Bottom bar height | 56 dp |
+| Mini player pill height | 56 dp |
+| Mini player pill: gap above the bottom bar | 8 dp |
+| Mini player pill: side margin | 8 dp (width 396 dp on a 412 dp phone) |
+| Mini player pill: corner radius | 20 dp (not fully round) |
+| Mini player pill: cover | 40 dp square, inset 8 dp from the left, top, and bottom edge, 12 dp corner radius (20 dp minus 8 dp) |
+| Mini player pill: key centres | 44 dp apart |
+| Mini player pill: hit area of a key | 48 dp wide (overlap of 4 dp with the next key) |
+| Mini player pill: icon size | 24 dp |
+| Mini player pill: play key | 40 dp filled shape, 14 dp corner radius |
+| Mini player pill: progress fill | full pill height (56 dp), from the left edge, right end with a 4 dp corner radius |
+| Mini player pill: title block width | about 154 dp (pill 396 dp, minus 8 dp left padding, cover 40 dp, gap 12 dp, four keys of 44 dp, 6 dp right padding) |
+| List bottom padding | 66 dp (the pill covers 64 dp of the list end) |
+| Content area in the layout | 915 - 24 - 24 - 56 = 811 dp |
+| Content area clear of the pill | 747 dp |
+| Player top bar | 48 dp |
+| Player cover | square, up to 372 dp wide, 20 dp corner radius |
+| Player side margin | 20 dp on the left and on the right (cover and panel) |
+| Player panel | top corners 44 dp. Padding: 26 dp top, 20 dp sides, 14 dp bottom |
+| Player progress line (full-screen player only) | 30 dp high, stroke 6 dp, wave length 30 dp, wave height about 4 dp |
+| Player five-button cluster | quiet keys 50 dp, round previous and next 66 dp, play key 131 by 81 dp |
+| Player chip | 32 dp high, 8 dp gap |
+| Expanded player cover | 104 dp square, 16 dp corner radius |
+| Screen side margin (lists, tiles) | 24 dp |
+| Tile (Home and Library) | 108 dp high, 12 dp gap, 20 dp corner radius |
+| Album cover in a row | about 164 dp square, 20 dp corner radius |
+| Settings card | corner radius 24 dp on the first and last card, 8 dp between |
+| Touch target | 48 dp at least. Use the pill rule above only for the pill keys |
+
+Values that the table does not give come from the default values of Material 3 components.
+
+## 5. Navigation
+
+![Bottom bar and mini player pill](images/bottom-bar-and-pill.png)
+
+### 5.1 Bottom bar
+
+- Height 56 dp. The bar shows the tabs that the user chooses and a More button at the right end.
+- The active tab shows its icon and its label in a pill (secondary container colour).
+  The other tabs show their icons only.
+- Default tabs: Home, Library, Search, Queue.
+- The More button opens a menu with the hidden tabs. Default content: Playlists, Favourites, Settings.
+- The user can choose which tabs show and the order of the tabs (section 7.11).
+  The bar shows 2 to 4 tabs. The More button shows when at least one tab is hidden.
+- The bar uses the colour `surface-container`.
+- Every screen of the five main tabs shows the bottom bar. A detail screen (for example an album) keeps the bar.
+  The full-screen player and the settings sub-screens do not show the bar and the pill.
+
+### 5.2 Mini player pill
+
+- A floating pill with a soft shadow. It floats 8 dp above the bottom bar. It shows only when a song is loaded.
+  The pill is 56 dp high and has a corner radius of 20 dp. The corners are concentric: inner radius equals outer radius minus inset
+  (the cover is inset 8 dp, so its radius is 12 dp).
+- Content from left to right: cover, title and artist (one line each, they truncate at the end),
+  previous, play or pause, next, favourite (a heart). The heart is at the right end.
+- The pill has no queue button and no stop button.
+- Key centres are 44 dp apart. Each key has a hit area of 48 dp. The hit areas overlap by 4 dp.
+- The play key is a filled shape (colours `primary` and `on-primary`). The other icons use `on-surface-variant`.
+- Progress is the fill of the pill background (see section 5.3). The pill has no separate progress line and no wave.
+  The setting "Progress fill" can turn the fill off.
+- A tap on the pill (outside the keys) opens the full-screen player. A swipe up on the pill does the same.
+- The pill covers the last 64 dp of a list. Each list has a bottom padding of 66 dp so that the last item scrolls clear.
+- The content area numbers are in the table of section 4.
+
+### 5.3 Progress fill of the pill
+
+The pill shows playback progress by filling its background from the left edge. This is display only.
+A tap anywhere on the pill (outside the keys) opens the full-screen player. The user seeks only in the full-screen player.
+
+- Track: the pill surface, colour `surface-container-high`.
+- Fill: the colour `primary` at 30 percent over the track in light mode, and at 25 percent over the track in dark mode.
+  In Compose: `primary.copy(alpha = 0.30f).compositeOver(surfaceContainerHigh)` (light) and `alpha = 0.25f` (dark).
+  This is a tonal colour of the active colour scheme, so it follows all three colour sources.
+- The fill spans the full height of the pill (56 dp). It starts at the left edge and ends at `progress * pill width`.
+  Clip the fill to the shape of the pill (corner radius 20 dp). The left end then follows the pill corners, behind the cover.
+  At 0 percent the fill is not visible. At 100 percent the fill covers the whole pill and the pill shape clips its corners.
+  The right end of the fill is a straight edge with a corner radius of 4 dp. A fully rounded end looks like a second pill inside the pill.
+- Draw order from bottom to top: track, fill, cover, title and artist, the four keys.
+  The cover, the text, and the keys draw above the fill.
+- All text and icons on the pill use the colour `on-surface`, on the track and on the fill. The play key keeps its filled shape
+  (colours `primary` and `on-primary`).
+- The fill moves with the playback position. Update it at most 4 times each second. Draw it with a draw modifier
+  (`drawBehind`), not with a recomposition of the pill.
+- The setting "Progress fill" (Settings, Bottom bar) turns the fill off. Then the pill shows the track colour only.
+
+Contrast numbers (WCAG, computed for the tones of the mockup; the minimum over the two modes is in the last column):
+
+| Colour source | Mode | Text on track | Text on fill | Play key shape vs fill | Play key shape vs track | `on-primary` on `primary` |
+|---|---|---|---|---|---|---|
+| Seed colour | light | 13.89 | 8.05 | 5.22 | 9.02 | 11.64 |
+| Seed colour | dark | 11.37 | 6.80 | 4.12 | 6.89 | 7.43 |
+| Wallpaper | light | 13.95 | 9.42 | 3.12 | 4.62 | 5.66 |
+| Wallpaper | dark | 11.11 | 5.56 | 5.28 | 10.55 | 7.01 |
+| Album art | light | 13.93 | 8.69 | 4.05 | 6.50 | 8.19 |
+| Album art | dark | 11.26 | 6.20 | 4.67 | 8.48 | 7.60 |
+
+- Every text ratio is 5.56 or higher (the rule is 4.5). The play key shape is at least 3.12 against the fill (the rule for
+  shapes is 3.0). The weakest case is the wallpaper colour in light mode. The key also keeps its filled shape and its
+  icon (`on-primary` on `primary`, at least 5.66), so it stays easy to see over the fill.
+- The fill differs from the track by a luminance ratio of 1.48 to 2.00 and by its tint. Test these numbers again for every new
+  colour scheme that the app builds. If a ratio fails, lower the alpha of the fill until all ratios pass.
+
+## 6. Colour and theme
+
+- The user can choose one of three colour sources:
+  1. Wallpaper: the dynamic colour of the system.
+  2. Seed colour: six preset colours and one custom colour (a colour picker with a hue slider and a hex field).
+  3. Album art: the colours follow the cover of the song that plays now. The scheme changes with the song.
+- The user can choose light, dark, or system mode. In dark mode the user can turn on a pure black background.
+- The app builds the Material 3 colour roles from the source colour (primary, secondary, tertiary, the surface containers, and the error colours).
+- Contrast rule: every text and icon on its background shall have a contrast ratio of 4.5:1 or higher (WCAG).
+  The play key (colour `on-primary` on `primary`) shall meet this ratio in light mode, in dark mode, and for all three colour sources.
+  Test this pair for every new scheme that the app builds. If the pair fails, darken or lighten `primary` until it passes.
+- The images show the seed colour violet and the wallpaper colour green.
+  The mockup also has an album-art scheme (orange). Use the three colour sources of the mockup controls as test cases.
+
+## 7. Screens
+
+### 7.1 Sign in
+
+![Sign in](images/sign-in.png)
+
+- Fields: Server address, User name, Password. The password field has a toggle to show the text.
+- A button "Sign in" fills the width. It is disabled while a field is empty.
+- If the address starts with `http://`, a warning card shows: "Connection is not encrypted. This address uses HTTP.
+  Your password travels as plain text." The card has a check box "Connect anyway".
+  The button stays disabled until the user checks the box.
+- The app stores the confirmation for that address (scheme, host, and port). The app asks again when the address changes.
+  The user can remove the confirmation in Settings, Server.
+- An address that starts with `https://` shows no warning.
+- When the address is on the local network, the system asks for the permission "Nearby devices" (local network access)
+  before the first connection. If the user refuses, an error tells the user to allow it in the app settings.
+- The app checks the server and the login (ping and authentication). Errors show under the fields:
+  wrong user or password, server not reachable, certificate not trusted.
+- On success the app shows Home. The password goes to the secret store (see ANDROID_ARCHITECTURE.md).
+
+### 7.2 Home
+
+![Home](images/home.png)
+
+- Top row: icons for Search, Settings, and the account (the server and the user). Under it the title "Home".
+- A grid of shortcut tiles. Each tile has an icon and a label. Default tiles: Albums, Artists, Songs, Playlists, Favourites, Random.
+  The user can turn tiles on and off and set 2, 3, or 4 columns (section 7.11).
+- Under the grid: the sections "Recently played", "Frequently played", and "Random albums". Each section has a title,
+  a text button "See all", and a horizontal row of album covers (cover, album name, artist).
+  The user can turn each section off (section 7.11).
+- A pull down refreshes all sections.
+- A tile opens the list that its name says. "Random" opens a list of random albums with a refresh button.
+  "Recently played" opens the list of recently played albums.
+
+### 7.3 Library
+
+![Library](images/library.png)
+
+- The title "Library". The grid shows all 8 tiles: Albums, Artists, Songs, Genres, Playlists, Favourites, Recently played, Random.
+  This screen ignores the tile choice of the Home grid.
+- Under the grid: a row "Recently added" with newly added albums.
+- The image shows the More menu open. The menu shows when the user taps the More button.
+
+### 7.4 List screen (example: Artists)
+
+![Artists](images/artists.png)
+
+- Top row: back arrow, then a sort icon and a search icon at the right. Under it the title and the count ("86 artists").
+- The list has letter headers. A row has a cover (rounded, 12 dp), a name, and a second line ("2 albums").
+- Albums, Songs, Genres, Playlists, and Favourites use the same structure. Albums use a grid of covers (2 columns).
+  Songs show a song row (cover, title, artist, duration, a more button).
+  Favourites show three sections (Artists, Albums, Songs) in the same order as Navidrome.
+
+### 7.5 Search
+
+![Search](images/search.png)
+
+- A search bar with a back arrow and a clear button. The keyboard opens when the screen opens.
+- Filter chips: All, Artists, Albums, Songs. The filter chip All is on at first.
+- The result list: a card with the best artist, then the sections Albums and Songs.
+- The search starts 300 ms after the last key press. The server answers (search3).
+
+### 7.6 Album, artist, and playlist detail
+
+![Album](images/album.png)
+
+Album:
+
+- A large cover at the top with rounded bottom corners. A back button and a more button lie on the cover.
+- Title (large), then a line: artist, year, number of songs, duration.
+- Action row: a split button "Play" (the arrow opens: Play next, Add to queue), a shuffle toggle, a favourite toggle, a more button.
+- Song list: a number (or the equaliser mark for the song that plays now), title, duration, and a more button.
+  The song that plays now has the colour `primary-container`. Multi-disc albums show a header for each disc.
+- The more menu of a song: Play next, Add to queue, Add to playlist, Favourite, Go to artist.
+
+Artist and playlist detail use the Album layout. The mockup has no image for them.
+
+- Artist: the artist image on top, then the line "N albums". The action row has Play and Shuffle.
+  Under it: a grid of albums (2 columns). Under it: "Top songs" when the server has data.
+- Playlist: the cover (a mosaic of 4 covers or the playlist cover), the name, the owner, the number of songs, the duration.
+  The action row has Play, Shuffle, and the more menu (Rename, Delete). The user can remove a song with the more menu of the song.
+  The user can reorder songs by drag.
+- A playlist is created in the list Playlists with a button "+" and from the menu "Add to playlist" ("New playlist").
+
+### 7.7 Queue
+
+![Queue](images/queue.png)
+
+- Title "Queue" and a text button "Clear" at the right.
+- A line "Playing from Glass Orchard, 9 songs left".
+- A button group with "Shuffle" and "Save" (save the queue as a playlist).
+- "Now playing": the current song on the colour `primary-container`.
+- "Up next": a list. Each row has a drag handle, a cover, title, artist, duration, and a remove button.
+  The user drags the handle to reorder. A tap on a row plays that song.
+- The queue persists on the server (Subsonic play queue) and locally.
+
+### 7.8 Full-screen player
+
+![Player](images/player-light-seed.png)
+
+Open the player with a tap on the pill. The player covers the whole screen. It has no bottom bar and no pill.
+
+Top bar (48 dp):
+
+- Left: a button to collapse the player (chevron down). It returns to the pill.
+- Centre: the text "album name, year" (for example "Glass Orchard 2023"), in the colour `primary`. The text is a label only.
+- Right: the overflow button (three dots). It opens the overflow sheet (section 7.10).
+
+Cover zone:
+
+- The cover is a square with a corner radius of 20 dp. It is up to 372 dp wide.
+  It keeps a margin of 20 dp on the left and on the right. It has no overlap with the panel.
+- The cover is centred in the space between the top bar and the panel. The cover has no unusual shape.
+
+Panel (a tonal panel, colour `surface-container-high`, rounded top corners). From top to bottom:
+
+1. Title row. The title is large (one line). The heart (favourite) is at the right end of the same row.
+2. One line with the artist and the album, both as links. The artist link opens the artist. The album link opens the album.
+3. Wavy progress with the elapsed time at the left and the remaining time at the right (with a minus sign).
+   The user drags on the line to seek. The line is wavy while the song plays and flat while it is paused.
+4. The five-button cluster in one row: shuffle, previous (round), play or pause (a wide pill), next (round), repeat.
+   Shuffle and repeat are quiet icon buttons. They show the active state with the colour `primary`.
+5. A chip row that scrolls to the side. The right end fades out. The chips from left to right:
+   - Format, for example "FLAC 16-bit 44.1 kHz" or "MP3 320 kbps". A transcoded stream shows the delivered format
+     and a note, for example "Opus 128 kbps (transcoded)", in the colour `tertiary-container`.
+   - Queue position, for example "4 of 12", with a queue icon. A tap opens the queue (the expanded panel, see below).
+   - Output device, for example "Pixel Buds Pro". A tap opens the output picker of the system.
+   - Playback speed, for example "1.0x". A tap opens a list of speeds (0.5x up to 2.0x).
+   - Sleep timer, for example "Sleep off". A tap opens a list of times.
+   A chip that has no data (for example the format of an unknown song) does not show.
+
+There is no "next song" row. There is no rating row on the face of the player.
+
+Expanded state:
+
+![Expanded player](images/player-expanded-queue.png)
+
+- A swipe up on the panel (or a tap on the queue position chip) expands the panel. The cover shrinks to 104 dp,
+  and the title, the links, and the heart move to its right. The panel shows a drag handle at the top.
+- The panel keeps the progress, the cluster, and the chip row. Under them it shows the full queue list.
+  The current song has the colour `primary-container`. A tap on a song plays it.
+  The user edits the order of the queue in the Queue screen.
+- A swipe down on the panel returns to the normal state. A swipe down on the cover zone closes the player.
+
+Wallpaper colours:
+
+![Player with wallpaper colours](images/player-light-wallpaper.png)
+
+Dark mode:
+
+![Player in dark mode](images/dark/player.png)
+
+### 7.9 Audio behaviour that the screens show
+
+- The player continues when the screen is off and after the user swipes the app away from the recent apps
+  (see ANDROID_ARCHITECTURE.md, section 6.2). The user stops playback with the media notification or with the list of active apps.
+- The next song starts without a gap when the format allows it (gapless).
+
+### 7.10 Overflow sheet of the player
+
+![Overflow sheet](images/player-overflow-sheet.png)
+
+A bottom sheet opens from the overflow button. Rows from top to bottom:
+
+- Song name and artist (a header line).
+- Favourite (a heart, on or off).
+- Rating: five stars. A tap on a star sets the rating. A tap on the active star clears it. Rating appears only here.
+- Shuffle (a switch).
+- Repeat (value: Off, All, One. A tap changes the value).
+- Add to playlist (opens the playlist picker).
+- Go to album.
+- Go to artist.
+
+### 7.11 Settings
+
+![Settings](images/settings-root.png)
+
+The root list has these cards, in this order: Appearance, Now playing, Bottom bar, Home grid, Playback, Data and storage,
+Server. After a gap: About. Each card has a round icon, a title, and one line of text. A back arrow is at the top left.
+
+Appearance:
+
+![Appearance](images/settings-appearance.png)
+
+- Mode: a button group (System, Light, Dark).
+- Colour source: Wallpaper, Seed colour (with six preset swatches and one custom colour swatch), Album art.
+  The selected source has the colour `primary-container`. The selected swatch shows a check mark.
+- Preview: a strip of six colours (primary, primary container, secondary container, tertiary container, two surface containers).
+- Pure black background: a switch. It works in dark mode only.
+
+Bottom bar:
+
+![Bottom bar](images/settings-bottom-bar.png)
+
+- A list of the tabs (Home, Library, Search, Queue, Playlists, Favourites, Settings). Each row has a drag handle, an icon, a name,
+  and a switch. The user drags to set the order. The switches set which tabs show in the bar (2 to 4).
+  The hidden tabs go to the More menu in the same order.
+- Mini player: the switch "Progress fill".
+
+Home grid:
+
+![Home grid](images/settings-home-grid.png)
+
+- Columns: a button group (2, 3, 4).
+- Tiles: the 8 tiles. Each row has a drag handle, an icon, a name, and a switch. The user drags to set the order.
+- Sections: Recently played, Frequently played, Random albums. Each row has a drag handle and a switch.
+- Every change shows on the Home screen at once.
+
+Now playing (not drawn): switches for the chips of the player (format, output device, speed, sleep timer).
+The queue position chip cannot be turned off.
+
+Playback (not drawn): maximum streaming bit rate (Original, 320, 256, 192, 128, 96 kbps) and the transcode format
+(Server default, MP3, Opus). The default is Original.
+
+Data and storage (not drawn): cache size limit, the size that the cache uses now, and a button "Clear cache".
+
+Server (not drawn): the server address, the user name, the confirmation of plain HTTP for this address (with a button to remove it),
+and a button "Sign out". Sign out removes the password from the secret store.
+
+About (not drawn): version, licence (GPL-3.0-or-later), and the licences of the libraries.
+
+### 7.12 Dark mode
+
+These images show the dark mode (seed colour):
+
+![Home dark](images/dark/home.png) ![Library dark](images/dark/library.png) ![Queue dark](images/dark/queue.png)
+![Search dark](images/dark/search.png) ![Expanded player dark](images/dark/player-expanded-queue.png) ![Settings dark](images/dark/settings-root.png)
+
+## 8. Shapes and motion
+
+- Use the Material 3 Expressive shapes and motion scheme. The cover of the player is a plain rounded square.
+  Do not use unusual shapes for covers.
+- Playback progress in the full-screen player uses the wavy progress indicator. The shape of the pill keys follows the Material shape scheme.
+- Loading states use the Material loading indicator. A refresh uses the pull-to-refresh indicator.
+- Respect the system setting that removes animations.
+
+## 9. Type
+
+Use the Material 3 type roles and the font Roboto Flex (the system font has the same family on Pixel devices).
+
+| Use | Role |
+|---|---|
+| Screen title (Home, Library) | `headlineMedium`, regular weight |
+| Player title | `headlineMedium`, bold, width axis 112 |
+| Section title | `titleLarge` |
+| List title | `bodyLarge` |
+| Second line, meta line | `bodyMedium`, colour `on-surface-variant` |
+| Chip text, labels | `labelMedium` |
+
+## 10. Check list
+
+Compare each screen with the image of the same name in `images/`. The order of the elements, the number of keys,
+and the position of the heart shall match. Pixel values can differ with the density of the phone.
