@@ -5,6 +5,8 @@
 #include "araeplay_desktop/src/tray.cxxqt.h"
 #include "ui/shim/windowactions.h"
 
+#include <QIcon>
+#include <QImage>
 #include <QObject>
 #include <QWindow>
 
@@ -53,5 +55,26 @@ void hideTrayWindow(QWindow *window)
     if (window) {
         window->hide();
     }
+}
+
+QByteArray trayIconArgb(const QString &name, int size)
+{
+    const QIcon icon = QIcon::fromTheme(name);
+    if (icon.isNull() || size <= 0) {
+        return {};
+    }
+    const QImage image = icon.pixmap(size).toImage().convertToFormat(QImage::Format_ARGB32).scaled(size, size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    QByteArray bytes;
+    bytes.reserve(size * size * 4);
+    for (int y = 0; y < size; ++y) {
+        const auto *line = reinterpret_cast<const QRgb *>(image.constScanLine(y));
+        for (int x = 0; x < size; ++x) {
+            bytes.append(static_cast<char>(qAlpha(line[x])));
+            bytes.append(static_cast<char>(qRed(line[x])));
+            bytes.append(static_cast<char>(qGreen(line[x])));
+            bytes.append(static_cast<char>(qBlue(line[x])));
+        }
+    }
+    return bytes;
 }
 } // namespace Araeplay::Shim

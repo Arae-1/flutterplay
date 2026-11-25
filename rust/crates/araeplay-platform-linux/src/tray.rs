@@ -5,12 +5,14 @@
 //! The behavior is the behavior of `KdeTrayItem` and `TrayIcon` in the C++ application:
 //!
 //! * The item has the category `ApplicationStatus` and the status `Active` for the whole run.
-//!   So the tray never hides it. The icon is a name of the icon theme (no pixmap).
+//!   So the tray never hides it. The icon is a name of the icon theme or, when the config has pixmaps, the pixmaps.
+//!   A host looks up a name in its own icon theme. It does not find the icon of an application that is not installed
+//!   in the system (an AppImage). So the caller gives pixmaps and an empty name for such an icon.
 //! * The tray is available when the bus has the service `org.kde.StatusNotifierWatcher`.
 //!   The item follows the service. It registers again when the service comes back.
 //! * A click sends `ActivateRequested`. A middle click sends `SecondaryActivateRequested`.
 //!   A vertical scroll sends `ScrollRequested`. A horizontal scroll sends nothing.
-//! * The tool tip has the icon name, the title, and the subtitle.
+//! * The tool tip has the icon (name and pixmaps of the config), the title, and the subtitle.
 //!
 //! The crate takes the connection from the caller. So the caller decides the bus.
 //! The text of the menu and the tool tip comes from the caller.
@@ -52,8 +54,11 @@ pub struct TrayConfig {
     pub app_id: String,
     /// The name that the tray shows when the tool tip is empty (the `Title` property).
     pub title: String,
-    /// The name of the icon of the icon theme.
+    /// The name of the icon of the icon theme. An empty name means that the icon is in `icon_pixmaps`.
     pub icon_name: String,
+    /// The icon as pixmaps: the width, the height, and the bytes in the order alpha, red, green, blue (the format of the
+    /// specification). The list can have more than one size.
+    pub icon_pixmaps: Vec<(i32, i32, Vec<u8>)>,
 }
 
 /// The state that the D-Bus objects and the owner share.
@@ -142,7 +147,7 @@ impl Item {
 
     #[zbus(property)]
     fn icon_pixmap(&self) -> Vec<(i32, i32, Vec<u8>)> {
-        Vec::new()
+        self.config.icon_pixmaps.clone()
     }
 
     #[zbus(property)]
@@ -173,7 +178,12 @@ impl Item {
     #[zbus(property)]
     fn tool_tip(&self) -> ToolTip {
         let (title, subtitle) = lock(&self.shared).tooltip.clone();
-        (self.config.icon_name.clone(), Vec::new(), title, subtitle)
+        (
+            self.config.icon_name.clone(),
+            self.config.icon_pixmaps.clone(),
+            title,
+            subtitle,
+        )
     }
 
     /// False: a click activates the item, and the menu comes from a click with the right button.

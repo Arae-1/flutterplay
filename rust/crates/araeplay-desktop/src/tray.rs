@@ -26,6 +26,8 @@ pub(crate) mod ffi {
         type QString = cxx_qt_lib::QString;
         include!("cxx-qt-lib/qstringlist.h");
         type QStringList = cxx_qt_lib::QStringList;
+        include!("cxx-qt-lib/qbytearray.h");
+        type QByteArray = cxx_qt_lib::QByteArray;
         include!(<QtGui/QWindow>);
         type QWindow;
         include!("araeplay_desktop/src/playback_controller.cxxqt.h");
@@ -75,6 +77,8 @@ pub(crate) mod ffi {
         unsafe fn showTrayWindow(window: *mut QWindow);
         #[rust_name = "hide_tray_window"]
         unsafe fn hideTrayWindow(window: *mut QWindow);
+        #[rust_name = "tray_icon_argb"]
+        fn trayIconArgb(name: &QString, size: i32) -> QByteArray;
     }
 
     #[namespace = "Araeplay::Rust"]
@@ -276,11 +280,34 @@ impl TrayTexts for QtTrayTexts {
     }
 }
 
+/// The name of the icon of the application in the icon theme.
+const ICON_NAME: &str = "local.arae.araeplay";
+/// The sizes of the pixmaps of the tray icon, in pixels.
+const ICON_SIZES: [i32; 3] = [22, 32, 64];
+
+/// The tray host looks up an icon name in its own icon theme. It does not find the icon of an application that is not
+/// installed in the system (an AppImage). So the tray sends the icon as pixmaps, drawn from the theme of this process.
+/// The name goes out only when this process has no icon in its theme.
+/// Call it on the Qt thread, because Qt draws the icon.
 fn tray_config() -> TrayConfig {
+    let icon_pixmaps: Vec<(i32, i32, Vec<u8>)> = ICON_SIZES
+        .iter()
+        .filter_map(|&size| {
+            let bytes = ffi::tray_icon_argb(&QString::from(ICON_NAME), size);
+            let argb = bytes.as_slice();
+            (argb.len() == (size * size * 4) as usize).then(|| (size, size, argb.to_vec()))
+        })
+        .collect();
+    let icon_name = if icon_pixmaps.is_empty() {
+        ICON_NAME.to_owned()
+    } else {
+        String::new()
+    };
     TrayConfig {
         app_id: "araeplay".to_owned(),
         title: "araeplay".to_owned(),
-        icon_name: "local.arae.araeplay".to_owned(),
+        icon_name,
+        icon_pixmaps,
     }
 }
 
@@ -430,12 +457,13 @@ impl TrayIcon {
             return true;
         }
         let handle = tray_runtime_handle();
+        let config = tray_config();
         let started = handle.block_on(async move {
             let connection = match address {
                 Some(addr) => zbus::connection::Builder::address(addr).build().await?,
                 None => zbus::Connection::session().await?,
             };
-            SniTray::start(connection, tray_config()).await
+            SniTray::start(connection, config).await
         });
         match started {
             Ok(sni) => {

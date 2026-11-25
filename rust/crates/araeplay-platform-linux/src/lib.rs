@@ -5,6 +5,7 @@
 //! The caller passes the application name and the service name. So the crate has no fixed names.
 
 pub mod discovery;
+pub mod icon;
 pub mod mpris;
 pub mod notify;
 pub mod paths;

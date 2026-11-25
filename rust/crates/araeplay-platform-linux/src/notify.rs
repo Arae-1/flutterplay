@@ -10,7 +10,8 @@
 //!   When the daemon closes a notification for any reason, the service forgets the id.
 //!   The next notification is new.
 //! - The urgency is low for song and group information, and normal for the two error kinds.
-//! - The icon is `dialog-error` for the error kinds and `local.arae.araeplay` for the rest.
+//! - The icon is `dialog-error` for the error kinds. For the rest it is the file URL of the icon of the application when
+//!   the data directories have it (see `icon`), else the name `local.arae.araeplay`.
 //! - The cover goes out as the hint `image-path` (a `file:` URL).
 //!   The service writes the encoded bytes to a file in the image directory.
 //!   It removes the file when the notification is replaced or closed.
@@ -26,6 +27,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+use crate::icon;
 use araeplay_platform::{Notification, NotificationKind, Notifier};
 use futures_util::StreamExt;
 use tokio::sync::mpsc;
@@ -247,9 +249,10 @@ async fn send(
         notification.body.clone()
     };
     let icon = if is_error(notification.kind) {
-        ERROR_ICON
+        ERROR_ICON.to_owned()
     } else {
-        APP_ICON
+        let dirs = icon::data_dirs(&|name| std::env::var(name).ok());
+        icon::icon_reference(APP_ICON, &dirs)
     };
     let actions: Vec<&str> = Vec::new();
     let result = proxy
@@ -258,7 +261,7 @@ async fn send(
             &(
                 config.app_name.as_str(),
                 replaces,
-                icon,
+                icon.as_str(),
                 notification.title.as_str(),
                 body.as_str(),
                 actions,

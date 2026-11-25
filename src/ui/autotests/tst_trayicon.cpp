@@ -9,6 +9,7 @@
 #include "araeplay_desktop/src/testing.cxx.h"
 #include "araeplay_desktop/src/tray.cxxqt.h"
 #include "ui/shim/recordsdata.h"
+#include "ui/shim/traywindow.h"
 #include "testing/fakenavidrome.h"
 #include "testing/metaobjectdump.h"
 #include "ui/shim/closetotray.h"
@@ -21,6 +22,8 @@
 #include <QDir>
 #include <QFile>
 #include <QGuiApplication>
+#include <QIcon>
+#include <QImage>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
@@ -157,6 +160,31 @@ private:
     }
 
 private Q_SLOTS:
+    /// The pixmap of the tray icon has the order alpha, red, green, blue and the size that the host asked for.
+    void theIconPixmapIsArgbAtTheAskedSize()
+    {
+        QTemporaryDir icons;
+        QVERIFY(icons.isValid());
+        QImage image(8, 8, QImage::Format_ARGB32);
+        image.fill(qRgba(10, 20, 30, 200));
+        QVERIFY(image.save(icons.filePath(u"trayicontest.png"_s)));
+        QIcon::setFallbackSearchPaths({icons.path()});
+
+        const QByteArray bytes = Araeplay::Shim::trayIconArgb(u"trayicontest"_s, 4);
+        QCOMPARE(bytes.size(), 4 * 4 * 4);
+        // Qt draws with premultiplied alpha, so a color can differ by one step after the conversion.
+        const auto near = [&bytes](int index, int expected) {
+            return qAbs(static_cast<quint8>(bytes[index]) - expected) <= 2;
+        };
+        for (int pixel = 0; pixel < 16; ++pixel) {
+            QVERIFY(near(pixel * 4 + 0, 200));
+            QVERIFY(near(pixel * 4 + 1, 10));
+            QVERIFY(near(pixel * 4 + 2, 20));
+            QVERIFY(near(pixel * 4 + 3, 30));
+        }
+        QVERIFY(Araeplay::Shim::trayIconArgb(u"no-such-icon-name"_s, 4).isEmpty());
+    }
+
     void initTestCase()
     {
         std::setlocale(LC_NUMERIC, "C");

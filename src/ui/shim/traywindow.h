@@ -4,6 +4,9 @@
 // Window tracking helpers for the Rust object TrayIcon (rust/crates/araeplay-desktop/src/tray.rs).
 // This shim holds no logic. The crate araeplay_desktop compiles traywindow.cpp because it calls methods on Araeplay::Rust::TrayIcon.
 
+#include <QByteArray>
+#include <QString>
+
 class QWindow;
 
 namespace Araeplay::Rust
@@ -28,4 +31,8 @@ void showTrayWindow(QWindow *window);
 
 /// Hide `window` when `window` is non-null.
 void hideTrayWindow(QWindow *window);
+
+/// Draw the icon `name` of the icon theme at `size` by `size` pixels. Return the bytes in the order alpha, red, green, blue
+/// (the pixmap format of the StatusNotifierItem specification). Return an empty array when the theme has no such icon.
+QByteArray trayIconArgb(const QString &name, int size);
 } // namespace Araeplay::Shim

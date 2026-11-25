@@ -52,6 +52,7 @@ fn config() -> TrayConfig {
         app_id: "araeplay".to_owned(),
         title: "araeplay".to_owned(),
         icon_name: CONFIG_ICON.to_owned(),
+        icon_pixmaps: Vec::new(),
     }
 }
 
@@ -469,4 +470,45 @@ async fn a_click_on_an_enabled_menu_item_sends_its_identifier() {
         TrayEvent::MenuTriggered("quit".to_owned())
     );
     assert!(setup.events.try_recv().is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_icon_of_pixmaps_has_no_name_and_the_tool_tip_has_the_same_pixmaps() {
+    type Pixmaps = Vec<(i32, i32, Vec<u8>)>;
+    type ToolTip = (String, Pixmaps, String, String);
+    let pixmaps: Pixmaps = vec![(1, 2, vec![255, 1, 2, 3, 255, 4, 5, 6])];
+    let bus = Bus::start();
+    let registered = Arc::new(Mutex::new(Vec::new()));
+    let watcher = bus.connect().await;
+    watcher
+        .object_server()
+        .at(WATCHER_PATH, FakeWatcher(Arc::clone(&registered)))
+        .await
+        .unwrap();
+    watcher.request_name(WATCHER_SERVICE).await.unwrap();
+    let config = TrayConfig {
+        icon_name: String::new(),
+        icon_pixmaps: pixmaps.clone(),
+        ..config()
+    };
+    let tray = SniTray::start(bus.connect().await, config).await.unwrap();
+    let service = eventually(|| registered.lock().unwrap().first().cloned()).await;
+    let host = bus.connect().await;
+    let item: Proxy<'_> = zbus::proxy::Builder::new(&host)
+        .destination(service)
+        .path(ITEM_PATH)
+        .interface(ITEM_INTERFACE)
+        .cache_properties(CacheProperties::No)
+        .build()
+        .await
+        .unwrap();
+    assert_eq!(item.get_property::<String>("IconName").await.unwrap(), "");
+    assert_eq!(
+        item.get_property::<Pixmaps>("IconPixmap").await.unwrap(),
+        pixmaps
+    );
+    let tip = item.get_property::<ToolTip>("ToolTip").await.unwrap();
+    assert_eq!((tip.0.as_str(), tip.1), ("", pixmaps));
+    drop(tray);
+    drop(watcher);
 }
