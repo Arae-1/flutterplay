@@ -6,7 +6,7 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import local.arae.araeplay.app
 
-/// The module of the side panel with the play queue: a header with the menu for sharing the queue and the switch for the clock times, the list, and a footer with the time that is left.
+/// The module of the side panel with the play queue: a header with the menu for sharing the queue, the button that clears the queue, and the switch for the clock times, the list, and a footer with the time that is left.
 PanelModule {
     moduleId: "queue"
     title: i18nc("@title:tab side panel", "Queue")
@@ -124,6 +124,18 @@ PanelModule {
                             onTriggered: importDialog.open()
                         }
                     }
+                }
+                QQC2.ToolButton {
+                    objectName: "queueClearButton"
+                    icon.name: "edit-clear-all"
+                    display: QQC2.AbstractButton.IconOnly
+                    // A member cannot change the queue of a group in which the host controls.
+                    enabled: Player.queue.count > 0 && Player.group.canControl
+                    text: i18nc("@action:button", "Clear the queue")
+                    QQC2.ToolTip.text: text
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                    onClicked: Player.group.inGroup ? Player.group.clear() : Player.queue.clear()
                 }
                 QQC2.ToolButton {
                     objectName: "queueClockToggle"

@@ -578,6 +578,30 @@ private Q_SLOTS:
         save(fixture.window, QStringLiteral("share-menu"));
     }
 
+    void theClearButtonEmptiesTheQueue()
+    {
+        UiFixture fixture(configFile("clearbutton"));
+        QVERIFY(fixture.load());
+        QVERIFY(fixture.connectToServer());
+        QVERIFY(fixture.activate());
+        fixture.window->resize(1000, 700);
+        showQueue(fixture);
+        QQuickItem *button = itemNamed(fixture.window, QStringLiteral("queueClearButton"));
+        QVERIFY(button);
+        QObject *queue = fixture.queueObject();
+
+        // An empty queue has nothing to clear.
+        QVERIFY(!button->isEnabled());
+
+        playSongsFromList(fixture.playbackObject(), {makeSong(0, 1000), makeSong(1, 1000), makeSong(2, 1000)}, 0);
+        QTRY_COMPARE(prop<int>(queue, "count"), 3);
+        QTRY_VERIFY(button->isEnabled());
+
+        click(fixture.window, button);
+        QTRY_COMPARE(prop<int>(queue, "count"), 0);
+        QTRY_VERIFY(!button->isEnabled());
+    }
+
     void copyQueueCodePutsTheIdsOnTheClipboardAndShowsAMessage()
     {
         UiFixture fixture(configFile("sharecopy"));
