@@ -389,6 +389,11 @@ mod ffi {
         fn current_song_title(self: &TestGroupPeer) -> String;
         fn current_song_artist(self: &TestGroupPeer) -> String;
         fn current_song_album(self: &TestGroupPeer) -> String;
+        fn shuffle(self: &TestGroupPeer) -> bool;
+        fn repeat(self: &TestGroupPeer) -> i32;
+        fn playing(self: &TestGroupPeer) -> bool;
+        fn volume(self: &TestGroupPeer) -> i32;
+        fn queue_song_id_at(self: &TestGroupPeer, row: usize) -> String;
         fn take_ended_errors(self: &TestGroupPeer) -> Vec<i32>;
         fn take_rotated_keys(self: &TestGroupPeer) -> Vec<String>;
     }
@@ -1978,6 +1983,8 @@ struct PeerSnapshot {
     syncing: bool,
     group: GroupState,
     current_song: Option<Song>,
+    playing: bool,
+    volume: i32,
     ended_errors: Vec<i32>,
     rotated_keys: Vec<String>,
     host_failed: bool,
@@ -2036,6 +2043,8 @@ fn new_test_group_peer(data_dir: &str, cache_dir: &str) -> Box<TestGroupPeer> {
                 }
                 Update::Player(player) => {
                     guard.current_song = player.song;
+                    guard.playing = player.playing;
+                    guard.volume = player.volume;
                 }
                 Update::Group(group) => {
                     guard.group = group;
@@ -2317,6 +2326,35 @@ impl TestGroupPeer {
             .current_song
             .as_ref()
             .map(|song| song.album_name.clone())
+            .unwrap_or_default()
+    }
+
+    fn shuffle(&self) -> bool {
+        lock(&self.state.0).group.shuffle
+    }
+
+    fn repeat(&self) -> i32 {
+        match lock(&self.state.0).group.repeat {
+            araeplay_queue::RepeatMode::Off => 0,
+            araeplay_queue::RepeatMode::All => 1,
+            araeplay_queue::RepeatMode::One => 2,
+        }
+    }
+
+    fn playing(&self) -> bool {
+        lock(&self.state.0).group.playing
+    }
+
+    fn volume(&self) -> i32 {
+        lock(&self.state.0).volume
+    }
+
+    fn queue_song_id_at(&self, row: usize) -> String {
+        lock(&self.state.0)
+            .group
+            .queue
+            .get(row)
+            .map(|item| item.song.song_id.clone())
             .unwrap_or_default()
     }
 

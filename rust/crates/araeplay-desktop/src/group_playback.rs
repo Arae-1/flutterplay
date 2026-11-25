@@ -486,6 +486,11 @@ fn shown_mode(mode: GroupMode) -> GroupPlaybackGroupMode {
 }
 
 impl GroupPlayback {
+    /// True when this device is in a group.
+    pub(crate) fn in_group(&self) -> bool {
+        self.rust().state.in_group
+    }
+
     /// True when the queue and the controller may change at once: outside a group, or in a group where this device may control.
     pub(crate) fn controls_at_once(&self) -> bool {
         let state = &self.rust().state;
@@ -935,14 +940,10 @@ impl GroupPlayback {
         let mode = core_mode(mode);
         let id = send(Command::GroupSetMode(mode));
         if self.rust().state.role == GroupRole::Host && self.rust().state.mode != mode {
-            let mut next = self.rust().state.clone();
-            next.mode = mode;
-            self.as_mut()
-                .rust_mut()
-                .get_mut()
-                .mode_sent
-                .push(SentCommand::new(id, mode));
-            self.as_mut().apply_state(next);
+            let rust = self.as_mut().rust_mut().get_mut();
+            rust.state.mode = mode;
+            rust.mode_sent.push(SentCommand::new(id, mode));
+            self.mode_changed();
         }
     }
 

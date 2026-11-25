@@ -184,8 +184,15 @@ impl AudioPlayer for ScriptedPlayer {
     }
 
     fn seek(&self, position_ms: u64) {
-        lock(&self.script).position_ms = position_ms;
+        let loaded = {
+            let mut state = lock(&self.script);
+            state.position_ms = position_ms;
+            state.current.is_some()
+        };
         if let Some(events) = self.events() {
+            if loaded {
+                events.state(EngineState::Ready);
+            }
             events.position(PositionSample {
                 media_us: position_ms as i64 * 1000,
                 clock_ns: 0,

@@ -64,6 +64,15 @@ struct CppDevice {
             return static_cast<quint64>(m_peer.queue_item_id_at(static_cast<std::size_t>(row)));
         }
 
+        QString songIdAt(int row) const
+        {
+            if (row < 0) {
+                return QString();
+            }
+            const auto id = m_peer.queue_song_id_at(static_cast<std::size_t>(row));
+            return QString::fromUtf8(id.data(), static_cast<qsizetype>(id.size()));
+        }
+
     private:
         const TestGroupPeer &m_peer;
     };
@@ -166,6 +175,26 @@ struct CppDevice {
         int suggestionCount() const
         {
             return static_cast<int>(m_peer.suggestion_count());
+        }
+
+        bool shuffle() const
+        {
+            return m_peer.shuffle();
+        }
+
+        int repeat() const
+        {
+            return m_peer.repeat();
+        }
+
+        bool playing() const
+        {
+            return m_peer.playing();
+        }
+
+        int volume() const
+        {
+            return m_peer.volume();
         }
 
         QueueProxy *queue()

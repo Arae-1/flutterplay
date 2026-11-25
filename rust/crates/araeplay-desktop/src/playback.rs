@@ -721,6 +721,26 @@ impl Playback {
         offline.is_shown_offline()
     }
 
+    /// True while the linked group is active. False when unlinked.
+    fn in_group(&self) -> bool {
+        let group = self.rust().group as *const GroupPlaybackRust;
+        if group.is_null() {
+            return false;
+        }
+        // SAFETY: `group` is the `GroupPlayback` child created in `initialize` and lives as long as `self`.
+        unsafe { (&*group).in_group() }
+    }
+
+    /// True when the queue and the controller may change at once: outside a group, or in a group where this device may control.
+    fn controls_at_once(&self) -> bool {
+        let group = self.rust().group as *const GroupPlaybackRust;
+        if group.is_null() {
+            return true;
+        }
+        // SAFETY: `group` is the `GroupPlayback` child created in `initialize` and lives as long as `self`.
+        unsafe { (&*group).controls_at_once() }
+    }
+
     /// Start a list action. The count and the songs are read on the list thread; the command follows them.
     fn start_list(&self, list: &VariantMap, row: i32, mode: ListMode) {
         let state = self.rust();
@@ -730,8 +750,12 @@ impl Playback {
         let shuffle = mode == ListMode::ShufflePlay;
         let keys = list_keys_of(list, shuffle);
         let offline = self.is_offline();
-        // The switch and the style are the latest values of the core, held by this object (see `PlayerMirror`).
-        let (queue_shuffles, style) = (state.player.shuffle(), state.player.shuffle_style());
+        // In a group the songs go through the group delegate rather than PlayQueue::replace, so shufflePlay must
+        // reorder the list here even if the local PlayQueue has shuffle enabled.
+        let (queue_shuffles, style) = (
+            !self.in_group() && state.player.shuffle(),
+            state.player.shuffle_style(),
+        );
         let job: ListJob = Box::new(move || {
             let Some(core) = runtime::core() else {
                 return;
@@ -783,8 +807,11 @@ impl Playback {
     }
 
     /// Show the row and the song of a play at once, as the C++ playback does. The queue shows the row, and the controller shows the
-    /// song. The core answers later.
+    /// song. The core answers later. A member that cannot control the group waits for the group instead.
     fn show_play(&self, row: usize, song: Option<Song>, cmd_id: Option<CommandId>) {
+        if !self.controls_at_once() {
+            return;
+        }
         // The pointers of this module name the C++ classes. The Rust types of the children have the methods.
         let queue = self.rust().queue as *mut PlayQueueModelRust;
         if !queue.is_null() {

@@ -47,7 +47,7 @@ constexpr int waitMs = 30'000;
 /// The length of the songs of the fake server in milliseconds. The Subsonic API gives 200 s and the native API gives 200.44 s.
 constexpr qint64 libraryLengthMinMs = 200'000;
 constexpr qint64 libraryLengthMaxMs = 200'440;
-using GroupMode = Rust::GroupPlayback::GroupPlaybackGroupMode;
+using RustGroupMode = Rust::GroupPlayback::GroupPlaybackGroupMode;
 
 QVariantMap album(int number)
 {
@@ -209,6 +209,236 @@ private Q_SLOTS:
         controller.togglePlayPause();
         QCOMPARE(controller.property("playing").toBool(), !wasPlaying);
         QTRY_COMPARE_WITH_TIMEOUT(controller.property("playing").toBool(), wasPlaying, waitMs);
+    }
+
+    void equalModeSynchronizesPlaybackAndLocalSettingsStayLocal()
+    {
+        FakeNavidrome server(1, 2, 4);
+        serveAudio(server);
+        QVERIFY(server.start());
+        Fixture f;
+        makeFixture(server, f);
+
+        // Enable local shuffle before joining to verify shufflePlay in a group still shuffles the list.
+        Rust::PlayQueueModel &queue = *f.playback->getQueue();
+        Rust::PlaybackController &controller = *f.playback->getController();
+        queue.setProperty("shuffle", true);
+        QTRY_VERIFY_WITH_TIMEOUT(queue.property("shuffle").toBool(), waitMs);
+
+        CppDevice host(server, m_credentials);
+        QVERIFY(host.waitReady());
+        QVERIFY(host.group()->host(QStringLiteral("Room"), QStringLiteral("Host"), Araeplay::GroupMode::Equal));
+        joinHost(f, host);
+
+        Rust::GroupPlayback *group = f.playback->getGroup();
+        QVERIFY(group->canControlValue());
+        QTRY_VERIFY_WITH_TIMEOUT(controller.property("speedLocked").toBool(), waitMs);
+
+        host.playback.play(album(0), 0);
+        QTRY_COMPARE_WITH_TIMEOUT(queue.property("count").toInt(), 4, waitMs);
+        QTRY_VERIFY_WITH_TIMEOUT(controller.hasSongValue(), waitMs);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.property("currentSong").value<Song>().id, QStringLiteral("s0-0-0"), waitMs);
+        QTRY_VERIFY_WITH_TIMEOUT(controller.property("playing").toBool(), waitMs);
+
+        // Member in Equal mode controls Next, Previous, Seek, Pause/Resume, Repeat, and Shuffle across both devices.
+        controller.next();
+        QTRY_COMPARE_WITH_TIMEOUT(host.playback.controller()->queue()->currentSong().id, QStringLiteral("s0-0-1"), waitMs);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.property("currentSong").value<Song>().id, QStringLiteral("s0-0-1"), waitMs);
+
+        controller.previous();
+        QTRY_COMPARE_WITH_TIMEOUT(host.playback.controller()->queue()->currentSong().id, QStringLiteral("s0-0-0"), waitMs);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.property("currentSong").value<Song>().id, QStringLiteral("s0-0-0"), waitMs);
+
+        controller.seek(25'000);
+        QCOMPARE(controller.property("positionMs").toLongLong(), 25'000LL);
+        QTRY_VERIFY_WITH_TIMEOUT(controller.property("playing").toBool() && controller.property("positionMs").toLongLong() >= 24'000LL, waitMs);
+
+        controller.togglePlayPause();
+        QTRY_VERIFY_WITH_TIMEOUT(!host.group()->playing(), waitMs);
+        QTRY_VERIFY_WITH_TIMEOUT(!controller.property("playing").toBool(), waitMs);
+
+        controller.togglePlayPause();
+        QTRY_VERIFY_WITH_TIMEOUT(host.group()->playing(), waitMs);
+        QTRY_VERIFY_WITH_TIMEOUT(controller.property("playing").toBool(), waitMs);
+
+        controller.setRepeat(Rust::PlaybackController::PlaybackControllerRepeatMode::RepeatAll);
+        QTRY_COMPARE_WITH_TIMEOUT(static_cast<int>(group->repeatValue()),
+                                  static_cast<int>(Rust::GroupPlayback::GroupPlaybackRepeatMode::All), waitMs);
+        QTRY_COMPARE_WITH_TIMEOUT(host.group()->repeat(), 1, waitMs);
+
+        controller.setShuffle(true);
+        QTRY_VERIFY_WITH_TIMEOUT(group->shuffleValue(), waitMs);
+        QTRY_VERIFY_WITH_TIMEOUT(host.group()->shuffle(), waitMs);
+        controller.setShuffle(false);
+        QTRY_VERIFY_WITH_TIMEOUT(!group->shuffleValue(), waitMs);
+        QTRY_VERIFY_WITH_TIMEOUT(!host.group()->shuffle(), waitMs);
+
+        // Local settings (volume, mute, latency offset) remain local and do not change the host; speed stays locked.
+        const int hostVolumeBefore = host.group()->volume();
+        controller.setVolume(37);
+        QCOMPARE(controller.property("volume").toInt(), 37);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.property("volume").toInt(), 37, waitMs);
+        group->setMute(true);
+        QVERIFY(group->muteValue());
+        group->setLatencyOffsetMs(120);
+        QCOMPARE(group->latencyOffsetMsValue(), 120);
+
+        controller.setProperty("speed", 1.75);
+        controller.stepSpeed(1);
+        QTest::qWait(150);
+        QCOMPARE(controller.property("speed").toDouble(), 1.0);
+        QCOMPARE(host.group()->volume(), hostVolumeBefore);
+
+        // ShufflePlay with more songs reorders before sending PlaySongs even when local PlayQueue had shuffle=true.
+        f.playback->shufflePlay({});
+        QTRY_COMPARE_WITH_TIMEOUT(queue.property("count").toInt(), 8, waitMs);
+        QTRY_COMPARE_WITH_TIMEOUT(host.group()->queue()->rowCount(), 8, waitMs);
+        QStringList ids;
+        for (int row = 0; row < 8; ++row) {
+            ids.append(host.group()->queue()->songIdAt(row));
+        }
+        QStringList sorted = ids;
+        sorted.sort();
+        QCOMPARE(QSet<QString>(ids.begin(), ids.end()).size(), 8);
+        QVERIFY(ids != sorted);
+
+        // PlaySong in Equal mode replaces the group queue.
+        Song single;
+        single.id = QStringLiteral("s0-1-2");
+        single.title = QStringLiteral("Single");
+        f.playback->playSong(QVariant::fromValue(single));
+        QTRY_COMPARE_WITH_TIMEOUT(host.group()->queue()->rowCount(), 1, waitMs);
+        QTRY_COMPARE_WITH_TIMEOUT(host.playback.controller()->queue()->currentSong().id, QStringLiteral("s0-1-2"), waitMs);
+        QTRY_COMPARE_WITH_TIMEOUT(queue.property("count").toInt(), 1, waitMs);
+
+        // Clear in Equal mode clears both devices cleanly without leaving a stuck empty/index mismatch.
+        queue.clear();
+        QTRY_COMPARE_WITH_TIMEOUT(host.group()->queue()->rowCount(), 0, waitMs);
+        QTRY_COMPARE_WITH_TIMEOUT(queue.property("count").toInt(), 0, waitMs);
+        QCOMPARE(queue.property("currentIndex").toInt(), -1);
+    }
+
+    void modeSwitchUpdatesControlRightsAndGatesHostControlCommands()
+    {
+        FakeNavidrome server(1, 2, 3);
+        serveAudio(server);
+        QVERIFY(server.start());
+        Fixture f;
+        makeFixture(server, f);
+        CppDevice host(server, m_credentials);
+        QVERIFY(host.waitReady());
+        QVERIFY(host.group()->host(QStringLiteral("Room"), QStringLiteral("Host"), Araeplay::GroupMode::Equal));
+        joinHost(f, host);
+
+        Rust::GroupPlayback *group = f.playback->getGroup();
+        Rust::PlayQueueModel &queue = *f.playback->getQueue();
+        Rust::PlaybackController &controller = *f.playback->getController();
+
+        host.playback.play(album(0), 0);
+        QTRY_COMPARE_WITH_TIMEOUT(queue.property("count").toInt(), 3, waitMs);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.property("currentSong").value<Song>().id, QStringLiteral("s0-0-0"), waitMs);
+        QVERIFY(group->canControlValue());
+
+        // Switch Equal -> HostControl: member loses control rights and controls_at_once() becomes false.
+        host.group()->setMode(Araeplay::GroupMode::HostControl);
+        QTRY_VERIFY_WITH_TIMEOUT(!group->canControlValue(), waitMs);
+        QCOMPARE(group->modeValue(), RustGroupMode::HostControl);
+
+        // Commands gated by controls_at_once() must NOT mutate UI state optimistically when refused.
+        const qint64 posBefore = controller.property("positionMs").toLongLong();
+        controller.seek(40'000);
+        QCOMPARE(controller.property("positionMs").toLongLong(), posBefore);
+
+        controller.next();
+        QCOMPARE(queue.property("currentIndex").toInt(), 0);
+        QCOMPARE(controller.property("currentSong").value<Song>().id, QStringLiteral("s0-0-0"));
+
+        queue.clear();
+        QCOMPARE(queue.property("count").toInt(), 3);
+        QCOMPARE(controller.property("currentSong").value<Song>().id, QStringLiteral("s0-0-0"));
+
+        Song forbidden;
+        forbidden.id = QStringLiteral("s0-1-0");
+        forbidden.title = QStringLiteral("Forbidden");
+        QSignalSpy refused(group, &Rust::GroupPlayback::commandRefused);
+        f.playback->playSong(QVariant::fromValue(forbidden));
+        QCOMPARE(controller.property("currentSong").value<Song>().id, QStringLiteral("s0-0-0"));
+        QCOMPARE(queue.property("currentIndex").toInt(), 0);
+        QTRY_VERIFY_WITH_TIMEOUT(refused.count() >= 1, waitMs);
+
+        // Local volume still changes locally in HostControl mode, while speed remains locked.
+        controller.setVolume(28);
+        QCOMPARE(controller.property("volume").toInt(), 28);
+        QTRY_COMPARE_WITH_TIMEOUT(controller.property("volume").toInt(), 28, waitMs);
+        controller.setProperty("speed", 1.5);
+        QTest::qWait(150);
+        QCOMPARE(controller.property("speed").toDouble(), 1.0);
+        QCOMPARE(host.group()->queue()->rowCount(), 3);
+        QCOMPARE(host.playback.controller()->queue()->currentSong().id, QStringLiteral("s0-0-0"));
+
+        // Switch HostControl -> Equal: member regains control and can advance playback.
+        host.group()->setMode(Araeplay::GroupMode::Equal);
+        QTRY_VERIFY_WITH_TIMEOUT(group->canControlValue(), waitMs);
+        QCOMPARE(group->modeValue(), RustGroupMode::Equal);
+        controller.next();
+        QCOMPARE(queue.property("currentIndex").toInt(), 1);
+        QCOMPARE(controller.property("currentSong").value<Song>().id, QStringLiteral("s0-0-1"));
+        QTRY_COMPARE_WITH_TIMEOUT(host.playback.controller()->queue()->currentSong().id, QStringLiteral("s0-0-1"), waitMs);
+    }
+
+    void hostSwitchesModeAndControlsInBothModes()
+    {
+        FakeNavidrome server(1, 2, 3);
+        serveAudio(server);
+        QVERIFY(server.start());
+        Fixture f;
+        makeFixture(server, f);
+        CppDevice member(server, m_credentials);
+        QVERIFY(member.waitReady());
+
+        Rust::GroupPlayback *group = f.playback->getGroup();
+        Rust::PlayQueueModel &queue = *f.playback->getQueue();
+        Rust::PlaybackController &controller = *f.playback->getController();
+
+        QVERIFY(group->host(QStringLiteral("Room"), QStringLiteral("Host"), RustGroupMode::Equal));
+        QVERIFY(group->inGroupValue());
+        QVERIFY(group->canControlValue());
+
+        member.group()->join(QStringLiteral("127.0.0.1"), group->port(), group->joinKeyValue(), QStringLiteral("Sam"));
+        QTRY_VERIFY_WITH_TIMEOUT(member.group()->inGroup(), waitMs);
+        QTRY_COMPARE_WITH_TIMEOUT(group->memberCountValue(), 2, waitMs);
+
+        f.playback->play(album(0), 0);
+        QTRY_COMPARE_WITH_TIMEOUT(queue.property("count").toInt(), 3, waitMs);
+        QTRY_COMPARE_WITH_TIMEOUT(member.group()->queue()->rowCount(), 3, waitMs);
+        QTRY_COMPARE_WITH_TIMEOUT(member.playback.controller()->queue()->currentSong().id, QStringLiteral("s0-0-0"), waitMs);
+
+        // Host switches Equal -> HostControl: mode updates optimistically and propagates to peer, while host keeps control.
+        group->setMode(RustGroupMode::HostControl);
+        QCOMPARE(group->modeValue(), RustGroupMode::HostControl);
+        QVERIFY(group->canControlValue());
+        QTRY_COMPARE_WITH_TIMEOUT(member.group()->mode(), Araeplay::GroupMode::HostControl, waitMs);
+        QTest::qWait(100);
+        QCOMPARE(group->modeValue(), RustGroupMode::HostControl);
+
+        // Host still controls playback, queue edits, and clear in HostControl mode.
+        controller.next();
+        QCOMPARE(queue.property("currentIndex").toInt(), 1);
+        QTRY_COMPARE_WITH_TIMEOUT(member.playback.controller()->queue()->currentSong().id, QStringLiteral("s0-0-1"), waitMs);
+
+        QVERIFY(queue.removeAt(2));
+        QTRY_COMPARE_WITH_TIMEOUT(queue.property("count").toInt(), 2, waitMs);
+        QTRY_COMPARE_WITH_TIMEOUT(member.group()->queue()->rowCount(), 2, waitMs);
+
+        // Host switches back HostControl -> Equal.
+        group->setMode(RustGroupMode::Equal);
+        QCOMPARE(group->modeValue(), RustGroupMode::Equal);
+        QTRY_COMPARE_WITH_TIMEOUT(member.group()->mode(), Araeplay::GroupMode::Equal, waitMs);
+        QVERIFY(group->canControlValue());
+
+        queue.clear();
+        QCOMPARE(queue.property("count").toInt(), 0);
+        QTRY_COMPARE_WITH_TIMEOUT(member.group()->queue()->rowCount(), 0, waitMs);
     }
 
     void localPlayOfAStreamWithoutALengthKeepsTheLengthOfTheLibrary()

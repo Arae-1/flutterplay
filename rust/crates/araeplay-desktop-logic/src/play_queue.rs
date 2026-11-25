@@ -50,7 +50,7 @@ pub fn queue_delta(update: &Update) -> Option<QueueDelta> {
 ///
 /// The `core_*` values are the last values that the core sent. A value that the view sets at once (a setter, or a clear) is
 /// replaced only by a core value that differs from the last core value, or reconciled when `CommandDone` finishes all pending commands.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QueueState {
     /// The row of the current song. -1 when the queue is empty.
     pub current_index: i32,
@@ -75,6 +75,28 @@ pub struct QueueState {
     pub index_sent: Vec<SentCommand<i32>>,
     /// The current-entry-id overrides that the user set at once and the core has not answered yet, oldest first.
     pub entry_id_sent: Vec<SentCommand<u64>>,
+}
+
+impl Default for QueueState {
+    fn default() -> Self {
+        Self {
+            current_index: -1,
+            current_entry_id: 0,
+            shuffle: false,
+            repeat: RepeatMode::Off,
+            play_order: Vec::new(),
+            core_index: -1,
+            core_entry_id: 0,
+            core_shuffle: false,
+            core_repeat: RepeatMode::Off,
+            clear_pending: false,
+            clear_cmd: None,
+            repeat_sent: Vec::new(),
+            shuffle_sent: Vec::new(),
+            index_sent: Vec::new(),
+            entry_id_sent: Vec::new(),
+        }
+    }
 }
 
 /// The Qt side of the view. The Qt object implements it with its signals.
@@ -766,6 +788,17 @@ mod tests {
         assert_eq!(host.state.current_entry_id, 20);
         assert!(host.state.index_sent.is_empty());
         assert!(host.state.entry_id_sent.is_empty());
+    }
+
+    #[test]
+    fn default_queue_state_starts_with_no_current_row_and_ignores_empty_player() {
+        let mut host = Recorder::default();
+        assert_eq!(host.state.current_index, -1);
+        assert_eq!(host.state.core_index, -1);
+
+        apply_feeds(&mut host, vec![QueueFeed::Player(PlayerState::default())]);
+        assert_eq!(host.state.current_index, -1);
+        assert!(host.log.is_empty());
     }
 
     #[test]

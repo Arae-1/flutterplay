@@ -3716,3 +3716,40 @@ fn rapid_player_commands_flush_player_state_before_command_done() {
     assert!(harness.commands_done.contains(&id_first));
     assert_eq!(harness.player.volume, 25);
 }
+
+#[test]
+fn group_queue_clear_resends_queue_after_ack_until_group_clears() {
+    let mut pair = GroupPair::joined(crate::GroupMode::Equal);
+    fill_library(&pair.host, &["l1", "l2"]);
+    fill_library(&pair.member, &["l1", "l2"]);
+    pair.host.core.send(Command::QueueAppend {
+        song_ids: vec!["l1".to_owned(), "l2".to_owned()],
+    });
+    pair.member
+        .until("two songs on member", |h| h.queue.len() == 2);
+
+    // Host switches to HostControl: member QueueClear is refused and triggers a Queue Reset after CommandDone.
+    pair.host
+        .core
+        .send(Command::GroupSetMode(crate::GroupMode::HostControl));
+    pair.member.until("host control", |h| !h.group.can_control);
+    let refused_clear = pair.member.core.send(Command::QueueClear);
+    pair.member.until("refused clear acked", |h| {
+        h.commands_done.contains(&refused_clear)
+    });
+    assert_eq!(pair.member.queue.len(), 2);
+
+    // Host switches back to Equal: member QueueClear succeeds across both devices.
+    pair.host
+        .core
+        .send(Command::GroupSetMode(crate::GroupMode::Equal));
+    pair.member.until("equal mode", |h| h.group.can_control);
+    let equal_clear = pair.member.core.send(Command::QueueClear);
+    pair.member.until("equal clear acked", |h| {
+        h.commands_done.contains(&equal_clear)
+    });
+    pair.member
+        .until("member queue cleared", |h| h.queue.is_empty());
+    pair.host
+        .until("host queue cleared", |h| h.queue.is_empty());
+}

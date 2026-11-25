@@ -462,7 +462,9 @@ impl PlayQueueModel {
         }
         if rows_change || self.rust().state.current_index != row_before {
             let cmd_id = self.rust().state.index_sent.last().and_then(|s| s.id);
-            self.offer_current_song(cmd_id);
+            if rows_change || cmd_id.is_some() || self.current_song().is_some() {
+                self.offer_current_song(cmd_id);
+            }
         }
     }
 

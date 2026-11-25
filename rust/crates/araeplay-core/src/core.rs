@@ -2838,6 +2838,17 @@ impl Actor {
             Command::DismissPlayerError => self.player_error = None,
             Command::Pause => self.controller.lock().pause(),
             Command::Resume => self.controller.lock().play(),
+            Command::TogglePlayPause if self.in_group() => {
+                let playing = self
+                    .group
+                    .as_ref()
+                    .is_some_and(|group| group.state().playing);
+                if playing {
+                    self.controller.lock().pause();
+                } else {
+                    self.controller.lock().play();
+                }
+            }
             Command::TogglePlayPause => self.controller.lock().toggle_play_pause(),
             Command::Stop => self.controller.lock().stop(),
             Command::Next => self.controller.lock().next(),
@@ -2919,10 +2930,10 @@ impl Actor {
                 }
             }
             Command::QueueClear if self.in_group() => {
-                if !self.group.as_ref().is_some_and(GroupPlayback::can_control) {
+                self.with_group(GroupPlayback::clear);
+                if !self.controller.lock().queue().entries().is_empty() {
                     self.resend_queue_after_ack = true;
                 }
-                self.with_group(GroupPlayback::clear);
             }
             Command::QueueRemove { entry_ids } => self.controller.lock().mutate_queue(|queue| {
                 let mut rows: Vec<usize> = queue
