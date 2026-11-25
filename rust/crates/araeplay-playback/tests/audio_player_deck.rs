@@ -30,7 +30,7 @@ impl AudioPlayer for GainPlayer {
     }
 }
 
-/// A player that records the calls of stop, next file, and analysis, and of the loads.
+/// A player that records its calls. The recorded calls are stop, next file, analysis, and loads.
 #[derive(Default)]
 struct CallPlayer {
     calls: Mutex<Vec<String>>,

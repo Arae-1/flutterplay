@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Playback state, equalizer, ReplayGain, audio analysis, visualiser helpers, scrobble tracking,
-//! sleep timer, and playback controller.
+//! Playback state, equalizer, ReplayGain, audio analysis, visualiser helpers, and scrobble tracking.
+//! The crate also has the sleep timer and the playback controller.
 //!
-//! The crate is pure Rust with zero Qt, KDE, or C dependencies.
+//! The crate is pure Rust. It has no Qt, KDE, or C dependency.
 
 pub mod audio_analysis;
 pub mod bar_levels;

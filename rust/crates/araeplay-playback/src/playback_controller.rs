@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Playback controller coordinating two audio decks, gapless transitions, crossfade,
-//! ReplayGain, seek offset streams, speed, and queue progression (`playbackcontroller.*` of the C++ code).
+//! Playback controller for two audio decks. It handles gapless transitions, crossfade,
+//! ReplayGain, seek offset streams, speed, and queue progression. The file matches `playbackcontroller.*` of the C++ code.
 
 use std::collections::{HashMap, HashSet};
 use std::f64::consts::FRAC_PI_2;
@@ -52,7 +52,7 @@ pub enum EngineEvent {
     State(EngineState),
     TrackChanged(u64),
     Levels(AnalysisFrame),
-    /// The duration of the file that plays, in milliseconds. `None` means not known.
+    /// The duration of the file that plays, in milliseconds. `None` means the duration is not known.
     Duration(Option<i64>),
     StreamInfo(StreamInfo),
 }
@@ -87,9 +87,9 @@ pub enum ControllerEvent {
         player_continues: bool,
     },
     Seeked(i64),
-    /// The audio engine reported an error for the song that plays. The text is redacted of the query of the addresses.
+    /// The audio engine reported an error for the song that plays. The query of each address is removed from the text.
     ErrorOccurred(String),
-    /// No song at the current row has a stream address or a file, so the playback stops.
+    /// No song at the current row has a stream address or a file. The playback stops.
     NoPlayableStream,
     PlayBegan(Song),
     PlayEnded,
@@ -98,11 +98,11 @@ pub enum ControllerEvent {
     MoreSongsNeeded(Song),
     AnalysisLevels(AnalysisFrame),
     CrossfadeTimer(ControllerTimerCommand),
-    /// A list diff of the play queue, passed on in the order that the queue made it.
+    /// A list diff of the play queue. The diff keeps the order that the queue made.
     QueueDiff(QueueDiff),
 }
 
-/// Delegate that intercepts user transport commands (used by group playback).
+/// Delegate that intercepts the user transport commands. Group playback uses it.
 pub trait TransportDelegate: Send + Sync {
     fn play(&self);
     fn pause(&self);
@@ -118,9 +118,9 @@ pub trait TransportDelegate: Send + Sync {
 
 /// Extended deck control interface used by [`PlaybackController`].
 ///
-/// Extends [`AudioPlayer`] with operations for mute and state inspection.
-/// The live ReplayGain update (`set_gain`), the pitch correction (`set_pitch_correction`), and the seekability check
-/// (`can_seek_to`) are methods of [`AudioPlayer`].
+/// It extends [`AudioPlayer`] with operations for mute and state inspection.
+/// [`AudioPlayer`] has these methods: the live ReplayGain update (`set_gain`), the pitch correction (`set_pitch_correction`),
+/// and the seekability check (`can_seek_to`).
 pub trait DeckPlayer: AudioPlayer {
     fn set_muted(&self, muted: bool);
     fn audio_pts_ms(&self) -> Option<i64>;
@@ -341,13 +341,13 @@ impl<P: AudioPlayer> DeckPlayer for AudioPlayerDeck<P> {
     }
 }
 
-/// Gives the stream URL for a song, or an empty string when unavailable.
+/// Return the stream URL for a song. Return an empty string when no URL is available.
 pub type StreamUrlProvider = Box<dyn Fn(&Song) -> String + Send + Sync>;
-/// Gives the local file path for a song, or an empty string when unavailable.
+/// Return the local file path for a song. Return an empty string when no path is available.
 pub type LocalFileProvider = Box<dyn Fn(&Song) -> String + Send + Sync>;
-/// Gives the offset stream URL starting at `offset_seconds`, or an empty string when unavailable.
+/// Return the offset stream URL that starts at `offset_seconds`. Return an empty string when no URL is available.
 pub type SeekUrlProvider = Box<dyn Fn(&Song, i32) -> String + Send + Sync>;
-/// Monotonic clock returning milliseconds from a fixed origin.
+/// Monotonic clock. It returns milliseconds from a fixed origin.
 pub type MonotonicClock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
 #[derive(Debug, Clone, Default)]
@@ -386,7 +386,7 @@ impl Default for PrefetchTarget {
     }
 }
 
-/// Plays the songs of a [`PlayQueue`] through one or two audio decks.
+/// Play the songs of a [`PlayQueue`]. It uses one or two audio decks.
 pub struct PlaybackController {
     primary: Arc<dyn DeckPlayer>,
     secondary: Option<Arc<dyn DeckPlayer>>,
@@ -409,8 +409,8 @@ pub struct PlaybackController {
     position_ms: i64,
     duration_ms: i64,
     pending_seek_ms: i64,
-    /// Logical position of the last seek that the engine has not confirmed yet.
-    /// Engine samples before this position are stale and do not move the position.
+    /// Logical position of the last seek. The engine has not confirmed this seek yet.
+    /// Engine samples before this position are stale. They do not move the position.
     seek_target_ms: Option<i64>,
     loaded_local: bool,
     offset_ms: i64,
@@ -439,9 +439,9 @@ pub struct PlaybackController {
     was_loading: bool,
     replay_gain: ReplayGainSettings,
     prefetched_song_id: String,
-    /// The songs whose fill of the core ended (found or missing). A song that waits for a fill is armed after it ends.
+    /// The songs whose fill of the core ended. A song that waits for a fill is armed after the fill ends.
     settled_bare: HashSet<String>,
-    /// The songs that the core fills after a change of the queue. A song that the rule accepts waits for its fill.
+    /// The songs that the core fills after a queue change. A song that the rule accepts waits for its fill.
     fill_rule: fn(&Song) -> bool,
     prefetched_gain_db: f64,
     prefetched_local: bool,
@@ -450,25 +450,25 @@ pub struct PlaybackController {
 
     next_token: u64,
     token_songs: HashMap<u64, String>,
-    /// True per deck while a non-empty load has been sent and `EngineState::Ready` has not arrived yet.
+    /// True for each deck. The value is true while a non-empty load is sent and `EngineState::Ready` has not arrived.
     deck_awaiting_ready: [bool; 2],
-    /// Next-track tokens armed on each deck since its latest load; stale `TrackChanged` events from prior loads are dropped.
+    /// Next-track tokens that are armed on each deck since its latest load. Stale `TrackChanged` events from earlier loads are dropped.
     deck_next_tokens: [HashSet<u64>; 2],
     events: Vec<ControllerEvent>,
 }
 
 impl PlaybackController {
-    /// Song playback threshold above which `previous()` restarts the current song.
+    /// Playback time threshold of a song. Above this time, `previous()` restarts the current song.
     pub const RESTART_THRESHOLD_MS: i64 = 3000;
     /// Maximum crossfade duration in seconds.
     pub const MAX_CROSSFADE_SECONDS: i32 = 12;
-    /// Volume step per user step command, in percent.
+    /// Volume change for each user command, in percent.
     pub const VOLUME_STEP: i32 = 5;
     /// Minimum playback speed.
     pub const MIN_SPEED: f64 = 0.25;
     /// Maximum playback speed.
     pub const MAX_SPEED: f64 = 4.0;
-    /// Speed step per user step command.
+    /// Speed change for each user command.
     pub const SPEED_STEP: f64 = 0.05;
 
     /// Create a controller with a [`DeckPlayer`] and the system monotonic clock.
@@ -553,7 +553,7 @@ impl PlaybackController {
         controller
     }
 
-    /// Take all pending events emitted since the last call.
+    /// Take all events that the controller emitted since the last call.
     pub fn take_events(&mut self) -> Vec<ControllerEvent> {
         std::mem::take(&mut self.events)
     }
@@ -580,7 +580,7 @@ impl PlaybackController {
         self.deck(self.active_deck)
     }
 
-    /// Return a reference to the specified deck if present.
+    /// Return a reference to the given deck, when the deck exists.
     pub fn deck_ref(&self, id: DeckId) -> Option<&dyn DeckPlayer> {
         match id {
             DeckId::Primary => Some(self.primary.as_ref()),
@@ -670,7 +670,7 @@ impl PlaybackController {
         self.volume_scale
     }
 
-    /// Scale output volume of both decks in `[0.0, 1.0]` without changing user volume.
+    /// Scale the output volume of both decks to a value in `[0.0, 1.0]`. The user volume does not change.
     pub fn set_volume_scale(&mut self, factor: f64) {
         let clamped = if factor.is_nan() {
             1.0
@@ -702,7 +702,7 @@ impl PlaybackController {
         self.update_prefetch();
     }
 
-    /// Update ReplayGain settings and apply them immediately to playing and next songs.
+    /// Update the ReplayGain settings. Apply them at once to the playing song and the next songs.
     pub fn set_replay_gain(&mut self, settings: ReplayGainSettings) {
         let clamped = settings.clamped();
         if clamped != self.replay_gain {
@@ -732,8 +732,8 @@ impl PlaybackController {
         self.equalizer
     }
 
-    /// Switch the measurement of the audio levels on the active deck on or off. The standby deck stays off. The
-    /// levels come with [`ControllerEvent::AnalysisLevels`] after [`Self::request_analysis`].
+    /// Turn the measurement of the audio levels on or off, on the active deck. The standby deck stays off.
+    /// The levels come with [`ControllerEvent::AnalysisLevels`], after [`Self::request_analysis`].
     pub fn set_analysis_enabled(&mut self, enabled: bool) {
         self.analysis_enabled = enabled;
         self.apply_analysis();
@@ -744,7 +744,7 @@ impl PlaybackController {
         self.active_deck().request_analysis();
     }
 
-    /// Give the measurement to the active deck and take it from the other deck.
+    /// Give the measurement to the active deck. Take it from the other deck.
     fn apply_analysis(&self) {
         let (active, standby) = (self.active_deck, self.standby_deck_id());
         self.deck(active)
@@ -1135,7 +1135,7 @@ impl PlaybackController {
         self.apply_engine_speed();
     }
 
-    /// Return the audio presentation timestamp in seconds plus the stream offset.
+    /// Return the audio presentation timestamp, in seconds. The stream offset is added.
     pub fn audio_pts(&self) -> Option<f64> {
         self.active_deck()
             .audio_pts_ms()
@@ -1148,7 +1148,7 @@ impl PlaybackController {
         self.active_deck().can_seek_to(local_ms)
     }
 
-    /// Return the start offset in milliseconds for a reload seek, or `None` when unnecessary or unavailable.
+    /// Return the start offset in milliseconds for a reload seek. Return `None` when no offset is needed or none is available.
     pub fn reload_start_ms(&self, position_ms: i64) -> Option<i64> {
         if position_ms <= 0
             || self.stream_url.is_none()
@@ -1186,7 +1186,7 @@ impl PlaybackController {
         self.step(true);
     }
 
-    /// Replace the queue and restore the current song and position without starting playback.
+    /// Replace the queue. Restore the current song and position. Do not start playback.
     pub fn restore(&mut self, songs: Vec<Song>, current_row: usize, position_ms: i64) {
         self.halt();
         self.replace_queue(songs, current_row);
@@ -1223,7 +1223,7 @@ impl PlaybackController {
         self.apply_volumes();
     }
 
-    /// Handle an [`EngineEvent`] pushed from a deck through [`araeplay_platform::PlayerEvents`].
+    /// Handle an [`EngineEvent`]. The deck pushes it through [`araeplay_platform::PlayerEvents`].
     pub fn on_engine_event(&mut self, deck: DeckId, event: EngineEvent) {
         match event {
             EngineEvent::Position(sample) => {
@@ -1238,8 +1238,8 @@ impl PlaybackController {
                     let was_loading = self.was_loading;
                     self.on_state_changed(deck);
                     if deck == self.active_deck {
-                        // The file is loaded once per load. The playback restarts after the load and after each seek:
-                        // the sync of the group waits for it.
+                        // The file is loaded once for each load. The playback restarts after the load and after each seek.
+                        // The sync of the group waits for the restart.
                         // The restart of the load does not confirm a seek. The seek that the load starts confirms later.
                         if was_loading {
                             self.on_file_loaded(deck);
@@ -1388,7 +1388,7 @@ impl PlaybackController {
         }
     }
 
-    /// Process any pending events emitted by the owned [`PlayQueue`].
+    /// Process the pending events of the owned [`PlayQueue`].
     pub fn process_queue_events(&mut self) {
         let events = self.queue.take_events();
         if events.is_empty() {
@@ -1774,12 +1774,12 @@ impl PlaybackController {
         false
     }
 
-    /// True while a song waits for the fill of the core: the rule accepts it and its fill did not end.
+    /// True while a song waits for the fill of the core. The rule accepts the song, and its fill has not ended.
     fn waits_for_fill(&self, song: &Song) -> bool {
         (self.fill_rule)(song) && !self.settled_bare.contains(&song.id)
     }
 
-    /// Replace the songs of the queue. A bare song of the new queue waits for its own fill, so the settled ids of the old queue end.
+    /// Replace the songs of the queue. A bare song of the new queue waits for its own fill. The settled ids of the old queue are cleared.
     fn replace_queue(&mut self, songs: Vec<Song>, row: usize) {
         self.settled_bare.clear();
         self.queue.replace(songs, row);
@@ -1798,13 +1798,14 @@ impl PlaybackController {
     }
 
     fn prefetch_target(&self) -> PrefetchTarget {
-        // A song that waits for its fill is not armed. The fill re-runs the prefetch with the gain of the data. An arm before the
-        // fill would set the song a second time. When the fill ends, the core settles the song, and it is armed then.
+        // A song that waits for its fill is not armed.
+        // The fill runs the prefetch again, with the gain of the data. An arm before the fill would set the song a second time.
+        // When the fill ends, the core settles the song. Then the song is armed.
         if self.external_sequencing {
             let Some(song) = self.upcoming.as_ref() else {
                 return PrefetchTarget::default();
             };
-            // The core fills the songs of the queue only. An upcoming song of the group is not in the queue, so it is armed at once.
+            // The core fills only the songs of the queue. An upcoming song of the group is not in the queue. So it is armed at once.
             if song.id.is_empty() {
                 return PrefetchTarget::default();
             }
@@ -1814,8 +1815,8 @@ impl PlaybackController {
                 valid: true,
             };
         }
-        // The gain of the next song depends on the album of the current song (album in order). So the next song waits for the
-        // fill of the current song too.
+        // The gain of the next song depends on the album of the current song, when the album plays in order.
+        // So the next song waits for the fill of the current song too.
         let current_waits = self
             .queue
             .current_index()

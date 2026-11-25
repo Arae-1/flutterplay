@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Rolling waveform history for the visualiser (`waveformhistory.*` of the C++ code).
+//! Rolling waveform history for the visualiser. The file matches `waveformhistory.*` of the C++ code.
 
 use std::collections::VecDeque;
 
-/// One waveform column holding the smallest and largest sample of a block.
+/// One waveform column. It holds the smallest and the largest sample of a block.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct WaveformColumn {
     pub minimum: f32,

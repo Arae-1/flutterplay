@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! User-visible playback state (`playbackstate.*` of the C++ code).
+//! User-visible playback state. The file matches `playbackstate.*` of the C++ code.
 
 /// User-visible playback state of a player.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

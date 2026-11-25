@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Track playback time for scrobbling (`playtracker.*` of the C++ code).
+//! Track playback time for scrobbling. The file matches `playtracker.*` of the C++ code.
 
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -10,7 +10,7 @@ use crate::scrobble_rule::is_scrobble_due;
 /// Interval in milliseconds between periodic scrobble checks while audio runs.
 pub const CHECK_INTERVAL_MS: u64 = 1000;
 
-/// Monotonic and wall-clock time source for [`PlayTracker`].
+/// Source of monotonic time and wall-clock time for [`PlayTracker`].
 pub trait TrackerClock {
     /// Return monotonic elapsed milliseconds from a fixed origin.
     fn monotonic_ms(&self) -> i64;
@@ -18,7 +18,7 @@ pub trait TrackerClock {
     fn epoch_ms(&self) -> i64;
 }
 
-/// System clock implementation using `Instant` and `SystemTime`.
+/// The system clock. It uses `Instant` and `SystemTime`.
 #[derive(Debug, Clone)]
 pub struct SystemTrackerClock {
     origin: Instant,
@@ -31,7 +31,7 @@ impl Default for SystemTrackerClock {
 }
 
 impl SystemTrackerClock {
-    /// Create a clock anchored at the current instant.
+    /// Create a clock. Its origin is the current instant.
     pub fn new() -> Self {
         Self {
             origin: Instant::now(),
@@ -51,12 +51,12 @@ impl TrackerClock for SystemTrackerClock {
     }
 }
 
-/// Events and timer commands emitted by [`PlayTracker`].
+/// Events and timer commands. [`PlayTracker`] emits them.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PlayTrackerEvent {
-    /// Audio of a play ran for the first time.
+    /// The audio of a play starts for the first time.
     PlayStarted { song: Song, started_at_ms: i64 },
-    /// Play ran long enough to count as a scrobble.
+    /// The play lasts long enough to count as a scrobble.
     PlayCounted { song: Song, started_at_ms: i64 },
     /// Start or keep running the repeating check timer.
     StartCheckTimer { interval_ms: u64 },
@@ -74,10 +74,11 @@ struct Play {
     run_since_ms: i64,
 }
 
-/// Counts played song time and emits scrobble events.
+/// Count the played song time and emit scrobble events.
 ///
-/// The tracker is sans-IO. Callers drive the check timer using [`PlayTrackerEvent::StartCheckTimer`]
-/// and [`PlayTrackerEvent::StopCheckTimer`], and call [`PlayTracker::check`] on each tick.
+/// The tracker does no I/O. The caller runs the check timer.
+/// The caller starts it with [`PlayTrackerEvent::StartCheckTimer`] and stops it with [`PlayTrackerEvent::StopCheckTimer`].
+/// The caller calls [`PlayTracker::check`] on each tick.
 #[derive(Debug)]
 pub struct PlayTracker<C: TrackerClock> {
     clock: C,
@@ -89,14 +90,14 @@ pub struct PlayTracker<C: TrackerClock> {
 }
 
 impl PlayTracker<SystemTrackerClock> {
-    /// Create a tracker backed by the system clock.
+    /// Create a tracker. It uses the system clock.
     pub fn system() -> Self {
         Self::new(SystemTrackerClock::new())
     }
 }
 
 impl<C: TrackerClock> PlayTracker<C> {
-    /// Create a tracker backed by `clock`.
+    /// Create a tracker. It uses `clock`.
     pub fn new(clock: C) -> Self {
         Self {
             clock,
@@ -118,7 +119,7 @@ impl<C: TrackerClock> PlayTracker<C> {
         &mut self.clock
     }
 
-    /// Take all pending events emitted since the last call.
+    /// Take all events that the tracker emitted since the last call.
     pub fn take_events(&mut self) -> Vec<PlayTrackerEvent> {
         std::mem::take(&mut self.events)
     }
@@ -170,14 +171,15 @@ impl<C: TrackerClock> PlayTracker<C> {
         }
     }
 
-    /// Record whether audio is currently running, from the clock now.
+    /// Record whether audio runs now. The time comes from the clock.
     pub fn set_running(&mut self, running: bool) {
         let now = self.clock.monotonic_ms();
         self.set_running_at(running, now);
     }
 
-    /// Record whether audio is running, from the time `now_ms` on. A caller that knows the time of the request uses this, so that
-    /// a late answer does not move the time of the change.
+    /// Record whether audio runs, from the time `now_ms` on.
+    /// A caller that knows the time of the request uses this function.
+    /// A late answer then does not move the time of the change.
     pub fn set_running_at(&mut self, running: bool, now_ms: i64) {
         if self.running == running {
             return;

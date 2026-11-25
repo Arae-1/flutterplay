@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Audio analysis filter graph and metadata parser (`audioanalysis.*` of the C++ code).
+//! Audio analysis filter graph and metadata parser. The file matches `audioanalysis.*` of the C++ code.
 
 use std::collections::HashMap;
 use std::hash::BuildHasher;
@@ -11,7 +11,7 @@ const ANALYSIS_RATE: i32 = 48000;
 const BLOCK_SAMPLES: i32 = 1600;
 const MEASURED_CHANNELS: usize = AnalysisFrame::BANDS + 1;
 
-/// Metadata key-value map emitted by the `astats` audio filter.
+/// Metadata key-value map. The `astats` audio filter emits it.
 pub type AnalysisMetadata = HashMap<String, String>;
 
 /// Return the centre frequency of `band` in hertz.
@@ -21,7 +21,7 @@ pub fn band_frequency(band: usize) -> f64 {
             .powf((band as f64 + 0.5) / AnalysisFrame::BANDS as f64)
 }
 
-/// Extension methods on [`AnalysisFrame`] matching the C++ `AnalysisFrame` helpers.
+/// Extension methods on [`AnalysisFrame`]. They match the C++ `AnalysisFrame` helpers.
 pub trait AnalysisFrameExt {
     fn band_frequency(band: usize) -> f64;
 }
@@ -32,17 +32,17 @@ impl AnalysisFrameExt for AnalysisFrame {
     }
 }
 
-/// Label of the analysis filter entry in the player filter chain.
+/// Return the label of the analysis filter entry in the player filter chain.
 pub fn analysis_filter_label() -> &'static str {
     "viz"
 }
 
-/// Property name that holds the analysis filter metadata.
+/// Return the property name that holds the analysis filter metadata.
 pub fn analysis_property() -> String {
     format!("af-metadata/{}", analysis_filter_label())
 }
 
-/// Build the FFmpeg filter graph entry for measuring 32 frequency bands and overall peaks.
+/// Build the FFmpeg filter graph entry. It measures 32 frequency bands and the overall peaks.
 pub fn analysis_filter_spec() -> String {
     let bands = AnalysisFrame::BANDS;
     let mut graph = Vec::with_capacity(bands + 4);
@@ -91,7 +91,7 @@ fn read_value<S: BuildHasher>(
 
 /// Parse one block of `astats` metadata into an [`AnalysisFrame`].
 ///
-/// Return `None` when any band or peak bound is missing or invalid.
+/// Return `None` when a band or a peak bound is missing or invalid.
 pub fn parse_analysis<S: BuildHasher>(
     metadata: &HashMap<String, String, S>,
 ) -> Option<AnalysisFrame> {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! ReplayGain options and gain calculation (`replaygain.*` of the C++ code).
+//! ReplayGain options and gain calculation. The file matches `replaygain.*` of the C++ code.
 
 use araeplay_types::Song;
 

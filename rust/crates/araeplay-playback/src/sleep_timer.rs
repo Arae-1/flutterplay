@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Sans-IO sleep timer state machine (`sleeptimer.*` of the C++ code).
+//! Sleep timer state machine. It does no I/O. The file matches `sleeptimer.*` of the C++ code.
 
 use araeplay_queue::PlayQueue;
 
@@ -14,7 +14,7 @@ pub enum SleepTimerMode {
     EndOfQueue,
 }
 
-/// Non-localized status description for UI formatting.
+/// Status description for UI formatting. It is not translated.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SleepTimerStatus {
     TimeRemaining(String),
@@ -49,10 +49,10 @@ pub enum SleepTimerOutput {
     StopRestoreTimer,
 }
 
-/// Sans-IO sleep timer state machine.
+/// Sleep timer state machine. It does no I/O.
 ///
-/// The caller owns the clocks, timers, [`PlayQueue`], and playback controller, feeds events into
-/// the sleep timer, and applies the emitted [`SleepTimerOutput`] actions.
+/// The caller owns the clocks, the timers, the [`PlayQueue`], and the playback controller.
+/// The caller sends events to the sleep timer. The caller applies the emitted [`SleepTimerOutput`] actions.
 #[derive(Debug, Clone)]
 pub struct SleepTimer {
     mode: SleepTimerMode,

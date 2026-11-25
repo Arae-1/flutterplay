@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Smoothed spectrum bar heights (`barlevels.*` of the C++ code).
+//! Smoothed spectrum bar heights. The file matches `barlevels.*` of the C++ code.
 
 use araeplay_platform::AnalysisFrame;
 
-/// Heights of the visualiser spectrum bars derived from [`AnalysisFrame`] values.
+/// Heights of the visualiser spectrum bars. The heights come from [`AnalysisFrame`] values.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BarLevels {
     heights: [f32; Self::BARS],
@@ -29,7 +29,7 @@ impl BarLevels {
     /// Heights below this threshold snap to `0.0` when falling toward silence.
     pub const SNAP_TO_ZERO: f32 = 0.004;
 
-    /// Create bar levels initialized to silence (`0.0`).
+    /// Create bar levels. All heights are `0.0`.
     pub const fn new() -> Self {
         Self {
             heights: [0.0; Self::BARS],

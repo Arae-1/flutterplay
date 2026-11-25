@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Scrobble threshold rule (`scrobblerule.*` of the C++ code).
+//! Scrobble threshold rule. The file matches `scrobblerule.*` of the C++ code.
 
 /// Minimum song duration in milliseconds for a scrobble.
 pub const MINIMUM_SCROBBLE_DURATION_MS: i64 = 30_000;

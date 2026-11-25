@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Graphic equalizer curve maths, filter graph formatting, and built-in presets (`equalizer.*` of the C++ code).
+//! Graphic equalizer curve maths, filter graph formatting, and built-in presets. The file matches `equalizer.*` of the C++ code.
 
 use std::f64::consts::{LN_2, PI};
 use std::ops::{Add, Div, Mul};
@@ -7,10 +7,10 @@ use std::sync::LazyLock;
 
 pub use araeplay_platform::EqSettings;
 
-/// Type alias matching the C++ type name.
+/// Type alias with the name of the C++ type.
 pub type EqualizerSettings = EqSettings;
 
-/// Number of live filter values: the ten bands and the volume filter.
+/// Number of live filter values. There are ten bands and one volume filter.
 pub const VALUES: usize = EqSettings::BANDS + 1;
 
 const REFERENCE_RATE_HZ: f64 = 48000.0;
@@ -113,17 +113,17 @@ fn format_decibels(value: f64) -> String {
     format!("{normalized:.2}")
 }
 
-/// Label of the equalizer filter in the audio filter chain.
+/// Return the label of the equalizer filter in the audio filter chain.
 pub fn filter_label() -> &'static str {
     "eq"
 }
 
-/// Filter name of one equalizer band for live gain commands.
+/// Return the filter name of one equalizer band. The name is used for live gain commands.
 pub fn band_filter_name(band: usize) -> String {
     format!("equalizer@b{band}")
 }
 
-/// Filter name of the preamp and headroom volume stage.
+/// Return the filter name of the preamp and headroom volume stage.
 pub fn volume_filter_name() -> &'static str {
     "volume@pre"
 }
@@ -187,7 +187,7 @@ pub fn output_gain_db(settings: &EqSettings) -> f64 {
     )
 }
 
-/// Return the live filter values: ten band gains followed by the output volume gain.
+/// Return the live filter values. The values are ten band gains and the output volume gain.
 ///
 /// All values are `0.0` when the equalizer is off.
 pub fn filter_values(settings: &EqSettings) -> [f64; VALUES] {
@@ -226,7 +226,7 @@ pub fn filter_spec(settings: &EqSettings) -> String {
     format!("@{}:lavfi=[{}]", filter_label(), filters.join(","))
 }
 
-/// Methods on [`EqSettings`] matching the C++ `EqualizerSettings` interface.
+/// Methods on [`EqSettings`]. They match the C++ `EqualizerSettings` interface.
 pub trait EqualizerSettingsExt {
     fn clamped(&self) -> EqSettings;
     fn is_flat(&self) -> bool;
@@ -262,7 +262,7 @@ impl EqualizerSettingsExt for EqSettings {
     }
 }
 
-/// A set of equalizer gains with an identifier and optional user name.
+/// A set of equalizer gains. It has an identifier and an optional user name.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EqualizerPreset {
     pub id: String,
@@ -283,7 +283,7 @@ impl Default for EqualizerPreset {
 }
 
 impl EqualizerPreset {
-    /// Return `true` for a built-in preset and `false` for a user preset (`user:...`).
+    /// Return `true` for a built-in preset. Return `false` for a user preset (`user:...`).
     pub fn is_built_in(&self) -> bool {
         !self.id.starts_with("user:")
     }
