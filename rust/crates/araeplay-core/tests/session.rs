@@ -11,8 +11,8 @@ use araeplay_core::{
     UpdateStream,
 };
 use araeplay_platform::{
-    AudioPlayer, BoxFuture, EngineState, EqSettings, LoadRequest, Paths, PlayerCaps, PlayerEvents,
-    PositionSample, SecretError, SecretStore,
+    AudioPlayer, BoxFuture, EngineState, EqSettings, LoadRequest, NextTrack, Paths, PlayerCaps,
+    PlayerEvents, PositionSample, SecretError, SecretStore,
 };
 use araeplay_queue::{QueueEntry, RepeatMode};
 use araeplay_store::LibraryQuery;
@@ -63,6 +63,10 @@ impl Paths for TempPaths {
 /// An audio player that only remembers the calls. The test plays the part of the engine.
 struct FakePlayer {
     events: Arc<dyn PlayerEvents>,
+    /// True when the player reports gapless playback, as the player of Android does.
+    gapless: bool,
+    /// The next tracks that the core gave to the player, in the order of the calls.
+    nexts: Mutex<Vec<Option<NextTrack>>>,
     loads: Mutex<Vec<LoadRequest>>,
     pauses: Mutex<Vec<bool>>,
     seeks: Mutex<Vec<u64>>,
@@ -70,7 +74,13 @@ struct FakePlayer {
 
 impl AudioPlayer for FakePlayer {
     fn capabilities(&self) -> PlayerCaps {
-        PlayerCaps::default()
+        PlayerCaps {
+            gapless: self.gapless,
+            ..PlayerCaps::default()
+        }
+    }
+    fn set_next(&self, next: Option<NextTrack>) {
+        self.nexts.lock().expect("lock").push(next);
     }
     fn load(&self, req: LoadRequest) {
         if !req.url.is_empty() {
@@ -90,6 +100,11 @@ impl AudioPlayer for FakePlayer {
 }
 
 impl FakePlayer {
+    /// The last next track that the core gave to the player. `None` when the core gave none or took it back.
+    fn last_next(&self) -> Option<NextTrack> {
+        self.nexts.lock().expect("lock").last().cloned().flatten()
+    }
+
     fn load_count(&self) -> usize {
         self.loads.lock().expect("lock").len()
     }
@@ -211,6 +226,10 @@ struct Setup {
 }
 
 fn start(paths: Arc<TempPaths>, secrets: Arc<MemorySecrets>) -> Setup {
+    start_with_player(paths, secrets, false)
+}
+
+fn start_with_player(paths: Arc<TempPaths>, secrets: Arc<MemorySecrets>, gapless: bool) -> Setup {
     let slot: Arc<OnceLock<Arc<FakePlayer>>> = Arc::new(OnceLock::new());
     let factory_slot = Arc::clone(&slot);
     let platform = Platform {
@@ -221,6 +240,8 @@ fn start(paths: Arc<TempPaths>, secrets: Arc<MemorySecrets>) -> Setup {
         player: Box::new(move |events| {
             let player = Arc::new(FakePlayer {
                 events,
+                gapless,
+                nexts: Mutex::default(),
                 loads: Mutex::default(),
                 pauses: Mutex::default(),
                 seeks: Mutex::default(),
@@ -722,4 +743,171 @@ async fn the_queue_of_the_server_wins_at_the_start_and_no_save_goes_out() {
     let state = server.state().await.expect("state");
     assert_eq!(state.play_queue_saves, saves_before);
     assert_eq!(state.play_queue.ids, other);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_shuffle_changes_the_play_order_and_the_next_song_and_the_off_state_restores_it() {
+    let server = server().await;
+    let (paths, secrets) = new_state();
+    let Setup {
+        core,
+        mut client,
+        player,
+        ..
+    } = start(paths, secrets);
+    core.send(connect(&server, server.password()));
+    client
+        .until("the plain http question", |c| c.session.awaiting_plain_http)
+        .await;
+    core.send(Command::ConfirmPlainHttp);
+    client.synced().await;
+    let songs = core
+        .songs(LibraryQuery::default(), page(0))
+        .await
+        .expect("songs");
+    let ids: Vec<String> = songs.items.iter().map(|song| song.id.clone()).collect();
+    assert_eq!(ids.len(), 16);
+    core.send(Command::Play {
+        song_ids: ids.clone(),
+        start: 0,
+    });
+    client.until("the queue", |c| c.queue.len() == 16).await;
+    eventually("the load", || player.load_count() == 1).await;
+    player.ready(0);
+    client.until("playing", |c| c.player.playing).await;
+    let rows: Vec<u64> = client.queue.iter().map(|entry| entry.id).collect();
+    client
+        .until("the order of the rows", |c| c.order == rows[1..])
+        .await;
+
+    core.send(Command::SetShuffle(true));
+    client
+        .until("the shuffle", |c| c.player.shuffle && c.order != rows[1..])
+        .await;
+    let mut sorted = client.order.clone();
+    sorted.sort_unstable();
+    assert_eq!(sorted, rows[1..]);
+    let first = client.order[0];
+
+    core.send(Command::Next);
+    client
+        .until("the shuffled next song", |c| {
+            c.player.current_entry_id == first
+        })
+        .await;
+
+    core.send(Command::SetShuffle(false));
+    client
+        .until("the shuffle off", |c| {
+            !c.player.shuffle && c.order.windows(2).all(|pair| pair[0] < pair[1])
+        })
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_shuffle_that_was_set_before_the_play_shuffles_the_new_queue() {
+    let server = server().await;
+    let (paths, secrets) = new_state();
+    let Setup {
+        core,
+        mut client,
+        player,
+        ..
+    } = start(paths, secrets);
+    core.send(connect(&server, server.password()));
+    client
+        .until("the plain http question", |c| c.session.awaiting_plain_http)
+        .await;
+    core.send(Command::ConfirmPlainHttp);
+    client.synced().await;
+    let songs = core
+        .songs(LibraryQuery::default(), page(0))
+        .await
+        .expect("songs");
+    let ids: Vec<String> = songs.items.iter().map(|song| song.id.clone()).collect();
+
+    core.send(Command::SetShuffle(true));
+    client.until("the shuffle", |c| c.player.shuffle).await;
+    core.send(Command::Play {
+        song_ids: ids,
+        start: 0,
+    });
+    client.until("the queue", |c| c.queue.len() == 16).await;
+    eventually("the load", || player.load_count() == 1).await;
+    player.ready(0);
+    client.until("playing", |c| c.player.playing).await;
+    let rows: Vec<u64> = client.queue.iter().map(|entry| entry.id).collect();
+    client
+        .until("a shuffled order", |c| {
+            c.player.shuffle && c.order.len() == 15 && c.order != rows[1..]
+        })
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_gapless_player_gets_the_shuffled_next_song() {
+    let server = server().await;
+    let (paths, secrets) = new_state();
+    let Setup {
+        core,
+        mut client,
+        player,
+        ..
+    } = start_with_player(paths, secrets, true);
+    core.send(connect(&server, server.password()));
+    client
+        .until("the plain http question", |c| c.session.awaiting_plain_http)
+        .await;
+    core.send(Command::ConfirmPlainHttp);
+    client.synced().await;
+    let songs = core
+        .songs(LibraryQuery::default(), page(0))
+        .await
+        .expect("songs");
+    let ids: Vec<String> = songs.items.iter().map(|song| song.id.clone()).collect();
+    core.send(Command::Play {
+        song_ids: ids.clone(),
+        start: 0,
+    });
+    client.until("the queue", |c| c.queue.len() == 16).await;
+    eventually("the load", || player.load_count() == 1).await;
+    player.ready(0);
+    client.until("playing", |c| c.player.playing).await;
+    eventually("the next song in the order of the rows", || {
+        player
+            .last_next()
+            .is_some_and(|next| next.url.contains(&format!("id={}", ids[1])))
+    })
+    .await;
+
+    let rows: Vec<u64> = client.queue.iter().map(|entry| entry.id).collect();
+    core.send(Command::SetShuffle(true));
+    client
+        .until("the shuffled order", |c| {
+            c.player.shuffle && c.order != rows[1..]
+        })
+        .await;
+    let first_entry = client.order[0];
+    let first_song = client
+        .queue
+        .iter()
+        .find(|entry| entry.id == first_entry)
+        .expect("the first entry of the order is in the queue")
+        .song
+        .id
+        .clone();
+    eventually("the shuffled next song", || {
+        player
+            .last_next()
+            .is_some_and(|next| next.url.contains(&format!("id={first_song}")))
+    })
+    .await;
+    // The player moves on by itself at the end of the song. The core follows with the token.
+    let token = player.last_next().expect("a next track").token;
+    player.events.track_changed(token);
+    client
+        .until("the shuffled song plays", |c| {
+            c.player.current_entry_id == first_entry
+        })
+        .await;
 }

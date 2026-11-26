@@ -182,6 +182,7 @@ fun PlayerScreen(
 ) {
     val player by core.player.collectAsStateWithLifecycle()
     val queue by core.queue.collectAsStateWithLifecycle()
+    val upNextIds by core.upNext.collectAsStateWithLifecycle()
     val stream by core.stream.collectAsStateWithLifecycle()
     val sleep by core.sleepTimer.collectAsStateWithLifecycle()
     val entryId = player?.currentEntryId ?: 0uL
@@ -308,10 +309,15 @@ fun PlayerScreen(
                     }
                     if (isExpanded) {
                         Spacer(Modifier.height(12.dp))
+                        // The panel shows the play order. A tap plays the song at its row in the list of the core.
+                        val shown = panelRows(queue, upNextIds, entryId, state.shuffle)
                         QueueList(
-                            queue = queue,
+                            queue = shown,
                             currentEntryId = entryId,
-                            onPlay = { index -> core.library.playIndex(index.toUInt()) },
+                            onPlay = { index ->
+                                val at = queue.indexOfFirst { it.entryId == shown.getOrNull(index)?.entryId }
+                                if (at >= 0) core.library.playIndex(at.toUInt())
+                            },
                             modifier = Modifier.weight(1f),
                         )
                     }

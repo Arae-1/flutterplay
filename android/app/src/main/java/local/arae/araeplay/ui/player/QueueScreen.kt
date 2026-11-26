@@ -85,7 +85,8 @@ fun QueueScreen(core: CoreSession) {
     val upNextIds by core.upNext.collectAsStateWithLifecycle()
     val currentId = player?.currentEntryId ?: 0uL
     val current = queue.firstOrNull { it.entryId == currentId }
-    val upNext = remember(queue, upNextIds, currentId) { orderedUpNext(queue, upNextIds, currentId) }
+    val shuffle = player?.shuffle == true
+    val upNext = remember(queue, upNextIds, currentId, shuffle) { upNextRows(queue, upNextIds, currentId, shuffle) }
     var saving by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
@@ -134,8 +135,14 @@ fun QueueScreen(core: CoreSession) {
                 customItem(
                     buttonGroupContent = {
                         FilledTonalButton(
-                            onClick = { core.library.setShuffle(!(player?.shuffle ?: false)) },
+                            onClick = { core.library.setShuffle(!shuffle) },
                             shapes = ButtonDefaults.shapes(),
+                            // The button shows the mode: the primary colour means that the shuffle is on.
+                            colors = if (shuffle) {
+                                ButtonDefaults.buttonColors()
+                            } else {
+                                ButtonDefaults.filledTonalButtonColors()
+                            },
                             modifier = Modifier.animateWidth(shuffleSource),
                             interactionSource = shuffleSource,
                         ) {
@@ -202,15 +209,6 @@ fun QueueScreen(core: CoreSession) {
             },
         )
     }
-}
-
-/** The songs after the current song, in the order in which they play. */
-private fun orderedUpNext(queue: List<QueueRow>, ids: List<ULong>, currentId: ULong): List<QueueRow> {
-    val byId = queue.associateBy { it.entryId }
-    val ordered = ids.mapNotNull { byId[it] }
-    if (ordered.isNotEmpty() || ids.isNotEmpty()) return ordered
-    val at = queue.indexOfFirst { it.entryId == currentId }
-    return if (at >= 0) queue.drop(at + 1) else queue
 }
 
 @Composable

@@ -637,4 +637,141 @@ mod tests {
         assert!(!address_is_valid("http://".to_owned()));
         assert!(!address_is_valid("ftp://music.example".to_owned()));
     }
+
+    /// Collects the updates that the core sends to Kotlin.
+    #[derive(Default)]
+    struct Collector(Mutex<Vec<CoreUpdate>>);
+
+    impl UpdateListener for Collector {
+        fn on_update(&self, update: CoreUpdate) {
+            self.0.lock().expect("lock").push(update);
+        }
+    }
+
+    impl Collector {
+        /// The state of the player and the play order, as the last updates give them.
+        fn last_player(&self) -> Option<PlayerView> {
+            self.0
+                .lock()
+                .expect("lock")
+                .iter()
+                .rev()
+                .find_map(|update| match update {
+                    CoreUpdate::Player { player } => Some(player.clone()),
+                    _ => None,
+                })
+        }
+
+        fn last_up_next(&self) -> Option<Vec<u64>> {
+            self.0
+                .lock()
+                .expect("lock")
+                .iter()
+                .rev()
+                .find_map(|update| match update {
+                    CoreUpdate::UpNext { entry_ids } => Some(entry_ids.clone()),
+                    _ => None,
+                })
+        }
+    }
+
+    /// A player that does nothing. It reports the capabilities of the player of Android through the bridge.
+    struct SilentPlayer;
+
+    impl ForeignAudioPlayer for SilentPlayer {
+        fn attach(&self, _events: Arc<crate::player::PlayerEventSink>) {}
+        fn load(&self, _request: crate::player::LoadSpec) {}
+        fn set_paused(&self, _paused: bool) {}
+        fn seek(&self, _position_ms: u64) {}
+        fn set_speed(&self, _speed: f64) {}
+        fn set_pitch_correction(&self, _enabled: bool) {}
+        fn set_volume(&self, _volume: f32) {}
+        fn set_next(&self, _next: Option<crate::player::NextTrackSpec>) {}
+        fn can_seek_to(&self, _position_ms: u64) -> bool {
+            false
+        }
+    }
+
+    struct NoSecrets;
+
+    #[async_trait::async_trait]
+    impl ForeignSecretStore for NoSecrets {
+        async fn get(&self, _key: String) -> Result<Option<String>, crate::secrets::SecretFailure> {
+            Ok(None)
+        }
+        async fn put(
+            &self,
+            _key: String,
+            _secret: String,
+        ) -> Result<(), crate::secrets::SecretFailure> {
+            Ok(())
+        }
+        async fn delete(&self, _key: String) -> Result<(), crate::secrets::SecretFailure> {
+            Ok(())
+        }
+    }
+
+    fn wait_for(what: &str, mut condition: impl FnMut() -> bool) {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !condition() {
+            assert!(
+                std::time::Instant::now() < end,
+                "timeout while waiting for: {what}"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn the_shuffle_command_changes_the_player_state_and_the_up_next_order() {
+        let directory =
+            std::env::temp_dir().join(format!("araeplay-shuffle-{}", std::process::id()));
+        let folder = |name: &str| directory.join(name).display().to_string();
+        let paths = AppPaths {
+            data_dir: folder("data"),
+            cache_dir: folder("cache"),
+            config_dir: folder("config"),
+            download_dir: folder("downloads"),
+        };
+        let collector = Arc::new(Collector::default());
+        let handle = CoreHandle::start(
+            paths,
+            Arc::new(NoSecrets),
+            Arc::new(SilentPlayer),
+            collector.clone(),
+        );
+        let songs: Vec<araeplay_types::Song> = (0..20)
+            .map(|number| araeplay_types::Song {
+                id: format!("song-{number}"),
+                title: format!("Song {number}"),
+                ..araeplay_types::Song::default()
+            })
+            .collect();
+        handle.core.send(Command::PlaySongs { songs, start: 0 });
+        wait_for("the order of the rows", || {
+            collector
+                .last_up_next()
+                .is_some_and(|order| order.len() == 19)
+        });
+        let rows = collector.last_up_next().expect("an order");
+        assert!(rows.windows(2).all(|pair| pair[0] < pair[1]));
+
+        handle.set_shuffle(true);
+        wait_for("the shuffle", || {
+            collector.last_player().is_some_and(|player| player.shuffle)
+                && collector.last_up_next().is_some_and(|order| order != rows)
+        });
+        let mut sorted = collector.last_up_next().expect("an order");
+        sorted.sort_unstable();
+        assert_eq!(sorted, rows);
+
+        handle.set_shuffle(false);
+        wait_for("the shuffle off", || {
+            collector
+                .last_player()
+                .is_some_and(|player| !player.shuffle)
+                && collector.last_up_next().is_some_and(|order| order == rows)
+        });
+        let _ = std::fs::remove_dir_all(&directory);
+    }
 }
