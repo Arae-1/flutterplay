@@ -26,7 +26,7 @@ pub use araeplay_offline::{
 pub use araeplay_playback::{EqSettings, EqualizerPreset, ReplayGainSettings, SleepTimerMode};
 
 use crate::listdiff::ListDiff;
-use crate::stream_urls::StreamFormat;
+use crate::stream_urls::StreamQuality;
 
 /// The settings of the core itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -994,12 +994,11 @@ pub enum Command {
     /// The seconds between two writes of the queue to the server while a song plays: 5, 10, 15, 30, or 60.
     /// Another value does nothing.
     SetQueueWriteInterval(i32),
-    /// The most kilobits per second that a stream may have: 0 (no limit), 64, 96, 128, 192, 256, or 320. Another value does
-    /// nothing. The server transcodes a song above the limit.
-    SetMaxStreamBitRate(i32),
-    /// The format that the server transcodes the streams to. The address of a stream has no format for the server default.
-    /// The server transcodes a song of another format. The next stream address of the player has the format.
-    SetStreamFormat(StreamFormat),
+    /// The quality of the streams: the most kilobits per second (0, 64, 96, 128, 192, 256, or 320) and the format. Both values
+    /// change together, so the next stream address never has the new limit with the old format. A limit that is not in the list
+    /// makes the whole command do nothing. The server transcodes a song above the limit or a song of another format. The
+    /// address of a stream has no format for the server default. The next stream address of the player has both values.
+    SetStreamQuality(StreamQuality),
     /// Look up lyrics on lrclib.net when the server has none. Off by default. The UI sends the stored setting at the start. A
     /// request to lrclib.net holds only the artist, the title, the album, and the length of the song. The core forgets the
     /// lyrics that it kept, so the next lookup uses the new setting.

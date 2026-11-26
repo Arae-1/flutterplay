@@ -4,7 +4,8 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use araeplay_core::{
-    Command, Core, CoreConfig, Platform, SessionPhase, SessionState, Update, system_tracker_clock,
+    Command, Core, CoreConfig, Platform, SessionPhase, SessionState, StreamQuality, Update,
+    system_tracker_clock,
 };
 use araeplay_platform::Paths;
 use araeplay_queue::RepeatMode;
@@ -177,18 +178,15 @@ impl CoreHandle {
         self.core.send(Command::RevokePlainHttp);
     }
 
-    /// Set the maximum bit rate of the streams in kilobits per second. 0 means no limit. The core accepts the values
-    /// 0, 64, 96, 128, 192, 256, and 320 and ignores any other value. The next stream address of the player has the limit.
-    /// The core does not keep the value: the app sets it at each start.
-    pub fn set_max_stream_bit_rate(&self, kbps: i32) {
-        self.core.send(Command::SetMaxStreamBitRate(kbps));
-    }
-
-    /// Set the format that the server transcodes the streams to. The next stream address of the player has the format.
-    /// `ServerDefault` adds no format to the address. The server transcodes a song of another format.
-    /// The core does not keep the value: the app sets it at each start.
-    pub fn set_stream_format(&self, format: StreamFormatView) {
-        self.core.send(Command::SetStreamFormat(format.into()));
+    /// Set the limit and the format of the streams together. `max_bit_rate` is in kilobits per second. 0 means no limit.
+    /// The core accepts the values 0, 64, 96, 128, 192, 256, and 320. For any other value the command does nothing.
+    /// `ServerDefault` adds no format to the address. The server transcodes a song above the limit or a song of another format.
+    /// The next stream address of the player has both values. The core does not keep them: the app sets them at each start.
+    pub fn set_stream_quality(&self, max_bit_rate: i32, format: StreamFormatView) {
+        self.core.send(Command::SetStreamQuality(StreamQuality {
+            max_bit_rate,
+            format: format.into(),
+        }));
     }
 
     /// True when the app may send a request to the address. An https address is always allowed.

@@ -12,7 +12,8 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use araeplay_core::{
-    Command, EqSettings, OfflineKind, ReplayGainSettings, StoredOfflineSettings, Update,
+    Command, EqSettings, OfflineKind, ReplayGainSettings, StoredOfflineSettings, StreamQuality,
+    Update,
 };
 use araeplay_desktop_logic::app_settings::{
     AUDIO_WRITE_DELAY_MS, AppSettings as LogicAppSettings, DEFAULT_QUEUE_WRITE_INTERVAL, Point,
@@ -940,7 +941,7 @@ impl AppSettings {
             (state.logic.reset_audio(), state.playback)
         };
         if changes.max_stream_bit_rate {
-            send(Command::SetMaxStreamBitRate(0));
+            send(Command::SetStreamQuality(StreamQuality::with_limit(0)));
             if !playback_ptr.is_null() {
                 // SAFETY: caller keeps bound Playback alive until unbindPlayback runs.
                 let playback =
@@ -1204,7 +1205,9 @@ impl AppSettings {
         send(Command::SetScrobbleEnabled(scrobbler.enabled));
         send(Command::SetPrivateMode(scrobbler.private_mode));
         send(Command::SetLookupOnLrclib(lyrics.lookup_on_lrclib));
-        send(Command::SetMaxStreamBitRate(streaming.max_stream_bit_rate));
+        send(Command::SetStreamQuality(StreamQuality::with_limit(
+            streaming.max_stream_bit_rate,
+        )));
         send(Command::SetCrossfadeSeconds(streaming.crossfade_seconds));
         send(Command::SetRestoreQueue(queue.restore_queue));
         send(Command::SetQueueWriteInterval(queue.queue_write_interval));
@@ -1600,7 +1603,7 @@ impl AppSettings {
             .logic
             .set_max_stream_bit_rate(kbps)
         {
-            send(Command::SetMaxStreamBitRate(kbps));
+            send(Command::SetStreamQuality(StreamQuality::with_limit(kbps)));
         }
     }
 

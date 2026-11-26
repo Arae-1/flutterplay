@@ -503,7 +503,7 @@ Version 1 trusts the system CAs. It has no screen for custom CAs.
   - Playback quality: DataStore keeps two sets, each with a maximum bit rate (Original, 320, 256, 192, 128, 96) and a transcode format (Server default, MP3, Opus):
     `wifi_*` and `mobile_*` (`AppSettings.wifi` and `AppSettings.mobile`, the class `StreamQuality`). The old keys `max_bit_rate` and `transcode_format` are the start value of both sets
     when a new key is missing (`SettingsKeys.read`), and the next write removes them. The core keeps one active pair (`Shared`), as before. It does not know the networks.
-    `AraeplayApplication` sends the active pair with `CoreHandle.set_max_stream_bit_rate` and `CoreHandle.set_stream_format` (`StreamFormatView`, the command `SetStreamFormat`) at the start
+    `AraeplayApplication` sends the active pair with the one call `CoreHandle.set_stream_quality` (`StreamFormatView`, the command `SetStreamQuality`: the limit and the format change together, so a stream address never mixes the new limit with the old format) at the start
     and at each change of the settings or the network. The core adds `maxBitRate` and `format=mp3` or `format=opus` to each stream address. The server default adds no format of this setting.
     The address of a stream without a limit and without a format keeps `format=raw` (the original file). The address of a stream with a limit and the server default has `maxBitRate` and no `format`.
     The two settings go together: `maxBitRate=128&format=opus`. A change applies to the next stream address (the core refreshes the address of the next song). The song that plays goes on.

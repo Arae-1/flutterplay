@@ -42,7 +42,9 @@ pub use queries::{
     ARTIST_INFO_LIFETIME_MS, ARTIST_INFO_SIMILAR_COUNT, HOME_LIST_SIZE, home_list_lifetime_ms,
 };
 pub use queries::{SHARE_MAX_FAILURES_IN_ROW, SHARE_MAX_LOOKUPS, SHARE_MAX_PARALLEL};
-pub use stream_urls::{StreamFormat, is_transcoded, normalized_http_url, stream_bit_rate};
+pub use stream_urls::{
+    StreamFormat, StreamQuality, is_transcoded, normalized_http_url, stream_bit_rate,
+};
 pub use sync::now_iso_utc;
 pub use types::WriteTimings;
 pub use types::{

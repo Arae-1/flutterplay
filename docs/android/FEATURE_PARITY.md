@@ -101,8 +101,8 @@ download and offline UI, scrobble UI, radio, and bookmarks. A row with such a fe
 | ReplayGain | `qml/AudioSettingsPage`, `Command::SetReplayGain`, `araeplay-playback/replaygain.rs` | Missing (excluded from version 1) | In the core. Not in UniFFI. Media3 has loudness APIs that a later version can use. |
 | Equalizer and presets | `qml/EqualizerModule`, `Command::SetEqualizer*`, `araeplay-playback/equalizer.rs` | Missing (excluded from version 1) | In the core. Not in UniFFI. The Android player is Media3 ExoPlayer, so the core filter chain does not run on it. |
 | Sleep timer (minutes, end of song, album, queue) | `qml/SleepTimerMenu`, `qml/SleepTimerDialog`, `Command::StartSleepTimer`, `StartSleepTimerAtEnd` | Partial | `CoreHandle.start_sleep_timer`, menu in the player. `SleepModeView` has off, time, end of song, end of album, and end of queue. The player menu offers all of them except "end of album". |
-| Streaming quality limit (max bit rate) | `qml/AudioSettingsPage`, `Command::SetMaxStreamBitRate` | Done | One value for Wi-Fi and one for mobile data (`data/StreamQuality.kt`, `network/NetworkMeter.kt`). |
-| Transcode format | `Command::SetStreamFormat` | Done | Server default, MP3, Opus. |
+| Streaming quality limit (max bit rate) | `qml/AudioSettingsPage`, `Command::SetStreamQuality` | Done | One value for Wi-Fi and one for mobile data (`data/StreamQuality.kt`, `network/NetworkMeter.kt`). |
+| Transcode format | `Command::SetStreamQuality` | Done | Server default, MP3, Opus. |
 | Stream information (codec, bit rate, transcoded) | `qml/NowPlayingModule`, `Update::StreamInfo` | Done | Format chip in the player (`StreamView`). |
 | Audio output device | not on the desktop (mpv chooses) | Done | `playback/OutputDevice.kt`, output chip. This is an Android addition. |
 | Audio focus and "becoming noisy" pause | not on the desktop | Done | `ExoAudioPlayer.kt` (`handleAudioFocus`, `setHandleAudioBecomingNoisy`). |

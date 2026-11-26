@@ -103,14 +103,11 @@ class AraeplayApplication : Application(), SingletonImageLoader.Factory {
         settings = SettingsRepository(this)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         networkMeter = NetworkMeter(this, scope)
-        // The core keeps one maximum bit rate and one format. The app sends the set for the network that is active now, at the start
+        // The core keeps one limit and one format, and takes both in one call. The app sends the set for the network that is active now, at the start
         // and at each change of the settings or the network. The core applies it to the next stream request, so the song that plays goes on.
         // The state shows a set only after the core has it, so a stream that starts after a change of the state uses the new set.
         streamQuality = activeStreamQuality(settings.settings.filterNotNull(), networkMeter.metered)
-            .onEach {
-                core.library.setMaxStreamBitRate(it.maxBitRate)
-                core.library.setStreamFormat(it.format.toCore())
-            }
+            .onEach { core.library.setStreamQuality(it.maxBitRate, it.format.toCore()) }
             .stateIn(scope, SharingStarted.Eagerly, StreamQuality())
     }
 

@@ -18,7 +18,7 @@ use std::hash::{BuildHasher, Hasher};
 use crate::play_queue_model::PlayQueueModel as PlayQueueModelRust;
 use crate::playback_controller::PlaybackController as PlaybackControllerRust;
 use araeplay_core::{
-    Command, CommandId, Core, CoreError, Notice, PageRequest, PlayerState, Update,
+    Command, CommandId, Core, CoreError, Notice, PageRequest, PlayerState, StreamQuality, Update,
 };
 use araeplay_desktop_logic::backend::message_of;
 use araeplay_desktop_logic::dispatcher::{Delta, Registration};
@@ -665,7 +665,7 @@ impl Playback {
         CxxQtType::rust_mut(self.as_mut())
             .get_mut()
             .max_stream_bit_rate = kbps;
-        send(Command::SetMaxStreamBitRate(kbps));
+        send(Command::SetStreamQuality(StreamQuality::with_limit(kbps)));
         self.as_mut().max_stream_bit_rate_changed();
     }
 

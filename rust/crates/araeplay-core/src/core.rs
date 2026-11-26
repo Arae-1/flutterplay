@@ -6,7 +6,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
@@ -62,7 +62,7 @@ use crate::quit::{QUIT_WAIT, QuitStep, QuitWait};
 use crate::scrobble::ScaledTrackerClock;
 use crate::scrobble::{ScrobbleAction, ScrobbleTarget, Scrobbler, SharedTrackerClock};
 use crate::similar::{SIMILAR_SONG_COUNT, similar_queue};
-use crate::stream_urls::{STREAM_BIT_RATES, StreamFormat, normalized_http_url, stream_bit_rate};
+use crate::stream_urls::{StreamQuality, normalized_http_url, stream_bit_rate};
 use crate::sync::{LibrarySync, STATE_SYNCED_AT, SyncEvent, now_iso_utc};
 use crate::types::{
     Command, CommandId, CoreConfig, CoreError, DownloadsState, EqualizerState, ErrorCode,
@@ -169,10 +169,8 @@ pub(crate) struct ServerHandles {
 #[derive(Default)]
 pub(crate) struct Shared {
     server: RwLock<Option<Arc<ServerHandles>>>,
-    /// The maximum bit rate of the streams in kilobits per second. 0 means no limit. The providers of the controller read it.
-    pub(crate) max_bit_rate: AtomicI32,
-    /// The `StreamFormat` of the streams, as a number. The providers of the controller read it.
-    stream_format: AtomicU8,
+    /// The limit and the format of the streams. The providers of the controller read both values together.
+    stream_quality: RwLock<StreamQuality>,
     /// Look up lyrics on lrclib.net when the server has none. Off by default.
     lookup_on_lrclib: AtomicBool,
     /// The device is in a group. The stream providers of the controller read it.
@@ -182,8 +180,11 @@ pub(crate) struct Shared {
 }
 
 impl Shared {
-    pub(crate) fn stream_format(&self) -> StreamFormat {
-        StreamFormat::from_u8(self.stream_format.load(Ordering::Relaxed))
+    pub(crate) fn stream_quality(&self) -> StreamQuality {
+        *self
+            .stream_quality
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     pub(crate) fn get(&self) -> Option<Arc<ServerHandles>> {
@@ -2050,12 +2051,13 @@ impl Actor {
         }
         let song = self.controller.lock().current_song().cloned();
         if let Some(song) = song.filter(|song| !song.is_radio()) {
+            let quality = self.shared.stream_quality();
             info.bit_rate = stream_bit_rate(
                 0,
                 song.bit_rate,
                 &song.suffix,
-                self.shared.max_bit_rate.load(Ordering::Relaxed),
-                self.shared.stream_format(),
+                quality.max_bit_rate,
+                quality.format,
             );
         }
         info
@@ -3090,8 +3092,7 @@ impl Actor {
             Command::GroupStopBrowsing => self.with_group(GroupPlayback::stop_browsing),
             Command::SetRestoreQueue(restore) => self.restore_queue = restore,
             Command::SetQueueWriteInterval(seconds) => self.set_queue_write_interval(seconds),
-            Command::SetMaxStreamBitRate(kbps) => self.set_max_stream_bit_rate(kbps),
-            Command::SetStreamFormat(format) => self.set_stream_format(format),
+            Command::SetStreamQuality(quality) => self.set_stream_quality(quality),
             Command::SetLookupOnLrclib(enabled) => self.shared.set_lookup_on_lrclib(enabled),
             Command::CreateBookmark {
                 song_id,
@@ -4343,25 +4344,16 @@ impl Actor {
         }
     }
 
-    fn set_max_stream_bit_rate(&mut self, kbps: i32) {
-        if kbps == self.shared.max_bit_rate.load(Ordering::Relaxed)
-            || !STREAM_BIT_RATES.contains(&kbps)
-        {
+    fn set_stream_quality(&mut self, quality: StreamQuality) {
+        if !quality.is_valid() || quality == self.shared.stream_quality() {
             return;
         }
-        self.shared.max_bit_rate.store(kbps, Ordering::Relaxed);
-        // The address of the next song holds the limit.
-        self.controller.lock().refresh_next();
-    }
-
-    fn set_stream_format(&mut self, format: StreamFormat) {
-        if format == self.shared.stream_format() {
-            return;
-        }
-        self.shared
-            .stream_format
-            .store(format as u8, Ordering::Relaxed);
-        // The address of the next song holds the format.
+        *self
+            .shared
+            .stream_quality
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = quality;
+        // The address of the next song holds the limit and the format.
         self.controller.lock().refresh_next();
     }
 

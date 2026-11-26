@@ -13,13 +13,12 @@ pub(crate) const STREAM_BIT_RATES: [i32; 7] = [0, 64, 96, 128, 192, 256, 320];
 
 /// The format that the server transcodes the streams to.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-#[repr(u8)]
 pub enum StreamFormat {
     /// The address has no format. The server uses its own setting for the player.
     #[default]
-    ServerDefault = 0,
-    Mp3 = 1,
-    Opus = 2,
+    ServerDefault,
+    Mp3,
+    Opus,
 }
 
 impl StreamFormat {
@@ -31,13 +30,28 @@ impl StreamFormat {
             Self::Opus => "opus",
         }
     }
+}
 
-    pub(crate) fn from_u8(value: u8) -> Self {
-        match value {
-            1 => Self::Mp3,
-            2 => Self::Opus,
-            _ => Self::ServerDefault,
+/// The limit and the format of the streams. They change together.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct StreamQuality {
+    /// The most kilobits per second. 0 means no limit.
+    pub max_bit_rate: i32,
+    pub format: StreamFormat,
+}
+
+impl StreamQuality {
+    /// A limit with the server default format.
+    pub fn with_limit(max_bit_rate: i32) -> Self {
+        Self {
+            max_bit_rate,
+            format: StreamFormat::ServerDefault,
         }
+    }
+
+    /// True when `max_bit_rate` is a value that the user can set.
+    pub(crate) fn is_valid(self) -> bool {
+        STREAM_BIT_RATES.contains(&self.max_bit_rate)
     }
 }
 
@@ -180,8 +194,10 @@ impl Shared {
         if song.is_radio() {
             return normalized_http_url(&song.stream_url);
         }
-        let max_bit_rate = self.max_bit_rate.load(Ordering::Relaxed);
-        let format = self.stream_format();
+        let StreamQuality {
+            max_bit_rate,
+            format,
+        } = self.stream_quality();
         server
             .subsonic
             .stream_url(&song.id, max_bit_rate, 0, format.parameter())
@@ -199,8 +215,10 @@ impl Shared {
         let Some(server) = self.get().filter(|_| !song.is_radio()) else {
             return String::new();
         };
-        let max_bit_rate = self.max_bit_rate.load(Ordering::Relaxed);
-        let format = self.stream_format();
+        let StreamQuality {
+            max_bit_rate,
+            format,
+        } = self.stream_quality();
         // The songs of a group have no bit rate. So in a group, the player decides.
         // The controller asks for the stream with an offset only when the player cannot seek.
         // The server sends a stream that it does not transcode, with the ability to seek.
@@ -318,13 +336,6 @@ mod tests {
         assert_eq!(StreamFormat::ServerDefault.parameter(), "");
         assert_eq!(StreamFormat::Mp3.parameter(), "mp3");
         assert_eq!(StreamFormat::Opus.parameter(), "opus");
-        for format in [
-            StreamFormat::ServerDefault,
-            StreamFormat::Mp3,
-            StreamFormat::Opus,
-        ] {
-            assert_eq!(StreamFormat::from_u8(format as u8), format);
-        }
     }
 
     #[test]
