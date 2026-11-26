@@ -324,7 +324,7 @@ and `primary` on `surface-container-highest`.
 | F4 | A pin needs `storage_chosen`. Without it the core sends `FolderChoiceNeeded` and waits for `ConfirmFolder`. | `types.rs` (`Command::Pin`) |
 | F5 | The core reads the files with `std::fs` paths. A Storage Access Framework URI cannot work. | `offline_storage.rs` |
 | F6 | The core gives the path of a ready file to the player as a bare path, with `local: true`. | `playback_controller.rs` (`stream_start_at`) |
-| F7 | `ExoAudioPlayer` builds the media source with `OkHttpDataSource.Factory` only. A bare path cannot load. This is a defect for this feature. | `ExoAudioPlayer.kt` (`createPlayer`) |
+| F7 | `ExoAudioPlayer` built the media source with `OkHttpDataSource.Factory` only. A path could not load. **Closed in O2.** | `ExoAudioPlayer.kt` (`createPlayer`) |
 | F8 | In offline mode `stream_url` is empty, and a song plays only when it is in the local file index. The queue skips other songs with `SongsSkipped`. | `stream_urls.rs`, `notices.rs` |
 | F9 | The offline mode switches to automatic after 3 failures in a row. A probe runs every 30 seconds with a time-out of 8 seconds. | `offline_mode.rs` |
 | F10 | `Command::SetOfflineMode(false)` leaves the manual mode too. The core does not store the manual choice. The UI shall store it and send it at the start. | `types.rs` |
@@ -523,15 +523,21 @@ The detail text of an error never goes to the UI (it can hold an address). `PinF
 
 ### 13.1 Playback of local files with Media3
 
-The defect F7 comes first.
+The defect F7 is closed in O2 (`ExoAudioPlayer`, `MediaAddress.kt`).
 
-- Replace `OkHttpDataSource.Factory(callFactory())` as the only factory with `DefaultDataSource.Factory(context, upstream)`, where `upstream` is the OkHttp factory (cache wrapped, section 13.2).
-  `DefaultDataSource` chooses the file data source for a URI without a scheme or with the scheme `file`, and the upstream for `http` and `https`. **Guess**: confirm in the Media3 sources of 1.11.1 (the author did not read `DefaultDataSource` in this session).
-- The item for a local file: `MediaItem.Builder().setUri(Uri.fromFile(File(path)))`. A bare path in `setUri` is also a guess, so convert the path to a `file` URI in `ExoAudioPlayer.item()` when the load request says `local`.
-  The `url` field of the load request holds the path (**verified (code)**, `player.rs` has the fields `url` of the request and of the next file). Whether the request also tells that the file is local is not verified. Use the rule: a URL that starts with `/` is a path.
-- Gapless: tests for local to local, stream to local, and local to stream.
-- Seek in a local file uses byte seek, with no transcoding offset. The core's `seek_url` is not used for a local file (**verified (code)**, `stream_start_at` returns the file first).
-- A file that cannot open: ExoPlayer reports an error. The core's `report_lost_file` runs the next time the core asks for the path (**verified (code)**). The song then streams, or the queue skips it in offline mode.
+- `DefaultDataSource.Factory(context, OkHttpDataSource.Factory(callFactory()))` replaces the OkHttp factory as the only factory. The OkHttp factory is the `upstream`; O8 wraps it with the cache (section 13.2).
+  **Verified (docs)**: the sources of `media3-datasource` 1.11.1 (`DefaultDataSource.open`). The class uses `FileDataSource` when `Util.isLocalFileUri` is true (no scheme, or the scheme `file`), and the base data source (the upstream) for every other scheme that it has no source for, `http` and `https` included.
+  The constructor `DefaultDataSource.Factory(Context, DataSource.Factory)` exists (**verified (docs)**, same sources).
+- The item for a local file: `MediaItem.Builder().setUri(String)` (**verified (docs)**, `MediaItem` 1.11.1) with a `file` address. `mediaAddress(url)` makes it: a URL that starts with `/` is a path, and `File(path).toURI()` gives the address.
+  A bare path would also reach `FileDataSource` (no scheme), but `FileDataSource` itself says that `Uri.parse` on a path with `?` or `#` gives a query or a fragment (its message in 1.11.1), so the app does not give a bare path.
+  The load request has no field that tells that the file is local (`LoadSpec` has `token`, `url`, `start_paused`, `start_position_ms`, `replaygain_db`, `next`). The rule "starts with `/`" stays. The core never sends a relative path and no address starts with `/`.
+  A JVM test checks the rule (`MediaAddressTest`), and an instrumented test plays a file with a name that holds a space, `#`, `?`, `%`, and a non-ASCII letter.
+- Gapless: `LocalPlaybackTest` has the cases local to local, stream to local, and local to stream. ExoPlayer makes an automatic transition to the next item in each case (`MEDIA_ITEM_TRANSITION_REASON_AUTO`) and plays it with no new `load`.
+  The test does not measure the gap in the audio. The emulator has no audio output.
+- Seek in a local file uses byte seek, with no transcoding offset. The core's `seek_url` is not used for a local file (**verified (code)**, `stream_start_at` returns the file first). `LocalPlaybackTest` seeks inside a file.
+- A file that cannot open: ExoPlayer reports `ERROR_CODE_IO_FILE_NOT_FOUND` (the test checks it). **Plan correction:** the first plan said that the queue goes on. It does not (**verified (code)**, `core_tests/player_errors.rs`): an engine error stays on the player
+  until the user dismisses it. The core checks the file before it gives the path to the player (`local_file` opens it; a missing file gives `report_lost_file` and the core streams the song or skips it in offline mode),
+  so the player gets a missing file only when the file goes in the short time between that check and the load. The test therefore checks that the error reaches the player and that the next `load` plays.
 
 ### 13.2 Cache for streamed audio
 
@@ -583,7 +589,7 @@ Each milestone ends with a commit. All builds and tests run on the remote builde
 |---|---|---|---|
 | O0 | Check | Confirm F19: a core test with the Android crate config that pins an album on the fake server and downloads it | Rust test in `araeplay-android/src/offline_tests.rs` (the crate is a `cdylib`, so an integration test in `tests/` cannot link it): pin, wait for the files, play a song, the player gets the path of the file |
 | O1 | Redirect policy | Section 10 | `araeplay-offline/tests/redirects.rs` (five cases, http), `araeplay-api/tests/redirects.rs` (two new cases with TLS, and the old cases still pass) |
-| O2 | Local playback | Section 13.1 | Instrumented test `LocalPlaybackTest`: a WAV file plays by path; gapless local to local; stream to local; a missing file gives an error and the queue goes on. JVM test of the path to URI rule |
+| O2 | Local playback | Section 13.1 | Instrumented test `LocalPlaybackTest` (7 cases): a WAV file plays by path; a name with `#`, `?`, `%`, a space, and a non-ASCII letter plays; a seek inside a file; local to local; stream to local; local to stream; a missing file gives the error `IO_FILE_NOT_FOUND` and the next load plays. JVM test `MediaAddressTest` (3 cases) of the path to address rule |
 | O3 | UniFFI surface | Section 12 without O4 items. Update FEATURE_PARITY.md (F2). Free space call | Rust tests like `library_queries.rs`: each command reaches the core; `pins()` rows; `playable_only` in lists and in `play_list`; the update cases; `FolderChoiceNeeded` never shows; Kotlin JVM tests of the mapping; `notices.rs` exhaustive `match` |
 | O4 | Core gates and limit | `SetDownloadNetworkAllowed`, `StopReason::Metered`, `SetDownloadLimit`, `PinError::OverLimit` | Rust tests: four gate combinations; a file in transfer when the gate closes; the limit refuses a pin that is too big; the limit counts songs that other pins already hold only once |
 | O5 | Pin UI | Section 4.1 and 4.2: menu items, toggle button, player row, state icons, badges, remove dialog, messages for pin errors | Instrumented UI tests with the fake server: pin an album, the check mark follows at once, the badge shows, a failed pin (error 70) resets the check mark and shows the message; contrast test of the new colour pairs for all schemes (extend `ColorSchemesContrastTest`) |
@@ -600,7 +606,7 @@ Status of the milestones:
 |---|---|
 | O0 | Done. F19 holds. The test waits for the files on the disk, because `CoreHandle` does not send the `Downloads` update yet (O3) |
 | O1 | Done. `retry_failed` has no rule for a blocked redirect (section 10, item 4) |
-| O2 | Open |
+| O2 | Done. A missing file does not make the queue go on (section 13.1). The 7 cases of `LocalPlaybackTest` fail with the old factory (checked) |
 | O3 to O9 | Open |
 
 ## 16. Verified and guess (summary)
@@ -609,7 +615,7 @@ Status of the milestones:
 |---|---|
 | The core makes the downloader and the manager by itself (F1) | Verified (code). Run with the Android crate configuration: verified (test O0). Run on a device: O7 |
 | Redirect gap in the downloader (F14) | Verified (code). Closed in O1 (tests) |
-| Bare path and OkHttp only in `ExoAudioPlayer` (F6, F7) | Verified (code) |
+| Bare path and OkHttp only in `ExoAudioPlayer` (F6, F7) | Verified (code). Closed in O2 |
 | Offline gate shared with the network rule (F11) | Verified (code) |
 | Offline mode constants and `SetOfflineMode` rule (F9, F10) | Verified (code) |
 | UIDT job: API, permission, notification call, stops, exempt from quotas, no Jetpack API | Verified (docs) |
@@ -618,7 +624,8 @@ Status of the milestones:
 | App-specific storage: `filesDir` is not evicted, `cacheDir` can be, no permission, removed at uninstall | Verified (docs) |
 | `StorageManager.getAllocatableBytes` for free space | Verified (docs). Not planned as the main source |
 | `SimpleCache` singleton, `CacheDataSource.Factory`, `StandaloneDatabaseProvider`, `NoOpCacheEvictor` is for downloads | Verified (docs) |
-| `LeastRecentlyUsedCacheEvictor`, `setCustomCacheKey`, `cacheSpace`, `DefaultDataSource` file routing | Guess. Check in the Media3 1.11.1 sources in O2 and O8 |
+| `DefaultDataSource` file routing, `MediaItem.Builder.setUri(String)`, `ERROR_CODE_IO_FILE_NOT_FOUND` | Verified (docs, sources of Media3 1.11.1) and tested in O2 |
+| `LeastRecentlyUsedCacheEvictor`, `setCustomCacheKey`, `cacheSpace` | Guess. Check in the Media3 1.11.1 sources in O8 |
 | `NetworkMeter` rule for metered networks | Verified (code and docs) |
 | UIDT notification and `POST_NOTIFICATIONS` | Guess (O7) |
 | System retries a UIDT job after a constraint stop | Guess (O7) |

@@ -14,6 +14,7 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -131,7 +132,7 @@ class ExoAudioPlayer(
         handler.post(work)
     }
 
-    private fun item(token: ULong, url: String): MediaItem = MediaItem.Builder().setUri(url).setMediaId(token.toString()).build()
+    private fun item(token: ULong, url: String): MediaItem = MediaItem.Builder().setUri(mediaAddress(url)).setMediaId(token.toString()).build()
 
     private fun applySpeed() {
         exo?.playbackParameters = PlaybackParameters(speed, if (pitchCorrection) 1f else speed)
@@ -149,7 +150,9 @@ class ExoAudioPlayer(
     }
 
     private fun createPlayer(): ExoPlayer {
-        val sources = DefaultMediaSourceFactory(context).setDataSourceFactory(OkHttpDataSource.Factory(callFactory()))
+        // A file from the downloads has no `http` scheme: `DefaultDataSource` reads it from the disk. The streams go to the OkHttp client.
+        val sources = DefaultMediaSourceFactory(context)
+            .setDataSourceFactory(DefaultDataSource.Factory(context, OkHttpDataSource.Factory(callFactory())))
         val audio = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)

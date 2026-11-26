@@ -282,7 +282,8 @@ is needed to read a stack trace of a release build. Keep it with the APK that yo
   Version 1 does not need the exact position of RUST_PLAN.md section 8 (that is for group playing).
 - Audio attributes: `USAGE_MEDIA`, `CONTENT_TYPE_MUSIC`. Set `handleAudioFocus = true` and `handleAudioBecomingNoisy = true`.
   Set a wake mode (`setWakeMode(C.WAKE_MODE_NETWORK)`) so that the CPU and Wi-Fi stay on while the screen is off.
-- Data source: `OkHttpDataSource.Factory` from `media3-datasource-okhttp`. Do not use `media3-datasource-cronet`
+- Data source: `DefaultDataSource.Factory(context, OkHttpDataSource.Factory(...))`. The OkHttp factory comes from `media3-datasource-okhttp` and loads the `http` and `https` streams.
+  The default source reads a file of the downloads (`MediaAddress.kt` turns the path from the core into a `file` address). Do not use `media3-datasource-cronet`
   (it needs Google services).
 
 ### 6.2 Service and session

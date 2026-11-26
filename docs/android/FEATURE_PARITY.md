@@ -197,6 +197,7 @@ download and offline UI, scrobble UI, radio, and bookmarks. A row with such a fe
 | Storage folder and move | `qml/OfflineSettingsPage`, `Command::ChangeStorageDirectory`, `ConfirmFolder` | Missing (excluded from version 1) | On Android the app folder or the Storage Access Framework applies. |
 | Download quality, "download all again" | `Command::SetOfflineSettings`, `RedownloadAll` | Missing (excluded from version 1) | In the core. Not in UniFFI. |
 | Offline state icons and badges | `qml/OfflineStateIcon`, `qml/OfflineBadge` | Missing (excluded from version 1) | |
+| Play a downloaded file (path from the core) | `araeplay-core/stream_urls.rs` (`local_file`), `playback/ExoAudioPlayer.kt` | Done | No UI. Tested with generated files (offline O2). A file exists only after the pin UI and the UniFFI calls (O3, O5). |
 | Redirect rule of downloads (http origins that the user confirmed) | `araeplay-api/reqwest_transport.rs` (`redirect_policy`), `araeplay-offline/reqwest_downloader.rs` | Done | The downloads and the API share one rule (offline O1). No UI. |
 | Download only on Wi-Fi | not on the desktop | Missing | Needed with offline downloads. `network/NetworkMeter.kt` already tells the network type. |
 | Cache for streamed audio (not a pin) | not on the desktop | Missing | The Data page limits the cover cache only. ExoPlayer has no audio cache in the app code. |
