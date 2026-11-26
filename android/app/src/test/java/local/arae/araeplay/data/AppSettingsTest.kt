@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.araeplay.data
 
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import local.arae.araeplay.navigation.Tab
@@ -8,6 +9,7 @@ import local.arae.araeplay.ui.home.HomeSection
 import local.arae.araeplay.ui.home.Tile
 import local.arae.araeplay.ui.theme.ThemeMode
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Test
 
@@ -20,8 +22,8 @@ class AppSettingsTest {
         assertEquals(listOf(Tile.Albums, Tile.Artists, Tile.Songs, Tile.Playlists, Tile.Favourites, Tile.Random), settings.shownTiles)
         assertEquals(HomeSection.entries, settings.shownSections)
         assertEquals(3, settings.homeColumns)
-        assertEquals(0, settings.maxBitRate)
-        assertEquals(TranscodeFormat.ServerDefault, settings.transcodeFormat)
+        assertEquals(StreamQuality(0, TranscodeFormat.ServerDefault), settings.wifi)
+        assertEquals(StreamQuality(0, TranscodeFormat.ServerDefault), settings.mobile)
     }
 
     @Test
@@ -37,8 +39,8 @@ class AppSettingsTest {
             homeSections = HomeSection.entries.reversed().map { Choice(it, it != HomeSection.RandomAlbums) },
             progressFill = false,
             chips = ChipSettings(format = false, sleep = false),
-            maxBitRate = 128,
-            transcodeFormat = TranscodeFormat.Opus,
+            wifi = StreamQuality(320, TranscodeFormat.Mp3),
+            mobile = StreamQuality(96, TranscodeFormat.Opus),
             cacheLimitMib = 512,
             notificationAsked = true,
         )
@@ -52,15 +54,54 @@ class AppSettingsTest {
         val preferences = mutablePreferencesOf(
             stringPreferencesKey("theme_mode") to "Purple",
             stringPreferencesKey("bar_tabs") to "Nothing:1,Home:0",
-            stringPreferencesKey("transcode_format") to "Flac",
+            stringPreferencesKey("wifi_transcode_format") to "Flac",
+            intPreferencesKey("mobile_max_bit_rate") to 100,
         )
         val settings = SettingsKeys.read(preferences)
-        assertEquals(TranscodeFormat.ServerDefault, settings.transcodeFormat)
+        assertEquals(StreamQuality(), settings.wifi)
+        assertEquals(StreamQuality(), settings.mobile)
         assertEquals(ThemeMode.System, settings.themeMode)
         // The unknown name goes. Home is off. The tabs that the text does not name follow in the default order.
         assertEquals(Tab.Home, settings.tabs.first().item)
         assertEquals(false, settings.tabs.first().on)
         assertEquals(Tab.entries.toSet(), settings.tabs.map { it.item }.toSet())
+    }
+
+    @Test
+    fun theOldSingleValuesBecomeTheStartValueOfBothSets() {
+        val preferences = mutablePreferencesOf(
+            intPreferencesKey("max_bit_rate") to 128,
+            stringPreferencesKey("transcode_format") to "Opus",
+        )
+        val settings = SettingsKeys.read(preferences)
+        assertEquals(StreamQuality(128, TranscodeFormat.Opus), settings.wifi)
+        assertEquals(StreamQuality(128, TranscodeFormat.Opus), settings.mobile)
+    }
+
+    @Test
+    fun aNewValueWinsOverTheOldValueAndTheNextWriteRemovesTheOldKeys() {
+        val preferences = mutablePreferencesOf(
+            intPreferencesKey("max_bit_rate") to 128,
+            stringPreferencesKey("transcode_format") to "Opus",
+            intPreferencesKey("mobile_max_bit_rate") to 96,
+        )
+        val migrated = SettingsKeys.read(preferences)
+        assertEquals(StreamQuality(128, TranscodeFormat.Opus), migrated.wifi)
+        assertEquals(StreamQuality(96, TranscodeFormat.Opus), migrated.mobile)
+
+        SettingsKeys.write(preferences, migrated.copy(wifi = StreamQuality(320, TranscodeFormat.Mp3)))
+        assertNull(preferences[intPreferencesKey("max_bit_rate")])
+        assertNull(preferences[stringPreferencesKey("transcode_format")])
+        val saved = SettingsKeys.read(preferences)
+        assertEquals(StreamQuality(320, TranscodeFormat.Mp3), saved.wifi)
+        assertEquals(StreamQuality(96, TranscodeFormat.Opus), saved.mobile)
+    }
+
+    @Test
+    fun theTwoSetsDoNotShareValues() {
+        val settings = AppSettings(wifi = StreamQuality(0, TranscodeFormat.ServerDefault), mobile = StreamQuality(96, TranscodeFormat.Mp3))
+        assertEquals(settings.wifi, settings.qualityFor(metered = false))
+        assertEquals(settings.mobile, settings.qualityFor(metered = true))
     }
 
     @Test

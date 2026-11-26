@@ -19,6 +19,7 @@ import local.arae.araeplay.ui.common.CoverSource
 import local.arae.araeplay.ui.common.LocalCore
 import local.arae.araeplay.ui.common.LocalCoverSource
 import local.arae.araeplay.ui.common.LocalSettings
+import local.arae.araeplay.ui.common.LocalStreamQuality
 import local.arae.araeplay.ui.common.coverServerKey
 import local.arae.araeplay.ui.signin.SignInScreen
 import local.arae.araeplay.ui.signin.SignInViewModel
@@ -31,6 +32,7 @@ fun AraeplayRoot() {
     val app = LocalContext.current.applicationContext as AraeplayApplication
     val core = app.core
     val settings by app.settings.settings.collectAsStateWithLifecycle()
+    val quality by app.streamQuality.collectAsStateWithLifecycle()
     val session by core.session.collectAsStateWithLifecycle()
     val signIn: SignInViewModel = viewModel()
     val signInState by signIn.state.collectAsStateWithLifecycle()
@@ -46,6 +48,7 @@ fun AraeplayRoot() {
                 LocalCore provides core,
                 LocalCoverSource provides covers,
                 LocalSettings provides saved,
+                LocalStreamQuality provides quality,
             ) {
                 AraeplayApp()
             }

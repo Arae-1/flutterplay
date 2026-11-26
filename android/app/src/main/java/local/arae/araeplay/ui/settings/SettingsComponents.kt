@@ -2,6 +2,8 @@
 package local.arae.araeplay.ui.settings
 
 import local.arae.araeplay.ui.common.rememberPressSource
+import local.arae.araeplay.ui.common.AppMenu
+import local.arae.araeplay.ui.common.MenuEntry
 import local.arae.araeplay.ui.common.rememberDragPress
 import local.arae.araeplay.ui.common.pressedKeyColor
 import local.arae.araeplay.ui.common.RowPressedRadius
@@ -143,6 +145,47 @@ fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit, modi
             )
             Switch(checked = checked, onCheckedChange = null, enabled = enabled)
         }
+    }
+}
+
+/**
+ * A row with a label and the chosen value. A tap opens a menu of the [choices]. [tag] is the test tag of the row.
+ */
+@Composable
+fun <T> ChoiceRow(label: String, choices: List<T>, selected: T, text: @Composable (T) -> String, onSelect: (T) -> Unit, tag: String) {
+    var open by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth()) {
+        PressSurface(
+            onClick = { open = true },
+            modifier = Modifier.fillMaxWidth().height(56.dp).testTag(tag),
+            shapes = SettingsRowShapes,
+            role = Role.DropdownList,
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = ScreenMargin),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = text(selected),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        AppMenu(
+            expanded = open,
+            onDismiss = { open = false },
+            entries = choices.map { choice ->
+                MenuEntry(text = text(choice), selected = choice == selected, onClick = { onSelect(choice) })
+            },
+        )
     }
 }
 

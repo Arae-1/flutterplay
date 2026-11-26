@@ -64,6 +64,40 @@ pub fn is_transcoded(
         || is_transcoded_for_format(song_suffix, format)
 }
 
+/// The bit rate in kilobits per second that Navidrome uses for a format when the address has no limit. These are the values of its
+/// default transcodings. A server with other settings can differ, so they are the last source of the bit rate.
+const MP3_DEFAULT_KBPS: i32 = 192;
+const OPUS_DEFAULT_KBPS: i32 = 128;
+
+/// Return the bit rate of the stream that plays, in bits per second. Return 0 when it is not known.
+/// The sources, from the best to the last:
+/// 1. `reported_bps`, what the player measured or read from the stream.
+/// 2. For a transcoded stream, the requested limit, and without a limit the default bit rate of the format.
+/// 3. For a stream that the server sends as it is, the bit rate of the song file.
+pub fn stream_bit_rate(
+    reported_bps: i32,
+    song_bit_rate: i32,
+    song_suffix: &str,
+    max_bit_rate: i32,
+    format: StreamFormat,
+) -> i32 {
+    if reported_bps > 0 {
+        return reported_bps;
+    }
+    let kbps = if !is_transcoded(song_bit_rate, max_bit_rate, song_suffix, format) {
+        song_bit_rate
+    } else if max_bit_rate > 0 {
+        max_bit_rate
+    } else {
+        match format {
+            StreamFormat::Mp3 => MP3_DEFAULT_KBPS,
+            StreamFormat::Opus => OPUS_DEFAULT_KBPS,
+            StreamFormat::ServerDefault => 0,
+        }
+    };
+    kbps.max(0).saturating_mul(1000)
+}
+
 /// Return the address of a radio station in its normal form. Return an empty text when it is no http or https address with a host.
 ///
 /// The form is the form of Qt (`QUrl::FullyEncoded`), which the C++ application used. An address without a path gets no slash.
@@ -192,7 +226,70 @@ impl Shared {
 
 #[cfg(test)]
 mod tests {
-    use super::{StreamFormat, is_transcoded, is_transcoded_for_format, normalized_http_url};
+    use super::{
+        StreamFormat, is_transcoded, is_transcoded_for_format, normalized_http_url, stream_bit_rate,
+    };
+
+    #[test]
+    fn the_bit_rate_that_the_player_reports_wins() {
+        assert_eq!(
+            stream_bit_rate(131_000, 900, "flac", 128, StreamFormat::Mp3),
+            131_000
+        );
+    }
+
+    #[test]
+    fn a_transcoded_stream_without_a_report_has_the_limit() {
+        assert_eq!(
+            stream_bit_rate(0, 900, "flac", 128, StreamFormat::ServerDefault),
+            128_000
+        );
+        assert_eq!(
+            stream_bit_rate(0, 900, "flac", 96, StreamFormat::Opus),
+            96_000
+        );
+        assert_eq!(stream_bit_rate(0, 0, "flac", 96, StreamFormat::Mp3), 96_000);
+    }
+
+    #[test]
+    fn a_transcoded_stream_without_a_limit_has_the_default_of_the_format() {
+        assert_eq!(
+            stream_bit_rate(0, 900, "flac", 0, StreamFormat::Mp3),
+            192_000
+        );
+        assert_eq!(
+            stream_bit_rate(0, 900, "flac", 0, StreamFormat::Opus),
+            128_000
+        );
+    }
+
+    #[test]
+    fn a_stream_that_the_server_sends_as_it_is_has_the_rate_of_the_file() {
+        assert_eq!(
+            stream_bit_rate(0, 320, "mp3", 0, StreamFormat::ServerDefault),
+            320_000
+        );
+        assert_eq!(
+            stream_bit_rate(0, 128, "mp3", 192, StreamFormat::Mp3),
+            128_000
+        );
+    }
+
+    #[test]
+    fn a_bit_rate_that_nothing_gives_is_not_known() {
+        assert_eq!(
+            stream_bit_rate(0, 0, "flac", 0, StreamFormat::ServerDefault),
+            0
+        );
+        assert_eq!(
+            stream_bit_rate(0, -1, "mp3", 0, StreamFormat::ServerDefault),
+            0
+        );
+        assert_eq!(
+            stream_bit_rate(0, 0, "mp3", 128, StreamFormat::ServerDefault),
+            0
+        );
+    }
 
     #[test]
     fn a_song_is_transcoded_only_above_a_limit() {

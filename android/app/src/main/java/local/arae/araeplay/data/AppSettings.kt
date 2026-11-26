@@ -18,9 +18,6 @@ import local.arae.araeplay.ui.theme.ThemeMode
 /** The kind of colour source that the user chose. The seed colour is in [AppSettings.seedArgb]. */
 enum class ColorSourceKind { Wallpaper, Seed, AlbumArt }
 
-/** The format that the server transcodes the streams to. The core adds it to the address of each stream. */
-enum class TranscodeFormat { ServerDefault, Mp3, Opus }
-
 /** An item of a list that the user orders and switches on and off. */
 data class Choice<T>(val item: T, val on: Boolean)
 
@@ -48,9 +45,10 @@ data class AppSettings(
     val homeSections: List<Choice<HomeSection>> = HomeSection.entries.map { Choice(it, true) },
     val progressFill: Boolean = true,
     val chips: ChipSettings = ChipSettings(),
-    /** The maximum bit rate of the streams in kilobits per second. 0 means the original file. */
-    val maxBitRate: Int = 0,
-    val transcodeFormat: TranscodeFormat = TranscodeFormat.ServerDefault,
+    /** The quality of the streams on a network without a data limit (Wi-Fi, Ethernet). See [qualityFor]. */
+    val wifi: StreamQuality = StreamQuality(),
+    /** The quality of the streams on a metered network (mobile data). */
+    val mobile: StreamQuality = StreamQuality(),
     val cacheLimitMib: Int = DEFAULT_CACHE_MIB,
     /** The app asked for the permission to show notifications. */
     val notificationAsked: Boolean = false,
@@ -121,8 +119,14 @@ internal object SettingsKeys {
     private val chipOutput = booleanPreferencesKey("chip_output")
     private val chipSpeed = booleanPreferencesKey("chip_speed")
     private val chipSleep = booleanPreferencesKey("chip_sleep")
-    private val maxBitRate = intPreferencesKey("max_bit_rate")
-    private val transcodeFormat = stringPreferencesKey("transcode_format")
+    private val wifiMaxBitRate = intPreferencesKey("wifi_max_bit_rate")
+    private val wifiFormat = stringPreferencesKey("wifi_transcode_format")
+    private val mobileMaxBitRate = intPreferencesKey("mobile_max_bit_rate")
+    private val mobileFormat = stringPreferencesKey("mobile_transcode_format")
+
+    // The keys of the version with one quality for all networks. A value of these keys is the start value of both sets.
+    private val legacyMaxBitRate = intPreferencesKey("max_bit_rate")
+    private val legacyFormat = stringPreferencesKey("transcode_format")
     private val cacheLimit = intPreferencesKey("cache_limit_mib")
     private val notificationAsked = booleanPreferencesKey("notification_asked")
 
@@ -144,8 +148,8 @@ internal object SettingsKeys {
                 speed = preferences[chipSpeed] ?: true,
                 sleep = preferences[chipSleep] ?: true,
             ),
-            maxBitRate = preferences[maxBitRate]?.takeIf { it in AppSettings.BIT_RATE_CHOICES } ?: defaults.maxBitRate,
-            transcodeFormat = preferences[transcodeFormat].toEnum(defaults.transcodeFormat),
+            wifi = readQuality(preferences, wifiMaxBitRate, wifiFormat),
+            mobile = readQuality(preferences, mobileMaxBitRate, mobileFormat),
             cacheLimitMib = preferences[cacheLimit]?.takeIf { it in AppSettings.CACHE_CHOICES_MIB } ?: defaults.cacheLimitMib,
             notificationAsked = preferences[notificationAsked] ?: defaults.notificationAsked,
         )
@@ -165,11 +169,26 @@ internal object SettingsKeys {
         preferences[chipOutput] = settings.chips.output
         preferences[chipSpeed] = settings.chips.speed
         preferences[chipSleep] = settings.chips.sleep
-        preferences[maxBitRate] = settings.maxBitRate
-        preferences[transcodeFormat] = settings.transcodeFormat.name
+        preferences[wifiMaxBitRate] = settings.wifi.maxBitRate
+        preferences[wifiFormat] = settings.wifi.format.name
+        preferences[mobileMaxBitRate] = settings.mobile.maxBitRate
+        preferences[mobileFormat] = settings.mobile.format.name
+        preferences.remove(legacyMaxBitRate)
+        preferences.remove(legacyFormat)
         preferences[cacheLimit] = settings.cacheLimitMib
         preferences[notificationAsked] = settings.notificationAsked
     }
+
+    /** The quality of a network. A missing value (the file of an older version) comes from the old key for all networks, else it is the default. */
+    private fun readQuality(
+        preferences: Preferences,
+        maxBitRate: Preferences.Key<Int>,
+        format: Preferences.Key<String>,
+    ) = StreamQuality(
+        maxBitRate = (preferences[maxBitRate] ?: preferences[legacyMaxBitRate])
+            ?.takeIf { it in AppSettings.BIT_RATE_CHOICES } ?: StreamQuality().maxBitRate,
+        format = (preferences[format] ?: preferences[legacyFormat]).toEnum(StreamQuality().format),
+    )
 
     private inline fun <reified E : Enum<E>> String?.toEnum(default: E): E =
         enumValues<E>().firstOrNull { it.name == this } ?: default

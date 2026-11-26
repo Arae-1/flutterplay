@@ -27,6 +27,7 @@ import local.arae.araeplay.MainActivity
 import local.arae.araeplay.core.PhaseView
 import local.arae.araeplay.data.ColorSourceKind
 import local.arae.araeplay.data.FakeServerSession
+import local.arae.araeplay.data.StreamQuality
 import local.arae.araeplay.data.TranscodeFormat
 import local.arae.araeplay.navigation.Tab
 import local.arae.araeplay.ui.home.Tile
@@ -67,6 +68,8 @@ class SettingsTest {
         InstrumentationRegistry.getInstrumentation().let {
             it.uiAutomation.grantRuntimePermission(it.targetContext.packageName, "android.permission.POST_NOTIFICATIONS")
         }
+        // The emulator has no fixed network. The tests choose the network: Wi-Fi unless a test says otherwise.
+        app.networkMeter.forceMetered(false)
         FakeServerSession.signInAndSync()
         scenario = ActivityScenario.launch(MainActivity::class.java)
         waitForText("Albums")
@@ -76,6 +79,7 @@ class SettingsTest {
     fun tearDown() {
         scenario?.close()
         if (FakeServerSession.serverUrl != null) {
+            app.networkMeter.forceMetered(null)
             core.library.queueClear()
             FakeServerSession.resetSettings()
             FakeServerSession.forget()
@@ -190,8 +194,9 @@ class SettingsTest {
     @Test
     fun theLimitOfTheBitRateGivesTheTranscodedChip() {
         openSettingsPage("Playback")
+        clickTag("wifi-bit-rate")
         click("128 kbps")
-        waitUntil { settings.maxBitRate == 128 }
+        waitUntil { settings.wifi.maxBitRate == 128 }
         backToHome()
         core.library.playSongs(listOf("s0-0-0"), 0u)
         waitUntil { core.player.value?.playing == true }
@@ -203,9 +208,9 @@ class SettingsTest {
     @Test
     fun theChosenFormatGoesToTheServerAndGivesTheTranscodedChip() {
         openSettingsPage("Playback")
-        waitForText("Transcode format")
-        compose.onAllNodesWithText("MP3")[0].performScrollTo().performClick()
-        waitUntil { settings.transcodeFormat == TranscodeFormat.Mp3 }
+        clickTag("wifi-format")
+        click("MP3")
+        waitUntil { settings.wifi.format == TranscodeFormat.Mp3 }
         backToHome()
         core.library.playSongs(listOf("s0-0-0"), 0u)
         waitUntil { "mp3" in FakeServerSession.streamFormats() }
@@ -220,11 +225,59 @@ class SettingsTest {
         core.library.playSongs(listOf("s0-0-0"), 0u)
         waitUntil { FakeServerSession.streamFormats().isNotEmpty() }
         assertEquals(listOf("raw"), FakeServerSession.streamFormats().distinct())
-        runBlocking { app.settings.update { it.copy(maxBitRate = 128) }.join() }
+        runBlocking { app.settings.update { it.copy(wifi = StreamQuality(maxBitRate = 128)) }.join() }
         FakeServerSession.control("""{"clearStreamCalls":true}""")
         core.library.playSongs(listOf("s0-0-1"), 0u)
         waitUntil { FakeServerSession.streamFormats().isNotEmpty() }
         assertEquals(listOf(""), FakeServerSession.streamFormats().distinct())
+    }
+
+    @Test
+    fun theSetOfTheActiveNetworkGoesToTheNextStreamAndAChangeDoesNotStopTheSong() {
+        val wifi = StreamQuality()
+        val mobile = StreamQuality(128, TranscodeFormat.Mp3)
+        runBlocking { app.settings.update { it.copy(wifi = wifi, mobile = mobile) }.join() }
+        waitUntil { app.streamQuality.value == wifi }
+        core.library.playSongs(listOf("s0-0-0", "s0-0-1", "s0-0-2"), 0u)
+        waitUntil { FakeServerSession.streamCalls().any { it.songId == "s0-0-0" } }
+        waitUntil { core.player.value?.playing == true }
+        assertEquals(setOf("raw"), FakeServerSession.streamFormats().toSet())
+        val entry = core.player.value?.currentEntryId
+
+        // The network changes while the song plays. The song goes on and loads no new stream.
+        FakeServerSession.control("""{"clearStreamCalls":true}""")
+        app.networkMeter.forceMetered(true)
+        waitUntil { app.streamQuality.value == mobile }
+        assertEquals(true, core.player.value?.playing)
+        assertEquals(entry, core.player.value?.currentEntryId)
+        assertTrue(FakeServerSession.streamCalls().none { it.songId == "s0-0-0" })
+
+        // The next song starts with the new set, with the limit and the format together.
+        core.library.next()
+        waitUntil { FakeServerSession.streamCalls().any { it.songId == "s0-0-1" } }
+        val second = FakeServerSession.streamCalls().filter { it.songId == "s0-0-1" }
+        assertTrue(second.toString(), second.all { it.format == "mp3" && it.maxBitRate == 128 })
+
+        // The network changes back: the following song uses the set of Wi-Fi.
+        app.networkMeter.forceMetered(false)
+        waitUntil { app.streamQuality.value == wifi }
+        FakeServerSession.control("""{"clearStreamCalls":true}""")
+        core.library.next()
+        waitUntil { FakeServerSession.streamCalls().any { it.songId == "s0-0-2" } }
+        val third = FakeServerSession.streamCalls().filter { it.songId == "s0-0-2" }
+        assertTrue(third.toString(), third.all { it.format == "raw" && it.maxBitRate == 0 })
+    }
+
+    @Test
+    fun theMobileDataRowsChangeTheSetOfMobileDataOnly() {
+        openSettingsPage("Playback")
+        clickTag("mobile-bit-rate")
+        click("96 kbps")
+        waitUntil { settings.mobile.maxBitRate == 96 }
+        clickTag("mobile-format")
+        click("Opus")
+        waitUntil { settings.mobile.format == TranscodeFormat.Opus }
+        assertEquals(StreamQuality(), settings.wifi)
     }
 
     @Test

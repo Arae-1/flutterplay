@@ -20,6 +20,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import local.arae.araeplay.data.SeekHold
+import local.arae.araeplay.data.StreamQuality
 import local.arae.araeplay.data.TranscodeFormat
 import local.arae.araeplay.data.toCore
 import androidx.compose.animation.animateColorAsState
@@ -109,6 +110,7 @@ import local.arae.araeplay.core.streamIsTranscoded
 import local.arae.araeplay.data.CoreSession
 import local.arae.araeplay.playback.rememberOutputDevice
 import local.arae.araeplay.ui.common.LocalSettings
+import local.arae.araeplay.ui.common.LocalStreamQuality
 import local.arae.araeplay.ui.common.CoverImage
 import local.arae.araeplay.ui.common.PressArea
 import local.arae.araeplay.ui.common.PressSurface
@@ -733,6 +735,7 @@ private fun Chips(
     onQueue: () -> Unit,
 ) {
     val settings = LocalSettings.current
+    val quality = LocalStreamQuality.current
     val (outputName, showSwitcher) = rememberOutputDevice()
     var speedOpen by remember { mutableStateOf(false) }
     var sleepOpen by remember { mutableStateOf(false) }
@@ -754,8 +757,8 @@ private fun Chips(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (settings.chips.format) {
-            val transcoded = stream.isTranscodedFor(row, settings.maxBitRate, settings.transcodeFormat)
-            formatText(row, stream, transcoded, settings.transcodeFormat)?.let { text ->
+            val transcoded = stream.isTranscodedFor(row, quality)
+            formatText(row, stream, transcoded, quality.format)?.let { text ->
                 val colors = MaterialTheme.colorScheme
                 PlayerChip(
                     icon = null,
@@ -860,8 +863,8 @@ private fun PlayerChip(
 private val LosslessSuffixes = setOf("FLAC", "WAV", "ALAC", "AIFF", "APE", "WV")
 
 /** True when the server transcodes the song for the limit or for the format. The rule is the one of the core. */
-private fun StreamView.isTranscodedFor(row: QueueRow, maxBitRate: Int, format: TranscodeFormat): Boolean =
-    streamIsTranscoded(row.bitRate, maxBitRate, row.suffix, format.toCore()) && codec.isNotEmpty()
+private fun StreamView.isTranscodedFor(row: QueueRow, quality: StreamQuality): Boolean =
+    streamIsTranscoded(row.bitRate, quality.maxBitRate, row.suffix, quality.format.toCore()) && codec.isNotEmpty()
 
 /**
  * The format chip, for example "FLAC 44.1 kHz" or "MP3 320 kbps". A transcoded stream shows the chosen format, or the format that

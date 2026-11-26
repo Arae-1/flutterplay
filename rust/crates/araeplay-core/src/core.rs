@@ -62,7 +62,7 @@ use crate::quit::{QUIT_WAIT, QuitStep, QuitWait};
 use crate::scrobble::ScaledTrackerClock;
 use crate::scrobble::{ScrobbleAction, ScrobbleTarget, Scrobbler, SharedTrackerClock};
 use crate::similar::{SIMILAR_SONG_COUNT, similar_queue};
-use crate::stream_urls::{STREAM_BIT_RATES, StreamFormat, normalized_http_url};
+use crate::stream_urls::{STREAM_BIT_RATES, StreamFormat, normalized_http_url, stream_bit_rate};
 use crate::sync::{LibrarySync, STATE_SYNCED_AT, SyncEvent, now_iso_utc};
 use crate::types::{
     Command, CommandId, CoreConfig, CoreError, DownloadsState, EqualizerState, ErrorCode,
@@ -2027,7 +2027,10 @@ impl Actor {
                 }
             }
             ControllerEvent::LoadingChanged(loading) => self.scrobbler.set_loading(loading),
-            ControllerEvent::StreamInfoChanged(info) => self.send(Update::StreamInfo(info)),
+            ControllerEvent::StreamInfoChanged(info) => {
+                let info = self.with_known_bit_rate(info);
+                self.send(Update::StreamInfo(info));
+            }
             ControllerEvent::AnalysisLevels(frame) => self.send(Update::Levels(frame)),
             ControllerEvent::EngineSpeedChanged(speed) => {
                 self.scrobbler.set_speed(speed);
@@ -2037,6 +2040,25 @@ impl Actor {
             ControllerEvent::MoreSongsNeeded(last) => self.find_more_songs(last),
             _ => {}
         }
+    }
+
+    /// Fill the bit rate of a stream that the player did not report. A player cannot read it from a transcoded stream that has no
+    /// header with it. The song, the limit, and the format give it (`stream_bit_rate`). An empty report or a radio station stays as it is.
+    fn with_known_bit_rate(&self, mut info: StreamInfo) -> StreamInfo {
+        if info.bit_rate > 0 || info.codec.is_empty() {
+            return info;
+        }
+        let song = self.controller.lock().current_song().cloned();
+        if let Some(song) = song.filter(|song| !song.is_radio()) {
+            info.bit_rate = stream_bit_rate(
+                0,
+                song.bit_rate,
+                &song.suffix,
+                self.shared.max_bit_rate.load(Ordering::Relaxed),
+                self.shared.stream_format(),
+            );
+        }
+        info
     }
 
     /// Ask for the songs that auto-continue adds after `last`. Similar songs of the artist come first, then random songs.

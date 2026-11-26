@@ -50,6 +50,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import local.arae.araeplay.R
 import local.arae.araeplay.data.AppSettings
 import local.arae.araeplay.data.CoreSession
+import local.arae.araeplay.data.StreamQuality
 import local.arae.araeplay.core.AlbumRow
 import local.arae.araeplay.core.MarkKind
 import local.arae.araeplay.core.SongRow
@@ -77,6 +78,9 @@ val LocalCore = staticCompositionLocalOf<CoreSession> { error("The root of the a
 
 /** The settings of the app. The root of the app sets them, and a change shows in every screen at once. */
 val LocalSettings = compositionLocalOf { AppSettings() }
+
+/** The maximum bit rate and the format that apply now. The root of the app sets them. */
+val LocalStreamQuality = compositionLocalOf { StreamQuality() }
 
 /** True while the core reads the library from the server. A list that is empty then is not empty for good. */
 @Composable

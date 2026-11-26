@@ -343,7 +343,7 @@ is needed to read a stack trace of a release build. Keep it with the APK that yo
 ### 6.3 Output device and format chips
 
 - Format: the core provides the song data (suffix, bit rate, sampling rate, bit depth). Fields that the server does not give do not show.
-  For a transcoded stream the core knows the requested format and bit rate.
+  For a transcoded stream the core reports the bit rate of the stream in `StreamInfo` (see section 9, "Playback quality").
 - Output device: resolved at A5 (checked on developer.android.com/reference/android/media/MediaRouter2 on 2026-11-26). The class is `android.media.MediaRouter2`
   (API level 30). `getSystemController()` (API level 30) gives the controller of the system routes (phone speaker, wired headset, Bluetooth). Its `getSelectedRoutes()`
   gives the routes and `MediaRoute2Info.getName()` gives the name. The page says that a router with no registered route callback is not registered in the system and all its
@@ -500,14 +500,19 @@ Version 1 trusts the system CAs. It has no screen for custom CAs.
     read, then provides the values with `LocalSettings`, so a change shows in Home, the bar, the pill, and the player at once. A damaged file gives the defaults.
     The lists (tabs, tiles, sections) are one text each (`Name:1,Name:0`); a name that a later version adds goes to the end, an unknown name goes.
   - The bottom bar editor keeps 2 to 4 tabs on (`AppSettings.withTab`). The drag handle is the hand made drag of the Queue screen. No library.
-  - Playback quality: the maximum bit rate (Original, 320, 256, 192, 128, 96) is in DataStore. The core does not keep it, so `AraeplayApplication` sends it at the start and at each change
-    (`CoreHandle.set_max_stream_bit_rate`, new). The transcode format (Server default, MP3, Opus) is in DataStore too (key `transcode_format`, the name of `TranscodeFormat`).
-    `AraeplayApplication` sends it the same way (`CoreHandle.set_stream_format` with `StreamFormatView`, the command `SetStreamFormat` of the core). The core keeps it in `Shared`
-    and adds the parameter `format=mp3` or `format=opus` to each stream address. The server default adds no format of this setting. The address of a stream without a limit and without a format
-    keeps `format=raw` (the original file). The address of a stream with a limit and the server default has `maxBitRate` and no `format`. The two settings go together: `maxBitRate=128&format=opus`.
-    A change applies to the next stream address (the core refreshes the address of the next song).
+  - Playback quality: DataStore keeps two sets, each with a maximum bit rate (Original, 320, 256, 192, 128, 96) and a transcode format (Server default, MP3, Opus):
+    `wifi_*` and `mobile_*` (`AppSettings.wifi` and `AppSettings.mobile`, the class `StreamQuality`). The old keys `max_bit_rate` and `transcode_format` are the start value of both sets
+    when a new key is missing (`SettingsKeys.read`), and the next write removes them. The core keeps one active pair (`Shared`), as before. It does not know the networks.
+    `AraeplayApplication` sends the active pair with `CoreHandle.set_max_stream_bit_rate` and `CoreHandle.set_stream_format` (`StreamFormatView`, the command `SetStreamFormat`) at the start
+    and at each change of the settings or the network. The core adds `maxBitRate` and `format=mp3` or `format=opus` to each stream address. The server default adds no format of this setting.
+    The address of a stream without a limit and without a format keeps `format=raw` (the original file). The address of a stream with a limit and the server default has `maxBitRate` and no `format`.
+    The two settings go together: `maxBitRate=128&format=opus`. A change applies to the next stream address (the core refreshes the address of the next song). The song that plays goes on.
+  - The active set: `NetworkMeter` (package `network`) registers `ConnectivityManager.registerDefaultNetworkCallback` (permission `ACCESS_NETWORK_STATE`) and reads `NetworkCapabilities.hasCapability(NET_CAPABILITY_NOT_METERED)` in `onCapabilitiesChanged`. The reference pages (checked on 2026-11-26) say: since Android 8 the system calls `onCapabilitiesChanged` right after `onAvailable`; `onLost` of a default-network callback comes only when no other network satisfies the request. `NET_CAPABILITY_TEMPORARILY_NOT_METERED` (API 30) is for networks that are metered in general and unmetered for now; the page says that most apps shall use `NET_CAPABILITY_NOT_METERED`, so the rule ignores the other one. A network without the capability is metered and uses the set "Mobile data".
+    The rule is used instead of the transport type (`TRANSPORT_WIFI`, `TRANSPORT_CELLULAR`) because it is the signal of the system for "this network costs data": it also covers a Wi-Fi hotspot that the user marked as metered,
+    roaming, and Ethernet or a VPN over Wi-Fi without a limit. The value is "metered" until the system reports a network. `activeStreamQuality` (pure, `data/StreamQuality.kt`) combines the settings and the state of the network
+    and repeats no value. `AraeplayApplication.streamQuality` shows a set only after the core has it; the chip of the player and the tests read it. The test seam is `NetworkMeter.forceMetered`.
   - The chip of a transcoded stream: `stream_is_transcoded` (Rust, the rule of the core: a limit is set and the bit rate of the song is above it, or a format is set and the suffix of the file of the song is another format; `seek_url` uses the same rule). The chip then shows the chosen format (or the delivered codec for the server default) and
-    bit rate from `StreamView`, the note "(transcoded)", and the colour `tertiary-container`. The note shows without a bit rate when the player reports none. The fake server serves a WAV click track whatever the limit or the format is, so the instrumented test checks the note.
+    bit rate from `StreamView`, the note "(transcoded)", and the colour `tertiary-container`. The core fills the bit rate when the player reports none (`stream_bit_rate` in `stream_urls.rs`): the rate of the player, else the limit of the stream, else the default rate of the format (MP3 192, Opus 128, the default transcodings of Navidrome), and for a stream that the server sends as it is, the rate of the file. The chip shows no number when none is known. The fake server serves a WAV click track whatever the limit or the format is, so the instrumented test checks the note.
     The fake server logs the `format` and the `maxBitRate` of each "stream" request (`streamCalls` in the control state), and `SettingsTest` reads the log to check the address.
   - Cache: the Coil disk cache (`AraeplayApplication.coverCache`) shows its size and clears (with the memory cache). The limit (64 MiB to 1 GiB) is read when the cache is built, so a new limit
     applies at the next start (`DiskCache.maxSize` is read only). The core has no call to clear or measure its own cache, so Settings does not show it.

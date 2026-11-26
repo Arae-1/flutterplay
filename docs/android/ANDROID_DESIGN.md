@@ -405,8 +405,15 @@ Home grid:
 Now playing (not drawn): switches for the chips of the player (format, output device, speed, sleep timer).
 The queue position chip cannot be turned off.
 
-Playback (not drawn): maximum streaming bit rate (Original, 320, 256, 192, 128, 96 kbps) and the transcode format
-(Server default, MP3, Opus). The default is Original and Server default.
+Playback (not drawn): two groups, "Wi-Fi" and "Mobile data". Each group has two rows with the chosen value at the end of the row:
+the maximum streaming bit rate (Original, 320, 256, 192, 128, 96 kbps) and the transcode format (Server default, MP3, Opus).
+A tap on a row opens a menu of the choices. The default of both groups is Original and Server default.
+The app uses the group of the network that is active now and changes to the other group when the network changes, also during playback.
+The song that plays goes on. The next stream request uses the new group.
+The rule: "Mobile data" applies to a network that is metered (it lacks the capability `NET_CAPABILITY_NOT_METERED`).
+This includes mobile data, roaming, and a Wi-Fi network that the user marked as metered. "Wi-Fi" applies to all other networks (Wi-Fi, Ethernet).
+The chip of the format in the player (section 7.8) shows the bit rate of the stream that plays: the rate that the player reports,
+else the limit of the stream, else the default rate of the format. It shows no number when none is known.
 
 Data and storage (not drawn): cache size limit, the size that the cache uses now, and a button "Clear cache".
 

@@ -3500,6 +3500,62 @@ fn the_duration_the_stream_information_and_the_levels_of_the_player_reach_the_ui
     harness.until("the levels", |h| h.levels == 1);
 }
 
+#[test]
+fn a_stream_without_a_reported_bit_rate_gets_the_requested_limit() {
+    let transport = RecordingTransport::ok();
+    transport.route("getPlayQueue", &one_song_queue(900, 0));
+    let (mut harness, calls) = Harness::connected_recording(transport, &[], PlayerCaps::default());
+    harness.until("the queue", |h| h.queue.len() == 1);
+    harness.core.send(Command::SetMaxStreamBitRate(128));
+    harness.core.send(Command::PlayIndex(0));
+    harness.until("the load", |_| {
+        last_load_url(&calls).contains("maxBitRate=128")
+    });
+    let events = engine_events(&calls);
+    events.state(EngineState::Ready);
+    // The player knows the codec and not the bit rate.
+    events.stream_info(araeplay_platform::StreamInfo {
+        codec: "mp3".to_owned(),
+        ..araeplay_platform::StreamInfo::default()
+    });
+    harness.until("the limit as bit rate", |h| {
+        h.stream_info
+            .as_ref()
+            .is_some_and(|info| info.bit_rate == 128_000)
+    });
+    // A bit rate that the player reports stays as it is.
+    events.stream_info(araeplay_platform::StreamInfo {
+        codec: "mp3".to_owned(),
+        bit_rate: 126_000,
+        ..araeplay_platform::StreamInfo::default()
+    });
+    harness.until("the reported bit rate", |h| {
+        h.stream_info
+            .as_ref()
+            .is_some_and(|info| info.bit_rate == 126_000)
+    });
+}
+
+#[test]
+fn a_stream_with_an_unknown_bit_rate_stays_unknown() {
+    let transport = RecordingTransport::ok();
+    transport.route("getPlayQueue", &one_song_queue(0, 0));
+    let (mut harness, calls) = Harness::connected_recording(transport, &[], PlayerCaps::default());
+    harness.until("the queue", |h| h.queue.len() == 1);
+    harness.core.send(Command::PlayIndex(0));
+    harness.until("the load", |_| !last_load_url(&calls).is_empty());
+    let events = engine_events(&calls);
+    events.state(EngineState::Ready);
+    let info = araeplay_platform::StreamInfo {
+        codec: "flac".to_owned(),
+        ..araeplay_platform::StreamInfo::default()
+    };
+    events.stream_info(info.clone());
+    harness.until("the stream information", |h| {
+        h.stream_info.as_ref() == Some(&info)
+    });
+}
+
 /// Gives a song an entry in the index of the local files and a file on the disk.
 type GiveFile = Arc<dyn Fn(&str) + Send + Sync>;
 

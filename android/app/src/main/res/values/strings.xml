@@ -208,6 +208,8 @@
     <string name="settings_chip_output">Output device</string>
     <string name="settings_chip_speed">Speed</string>
     <string name="settings_chip_sleep">Sleep timer</string>
+    <string name="settings_wifi">Wi-Fi</string>
+    <string name="settings_mobile_data">Mobile data</string>
     <string name="settings_max_bit_rate">Maximum bit rate</string>
     <string name="settings_bit_rate_original">Original</string>
     <string name="settings_transcode_format">Transcode format</string>

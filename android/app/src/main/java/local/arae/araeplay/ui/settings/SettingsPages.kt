@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import local.arae.araeplay.R
 import local.arae.araeplay.core.SessionView
 import local.arae.araeplay.data.AppSettings
+import local.arae.araeplay.data.StreamQuality
 import local.arae.araeplay.data.TranscodeFormat
 import local.arae.araeplay.ui.common.ScreenMargin
 import local.arae.araeplay.ui.home.Tile
@@ -143,35 +144,49 @@ fun NowPlayingPage(settings: AppSettings, model: SettingsModel, onBack: () -> Un
     }
 }
 
-/** Playback: the maximum bit rate and the format of the streams. The core adds both to the address of each stream. */
+/**
+ * Playback: the maximum bit rate and the format of the streams, one set for Wi-Fi and one set for mobile data. The app sends the set
+ * of the active network to the core (see `NetworkMeter`).
+ */
 @Composable
 fun PlaybackPage(settings: AppSettings, model: SettingsModel, onBack: () -> Unit) {
     SettingsPage(title = stringResource(R.string.settings_playback), onBack = onBack) {
-        SectionLabel(stringResource(R.string.settings_max_bit_rate))
-        RadioChoices(
-            choices = AppSettings.BIT_RATE_CHOICES,
-            selected = settings.maxBitRate,
-            label = { kbps ->
-                if (kbps == 0) stringResource(R.string.settings_bit_rate_original) else stringResource(R.string.player_format_kbps, kbps)
-            },
-            onSelect = { kbps -> model.change { it.copy(maxBitRate = kbps) } },
-        )
-        SectionLabel(stringResource(R.string.settings_transcode_format))
-        RadioChoices(
-            choices = TranscodeFormat.entries,
-            selected = settings.transcodeFormat,
-            label = { format ->
-                stringResource(
-                    when (format) {
-                        TranscodeFormat.ServerDefault -> R.string.settings_format_server_default
-                        TranscodeFormat.Mp3 -> R.string.settings_format_mp3
-                        TranscodeFormat.Opus -> R.string.settings_format_opus
-                    },
-                )
-            },
-            onSelect = { format -> model.change { it.copy(transcodeFormat = format) } },
-        )
+        SectionLabel(stringResource(R.string.settings_wifi))
+        QualityRows(settings.wifi, tag = "wifi") { change -> model.change { it.copy(wifi = change(it.wifi)) } }
+        SectionLabel(stringResource(R.string.settings_mobile_data))
+        QualityRows(settings.mobile, tag = "mobile") { change -> model.change { it.copy(mobile = change(it.mobile)) } }
     }
+}
+
+/** The two rows of one set: the maximum bit rate and the format. [update] changes the set in the settings. */
+@Composable
+private fun QualityRows(quality: StreamQuality, tag: String, update: ((StreamQuality) -> StreamQuality) -> Unit) {
+    ChoiceRow(
+        label = stringResource(R.string.settings_max_bit_rate),
+        choices = AppSettings.BIT_RATE_CHOICES,
+        selected = quality.maxBitRate,
+        text = { kbps ->
+            if (kbps == 0) stringResource(R.string.settings_bit_rate_original) else stringResource(R.string.player_format_kbps, kbps)
+        },
+        onSelect = { kbps -> update { it.copy(maxBitRate = kbps) } },
+        tag = "$tag-bit-rate",
+    )
+    ChoiceRow(
+        label = stringResource(R.string.settings_transcode_format),
+        choices = TranscodeFormat.entries,
+        selected = quality.format,
+        text = { format ->
+            stringResource(
+                when (format) {
+                    TranscodeFormat.ServerDefault -> R.string.settings_format_server_default
+                    TranscodeFormat.Mp3 -> R.string.settings_format_mp3
+                    TranscodeFormat.Opus -> R.string.settings_format_opus
+                },
+            )
+        },
+        onSelect = { format -> update { it.copy(format = format) } },
+        tag = "$tag-format",
+    )
 }
 
 /** Data and storage: the size limit of the cover cache, the size that it uses now, and the button that clears it. */

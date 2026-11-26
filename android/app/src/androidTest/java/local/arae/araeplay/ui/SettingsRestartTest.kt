@@ -87,12 +87,15 @@ class SettingsRestartTest {
         clickTag(swatchTag(4))
         back()
         click("Playback")
+        clickTag("wifi-format")
         click("Opus")
+        clickTag("mobile-bit-rate")
+        click("96 kbps")
         compose.waitUntil(WAIT_MS) {
             val saved = settings
             saved.homeColumns == 4 && Tile.Artists !in saved.shownTiles && Tab.Playlists in saved.barTabs && Tab.Queue !in saved.barTabs &&
                 !saved.progressFill && saved.themeMode == ThemeMode.Dark && saved.colorSource == ColorSourceKind.Seed &&
-                saved.transcodeFormat == TranscodeFormat.Opus
+                saved.wifi.format == TranscodeFormat.Opus && saved.mobile.maxBitRate == 96
         }
     }
 
@@ -111,7 +114,8 @@ class SettingsRestartTest {
             assertEquals(ThemeMode.Dark, saved.themeMode)
             assertEquals(ColorSourceKind.Seed, saved.colorSource)
             assertEquals(SeedPresets.all[4], saved.seedArgb)
-            assertEquals(TranscodeFormat.Opus, saved.transcodeFormat)
+            assertEquals(TranscodeFormat.Opus, saved.wifi.format)
+            assertEquals(96, saved.mobile.maxBitRate)
             // The screens use the saved values: no tile "Artists", four columns, and the bar has Playlists and no Queue.
             assertFalse(shown("Artists"))
             val albumsX = compose.onNodeWithText("Albums").fetchSemanticsNode().positionInRoot.x

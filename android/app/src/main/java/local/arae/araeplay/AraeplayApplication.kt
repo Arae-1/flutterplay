@@ -11,18 +11,22 @@ import coil3.disk.directory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import local.arae.araeplay.core.AppPaths
 import local.arae.araeplay.data.CoreSession
 import local.arae.araeplay.data.KeystoreSecretStore
 import local.arae.araeplay.data.SettingsRepository
+import local.arae.araeplay.data.StreamQuality
+import local.arae.araeplay.data.activeStreamQuality
 import local.arae.araeplay.data.toCore
+import local.arae.araeplay.network.NetworkMeter
 import local.arae.araeplay.network.createHttpClient
 import local.arae.araeplay.playback.CoreSessionPlayer
 import local.arae.araeplay.playback.ExoAudioPlayer
@@ -51,6 +55,14 @@ class AraeplayApplication : Application(), SingletonImageLoader.Factory {
 
     /** The platform token of the media session while the `PlaybackService` runs, else null. The output switcher needs it. Main thread only. */
     var playbackSessionToken: MediaSession.Token? = null
+
+    /** The state of the default network. The quality of the streams follows it. */
+    lateinit var networkMeter: NetworkMeter
+        private set
+
+    /** The maximum bit rate and the format that apply now: the set of the settings for the network that is active. */
+    lateinit var streamQuality: StateFlow<StreamQuality>
+        private set
 
     /** The settings of the app (DataStore). The core keeps the server profile and the playback state. */
     lateinit var settings: SettingsRepository
@@ -89,11 +101,17 @@ class AraeplayApplication : Application(), SingletonImageLoader.Factory {
         )
         core = CoreSession(paths, KeystoreSecretStore(noBackupFilesDir.resolve("secrets")), audio)
         settings = SettingsRepository(this)
-        // The core does not keep the maximum bit rate and the format of the streams. The app sends the saved values at the start and at each change.
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val saved = settings.settings.filterNotNull()
-        scope.launch { saved.map { it.maxBitRate }.distinctUntilChanged().collect { core.library.setMaxStreamBitRate(it) } }
-        scope.launch { saved.map { it.transcodeFormat }.distinctUntilChanged().collect { core.library.setStreamFormat(it.toCore()) } }
+        networkMeter = NetworkMeter(this, scope)
+        // The core keeps one maximum bit rate and one format. The app sends the set for the network that is active now, at the start
+        // and at each change of the settings or the network. The core applies it to the next stream request, so the song that plays goes on.
+        // The state shows a set only after the core has it, so a stream that starts after a change of the state uses the new set.
+        streamQuality = activeStreamQuality(settings.settings.filterNotNull(), networkMeter.metered)
+            .onEach {
+                core.library.setMaxStreamBitRate(it.maxBitRate)
+                core.library.setStreamFormat(it.format.toCore())
+            }
+            .stateIn(scope, SharingStarted.Eagerly, StreamQuality())
     }
 
     /** The covers go through [httpClient], so the rule for plain HTTP applies to them. The cache has covers only. */

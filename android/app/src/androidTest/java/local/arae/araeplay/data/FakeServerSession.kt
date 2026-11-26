@@ -74,11 +74,20 @@ object FakeServerSession {
         post("playlist", """{"id":"p2","name":"Empty","owner":"$USER","isPublic":true,"songIds":[]}""")
     }
 
-    /** The formats that the "stream" requests of the fake server asked for, in order. An empty text is a request without a format. */
-    fun streamFormats(): List<String> {
+    /** A "stream" request of the fake server. [format] is empty for a request without a format. [maxBitRate] is 0 for a request without a limit. */
+    data class StreamCall(val songId: String, val format: String, val maxBitRate: Int)
+
+    /** The "stream" requests of the fake server, in order. */
+    fun streamCalls(): List<StreamCall> {
         val calls = JSONObject(stateText()).getJSONArray("streamCalls")
-        return List(calls.length()) { calls.getJSONObject(it).getString("format") }
+        return List(calls.length()) {
+            val call = calls.getJSONObject(it)
+            StreamCall(call.getString("songId"), call.getString("format"), call.getInt("maxBitRate"))
+        }
     }
+
+    /** The formats that the "stream" requests asked for, in order. */
+    fun streamFormats(): List<String> = streamCalls().map { it.format }
 
     private fun stateText(): String {
         val request = Request.Builder().url("$serverUrl/__control/state").build()
