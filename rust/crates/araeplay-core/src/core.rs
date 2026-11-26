@@ -4747,6 +4747,13 @@ impl Actor {
             });
             let _ = std::fs::remove_dir_all(Path::new(&self.data_dir).join(&id));
             let _ = std::fs::remove_dir_all(Path::new(&self.cache_dir).join(&id));
+            // The downloaded files of the profile are in the folder of the offline settings, not in the folder of the profile.
+            if let Some(downloads) = &self.downloads {
+                let files = OfflineStorage::new(&downloads.storage_root(), &id).profile_directory();
+                if !files.is_empty() {
+                    let _ = std::fs::remove_dir_all(files);
+                }
+            }
         }
         self.set_form(ServerProfile::default());
         self.session.phase = SessionPhase::NoServer;

@@ -8,6 +8,8 @@ use araeplay_core::{
 };
 use araeplay_types::ErrorKind;
 
+use crate::offline::{PinFailReason, PinKindView};
+
 /// Why a write did not work. The UI chooses its text from this value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum FailureReason {
@@ -45,12 +47,24 @@ pub enum NoticeView {
     NoSongCanPlay,
     /// The action needs the server, and the app is offline.
     OfflineNotPossible,
+    /// An item did not become available offline. The UI finds the name of the item by its kind and id.
+    PinFailed {
+        kind: PinKindView,
+        id: String,
+        reason: PinFailReason,
+    },
+    /// The core queued songs for a new download in the quality of the settings.
+    RedownloadQueued { count: u32 },
+    /// All songs have the quality of the settings already.
+    RedownloadNothingToDo,
+    /// The new downloads could not start.
+    RedownloadFailed,
 }
 
 /// The message for an update of the core, or `None` when the update is no message.
 ///
-/// The updates of the features that the app does not have stay out: bookmarks, radio stations, pins and downloads, offline mode,
-/// similar songs, groups, and the folder of the offline files. The app has no command that can cause them.
+/// The updates of the features that the app does not have stay out: bookmarks, radio stations, similar songs, groups,
+/// and the choice of the folder of the offline files. The app has no command that can cause them.
 /// A feature that adds such a command shall add its message here.
 pub fn notice_of_update(update: &Update) -> Option<NoticeView> {
     match update {
@@ -64,6 +78,13 @@ pub fn notice_of_update(update: &Update) -> Option<NoticeView> {
             })
         }
         Update::MarkFailed(failure) => Some(mark_notice(failure)),
+        Update::PinFailed(failure) => {
+            PinFailReason::of(failure.error).map(|reason| NoticeView::PinFailed {
+                kind: failure.kind.into(),
+                id: failure.item_id.clone(),
+                reason,
+            })
+        }
         Update::Notice(notice) => notice_of_code(notice),
         _ => None,
     }
@@ -85,12 +106,15 @@ fn notice_of_code(notice: &Notice) -> Option<NoticeView> {
         }),
         NoticeCode::NoSongCanPlay => Some(NoticeView::NoSongCanPlay),
         NoticeCode::OfflineNotPossible => Some(NoticeView::OfflineNotPossible),
+        NoticeCode::RedownloadQueued => Some(NoticeView::RedownloadQueued {
+            count: notice.detail.parse().unwrap_or(0),
+        }),
+        NoticeCode::RedownloadNothingToDo => Some(NoticeView::RedownloadNothingToDo),
+        NoticeCode::RedownloadFailed => Some(NoticeView::RedownloadFailed),
+        // The app sets the folder at each start, so the choice of a folder never comes (a test checks it).
         NoticeCode::BookmarkSaved
         | NoticeCode::BookmarkDeleted
         | NoticeCode::RadioAddressInvalid
-        | NoticeCode::RedownloadQueued
-        | NoticeCode::RedownloadNothingToDo
-        | NoticeCode::RedownloadFailed
         | NoticeCode::FolderChoiceNeeded
         | NoticeCode::RadioInputInvalid
         | NoticeCode::RadioHomePageInvalid
@@ -106,6 +130,7 @@ fn notice_of_code(notice: &Notice) -> Option<NoticeView> {
 
 #[cfg(test)]
 mod tests {
+    use araeplay_core::{PinError, PinFailure, PinKind};
     use araeplay_types::ItemKind;
 
     use super::*;
@@ -202,5 +227,51 @@ mod tests {
             notice_of_update(&notice(NoticeCode::RadioStationCreated, "")),
             None
         );
+        assert_eq!(
+            notice_of_update(&notice(NoticeCode::FolderChoiceNeeded, "")),
+            None
+        );
+    }
+
+    #[test]
+    fn the_notices_of_a_new_download_say_how_many_songs_are_queued() {
+        let notice = |code, detail: &str| {
+            Update::Notice(Notice {
+                code,
+                detail: detail.to_owned(),
+            })
+        };
+        assert_eq!(
+            notice_of_update(&notice(NoticeCode::RedownloadQueued, "12")),
+            Some(NoticeView::RedownloadQueued { count: 12 })
+        );
+        assert_eq!(
+            notice_of_update(&notice(NoticeCode::RedownloadNothingToDo, "")),
+            Some(NoticeView::RedownloadNothingToDo)
+        );
+        assert_eq!(
+            notice_of_update(&notice(NoticeCode::RedownloadFailed, "")),
+            Some(NoticeView::RedownloadFailed)
+        );
+    }
+
+    #[test]
+    fn a_failed_pin_names_the_item_and_a_repeated_pin_gives_no_message() {
+        let failed = |error| {
+            Update::PinFailed(PinFailure {
+                kind: PinKind::Album,
+                item_id: "al1".to_owned(),
+                error,
+            })
+        };
+        assert_eq!(
+            notice_of_update(&failed(PinError::NotFound)),
+            Some(NoticeView::PinFailed {
+                kind: PinKindView::Album,
+                id: "al1".to_owned(),
+                reason: PinFailReason::NotFound,
+            })
+        );
+        assert_eq!(notice_of_update(&failed(PinError::Busy)), None);
     }
 }

@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::handle::UpdateListener;
 use crate::library::ListFilter;
+use crate::offline::{DownloadsView, OfflineView};
 use crate::playback::PlayerView;
 use crate::player::{ForeignAudioPlayer, LoadSpec, NextTrackSpec, PlayerEventSink};
 use crate::secrets::ForeignSecretStore;
@@ -47,10 +48,46 @@ impl Collector {
             .collect()
     }
 
+    /// The last update of the downloads.
+    pub(crate) fn last_downloads(&self) -> Option<DownloadsView> {
+        self.0
+            .lock()
+            .expect("lock")
+            .iter()
+            .rev()
+            .find_map(|update| match update {
+                CoreUpdate::Downloads { downloads } => Some(downloads.clone()),
+                _ => None,
+            })
+    }
+
+    /// The last update of the offline mode.
+    pub(crate) fn last_offline(&self) -> Option<OfflineView> {
+        self.0
+            .lock()
+            .expect("lock")
+            .iter()
+            .rev()
+            .find_map(|update| match update {
+                CoreUpdate::Offline { offline } => Some(*offline),
+                _ => None,
+            })
+    }
+
     pub(crate) fn session_ready(&self) -> bool {
-        self.0.lock().expect("lock").iter().any(|update| {
-            matches!(update, CoreUpdate::Session { session } if session.phase == crate::session::PhaseView::Ready)
-        })
+        self.sessions_ready() > 0
+    }
+
+    /// How many updates said that the session is ready.
+    pub(crate) fn sessions_ready(&self) -> usize {
+        self.0
+            .lock()
+            .expect("lock")
+            .iter()
+            .filter(|update| {
+                matches!(update, CoreUpdate::Session { session } if session.phase == crate::session::PhaseView::Ready)
+            })
+            .count()
     }
 
     pub(crate) fn last_up_next(&self) -> Option<Vec<u64>> {
@@ -123,6 +160,7 @@ pub(crate) fn plain_filter(own_playlists_only: bool) -> ListFilter {
         starred_only: false,
         own_playlists_only,
         text: String::new(),
+        playable_only: false,
     }
 }
 
@@ -133,6 +171,34 @@ pub(crate) fn until_async<F: std::future::Future<Output = bool>>(
     mut check: impl FnMut() -> F,
 ) {
     wait_for(what, || runtime.block_on(check()));
+}
+
+/// Run a future on the calling thread with no tokio runtime, as Kotlin polls the async calls of the handle.
+/// A call that needs a tokio runtime and does not enter the one of the core panics here, as it does on Android.
+pub(crate) fn block_on<T>(future: impl std::future::Future<Output = T>) -> T {
+    struct ThreadWaker(std::thread::Thread);
+    impl std::task::Wake for ThreadWaker {
+        fn wake(self: Arc<Self>) {
+            self.0.unpark();
+        }
+    }
+    let waker = std::task::Waker::from(Arc::new(ThreadWaker(std::thread::current())));
+    let mut context = std::task::Context::from_waker(&waker);
+    let mut future = std::pin::pin!(future);
+    loop {
+        if let std::task::Poll::Ready(value) = future.as_mut().poll(&mut context) {
+            return value;
+        }
+        std::thread::park();
+    }
+}
+
+/// Run `check` until it is true, on the executor of `block_on`.
+pub(crate) fn until_plain<F: std::future::Future<Output = bool>>(
+    what: &str,
+    mut check: impl FnMut() -> F,
+) {
+    wait_for(what, || block_on(check()));
 }
 
 /// A player that remembers what the core loads. Tests read the loads to see which address the core gives to the player.

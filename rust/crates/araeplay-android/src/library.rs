@@ -109,6 +109,9 @@ pub struct ListFilter {
     /// Only the items that contain this text in their names.
     #[uniffi(default = "")]
     pub text: String,
+    /// Only the items that have a song on the device (offline mode). The counts and the durations are those of these songs.
+    #[uniffi(default = false)]
+    pub playable_only: bool,
 }
 
 impl ListFilter {
@@ -135,6 +138,7 @@ impl From<ListFilter> for LibraryQuery {
             playlist_id: filter.playlist_id,
             starred_only: filter.starred_only,
             text: filter.text.trim().to_owned(),
+            playable_only: filter.playable_only,
             ..Self::default()
         }
     }
@@ -499,6 +503,7 @@ mod tests {
             starred_only: true,
             own_playlists_only: false,
             text: "  glass ".to_owned(),
+            playable_only: true,
         });
         assert_eq!(query.sort, SortSpec::new("year", true));
         assert_eq!(query.album_id, "al1");
@@ -507,7 +512,7 @@ mod tests {
         assert_eq!(query.playlist_id, "pl1");
         assert!(query.starred_only);
         assert_eq!(query.text, "glass");
-        assert!(!query.playable_only);
+        assert!(query.playable_only);
     }
 
     #[test]
@@ -521,8 +526,10 @@ mod tests {
             starred_only: false,
             own_playlists_only: false,
             text: String::new(),
+            playable_only: false,
         });
         assert!(query.sort.is_empty());
+        assert!(!query.playable_only);
     }
 
     #[test]
@@ -536,6 +543,7 @@ mod tests {
             starred_only: false,
             own_playlists_only,
             text: String::new(),
+            playable_only: false,
         };
         let query = filter(true).into_query("ann");
         assert_eq!(query.playlist_owner, "ann");

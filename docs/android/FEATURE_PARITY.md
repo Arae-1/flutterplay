@@ -60,7 +60,7 @@ download and offline UI, scrobble UI, radio, and bookmarks. A row with such a fe
 | Bottom bar with a choice of tabs | not on the desktop (sidebar) | Done | `navigation/BottomBar.kt`. This is an Android addition. |
 | Play history page | `qml/HistoryPage`, `core::Core::play_history`, `Command::ClearPlays` | Missing | In the core. Not in UniFFI. |
 | Statistics page | `qml/StatsPage`, `core::Core::listening_stats` | Missing | In the core. Not in UniFFI. |
-| Bookmarks page | `qml/BookmarksPage`, `qml/BookmarkDialog`, `Command::CreateBookmark`, `DeleteBookmark`, `PlayBookmark` | Missing (excluded from version 1) | In the core. Not in UniFFI. |
+| Bookmarks page | `qml/BookmarksPage`, `qml/BookmarkDialog`, `Command::CreateBookmark`, `DeleteBookmark`, `PlayBookmark` | Partly | UniFFI calls `pin` and `unpin` exist (offline O3). `PinFailed` is a message. No screen yet (O4, O5). |
 | Internet radio page | `qml/RadioPage`, `qml/RadioStationDialog`, `Command::PlayRadio`, `CreateRadioStation`, `UpdateRadioStation`, `DeleteRadioStation` | Missing (excluded from version 1) | In the core. Not in UniFFI. |
 | Listen together (group playing) | `qml/GroupPage`, `qml/HostGroupDialog`, `qml/JoinGroupDialog`, `araeplay-group*` crates | Missing (excluded from version 1) | In the core (`Command::Group*`). `Platform.group` is `None` on Android. |
 | Resizable columns, side panel, sidebar | `qml/ResizableSidebar`, `qml/SidePanel`, `qml/PageColumnHandle` | N/A | Desktop layout. |
@@ -77,7 +77,7 @@ download and offline UI, scrobble UI, radio, and bookmarks. A row with such a fe
 | Filter by starred only | `ListFilter.starred_only` | Done | Used by the Favourites screen. |
 | Filter by genre, by artist, by album, by playlist | `LibraryQuery` | Done | In `ListFilter`. |
 | Filter by year or by decade | no filter on the desktop (the sort has "Year") | N/A | Same as the desktop. Sort by year exists. |
-| Show only items that are available offline | `LibraryQuery.playable_only`, `qml/OfflineBar` | Missing (excluded from version 1) | Not in `ListFilter`. |
+| Show only items that are available offline | `LibraryQuery.playable_only`, `qml/OfflineBar` | Partly | `ListFilter.playable_only` exists (offline O3). No screen sets it yet (O6). |
 | Play count and rating as sort fields | `sort_options.rs` | Done | "Plays" and "Rating" in the sort choices. |
 | Random songs and random albums | Home row "Discover", mode "Random songs" and "Random albums" in `qml/PlaybackModeButton` | Partial | The random album row and list exist (`AlbumListKind.Random`). The shuffle styles "Random songs" and "Random albums" are not exposed. |
 
@@ -190,14 +190,14 @@ download and offline UI, scrobble UI, radio, and bookmarks. A row with such a fe
 
 | Feature | Desktop (where in code) | Android status | Notes |
 |---|---|---|---|
-| Pin songs, albums, playlists for offline play | `qml/OfflineMenuItem`, `qml/OfflineAction`, `Command::Pin`, `Unpin`, `araeplay-offline` | Missing (excluded from version 1) | In the core. The core makes its own downloader (test O0). Not in UniFFI. |
-| Downloads popup, progress, retry, pause | `qml/OfflinePopup`, `Command::PauseDownloads`, `ResumeDownloads`, `RetryFailedDownloads` | Missing (excluded from version 1) | In the core. Not in UniFFI. |
-| Offline mode (manual and automatic) | `qml/OfflineBar`, `Command::SetOfflineMode`, `SetOfflineProbeInterval` | Missing (excluded from version 1) | In the core. Not in UniFFI. |
-| Queue of writes while offline (stars, ratings, playlists) | `araeplay-offline/write_queue.rs` | Missing (excluded from version 1) | In the core. No UI is needed except the offline bar. |
-| Storage folder and move | `qml/OfflineSettingsPage`, `Command::ChangeStorageDirectory`, `ConfirmFolder` | Missing (excluded from version 1) | On Android the app folder or the Storage Access Framework applies. |
-| Download quality, "download all again" | `Command::SetOfflineSettings`, `RedownloadAll` | Missing (excluded from version 1) | In the core. Not in UniFFI. |
+| Pin songs, albums, playlists for offline play | `qml/OfflineMenuItem`, `qml/OfflineAction`, `Command::Pin`, `Unpin`, `araeplay-offline` | Partly | The core makes its own downloader (test O0). UniFFI: `pin`, `unpin`, `pins`, `song_states` (offline O3). No screen yet (O4, O5). |
+| Downloads popup, progress, retry, pause | `qml/OfflinePopup`, `Command::PauseDownloads`, `ResumeDownloads`, `RetryFailedDownloads` | Partly | UniFFI: `pause_downloads`, `resume_downloads`, `retry_failed_downloads`, and the `Downloads` update (offline O3). No screen yet (O4, O6). |
+| Offline mode (manual and automatic) | `qml/OfflineBar`, `Command::SetOfflineMode`, `SetOfflineProbeInterval` | Partly | UniFFI: `set_offline_mode` and the `Offline` update (offline O3). The app keeps the manual choice (O6). No screen yet. |
+| Queue of writes while offline (stars, ratings, playlists) | `araeplay-offline/write_queue.rs` | Partly | In the core. The count of waiting writes is `SessionView.pending_writes` (offline O3). The offline bar comes in O6. |
+| Storage folder and move | `qml/OfflineSettingsPage`, `Command::ChangeStorageDirectory`, `ConfirmFolder` | Done (fixed folder) | The app sets the folder `filesDir/core/offline` with `set_offline_settings` at each start. `ConfirmFolder` and the move are not exported (offline O3). A sign out deletes the downloaded files of the profile. |
+| Download quality, "download all again" | `Command::SetOfflineSettings`, `RedownloadAll` | Partly | UniFFI: `set_offline_settings` and `redownload_all` (offline O3). The screens come in O6. |
 | Offline state icons and badges | `qml/OfflineStateIcon`, `qml/OfflineBadge` | Missing (excluded from version 1) | |
-| Play a downloaded file (path from the core) | `araeplay-core/stream_urls.rs` (`local_file`), `playback/ExoAudioPlayer.kt` | Done | No UI. Tested with generated files (offline O2). A file exists only after the pin UI and the UniFFI calls (O3, O5). |
+| Play a downloaded file (path from the core) | `araeplay-core/stream_urls.rs` (`local_file`), `playback/ExoAudioPlayer.kt` | Done | No UI. Tested with generated files (offline O2). A file exists after a pin (UniFFI calls of O3, screens of O4 and O5). |
 | Redirect rule of downloads (http origins that the user confirmed) | `araeplay-api/reqwest_transport.rs` (`redirect_policy`), `araeplay-offline/reqwest_downloader.rs` | Done | The downloads and the API share one rule (offline O1). No UI. |
 | Download only on Wi-Fi | not on the desktop | Missing | Needed with offline downloads. `network/NetworkMeter.kt` already tells the network type. |
 | Cache for streamed audio (not a pin) | not on the desktop | Missing | The Data page limits the cover cache only. ExoPlayer has no audio cache in the app code. |
@@ -245,7 +245,7 @@ download and offline UI, scrobble UI, radio, and bookmarks. A row with such a fe
 The order is by value for a phone player. Items that version 1 excludes are marked with an asterisk.
 
 1. (Done) Playlist management on the detail screen: rename, delete, remove a song, reorder, public switch.
-2. Offline downloads and offline mode*. This is the largest feature of a phone player (travel, no network). The core has all of it. It needs UniFFI calls, a Wi-Fi-only rule, a storage choice, and screens.
+2. Offline downloads and offline mode*. This is the largest feature of a phone player (travel, no network). The core has most of it. The UniFFI calls are done (offline O3). It still needs the Wi-Fi-only rule (O4), the job and the notification, and screens (O4 to O6).
 3. Lyrics*. The core fetches and parses synced lyrics. It needs UniFFI calls and a screen in the player.
 4. ReplayGain*. The core has the logic. It needs UniFFI calls and a Media3 volume path.
 5. Artist page: image, biography, similar artists. The core has `artist_info`. It needs UniFFI calls and a header.
@@ -274,24 +274,23 @@ Commands (`types.rs` `Command`):
 - Radio: `PlayRadio`, `CreateRadioStation`, `UpdateRadioStation`, `DeleteRadioStation`.
 - Similar: `PlaySimilar`.
 - Playlists: `PlaylistExport`. (The other playlist commands have a UniFFI call. `PlaylistCreate` always sends `public` false.)
-- Offline: `SetOfflineMode`, `SetOfflineProbeInterval`, `SetOfflineSettings`, `Pin`, `Unpin`, `ConfirmFolder`, `CancelFolderChoice`, `ChangeStorageDirectory`, `CancelStorageMove`, `RedownloadAll`, `PauseDownloads`, `ResumeDownloads`, `RetryFailedDownloads`.
+- Offline: `SetOfflineProbeInterval`, `ConfirmFolder`, `CancelFolderChoice`, `ChangeStorageDirectory`, `CancelStorageMove`. (The other offline commands have a UniFFI call since offline O3.)
 - Group: all `Group*` commands.
 
 Queries (`Core` methods in `queries.rs`):
 
 - `play_history`, `listening_stats`, `artist_info`, `refresh_artist_info`, `song_details`, `share_lookup`, `bookmarks`, `radio_stations`.
-- `offline_snapshot`, `pins`.
-- `cover_art_file`, `cover_art_offline_file`, `cover_cache_path` (Android uses `cover_url` and its own image loader).
+- `cover_art_file`, `cover_cache_path` (Android uses `cover_url` and its own image loader).
 
 Updates (`Update` in `types.rs`) that `CoreHandle.start` drops (the `_` arm of `notice_of_update`): `Levels`, `Scrobble`, `ReplayGain`, `Equalizer`,
-`SleepTimerFinished`, `BookmarksChanged`, `BookmarkFailed`, `RadioStationsChanged`, `RadioStationFailed`, `PlaylistExport`, `SimilarSongsFailed`, `Offline`, `GoOnlineFailed`,
-`Downloads`, `PinFailed`, `OfflineSettings`, `FolderRejected`, `StorageMoveFinished`, `PlayOrder`, `Group`, `GroupEvent`, `GroupsFound`, and the other `PlaylistDone` events.
+`SleepTimerFinished`, `BookmarksChanged`, `BookmarkFailed`, `RadioStationsChanged`, `RadioStationFailed`, `PlaylistExport`, `SimilarSongsFailed`, `GoOnlineFailed`,
+`OfflineSettings`, `FolderRejected`, `StorageMoveFinished`, `PlayOrder`, `Group`, `GroupEvent`, `GroupsFound`, and the other `PlaylistDone` events.
 `PlaylistFailed`, `MarkFailed`, and `Notice` reach the UI as `CoreUpdate::Notice` and show as a message (`notices.rs`). `PlaylistDone(SongsAdded)` shows "Added ...". The `Notice` codes of missing features give no message.
 
 Platform hooks that Android leaves empty in `Platform` (`CoreHandle.start`): `secondary_player` (crossfade), `group`, `transport`.
 
 Other facts for later work:
 
-- `ListFilter` does not carry `playlist_owner`, `shared_playlists_only`, or `playable_only`, but `LibraryQuery` has them.
+- `ListFilter` does not carry `playlist_owner` or `shared_playlists_only`, but `LibraryQuery` has them. `playable_only` is in `ListFilter` since offline O3.
 - `CoreConfig::default()` is the only configuration. `CoreConfig.lrclib_address` is `None`.
 - `CoreHandle.search` has no sort argument. `Core::search` takes one.

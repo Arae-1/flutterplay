@@ -15,10 +15,15 @@ import kotlinx.coroutines.flow.collectLatest
 import local.arae.araeplay.R
 import local.arae.araeplay.core.FailureReason
 import local.arae.araeplay.core.NoticeView
+import local.arae.araeplay.core.PinFailReason
+import local.arae.araeplay.core.PinKindView
 import local.arae.araeplay.data.CoreSession
 
-/** The text of a message for the user. The core sends no text: it gives the kind of the message and the reason. */
-fun NoticeView.text(resources: Resources): String = when (this) {
+/**
+ * The text of a message for the user. The core sends no text: it gives the kind of the message and the reason.
+ * [itemName] is the name of the item of a failed pin. The core does not send it: the app looks it up.
+ */
+fun NoticeView.text(resources: Resources, itemName: String = ""): String = when (this) {
     is NoticeView.PlaylistFailed ->
         resources.getString(if (reason.unreachable) R.string.notice_playlist_unreachable else R.string.notice_playlist_refused)
     is NoticeView.FavouriteFailed ->
@@ -34,7 +39,28 @@ fun NoticeView.text(resources: Resources): String = when (this) {
     is NoticeView.SongsSkipped -> resources.getQuantityString(R.plurals.notice_songs_skipped, count.toInt(), count.toInt())
     NoticeView.NoSongCanPlay -> resources.getString(R.string.notice_no_song_can_play)
     NoticeView.OfflineNotPossible -> resources.getString(R.string.notice_offline_not_possible)
+    is NoticeView.PinFailed -> resources.getString(
+        when (reason) {
+            PinFailReason.UNREACHABLE, PinFailReason.NO_SERVER -> R.string.notice_pin_unreachable
+            PinFailReason.NOT_FOUND -> R.string.notice_pin_not_found
+            PinFailReason.SERVER_REFUSED -> R.string.notice_pin_refused
+            PinFailReason.STORAGE -> R.string.notice_pin_storage
+        },
+        if (itemName.isEmpty()) resources.getString(R.string.notice_the_item) else resources.getString(R.string.notice_item_name, itemName),
+    )
+    is NoticeView.RedownloadQueued -> resources.getQuantityString(R.plurals.notice_redownload_queued, count.toInt(), count.toInt())
+    NoticeView.RedownloadNothingToDo -> resources.getString(R.string.notice_redownload_nothing)
+    NoticeView.RedownloadFailed -> resources.getString(R.string.notice_redownload_failed)
 }
+
+/** The name of the item of a failed pin, from the library cache. Empty when the cache has no name. */
+private suspend fun CoreSession.pinName(kind: PinKindView, id: String): String = runCatching {
+    when (kind) {
+        PinKindView.ALBUM -> library.album(id)?.name
+        PinKindView.PLAYLIST -> library.playlist(id)?.name
+        PinKindView.SONG -> null
+    }
+}.getOrNull().orEmpty()
 
 private val FailureReason.unreachable get() = this == FailureReason.UNREACHABLE
 
@@ -47,7 +73,10 @@ fun NoticeHost(core: CoreSession, modifier: Modifier = Modifier) {
     val state = remember { SnackbarHostState() }
     val resources by rememberUpdatedState(LocalResources.current)
     LaunchedEffect(core) {
-        core.notices.collectLatest { notice -> state.showSnackbar(notice.text(resources)) }
+        core.notices.collectLatest { notice ->
+            val name = (notice as? NoticeView.PinFailed)?.let { core.pinName(it.kind, it.id) }.orEmpty()
+            state.showSnackbar(notice.text(resources, name))
+        }
     }
     SnackbarHost(hostState = state, modifier = modifier)
 }

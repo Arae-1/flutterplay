@@ -319,7 +319,7 @@ and `primary` on `surface-container-highest`.
 | # | Fact | Source |
 |---|---|---|
 | F1 | The core makes its own downloader (`ReqwestDownloader`, tokio and reqwest) and an `OfflineManager` when the transport starts. `Platform` has no downloader field. So Android needs no Kotlin transfer engine. | `araeplay-core/src/core.rs` (near line 320), `handle.rs` |
-| F2 | The note "Platform needs a downloader" in FEATURE_PARITY.md section 10 is old. Update it in milestone O3. | `docs/android/FEATURE_PARITY.md` |
+| F2 | The note "Platform needs a downloader" in FEATURE_PARITY.md section 10 is old. **Closed in O3** (FEATURE_PARITY.md is updated). | `docs/android/FEATURE_PARITY.md` |
 | F3 | The default folder of the files is `data_dir/offline`. Android sets `data_dir = filesDir/core`. So the default folder is `filesDir/core/offline`. | `offline_settings.rs`, `AraeplayApplication.kt` |
 | F4 | A pin needs `storage_chosen`. Without it the core sends `FolderChoiceNeeded` and waits for `ConfirmFolder`. | `types.rs` (`Command::Pin`) |
 | F5 | The core reads the files with `std::fs` paths. A Storage Access Framework URI cannot work. | `offline_storage.rs` |
@@ -333,7 +333,7 @@ and `primary` on `surface-container-highest`.
 | F13 | The downloader loads covers at 512 px and lyrics for the pins. The library cache (SQLite) holds the metadata. | `offline_downloader.rs` (`COVER_SIZE`, `LYRICS_BATCH`) |
 | F14 | The redirect rule of the downloader stopped only a redirect from https to http. It did not use `ConfirmedOrigins`. A redirect from one http origin to another unconfirmed http origin went on. **Closed in O1.** | `reqwest_downloader.rs`, `araeplay-api/src/reqwest_transport.rs` (`redirect_policy`) |
 | F15 | The core writes scrobbles and "now playing" to the write queue (a SQLite table) when offline, and sends them later. | `scrobble.rs`, `write_queue.rs` |
-| F16 | The UniFFI handle has no offline command, no offline update, and no `playable_only` in `ListFilter`. `notices.rs` returns `None` for `FolderChoiceNeeded` and `Redownload*`. | `handle.rs`, `library.rs`, `notices.rs` |
+| F16 | The UniFFI handle had no offline command, no offline update, and no `playable_only` in `ListFilter`. `notices.rs` returned `None` for `FolderChoiceNeeded` and `Redownload*`. **Closed in O3**, except the two commands of O4. | `handle.rs`, `library.rs`, `notices.rs` |
 | F17 | `Song` has the field `size` (bytes). The core can check a limit at the pin. | `araeplay-types/src/records.rs` |
 | F18 | `Core::cover_art_offline_file(cover_art_id)` exists. UniFFI does not export it. | `araeplay-core/src/queries.rs` |
 | F19 | The core has a downloader with the configuration of the Android crate: a pinned album downloads into `data_dir/offline`, and the core gives the path of the file to the player. | **Verified (code, test)**. O0: `offline_tests.rs` in `araeplay-android` |
@@ -410,7 +410,7 @@ Change in Android:
 - The Android app does not offer a choice of folder in version 1 of this feature. Both target phones have no SD card slot, and the core cannot use SAF URIs (F5).
   The alternative `getExternalFilesDir` is on the same internal flash on these phones (**verified (docs)**: it can be a removable volume on other devices) and gives no gain. See decision D2.
 - The app sends `SetOfflineSettings { storage_directory: "", quality_key, storage_chosen: true }` at each start, from DataStore. So `FolderChoiceNeeded` never shows. The notice stays `None` in `notices.rs`, with a test.
-- Free space: the core reads it with `statvfs` through `OfflineStorage::free_bytes` (**verified (code)**, unix). **Guess**: this works on Android for `filesDir`. Test in O3. The app also may read `StorageManager.getAllocatableBytes` (**verified (docs)**) for the settings display. Use one source: the core value.
+- Free space: the core reads it with `statvfs` through `OfflineStorage::free_bytes` (**verified (code)**, unix). **Verified (test)**: `OfflineCoreTest.theFreeSpaceOfTheDiskIsKnown` on the emulator gets a value above 0 from `statvfs` for `filesDir/core/offline`. The app also may read `StorageManager.getAllocatableBytes` (**verified (docs)**) for the settings display. Use one source: the core value.
 
 ### 9.5 Storage limit (download limit)
 
@@ -481,7 +481,7 @@ Commands (each is a thin call that sends the core command of the same name):
 |---|---|
 | `pin(kind, item_id)`, `unpin(kind, item_id)` | `Pin`, `Unpin` |
 | `set_offline_settings(storage_directory, quality_key, storage_chosen)` | `SetOfflineSettings` |
-| `confirm_folder(directory)` | `ConfirmFolder` (used only by tests) |
+| `confirm_folder(directory)` | Not exported (**plan correction**, O3). The app sets the folder with `set_offline_settings`, so no screen answers a folder question. A test sends `SetOfflineSettings` before the sign in and checks that a pin works after a sign out and a new sign in |
 | `set_offline_mode(manual)` | `SetOfflineMode` |
 | `pause_downloads()`, `resume_downloads()`, `retry_failed_downloads()`, `redownload_all()` | `PauseDownloads`, `ResumeDownloads`, `RetryFailedDownloads`, `RedownloadAll` |
 | `set_download_network_allowed(allowed)` | `SetDownloadNetworkAllowed` (new, O4) |
@@ -492,7 +492,7 @@ Queries (`suspend fun`):
 | Method | Result |
 |---|---|
 | `pins()` | `Vec<PinRow>`: kind, id, name, cover id, song count, playable count, pending count, failed count, missing count, bytes (from `OfflinePin`, **verified (code)**) |
-| `song_states(ids)` | state of each song id, from `OfflineStore::neededSongs` (the read that OFFLINE_UI.md section 5.2 adds; **check** if it exists in the Rust crate) |
+| `song_states(ids)` | state of each song id that a pin needs (`SongOfflineState`: waiting, downloading, ready, failed), from `Core::offline_snapshot` (**verified (test)**). A song that no pin needs has no row |
 | `offline_free_bytes()` | free bytes of the folder, or -1 |
 | `cover_offline_file(cover_art_id)` | path of the offline cover, or none (F18) |
 
@@ -502,11 +502,11 @@ Updates (a new `CoreUpdate` case each; they follow the rule "sent only when the 
 |---|---|
 | `Offline` | kind (online, manual, automatic) and the probe flag |
 | `Downloads` | `DownloadsView`: the counts, the bytes, the active files (id, bytes done, bytes total), the stop reason, running, paused, revision |
-| `OfflineSettings` | stored settings (folder, quality key, chosen) |
-| `PinFailed` | kind, id, `PinErrorView` |
-| `StorageMoveFinished`, `FolderRejected` | not used on Android. The `match` lists them with a comment |
+| `StorageMoveFinished`, `FolderRejected`, `OfflineSettings` | Not exported. The core sends `OfflineSettings` only after `ConfirmFolder` or a move, and the app sends neither (**plan correction**, O3: the update has no use) |
 
-Filter: `ListFilter.playable_only: bool`. The Kotlin lists set it from `CoreSession.offline`. The shuffle, play, and queue calls read it from the same `ListFilter` (**guess**: `play_list` and `shuffle_list` already pass the whole filter, **verified (code)** for `ListFilter -> LibraryQuery`; test in O3).
+Filter: `ListFilter.playable_only: bool`. The Kotlin lists set it from `CoreSession.offline`. The shuffle, play, and queue calls read it from the same `ListFilter` (**verified (test)** in O3: `list_song_ids`, which `play_list`, `shuffle_list`, and the queue calls use, returns only the songs of the pinned album with `playable_only`).
+
+**Plan correction (O3):** a failed pin has one path only: `NoticeView::PinFailed { kind, id, reason }` (no second `CoreUpdate` case). `PinFailReason` has `Unreachable`, `NotFound`, `ServerRefused`, `Storage`, and `NoServer`; `Busy` gives no notice. The app looks up the name of the item by kind and id (`NoticeHost`).
 
 Notices: `notices.rs` has no `_` arm (**verified (code)**). The arms that return `None` now get a decision:
 
@@ -570,7 +570,7 @@ Purpose: a song that played once plays again with no network use, and a seek doe
 ### 13.4 Scrobbles and writes while offline
 
 - The core already queues plays, favourites, ratings, and the play queue in the write queue (F15, FEATURE_PARITY.md section 9, "Done"). The Android app needs no new logic.
-- The offline bar shows the number of waiting writes: `WriteQueue::pending_count` (**verified (code)**, includes scrobbles). The number goes to the UI as one more field of the `Offline` update (new field `pending_writes`; **guess**: the core sends an update when the queue count changes; if it does not, add one in O3).
+- The offline bar shows the number of waiting writes: `WriteQueue::pending_count` (**verified (code)**, includes scrobbles). **Plan correction (O3):** the count is in `SessionState.pending_writes` already, and the core sends a session update when it changes. So the number is a new field of `SessionView` (`pending_writes`), and the `Offline` update has no new field.
 - A scrobble keeps the time of the start (**verified (code)**, the test `a_play_while_offline_waits_in_the_write_queue`).
 - The "Scrobble" switch and the private mode are not part of this feature (FEATURE_PARITY.md priority 12).
 - The queue sends the writes when the app goes online. When the process stays dead, the writes wait in SQLite until the next start. No job is needed (decision D7).
@@ -579,7 +579,7 @@ Purpose: a song that played once plays again with no network use, and a seek doe
 
 - At the start, in this order: TLS verifier, paths, `CoreHandle.start`, `set_offline_settings` (folder default, chosen, quality from DataStore), `set_offline_mode(manual)` from DataStore, `set_stream_quality`, `set_download_network_allowed`, `set_download_limit`.
 - The core opens the offline store when the session opens and resumes the files by itself (**verified (code)**, `OfflineManager::start`, `set_server`). The app then sees `Downloads` and schedules the job (section 9.2).
-- Sign out: `forget_server` clears the pins, the files, and the cache of the profile (**guess**: the core removes the offline files on `ForgetServer`; test in O3). The app also clears the audio cache and the offline job.
+- Sign out: `forget_server` clears the pins (they are in the library of the profile) and the cache of the profile. **Plan correction (O3):** the core did **not** delete the downloaded files. They are in `<offline folder>/<profile id>`, outside `data_dir/<profile id>`. `forget_server` now deletes that folder too (**verified (test)**, `the_folder_stays_over_a_sign_out_and_the_sign_out_deletes_the_files`). The same test checks that the folder setting stays in the core over a sign out. The app also clears the audio cache and the offline job.
 
 ## 15. Milestones and tests
 
@@ -590,7 +590,7 @@ Each milestone ends with a commit. All builds and tests run on the remote builde
 | O0 | Check | Confirm F19: a core test with the Android crate config that pins an album on the fake server and downloads it | Rust test in `araeplay-android/src/offline_tests.rs` (the crate is a `cdylib`, so an integration test in `tests/` cannot link it): pin, wait for the files, play a song, the player gets the path of the file |
 | O1 | Redirect policy | Section 10 | `araeplay-offline/tests/redirects.rs` (five cases, http), `araeplay-api/tests/redirects.rs` (two new cases with TLS, and the old cases still pass) |
 | O2 | Local playback | Section 13.1 | Instrumented test `LocalPlaybackTest` (7 cases): a WAV file plays by path; a name with `#`, `?`, `%`, a space, and a non-ASCII letter plays; a seek inside a file; local to local; stream to local; local to stream; a missing file gives the error `IO_FILE_NOT_FOUND` and the next load plays. JVM test `MediaAddressTest` (3 cases) of the path to address rule |
-| O3 | UniFFI surface | Section 12 without O4 items. Update FEATURE_PARITY.md (F2). Free space call | Rust tests like `library_queries.rs`: each command reaches the core; `pins()` rows; `playable_only` in lists and in `play_list`; the update cases; `FolderChoiceNeeded` never shows; Kotlin JVM tests of the mapping; `notices.rs` exhaustive `match` |
+| O3 | UniFFI surface | Section 12 without O4 items. Update FEATURE_PARITY.md (F2). Free space call | Rust tests in `offline.rs`, `notices.rs`, and `offline_tests.rs` (each command reaches the core; `pins()` rows; `playable_only` in lists and in the song ids of `play_list`; the update cases; `FolderChoiceNeeded` has no message; sign out deletes the files); instrumented `OfflineCoreTest` (2 cases, the bindings and `statvfs` on Android). No Kotlin JVM test: the Kotlin side of O3 only forwards the values |
 | O4 | Core gates and limit | `SetDownloadNetworkAllowed`, `StopReason::Metered`, `SetDownloadLimit`, `PinError::OverLimit` | Rust tests: four gate combinations; a file in transfer when the gate closes; the limit refuses a pin that is too big; the limit counts songs that other pins already hold only once |
 | O5 | Pin UI | Section 4.1 and 4.2: menu items, toggle button, player row, state icons, badges, remove dialog, messages for pin errors | Instrumented UI tests with the fake server: pin an album, the check mark follows at once, the badge shows, a failed pin (error 70) resets the check mark and shows the message; contrast test of the new colour pairs for all schemes (extend `ColorSchemesContrastTest`) |
 | O6 | Downloads screen, settings, offline bar | Sections 4.3 to 4.7, 11 (manual mode, DataStore, auto switch call), offline lists | UI tests: the screen lists pins and removes one; "Download all again" dialog; the settings write the quality and send it to the core; manual offline persists over a restart; the bar shows and "Go online" works; lists in offline mode show ready songs only and "Play" queues only those; disabled controls show the message. Layout test at 412 by 915 dp (the toggle button row, guess of section 4.1) |
@@ -607,7 +607,8 @@ Status of the milestones:
 | O0 | Done. F19 holds. The test waits for the files on the disk, because `CoreHandle` does not send the `Downloads` update yet (O3) |
 | O1 | Done. `retry_failed` has no rule for a blocked redirect (section 10, item 4) |
 | O2 | Done. A missing file does not make the queue go on (section 13.1). The 7 cases of `LocalPlaybackTest` fail with the old factory (checked) |
-| O3 to O9 | Open |
+| O3 | Done. Exports 8 commands, 4 queries, `playable_only`, 2 updates, and 4 notices (section 12). Plan corrections: `ConfirmFolder` and the `OfflineSettings` update are not exported; one path for a failed pin; `pending_writes` is a field of `SessionView`; `ForgetServer` did not delete the files and now does (section 14). A test with a poll without tokio found that `offline_free_bytes` needed `Core::on_runtime` |
+| O4 to O9 | Open |
 
 ## 16. Verified and guess (summary)
 
@@ -629,7 +630,7 @@ Status of the milestones:
 | `NetworkMeter` rule for metered networks | Verified (code and docs) |
 | UIDT notification and `POST_NOTIFICATIONS` | Guess (O7) |
 | System retries a UIDT job after a constraint stop | Guess (O7) |
-| `statvfs` free space on Android | Guess (O3) |
+| `statvfs` free space on Android | Verified (test O3, emulator) |
 | Search with `playable_only` | Guess (O6) |
 | Layout of the action row with five buttons | Guess (O5) |
 | Scaled-up 512 px cover in the player | Guess |

@@ -5,6 +5,7 @@
 mod handle;
 mod library;
 mod notices;
+mod offline;
 #[cfg(test)]
 mod offline_tests;
 mod playback;

@@ -61,6 +61,27 @@ impl Core {
         }
     }
 
+    /// The free bytes of the disk that holds the offline files, or -1 when the core cannot read them.
+    /// The call asks the disk. Without a server it reads the folder of the settings.
+    pub async fn offline_free_bytes(&self) -> i64 {
+        let Some(downloads) = self
+            .current_server()
+            .and_then(|server| server.downloads.clone())
+        else {
+            return -1;
+        };
+        let root = downloads.storage_root();
+        self.on_runtime(async move {
+            Ok(tokio::task::spawn_blocking(move || {
+                araeplay_offline::OfflineStorage::free_bytes(&root)
+            })
+            .await
+            .unwrap_or(-1))
+        })
+        .await
+        .unwrap_or(-1)
+    }
+
     /// The sections of a list sorted by name (see `LibraryStore::sections`). Empty for another order.
     pub async fn sections(
         &self,

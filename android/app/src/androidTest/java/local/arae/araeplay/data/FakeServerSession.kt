@@ -38,6 +38,9 @@ object FakeServerSession {
     val core: CoreSession
         get() = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as AraeplayApplication).core
 
+    /** The folder `filesDir` of the app. The core keeps its data below it. */
+    fun filesDir(): java.io.File = InstrumentationRegistry.getInstrumentation().targetContext.filesDir
+
     /** Set the state of the fake server with its control path. [json] is an object with the fields that change. */
     fun control(json: String) {
         val request = Request.Builder()

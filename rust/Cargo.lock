@@ -62,6 +62,7 @@ name = "araeplay_android"
 version = "0.1.0"
 dependencies = [
  "araeplay_core",
+ "araeplay_offline",
  "araeplay_platform",
  "araeplay_queue",
  "araeplay_store",

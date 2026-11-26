@@ -162,6 +162,18 @@
         <item quantity="other">%d songs cannot play and were skipped</item>
     </plurals>
     <string name="notice_no_song_can_play">No song can play.</string>
+    <string name="notice_the_item">The item</string>
+    <string name="notice_item_name">“%1$s”</string>
+    <string name="notice_pin_unreachable">%1$s cannot be made available offline. The server cannot be reached.</string>
+    <string name="notice_pin_not_found">%1$s cannot be made available offline. The server does not have it any more.</string>
+    <string name="notice_pin_refused">%1$s cannot be made available offline. The server refused the request.</string>
+    <string name="notice_pin_storage">%1$s cannot be made available offline. The app cannot save it.</string>
+    <plurals name="notice_redownload_queued">
+        <item quantity="one">%d song is queued for a new download.</item>
+        <item quantity="other">%d songs are queued for a new download.</item>
+    </plurals>
+    <string name="notice_redownload_nothing">All songs have this quality already.</string>
+    <string name="notice_redownload_failed">The new download could not start.</string>
     <string name="notice_offline_not_possible">This needs the server.</string>
     <string name="sign_in_subtitle">Sign in to your server</string>
     <string name="sign_in_address">Server address</string>

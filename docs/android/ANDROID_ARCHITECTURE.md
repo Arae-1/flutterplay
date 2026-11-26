@@ -198,6 +198,12 @@ Follow RUST_PLAN.md section 4.2. Short form:
   the player sends 4 or more updates each second, and the buffer of 64 slots would drop the session events that the sign-in screen needs.
   `CoreHandle::start` takes the player (`ForeignAudioPlayer`, a foreign trait). The core gives the sink of its events to the player with `attach`. The sink (`PlayerEventSink`) is a
   Rust object that Kotlin calls: `PlayerEvents` is implemented in Rust, so it is not a foreign trait.
+- Decided at offline O3 (section 12 of [OFFLINE_DESIGN.md](OFFLINE_DESIGN.md)): `CoreHandle` has the commands `pin`, `unpin`, `set_offline_settings`, `set_offline_mode`, `pause_downloads`, `resume_downloads`,
+  `retry_failed_downloads`, and `redownload_all`, and the queries `pins`, `song_states`, `offline_free_bytes`, and `cover_offline_file`. `ListFilter.playable_only` selects the items that have a song on the device.
+  `CoreUpdate` has the cases `Offline` (kind and probe flag) and `Downloads` (counts, bytes, active files, stop reason). `Downloads` has a `StateFlow` of its own (`CoreSession.downloads`): it comes up to 4 times each second,
+  so it stays out of `updates`. `NoticeView` has `PinFailed { kind, id, reason }` and the three `Redownload*` cases. `SessionView.pending_writes` is the count of the writes that wait for the server.
+  The module `offline.rs` holds the slim views. The core does not export `ConfirmFolder` and the move of the folder: the app sets the folder at each start. A sign out (`ForgetServer`) deletes the downloaded files of the profile.
+  An async call of the core that needs tokio shall enter the runtime of the core (`Core::on_runtime`). The tests of the crate that read the handle poll the calls with `test_support::block_on` (no tokio on the thread), as Kotlin does.
 - Kotlin: `CoreSession` implements `UpdateListener`. It holds the state in a `StateFlow` (`session`) and sends every update to a `SharedFlow` (`updates`).
   A screen that needs each change (the sign-in screen waits for the end of the connect attempt) collects `updates`, because a `StateFlow` can skip a short state.
 

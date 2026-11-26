@@ -6,6 +6,7 @@ use araeplay_core::{CoreError, ErrorCode, SessionPhase, SessionState};
 use araeplay_types::ErrorKind;
 
 use crate::notices::NoticeView;
+use crate::offline::{DownloadsView, OfflineView};
 use crate::playback::{PlayerView, QueueChange, SleepView, StreamView};
 
 /// Where the session is.
@@ -61,6 +62,9 @@ pub struct SessionView {
     pub uses_plain_http: bool,
     /// The core reads the library from the server. Lists that the screens show can be incomplete until this is false.
     pub syncing: bool,
+    /// The writes (favourites, ratings, playlist changes, plays) that wait for the server.
+    #[uniffi(default = 0)]
+    pub pending_writes: i32,
     pub problem: Option<Problem>,
 }
 
@@ -96,6 +100,14 @@ pub enum CoreUpdate {
     /// Something did not work, or the core did not do what the user asked. The UI shows a short message.
     Notice {
         notice: NoticeView,
+    },
+    /// The offline mode changed.
+    Offline {
+        offline: OfflineView,
+    },
+    /// The downloads changed: a count, a file that loads, or the reason why they stop. The update comes up to 4 times each second.
+    Downloads {
+        downloads: DownloadsView,
     },
 }
 
@@ -153,6 +165,7 @@ impl From<&SessionState> for SessionView {
             user_name: state.user_name.clone(),
             uses_plain_http: state.uses_plain_http,
             syncing: state.syncing,
+            pending_writes: state.pending_writes,
             problem: state.error.as_ref().map(Problem::from),
         }
     }
@@ -199,6 +212,7 @@ mod tests {
             user_name: "ann".to_owned(),
             uses_plain_http: true,
             syncing: true,
+            pending_writes: 3,
             error: Some(CoreError::new(
                 ErrorCode::Api(ErrorKind::Auth),
                 "Wrong username or password",
@@ -210,6 +224,7 @@ mod tests {
         assert_eq!(view.server_url, "http://music.example:4533");
         assert!(view.uses_plain_http);
         assert!(view.syncing);
+        assert_eq!(view.pending_writes, 3);
         let problem = view.problem.expect("a problem");
         assert_eq!(problem.kind, ProblemKind::WrongCredentials);
         assert_eq!(problem.detail, "Wrong username or password");

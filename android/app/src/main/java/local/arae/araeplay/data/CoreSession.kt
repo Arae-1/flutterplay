@@ -14,7 +14,10 @@ import local.arae.araeplay.core.CoreHandle
 import local.arae.araeplay.core.CoreUpdate
 import local.arae.araeplay.core.ForeignAudioPlayer
 import local.arae.araeplay.core.ForeignSecretStore
+import local.arae.araeplay.core.DownloadsView
 import local.arae.araeplay.core.NoticeView
+import local.arae.araeplay.core.OfflineKindView
+import local.arae.araeplay.core.OfflineView
 import local.arae.araeplay.core.PlayerView
 import local.arae.araeplay.core.QueueChange
 import local.arae.araeplay.core.QueueRow
@@ -63,6 +66,8 @@ class CoreSession(paths: AppPaths, secrets: ForeignSecretStore, audio: ForeignAu
     private val upNextIds = MutableStateFlow<List<ULong>>(emptyList())
     private val sleepState = MutableStateFlow<SleepView?>(null)
     private val streamState = MutableStateFlow(StreamView("", 0, 0, 0))
+    private val offlineState = MutableStateFlow(OfflineView(OfflineKindView.ONLINE, probing = false))
+    private val downloadsState = MutableStateFlow<DownloadsView?>(null)
 
     /** The state of the player. `null` until the core sent the first state. The player has flows of its own: it updates often. */
     val player: StateFlow<PlayerView?> = playerState.asStateFlow()
@@ -77,6 +82,15 @@ class CoreSession(paths: AppPaths, secrets: ForeignSecretStore, audio: ForeignAu
 
     /** What the player knows about the stream that plays now. */
     val stream: StateFlow<StreamView> = streamState.asStateFlow()
+
+    /** The offline mode of the app. The core is online until it says otherwise. */
+    val offline: StateFlow<OfflineView> = offlineState.asStateFlow()
+
+    /**
+     * The state of the downloads: the counts, the files that load, and the reason why they stop. `null` until the core sent the first state.
+     * The state comes up to 4 times each second while files load, so it has a flow of its own, like the player.
+     */
+    val downloads: StateFlow<DownloadsView?> = downloadsState.asStateFlow()
 
     // The flows come first: the core can call onUpdate while `start` runs.
     private val handle = CoreHandle.start(paths, secrets, audio, this)
@@ -97,6 +111,8 @@ class CoreSession(paths: AppPaths, secrets: ForeignSecretStore, audio: ForeignAu
             is CoreUpdate.SleepTimer -> sleepState.value = update.sleep
             is CoreUpdate.Stream -> streamState.value = update.stream
             is CoreUpdate.Notice -> noticeEvents.tryEmit(update.notice)
+            is CoreUpdate.Offline -> offlineState.value = update.offline
+            is CoreUpdate.Downloads -> downloadsState.value = update.downloads
         }
         // The player updates come often. They stay out of the event flow, which drops the oldest events.
         if (update is CoreUpdate.Session || update is CoreUpdate.LibraryChanged) updateEvents.tryEmit(update)

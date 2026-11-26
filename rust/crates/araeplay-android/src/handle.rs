@@ -18,6 +18,7 @@ use crate::library::{
     page_request,
 };
 use crate::notices::notice_of_update;
+use crate::offline::{DownloadsView, OfflineView, PinKindView, PinRow, SongStateRow};
 use crate::playback::{
     MarkKind, PlayerView, QueueChange, RepeatView, SleepModeView, SleepView, StreamFormatView,
     StreamView,
@@ -94,6 +95,7 @@ impl CoreHandle {
             .spawn(move || {
                 let mut sent: Option<SessionView> = None;
                 let mut sent_player: Option<PlayerView> = None;
+                let mut sent_downloads: Option<DownloadsView> = None;
                 while let Some(update) = stream.blocking_recv() {
                     match update {
                         Update::Session(state) => {
@@ -129,6 +131,16 @@ impl CoreHandle {
                         Update::StreamInfo(info) => listener.on_update(CoreUpdate::Stream {
                             stream: StreamView::from(&info),
                         }),
+                        Update::Offline(state) => listener.on_update(CoreUpdate::Offline {
+                            offline: OfflineView::from(state),
+                        }),
+                        Update::Downloads(state) => {
+                            let view = DownloadsView::from(&state);
+                            if sent_downloads.as_ref() != Some(&view) {
+                                sent_downloads = Some(view.clone());
+                                listener.on_update(CoreUpdate::Downloads { downloads: view });
+                            }
+                        }
                         other => {
                             if let Some(notice) = notice_of_update(&other) {
                                 listener.on_update(CoreUpdate::Notice { notice });
@@ -404,6 +416,64 @@ impl CoreHandle {
         });
     }
 
+    /// Make an album, a playlist, or a song available offline. The files download in the folder of the app.
+    /// In offline mode this does nothing but send the notice `OfflineNotPossible`. A pin that fails sends the notice `PinFailed`.
+    /// The app sets the folder (`set_offline_settings`) before the first pin, so the core never asks for a folder.
+    pub fn pin(&self, kind: PinKindView, item_id: String) {
+        self.core.send(Command::Pin {
+            kind: kind.into(),
+            item_id,
+        });
+    }
+
+    /// Take the pin away. The core deletes the files that no other pin needs. This needs no server.
+    pub fn unpin(&self, kind: PinKindView, item_id: String) {
+        self.core.send(Command::Unpin {
+            kind: kind.into(),
+            item_id,
+        });
+    }
+
+    /// Set the folder and the quality of the offline files. The app sends the stored values at each start.
+    /// `storage_directory` is empty for the default folder (`data_dir/offline`). `quality_key` is `original`, or a format and a bit rate
+    /// such as `mp3@192`. An invalid value gives the default. `storage_chosen` shall be true, or a pin asks for a folder.
+    pub fn set_offline_settings(
+        &self,
+        storage_directory: String,
+        quality_key: String,
+        storage_chosen: bool,
+    ) {
+        self.core.send(Command::SetOfflineSettings {
+            storage_directory,
+            quality_key,
+            storage_chosen,
+        });
+    }
+
+    /// Choose manual offline mode (`true`), or leave offline mode (`false`). The core does not store the choice:
+    /// the app stores it and sends it at each start. Leaving probes the server at once, and it also ends the automatic offline mode.
+    pub fn set_offline_mode(&self, manual: bool) {
+        self.core.send(Command::SetOfflineMode(manual));
+    }
+
+    pub fn pause_downloads(&self) {
+        self.core.send(Command::PauseDownloads);
+    }
+
+    pub fn resume_downloads(&self) {
+        self.core.send(Command::ResumeDownloads);
+    }
+
+    /// Try the files again that failed.
+    pub fn retry_failed_downloads(&self) {
+        self.core.send(Command::RetryFailedDownloads);
+    }
+
+    /// Download the files again that do not have the quality of the settings. The answer is a notice.
+    pub fn redownload_all(&self) {
+        self.core.send(Command::RedownloadAll);
+    }
+
     /// The address of a cover for a size in pixels, or `None` without a server. Each call gives a new address
     /// (a new login salt), so the caller makes the cache key of the image from the id and the size. The address
     /// holds the login token: give it to the image loader and to nothing else. Do not log it.
@@ -478,6 +548,33 @@ impl CoreHandle {
         Ok(PlaylistPage::new(page, &user_name))
     }
 
+    /// The pins, sorted by name without regard to case.
+    pub async fn pins(&self) -> Vec<PinRow> {
+        self.core.pins().await.iter().map(PinRow::from).collect()
+    }
+
+    /// The state of the songs that a pin needs. A song that no pin needs has no row in the answer.
+    pub async fn song_states(&self, song_ids: Vec<String>) -> Vec<SongStateRow> {
+        let snapshot = self.core.offline_snapshot().await;
+        song_ids
+            .into_iter()
+            .filter_map(|song_id| {
+                let state = snapshot.songs.get(&song_id)?.into();
+                Some(SongStateRow { song_id, state })
+            })
+            .collect()
+    }
+
+    /// The free bytes of the disk that holds the offline files, or -1 when the core cannot read them.
+    pub async fn offline_free_bytes(&self) -> i64 {
+        self.core.offline_free_bytes().await
+    }
+
+    /// The path of the offline file of a cover, or `None` when the downloads hold no file for it.
+    pub async fn cover_offline_file(&self, cover_art_id: String) -> Option<String> {
+        self.core.cover_art_offline_file(cover_art_id).await
+    }
+
     /// The sections of a list: the letter and the offset of the first row of each, in the order of the list.
     /// The answer is empty when the list is not sorted by name. The rows of the same list have the same letters in `section`.
     pub async fn sections(
@@ -548,7 +645,7 @@ impl CoreHandle {
     }
 
     /// The ids of the songs of a list, and the row of the start in them (see `list_window`).
-    async fn list_song_ids(
+    pub(crate) async fn list_song_ids(
         &self,
         filter: ListFilter,
         row: i32,
