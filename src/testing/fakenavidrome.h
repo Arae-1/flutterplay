@@ -44,11 +44,16 @@ public:
     int maxAlbumPageSize = 500;
     /// The artists (by number) that have no image. The server then leaves out their cover art id, as Navidrome does for an artist with no image.
     QSet<int> artistsWithoutImage;
+    /// The length of each song in seconds, as the library tells it. A scrobble counts when a song is longer than 30 seconds and half of it has played,
+    /// so a test that scrobbles needs a short song (and a click track of the same length, `--stream-seconds`).
+    int songSeconds = 200;
     bool spreadTitles = false; ///< Song titles start with letters from A to Z in blocks, so a list sorted by title has 26 sections.
     bool messyGenres = false; ///< Genre texts differ in case from the genre list, and some albums have no genre.
     int extraGenres = 0; ///< The number of genres that the genre list holds in addition to "Rock" and "Pop".
     bool emptyStarred = false; ///< The list of starred items is empty.
     bool offline = false; ///< Every OpenSubsonic call answers with the HTTP status 503, like a proxy in front of a server that is down.
+    /// The control path field "unreachableMs" (no member): the server stops to listen for that many milliseconds and then listens again on the same port.
+    /// A request in the time fails with "connection refused". The state of the server stays.
     bool indexBasedQueue = true; ///< The extension list has "indexBasedQueue" and the ByIndex endpoints answer.
     bool transcodeOffset = true; ///< The extension list has "transcodeOffset".
     /// The body of the "stream" endpoint. The endpoint answers with an error when it is empty. The body is a WAV file of 16 bit PCM.

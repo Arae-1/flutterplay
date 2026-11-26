@@ -13,13 +13,13 @@ import local.arae.araeplay.data.CoreSession
 
 /**
  * Load a cover as a bitmap that the code can read (no hardware bitmap). The request goes through Coil, so the client of the app with
- * the rule for plain HTTP and the caches of the covers apply. The address holds the login token and goes to Coil only.
+ * the rule for plain HTTP, the caches of the covers, and the covers of the downloads apply ([CoverInterceptor]). The address holds the login token and goes to Coil only.
  * [sizePx] is one of the sizes that the app asks the server for.
  */
 suspend fun loadCoverBitmap(context: Context, core: CoreSession, coverArtId: String, sizePx: Int): Bitmap {
     val key = coverCacheKey(core.session.value.coverServerKey(), coverArtId, sizePx)
     val request = ImageRequest.Builder(context)
-        .data(core.library.coverUrl(coverArtId, sizePx))
+        .data(CoverData(coverArtId, sizePx) { core.library.coverUrl(coverArtId, sizePx) })
         .memoryCacheKey(key)
         .diskCacheKey(key)
         .allowHardware(false)

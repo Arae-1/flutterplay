@@ -473,8 +473,13 @@ Automatic switch:
 - The core switches to automatic offline after 3 failures in a row (F9) and probes every 30 s. The app keeps this rule and adds one thing.
 - When the system reports a network again (`onAvailable`, or `onCapabilitiesChanged` with a default network after a time with none), the app sends `SetOfflineMode(false)` **only when the state is `Automatic`**.
   The core then probes at once. In `Manual` state the call would end the choice of the user, so the app never sends it then.
-- When the system reports no network, the app does not force offline mode. The core finds the loss by its 3 failures. (**Guess**: this is fast enough. If the user finds it slow, the app can send a new command later. Decision D8. Not tested in O6: O9 tests the automatic switch end to end.)
-- Airplane mode: the same rule. The offline bar shows "The server cannot be reached." after the 3 failures.
+- When the system reports no network, the app does not force offline mode. The core finds the loss by its 3 failures. Decision D8 holds.
+  **Result (O9):** the core counts only requests that fail to connect (`is_connection_failure`: a network error, not an HTTP status such as 503). Nothing sends a request by itself while the app is idle, so an idle app learns about a loss at the first request that the user or the app makes:
+  a screen that loads, a pull to refresh, a favourite, and the write of the play queue (every 15 s while a song plays). With the server gone, three such requests (three forced refreshes of Home in the test) gave the automatic mode at once (0 s). A user who only listens to a streamed song and does nothing else sees it after about 45 s of failed queue writes (3 failures at 15 s, **not measured**).
+  If the user finds this slow, a faster switch needs a new core command (for example one probe when the system reports the loss). It is not built.
+- Airplane mode: the same rule. The offline bar shows "The server cannot be reached." after the 3 failures. **Verified (test O9, emulator, API 37)**: `cmd connectivity airplane-mode enable` and `disable` (run through `UiAutomation.executeShellCommand`) give `NetworkMeter.returned` after the disable.
+  The emulator reaches the fake server by `adb reverse`, which airplane mode does not cut, so the loss of the server in the test comes from the server (control field `unreachableMs`: the server stops to listen for a time and listens again on the same port).
+  **Verified (test O9)**: with the server back and the probe timer not due (the first probe at 30 s failed, the next one is at 60 s), the state went from automatic offline to online 3 s after the airplane mode ended, through the call `SetOfflineMode(false)` of the app. A manual offline mode stays through the same change of the network.
 
 State to the UI:
 
@@ -587,19 +592,31 @@ the Settings rows write the limit and clear the cache; the sign out empties the 
 
 ### 13.3 Covers and metadata offline
 
+Done in milestone O9 (`CoverInterceptor.kt`, `CoverImage.kt`, `CoverLoader.kt`).
+
 - Metadata (titles, albums, artists, playlists) is in the library cache (SQLite, **verified (code)**). The lists read it with no network. No work is needed.
-- Covers: the downloader stores the cover of each pin at 512 px (F13). Coil gets a `Fetcher` or a `Mapper` ahead of the network fetcher. For a cover id it asks `cover_offline_file(id)` (F18). When a file exists, Coil loads the file.
-  The size 512 px is larger than every size that the app asks for except the player cover (up to 372 dp, 1024 px on a dense phone). Coil scales down. For the player cover it scales up (**guess**: acceptable look; decision D9).
-- The disk cache key rule stays (`server, cover id, size`). A file cover has its own key, so a wrong size never hits.
+- Covers: the downloader stores the cover of each pin at 512 px (F13). **Plan correction (O9):** the plan said "a `Fetcher` or a `Mapper`". A Coil `Mapper` is not a suspend function, and the call `cover_offline_file` is. A `Fetcher` cannot hand the request on to the network fetcher.
+  So the app uses a Coil `Interceptor` (**verified (sources of Coil 3.6.3)**: `Interceptor.intercept` is `suspend`, `Chain.withRequest` replaces the request, and the engine, which maps, reads the memory cache, and fetches, runs after the interceptors of the app).
+  A request carries `CoverData` (cover id, size, and a function that asks the core for the address). The interceptor makes one of two requests from it:
+  - A `File` (the built-in Coil support for `java.io.File`, **verified (sources)**), when the core has a file for the cover and the app is offline, or the size is 512 px or less.
+  - The address of the server, else. In offline mode this request has `networkCachePolicy(DISABLED)`. **Verified (sources, test)**: `NetworkFetcher` then sends the header `only-if-cached` and reads the disk cache of Coil only, so a cover that the app saw while it was online stays, and any other cover fails at once with no request.
+- **Decision on D9 (O9):** online, a request for more than 512 px (the player cover on a dense screen) goes to the server and is sharp. In offline mode the 512 px file serves all sizes, and the player cover scales it up. The look of the scaled cover is a **guess** that the user shall judge on the phone.
+- The interceptor asks the core only while at least one pin exists (`CoreSession.pins`), because the engine reads the memory cache after the interceptors and the question costs a call to the runtime of the core.
+- **Defect found by the test (O9):** the call must run on `Dispatchers.IO`. Coil can run an interceptor with an unconfined dispatcher. UniFFI resumes a suspended call in the callback on the thread of the core. The coroutine then polls the next future on that thread, inside the callback, and ART aborts the process ("attempting to detach while still running code", `DetachCurrentThread` of JNA). `withContext(Dispatchers.IO)` makes the resume go through a dispatcher.
+  The same risk exists for every UniFFI call that code makes from an unconfined coroutine. The existing calls run in `viewModelScope` and in `Dispatchers.Default` scopes.
+- The memory and disk cache keys stay (`server, cover id, size`, from `CoverImage` and `loadCoverBitmap`). Both sources give the same picture, so they share the keys.
 - Without an offline cover and without a Coil cache hit, the cover shows the placeholder of the app. No error message.
 - Lyrics: out of scope. The downloader loads them for the desktop app (F13). The Android app ignores them.
-- The color source "Album art" needs the cover pixels. It uses the same loader, so it works offline for pinned songs.
+- The colour source "Album art" and the cover of the media notification use `loadCoverBitmap`, so they use the same interceptor and work offline for pinned songs.
 
 ### 13.4 Scrobbles and writes while offline
 
 - The core already queues plays, favourites, ratings, and the play queue in the write queue (F15, FEATURE_PARITY.md section 9, "Done"). The Android app needs no new logic.
 - The offline bar shows the number of waiting writes: `WriteQueue::pending_count` (**verified (code)**, includes scrobbles). **Plan correction (O3):** the count is in `SessionState.pending_writes` already, and the core sends a session update when it changes. So the number is a new field of `SessionView` (`pending_writes`), and the `Offline` update has no new field.
 - A scrobble keeps the time of the start (**verified (code)**, the test `a_play_while_offline_waits_in_the_write_queue`).
+- **Verified (test O9, `OfflineEndToEndTest`)**: a favourite and a play of a pinned song while the app is in the automatic offline mode give 2 waiting writes after 2 s and 3 after the scrobble counts (the song has 32 s, so the scrobble counts after 16 s of play). The bar shows "3 changes wait for the server." The third write is the scrobble.
+  The count after 2 s has the favourite and one write of the play (the test does not tell which). After the network returned and the probe passed, the count went to 0, the server got the scrobble with the time of the start of the song (within 5 s of the start of the play, the sending was about 35 s later), and the star.
+  A scrobble needs a song longer than 30 s and half of it played, so the fake server got the option `--song-seconds` (the length of a song in the library, default 200).
 - The "Scrobble" switch and the private mode are not part of this feature (FEATURE_PARITY.md priority 12).
 - The queue sends the writes when the app goes online. When the process stays dead, the writes wait in SQLite until the next start. No job is needed (decision D7).
 
@@ -641,7 +658,7 @@ Status of the milestones:
 | O6 | Done. The screen "Downloads" (`DownloadsScreen`: status rows, pause button, "Try again", "Download now", pin rows with the remove button and the dialog, footer with the used and free space, empty text), the destination `Destination.Downloads` and the tab `Tab.Downloads` (the eighth tab, off by default, so it shows in the More menu), the card and the page "Downloads" of Settings (`DownloadsPage`), the offline bar (`OfflineBar`), `playable_only` in all lists (`CoreSession.visible`), the offline texts of empty lists, and the controls that need the server. **Plan corrections (O6):** (1) the screen has the title under the top row, like the other screens of the app (the plan put the title in the top row). (2) The audio cache rows of section 4.4 stay for O8: the cache does not exist yet. (3) "Download all again…" is not disabled in offline mode. It looks dimmed and a tap shows the message, as section 4.7 says (section 4.4 said "disabled"; the two sections disagreed). With no pin the button is disabled. (4) A disabled Compose control takes no tap, so the offline gate (`rememberOfflineGate`) shows the message for the controls that the UI owns ("New playlist", the pull to refresh of Home, "Download all again…"). The playlist writes go to the core, which sends the same message. (5) The notice `GoOnlineFailed` is new: the core sends `Update::GoOnlineFailed` and the app showed nothing before. (6) "Download now" also drops the network constraint of the job (section 9.3). (7) The notification opens the screen "Downloads" with an extra of the intent (`MainActivity.EXTRA_OPEN_DOWNLOADS`). (8) The first choice of a format uses the stored bit rate, which is 192 kbit/s until the user changes it. Tests: `OfflineScreensTest` (8 cases), `SettingsRestartTest` (extended), `AccessibilityTest#theOfflineScreensPass`, `OfflineRulesTest` (new cases), `AppSettingsTest` (new keys). **Release check (O6):** `tools/mobile/check-release.sh` turns the rule "Download only on Wi-Fi" off on the page "Downloads" and waits until the used space shows the three downloaded files, in the R8 build |
 | O7 | Done. Tests: `OfflineJobTest` (9 cases, `tools/mobile/check-offline-job.sh` runs the four groups): run by the shell, pause and resume by the notification, the constraint follows the rule, timeout, a stop for a lost constraint, a stop while the app is hidden, the denied permission, SIGKILL, and `am force-stop`, with the restart. **Plan corrections (O7):** (1) the action intents of the notification were implicit and never reached the receiver (fixed). (2) The retry of the system after a stop does not start, so the app schedules the job again (section 9.2, item 5). (3) The fake server got four controls (`serveSongFiles`, `rangeSupported`, `songFileBytes`, `fileBytesPerSecond`) and the `streamCalls` log has `range` and `status`, so a file can be slow and a `.part` file and its range request can be tested. Not tested: the button "Stop" of the Task Manager itself (no adb command presses it; `am force-stop` is not the same, see section 8) and a kill by low memory other than SIGKILL |
 | O8 | Done. The audio cache (section 13.2): `AudioCache`, the key from the core (`LoadRequest.cache_key`), the Settings rows, and the clear at the sign out. Tests: `AudioCacheTest` (9 cases), `SettingsTest` (2 new cases), `AppSettingsTest`, and 3 Rust tests. **Plan corrections (O8):** (1) a request without a key is routed past the cache (the default key is the address). (2) "Clear" removes the resources, it does not release the cache. (3) The fragment size of 5 MiB sets a floor for a useful limit. (4) The labels of the cover cache say "Cover". The guesses of section 13.2 are verified |
-| O9 | Open |
+| O9 | Done. The cover interceptor (section 13.3), the end-to-end tests (`OfflineEndToEndTest`, 3 cases), and the fake server controls `unreachableMs` and `--song-seconds`. **Plan corrections (O9):** (1) an `Interceptor` instead of a `Mapper` or `Fetcher` (section 13.3). (2) The core call of the interceptor runs on `Dispatchers.IO`, because an unconfined coroutine aborts the process. (3) Online, the file serves only sizes up to 512 px. (4) The loss of a server cannot come from airplane mode on the emulator (adb reverse), so the server stops itself. (5) The automatic switch sends no command on a loss of the network (D8): the result and its limit are in section 11. The test of the real change of the network uses airplane mode |
 
 ## 16. Verified and guess (summary)
 
@@ -666,7 +683,10 @@ Status of the milestones:
 | `statvfs` free space on Android | Verified (test O3, emulator) |
 | Search with `playable_only` | Guess (O6) |
 | Layout of the action row | Verified (test O5). The row has four buttons, not five |
-| Scaled-up 512 px cover in the player | Guess |
+| Scaled-up 512 px cover in the player (offline only) | Guess: the pixels were not judged by eye. The test checks the source of the pixels, not their look |
+| Offline cover through a Coil interceptor, file for size up to 512 px or offline, disk cache only offline | Verified (sources of Coil 3.6.3) and tested (O9) |
+| `SetOfflineMode(false)` on a real return of the network, only in automatic mode | Verified (test O9, airplane mode on the emulator) |
+| Time until the automatic mode after a loss of the network while only a song streams | Not measured. About 45 s by the rule of 3 failures at the interval of the queue write |
 
 ## Decisions to confirm
 

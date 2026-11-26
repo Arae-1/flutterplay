@@ -39,6 +39,12 @@ class CoverSource(val serverKey: String, val url: (coverArtId: String, sizePx: I
 
 val LocalCoverSource = compositionLocalOf<CoverSource?> { null }
 
+/**
+ * What a cover request carries as its data. [CoverInterceptor] turns it into the file of a download or into the address of the server.
+ * [url] asks the core for the address. It runs when the request loads, so each load has a new login salt.
+ */
+class CoverData(val coverArtId: String, val sizePx: Int, val url: () -> String?)
+
 /** The sizes in pixels that the app asks the server for. A request has the smallest size that is not below the displayed size. */
 private val CoverSizes = intArrayOf(64, 128, 256, 512, 1024)
 
@@ -78,7 +84,7 @@ fun CoverImage(
             val request = remember(source, coverArtId, sizePx) {
                 val key = coverCacheKey(source.serverKey, coverArtId, sizePx)
                 ImageRequest.Builder(context)
-                    .data(source.url(coverArtId, sizePx))
+                    .data(CoverData(coverArtId, sizePx) { source.url(coverArtId, sizePx) })
                     .memoryCacheKey(key)
                     .diskCacheKey(key)
                     // A new cover fades in over the cover on the screen (a new song, or a list that loads). Coil measures the time by

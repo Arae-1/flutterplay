@@ -41,6 +41,7 @@ import local.arae.araeplay.data.toCore
 import local.arae.araeplay.network.NetworkMeter
 import local.arae.araeplay.network.createHttpClient
 import local.arae.araeplay.playback.AudioCache
+import local.arae.araeplay.ui.common.CoverInterceptor
 import local.arae.araeplay.playback.CoreSessionPlayer
 import local.arae.araeplay.playback.ExoAudioPlayer
 import local.arae.araeplay.platform.TlsVerifier
@@ -211,7 +212,10 @@ class AraeplayApplication : Application(), SingletonImageLoader.Factory {
     /** The covers go through [httpClient], so the rule for plain HTTP applies to them. The cache has covers only. */
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
-            .components { add(OkHttpNetworkFetcherFactory(callFactory = { httpClient })) }
+            .components {
+                add(CoverInterceptor(core))
+                add(OkHttpNetworkFetcherFactory(callFactory = { httpClient }))
+            }
             .diskCache { coverCache }
             .build()
 

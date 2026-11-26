@@ -202,6 +202,15 @@ download and offline UI, scrobble UI, radio, and bookmarks. A row with such a fe
 | Download only on Wi-Fi | not on the desktop | Done | Core gate `SetDownloadNetworkAllowed` and `StopReason::Metered`, the setting `downloadWifiOnly` (default on), and the job constraint work (offline O4). The page "Downloads" of Settings has the switch, and the status row has "Download now" (O6). |
 | Cache for streamed audio (not a pin) | not on the desktop | Done | `AudioCache` (Media3 `SimpleCache`) in `filesDir/audio-cache`, key `profile/song/limit-format` from the core (`LoadRequest.cache_key`), limit Off to 5 GiB (default 512 MiB), rows on the page "Data and storage", cleared at the sign out (offline O8). |
 
+Offline downloads are complete (offline O9). Still missing or not tested in this area:
+
+- A pin for an artist or a genre (the core has no such pin). The choice of the storage folder (a fixed folder; the core cannot use SAF URIs). Offline lyrics (the downloader stores them, the app has no lyrics screen).
+- A faster switch to offline mode when the system reports the loss of the network. Now the core needs 3 failed requests (OFFLINE_DESIGN.md, section 11).
+- Not tested: the button "Stop" of the Task Manager, a kill by low memory other than SIGKILL, a transcoded stream (no length) in the audio cache against a real Navidrome, and the look of the 512 px cover scaled up in the player while offline.
+- Not tested on a phone: everything above ran on the emulator with the fake server. The real server, TalkBack on the new screens, and the pixel check of the colour pairs on the Pixel are for the user.
+- A job for the writes that wait when the process is dead (decision D7: none; the writes go out at the next start).
+
+
 ## 11. Settings
 
 | Feature | Desktop (where in code) | Android status | Notes |
@@ -245,7 +254,7 @@ download and offline UI, scrobble UI, radio, and bookmarks. A row with such a fe
 The order is by value for a phone player. Items that version 1 excludes are marked with an asterisk.
 
 1. (Done) Playlist management on the detail screen: rename, delete, remove a song, reorder, public switch.
-2. Offline downloads and offline mode*. This is the largest feature of a phone player (travel, no network). The core has most of it. The UniFFI calls are done (offline O3). The Wi-Fi-only rule, the job, the notification, the pin controls, and the screens are done (O4 to O6). The tests of the stops of the job are done (O7).
+2. (Done) Offline downloads and offline mode (offline O0 to O9). Pins, the screen "Downloads", the settings, the job and its notification, the offline bar, offline lists and covers, the audio cache, and the automatic switch on a returned network are built and tested. What is still missing is in section 10.
 3. Lyrics*. The core fetches and parses synced lyrics. It needs UniFFI calls and a screen in the player.
 4. ReplayGain*. The core has the logic. It needs UniFFI calls and a Media3 volume path.
 5. Artist page: image, biography, similar artists. The core has `artist_info`. It needs UniFFI calls and a header.

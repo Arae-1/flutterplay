@@ -7,6 +7,7 @@
 #include <QDateTime>
 #include <QJsonDocument>
 #include <QLocale>
+#include <QTimer>
 #include <QtEndian>
 
 #include <algorithm>
@@ -248,7 +249,7 @@ QJsonObject FakeNavidrome::albumJson(int artist, int album) const
                        {"artistId", QStringLiteral("ar%1").arg(artist)},
                        {"year", 1990 + album},
                        {"songCount", m_songsPerAlbum},
-                       {"duration", m_songsPerAlbum * 200},
+                       {"duration", m_songsPerAlbum * songSeconds},
                        {"coverArt", QStringLiteral("al-al%1-%2").arg(artist).arg(album)},
                        {"created", QStringLiteral("2026-%1-01T00:00:00Z").arg(1 + (artist + album) % 9, 2, 10, QLatin1Char('0'))}};
     // The server leaves out the genre of an album that has none.
@@ -296,7 +297,7 @@ QJsonObject FakeNavidrome::songJson(int artist, int album, int song) const
                        {"artist", QStringLiteral("Artist %1").arg(artist, 4, 10, QLatin1Char('0'))},
                        {"track", song + 1},
                        {"discNumber", 1},
-                       {"duration", 200},
+                       {"duration", songSeconds},
                        {"year", 1990 + album},
                        {"genre", genreOf(album)},
                        {"suffix", songSuffixes.value(songId(artist, album, song), QStringLiteral("flac"))},
@@ -826,6 +827,16 @@ MockResponse FakeNavidrome::handleControl(const MockRequest &request)
         if (body.contains(QStringLiteral("offline"))) {
             offline = body.value(QStringLiteral("offline")).toBool();
         }
+        if (body.contains(QStringLiteral("unreachableMs"))) {
+            // The server stops to listen after it has sent this answer, and it listens again on the same port after the time.
+            // A request in the time fails with "connection refused", like a server that is down for a while.
+            // The 200 ms give the server the time to send this answer first.
+            const int milliseconds = body.value(QStringLiteral("unreachableMs")).toInt();
+            QTimer::singleShot(200, this, [this, milliseconds]() {
+                m_http.stop();
+                QTimer::singleShot(milliseconds, this, [this]() { m_http.start(); });
+            });
+        }
         if (body.contains(QStringLiteral("failingEndpoint"))) {
             failingEndpoint = body.value(QStringLiteral("failingEndpoint")).toString();
         }
@@ -1104,7 +1115,7 @@ MockResponse FakeNavidrome::handleNative(const MockRequest &request)
         if (song.contains(QStringLiteral("starred"))) {
             song.insert(QStringLiteral("starredAt"), song.take(QStringLiteral("starred")));
         }
-        song.insert(QStringLiteral("duration"), 200.44000244140625);
+        song.insert(QStringLiteral("duration"), songSeconds + 0.44000244140625);
         song.insert(QStringLiteral("missing"), missing);
         song.insert(QStringLiteral("updatedAt"), songUpdatedAt.value(ids.at(i), QString::fromLatin1(kDefaultUpdatedAt)));
         items.append(song);

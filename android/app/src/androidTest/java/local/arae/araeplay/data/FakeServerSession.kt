@@ -132,6 +132,24 @@ object FakeServerSession {
         }
     }
 
+    /** A scrobble or a "now playing" call of the fake server. [playedAtMs] is the time of the start of the song. [submission] is false for "now playing". */
+    data class ServerScrobble(val songId: String, val playedAtMs: Long, val submission: Boolean)
+
+    /** The calls of "scrobble" that the fake server got, in order. */
+    fun serverScrobbles(): List<ServerScrobble> {
+        val calls = JSONObject(stateText()).getJSONArray("scrobbles")
+        return List(calls.length()) {
+            val call = calls.getJSONObject(it)
+            ServerScrobble(call.getString("songId"), call.getLong("playedAtMs"), call.getBoolean("submission"))
+        }
+    }
+
+    /** The calls of "star", "unstar", and "setRating" that the fake server got, as text in order. */
+    fun annotationCalls(): List<String> {
+        val calls = JSONObject(stateText()).getJSONArray("annotationCalls")
+        return List(calls.length()) { calls.getString(it) }
+    }
+
     /** The formats that the "stream" requests asked for, in order. */
     fun streamFormats(): List<String> = streamCalls().map { it.format }
 
