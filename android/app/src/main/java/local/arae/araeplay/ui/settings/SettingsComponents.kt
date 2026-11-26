@@ -1,6 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.araeplay.ui.settings
 
+import local.arae.araeplay.ui.common.rememberPressSource
+import local.arae.araeplay.ui.common.rememberDragPress
+import local.arae.araeplay.ui.common.pressedKeyColor
+import local.arae.araeplay.ui.common.RowPressedRadius
+import local.arae.araeplay.ui.common.RowRadius
+import local.arae.araeplay.ui.common.PressFeedback
+import local.arae.araeplay.ui.common.PressSelectSurface
+import local.arae.araeplay.ui.common.PressToggleSurface
+import local.arae.araeplay.ui.common.PressSurface
+import local.arae.araeplay.ui.common.PressShapes
+import androidx.compose.foundation.shape.CornerBasedShape
+import androidx.compose.material3.IconButtonDefaults
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -19,8 +31,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilledTonalIconButton
@@ -71,7 +81,7 @@ fun SettingsPage(title: String, onBack: () -> Unit, content: @Composable ColumnS
             modifier = Modifier.fillMaxWidth().height(80.dp).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            FilledTonalIconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+            FilledTonalIconButton(onClick = onBack, shapes = IconButtonDefaults.shapes(), modifier = Modifier.size(48.dp)) {
                 Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.action_back))
             }
             Spacer(Modifier.width(16.dp))
@@ -109,21 +119,27 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier) {
 /** A row with a label and a switch. The whole row switches. */
 @Composable
 fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(56.dp)
-            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
-            .padding(horizontal = ScreenMargin),
-        verticalAlignment = Alignment.CenterVertically,
+    PressToggleSurface(
+        checked = checked,
+        onCheckedChange = onChange,
+        role = Role.Switch,
+        modifier = modifier.fillMaxWidth().height(56.dp),
+        shapes = SettingsRowShapes,
+        enabled = enabled,
+        contentAlignment = Alignment.CenterStart,
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f),
-        )
-        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = ScreenMargin),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Switch(checked = checked, onCheckedChange = null, enabled = enabled)
+        }
     }
 }
 
@@ -131,21 +147,26 @@ fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit, modi
 @Composable
 fun <T> RadioChoices(choices: List<T>, selected: T, label: @Composable (T) -> String, onSelect: (T) -> Unit) {
     for (choice in choices) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp)
-                .selectable(selected = choice == selected, role = Role.RadioButton, onClick = { onSelect(choice) })
-                .padding(horizontal = ScreenMargin),
-            verticalAlignment = Alignment.CenterVertically,
+        PressSelectSurface(
+            selected = choice == selected,
+            onClick = { onSelect(choice) },
+            role = Role.RadioButton,
+            modifier = Modifier.fillMaxWidth().height(56.dp),
+            shapes = SettingsRowShapes,
+            contentAlignment = Alignment.CenterStart,
         ) {
-            RadioButton(selected = choice == selected, onClick = null)
-            Spacer(Modifier.width(16.dp))
-            Text(
-                text = label(choice),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = ScreenMargin),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = choice == selected, onClick = null)
+                Spacer(Modifier.width(16.dp))
+                Text(
+                    text = label(choice),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
         }
     }
 }
@@ -156,15 +177,16 @@ fun SettingsCard(
     @DrawableRes icon: Int,
     title: String,
     summary: String,
-    shape: Shape,
+    shape: CornerBasedShape,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
+    PressSurface(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
-        shape = shape,
+        shapes = PressShapes(shape, RoundedCornerShape(CardPressedRadius)),
         color = MaterialTheme.colorScheme.surfaceContainer,
+        contentAlignment = Alignment.CenterStart,
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -190,8 +212,14 @@ fun SettingsCard(
     }
 }
 
+/** The shapes of a row of a settings page: a pill at rest, a smaller radius while pressed. */
+private val SettingsRowShapes = PressShapes(RowRadius, RowPressedRadius)
+private val CardPressedRadius = 6.dp
+
 /** The height of a row of a list that the user orders. */
 private val OrderRowHeight = 56.dp
+private val HandleRadius = 24.dp
+private val HandlePressedRadius = 14.dp
 
 /**
  * A list that the user orders with a drag handle and switches on and off. A row has the handle, the icon, the label, and a switch.
@@ -239,6 +267,8 @@ private fun <T> OrderRow(
     var offset by remember { mutableFloatStateOf(0f) }
     val dropped by rememberUpdatedState(onDropped)
     var dragging by remember { mutableStateOf(false) }
+    val handleSource = rememberPressSource()
+    val handlePress = rememberDragPress(handleSource)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -249,10 +279,9 @@ private fun <T> OrderRow(
             .padding(start = 16.dp, end = ScreenMargin),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            painterResource(R.drawable.ic_drag_handle),
-            contentDescription = stringResource(R.string.settings_move, label),
-            tint = colors.onSurfaceVariant,
+        PressFeedback(
+            interactionSource = handleSource,
+            shapes = PressShapes(HandleRadius, HandlePressedRadius),
             modifier = Modifier
                 .size(48.dp)
                 .semantics {
@@ -262,17 +291,21 @@ private fun <T> OrderRow(
                         if (!last) add(CustomAccessibilityAction(moveDown) { dropped(1); true })
                     }
                 }
-                .padding(12.dp)
                 .pointerInput(Unit) {
                     detectDragGestures(
-                        onDragStart = { dragging = true },
+                        onDragStart = {
+                            dragging = true
+                            handlePress.start(it)
+                        },
                         onDragEnd = {
+                            handlePress.end()
                             val rows = (offset / (OrderRowHeight + 8.dp).toPx()).roundToInt()
                             offset = 0f
                             dragging = false
                             if (rows != 0) dropped(rows)
                         },
                         onDragCancel = {
+                            handlePress.cancel()
                             offset = 0f
                             dragging = false
                         },
@@ -282,7 +315,15 @@ private fun <T> OrderRow(
                         },
                     )
                 },
-        )
+            color = colors.onSurface.copy(alpha = 0f),
+            pressedColor = pressedKeyColor(colors.onSurface),
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_drag_handle),
+                contentDescription = stringResource(R.string.settings_move, label),
+                tint = colors.onSurfaceVariant,
+            )
+        }
         if (icon != null) {
             Box(
                 modifier = Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(colors.surfaceContainerHighest),

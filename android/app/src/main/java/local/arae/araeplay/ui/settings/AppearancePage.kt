@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.araeplay.ui.settings
 
+import local.arae.araeplay.ui.common.rememberPressSource
+import local.arae.araeplay.ui.common.pressClickable
+import local.arae.araeplay.ui.common.PressShapes
+import local.arae.araeplay.ui.common.PressSelectSurface
+import local.arae.araeplay.ui.common.PressArea
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,7 +21,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -148,37 +152,41 @@ private fun ModeButtons(selected: ThemeMode, onSelect: (ThemeMode) -> Unit) {
 @Composable
 private fun SourceCard(selected: Boolean, title: String, summary: String?, onSelect: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .padding(horizontal = ScreenMargin)
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(if (selected) colors.primaryContainer else colors.surfaceContainerLow)
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onSelect)
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-            .testTag("source-$title"),
-        verticalAlignment = Alignment.CenterVertically,
+    PressSelectSurface(
+        selected = selected,
+        onClick = onSelect,
+        role = Role.RadioButton,
+        modifier = Modifier.padding(horizontal = ScreenMargin).fillMaxWidth().testTag("source-$title"),
+        shapes = PressShapes(24.dp, 14.dp),
+        color = if (selected) colors.primaryContainer else colors.surfaceContainerLow,
+        contentAlignment = Alignment.CenterStart,
     ) {
-        RadioButton(selected = selected, onClick = null)
-        Spacer(Modifier.width(16.dp))
-        Column {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = if (selected) colors.onPrimaryContainer else colors.onSurface,
-            )
-            if (summary != null) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RadioButton(selected = selected, onClick = null)
+            Spacer(Modifier.width(16.dp))
+            Column {
                 Text(
-                    text = summary,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (selected) colors.onPrimaryContainer else colors.onSurface,
                 )
+                if (summary != null) {
+                    Text(
+                        text = summary,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
 }
 
 private val SwatchSize = 40.dp
+private val SwatchPressedRadius = 12.dp
 
 /** The six preset colours and the custom colour. A tap on a swatch chooses the seed colour. The custom swatch opens the picker. */
 @Composable
@@ -219,20 +227,22 @@ private fun Swatches(seed: Int, selected: Boolean, onSeed: (Int) -> Unit) {
 @Composable
 private fun Swatch(color: Color, checked: Boolean, description: String, tag: String, onClick: () -> Unit, icon: Int? = null) {
     val ring = if (checked) BorderStroke(3.dp, MaterialTheme.colorScheme.primary) else BorderStroke(0.dp, Color.Transparent)
-    Box(
-        modifier = Modifier
+    val source = rememberPressSource()
+    PressArea(
+        source = source,
+        hit = Modifier
             .size(SwatchSize + 8.dp)
             .border(ring, CircleShape)
-            .padding(4.dp)
-            .clip(CircleShape)
-            .background(color)
-            .clickable(role = Role.RadioButton, onClick = onClick)
+            .pressClickable(source, onClick = onClick, role = Role.RadioButton)
             .semantics {
                 contentDescription = description
                 selected = checked
             }
             .testTag(tag),
-        contentAlignment = Alignment.Center,
+        visual = Modifier.size(SwatchSize),
+        shapes = PressShapes(SwatchSize / 2, SwatchPressedRadius),
+        color = color,
+        pressedColor = color,
     ) {
         when {
             checked -> Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = Color.White)
@@ -308,9 +318,9 @@ private fun ColourDialog(initial: Int, onDismiss: () -> Unit, onConfirm: (Int) -
             }
         },
         confirmButton = {
-            TextButton(onClick = { parsed?.let(onConfirm) }, enabled = parsed != null) { Text(stringResource(R.string.action_ok)) }
+            TextButton(onClick = { parsed?.let(onConfirm) }, enabled = parsed != null, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.action_ok)) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+        dismissButton = { TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.action_cancel)) } },
     )
 }
 

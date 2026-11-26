@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.araeplay.ui.home
 
+import androidx.compose.material3.IconButtonDefaults
+import local.arae.araeplay.ui.common.AppMenuPopup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,7 +15,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -98,10 +99,10 @@ class HomeViewModel(private val core: CoreSession) : ViewModel() {
 @Composable
 fun HomeTopRow(onSearch: () -> Unit, onSettings: () -> Unit) {
     TopRow {
-        IconButton(onClick = onSearch) {
+        IconButton(onClick = onSearch, shapes = IconButtonDefaults.shapes()) {
             Icon(painterResource(R.drawable.ic_search), contentDescription = stringResource(R.string.tab_search))
         }
-        IconButton(onClick = onSettings) {
+        IconButton(onClick = onSettings, shapes = IconButtonDefaults.shapes()) {
             Icon(painterResource(R.drawable.ic_settings), contentDescription = stringResource(R.string.tab_settings))
         }
         AccountButton()
@@ -114,10 +115,10 @@ private fun AccountButton() {
     val session by LocalCore.current.session.collectAsStateWithLifecycle()
     var expanded by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { expanded = true }) {
+        IconButton(onClick = { expanded = true }, shapes = IconButtonDefaults.shapes()) {
             Icon(painterResource(R.drawable.ic_person), contentDescription = stringResource(R.string.action_account))
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        AppMenuPopup(expanded = expanded, onDismiss = { expanded = false }) {
             Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 Text(
                     text = session?.userName.orEmpty(),

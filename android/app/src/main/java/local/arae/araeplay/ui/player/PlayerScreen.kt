@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.araeplay.ui.player
 
+import androidx.compose.foundation.shape.CircleShape
+import local.arae.araeplay.ui.common.PressShapes
+import kotlin.math.abs
+import local.arae.araeplay.ui.common.MenuEntry
+import local.arae.araeplay.ui.common.AppMenu
 import local.arae.araeplay.ui.common.nowPlayingState
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -30,13 +34,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -92,7 +93,14 @@ import local.arae.araeplay.data.CoreSession
 import local.arae.araeplay.playback.rememberOutputDevice
 import local.arae.araeplay.ui.common.LocalSettings
 import local.arae.araeplay.ui.common.CoverImage
+import local.arae.araeplay.ui.common.PressArea
+import local.arae.araeplay.ui.common.PressSurface
 import local.arae.araeplay.ui.common.formatDuration
+import local.arae.araeplay.ui.common.pressClickable
+import local.arae.araeplay.ui.common.pressScale
+import local.arae.araeplay.ui.common.pressToggleable
+import local.arae.araeplay.ui.common.pressedKeyColor
+import local.arae.araeplay.ui.common.rememberPressSource
 
 /** The test tags of the player. */
 object PlayerTags {
@@ -110,6 +118,17 @@ private val RoundKey = 66.dp
 private val PlayKeyWidth = 131.dp
 private val PlayKeyHeight = 81.dp
 private val ChipHeight = 32.dp
+/** Two speeds are the same speed when they differ by less than this value. The chip shows one decimal. */
+private const val SPEED_MATCH = 0.05f
+private val ChipRadius = 10.dp
+private val ChipPressedRadius = 6.dp
+private const val ChipPressedScale = 0.96f
+private val PlayKeyPressedRadius = 24.dp
+private val QuietKeyPressedRadius = 16.dp
+private val RoundKeyPressedRadius = 20.dp
+private val QueueRowRadius = 24.dp
+private val QueueRowPressedRadius = 14.dp
+private const val LinkPressedScale = 0.96f
 
 /** The height of the touch area of the progress line. The line itself is 30 dp high (ANDROID_DESIGN.md, section 4). */
 private val SeekTouchHeight = 48.dp
@@ -319,7 +338,7 @@ private fun TopBar(row: QueueRow, onClose: () -> Unit, onMore: () -> Unit) {
         modifier = Modifier.fillMaxWidth().statusBarsPadding().height(48.dp).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onClose) {
+        IconButton(onClick = onClose, shapes = IconButtonDefaults.shapes()) {
             Icon(painterResource(R.drawable.ic_keyboard_arrow_down), contentDescription = stringResource(R.string.player_collapse))
         }
         val album = row.song.albumName
@@ -342,7 +361,7 @@ private fun TopBar(row: QueueRow, onClose: () -> Unit, onMore: () -> Unit) {
                 )
             }
         }
-        IconButton(onClick = onMore) {
+        IconButton(onClick = onMore, shapes = IconButtonDefaults.shapes()) {
             Icon(painterResource(R.drawable.ic_more_vert), contentDescription = stringResource(R.string.action_more_options))
         }
     }
@@ -418,14 +437,18 @@ private fun Heading(
 
 /** The heart. One label ("Favourite") and the state of a check box, so a screen reader says whether the song is a favourite. */
 /** A link in text: the touch area is 48 dp high, and the text sits in its middle. */
-private fun Modifier.linkTarget(onClick: () -> Unit): Modifier =
-    this.clickable(role = Role.Button, onClick = onClick)
+@Composable
+private fun Modifier.linkTarget(onClick: () -> Unit): Modifier {
+    val source = rememberPressSource()
+    return this.pressClickable(source, onClick = onClick)
         .heightIn(min = 48.dp)
         .wrapContentHeight(Alignment.CenterVertically)
+        .pressScale(source, LinkPressedScale)
+}
 
 @Composable
 private fun Heart(favourite: Boolean, onClick: () -> Unit) {
-    IconToggleButton(checked = favourite, onCheckedChange = { onClick() }) {
+    IconToggleButton(checked = favourite, onCheckedChange = { onClick() }, shapes = IconButtonDefaults.toggleableShapes()) {
         Icon(
             painterResource(if (favourite) R.drawable.ic_favorite else R.drawable.ic_favorite_outline),
             contentDescription = stringResource(R.string.action_favourite),
@@ -549,14 +572,17 @@ private fun Cluster(
             on = shuffle,
         )
         RoundKey(R.drawable.ic_skip_previous, stringResource(R.string.pill_previous), onPrevious)
-        Box(
-            modifier = Modifier
+        val playSource = rememberPressSource()
+        PressArea(
+            source = playSource,
+            hit = Modifier
                 .size(width = PlayKeyWidth, height = PlayKeyHeight)
-                .clip(RoundedCornerShape(PlayKeyHeight / 2))
-                .background(colors.primary)
                 .testTag(PlayerTags.Play)
-                .clickable(role = Role.Button, onClick = onPlayPause),
-            contentAlignment = Alignment.Center,
+                .pressClickable(playSource, onClick = onPlayPause),
+            visual = Modifier.fillMaxSize(),
+            shapes = PressShapes(PlayKeyHeight / 2, PlayKeyPressedRadius),
+            color = colors.primary,
+            pressedColor = colors.primary,
         ) {
             Icon(
                 painterResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play_arrow),
@@ -593,13 +619,18 @@ private fun QuietKey(
     /** The value of a key that has more than two states (repeat). */
     state: String? = null,
 ) {
-    val base = Modifier.size(QuietKey).clip(CircleShape)
-    Box(
-        modifier = when {
-            on != null -> base.toggleable(value = on, role = Role.Switch, onValueChange = { onClick() })
-            else -> base.clickable(role = Role.Button, onClick = onClick)
+    val source = rememberPressSource()
+    val base = Modifier.size(QuietKey)
+    PressArea(
+        source = source,
+        hit = when {
+            on != null -> base.pressToggleable(source, value = on, role = Role.Switch, onValueChange = { onClick() })
+            else -> base.pressClickable(source, onClick = onClick)
         }.then(if (state != null) Modifier.semantics { stateDescription = state } else Modifier),
-        contentAlignment = Alignment.Center,
+        visual = Modifier.fillMaxSize(),
+        shapes = PressShapes(QuietKey / 2, QuietKeyPressedRadius),
+        color = tint.copy(alpha = 0f),
+        pressedColor = pressedKeyColor(tint),
     ) {
         Icon(painterResource(icon), contentDescription = description, tint = tint)
     }
@@ -607,15 +638,17 @@ private fun QuietKey(
 
 @Composable
 private fun RoundKey(@DrawableRes icon: Int, description: String, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .size(RoundKey)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            .clickable(role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
+    val source = rememberPressSource()
+    val colors = MaterialTheme.colorScheme
+    PressArea(
+        source = source,
+        hit = Modifier.size(RoundKey).pressClickable(source, onClick = onClick),
+        visual = Modifier.fillMaxSize(),
+        shapes = PressShapes(RoundKey / 2, RoundKeyPressedRadius),
+        color = colors.surfaceContainerHighest,
+        pressedColor = colors.surfaceContainerHighest,
     ) {
-        Icon(painterResource(icon), contentDescription = description, tint = MaterialTheme.colorScheme.onSurface)
+        Icon(painterResource(icon), contentDescription = description, tint = colors.onSurface)
     }
 }
 
@@ -679,52 +712,37 @@ private fun Chips(
                 text = stringResource(R.string.player_speed, "%.1f".format(speed)),
                 onClick = { speedOpen = true },
             )
-            DropdownMenu(expanded = speedOpen, onDismissRequest = { speedOpen = false }) {
-                for (value in Speeds) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.player_speed, "%.1f".format(value))) },
-                        onClick = {
-                            speedOpen = false
-                            core.library.setSpeed(value.toDouble())
-                        },
+            AppMenu(
+                expanded = speedOpen,
+                onDismiss = { speedOpen = false },
+                entries = Speeds.map { value ->
+                    MenuEntry(
+                        text = stringResource(R.string.player_speed, "%.1f".format(value)),
+                        selected = abs(value - speed) < SPEED_MATCH,
+                        onClick = { core.library.setSpeed(value.toDouble()) },
                     )
-                }
-            }
+                },
+            )
         }
         if (settings.chips.sleep) Box {
             PlayerChip(icon = R.drawable.ic_bedtime, text = sleepText(sleep), onClick = { sleepOpen = true })
-            DropdownMenu(expanded = sleepOpen, onDismissRequest = { sleepOpen = false }) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.player_sleep_cancel)) },
-                    onClick = {
-                        sleepOpen = false
-                        core.library.startSleepTimer(SleepModeView.OFF, 0)
-                    },
-                )
-                for (minutes in SleepMinutes) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.player_sleep_minutes, minutes)) },
-                        onClick = {
-                            sleepOpen = false
-                            core.library.startSleepTimer(SleepModeView.TIME, minutes)
-                        },
-                    )
-                }
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.player_sleep_end_song)) },
-                    onClick = {
-                        sleepOpen = false
-                        core.library.startSleepTimer(SleepModeView.END_OF_SONG, 0)
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.player_sleep_end_queue)) },
-                    onClick = {
-                        sleepOpen = false
-                        core.library.startSleepTimer(SleepModeView.END_OF_QUEUE, 0)
-                    },
-                )
-            }
+            AppMenu(
+                expanded = sleepOpen,
+                onDismiss = { sleepOpen = false },
+                entries = buildList {
+                    add(MenuEntry(stringResource(R.string.player_sleep_cancel), onClick = { core.library.startSleepTimer(SleepModeView.OFF, 0) }))
+                    for (minutes in SleepMinutes) {
+                        add(
+                            MenuEntry(
+                                stringResource(R.string.player_sleep_minutes, minutes),
+                                onClick = { core.library.startSleepTimer(SleepModeView.TIME, minutes) },
+                            ),
+                        )
+                    }
+                    add(MenuEntry(stringResource(R.string.player_sleep_end_song), onClick = { core.library.startSleepTimer(SleepModeView.END_OF_SONG, 0) }))
+                    add(MenuEntry(stringResource(R.string.player_sleep_end_queue), onClick = { core.library.startSleepTimer(SleepModeView.END_OF_QUEUE, 0) }))
+                },
+            )
         }
         Spacer(Modifier.width(24.dp))
     }
@@ -758,9 +776,16 @@ private fun PlayerChip(
         }
     }
     if (onClick == null) {
-        Surface(modifier = modifier, shape = RoundedCornerShape(10.dp), color = container, content = body)
+        Surface(modifier = modifier, shape = RoundedCornerShape(ChipRadius), color = container, content = body)
     } else {
-        Surface(onClick = onClick, modifier = modifier, shape = RoundedCornerShape(10.dp), color = container, content = body)
+        PressSurface(
+            onClick = onClick,
+            modifier = modifier,
+            shapes = PressShapes(ChipRadius, ChipPressedRadius),
+            color = container,
+            scale = ChipPressedScale,
+            contentAlignment = Alignment.CenterStart,
+        ) { body() }
     }
 }
 
@@ -817,36 +842,40 @@ private fun QueueList(
         itemsIndexed(queue, key = { _, row -> row.entryId.toLong() }) { index, row ->
             val isCurrent = row.entryId == currentEntryId
             val nowPlaying = stringResource(R.string.queue_now_playing)
-            Row(
+            PressSurface(
+                onClick = { onPlay(index) },
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(if (isCurrent) colors.primaryContainer else Color.Transparent)
-                    .nowPlayingState(nowPlaying.takeIf { isCurrent })
-                    .clickable(role = Role.Button) { onPlay(index) }
-                    .padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .nowPlayingState(nowPlaying.takeIf { isCurrent }),
+                shapes = PressShapes(QueueRowRadius, QueueRowPressedRadius),
+                color = if (isCurrent) colors.primaryContainer else Color.Unspecified,
+                contentAlignment = Alignment.CenterStart,
             ) {
-                Text(
-                    text = (index + 1).toString(),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (isCurrent) colors.onPrimaryContainer else colors.onSurfaceVariant,
-                    modifier = Modifier.width(36.dp),
-                )
-                Text(
-                    text = row.song.title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = if (isCurrent) colors.onPrimaryContainer else colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = formatDuration(row.song.durationMs),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (isCurrent) colors.onPrimaryContainer else colors.onSurfaceVariant,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = (index + 1).toString(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (isCurrent) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                        modifier = Modifier.width(36.dp),
+                    )
+                    Text(
+                        text = row.song.title,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (isCurrent) colors.onPrimaryContainer else colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = formatDuration(row.song.durationMs),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (isCurrent) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                    )
+                }
             }
         }
     }

@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.araeplay.ui.search
 
+import local.arae.araeplay.ui.common.PressShapes
+import local.arae.araeplay.ui.common.PressSurface
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -134,6 +138,8 @@ fun SearchScreen(
                     selected = model.filter == value,
                     onClick = { model.changeFilter(value) },
                     label = { Text(stringResource(label)) },
+                    shapes = FilterChipDefaults.shapes(),
+                    colors = FilterChipDefaults.filterChipColors(),
                 )
             }
         }
@@ -166,13 +172,13 @@ private fun SearchField(text: String, onChange: (String) -> Unit, onBack: () -> 
         shape = CircleShape,
         placeholder = { Text(stringResource(R.string.search_hint)) },
         leadingIcon = {
-            IconButton(onClick = onBack) {
+            IconButton(onClick = onBack, shapes = IconButtonDefaults.shapes()) {
                 Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.action_back))
             }
         },
         trailingIcon = {
             if (text.isNotEmpty()) {
-                IconButton(onClick = { onChange("") }) {
+                IconButton(onClick = { onChange("") }, shapes = IconButtonDefaults.shapes()) {
                     Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.action_clear))
                 }
             }
@@ -266,11 +272,12 @@ private fun SectionTitle(text: String) {
 /** The card of the best artist: the round image, the name, and the number of albums. */
 @Composable
 private fun BestArtist(name: String, coverArtId: String, albumCount: Int, onClick: () -> Unit) {
-    Surface(
+    PressSurface(
         onClick = onClick,
-        shape = RoundedCornerShape(28.dp),
+        shapes = PressShapes(28.dp, 18.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier.fillMaxWidth().padding(horizontal = ScreenMargin).padding(top = 8.dp),
+        contentAlignment = Alignment.CenterStart,
     ) {
         Row(modifier = Modifier.padding(24.dp), verticalAlignment = Alignment.CenterVertically) {
             CoverImage(coverArtId = coverArtId, width = 72.dp, modifier = Modifier.size(72.dp), shape = CircleShape)

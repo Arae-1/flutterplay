@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.araeplay.ui.player
 
+import local.arae.araeplay.ui.common.PressShapes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,10 +19,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroup
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -41,7 +44,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,6 +54,13 @@ import local.arae.araeplay.R
 import local.arae.araeplay.core.QueueRow
 import local.arae.araeplay.data.CoreSession
 import local.arae.araeplay.ui.common.ListMessage
+import local.arae.araeplay.ui.common.PressFeedback
+import local.arae.araeplay.ui.common.PressSurface
+import local.arae.araeplay.ui.common.RowPressedRadius
+import local.arae.araeplay.ui.common.RowRadius
+import local.arae.araeplay.ui.common.pressedKeyColor
+import local.arae.araeplay.ui.common.rememberDragPress
+import local.arae.araeplay.ui.common.rememberPressSource
 import local.arae.araeplay.ui.common.RowCover
 import local.arae.araeplay.ui.common.ScreenMargin
 import local.arae.araeplay.ui.common.bottomListPadding
@@ -92,7 +101,7 @@ fun QueueScreen(core: CoreSession) {
                     color = colors.onSurface,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = { core.library.queueClear() }, modifier = Modifier.testTag(QueueTags.Clear)) {
+                TextButton(onClick = { core.library.queueClear() }, shapes = ButtonDefaults.shapes(), modifier = Modifier.testTag(QueueTags.Clear)) {
                     Text(stringResource(R.string.queue_clear))
                 }
             }
@@ -112,13 +121,20 @@ fun QueueScreen(core: CoreSession) {
         item(key = "actions") {
             val shuffleLabel = stringResource(R.string.action_shuffle)
             val saveLabel = stringResource(R.string.queue_save)
+            val shuffleSource = remember { MutableInteractionSource() }
+            val saveSource = remember { MutableInteractionSource() }
             ButtonGroup(
                 overflowIndicator = {},
                 modifier = Modifier.padding(horizontal = ScreenMargin, vertical = 8.dp),
             ) {
                 customItem(
                     buttonGroupContent = {
-                        FilledTonalButton(onClick = { core.library.setShuffle(!(player?.shuffle ?: false)) }) {
+                        FilledTonalButton(
+                            onClick = { core.library.setShuffle(!(player?.shuffle ?: false)) },
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier.animateWidth(shuffleSource),
+                            interactionSource = shuffleSource,
+                        ) {
                             Icon(painterResource(R.drawable.ic_shuffle), contentDescription = null)
                             Spacer(Modifier.width(8.dp))
                             Text(shuffleLabel)
@@ -128,7 +144,12 @@ fun QueueScreen(core: CoreSession) {
                 )
                 customItem(
                     buttonGroupContent = {
-                        FilledTonalButton(onClick = { saving = true }) {
+                        FilledTonalButton(
+                            onClick = { saving = true },
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier.animateWidth(saveSource),
+                            interactionSource = saveSource,
+                        ) {
                             Icon(painterResource(R.drawable.ic_playlist_play), contentDescription = null)
                             Spacer(Modifier.width(8.dp))
                             Text(saveLabel)
@@ -241,74 +262,95 @@ private fun UpNextRow(row: QueueRow, index: Int, count: Int, onPlay: () -> Unit,
     val moveDown = stringResource(R.string.action_move_down)
     var offset by remember { mutableFloatStateOf(0f) }
     val dropped by rememberUpdatedState(onDropped)
-    Row(
+    val handleSource = rememberPressSource()
+    val handlePress = rememberDragPress(handleSource)
+    PressSurface(
+        onClick = onPlay,
         modifier = Modifier
             .fillMaxWidth()
             .height(UpNextRowHeight)
             .graphicsLayer { translationY = offset }
-            .clickable(role = Role.Button, onClick = onPlay)
             .semantics {
                 // The drag handle needs a touch gesture. A screen reader moves the song with these actions.
                 customActions = buildList {
                     if (index > 0) add(CustomAccessibilityAction(moveUp) { dropped(-1); true })
                     if (index < count - 1) add(CustomAccessibilityAction(moveDown) { dropped(1); true })
                 }
-            }
-            .padding(start = 8.dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            },
+        shapes = PressShapes(RowRadius, RowPressedRadius),
+        contentAlignment = Alignment.CenterStart,
     ) {
-        Icon(
-            painterResource(R.drawable.ic_drag_handle),
-            contentDescription = stringResource(R.string.queue_reorder),
-            tint = colors.onSurfaceVariant,
-            modifier = Modifier
-                .size(48.dp)
-                .padding(12.dp)
-                .pointerInput(row.entryId) {
-                    detectDragGestures(
-                        onDragEnd = {
-                            val rows = (offset / UpNextRowHeight.toPx()).roundToInt()
-                            offset = 0f
-                            if (rows != 0) dropped(rows)
-                        },
-                        onDragCancel = { offset = 0f },
-                        onDrag = { change, amount ->
-                            change.consume()
-                            offset += amount.y
-                        },
-                    )
-                },
-        )
-        RowCover(row.song.coverArtId)
-        Spacer(Modifier.width(16.dp))
-        Column(modifier = Modifier.weight(1f)) {
+        Row(
+            modifier = Modifier.fillMaxSize().padding(start = 8.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PressFeedback(
+                interactionSource = handleSource,
+                shapes = PressShapes(HandleRadius, HandlePressedRadius),
+                modifier = Modifier
+                    .size(48.dp)
+                    .pointerInput(row.entryId) {
+                        detectDragGestures(
+                            onDragStart = { handlePress.start(it) },
+                            onDragEnd = {
+                                handlePress.end()
+                                val rows = (offset / UpNextRowHeight.toPx()).roundToInt()
+                                offset = 0f
+                                if (rows != 0) dropped(rows)
+                            },
+                            onDragCancel = {
+                                handlePress.cancel()
+                                offset = 0f
+                            },
+                            onDrag = { change, amount ->
+                                change.consume()
+                                offset += amount.y
+                            },
+                        )
+                    },
+                color = colors.onSurface.copy(alpha = 0f),
+                pressedColor = pressedKeyColor(colors.onSurface),
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_drag_handle),
+                    contentDescription = stringResource(R.string.queue_reorder),
+                    tint = colors.onSurfaceVariant,
+                )
+            }
+            RowCover(row.song.coverArtId)
+            Spacer(Modifier.width(16.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = row.song.title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = row.song.artistName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             Text(
-                text = row.song.title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = colors.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = row.song.artistName,
+                text = formatDuration(row.song.durationMs),
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 8.dp),
             )
-        }
-        Text(
-            text = formatDuration(row.song.durationMs),
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 8.dp),
-        )
-        IconButton(onClick = onRemove) {
-            Icon(
-                painterResource(R.drawable.ic_close),
-                contentDescription = stringResource(R.string.queue_remove),
-                tint = colors.onSurfaceVariant,
-            )
+            IconButton(onClick = onRemove, shapes = IconButtonDefaults.shapes()) {
+                Icon(
+                    painterResource(R.drawable.ic_close),
+                    contentDescription = stringResource(R.string.queue_remove),
+                    tint = colors.onSurfaceVariant,
+                )
+            }
         }
     }
 }
+
+private val HandleRadius = 24.dp
+private val HandlePressedRadius = 14.dp

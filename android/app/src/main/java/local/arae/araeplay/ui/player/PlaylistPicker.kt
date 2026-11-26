@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.araeplay.ui.player
 
-import androidx.compose.foundation.clickable
+import local.arae.araeplay.ui.common.SheetShape
+import local.arae.araeplay.ui.common.RowPressedRadius
+import local.arae.araeplay.ui.common.RowRadius
+import local.arae.araeplay.ui.common.PressShapes
+import local.arae.araeplay.ui.common.PressSurface
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -46,7 +51,11 @@ fun PlaylistPicker(core: CoreSession, songIds: List<String>, onDismiss: () -> Un
     LaunchedEffect(core) {
         playlists = runCatching { core.library.playlists(ListFilter(), 0, PLAYLIST_LIMIT).rows }.getOrDefault(emptyList())
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = SheetShape,
+    ) {
         Text(
             text = stringResource(R.string.picker_title),
             style = MaterialTheme.typography.titleLarge,
@@ -54,35 +63,40 @@ fun PlaylistPicker(core: CoreSession, songIds: List<String>, onDismiss: () -> Un
         )
         LazyColumn {
             item(key = "new") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 56.dp)
-                        .clickable(role = Role.Button) { naming = true }
-                        .padding(horizontal = ScreenMargin),
-                    verticalAlignment = Alignment.CenterVertically,
+                PressSurface(
+                    onClick = { naming = true },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    shapes = PickerRowShapes,
+                    contentAlignment = Alignment.CenterStart,
                 ) {
-                    Icon(painterResource(R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(24.dp))
-                    Text(
-                        text = stringResource(R.string.picker_new),
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.padding(start = 16.dp),
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = ScreenMargin),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(painterResource(R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(24.dp))
+                        Text(
+                            text = stringResource(R.string.picker_new),
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.padding(start = 16.dp),
+                        )
+                    }
                 }
             }
             items(playlists, key = { it.id }) { playlist ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 56.dp)
-                        .clickable(role = Role.Button) {
-                            core.library.playlistAddSongs(playlist.id, songIds)
-                            onDismiss()
-                        }
-                        .padding(horizontal = ScreenMargin),
-                    verticalAlignment = Alignment.CenterVertically,
+                PressSurface(
+                    onClick = {
+                        core.library.playlistAddSongs(playlist.id, songIds)
+                        onDismiss()
+                    },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    shapes = PickerRowShapes,
+                    contentAlignment = Alignment.CenterStart,
                 ) {
-                    Text(text = playlist.name, style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        text = playlist.name,
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.padding(horizontal = ScreenMargin),
+                    )
                 }
             }
         }
@@ -116,12 +130,14 @@ fun NameDialog(onCancel: () -> Unit, onCreate: (String) -> Unit) {
             )
         },
         confirmButton = {
-            TextButton(onClick = { onCreate(name.trim()) }, enabled = name.isNotBlank()) {
+            TextButton(onClick = { onCreate(name.trim()) }, enabled = name.isNotBlank(), shapes = ButtonDefaults.shapes()) {
                 Text(stringResource(R.string.action_create))
             }
         },
-        dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(R.string.action_cancel)) } },
+        dismissButton = { TextButton(onClick = onCancel, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.action_cancel)) } },
     )
 }
 
 private const val PLAYLIST_LIMIT = 500
+
+private val PickerRowShapes = PressShapes(RowRadius, RowPressedRadius)

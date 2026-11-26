@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.araeplay.ui.settings
 
+import androidx.compose.material3.ButtonDefaults
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -178,7 +179,7 @@ fun DataPage(settings: AppSettings, model: SettingsModel, onBack: () -> Unit) {
             modifier = Modifier.padding(horizontal = ScreenMargin).testTag("cache-used"),
         )
         Spacer(Modifier.height(16.dp))
-        OutlinedButton(onClick = model::clearCache, modifier = Modifier.padding(horizontal = ScreenMargin).testTag("clear-cache")) {
+        OutlinedButton(onClick = model::clearCache, shapes = ButtonDefaults.shapes(), modifier = Modifier.padding(horizontal = ScreenMargin).testTag("clear-cache")) {
             Text(stringResource(R.string.settings_clear_cache))
         }
     }
@@ -200,12 +201,14 @@ fun ServerPage(session: SessionView?, model: SettingsModel, onBack: () -> Unit) 
             ValueText(stringResource(R.string.settings_plain_http_confirmed))
             TextButton(
                 onClick = model::revokePlainHttp,
+                shapes = ButtonDefaults.shapes(),
                 modifier = Modifier.padding(horizontal = 12.dp).testTag("revoke-plain-http"),
             ) { Text(stringResource(R.string.settings_plain_http_remove)) }
         }
         Spacer(Modifier.height(24.dp))
         Button(
             onClick = { confirmSignOut = true },
+            shapes = ButtonDefaults.shapes(),
             modifier = Modifier.padding(horizontal = ScreenMargin).testTag("sign-out"),
         ) { Text(stringResource(R.string.settings_sign_out)) }
     }
@@ -218,9 +221,9 @@ fun ServerPage(session: SessionView?, model: SettingsModel, onBack: () -> Unit) 
                 TextButton(onClick = {
                     confirmSignOut = false
                     model.signOut()
-                }, modifier = Modifier.testTag("sign-out-confirm")) { Text(stringResource(R.string.settings_sign_out)) }
+                }, shapes = ButtonDefaults.shapes(), modifier = Modifier.testTag("sign-out-confirm")) { Text(stringResource(R.string.settings_sign_out)) }
             },
-            dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text(stringResource(R.string.action_cancel)) } },
+            dismissButton = { TextButton(onClick = { confirmSignOut = false }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.action_cancel)) } },
         )
     }
 }

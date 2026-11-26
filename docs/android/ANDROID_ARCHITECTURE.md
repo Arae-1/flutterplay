@@ -504,6 +504,43 @@ Version 1 trusts the system CAs. It has no screen for custom CAs.
   - Server page: address, user, the confirmation of plain HTTP (only for an `http` address), and "Sign out" with a confirmation dialog.
   - The debug start options (`theme_mode` and others) are gone with `ShellInput`: tests write the settings through `AraeplayApplication.settings`.
 
+### 9.1 Press feedback and popups (decided after A8)
+
+Cause of the square rectangle that a user saw behind the play key of the pill and behind the active tab: a custom key used `clickable` or
+`selectable` on its outer 48 dp box with no clip. The default indication of Material 3 (the ripple of the theme) draws in the whole box, so the
+state layer was a square behind the rounded shape. Material 3 Expressive gives no state layer to a custom element. The feedback of a press is a
+spring: the shape morphs, the element scales a little, and a faint container fades in. The code of the app follows this rule:
+
+- Material 3 components use their own expressive overloads with `shapes` (`IconButtonDefaults.shapes()`, `IconButtonDefaults.toggleableShapes()`,
+  `ButtonDefaults.shapes()`, `FilterChipDefaults.shapes()`, `SplitButtonDefaults.*ShapesFor`, `ButtonGroupDefaults.connected*ButtonShapes()`).
+  `ButtonGroup` items use `Modifier.animateWidth(interactionSource)`. The component keeps its own press indication, and the ripple of a
+  component is always clipped to the shape of the component.
+- Custom elements use the shared code in `ui/common/PressFeedback.kt`: `PressFeedback` (the visual part: morphing shape, scale, container, focus ring),
+  `PressArea` (a hit area with a visual part inside, for keys), `PressSurface`, `PressToggleSurface`, and `PressSelectSurface` (a whole row, tile, or card),
+  and the modifiers `pressClickable`, `pressToggleable`, `pressSelectable` (they set `indication = null`). `PressShapes` holds the rest shape and the pressed shape.
+  Each corner morphs on its own. The springs come from `MaterialTheme.motionScheme` (`fastSpatialSpec`, `fastEffectsSpec`).
+  The animated values are read while the element draws, so a press does not recompose a screen.
+  A focused element shows a ring inside its shape. A drag handle reports its drag as a press (`rememberDragPress`).
+- A list row uses `PressSurface` with a faint container of the text colour in a shape that morphs from a pill (28 dp) to 16 dp. Material 3 gives
+  `ListItem` the same pattern (a pressed shape). The rows of the app have their own layouts, so they use the shared surface and not `ListItem`.
+- Do not use `Modifier.clickable` with the default indication, and do not use `Surface(onClick)`, in new code. Use the shared code.
+- The test `PressFeedbackTest` holds a finger on a key and compares pixels (outside the shape, the shape while pressed, the pill, and the bar).
+
+Cause of the colour fill of the pill when the play key is pressed: `positionNow` moved the last position sample forward by the time since the sample
+whenever the core said "playing". The core says "playing" before the player sends the first sample after a pause. The sample was then as old as the pause,
+so the position jumped by the length of the pause and the progress fill of the pill went wide for up to one step (250 ms). `extrapolatePosition` now moves
+only a fresh sample (not older than three steps of the player). `ExtrapolatePositionTest` and `PressFeedbackTest#theSongPositionDoesNotJumpWhenPlayStarts` check it.
+
+Popups (Compose Material3 1.5.0, names checked in the sources `Menu.kt`, `MenuDefaults.kt`, `SheetDefaults.kt`, `AlertDialog.kt`):
+
+- Every menu uses `AppMenu` or `AppMenuPopup` (`ui/common/Popups.kt`). They use `DropdownMenuPopup`, one `DropdownMenuGroup` with `MenuDefaults.groupShape`,
+  and items with `MenuDefaults.itemShape` (`DropdownMenuItem` with `shape`, `SelectableDropdownMenuItem` for a choice such as the speed and the sort field).
+  The menus are: More (bottom bar), song menu, the menu on the cover of an album, the playlist menu, the sort menu, the account menu, the speed menu,
+  the sleep menu, and the menu of the split button. `DropdownMenu` (plain) is not used any more.
+- The bottom sheets (overflow sheet, playlist picker) use `SheetShape`: top corners of 44 dp, the value of the player panel.
+- The dialogs (new playlist, sign out, colour) use `AlertDialog` with the default shape (`AlertDialogDefaults.shape`, 28 dp, the Expressive value) and
+  buttons with `ButtonDefaults.shapes()`.
+
 ## 10. Build and run (only on the remote builder)
 
 Never build on the laptop. Use `/home/nova/araeplay-build-lxc/remote-build-cat.sh` (see its header):

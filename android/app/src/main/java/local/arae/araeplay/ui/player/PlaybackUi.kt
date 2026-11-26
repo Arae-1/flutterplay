@@ -77,15 +77,32 @@ fun rememberPositionMs(core: CoreSession): State<Long> {
 }
 
 /** The position now: the last sample, moved forward by the time since the sample while the song plays. */
-fun PlayerView.positionNow(): Long {
-    val elapsedMs = if (playing && positionClockNs != 0L) {
-        ((SystemClock.elapsedRealtimeNanos() - positionClockNs) / NANOSECONDS_PER_MILLISECOND * speed).toLong()
-    } else {
-        0L
-    }
-    val position = positionMs + elapsedMs.coerceAtLeast(0L)
+fun PlayerView.positionNow(nowNs: Long = SystemClock.elapsedRealtimeNanos()): Long =
+    extrapolatePosition(positionMs, positionClockNs, nowNs, playing, speed, durationMs)
+
+/**
+ * The position of a sample, moved forward to [nowNs]. The player sends a sample every [SAMPLE_STEP_MS] while the song plays.
+ * The core marks the song as playing before the player sends the first sample after a pause. At that moment the sample is from
+ * before the pause. The function moves a sample forward only while it is fresh. An old sample keeps its position, so the
+ * progress of the pill does not jump over the length of the pause.
+ */
+internal fun extrapolatePosition(
+    positionMs: Long,
+    clockNs: Long,
+    nowNs: Long,
+    playing: Boolean,
+    speed: Double,
+    durationMs: Long,
+): Long {
+    val ageMs = (nowNs - clockNs) / NANOSECONDS_PER_MILLISECOND
+    val elapsedMs = if (playing && clockNs != 0L && ageMs in 0..MAX_SAMPLE_AGE_MS) (ageMs * speed).toLong() else 0L
+    val position = positionMs + elapsedMs
     return if (durationMs > 0) position.coerceAtMost(durationMs) else position
 }
 
 private const val POSITION_STEP_MS = 250L
+
+/** The step of the position samples of the player (`ExoAudioPlayer`). */
+private const val SAMPLE_STEP_MS = 250L
+private const val MAX_SAMPLE_AGE_MS = 3 * SAMPLE_STEP_MS
 private const val NANOSECONDS_PER_MILLISECOND = 1_000_000L

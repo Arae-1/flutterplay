@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.araeplay.ui.lists
 
+import androidx.compose.material3.IconButtonDefaults
+import local.arae.araeplay.ui.common.MenuEntry
+import local.arae.araeplay.ui.common.AppMenu
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,8 +11,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,7 +49,7 @@ fun <T> ListFrame(model: LibraryListViewModel<T>, onBack: () -> Unit, content: @
             if (scope != null && sort != null) {
                 SortButton(scope = scope, sort = sort, onChoose = model::chooseSort)
             }
-            IconButton(onClick = model::toggleFilter) {
+            IconButton(onClick = model::toggleFilter, shapes = IconButtonDefaults.shapes()) {
                 Icon(
                     painterResource(if (model.filterOpen) R.drawable.ic_close else R.drawable.ic_search),
                     contentDescription = stringResource(if (model.filterOpen) R.string.action_close_filter else R.string.action_filter),
@@ -86,25 +87,25 @@ private fun FilterField(text: String, onChange: (String) -> Unit) {
 private fun SortButton(scope: SortScope, sort: SortOrder, onChoose: (SortOrder) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { expanded = true }) {
+        IconButton(onClick = { expanded = true }, shapes = IconButtonDefaults.shapes()) {
             Icon(painterResource(R.drawable.ic_sort), contentDescription = stringResource(R.string.action_sort))
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            for (field in sortChoices(scope)) {
+        AppMenu(
+            expanded = expanded,
+            onDismiss = { expanded = false },
+            entries = sortChoices(scope).map { field ->
                 val selected = field == sort.field
-                DropdownMenuItem(
-                    text = { Text(stringResource(sortLabel(field))) },
-                    leadingIcon = {
-                        if (selected) {
-                            Icon(
-                                painterResource(if (sort.descending) R.drawable.ic_arrow_downward else R.drawable.ic_arrow_upward),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                        }
+                MenuEntry(
+                    text = stringResource(sortLabel(field)),
+                    selected = selected,
+                    icon = {
+                        Icon(
+                            painterResource(if (sort.descending) R.drawable.ic_arrow_downward else R.drawable.ic_arrow_upward),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
                     },
                     onClick = {
-                        expanded = false
                         onChoose(
                             if (selected) {
                                 sort.copy(descending = !sort.descending)
@@ -114,8 +115,8 @@ private fun SortButton(scope: SortScope, sort: SortOrder, onChoose: (SortOrder) 
                         )
                     },
                 )
-            }
-        }
+            },
+        )
     }
 }
 

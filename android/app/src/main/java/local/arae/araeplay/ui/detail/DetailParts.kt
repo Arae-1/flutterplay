@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.araeplay.ui.detail
 
+import androidx.compose.material3.MenuAnchorPosition
+import local.arae.araeplay.ui.common.MenuEntry
+import local.arae.araeplay.ui.common.AppMenu
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -20,8 +23,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -80,6 +81,7 @@ fun DetailHero(coverArtId: String, onBack: () -> Unit, modifier: Modifier = Modi
 fun HeroButton(onClick: () -> Unit, icon: Int, @StringRes description: Int, modifier: Modifier = Modifier) {
     IconButton(
         onClick = onClick,
+        shapes = IconButtonDefaults.shapes(),
         modifier = modifier.padding(12.dp).size(40.dp).background(Color.Black.copy(alpha = SCRIM_ALPHA), CircleShape),
     ) {
         Icon(painterResource(icon), contentDescription = stringResource(description), tint = Color.White)
@@ -88,13 +90,13 @@ fun HeroButton(onClick: () -> Unit, icon: Int, @StringRes description: Int, modi
 
 private const val SCRIM_ALPHA = 0.4f
 
-/** The menu button on the cover. [items] are the entries of the menu. */
+/** The menu button on the cover. */
 @Composable
-fun BoxScope.HeroMenu(items: @Composable ColumnScope.(close: () -> Unit) -> Unit) {
+fun BoxScope.HeroMenu(entries: List<MenuEntry>) {
     var expanded by remember { mutableStateOf(false) }
     Box(modifier = Modifier.align(Alignment.TopEnd)) {
         HeroButton(onClick = { expanded = true }, icon = R.drawable.ic_more_vert, description = R.string.action_more_options)
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) { items { expanded = false } }
+        AppMenu(expanded = expanded, onDismiss = { expanded = false }, entries = entries, anchor = MenuAnchorPosition.Below)
     }
 }
 
@@ -157,26 +159,19 @@ fun PlaySplitButton(
                 }
             },
         )
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.song_play_next)) },
-                onClick = {
-                    expanded = false
-                    onPlayNext()
-                },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.song_add_to_queue)) },
-                onClick = {
-                    expanded = false
-                    onAddToQueue()
-                },
-            )
-        }
+        AppMenu(
+            expanded = expanded,
+            onDismiss = { expanded = false },
+            entries = listOf(
+                MenuEntry(stringResource(R.string.song_play_next), onClick = onPlayNext),
+                MenuEntry(stringResource(R.string.song_add_to_queue), onClick = onAddToQueue),
+            ),
+        )
     }
 }
 
 private val ActionShape = RoundedCornerShape(16.dp)
+private val ActionPressedShape = RoundedCornerShape(10.dp)
 
 /** A toggle button of the action row: a tonal square with an icon. */
 @Composable
@@ -184,7 +179,7 @@ fun ActionToggle(checked: Boolean, onChange: (Boolean) -> Unit, icon: Int, @Stri
     FilledTonalIconToggleButton(
         checked = checked,
         onCheckedChange = onChange,
-        shape = ActionShape,
+        shapes = IconButtonDefaults.toggleableShapes(shape = ActionShape, pressedShape = ActionPressedShape, checkedShape = ActionShape),
         colors = IconButtonDefaults.filledTonalIconToggleButtonColors(
             checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
             checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,

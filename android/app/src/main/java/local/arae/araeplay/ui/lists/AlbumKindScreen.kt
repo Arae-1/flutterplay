@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -57,7 +58,7 @@ fun AlbumKindScreen(model: AlbumKindViewModel, onBack: () -> Unit, onAlbum: (Str
     Column(modifier = Modifier.fillMaxSize()) {
         TopRow(onBack = onBack) {
             if (model.list == AlbumListId.RANDOM) {
-                IconButton(onClick = model::refresh) {
+                IconButton(onClick = model::refresh, shapes = IconButtonDefaults.shapes()) {
                     Icon(painterResource(R.drawable.ic_refresh), contentDescription = stringResource(R.string.action_refresh))
                 }
             }

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.araeplay.ui.detail
 
+import local.arae.araeplay.ui.common.PressShapes
+import local.arae.araeplay.ui.common.MenuEntry
 import local.arae.araeplay.ui.common.nowPlayingState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Color
@@ -51,6 +51,9 @@ import local.arae.araeplay.ui.common.LoadMoreEffect
 import local.arae.araeplay.ui.common.ListPage
 import local.arae.araeplay.ui.common.PagedList
 import local.arae.araeplay.ui.common.PagedListStatus
+import local.arae.araeplay.ui.common.PressSurface
+import local.arae.araeplay.ui.common.RowPressedRadius
+import local.arae.araeplay.ui.common.RowRadius
 import local.arae.araeplay.ui.common.ScreenMargin
 import local.arae.araeplay.ui.common.SongMenu
 import local.arae.araeplay.ui.common.bottomListPadding
@@ -121,16 +124,15 @@ fun AlbumDetailScreen(
     LazyColumn(contentPadding = bottomListPadding(), modifier = Modifier.fillMaxSize().testTag(ListTag)) {
         item(key = "hero") {
             DetailHero(coverArtId = album?.coverArtId.orEmpty(), onBack = onBack) {
-                HeroMenu { close ->
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.song_go_to_artist)) },
-                        enabled = !album?.artistId.isNullOrEmpty(),
-                        onClick = {
-                            close()
-                            album?.let { onArtist(it.artistId) }
-                        },
-                    )
-                }
+                HeroMenu(
+                    listOf(
+                        MenuEntry(
+                            text = stringResource(R.string.song_go_to_artist),
+                            enabled = !album?.artistId.isNullOrEmpty(),
+                            onClick = { album?.let { onArtist(it.artistId) } },
+                        ),
+                    ),
+                )
             }
         }
         if (album != null) {
@@ -194,48 +196,52 @@ private fun TrackRow(song: SongRow, onClick: () -> Unit, onGoToArtist: () -> Uni
     val colors = MaterialTheme.colorScheme
     val current = LocalPlaybackFacts.current.currentSongId == song.id
     val nowPlaying = stringResource(R.string.queue_now_playing)
-    Row(
+    PressSurface(
+        onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
             .heightIn(min = 56.dp)
-            .clip(RoundedCornerShape(28.dp))
-            .background(if (current) colors.primaryContainer else Color.Transparent)
-            .nowPlayingState(nowPlaying.takeIf { current })
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(start = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .nowPlayingState(nowPlaying.takeIf { current }),
+        shapes = PressShapes(RowRadius, RowPressedRadius),
+        color = if (current) colors.primaryContainer else Color.Unspecified,
+        contentAlignment = Alignment.CenterStart,
     ) {
-        if (current) {
-            Icon(
-                painterResource(R.drawable.ic_equalizer),
-                contentDescription = null,
-                tint = colors.onPrimaryContainer,
-                modifier = Modifier.width(36.dp).padding(end = 12.dp),
-            )
-        } else {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (current) {
+                Icon(
+                    painterResource(R.drawable.ic_equalizer),
+                    contentDescription = null,
+                    tint = colors.onPrimaryContainer,
+                    modifier = Modifier.width(36.dp).padding(end = 12.dp),
+                )
+            } else {
+                Text(
+                    text = if (song.trackNumber > 0) song.trackNumber.toString() else "",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                    textAlign = TextAlign.Start,
+                    modifier = Modifier.width(36.dp),
+                )
+            }
             Text(
-                text = if (song.trackNumber > 0) song.trackNumber.toString() else "",
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.onSurfaceVariant,
-                textAlign = TextAlign.Start,
-                modifier = Modifier.width(36.dp),
+                text = song.title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (current) colors.onPrimaryContainer else colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
+            Text(
+                text = formatDuration(song.durationMs),
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (current) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 8.dp),
+            )
+            SongMenu(song = song, onGoToArtist = onGoToArtist)
         }
-        Text(
-            text = song.title,
-            style = MaterialTheme.typography.bodyLarge,
-            color = if (current) colors.onPrimaryContainer else colors.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            text = formatDuration(song.durationMs),
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (current) colors.onPrimaryContainer else colors.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 8.dp),
-        )
-        SongMenu(song = song, onGoToArtist = onGoToArtist)
     }
 }

@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.araeplay.ui.common
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.annotation.DrawableRes
 import androidx.annotation.PluralsRes
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,14 +22,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -40,11 +38,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -101,7 +97,7 @@ fun TopRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) {
-            IconButton(onClick = onBack) {
+            IconButton(onClick = onBack, shapes = IconButtonDefaults.shapes()) {
                 Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = stringResource(R.string.action_back))
             }
         }
@@ -151,11 +147,13 @@ fun ShortcutTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
+    PressSurface(
         onClick = onClick,
         modifier = modifier.height(TileHeight),
-        shape = RoundedCornerShape(20.dp),
+        shapes = PressShapes(20.dp, 14.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
+        scale = TilePressedScale,
+        contentAlignment = Alignment.Center,
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
@@ -182,6 +180,7 @@ fun ShortcutTile(
 }
 
 private val TileHeight = 108.dp
+private const val TilePressedScale = 0.97f
 
 /** The title of a section with the text button "See all". */
 @Composable
@@ -196,76 +195,99 @@ fun SectionHeader(title: String, onSeeAll: () -> Unit, modifier: Modifier = Modi
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f),
         )
-        TextButton(onClick = onSeeAll) { Text(stringResource(R.string.see_all)) }
+        TextButton(onClick = onSeeAll, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.see_all)) }
     }
 }
 
 /** An album in a row or in a grid: the cover with the name and the artist under it. */
 @Composable
 fun AlbumCard(album: AlbumRow, width: Dp, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier = modifier.width(width).clickable(role = Role.Button, onClick = onClick)) {
-        CoverImage(
-            coverArtId = album.coverArtId,
-            width = width,
-            modifier = Modifier.size(width),
-            shape = RoundedCornerShape(20.dp),
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = album.name,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            text = album.artistName,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-/** A row of a list: a leading element, two lines of text, and an optional element at the end. */
-@Composable
-fun ListRow(
-    title: String,
-    subtitle: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    leading: @Composable () -> Unit,
-    trailing: (@Composable RowScope.() -> Unit)? = null,
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(start = ScreenMargin, end = if (trailing == null) ScreenMargin else 8.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    PressSurface(
+        onClick = onClick,
+        modifier = modifier.width(width),
+        shapes = PressShapes(20.dp, 14.dp),
+        scale = TilePressedScale,
     ) {
-        leading()
-        Spacer(Modifier.width(16.dp))
-        Column(modifier = Modifier.weight(1f)) {
+        Column {
+            CoverImage(
+                coverArtId = album.coverArtId,
+                width = width,
+                modifier = Modifier.size(width),
+                shape = RoundedCornerShape(20.dp),
+            )
+            Spacer(Modifier.height(8.dp))
             Text(
-                text = title,
+                text = album.name,
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = subtitle,
+                text = album.artistName,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        trailing?.invoke(this)
     }
 }
+
+/**
+ * A row of a list: a leading element, two lines of text, and an optional element at the end.
+ * [container] is the colour of the row, for example for the song that plays now.
+ */
+@Composable
+fun ListRow(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    container: Color = Color.Unspecified,
+    onContainer: Color = MaterialTheme.colorScheme.onSurface,
+    onContainerVariant: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    leading: @Composable () -> Unit,
+    trailing: (@Composable RowScope.() -> Unit)? = null,
+) {
+    PressSurface(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        shapes = PressShapes(RowRadius, RowPressedRadius),
+        color = container,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = ScreenMargin, end = if (trailing == null) ScreenMargin else 8.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            leading()
+            Spacer(Modifier.width(16.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = onContainer,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = onContainerVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            trailing?.invoke(this)
+        }
+    }
+}
+
+/** The shape of a row of a list: a pill at rest. A press morphs it to a smaller radius. */
+val RowRadius = 28.dp
+val RowPressedRadius = 16.dp
 
 /** The size of the cover in a row of a list. */
 val RowCoverSize = 56.dp
@@ -292,8 +314,10 @@ fun SongListRow(
         title = song.title,
         subtitle = subtitle,
         onClick = onClick,
-        modifier = (if (current) modifier.clip(RoundedCornerShape(28.dp)).background(colors.primaryContainer) else modifier)
-            .nowPlayingState(nowPlaying.takeIf { current }),
+        modifier = modifier.nowPlayingState(nowPlaying.takeIf { current }),
+        container = if (current) colors.primaryContainer else Color.Unspecified,
+        onContainer = if (current) colors.onPrimaryContainer else colors.onSurface,
+        onContainerVariant = if (current) colors.onPrimaryContainer else colors.onSurfaceVariant,
         leading = { RowCover(song.coverArtId) },
         trailing = {
             Text(
@@ -313,51 +337,27 @@ fun SongMenu(song: SongRow, onGoToArtist: () -> Unit, modifier: Modifier = Modif
     var expanded by remember { mutableStateOf(false) }
     val actions = LocalPlaybackActions.current
     Box(modifier = modifier) {
-        IconButton(onClick = { expanded = true }) {
+        IconButton(onClick = { expanded = true }, shapes = IconButtonDefaults.shapes()) {
             Icon(
                 painterResource(R.drawable.ic_more_vert),
                 contentDescription = stringResource(R.string.action_more_options),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.song_play_next)) },
-                onClick = {
-                    expanded = false
-                    actions.playNext(listOf(song.id))
-                },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.song_add_to_queue)) },
-                onClick = {
-                    expanded = false
-                    actions.addToQueue(listOf(song.id))
-                },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.song_add_to_playlist)) },
-                onClick = {
-                    expanded = false
-                    actions.pickPlaylist(listOf(song.id))
-                },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(if (song.starred) R.string.song_unfavourite else R.string.song_favourite)) },
-                onClick = {
-                    expanded = false
-                    actions.setFavourite(MarkKind.SONG, song.id, !song.starred)
-                },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.song_go_to_artist)) },
-                enabled = song.artistId.isNotEmpty(),
-                onClick = {
-                    expanded = false
-                    onGoToArtist()
-                },
-            )
-        }
+        AppMenu(
+            expanded = expanded,
+            onDismiss = { expanded = false },
+            entries = listOf(
+                MenuEntry(stringResource(R.string.song_play_next), onClick = { actions.playNext(listOf(song.id)) }),
+                MenuEntry(stringResource(R.string.song_add_to_queue), onClick = { actions.addToQueue(listOf(song.id)) }),
+                MenuEntry(stringResource(R.string.song_add_to_playlist), onClick = { actions.pickPlaylist(listOf(song.id)) }),
+                MenuEntry(
+                    stringResource(if (song.starred) R.string.song_unfavourite else R.string.song_favourite),
+                    onClick = { actions.setFavourite(MarkKind.SONG, song.id, !song.starred) },
+                ),
+                MenuEntry(stringResource(R.string.song_go_to_artist), onClick = onGoToArtist, enabled = song.artistId.isNotEmpty()),
+            ),
+        )
     }
 }
 
@@ -383,7 +383,7 @@ fun ListMessage(text: String, modifier: Modifier = Modifier, actionLabel: String
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (actionLabel != null) {
-            TextButton(onClick = onAction) { Text(actionLabel) }
+            TextButton(onClick = onAction, shapes = ButtonDefaults.shapes()) { Text(actionLabel) }
         }
     }
 }

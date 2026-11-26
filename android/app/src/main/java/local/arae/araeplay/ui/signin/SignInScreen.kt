@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.araeplay.ui.signin
 
+import local.arae.araeplay.ui.common.PressShapes
+import local.arae.araeplay.ui.common.PressToggleSurface
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.IconButtonDefaults
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -20,7 +24,6 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
@@ -157,7 +160,7 @@ private fun SignInContent(
                 enabled = !state.busy,
                 textObfuscationMode = if (state.passwordVisible) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
                 trailingIcon = {
-                    IconButton(onClick = { onPasswordVisibleChange(!state.passwordVisible) }) {
+                    IconButton(onClick = { onPasswordVisibleChange(!state.passwordVisible) }, shapes = IconButtonDefaults.shapes()) {
                         Icon(
                             painter = painterResource(
                                 if (state.passwordVisible) R.drawable.ic_visibility_off else R.drawable.ic_visibility,
@@ -187,6 +190,7 @@ private fun SignInContent(
             }
             Button(
                 onClick = onSignIn,
+                shapes = ButtonDefaults.shapes(),
                 enabled = state.canSubmit,
                 modifier = Modifier.fillMaxWidth().height(56.dp),
             ) {
@@ -225,18 +229,19 @@ private fun PlainHttpCard(confirmed: Boolean, enabled: Boolean, onConfirmedChang
                     fontWeight = FontWeight.Bold,
                 )
                 Text(text = stringResource(R.string.plain_http_text), style = MaterialTheme.typography.bodyLarge)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.toggleable(
-                        value = confirmed,
-                        enabled = enabled,
-                        role = Role.Checkbox,
-                        onValueChange = onConfirmedChange,
-                    ),
+                PressToggleSurface(
+                    checked = confirmed,
+                    onCheckedChange = onConfirmedChange,
+                    role = Role.Checkbox,
+                    shapes = PressShapes(16.dp, 10.dp),
+                    enabled = enabled,
+                    contentAlignment = Alignment.CenterStart,
                 ) {
-                    Checkbox(checked = confirmed, onCheckedChange = null, enabled = enabled)
-                    Spacer(Modifier.width(8.dp))
-                    Text(text = stringResource(R.string.plain_http_confirm), style = MaterialTheme.typography.bodyLarge)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = confirmed, onCheckedChange = null, enabled = enabled)
+                        Spacer(Modifier.width(8.dp))
+                        Text(text = stringResource(R.string.plain_http_confirm), style = MaterialTheme.typography.bodyLarge)
+                    }
                 }
             }
         }

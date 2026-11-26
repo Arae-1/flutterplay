@@ -1,8 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.araeplay.ui.player
 
+import local.arae.araeplay.ui.common.rememberPressSource
+import local.arae.araeplay.ui.common.pressedKeyColor
+import local.arae.araeplay.ui.common.pressClickable
+import local.arae.araeplay.ui.common.SheetShape
+import local.arae.araeplay.ui.common.RowPressedRadius
+import local.arae.araeplay.ui.common.RowRadius
+import local.arae.araeplay.ui.common.PressToggleSurface
+import local.arae.araeplay.ui.common.PressSurface
+import local.arae.araeplay.ui.common.PressArea
+import local.arae.araeplay.ui.common.PressShapes
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,7 +21,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -57,6 +65,7 @@ fun OverflowSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = SheetShape,
         containerColor = colors.surfaceContainerLow,
         modifier = Modifier.testTag(OverflowTags.Sheet),
     ) {
@@ -89,18 +98,25 @@ fun OverflowSheet(
             SheetRow(icon = R.drawable.ic_star, label = stringResource(R.string.overflow_rating), onClick = null) {
                 Row {
                     for (star in 1..5) {
-                        Icon(
-                            painterResource(R.drawable.ic_star),
-                            contentDescription = stringResource(R.string.overflow_rating_star, star),
-                            tint = if (star <= row.rating) colors.primary else colors.outlineVariant,
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clickable(role = Role.Button) {
-                                    // A tap on the active star takes the rating away.
-                                    core.library.setRating(row.song.id, if (star == row.rating) 0 else star)
-                                }
-                                .padding(12.dp),
-                        )
+                        val source = rememberPressSource()
+                        val tint = if (star <= row.rating) colors.primary else colors.outlineVariant
+                        PressArea(
+                            source = source,
+                            hit = Modifier.size(48.dp).pressClickable(source) {
+                                // A tap on the active star takes the rating away.
+                                core.library.setRating(row.song.id, if (star == row.rating) 0 else star)
+                            },
+                            visual = Modifier.size(48.dp),
+                            shapes = PressShapes(24.dp, 14.dp),
+                            color = tint.copy(alpha = 0f),
+                            pressedColor = pressedKeyColor(tint),
+                        ) {
+                            Icon(
+                                painterResource(R.drawable.ic_star),
+                                contentDescription = stringResource(R.string.overflow_rating_star, star),
+                                tint = tint,
+                            )
+                        }
                     }
                 }
             }
@@ -148,27 +164,37 @@ private fun SheetRow(
     toggle: Toggle? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .then(
-                when {
-                    onClick == null -> Modifier
-                    toggle != null -> Modifier.toggleable(value = toggle.on, role = toggle.role, onValueChange = { onClick() })
-                    else -> Modifier.clickable(role = Role.Button, onClick = onClick)
-                },
-            ),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(24.dp),
-    ) {
-        Icon(painterResource(icon), contentDescription = null, tint = iconTint)
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f),
-        )
-        trailing?.invoke()
+    val row = @Composable {
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
+            Icon(painterResource(icon), contentDescription = null, tint = iconTint)
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            trailing?.invoke()
+        }
+    }
+    when {
+        onClick == null -> row()
+        toggle != null -> PressToggleSurface(
+            checked = toggle.on,
+            onCheckedChange = { onClick() },
+            role = toggle.role,
+            modifier = Modifier.fillMaxWidth(),
+            shapes = PressShapes(RowRadius, RowPressedRadius),
+            contentAlignment = Alignment.CenterStart,
+        ) { row() }
+        else -> PressSurface(
+            onClick = onClick,
+            modifier = Modifier.fillMaxWidth(),
+            shapes = PressShapes(RowRadius, RowPressedRadius),
+            contentAlignment = Alignment.CenterStart,
+        ) { row() }
     }
 }

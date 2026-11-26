@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.percentOffset
 import kotlinx.coroutines.flow.first
 import androidx.test.core.app.ActivityScenario
@@ -86,6 +87,12 @@ class ScreenshotsTest {
     fun screensDark() = shootScreens("dark")
 
     @Test
+    fun popupsLight() = shootPopups("light")
+
+    @Test
+    fun popupsDark() = shootPopups("dark")
+
+    @Test
     fun signInLight() = shootSignIn("light")
 
     @Test
@@ -118,6 +125,73 @@ class ScreenshotsTest {
             scenario?.close()
             core.library.queueClear()
         }
+    }
+
+    /** The menus, the sheet, and the dialog: the More menu, a song menu, the sort menu, the speed and sleep menus, the overflow sheet, and the new playlist dialog. */
+    private fun shootPopups(mode: String) {
+        val folder = folder()
+        setTheme(mode)
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        compose.waitUntil(WAIT_MS) { shown("Albums") }
+        val ids = (0 until 4).flatMap { album -> (0 until 3).map { song -> "s0-$album-$song" } }
+        core.library.playSongs(ids, 3u)
+        compose.waitUntil(WAIT_MS) { described("Pause") }
+        compose.onAllNodesWithContentDescription("More")[0].performClick()
+        compose.waitUntil(WAIT_MS) { shown("Playlists") }
+        shot(folder, "$mode-popup-more")
+        closePopup()
+
+        click("Artists")
+        compose.waitUntil(WAIT_MS) { shown("100 artists") }
+        compose.onAllNodesWithContentDescription("Sort")[0].performClick()
+        compose.waitUntil(WAIT_MS) { shown("Name") }
+        shot(folder, "$mode-popup-sort")
+        closePopup()
+        compose.onAllNodesWithContentDescription("Back")[0].performClick()
+        compose.waitUntil(WAIT_MS) { shown("Albums") }
+        click("Albums")
+        compose.waitUntil(WAIT_MS) { shown("1000 albums") }
+        click("Album 0000-0")
+        compose.waitUntil(WAIT_MS) { shown("Song 0000-0-00") }
+        compose.onAllNodesWithContentDescription("More options")[1].performClick()
+        compose.waitUntil(WAIT_MS) { shown("Play next") }
+        shot(folder, "$mode-popup-song")
+        closePopup()
+        compose.onAllNodesWithContentDescription("Play options")[0].performClick()
+        compose.waitUntil(WAIT_MS) { shown("Add to queue") }
+        shot(folder, "$mode-popup-split")
+        closePopup()
+
+        compose.onNodeWithTag(PILL_TAG).performTouchInput { click(percentOffset(0.35f, 0.5f)) }
+        compose.waitUntil(WAIT_MS) { tagged(PlayerTags.Screen) }
+        compose.onAllNodes(hasText("x", substring = true) and hasText("1.0", substring = true))[0].performClick()
+        compose.waitUntil(WAIT_MS) { shown("2.0x") }
+        shot(folder, "$mode-popup-speed")
+        closePopup()
+        // The chip of the sleep timer lies behind the right edge of the row.
+        compose.onAllNodesWithText("Phone")[0].performTouchInput { swipeLeft() }
+        compose.waitForIdle()
+        compose.onAllNodesWithText("Sleep off")[0].performClick()
+        compose.waitUntil(WAIT_MS) { shown("End of song") }
+        shot(folder, "$mode-popup-sleep")
+        closePopup()
+        compose.onAllNodesWithContentDescription("More options")[0].performClick()
+        compose.waitUntil(WAIT_MS) { shown("Rating") }
+        compose.waitForIdle()
+        shot(folder, "$mode-popup-sheet")
+        compose.onAllNodesWithText("Add to playlist")[0].performClick()
+        compose.waitUntil(WAIT_MS) { shown("New playlist") }
+        compose.waitForIdle()
+        shot(folder, "$mode-popup-picker")
+        click("New playlist")
+        compose.waitUntil(WAIT_MS) { shown("Create") }
+        shot(folder, "$mode-popup-dialog")
+    }
+
+    private fun closePopup() {
+        instrumentation().uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        Thread.sleep(SETTLE_MS)
+        compose.waitForIdle()
     }
 
     private fun shootSignIn(mode: String) {

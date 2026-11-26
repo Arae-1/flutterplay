@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.araeplay.ui.detail
 
+import androidx.compose.material3.IconButtonDefaults
+import local.arae.araeplay.ui.common.MenuEntry
+import local.arae.araeplay.ui.common.AppMenu
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -12,7 +14,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -122,13 +123,13 @@ fun PlaylistDetailScreen(
 private fun PlaylistMenu() {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { expanded = true }) {
+        IconButton(onClick = { expanded = true }, shapes = IconButtonDefaults.shapes()) {
             Icon(painterResource(R.drawable.ic_more_vert), contentDescription = stringResource(R.string.action_more_options))
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            for (label in listOf(R.string.playlist_rename, R.string.playlist_delete)) {
-                DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = { expanded = false })
-            }
-        }
+        AppMenu(
+            expanded = expanded,
+            onDismiss = { expanded = false },
+            entries = listOf(R.string.playlist_rename, R.string.playlist_delete).map { MenuEntry(stringResource(it), onClick = {}) },
+        )
     }
 }
