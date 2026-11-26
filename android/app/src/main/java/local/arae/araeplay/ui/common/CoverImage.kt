@@ -22,6 +22,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import kotlin.math.roundToInt
+import coil3.request.crossfade
+import coil3.compose.useExistingImageAsPlaceholder
+import coil3.annotation.ExperimentalCoilApi
+import android.provider.Settings
+import android.content.Context
 import local.arae.araeplay.R
 import local.arae.araeplay.core.SessionView
 
@@ -48,6 +54,7 @@ fun SessionView?.coverServerKey(): String = "${this?.serverUrl}|${this?.userName
  * A cover. The image has the server size that fits [width] (the displayed width), so the app does not load more pixels than it shows.
  * The caller sets the size of the box with [modifier]. A note shows until the image arrives, and for a cover that does not load.
  */
+@OptIn(ExperimentalCoilApi::class)
 @Composable
 fun CoverImage(
     coverArtId: String,
@@ -74,6 +81,10 @@ fun CoverImage(
                     .data(source.url(coverArtId, sizePx))
                     .memoryCacheKey(key)
                     .diskCacheKey(key)
+                    // A new cover fades in over the cover on the screen (a new song, or a list that loads). Coil measures the time by
+                    // itself, so the duration follows the animation scale of the system: scale 0 gives no fade.
+                    .crossfade((CROSSFADE_MS * animatorScale(context)).roundToInt())
+                    .useExistingImageAsPlaceholder(true)
                     .build()
             }
             AsyncImage(
@@ -85,6 +96,12 @@ fun CoverImage(
         }
     }
 }
+
+private const val CROSSFADE_MS = 300
+
+/** The animation scale of the system (Settings, Developer options). Compose animations follow it, so the code that Coil runs follows it too. */
+private fun animatorScale(context: Context): Float =
+    Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
 
 /** The corner of a cover in a row (ANDROID_DESIGN.md, section 7.4). */
 val CoverShape = RoundedCornerShape(12.dp)

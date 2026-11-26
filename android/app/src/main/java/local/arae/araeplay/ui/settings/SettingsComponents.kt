@@ -15,6 +15,9 @@ import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.material3.IconButtonDefaults
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -264,7 +267,12 @@ private fun <T> OrderRow(
     val colors = MaterialTheme.colorScheme
     val moveUp = stringResource(R.string.action_move_up)
     val moveDown = stringResource(R.string.action_move_down)
-    var offset by remember { mutableFloatStateOf(0f) }
+    // The finger moves the row ([drag]). The list has no placement animation, so the row jumps to its new place at the drop and
+    // [settle] starts at the distance that is left between the finger and the new place, then returns to 0 with a spring.
+    var drag by remember { mutableFloatStateOf(0f) }
+    val settle = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val settleSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     val dropped by rememberUpdatedState(onDropped)
     var dragging by remember { mutableStateOf(false) }
     val handleSource = rememberPressSource()
@@ -274,7 +282,7 @@ private fun <T> OrderRow(
             .fillMaxWidth()
             .height(OrderRowHeight + 8.dp)
             .zIndex(if (dragging) 1f else 0f)
-            .graphicsLayer { translationY = offset }
+            .graphicsLayer { translationY = drag + settle.value }
             .background(if (dragging) colors.surfaceContainerHigh else Color.Transparent)
             .padding(start = 16.dp, end = ScreenMargin),
         verticalAlignment = Alignment.CenterVertically,
@@ -299,19 +307,29 @@ private fun <T> OrderRow(
                         },
                         onDragEnd = {
                             handlePress.end()
-                            val rows = (offset / (OrderRowHeight + 8.dp).toPx()).roundToInt()
-                            offset = 0f
+                            val step = (OrderRowHeight + 8.dp).toPx()
+                            val rows = (drag / step).roundToInt()
+                            val rest = drag - rows * step
+                            scope.launch {
+                                settle.snapTo(rest)
+                                drag = 0f
+                                settle.animateTo(0f, settleSpec)
+                            }
                             dragging = false
                             if (rows != 0) dropped(rows)
                         },
                         onDragCancel = {
                             handlePress.cancel()
-                            offset = 0f
+                            scope.launch {
+                                settle.snapTo(drag)
+                                drag = 0f
+                                settle.animateTo(0f, settleSpec)
+                            }
                             dragging = false
                         },
                         onDrag = { change, amount ->
                             change.consume()
-                            offset += amount.y
+                            drag += amount.y
                         },
                     )
                 },

@@ -541,6 +541,73 @@ Popups (Compose Material3 1.5.0, names checked in the sources `Menu.kt`, `MenuDe
 - The dialogs (new playlist, sign out, colour) use `AlertDialog` with the default shape (`AlertDialogDefaults.shape`, 28 dp, the Expressive value) and
   buttons with `ButtonDefaults.shapes()`.
 
+### 9.2 Motion (decided after the motion round)
+
+The motion scheme of the app is Material 3 Expressive. `AppMotionScheme` (`ui/theme/Motion.kt`) is `MotionScheme.expressive()`.
+`AraeplayTheme` passes it to `MaterialExpressiveTheme` explicitly. (`MaterialExpressiveTheme` uses the expressive scheme without the
+argument, but only at the top of a tree. The app sets it, so the tree does not depend on that rule.) The sources of Material3 1.5.0 give the springs:
+spatial specs are `fast` (damping 0.6, stiffness 800), `default` (0.8, 380) and `slow` (0.8, 200). Effects specs are `fast` (1.0, 3800),
+`default` (1.0, 1600) and `slow` (1.0, 800). A spatial spec can overshoot, an effects spec cannot.
+
+Rule: a position, a size, a scale, or a shape uses a spatial spec. A colour or an alpha uses an effects spec. Code that needs a spec reads
+`MaterialTheme.motionScheme`. The code of the app has no `tween` and no default spring of Compose, with the exceptions in the last list below. One more default remains: the `AnimatedContent` of the player panel and of `SwappedIcon` keep the default `SizeTransform` of Compose (a spring). It has no visible effect, because the content has the same size in both states.
+
+| Motion | Where | Spec |
+|---|---|---|
+| Press feedback (shape, scale, container) | `PressFeedback.kt` (section 9.1) | `fastSpatialSpec` for the shape and the scale, `fastEffectsSpec` for the colour |
+| Screen opens above a screen | `NavTransitions.forward` | `defaultSpatialSpec` (slide by a quarter of the width), `defaultEffectsSpec` (alpha). The screen below slides by a sixth of the width |
+| Screen closes (a button) | `NavTransitions.back` | the same specs in the other direction |
+| Change between two tabs | `NavTransitions.forward` and `back` (the entries of the tabs have the metadata `TabMetadata`) | `defaultSpatialSpec` (scale from 0.92), `defaultEffectsSpec` (fade in), `fastEffectsSpec` (fade out). Peers have no direction |
+| Back gesture on a screen | `NavTransitions.predictiveBack` | The screen follows the finger: it scales to 0.9 and slides out. No fade. See the exceptions |
+| Round corner of a leaving screen | `ScreenFrame` (decorator of every entry) | `fastSpatialSpec` (0 to 28 dp) |
+| Bottom bar and pill hide and show | `AraeplayApp` | `defaultSpatialSpec` (slide), the pill also scales from 0.9 |
+| Active tab: indicator, width of the slots | `BottomBar` | `defaultSpatialSpec`. One indicator sits behind the slots. Its place and its width are the mean of the slot rectangles, weighted by the active share of each slot, so it slides and changes its width with the overshoot of the spring |
+| Label and icon colour of a tab | `BottomBar` | the same spring (the share of the label is the active share) |
+| A slot that enters the bar later | `BottomBar` (`rememberPresence`) | `defaultSpatialSpec` (the weight grows from 0) |
+| Player layer opens and closes | `PlayerLayer` | `defaultSpatialSpec` for the fraction of the container (bounds of the pill to the display, corner 20 dp to 0, colour of the pill to `surface`). The content shows between 20 and 60 percent of the fraction |
+| Back gesture on the player | `PlayerLayer` | The finger sets the scale (down to 0.88 around the pill) and the corner (up to 40 dp). A cancel moves the layer back with `defaultSpatialSpec`. A commit closes the layer into the pill |
+| Queue panel of the player (expand and collapse) | `PlayerScreen` (`AnimatedContent`) | `defaultSpatialSpec` (scale from 0.94), `defaultEffectsSpec` and `fastEffectsSpec` (alpha). A back gesture shrinks the panel (down to 0.92) |
+| Items of a lazy list (insert, remove, move) | `itemMotion()` in `ListMotion.kt` | `defaultSpatialSpec` (place), `defaultEffectsSpec` (fade in), `fastEffectsSpec` (fade out) |
+| Drop of a dragged row (Queue, Settings lists) | `UpNextRow`, `SettingsComponents` | `defaultSpatialSpec` |
+| Play and pause icon | `PlayPauseIcon` | `fastSpatialSpec`: the triangle splits into two bars |
+| Heart | `AnimatedHeart` | `fastSpatialSpec`: the filled heart grows from the centre |
+| Shuffle and repeat keys | `QuietKey` | `fastSpatialSpec` (shape from the circle to a rounded square), `fastEffectsSpec` (container and icon colour). The icon swap of repeat uses `SwappedIcon` (`fastSpatialSpec` and `fastEffectsSpec`) |
+| Thumb of the progress line | `SeekBar` | `fastSpatialSpec` (the width goes from 4 dp to 2 dp while the finger drags) |
+| Wave of the progress line | `LinearWavyProgressIndicator` | The component animates its amplitude by itself (a `tween` inside Material3), so the wave flattens when the song pauses |
+| Colours of the theme | `animateColorScheme` (`AraeplayTheme.kt`) and `ColorScheme.lerp` | `ThemeColorSpec` (see the exceptions) |
+| Cover image | `CoverImage` | The crossfade of Coil, 300 ms times the animation scale of the system (see the exceptions) |
+| Loading | `LoadingIndicator` (lists, the button of the sign-in screen) | The component |
+| Menus | `DropdownMenuPopup` | Material3: `FastSpatial` (scale) and `FastEffects` (alpha) |
+| Bottom sheets | `ModalBottomSheet` | Material3: the scrim uses `DefaultEffects`. The sheet settles with a `tween` of 300 ms (`BottomSheetAnimationSpec` in `SheetDefaults.kt`, a comment there says that this stops the overshoot of springs). The app cannot change it |
+| Dialogs | `AlertDialog` | Material3 has no enter or exit animation for the dialog (the window of the system shows it) |
+
+The animation scale of the system (`Settings.Global.ANIMATOR_DURATION_SCALE`): the Compose animations read it. With the scale 0 a spring ends at once.
+The one code that does not read it by itself is the crossfade of Coil (it measures time on its own): `CoverImage` multiplies its duration by the
+scale, so the scale 0 gives no fade. The test `ThemeFadeTest` steps the clock of the composition, so it does not depend on the scale.
+
+Exceptions to the rule (each has a reason):
+
+- The colour of the theme (`ThemeColorSpec`): a spring with damping 1.0 like the effects specs and the stiffness 100. The effects specs of the
+  motion scheme (1600 and 800) end within 0.2 s, which reads as a switch and not as a fade. A cross-fade of the whole scheme from one album to the next
+  needs about 0.5 s. `defaultEffectsSpec` is not used here for this reason.
+- The back gesture on a screen: Navigation 3 moves the transition with the finger (it seeks the transition by the progress of the gesture). The
+  specs of `predictiveBack` only give the curve of the move. A spring would move the screen too far at the start of the gesture, so the slide uses an
+  ease (progress squared) and the scale is linear. These two use `tween` with an easing, and the duration (300 ms) only scales the time that
+  Navigation 3 needs for the end. The end itself (after the finger lifts) is a `tween` of the remaining time in `NavDisplay` (1.2.2). The app cannot
+  change it.
+- Wave, sheet, and dialog: see the table (Material3 code).
+
+Checks: `ThemeFadeTest` (the colours go through the middle frames), `ColorSchemeLerpTest` (every role of the scheme moves), `SeekTest` (a seek never shows the
+old position again), `PressSurfaceClipTest`. The stage for screenshots in the middle of a motion is `MotionStageTest` (MOBILE_TESTING.md, "Motion screenshots").
+
+The seek of the progress line: `CoreSession.seek` starts a `SeekHold` (`data/SeekHold.kt`). The hold keeps the target as the shown position until a sample is
+within 250 ms of the target or 1.5 s have passed. Before the fix, the line showed the position of the player again when the finger lifted, and the player
+still reported the old position (the core also moves the old sample forward), so the line went back for a moment.
+
+Clip of a press surface: `PressSurface` and the other surfaces of the family draw their container in the shape but do not clip their content
+(`PressFeedback(clipContent = false)`). A card whose text sits at the left edge of the last line was cut by the round corner of the clip (the first letter of the
+artist line of an album card). `PressFeedback` itself (pill, keys) still clips, because a key has no content at the corners.
+
 ## 10. Build and run (only on the remote builder)
 
 Never build on the laptop. Use `/home/nova/araeplay-build-lxc/remote-build-cat.sh` (see its header):

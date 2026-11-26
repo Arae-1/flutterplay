@@ -67,7 +67,6 @@ class AccessibilityTest {
         InstrumentationRegistry.getInstrumentation().let {
             it.uiAutomation.grantRuntimePermission(it.targetContext.packageName, "android.permission.POST_NOTIFICATIONS")
         }
-        FakeServerSession.control("""{"recentAlbumIds":["al0-0","al0-1"],"frequentAlbumIds":["al1-0"],"starredIds":["s0-0-0","al0-0"]}""")
     }
 
     @After
@@ -103,7 +102,7 @@ class AccessibilityTest {
 
     @Test
     fun theScreensOfTheAppPass() {
-        FakeServerSession.signInAndSync()
+        FakeServerSession.signInAndSync(SERVER_STATE)
         scenario = ActivityScenario.launch(MainActivity::class.java)
         waitForText("Albums")
         check("home")
@@ -180,7 +179,7 @@ class AccessibilityTest {
     /** Lists, detail screens, menus, dialogs, and the sheet of the playlist picker that the first test does not reach. */
     @Test
     fun theOtherScreensAndMenusPass() {
-        FakeServerSession.signInAndSync()
+        FakeServerSession.signInAndSync(SERVER_STATE)
         scenario = ActivityScenario.launch(MainActivity::class.java)
         waitForText("Albums")
 
@@ -352,6 +351,8 @@ class AccessibilityTest {
     }
 
     private companion object {
+        /** The server state that the screens of the test need: Home shows two lists and the Favourites have items. */
+        const val SERVER_STATE = """{"recentAlbumIds":["al0-0","al0-1"],"frequentAlbumIds":["al1-0"],"starredIds":["s0-0-0","al0-0"]}"""
         const val WAIT_MS = 60_000L
         const val MAX_LINES = 40
         const val SETTLE_MS = 700L

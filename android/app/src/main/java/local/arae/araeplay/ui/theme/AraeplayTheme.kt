@@ -7,7 +7,10 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.animation.core.animate
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
@@ -47,7 +50,7 @@ fun AraeplayTheme(settings: ThemeSettings, content: @Composable () -> Unit) {
         ThemeMode.Dark -> true
     }
     val context = LocalContext.current
-    val colorScheme = rememberColorScheme(context, settings.source, dark, settings.pureBlack)
+    val colorScheme = animateColorScheme(rememberColorScheme(context, settings.source, dark, settings.pureBlack))
     val view = LocalView.current
     SideEffect {
         val window = (view.context as? Activity)?.window ?: return@SideEffect
@@ -56,8 +59,24 @@ fun AraeplayTheme(settings: ThemeSettings, content: @Composable () -> Unit) {
         controls.isAppearanceLightNavigationBars = !dark
     }
     CompositionLocalProvider(LocalDarkTheme provides dark) {
-        MaterialExpressiveTheme(colorScheme = colorScheme, content = content)
+        MaterialExpressiveTheme(colorScheme = colorScheme, motionScheme = AppMotionScheme, content = content)
     }
+}
+
+/**
+ * The scheme that the screen shows for [target]. A new target does not switch: the colours move from the scheme on the screen to
+ * [target] with [ThemeColorSpec]. A target that arrives during a move starts from the colours of that moment. The first scheme shows at once.
+ */
+@Composable
+private fun animateColorScheme(target: ColorScheme): ColorScheme {
+    val shown = remember { mutableStateOf(target) }
+    LaunchedEffect(target) {
+        val start = shown.value
+        if (start == target) return@LaunchedEffect
+        animate(0f, 1f, animationSpec = ThemeColorSpec) { fraction, _ -> shown.value = start.lerp(target, fraction) }
+        shown.value = target
+    }
+    return shown.value
 }
 
 /**

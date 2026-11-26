@@ -5,6 +5,10 @@ import local.arae.araeplay.ui.common.PressShapes
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import local.arae.araeplay.ui.common.AnimatedHeart
+import local.arae.araeplay.ui.common.PlayPauseIcon
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -203,19 +207,19 @@ private fun Key(
 private fun FavouriteKey(favourite: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val source = rememberPressSource()
+    val label = stringResource(R.string.action_favourite)
     PressArea(
         source = source,
-        hit = Modifier.size(KeyHitWidth).pressToggleable(source, value = favourite, role = Role.Checkbox, onValueChange = { onClick() }),
+        hit = Modifier
+            .size(KeyHitWidth)
+            .pressToggleable(source, value = favourite, role = Role.Checkbox, onValueChange = { onClick() })
+            .semantics { contentDescription = label },
         visual = Modifier.size(IconKeySize),
         shapes = PressShapes(IconKeyRadius, IconKeyPressedRadius),
         color = colors.onSurface.copy(alpha = 0f),
         pressedColor = pressedKeyColor(colors.onSurface),
     ) {
-        Icon(
-            painterResource(if (favourite) R.drawable.ic_favorite else R.drawable.ic_favorite_outline),
-            contentDescription = stringResource(R.string.action_favourite),
-            tint = if (favourite) colors.primary else colors.onSurface,
-        )
+        AnimatedHeart(favourite = favourite, tint = if (favourite) colors.primary else colors.onSurface)
     }
 }
 
@@ -226,16 +230,12 @@ private fun PlayKey(playing: Boolean, onClick: () -> Unit) {
     val source = rememberPressSource()
     PressArea(
         source = source,
-        hit = Modifier.size(KeyHitWidth).pressClickable(source, onClick = onClick),
+        hit = Modifier.size(KeyHitWidth).pressClickable(source, onClick = onClick).semantics { contentDescription = description },
         visual = Modifier.size(PlayKeySize),
         shapes = PressShapes(PlayKeyRadius, PlayKeyPressedRadius),
         color = colors.primary,
         pressedColor = colors.primary,
     ) {
-        Icon(
-            painter = painterResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play_arrow),
-            contentDescription = description,
-            tint = colors.onPrimary,
-        )
+        PlayPauseIcon(playing = playing, tint = colors.onPrimary)
     }
 }

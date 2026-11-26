@@ -2,6 +2,17 @@
 package local.arae.araeplay
 
 import androidx.compose.animation.AnimatedVisibility
+import local.arae.araeplay.ui.player.PlayerLayer
+import local.arae.araeplay.navigation.TabMetadata
+import local.arae.araeplay.navigation.ScreenFrame
+import local.arae.araeplay.navigation.NavTransitions
+import local.arae.araeplay.core.QueueRow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.runtime.derivedStateOf
@@ -19,7 +30,6 @@ import local.arae.araeplay.ui.player.PillSong
 import local.arae.araeplay.ui.player.PlaybackActions
 import local.arae.araeplay.ui.player.rememberNotificationPermission
 import local.arae.araeplay.ui.player.PlaybackFacts
-import local.arae.araeplay.ui.player.PlayerScreen
 import local.arae.araeplay.ui.player.PlaylistPicker
 import local.arae.araeplay.ui.player.QueueScreen
 import local.arae.araeplay.ui.player.rememberPositionMs
@@ -95,6 +105,9 @@ import local.arae.araeplay.ui.search.SearchViewModel
 /** The space under the last row of a list that the pill covers (ANDROID_DESIGN.md, section 4). */
 private val PillClearance = 66.dp
 
+/** The scale at which the pill starts and ends when it appears and disappears. */
+private const val PillEnterScale = 0.9f
+
 /** The ViewModel of a screen. The factory gets the core. The entry of the back stack owns the ViewModel. */
 @Composable
 private inline fun <reified VM : ViewModel> coreViewModel(crossinline create: (CoreSession) -> VM): VM {
@@ -134,7 +147,13 @@ fun AraeplayApp() {
             )
         }
     }
+    val motion = MaterialTheme.motionScheme
+    val transitions = remember(motion) { NavTransitions(motion) }
     var playerOpen by rememberSaveable { mutableStateOf(false) }
+    var pillBounds by remember { mutableStateOf<Rect?>(null) }
+    // The pill keeps its last song while it leaves, so the exit has something to show.
+    var lastRow by remember { mutableStateOf<QueueRow?>(null) }
+    LaunchedEffect(currentRow) { currentRow?.let { lastRow = it } }
     var picking by remember { mutableStateOf<List<String>?>(null) }
     val beforePlayback = rememberNotificationPermission()
     val actions = remember(core, scope, beforePlayback) { PlaybackActions(core, scope, beforePlayback) { picking = it } }
@@ -159,9 +178,13 @@ fun AraeplayApp() {
                 entryDecorators = listOf(
                     rememberSaveableStateHolderNavEntryDecorator(),
                     rememberViewModelStoreNavEntryDecorator(),
+                    ScreenFrame,
                 ),
+                transitionSpec = transitions.forward,
+                popTransitionSpec = transitions.back,
+                predictivePopTransitionSpec = transitions.predictiveBack,
                 entryProvider = entryProvider<NavKey> {
-                    entry<Destination.Home> {
+                    entry<Destination.Home>(metadata = TabMetadata) {
                         HomeScreen(
                             model = coreViewModel { HomeViewModel(it) },
                             onOpen = open,
@@ -170,7 +193,7 @@ fun AraeplayApp() {
                             onAlbum = openAlbum,
                         )
                     }
-                    entry<Destination.Library> {
+                    entry<Destination.Library>(metadata = TabMetadata) {
                         LibraryScreen(
                             model = coreViewModel { LibraryViewModel(it) },
                             onOpen = open,
@@ -179,7 +202,7 @@ fun AraeplayApp() {
                             onAlbum = openAlbum,
                         )
                     }
-                    entry<Destination.Search> {
+                    entry<Destination.Search>(metadata = TabMetadata) {
                         SearchScreen(
                             model = coreViewModel { SearchViewModel(it) },
                             onBack = back,
@@ -188,8 +211,8 @@ fun AraeplayApp() {
                             onSong = { song -> actions.playSongs(listOf(song.id), 0) },
                         )
                     }
-                    entry<Destination.Queue> { QueueScreen(core) }
-                    entry<Destination.Settings> {
+                    entry<Destination.Queue>(metadata = TabMetadata) { QueueScreen(core) }
+                    entry<Destination.Settings>(metadata = TabMetadata) {
                         SettingsRoot(onBack = back, onOpen = { page -> open(Destination.SettingsDetail(page)) })
                     }
                     entry<Destination.SettingsDetail> { key ->
@@ -200,7 +223,7 @@ fun AraeplayApp() {
                             onBack = back,
                         )
                     }
-                    entry<Destination.Playlists> {
+                    entry<Destination.Playlists>(metadata = TabMetadata) {
                         PlaylistsScreen(
                             model = coreViewModel { core ->
                                 LibraryListViewModel(core, SortScope.PLAYLISTS) { filter, offset, limit ->
@@ -211,7 +234,7 @@ fun AraeplayApp() {
                             onPlaylist = { open(Destination.PlaylistDetail(it)) },
                         )
                     }
-                    entry<Destination.Favourites> {
+                    entry<Destination.Favourites>(metadata = TabMetadata) {
                         FavouritesScreen(
                             model = coreViewModel { FavouritesViewModel(it) },
                             onBack = back,
@@ -300,25 +323,38 @@ fun AraeplayApp() {
                 },
             )
         }
-        if (current.showsBar) {
-            Column(modifier = Modifier.align(Alignment.BottomCenter)) {
-                currentRow?.let { row ->
-                    NowPlayingPill(
-                        song = PillSong(row.song.title, row.song.artistName, row.song.coverArtId, row.song.starred),
-                        playing = facts.playing,
-                        progress = {
-                            val duration = playerState.value?.durationMs ?: 0L
-                            if (duration > 0) position.value.toFloat() / duration else 0f
-                        },
-                        onOpen = { playerOpen = true },
-                        onPrevious = { core.library.previous() },
-                        onPlayPause = { core.library.togglePlayPause() },
-                        onNext = { core.library.next() },
-                        onFavourite = { actions.setFavourite(MarkKind.SONG, row.song.id, !row.song.starred) },
-                        modifier = Modifier.padding(horizontal = 8.dp),
-                        showProgressFill = settings.progressFill,
-                    )
-                    Spacer(Modifier.height(8.dp))
+        AnimatedVisibility(
+            visible = current.showsBar,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = slideInVertically(motion.defaultSpatialSpec()) { it },
+            exit = slideOutVertically(motion.defaultSpatialSpec()) { it },
+        ) {
+            Column {
+                AnimatedVisibility(
+                    visible = currentRow != null,
+                    enter = slideInVertically(motion.defaultSpatialSpec()) { it } + scaleIn(motion.defaultSpatialSpec(), initialScale = PillEnterScale),
+                    exit = slideOutVertically(motion.defaultSpatialSpec()) { it } + scaleOut(motion.defaultSpatialSpec(), targetScale = PillEnterScale),
+                ) {
+                    (currentRow ?: lastRow)?.let { row ->
+                        Column {
+                            NowPlayingPill(
+                                song = PillSong(row.song.title, row.song.artistName, row.song.coverArtId, row.song.starred),
+                                playing = facts.playing,
+                                progress = {
+                                    val duration = playerState.value?.durationMs ?: 0L
+                                    if (duration > 0) position.value.toFloat() / duration else 0f
+                                },
+                                onOpen = { playerOpen = true },
+                                onPrevious = { core.library.previous() },
+                                onPlayPause = { core.library.togglePlayPause() },
+                                onNext = { core.library.next() },
+                                onFavourite = { actions.setFavourite(MarkKind.SONG, row.song.id, !row.song.starred) },
+                                modifier = Modifier.padding(horizontal = 8.dp).onGloballyPositioned { pillBounds = it.boundsInRoot() },
+                                showProgressFill = settings.progressFill,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                        }
+                    }
                 }
                 BottomBar(
                     tabs = barTabs,
@@ -329,19 +365,15 @@ fun AraeplayApp() {
                 Spacer(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).navigationBarsPadding())
             }
         }
-        AnimatedVisibility(
-            visible = playerOpen && currentRow != null,
-            enter = slideInVertically { it },
-            exit = slideOutVertically { it },
-        ) {
-            PlayerScreen(
-                core = core,
-                onClose = { playerOpen = false },
-                onAlbum = openAlbum,
-                onArtist = openArtist,
-                onPickPlaylist = { picking = it },
-            )
-        }
+        PlayerLayer(
+            open = playerOpen && currentRow != null,
+            core = core,
+            pillBounds = { if (current.showsBar) pillBounds else null },
+            onClose = { playerOpen = false },
+            onAlbum = openAlbum,
+            onArtist = openArtist,
+            onPickPlaylist = { picking = it },
+        )
         picking?.let { songIds -> PlaylistPicker(core, songIds) { picking = null } }
     }
   }

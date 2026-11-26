@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
@@ -85,6 +88,7 @@ fun QueueScreen(core: CoreSession) {
     val upNext = remember(queue, upNextIds, currentId) { orderedUpNext(queue, upNextIds, currentId) }
     var saving by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
 
     LazyColumn(
         contentPadding = bottomListPadding(),
@@ -167,6 +171,11 @@ fun QueueScreen(core: CoreSession) {
             item(key = "next-title") { SectionTitle(stringResource(R.string.queue_up_next)) }
             itemsIndexed(upNext, key = { _, row -> row.entryId.toLong() }) { index, row ->
                 UpNextRow(
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = motion.defaultEffectsSpec(),
+                        placementSpec = motion.defaultSpatialSpec(),
+                        fadeOutSpec = motion.fastEffectsSpec(),
+                    ),
                     row = row,
                     index = index,
                     count = upNext.size,
@@ -256,20 +265,33 @@ private fun Modifier.clip28(): Modifier = this.then(Modifier.clip(RoundedCornerS
 
 /** A song of "Up next": the handle, the cover, the text, the length, and the remove button. [onDropped] gets the rows that the handle moved. */
 @Composable
-private fun UpNextRow(row: QueueRow, index: Int, count: Int, onPlay: () -> Unit, onRemove: () -> Unit, onDropped: (Int) -> Unit) {
+private fun UpNextRow(
+    row: QueueRow,
+    index: Int,
+    count: Int,
+    onPlay: () -> Unit,
+    onRemove: () -> Unit,
+    onDropped: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val colors = MaterialTheme.colorScheme
     val moveUp = stringResource(R.string.action_move_up)
     val moveDown = stringResource(R.string.action_move_down)
-    var offset by remember { mutableFloatStateOf(0f) }
+    // The finger moves the row ([drag]). After the drop the row settles with a spring ([settle]). The placement of the list moves the
+    // row to its new place at the same time, so [settle] starts at the distance that the finger moved.
+    var drag by remember { mutableFloatStateOf(0f) }
+    val settle = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val settleSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     val dropped by rememberUpdatedState(onDropped)
     val handleSource = rememberPressSource()
     val handlePress = rememberDragPress(handleSource)
     PressSurface(
         onClick = onPlay,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .height(UpNextRowHeight)
-            .graphicsLayer { translationY = offset }
+            .graphicsLayer { translationY = drag + settle.value }
             .semantics {
                 // The drag handle needs a touch gesture. A screen reader moves the song with these actions.
                 customActions = buildList {
@@ -294,17 +316,25 @@ private fun UpNextRow(row: QueueRow, index: Int, count: Int, onPlay: () -> Unit,
                             onDragStart = { handlePress.start(it) },
                             onDragEnd = {
                                 handlePress.end()
-                                val rows = (offset / UpNextRowHeight.toPx()).roundToInt()
-                                offset = 0f
+                                val rows = (drag / UpNextRowHeight.toPx()).roundToInt()
+                                scope.launch {
+                                    settle.snapTo(drag)
+                                    drag = 0f
+                                    settle.animateTo(0f, settleSpec)
+                                }
                                 if (rows != 0) dropped(rows)
                             },
                             onDragCancel = {
                                 handlePress.cancel()
-                                offset = 0f
+                                scope.launch {
+                                    settle.snapTo(drag)
+                                    drag = 0f
+                                    settle.animateTo(0f, settleSpec)
+                                }
                             },
                             onDrag = { change, amount ->
                                 change.consume()
-                                offset += amount.y
+                                drag += amount.y
                             },
                         )
                     },

@@ -1,14 +1,30 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.araeplay.ui.player
 
+import local.arae.araeplay.ui.common.itemMotion
 import androidx.compose.foundation.shape.CircleShape
 import local.arae.araeplay.ui.common.PressShapes
 import kotlin.math.abs
 import local.arae.araeplay.ui.common.MenuEntry
 import local.arae.araeplay.ui.common.AppMenu
 import local.arae.araeplay.ui.common.nowPlayingState
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import local.arae.araeplay.data.SeekHold
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import local.arae.araeplay.ui.common.AnimatedHeart
+import local.arae.araeplay.ui.common.PlayPauseIcon
+import local.arae.araeplay.ui.common.SwappedIcon
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -80,7 +96,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlin.coroutines.cancellation.CancellationException
 import local.arae.araeplay.R
 import local.arae.araeplay.core.MarkKind
 import local.arae.araeplay.core.QueueRow
@@ -107,6 +122,7 @@ object PlayerTags {
     const val Screen = "player"
     const val Play = "player-play"
     const val Queue = "player-queue-list"
+    const val Seek = "player-seek"
 }
 
 private val SideMargin = 20.dp
@@ -125,6 +141,8 @@ private val ChipPressedRadius = 6.dp
 private const val ChipPressedScale = 0.96f
 private val PlayKeyPressedRadius = 24.dp
 private val QuietKeyPressedRadius = 16.dp
+private val CheckedKeyRadius = 18.dp
+private const val CheckedKeyAlpha = 0.16f
 private val RoundKeyPressedRadius = 20.dp
 private val QueueRowRadius = 24.dp
 private val QueueRowPressedRadius = 14.dp
@@ -132,20 +150,31 @@ private const val LinkPressedScale = 0.96f
 
 /** The height of the touch area of the progress line. The line itself is 30 dp high (ANDROID_DESIGN.md, section 4). */
 private val SeekTouchHeight = 48.dp
+private val ThumbWidth = 4.dp
+private val ThumbDraggedWidth = 2.dp
+private val ThumbHeight = 24.dp
+/** The gap between the played part and the track. The handle sits in it, with 2 dp of space on each side. */
+private val ThumbGap = 8.dp
 
-/** How far the layer shrinks and moves down while the back gesture runs, at full progress. */
-private const val BackScaleDrop = 0.1f
-private const val BackShift = 0.05f
+/** How far the expanded panel shrinks while the back gesture runs, at full progress. */
+private const val PanelBackScaleDrop = 0.08f
+
+/** The scale at which the panel starts when the queue opens or closes. */
+private const val ExpandScale = 0.94f
 private val Speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
 private val SleepMinutes = listOf(15, 30, 45, 60, 90)
 
 /**
  * The full-screen player (ANDROID_DESIGN.md, section 7.8). It is a layer over the app, not a destination.
- * The panel has two states: normal, and expanded with the queue list.
+ * The panel has two states: normal, and expanded with the queue list ([expanded]). [PlayerLayer] owns the state and the back gesture.
  */
 @Composable
 fun PlayerScreen(
     core: CoreSession,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    /** The progress of the back gesture while the queue is expanded (0 to 1). The panel follows it. The layer follows the gesture otherwise. */
+    panelBackProgress: () -> Float,
     onClose: () -> Unit,
     onAlbum: (String) -> Unit,
     onArtist: (String) -> Unit,
@@ -157,140 +186,135 @@ fun PlayerScreen(
     val sleep by core.sleepTimer.collectAsStateWithLifecycle()
     val entryId = player?.currentEntryId ?: 0uL
     val row = remember(queue, entryId) { queue.firstOrNull { it.entryId == entryId } }
-    var expanded by rememberSaveable { mutableStateOf(false) }
     var overflowOpen by rememberSaveable { mutableStateOf(false) }
     val position = rememberPositionMs(core)
+    val motion = MaterialTheme.motionScheme
 
     // The player closes when the queue has no current song (the user cleared the queue).
     LaunchedEffect(row == null) { if (row == null) onClose() }
-    // The layer follows the back gesture. A back with the expanded queue collapses the panel first, then the next back closes the player.
-    var backProgress by remember { mutableFloatStateOf(0f) }
-    PredictiveBackHandler { events ->
-        try {
-            events.collect { backProgress = it.progress }
-            if (expanded) {
-                expanded = false
-                backProgress = 0f
-            } else {
-                onClose()
-            }
-        } catch (cancelled: CancellationException) {
-            backProgress = 0f
-            throw cancelled
-        }
-    }
     val current = row ?: return
     val state = player ?: return
 
     Surface(
         modifier = Modifier
             .fillMaxSize()
-            .graphicsLayer {
-                val scale = 1f - BackScaleDrop * backProgress
-                scaleX = scale
-                scaleY = scale
-                translationY = size.height * BackShift * backProgress
-            }
             .testTag(PlayerTags.Screen),
         color = MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            TopBar(current, onClose = onClose, onMore = { overflowOpen = true })
-            if (expanded) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = SideMargin).padding(top = 8.dp, bottom = 16.dp),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    CoverImage(current.song.coverArtId, 104.dp, Modifier.size(104.dp), RoundedCornerShape(16.dp))
-                    Spacer(Modifier.width(16.dp))
-                    Heading(
-                        row = current,
-                        modifier = Modifier.weight(1f),
-                        onFavourite = { core.library.setFavourite(MarkKind.SONG, current.song.id, !current.song.starred) },
-                        onAlbum = { onAlbum(current.song.albumId); onClose() },
-                        onArtist = { onArtist(current.song.artistId); onClose() },
-                    )
-                }
-            } else {
-                CoverZone(
-                    row = current,
-                    modifier = Modifier.weight(1f),
-                    onSwipeDown = onClose,
-                )
-            }
-            Column(
-                modifier = Modifier
-                    .then(if (expanded) Modifier.weight(1f) else Modifier)
-                    .fillMaxWidth()
-                    .clip(PanelShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                    .padding(start = SideMargin, end = SideMargin, top = if (expanded) 8.dp else 26.dp, bottom = 14.dp)
-                    .navigationBarsPadding(),
-            ) {
-                Column(
-                    modifier = Modifier.verticalSwipe(
-                        onUp = { expanded = true },
-                        onDown = { if (expanded) expanded = false },
-                    ),
-                ) {
-                    if (expanded) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.CenterHorizontally)
-                                .padding(bottom = 12.dp)
-                                .size(width = 40.dp, height = 4.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.outline),
-                        )
-                    } else {
+        AnimatedContent(
+            targetState = expanded,
+            modifier = Modifier.fillMaxSize(),
+            transitionSpec = {
+                (fadeIn(motion.defaultEffectsSpec()) + scaleIn(motion.defaultSpatialSpec(), initialScale = ExpandScale)) togetherWith
+                    fadeOut(motion.fastEffectsSpec())
+            },
+            label = "queuePanel",
+        ) { isExpanded ->
+            Column(modifier = Modifier.fillMaxSize()) {
+                TopBar(current, onClose = onClose, onMore = { overflowOpen = true })
+                if (isExpanded) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = SideMargin).padding(top = 8.dp, bottom = 16.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        CoverImage(current.song.coverArtId, 104.dp, Modifier.size(104.dp), RoundedCornerShape(16.dp))
+                        Spacer(Modifier.width(16.dp))
                         Heading(
                             row = current,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.weight(1f),
                             onFavourite = { core.library.setFavourite(MarkKind.SONG, current.song.id, !current.song.starred) },
                             onAlbum = { onAlbum(current.song.albumId); onClose() },
                             onArtist = { onArtist(current.song.artistId); onClose() },
                         )
                     }
-                    // The touch area of the line is 48 dp high, 9 dp more than the line at each side. The gaps are smaller by the same size.
-                    Spacer(Modifier.height(5.dp))
-                    SeekBar(
-                        position = position,
-                        durationMs = state.durationMs,
-                        playing = state.playing,
-                        onSeek = { core.library.seek(it) },
-                    )
-                    Spacer(Modifier.height(9.dp))
-                    Cluster(
-                        playing = state.playing,
-                        shuffle = state.shuffle,
-                        repeat = state.repeat,
-                        onShuffle = { core.library.setShuffle(!state.shuffle) },
-                        onPrevious = { core.library.previous() },
-                        onPlayPause = { core.library.togglePlayPause() },
-                        onNext = { core.library.next() },
-                        onRepeat = { core.library.setRepeat(state.repeat.next()) },
-                    )
-                    Spacer(Modifier.height(18.dp))
-                    Chips(
-                        core = core,
+                } else {
+                    CoverZone(
                         row = current,
-                        stream = stream,
-                        queueSize = queue.size,
-                        index = state.queueIndex?.toInt() ?: 0,
-                        speed = state.speed.toFloat(),
-                        sleep = sleep,
-                        onQueue = { expanded = !expanded },
+                        modifier = Modifier.weight(1f),
+                        onSwipeDown = onClose,
                     )
                 }
-                if (expanded) {
-                    Spacer(Modifier.height(12.dp))
-                    QueueList(
-                        queue = queue,
-                        currentEntryId = entryId,
-                        onPlay = { index -> core.library.playIndex(index.toUInt()) },
-                        modifier = Modifier.weight(1f),
-                    )
+                Column(
+                    modifier = Modifier
+                        .then(if (isExpanded) Modifier.weight(1f) else Modifier)
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            val scale = 1f - PanelBackScaleDrop * panelBackProgress()
+                            scaleX = scale
+                            scaleY = scale
+                            transformOrigin = TransformOrigin(0.5f, 1f)
+                        }
+                        .clip(PanelShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .padding(start = SideMargin, end = SideMargin, top = if (isExpanded) 8.dp else 26.dp, bottom = 14.dp)
+                        .navigationBarsPadding(),
+                ) {
+                    Column(
+                        modifier = Modifier.verticalSwipe(
+                            onUp = { onExpandedChange(true) },
+                            onDown = { if (isExpanded) onExpandedChange(false) },
+                        ),
+                    ) {
+                        if (isExpanded) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.CenterHorizontally)
+                                    .padding(bottom = 12.dp)
+                                    .size(width = 40.dp, height = 4.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.outline),
+                            )
+                        } else {
+                            Heading(
+                                row = current,
+                                modifier = Modifier.fillMaxWidth(),
+                                onFavourite = { core.library.setFavourite(MarkKind.SONG, current.song.id, !current.song.starred) },
+                                onAlbum = { onAlbum(current.song.albumId); onClose() },
+                                onArtist = { onArtist(current.song.artistId); onClose() },
+                            )
+                        }
+                        // The touch area of the line is 48 dp high, 9 dp more than the line at each side. The gaps are smaller by the same size.
+                        Spacer(Modifier.height(5.dp))
+                        SeekBar(
+                            position = position,
+                            durationMs = state.durationMs,
+                            playing = state.playing,
+                            hold = core.seekHold,
+                            onSeek = { core.seek(it) },
+                        )
+                        Spacer(Modifier.height(9.dp))
+                        Cluster(
+                            playing = state.playing,
+                            shuffle = state.shuffle,
+                            repeat = state.repeat,
+                            onShuffle = { core.library.setShuffle(!state.shuffle) },
+                            onPrevious = { core.library.previous() },
+                            onPlayPause = { core.library.togglePlayPause() },
+                            onNext = { core.library.next() },
+                            onRepeat = { core.library.setRepeat(state.repeat.next()) },
+                        )
+                        Spacer(Modifier.height(18.dp))
+                        Chips(
+                            core = core,
+                            row = current,
+                            stream = stream,
+                            queueSize = queue.size,
+                            index = state.queueIndex?.toInt() ?: 0,
+                            speed = state.speed.toFloat(),
+                            sleep = sleep,
+                            onQueue = { onExpandedChange(!isExpanded) },
+                        )
+                    }
+                    if (isExpanded) {
+                        Spacer(Modifier.height(12.dp))
+                        QueueList(
+                            queue = queue,
+                            currentEntryId = entryId,
+                            onPlay = { index -> core.library.playIndex(index.toUInt()) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
         }
@@ -448,12 +472,18 @@ private fun Modifier.linkTarget(onClick: () -> Unit): Modifier {
 
 @Composable
 private fun Heart(favourite: Boolean, onClick: () -> Unit) {
-    IconToggleButton(checked = favourite, onCheckedChange = { onClick() }, shapes = IconButtonDefaults.toggleableShapes()) {
-        Icon(
-            painterResource(if (favourite) R.drawable.ic_favorite else R.drawable.ic_favorite_outline),
-            contentDescription = stringResource(R.string.action_favourite),
+    val label = stringResource(R.string.action_favourite)
+    IconToggleButton(
+        checked = favourite,
+        onCheckedChange = { onClick() },
+        shapes = IconButtonDefaults.toggleableShapes(),
+        modifier = Modifier.semantics { contentDescription = label },
+    ) {
+        // The toggle names the heart. The animated icon has no description.
+        AnimatedHeart(
+            favourite = favourite,
             tint = if (favourite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(32.dp),
+            size = 32.dp,
         )
     }
 }
@@ -467,11 +497,16 @@ private fun SeekBar(
     position: androidx.compose.runtime.State<Long>,
     durationMs: Long,
     playing: Boolean,
+    /** The target of the last seek until the player reports it. The line shows the target and not the old position (see [SeekHold]). */
+    hold: SeekHold,
     onSeek: (Long) -> Unit,
 ) {
     var dragShare by remember { mutableStateOf<Float?>(null) }
     val seek by rememberUpdatedState(onSeek)
-    val share = { dragShare ?: if (durationMs > 0) (position.value.toFloat() / durationMs).coerceIn(0f, 1f) else 0f }
+    val shownMs = { hold.target ?: position.value }
+    val share = { dragShare ?: if (durationMs > 0) (shownMs().toFloat() / durationMs).coerceIn(0f, 1f) else 0f }
+    val thumbWidth = animateDpAsState(if (dragShare != null) ThumbDraggedWidth else ThumbWidth, MaterialTheme.motionScheme.fastSpatialSpec(), label = "thumb")
+    val thumbColor = MaterialTheme.colorScheme.primary
     val strokeWidth = with(androidx.compose.ui.platform.LocalDensity.current) { 6.dp.toPx() }
     val stroke = remember(strokeWidth) { Stroke(width = strokeWidth, cap = StrokeCap.Round) }
     val seekLabel = stringResource(R.string.player_seek)
@@ -480,10 +515,11 @@ private fun SeekBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(SeekTouchHeight)
+                .testTag(PlayerTags.Seek)
                 .semantics {
                     // A screen reader reads the position and moves it with the volume keys or the adjust gesture. The value counts whole seconds.
                     contentDescription = seekLabel
-                    val seconds = (position.value / 1000L).toFloat()
+                    val seconds = (shownMs() / 1000L).toFloat()
                     val total = (durationMs / 1000L).toFloat().coerceAtLeast(0f)
                     progressBarRangeInfo = ProgressBarRangeInfo(seconds.coerceIn(0f, total), 0f..total)
                     setProgress { target ->
@@ -491,6 +527,18 @@ private fun SeekBar(
                         seek((target.coerceIn(0f, total) * 1000L).toLong())
                         true
                     }
+                }
+                .drawWithContent {
+                    drawContent()
+                    // The handle of the Expressive slider: a rounded bar at the end of the played part.
+                    val width = thumbWidth.value.toPx()
+                    val height = ThumbHeight.toPx()
+                    drawRoundRect(
+                        color = thumbColor,
+                        topLeft = Offset(share() * size.width - width / 2, (size.height - height) / 2),
+                        size = Size(width, height),
+                        cornerRadius = CornerRadius(width / 2),
+                    )
                 }
                 .pointerInput(durationMs) {
                     detectTapGestures { offset ->
@@ -515,13 +563,15 @@ private fun SeekBar(
                 modifier = Modifier.fillMaxWidth(),
                 stroke = stroke,
                 trackStroke = stroke,
+                gapSize = ThumbGap,
+                // The indicator animates the change of the amplitude by itself: the wave flattens when the song pauses.
                 amplitude = { if (playing) 1f else 0f },
                 wavelength = 30.dp,
             )
         }
         Row(modifier = Modifier.fillMaxWidth()) {
-            Elapsed(position, durationMs, remaining = false, modifier = Modifier.weight(1f), dragShare = { dragShare })
-            Elapsed(position, durationMs, remaining = true, modifier = Modifier.weight(1f), dragShare = { dragShare })
+            Elapsed(shownMs, durationMs, remaining = false, modifier = Modifier.weight(1f), dragShare = { dragShare })
+            Elapsed(shownMs, durationMs, remaining = true, modifier = Modifier.weight(1f), dragShare = { dragShare })
         }
     }
 }
@@ -529,13 +579,13 @@ private fun SeekBar(
 /** The elapsed or the remaining time. Only this text recomposes when the position changes. */
 @Composable
 private fun Elapsed(
-    position: androidx.compose.runtime.State<Long>,
+    position: () -> Long,
     durationMs: Long,
     remaining: Boolean,
     dragShare: () -> Float?,
     modifier: Modifier = Modifier,
 ) {
-    val millis = dragShare()?.let { (it * durationMs).toLong() } ?: position.value
+    val millis = dragShare()?.let { (it * durationMs).toLong() } ?: position()
     val text = if (remaining) "−" + formatDuration((durationMs - millis).coerceAtLeast(0)) else formatDuration(millis)
     Text(
         text = text,
@@ -567,35 +617,32 @@ private fun Cluster(
         QuietKey(
             icon = R.drawable.ic_shuffle,
             description = stringResource(R.string.player_shuffle),
-            tint = if (shuffle) colors.primary else colors.onSurfaceVariant,
+            checked = shuffle,
             onClick = onShuffle,
             on = shuffle,
         )
         RoundKey(R.drawable.ic_skip_previous, stringResource(R.string.pill_previous), onPrevious)
         val playSource = rememberPressSource()
+        val playLabel = stringResource(if (playing) R.string.pill_pause else R.string.pill_play)
         PressArea(
             source = playSource,
             hit = Modifier
                 .size(width = PlayKeyWidth, height = PlayKeyHeight)
                 .testTag(PlayerTags.Play)
-                .pressClickable(playSource, onClick = onPlayPause),
+                .pressClickable(playSource, onClick = onPlayPause)
+                .semantics { contentDescription = playLabel },
             visual = Modifier.fillMaxSize(),
             shapes = PressShapes(PlayKeyHeight / 2, PlayKeyPressedRadius),
             color = colors.primary,
             pressedColor = colors.primary,
         ) {
-            Icon(
-                painterResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play_arrow),
-                contentDescription = stringResource(if (playing) R.string.pill_pause else R.string.pill_play),
-                tint = colors.onPrimary,
-                modifier = Modifier.size(40.dp),
-            )
+            PlayPauseIcon(playing = playing, tint = colors.onPrimary, size = 40.dp)
         }
         RoundKey(R.drawable.ic_skip_next, stringResource(R.string.pill_next), onNext)
         QuietKey(
             icon = if (repeat == RepeatView.ONE) R.drawable.ic_repeat_one else R.drawable.ic_repeat,
             description = stringResource(R.string.player_repeat),
-            tint = if (repeat == RepeatView.OFF) colors.onSurfaceVariant else colors.primary,
+            checked = repeat != RepeatView.OFF,
             onClick = onRepeat,
             state = stringResource(
                 when (repeat) {
@@ -608,11 +655,16 @@ private fun Cluster(
     }
 }
 
+/**
+ * A quiet key of the cluster (shuffle and repeat). It is a toggle: while it is [checked] the icon is `primary` and a faint `primary`
+ * container shows in a rounded square. The change between the two states animates: the shape morphs from the circle to the square,
+ * the container and the icon colour change, all with springs of the motion scheme. The state holds after the release.
+ */
 @Composable
 private fun QuietKey(
     @DrawableRes icon: Int,
     description: String,
-    tint: Color,
+    checked: Boolean,
     onClick: () -> Unit,
     /** The on or off state of a switch key (shuffle). Null for a key that has no such state. */
     on: Boolean? = null,
@@ -620,19 +672,27 @@ private fun QuietKey(
     state: String? = null,
 ) {
     val source = rememberPressSource()
+    val colors = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
     val base = Modifier.size(QuietKey)
+    val tint by animateColorAsState(if (checked) colors.primary else colors.onSurfaceVariant, motion.fastEffectsSpec(), label = "keyTint")
+    val checkedShare by animateFloatAsState(if (checked) 1f else 0f, motion.fastSpatialSpec(), label = "keyShape")
+    val restRadius = QuietKey / 2 + (CheckedKeyRadius - QuietKey / 2) * checkedShare
     PressArea(
         source = source,
         hit = when {
             on != null -> base.pressToggleable(source, value = on, role = Role.Switch, onValueChange = { onClick() })
             else -> base.pressClickable(source, onClick = onClick)
-        }.then(if (state != null) Modifier.semantics { stateDescription = state } else Modifier),
+        }.semantics {
+            contentDescription = description
+            if (state != null) stateDescription = state
+        },
         visual = Modifier.fillMaxSize(),
-        shapes = PressShapes(QuietKey / 2, QuietKeyPressedRadius),
-        color = tint.copy(alpha = 0f),
-        pressedColor = pressedKeyColor(tint),
+        shapes = PressShapes(restRadius.coerceAtLeast(0.dp), QuietKeyPressedRadius),
+        color = if (checked) colors.primary.copy(alpha = CheckedKeyAlpha) else tint.copy(alpha = 0f),
+        pressedColor = if (checked) colors.primary.copy(alpha = CheckedKeyAlpha + 0.12f) else pressedKeyColor(tint),
     ) {
-        Icon(painterResource(icon), contentDescription = description, tint = tint)
+        SwappedIcon(icon = icon, tint = tint)
     }
 }
 
@@ -844,7 +904,7 @@ private fun QueueList(
             val nowPlaying = stringResource(R.string.queue_now_playing)
             PressSurface(
                 onClick = { onPlay(index) },
-                modifier = Modifier
+                modifier = itemMotion()
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
                     .nowPlayingState(nowPlaying.takeIf { isCurrent }),

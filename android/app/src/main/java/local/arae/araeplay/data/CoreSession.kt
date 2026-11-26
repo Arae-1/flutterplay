@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.araeplay.data
 
+import android.os.SystemClock
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -95,6 +96,15 @@ class CoreSession(paths: AppPaths, secrets: ForeignSecretStore, audio: ForeignAu
         handle.signIn(address, userName, password, plainHttpConfirmed)
 
     fun signInAgain() = handle.signInAgain()
+
+    /** The position that the screens show after a seek (see [SeekHold]). */
+    val seekHold = SeekHold()
+
+    /** Seek in the song. The screens show [positionMs] until the player reports the new position. */
+    fun seek(positionMs: Long) {
+        seekHold.begin(positionMs, SystemClock.elapsedRealtimeNanos())
+        handle.seek(positionMs)
+    }
 
     fun forgetServer() = handle.forgetServer()
 

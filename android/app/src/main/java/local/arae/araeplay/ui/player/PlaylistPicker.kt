@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.araeplay.ui.player
 
+import local.arae.araeplay.ui.common.itemMotion
 import local.arae.araeplay.ui.common.SheetShape
 import local.arae.araeplay.ui.common.RowPressedRadius
 import local.arae.araeplay.ui.common.RowRadius
@@ -88,7 +89,7 @@ fun PlaylistPicker(core: CoreSession, songIds: List<String>, onDismiss: () -> Un
                         core.library.playlistAddSongs(playlist.id, songIds)
                         onDismiss()
                     },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    modifier = itemMotion().fillMaxWidth().heightIn(min = 56.dp),
                     shapes = PickerRowShapes,
                     contentAlignment = Alignment.CenterStart,
                 ) {

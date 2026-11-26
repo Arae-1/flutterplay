@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.araeplay.ui.lists
 
+import local.arae.araeplay.ui.common.itemMotion
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -102,11 +103,13 @@ private fun <T : Any> ColumnList(
                 }
             },
         ) { index ->
-            when (val entry = entries[index]) {
-                is Entry.Letter -> SectionLetter(entry.letter)
-                is Entry.Item -> {
-                    LoadMoreEffect(list, entry.index)
-                    row(entry.row)
+            Box(modifier = itemMotion()) {
+                when (val entry = entries[index]) {
+                    is Entry.Letter -> SectionLetter(entry.letter)
+                    is Entry.Item -> {
+                        LoadMoreEffect(list, entry.index)
+                        row(entry.row)
+                    }
                 }
             }
         }
@@ -292,7 +295,7 @@ fun AlbumGridList(
                 is Entry.Letter -> LetterInGrid(entry.letter)
                 is Entry.Item -> {
                     if (pages != null) LoadMoreEffect(pages, entry.index)
-                    AlbumCard(album = entry.row, width = width, onClick = { onAlbum(entry.row.id) })
+                    AlbumCard(album = entry.row, width = width, onClick = { onAlbum(entry.row.id) }, modifier = itemMotion())
                 }
             }
         }

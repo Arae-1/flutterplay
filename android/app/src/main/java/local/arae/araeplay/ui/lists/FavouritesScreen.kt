@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.araeplay.ui.lists
 
+import local.arae.araeplay.ui.common.itemMotion
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -80,6 +81,7 @@ fun FavouritesScreen(
                         subtitle = countText(R.plurals.count_albums, artist.albumCount),
                         onClick = { onArtist(artist.id) },
                         leading = { RowCover(artist.coverArtId) },
+                        modifier = itemMotion(),
                     )
                 }
             }
@@ -93,6 +95,7 @@ fun FavouritesScreen(
                         subtitle = albumSubtitle(album),
                         onClick = { onAlbum(album.id) },
                         leading = { RowCover(album.coverArtId) },
+                        modifier = itemMotion(),
                     )
                 }
             }
@@ -106,6 +109,7 @@ fun FavouritesScreen(
                         subtitle = song.artistName,
                         onClick = { onSong(song) },
                         onGoToArtist = { onArtist(song.artistId) },
+                        modifier = itemMotion(),
                     )
                 }
             }

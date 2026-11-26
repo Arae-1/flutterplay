@@ -12,6 +12,7 @@ import local.arae.araeplay.core.PhaseView
 import local.arae.araeplay.core.RepeatView
 import local.arae.araeplay.core.SleepModeView
 import local.arae.araeplay.data.AppSettings
+import org.json.JSONObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -45,6 +46,50 @@ object FakeServerSession {
         OkHttpClient().newCall(request).execute().use { check(it.isSuccessful) { "The control path answered ${it.code}" } }
     }
 
+    /**
+     * Put the state of the fake server back to the state of a new server. The control path only sets the fields that a body names, and
+     * no path resets all of them, so this function names every field that a test can change (the fields of `fakenavidrome.h`).
+     * A test that left play history, marks, a play queue, or a playlist on the server would change the next test: Home shows the
+     * lists "recent" and "frequent" from the server, and the sync reads the marks.
+     */
+    fun resetServer() {
+        control(
+            """
+            {"offline":false,"failingEndpoint":"","nativeEnabled":true,"nativeDropsLastSong":false,"indexBasedQueue":true,
+             "transcodeOffset":true,"emptyStarred":false,"recentAlbumIds":[],"frequentAlbumIds":[],"similarSongsAvailable":false,
+             "artistInfoAvailable":true,"songLyricsExtension":true,"removedSongs":[],"latencyMs":0,"missingSongs":0,
+             "maxAlbumPageSize":500,"starredIds":[],"ratings":{},
+             "playQueue":{"ids":[],"current":0,"position":0,"changed":"","changedBy":""},
+             "clearScrobbles":true,"clearAnnotationCalls":true,"clearPlayCounts":true}
+            """.trimIndent(),
+        )
+        // The playlists: a new server has "p1" and "p2" only.
+        val state = JSONObject(stateText())
+        val playlists = state.getJSONArray("playlists")
+        for (index in 0 until playlists.length()) {
+            val id = playlists.getJSONObject(index).getString("id")
+            if (id != "p1" && id != "p2") post("remove-playlist", """{"id":"$id"}""")
+        }
+        post("playlist", """{"id":"p1","name":"Favourites mix","owner":"$USER","isPublic":false,"songIds":["s0-0-1","s0-0-0"]}""")
+        post("playlist", """{"id":"p2","name":"Empty","owner":"$USER","isPublic":true,"songIds":[]}""")
+    }
+
+    private fun stateText(): String {
+        val request = Request.Builder().url("$serverUrl/__control/state").build()
+        return OkHttpClient().newCall(request).execute().use { response ->
+            check(response.isSuccessful) { "The control path answered ${response.code}" }
+            response.body.string()
+        }
+    }
+
+    private fun post(endpoint: String, json: String) {
+        val request = Request.Builder()
+            .url("$serverUrl/__control/$endpoint")
+            .post(json.toRequestBody("application/json".toMediaType()))
+            .build()
+        OkHttpClient().newCall(request).execute().use { check(it.isSuccessful) { "The control path $endpoint answered ${it.code}" } }
+    }
+
     /** Write the default settings. The tests that read Home or the bottom bar start from the defaults, as a new install does. */
     fun resetSettings() = runBlocking {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as AraeplayApplication
@@ -67,10 +112,14 @@ object FakeServerSession {
 
     /**
      * Forget the saved server, sign in again, and wait until the core has the whole library of the fake server.
-     * The settings and the player modes start from the defaults.
+     * The server, the settings, and the player modes start from the defaults. [serverState] is a body for the control path
+     * that the test needs after the reset (for example `{"starredIds":["s0-0-0"]}`).
      */
-    fun signInAndSync() = runBlocking {
+    fun signInAndSync(serverState: String? = null) = runBlocking {
         val core = core
+        resetServer()
+        // The state that the test needs comes after the reset.
+        serverState?.let { control(it) }
         resetSettings()
         resetPlayerModes()
         core.forgetServer()

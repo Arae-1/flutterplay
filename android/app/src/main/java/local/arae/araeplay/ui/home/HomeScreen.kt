@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.araeplay.ui.home
 
+import local.arae.araeplay.ui.common.itemMotion
 import androidx.compose.material3.IconButtonDefaults
 import local.arae.araeplay.ui.common.AppMenuPopup
 import androidx.compose.foundation.layout.Arrangement
@@ -156,7 +157,7 @@ fun LazyListScope.albumSection(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             items(list.albums, key = { it.id }) { album ->
-                AlbumCard(album = album, width = AlbumCardWidth, onClick = { onAlbum(album.id) })
+                AlbumCard(album = album, width = AlbumCardWidth, onClick = { onAlbum(album.id) }, modifier = itemMotion())
             }
         }
     }

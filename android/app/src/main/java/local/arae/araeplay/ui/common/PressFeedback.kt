@@ -35,6 +35,8 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Density
@@ -64,6 +66,14 @@ fun rememberPressSource(): MutableInteractionSource = remember { MutableInteract
 class PressShapes(val rest: CornerBasedShape, val pressed: CornerBasedShape) {
     /** Round corners with one radius at rest and one radius while pressed. */
     constructor(restRadius: Dp, pressedRadius: Dp) : this(RoundedCornerShape(restRadius), RoundedCornerShape(pressedRadius))
+}
+
+private fun Outline.toPath(): Path = Path().also {
+    when (this) {
+        is Outline.Rectangle -> it.addRect(rect)
+        is Outline.Rounded -> it.addRoundRect(roundRect)
+        is Outline.Generic -> it.addPath(path)
+    }
 }
 
 /** The shape between the rest shape and the pressed shape. [fraction] is 0 at rest and 1 while pressed. A spring can pass both ends. */
@@ -111,6 +121,7 @@ fun PressFeedback(
     scale: Float = PressDefaults.Scale,
     shadowElevation: Dp = 0.dp,
     contentAlignment: Alignment = Alignment.Center,
+    clipContent: Boolean = true,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val pressed by interactionSource.collectIsPressedAsState()
@@ -127,16 +138,25 @@ fun PressFeedback(
                 scaleY = pressScale.value
                 this.shadowElevation = shadowElevation.toPx()
                 shape = MorphShape(shapes, morph.value)
-                clip = true
+                clip = clipContent
             }
-            .drawBehind { drawRect(container.value) }
+            .drawBehind {
+                if (clipContent) {
+                    drawRect(container.value)
+                } else {
+                    // The layer does not clip, so the content can reach the corners. Only the container follows the shape.
+                    drawOutline(MorphShape(shapes, morph.value).createOutline(size, layoutDirection, this), container.value)
+                }
+            }
             .then(
                 if (focused) {
                     Modifier.drawWithContent {
                         drawContent()
-                        // The stroke is centred on the edge. The clip of the layer keeps the inner half: a ring of the line width inside the shape.
+                        // The stroke is centred on the edge. The clip keeps the inner half: a ring of the line width inside the shape.
                         val outline = MorphShape(shapes, morph.value).createOutline(size, layoutDirection, this)
-                        drawOutline(outline, ring, style = Stroke(FocusRingWidth.toPx() * 2))
+                        clipPath(outline.toPath()) {
+                            drawOutline(outline, ring, style = Stroke(FocusRingWidth.toPx() * 2))
+                        }
                     }
                 } else {
                     Modifier
@@ -280,6 +300,7 @@ private fun PressSurfaceBox(
             pressedColor = tint.compositeOver(rest),
             scale = scale,
             contentAlignment = contentAlignment,
+            clipContent = false,
             content = content,
         )
     }

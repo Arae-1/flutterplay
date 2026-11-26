@@ -46,7 +46,6 @@ class BackHandlingTest {
         InstrumentationRegistry.getInstrumentation().let {
             it.uiAutomation.grantRuntimePermission(it.targetContext.packageName, "android.permission.POST_NOTIFICATIONS")
         }
-        FakeServerSession.control("""{"starredIds":[]}""")
         FakeServerSession.signInAndSync()
         scenario = ActivityScenario.launch(MainActivity::class.java)
         waitForText("Albums")

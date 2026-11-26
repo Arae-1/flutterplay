@@ -62,6 +62,15 @@ class SignInFlowTest {
         return CoreSession(paths, KeystoreSecretStore(File(root, "secrets"), alias), SilentAudio())
     }
 
+    private fun waitForSecret() {
+        val deadline = System.nanoTime() + TIMEOUT_MS * 1_000_000L
+        val folder = File(root, "secrets")
+        while (folder.listFiles { file -> file.name.endsWith(".secret") }.isNullOrEmpty()) {
+            if (System.nanoTime() > deadline) throw AssertionError("The core did not save the password in ${TIMEOUT_MS / 1000} s")
+            Thread.sleep(50)
+        }
+    }
+
     private fun CoreSession.await(what: String, done: (SessionView) -> Boolean): SessionView = runBlocking {
         try {
             withTimeout(TIMEOUT_MS) { session.first { it != null && done(it) }!! }
@@ -114,6 +123,10 @@ class SignInFlowTest {
         first.await("the sign-in screen") { it.phase == PhaseView.NO_SERVER }
         first.signIn(serverUrl!!, "ann", "correct horse", plainHttpConfirmed = true)
         first.await("the session") { it.phase == PhaseView.READY }
+        // The core shows the session before it has saved the password: it writes the secret in a task of its own, and the Keystore
+        // makes the key at the first write. A core that starts before the write has no password and asks for the sign-in again
+        // (PASSWORD_NOT_AVAILABLE). The store writes the file in one step (`AtomicFile`), so a file that exists is complete.
+        waitForSecret()
 
         val second = start()
         val ready = second.await("the saved session") { it.phase == PhaseView.READY }

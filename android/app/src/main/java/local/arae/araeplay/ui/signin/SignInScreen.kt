@@ -30,7 +30,7 @@ import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -195,11 +195,7 @@ private fun SignInContent(
                 modifier = Modifier.fillMaxWidth().height(56.dp),
             ) {
                 if (state.busy) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(24.dp),
-                        strokeWidth = 2.dp,
-                        color = LocalContentColor.current,
-                    )
+                    LoadingIndicator(modifier = Modifier.size(32.dp), color = LocalContentColor.current)
                 } else {
                     Text(text = stringResource(R.string.sign_in_action), style = MaterialTheme.typography.titleMedium)
                 }

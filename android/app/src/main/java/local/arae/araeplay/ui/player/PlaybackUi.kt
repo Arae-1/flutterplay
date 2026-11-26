@@ -4,6 +4,7 @@ package local.arae.araeplay.ui.player
 import android.os.SystemClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -68,8 +69,14 @@ val LocalPlaybackActions = staticCompositionLocalOf<PlaybackActions> { error("Th
 fun rememberPositionMs(core: CoreSession): State<Long> {
     val position = remember { mutableLongStateOf(0L) }
     LaunchedEffect(core) {
+        fun resolve() {
+            val sample = core.player.value?.positionNow() ?: 0L
+            position.longValue = core.seekHold.shown(sample, SystemClock.elapsedRealtimeNanos())
+        }
+        // A seek shows its target at once, not at the next step.
+        launch { snapshotFlow { core.seekHold.target }.collect { resolve() } }
         while (true) {
-            position.longValue = core.player.value?.positionNow() ?: 0L
+            resolve()
             delay(POSITION_STEP_MS)
         }
     }

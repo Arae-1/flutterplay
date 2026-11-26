@@ -6,6 +6,19 @@ import androidx.compose.material3.MenuAnchorPosition
 import local.arae.araeplay.ui.common.MenuEntry
 import local.arae.araeplay.ui.common.AppMenu
 import androidx.annotation.DrawableRes
+import androidx.compose.runtime.State
+import androidx.compose.animation.core.Animatable
+import kotlin.math.roundToInt
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.key
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -44,13 +57,16 @@ import local.arae.araeplay.ui.common.rememberPressSource
 /** The height of the bar. The gesture area of the system is below the bar. */
 val BottomBarHeight = 56.dp
 
-// The active tab is three times as wide as each other slot.
-private const val ACTIVE_WEIGHT = 3f
+// The active tab is three times as wide as each other slot: its weight grows by two.
+private const val ACTIVE_EXTRA_WEIGHT = 2f
 
 /**
- * The bottom bar. It shows [tabs] and a More button at the right end. The More button shows when
- * [hidden] has a tab. The active tab shows its icon and its label in a pill. The other tabs show
- * their icons only.
+ * The bottom bar. It shows [tabs] and a More button at the right end. The More button shows when [hidden] has a tab.
+ * The active tab shows its icon and its label in a pill, the other tabs show their icons only.
+ *
+ * One indicator sits behind the slots. When the active tab changes, the widths of the slots and the indicator move with a spatial
+ * spring: the indicator slides to the new tab and changes its width on the way. The label grows and fades in at the new tab and
+ * leaves the old tab, with the same spring. A slot that the bar gets later (a tab that Settings turns on) grows from nothing.
  */
 @Composable
 fun BottomBar(
@@ -60,66 +76,136 @@ fun BottomBar(
     onSelect: (Tab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
+    val motion = MaterialTheme.motionScheme
+    val colors = MaterialTheme.colorScheme
+    // The first composition shows the bar as it is. A slot that comes later grows in.
+    val firstComposition = remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) { firstComposition.value = false }
+    val shownAtStart = firstComposition.value
+    // `key` ties each animation to its tab, so a change of the list does not move an animation to another tab.
+    val active = tabs.map { tab -> key(tab) { animateFloatAsState(if (tab == selected) 1f else 0f, motion.defaultSpatialSpec(), label = "barActive") } }
+    val presence = tabs.map { tab -> key(tab) { rememberPresence(initial = if (shownAtStart) 1f else 0f) } }
+    val moreShown = hidden.isNotEmpty()
+    val morePresence = animateFloatAsState(if (moreShown) 1f else 0f, motion.defaultSpatialSpec(), label = "barMore")
+    val sources = tabs.map { key(it) { rememberPressSource() } }
+    val moreSource = rememberPressSource()
+    val indicatorSource = sources.getOrNull(tabs.indexOf(selected)) ?: moreSource
+
+    Layout(
         modifier = modifier
             .fillMaxWidth()
             .height(BottomBarHeight)
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .padding(horizontal = 12.dp)
+            .background(colors.surfaceContainer)
             .selectableGroup(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        tabs.forEach { tab ->
-            BarSlot(tab = tab, active = tab == selected, onClick = { onSelect(tab) })
+        content = {
+            // The indicator is the first child.
+            val total = active.sumOf { it.value.toDouble() }.toFloat()
+            PressFeedback(
+                interactionSource = indicatorSource,
+                shapes = PressShapes(IndicatorRadius, IndicatorPressedRadius),
+                modifier = Modifier.graphicsLayer { alpha = total.coerceIn(0f, 1f) },
+                color = colors.secondaryContainer,
+            ) {}
+            tabs.forEachIndexed { index, tab ->
+                BarSlot(tab = tab, active = active[index].value, selected = tab == selected, source = sources[index]) { onSelect(tab) }
+            }
+            if (morePresence.value > 0.001f) MoreSlot(hidden = hidden, onSelect = onSelect, source = moreSource, presence = morePresence.value)
+        },
+    ) { measurables, constraints ->
+        val padding = BarPadding.roundToPx()
+        val inner = constraints.maxWidth - 2 * padding
+        val slots = measurables.drop(1)
+        val weights = slots.mapIndexed { index, _ ->
+            if (index < tabs.size) (1f + ACTIVE_EXTRA_WEIGHT * active[index].value) * presence[index].value
+            else morePresence.value
+        }.map { it.coerceAtLeast(MIN_WEIGHT) }
+        val totalWeight = weights.sum()
+        val widths = weights.map { (inner * it / totalWeight).roundToInt().coerceAtLeast(0) }
+        val height = constraints.maxHeight
+        val placeables = slots.mapIndexed { index, slot -> slot.measure(Constraints.fixed(widths[index], height)) }
+        val lefts = widths.runningFold(padding) { left, width -> left + width }
+        // The indicator is the mean of the slot rectangles, weighted by how active each slot is.
+        val activeSum = tabs.indices.sumOf { active[it].value.toDouble() }.toFloat()
+        val indicatorLeft: Float
+        val indicatorWidth: Float
+        if (activeSum > INDICATOR_EPSILON) {
+            indicatorLeft = tabs.indices.sumOf { (active[it].value * lefts[it]).toDouble() }.toFloat() / activeSum
+            indicatorWidth = tabs.indices.sumOf { (active[it].value * widths[it]).toDouble() }.toFloat() / activeSum
+        } else {
+            indicatorLeft = padding.toFloat()
+            indicatorWidth = 0f
         }
-        if (hidden.isNotEmpty()) {
-            MoreSlot(hidden = hidden, onSelect = onSelect)
+        val indicator = measurables[0].measure(Constraints.fixed(indicatorWidth.roundToInt().coerceAtLeast(0), IndicatorHeight.roundToPx()))
+        layout(constraints.maxWidth, height) {
+            indicator.place(indicatorLeft.roundToInt(), (height - indicator.height) / 2)
+            placeables.forEachIndexed { index, placeable -> placeable.place(lefts[index], 0) }
         }
     }
 }
 
+/** A value that grows from [initial] to 1 with a spatial spring when the slot enters the composition. */
 @Composable
-private fun RowScope.BarSlot(tab: Tab, active: Boolean, onClick: () -> Unit) {
+private fun rememberPresence(initial: Float): State<Float> {
+    val spec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    val value = remember { Animatable(initial) }
+    LaunchedEffect(Unit) { value.animateTo(1f, spec) }
+    return value.asState()
+}
+
+/**
+ * One tab. [active] (a spring value, 0 to 1) sets the width of the label and the colour of the icon. [selected] is the state of the
+ * tab for a screen reader. The tab has one name: the text of the label, or the description of the icon while the label is not there.
+ */
+@Composable
+private fun BarSlot(tab: Tab, active: Float, selected: Boolean, source: MutableInteractionSource, onClick: () -> Unit) {
     val label = stringResource(tab.label)
     val colors = MaterialTheme.colorScheme
-    val source = rememberPressSource()
+    val tint = lerp(colors.onSurfaceVariant, colors.onSecondaryContainer, active.coerceIn(0f, 1f))
     Box(
         modifier = Modifier
-            .weight(if (active) ACTIVE_WEIGHT else 1f)
             .fillMaxHeight()
-            .pressSelectable(source, selected = active, role = Role.Tab, onClick = onClick),
+            .pressSelectable(source, selected = selected, role = Role.Tab, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        if (active) {
-            PressFeedback(
-                interactionSource = source,
-                shapes = PressShapes(IndicatorRadius, IndicatorPressedRadius),
-                modifier = Modifier.fillMaxWidth().height(IndicatorHeight),
-                color = colors.secondaryContainer,
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(painterResource(tab.icon), contentDescription = null, tint = colors.onSecondaryContainer)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colors.onSecondaryContainer,
-                    )
-                }
-            }
+        if (selected || active > LABEL_THRESHOLD) {
+            BarContent(icon = tab.icon, label = label, labelShare = active, tint = tint, describeIcon = !selected)
         } else {
-            BarIcon(source = source, icon = tab.icon, description = label)
+            BarIcon(source = source, icon = tab.icon, description = label, tint = colors.onSurfaceVariant)
         }
+    }
+}
+
+/**
+ * The icon with the label. The label has the width of its text times [labelShare], and its alpha follows the share, so it grows
+ * out of the icon. The label is hidden from a screen reader unless the tab is selected.
+ */
+@Composable
+private fun BarContent(@DrawableRes icon: Int, label: String, labelShare: Float, tint: Color, describeIcon: Boolean) {
+    val share = labelShare.coerceIn(0f, 1f)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(painterResource(icon), contentDescription = if (describeIcon) label else null, tint = tint)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = tint,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier
+                .layout { measurable, constraints ->
+                    val placeable = measurable.measure(constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity))
+                    val gap = (LabelGap.toPx() * share).roundToInt()
+                    val width = (placeable.width * share).roundToInt() + gap
+                    layout(width, placeable.height) { placeable.place(gap, 0) }
+                }
+                .graphicsLayer { alpha = share }
+                .then(if (describeIcon) Modifier.clearAndSetSemantics {} else Modifier),
+        )
     }
 }
 
 /** The icon of a tab that is not active. A press shows a faint container in a shape that morphs. */
 @Composable
-private fun BarIcon(source: MutableInteractionSource, @DrawableRes icon: Int, description: String) {
-    val tint = MaterialTheme.colorScheme.onSurfaceVariant
+private fun BarIcon(source: MutableInteractionSource, @DrawableRes icon: Int, description: String, tint: Color) {
     PressFeedback(
         interactionSource = source,
         shapes = PressShapes(IndicatorRadius, IndicatorPressedRadius),
@@ -132,10 +218,9 @@ private fun BarIcon(source: MutableInteractionSource, @DrawableRes icon: Int, de
 }
 
 @Composable
-private fun RowScope.MoreSlot(hidden: List<Tab>, onSelect: (Tab) -> Unit) {
+private fun MoreSlot(hidden: List<Tab>, onSelect: (Tab) -> Unit, source: MutableInteractionSource, presence: Float) {
     var expanded by remember { mutableStateOf(false) }
-    val source = rememberPressSource()
-    Box(modifier = Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+    Box(modifier = Modifier.fillMaxHeight().graphicsLayer { alpha = presence.coerceIn(0f, 1f) }, contentAlignment = Alignment.Center) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -143,7 +228,7 @@ private fun RowScope.MoreSlot(hidden: List<Tab>, onSelect: (Tab) -> Unit) {
                 .pressClickable(source, onClick = { expanded = true }),
             contentAlignment = Alignment.Center,
         ) {
-            BarIcon(source = source, icon = R.drawable.ic_more_vert, description = stringResource(R.string.bar_more))
+            BarIcon(source = source, icon = R.drawable.ic_more_vert, description = stringResource(R.string.bar_more), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         AppMenu(
             expanded = expanded,
@@ -160,7 +245,14 @@ private fun RowScope.MoreSlot(hidden: List<Tab>, onSelect: (Tab) -> Unit) {
     }
 }
 
+private val BarPadding = 12.dp
 private val IndicatorHeight = 40.dp
 private val IndicatorRadius = 20.dp
 private val IndicatorPressedRadius = 12.dp
 private val InactiveWidth = 56.dp
+private val LabelGap = 8.dp
+
+/** The label shows while the tab is a little active, so it can leave with a spring. */
+private const val LABEL_THRESHOLD = 0.02f
+private const val MIN_WEIGHT = 0.01f
+private const val INDICATOR_EPSILON = 0.001f
