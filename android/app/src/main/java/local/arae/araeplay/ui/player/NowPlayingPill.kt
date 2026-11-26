@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -30,7 +31,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -88,6 +88,7 @@ fun NowPlayingPill(
     val colors = MaterialTheme.colorScheme
     val track = colors.pillTrack
     val fill = colors.pillFill(isAppInDarkTheme)
+    val openLabel = stringResource(R.string.pill_open_player)
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -109,7 +110,7 @@ fun NowPlayingPill(
                     )
                 }
             }
-            .clickable(role = Role.Button, onClick = onOpen)
+            .clickable(onClickLabel = openLabel, role = Role.Button, onClick = onOpen)
             .pointerInput(Unit) {
                 // A swipe up opens the player, like a tap.
                 val distance = SwipeUpDistance.toPx()
@@ -152,11 +153,7 @@ fun NowPlayingPill(
             Key(R.drawable.ic_skip_previous, stringResource(R.string.pill_previous), onPrevious)
             PlayKey(playing = playing, onClick = onPlayPause)
             Key(R.drawable.ic_skip_next, stringResource(R.string.pill_next), onNext)
-            if (song.favourite) {
-                Key(R.drawable.ic_favorite, stringResource(R.string.pill_favourite_on), onFavourite, colors.primary)
-            } else {
-                Key(R.drawable.ic_favorite_outline, stringResource(R.string.pill_favourite_off), onFavourite)
-            }
+            FavouriteKey(favourite = song.favourite, onClick = onFavourite)
         }
     }
 }
@@ -166,7 +163,6 @@ private fun Key(
     @DrawableRes icon: Int,
     description: String,
     onClick: () -> Unit,
-    tint: Color = MaterialTheme.colorScheme.onSurface,
 ) {
     Box(
         modifier = Modifier
@@ -175,7 +171,26 @@ private fun Key(
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(painterResource(icon), contentDescription = description, tint = tint)
+        Icon(painterResource(icon), contentDescription = description, tint = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+/** The heart. One label ("Favourite") and the state of a check box, so a screen reader says whether the song is a favourite. */
+@Composable
+private fun FavouriteKey(favourite: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        modifier = Modifier
+            .size(width = KeyHitWidth, height = KeyHitWidth)
+            .clip(CircleShape)
+            .toggleable(value = favourite, role = Role.Checkbox, onValueChange = { onClick() }),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painterResource(if (favourite) R.drawable.ic_favorite else R.drawable.ic_favorite_outline),
+            contentDescription = stringResource(R.string.action_favourite),
+            tint = if (favourite) colors.primary else colors.onSurface,
+        )
     }
 }
 

@@ -16,8 +16,7 @@
     <string name="pill_play">Play</string>
     <string name="pill_pause">Pause</string>
     <string name="pill_next">Next</string>
-    <string name="pill_favourite_on">Remove from favourites</string>
-    <string name="pill_favourite_off">Add to favourites</string>
+    <string name="pill_open_player">Open the player</string>
     <string name="player_collapse">Close the player</string>
     <string name="player_queue_position">%1$d of %2$d</string>
     <string name="player_sleep_off">Sleep off</string>
@@ -50,6 +49,8 @@
     <string name="queue_songs_left">%1$s left</string>
     <string name="queue_remove">Remove from the queue</string>
     <string name="queue_reorder">Move</string>
+    <string name="action_move_up">Move up</string>
+    <string name="action_move_down">Move down</string>
     <string name="queue_empty">The queue is empty.</string>
     <string name="picker_title">Add to playlist</string>
     <string name="picker_new">New playlist</string>
@@ -189,6 +190,8 @@
     <string name="settings_source_album_art_summary">Changes with the playing song</string>
     <string name="settings_seed_preset">Colour %d</string>
     <string name="settings_seed_custom">Custom colour</string>
+    <string name="settings_seed_hue">Hue</string>
+    <string name="settings_seed_hex">Hex colour</string>
     <string name="settings_preview">Preview</string>
     <string name="settings_pure_black">Pure black background</string>
     <string name="settings_tabs">Tabs</string>

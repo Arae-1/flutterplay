@@ -18,6 +18,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -116,6 +117,10 @@ private fun ColumnButtons(selected: Int, onSelect: (Int) -> Unit) {
                 modifier = Modifier.weight(1f).semantics { role = Role.RadioButton }.testTag("columns-$count"),
                 shapes = shapes,
                 icon = checkIcon,
+                colors = ToggleButtonDefaults.colors(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                ),
             ) {
                 Text(count.toString())
             }

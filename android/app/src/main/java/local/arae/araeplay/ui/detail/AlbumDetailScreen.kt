@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.araeplay.ui.detail
 
+import local.arae.araeplay.ui.common.nowPlayingState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
@@ -192,6 +193,7 @@ fun AlbumDetailScreen(
 private fun TrackRow(song: SongRow, onClick: () -> Unit, onGoToArtist: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val current = LocalPlaybackFacts.current.currentSongId == song.id
+    val nowPlaying = stringResource(R.string.queue_now_playing)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -199,6 +201,7 @@ private fun TrackRow(song: SongRow, onClick: () -> Unit, onGoToArtist: () -> Uni
             .heightIn(min = 56.dp)
             .clip(RoundedCornerShape(28.dp))
             .background(if (current) colors.primaryContainer else Color.Transparent)
+            .nowPlayingState(nowPlaying.takeIf { current })
             .clickable(role = Role.Button, onClick = onClick)
             .padding(start = 12.dp),
         verticalAlignment = Alignment.CenterVertically,

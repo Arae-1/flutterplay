@@ -40,7 +40,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -144,6 +147,8 @@ fun QueueScreen(core: CoreSession) {
             itemsIndexed(upNext, key = { _, row -> row.entryId.toLong() }) { index, row ->
                 UpNextRow(
                     row = row,
+                    index = index,
+                    count = upNext.size,
                     onPlay = {
                         val at = queue.indexOfFirst { it.entryId == row.entryId }
                         if (at >= 0) core.library.playIndex(at.toUInt())
@@ -230,8 +235,10 @@ private fun Modifier.clip28(): Modifier = this.then(Modifier.clip(RoundedCornerS
 
 /** A song of "Up next": the handle, the cover, the text, the length, and the remove button. [onDropped] gets the rows that the handle moved. */
 @Composable
-private fun UpNextRow(row: QueueRow, onPlay: () -> Unit, onRemove: () -> Unit, onDropped: (Int) -> Unit) {
+private fun UpNextRow(row: QueueRow, index: Int, count: Int, onPlay: () -> Unit, onRemove: () -> Unit, onDropped: (Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val moveUp = stringResource(R.string.action_move_up)
+    val moveDown = stringResource(R.string.action_move_down)
     var offset by remember { mutableFloatStateOf(0f) }
     val dropped by rememberUpdatedState(onDropped)
     Row(
@@ -240,6 +247,13 @@ private fun UpNextRow(row: QueueRow, onPlay: () -> Unit, onRemove: () -> Unit, o
             .height(UpNextRowHeight)
             .graphicsLayer { translationY = offset }
             .clickable(role = Role.Button, onClick = onPlay)
+            .semantics {
+                // The drag handle needs a touch gesture. A screen reader moves the song with these actions.
+                customActions = buildList {
+                    if (index > 0) add(CustomAccessibilityAction(moveUp) { dropped(-1); true })
+                    if (index < count - 1) add(CustomAccessibilityAction(moveDown) { dropped(1); true })
+                }
+            }
             .padding(start = 8.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

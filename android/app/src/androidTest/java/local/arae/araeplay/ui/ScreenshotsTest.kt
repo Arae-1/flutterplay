@@ -9,7 +9,10 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.percentOffset
+import kotlinx.coroutines.flow.first
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -75,6 +78,96 @@ class ScreenshotsTest {
 
     @Test
     fun settingsDark() = shootSettings("dark")
+
+    @Test
+    fun screensLight() = shootScreens("light")
+
+    @Test
+    fun screensDark() = shootScreens("dark")
+
+    @Test
+    fun signInLight() = shootSignIn("light")
+
+    @Test
+    fun signInDark() = shootSignIn("dark")
+
+    /** Home and the player in the dark mode with the other colour sources and with the pure black background. */
+    @Test
+    fun schemesDark() {
+        val folder = folder()
+        val ids = (0 until 4).flatMap { album -> (0 until 3).map { song -> "s0-$album-$song" } }
+        for ((name, source, pureBlack) in listOf(
+            Triple("wallpaper", ColorSourceKind.Wallpaper, false),
+            Triple("album-art", ColorSourceKind.AlbumArt, false),
+            Triple("pure-black", ColorSourceKind.Seed, true),
+        )) {
+            runBlocking {
+                app.settings.update { it.copy(themeMode = ThemeMode.Dark, colorSource = source, pureBlack = pureBlack) }.join()
+            }
+            scenario = ActivityScenario.launch(MainActivity::class.java)
+            compose.waitUntil(WAIT_MS) { shown("Albums") }
+            core.library.playSongs(ids, 3u)
+            compose.waitUntil(WAIT_MS) { described("Pause") }
+            // The colours of the album art need the cover of the song.
+            Thread.sleep(2_000)
+            shot(folder, "dark-home-$name")
+            compose.onNodeWithTag(PILL_TAG).performTouchInput { click(percentOffset(0.35f, 0.5f)) }
+            compose.waitUntil(WAIT_MS) { tagged(PlayerTags.Screen) }
+            compose.waitForIdle()
+            shot(folder, "dark-player-$name")
+            scenario?.close()
+            core.library.queueClear()
+        }
+    }
+
+    private fun shootSignIn(mode: String) {
+        val folder = folder()
+        setTheme(mode)
+        runBlocking {
+            core.forgetServer()
+            kotlinx.coroutines.withTimeout(WAIT_MS) { core.session.first { it?.phase == local.arae.araeplay.core.PhaseView.NO_SERVER } }
+        }
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        compose.waitUntil(WAIT_MS) { shown("Sign in") }
+        compose.waitForIdle()
+        shot(folder, "$mode-sign-in")
+    }
+
+    /** Home, Library, the lists, an album, and Search. */
+    private fun shootScreens(mode: String) {
+        val folder = folder()
+        setTheme(mode)
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        compose.waitUntil(WAIT_MS) { shown("Albums") }
+        compose.waitForIdle()
+        shot(folder, "$mode-home")
+        compose.onAllNodesWithContentDescription("Library")[0].performClick()
+        compose.waitUntil(WAIT_MS) { shown("Genres") }
+        compose.waitForIdle()
+        shot(folder, "$mode-library")
+        click("Artists")
+        compose.waitUntil(WAIT_MS) { shown("100 artists") }
+        compose.waitForIdle()
+        shot(folder, "$mode-artists")
+        compose.onAllNodesWithContentDescription("Back")[0].performClick()
+        compose.waitUntil(WAIT_MS) { shown("Genres") }
+        click("Albums")
+        compose.waitUntil(WAIT_MS) { shown("1000 albums") }
+        compose.waitForIdle()
+        shot(folder, "$mode-albums")
+        click("Album 0000-0")
+        compose.waitUntil(WAIT_MS) { shown("Song 0000-0-00") }
+        compose.waitForIdle()
+        shot(folder, "$mode-album")
+        compose.onAllNodesWithContentDescription("Search")[0].performClick()
+        compose.waitUntil(WAIT_MS) { compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        shot(folder, "$mode-search")
+        compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction())[0].performTextInput("Album 0001")
+        compose.waitUntil(WAIT_MS) { shown("Album 0001-0") }
+        compose.waitForIdle()
+        shot(folder, "$mode-search-results")
+    }
 
     private fun setTheme(mode: String) {
         val themeMode = if (mode == "dark") ThemeMode.Dark else ThemeMode.Light

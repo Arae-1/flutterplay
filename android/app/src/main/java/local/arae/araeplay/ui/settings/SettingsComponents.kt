@@ -48,7 +48,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import kotlin.math.roundToInt
@@ -209,6 +213,8 @@ fun <T> OrderedChoices(
                 icon = icon?.invoke(choice.item),
                 label = label(choice.item),
                 enabled = canSwitch(choice),
+                first = index == 0,
+                last = index == choices.lastIndex,
                 onDropped = { rows -> onMove(index, (index + rows).coerceIn(0, choices.lastIndex)) },
                 onSwitch = { onSwitch(choice.item, it) },
             )
@@ -222,10 +228,14 @@ private fun <T> OrderRow(
     icon: Int?,
     label: String,
     enabled: Boolean,
+    first: Boolean,
+    last: Boolean,
     onDropped: (Int) -> Unit,
     onSwitch: (Boolean) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val moveUp = stringResource(R.string.action_move_up)
+    val moveDown = stringResource(R.string.action_move_down)
     var offset by remember { mutableFloatStateOf(0f) }
     val dropped by rememberUpdatedState(onDropped)
     var dragging by remember { mutableStateOf(false) }
@@ -245,6 +255,13 @@ private fun <T> OrderRow(
             tint = colors.onSurfaceVariant,
             modifier = Modifier
                 .size(48.dp)
+                .semantics {
+                    // The drag needs a touch gesture. A screen reader moves the row with these actions.
+                    customActions = buildList {
+                        if (!first) add(CustomAccessibilityAction(moveUp) { dropped(-1); true })
+                        if (!last) add(CustomAccessibilityAction(moveDown) { dropped(1); true })
+                    }
+                }
                 .padding(12.dp)
                 .pointerInput(Unit) {
                     detectDragGestures(
@@ -287,7 +304,7 @@ private fun <T> OrderRow(
             checked = choice.on,
             onCheckedChange = onSwitch,
             enabled = enabled,
-            modifier = Modifier.testTag("switch-$label"),
+            modifier = Modifier.testTag("switch-$label").semantics { contentDescription = label },
         )
     }
 }

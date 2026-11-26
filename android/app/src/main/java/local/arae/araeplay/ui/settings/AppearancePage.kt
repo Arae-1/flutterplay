@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -29,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -48,6 +51,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import local.arae.araeplay.R
 import local.arae.araeplay.data.AppSettings
@@ -129,6 +133,10 @@ private fun ModeButtons(selected: ThemeMode, onSelect: (ThemeMode) -> Unit) {
                 modifier = Modifier.weight(1f).semantics { role = Role.RadioButton }.testTag("mode-${mode.name}"),
                 shapes = shapes,
                 icon = checkIcon,
+                colors = ToggleButtonDefaults.colors(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                ),
             ) {
                 Text(stringResource(labels.getValue(mode)))
             }
@@ -263,6 +271,8 @@ private fun ColourDialog(initial: Int, onDismiss: () -> Unit, onConfirm: (Int) -
     val slider = rememberSliderState(value = hsv[0], trackRange = 0f..HUE_MAX)
     var text by remember { mutableStateOf(hexOf(initial)) }
     val parsed = parseHex(text)
+    val hueLabel = stringResource(R.string.settings_seed_hue)
+    val hueInteraction = remember { MutableInteractionSource() }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.settings_seed_custom)) },
@@ -275,7 +285,10 @@ private fun ColourDialog(initial: Int, onDismiss: () -> Unit, onConfirm: (Int) -
                     onValueChange = { hue ->
                         text = hexOf(android.graphics.Color.HSVToColor(floatArrayOf(hue, PICKER_SATURATION, PICKER_VALUE)))
                     },
-                    modifier = Modifier.testTag("hue"),
+                    modifier = Modifier.testTag("hue").semantics { contentDescription = hueLabel },
+                    interactionSource = hueInteraction,
+                    // The default thumb is 44 dp high. The touch height of the slider follows the thumb.
+                    thumb = { SliderDefaults.Thumb(interactionSource = hueInteraction, thumbSize = DpSize(4.dp, 48.dp)) },
                 )
                 OutlinedTextField(
                     value = text,
@@ -286,6 +299,7 @@ private fun ColourDialog(initial: Int, onDismiss: () -> Unit, onConfirm: (Int) -
                             slider.value = parts[0]
                         }
                     },
+                    label = { Text(stringResource(R.string.settings_seed_hex)) },
                     singleLine = true,
                     isError = parsed == null,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),

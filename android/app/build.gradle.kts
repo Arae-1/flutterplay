@@ -20,6 +20,26 @@ val rustlsVerifierVersion: String = rustDir.file("Cargo.lock").asFile.readText()
     ?.groupValues?.get(1)
     ?: error("rustls-platform-verifier-android is not in rust/Cargo.lock")
 
+// Release signing. The keystore and the passwords stay outside the repository. Gradle reads each value from the Gradle properties
+// (`gradle.properties` in the Gradle user home) or from an environment variable of the same name.
+class ReleaseSigning(private val read: (String) -> String?) {
+    val keystore = read("ARAEPLAY_KEYSTORE")
+    val storePassword = read("ARAEPLAY_KEYSTORE_PASSWORD")
+    val keyAlias = read("ARAEPLAY_KEY_ALIAS")
+    val keyPassword = read("ARAEPLAY_KEY_PASSWORD")
+    val missing = listOf(
+        "ARAEPLAY_KEYSTORE" to keystore,
+        "ARAEPLAY_KEYSTORE_PASSWORD" to storePassword,
+        "ARAEPLAY_KEY_ALIAS" to keyAlias,
+        "ARAEPLAY_KEY_PASSWORD" to keyPassword,
+    ).filter { it.second.isNullOrBlank() }.map { it.first }
+    val complete get() = missing.isEmpty()
+}
+
+val releaseSigning = ReleaseSigning { name ->
+    providers.gradleProperty(name).orElse(providers.environmentVariable(name)).orNull
+}
+
 android {
     namespace = "local.arae.araeplay"
     // The installed platform is android-37.2. The minor level selects it.
@@ -41,6 +61,28 @@ android {
 
         ndk {
             abiFilters += abis
+        }
+    }
+
+    signingConfigs {
+        // Only a release build uses this key. Without the settings, the debug build still works (see checkReleaseSigning).
+        if (releaseSigning.complete) {
+            create("release") {
+                storeFile = file(releaseSigning.keystore!!)
+                storePassword = releaseSigning.storePassword
+                keyAlias = releaseSigning.keyAlias
+                keyPassword = releaseSigning.keyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            optimization {
+                enable = true
+            }
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 
@@ -86,7 +128,11 @@ dependencies {
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4.accessibility)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
+    // Workaround for consistent resolution: the test classpath shall match the debug classpath, and Espresso needs a newer version of this
+    // annotation jar than the one that the app resolves. The jar has annotations only. The release build does not use it.
+    debugImplementation(libs.errorprone.annotations)
 }
 
 // The Rust sources. A change in one of these files runs the Rust tasks again.
@@ -141,4 +187,27 @@ val buildRust = tasks.register("buildRust") {
 
 tasks.named("preBuild") {
     dependsOn(buildRust)
+}
+
+// A release build without a key would give an unsigned APK. This task stops it with a clear message. The debug build does not need it.
+val checkReleaseSigning = tasks.register("checkReleaseSigning") {
+    group = "verification"
+    description = "Fails when the release signing settings or the keystore file are missing."
+    val missing = releaseSigning.missing
+    val keystore = releaseSigning.keystore
+    doLast {
+        if (missing.isNotEmpty()) {
+            throw GradleException(
+                "Release signing is not set up. Set " + missing.joinToString(", ") +
+                    " in the Gradle properties or in the environment. See docs/android/ANDROID_ARCHITECTURE.md, section 10.",
+            )
+        }
+        if (!file(keystore!!).isFile) {
+            throw GradleException("The keystore file of ARAEPLAY_KEYSTORE does not exist. See docs/android/ANDROID_ARCHITECTURE.md, section 10.")
+        }
+    }
+}
+
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    dependsOn(checkReleaseSigning)
 }

@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.araeplay.ui
 
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isOff
+import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -120,11 +124,16 @@ class PlaybackTest {
     @Test
     fun theHeartOfThePillMarksTheSong() {
         playFirstAlbum()
-        clickKey("Add to favourites")
-        waitForDescription("Remove from favourites")
+        // The album screen has a toggle with the same label. Only the heart of the pill marks the song.
+        val heart = hasContentDescription("Favourite") and hasAnyAncestor(hasTestTag(PILL_TAG))
+        val on = heart and isOn()
+        val off = heart and isOff()
+        waitUntil { compose.onAllNodes(off).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(off)[0].performClick()
+        waitUntil { compose.onAllNodes(on).fetchSemanticsNodes().isNotEmpty() }
         waitUntil { current().song.starred }
-        clickKey("Remove from favourites")
-        waitForDescription("Add to favourites")
+        compose.onAllNodes(on)[0].performClick()
+        waitUntil { compose.onAllNodes(off).fetchSemanticsNodes().isNotEmpty() }
         waitUntil { !current().song.starred }
     }
 

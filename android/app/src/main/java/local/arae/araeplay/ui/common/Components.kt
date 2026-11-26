@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.araeplay.ui.common
 
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.annotation.DrawableRes
 import androidx.annotation.PluralsRes
 import androidx.compose.foundation.clickable
@@ -57,6 +59,10 @@ import local.arae.araeplay.core.MarkKind
 import local.arae.araeplay.core.SongRow
 import local.arae.araeplay.ui.player.LocalPlaybackActions
 import local.arae.araeplay.ui.player.LocalPlaybackFacts
+
+/** A screen reader says [label] ("Now playing") for the row of the song that plays. [label] is null for the other rows. */
+fun Modifier.nowPlayingState(label: String?): Modifier =
+    if (label != null) semantics { stateDescription = label } else this
 
 /** The test tag of the scrolling list of a screen. */
 const val ListTag = "list"
@@ -281,11 +287,13 @@ fun SongListRow(
 ) {
     val current = LocalPlaybackFacts.current.currentSongId == song.id
     val colors = MaterialTheme.colorScheme
+    val nowPlaying = stringResource(R.string.queue_now_playing)
     ListRow(
         title = song.title,
         subtitle = subtitle,
         onClick = onClick,
-        modifier = if (current) modifier.clip(RoundedCornerShape(28.dp)).background(colors.primaryContainer) else modifier,
+        modifier = (if (current) modifier.clip(RoundedCornerShape(28.dp)).background(colors.primaryContainer) else modifier)
+            .nowPlayingState(nowPlaying.takeIf { current }),
         leading = { RowCover(song.coverArtId) },
         trailing = {
             Text(

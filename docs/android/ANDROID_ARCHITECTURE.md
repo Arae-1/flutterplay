@@ -232,8 +232,23 @@ Use the same `CARGO_HOME` and `RUSTUP_HOME` as the other builds on the builder (
 
 Dependencies of the app module: `net.java.dev.jna:jna:5.19.1@aar` (the UniFFI bindings need JNA 5.12.0 or newer),
 `org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0`.
-The release build needs R8 keep rules for JNA and for the generated bindings (`-keep class com.sun.jna.** { *; }` and the generated package).
-Use no minification in version 1 if the keep rules cost time. The APK size is not a goal.
+Release build (decided and done at A8): R8 code shrinking and resource shrinking are on (`optimization { enable = true }` in `buildTypes.release`,
+`proguard-android-optimize.txt` of AGP 9, and `app/proguard-rules.pro`). The default file `proguard-android.txt` is not allowed in AGP 9.
+The rules were checked against the libraries, not guessed:
+
+- JNA 5.19.1 (AAR) has no consumer rules. The file keeps `com.sun.jna.**` and the classes that implement JNA types, and has `-dontwarn java.awt.**`
+  (JNA refers to AWT; Android has none). The Kotlin configuration page of the UniFFI manual has no ProGuard section (the other pages were not checked). JNA finds structures, callbacks, and fields by name.
+- The UniFFI bindings (`local.arae.araeplay.core.**`) are kept with all members. They declare the JNA structures, the callback interfaces, and the library interface.
+- `rustls-platform-verifier` 0.2.0 (AAR, the Kotlin part) has no consumer rules. The Rust library calls its classes through JNI, so R8 sees no use in Kotlin.
+  The file keeps `org.rustls.platformverifier.**`. Check: `mapping.txt` maps these classes to themselves, and `usage.txt` does not list them.
+- `TlsVerifier.startVerifier` (JNI, called by the Rust library): the file keeps the native methods of `TlsVerifier`.
+- Media3 (common, datasource, datasource-okhttp, exoplayer, extractor), OkHttp 5.5.1, Coil, and AndroidX ship consumer rules. `configuration.txt` of the release build
+  lists them as the source of rules (the file lists no rule from JNA or from rustls-platform-verifier, which is why the app has its own). No rule of the app was needed
+  for these libraries, and `missing_rules.txt` is empty. The playback test of the release APK (plays through Media3 and OkHttp, with the notification) works.
+- The navigation keys (`@Serializable` objects of Navigation 3): see section 14 for the restore test of the release build.
+
+The check of a release APK is `tools/mobile/check-release.sh` (MOBILE_TESTING.md, "Release build"). The mapping file (`app/build/outputs/mapping/release/mapping.txt`)
+is needed to read a stack trace of a release build. Keep it with the APK that you install.
 
 ## 6. Playback
 
@@ -505,8 +520,29 @@ Never build on the laptop. Use `/home/nova/araeplay-build-lxc/remote-build-cat.s
   `cargo-ndk` 4.1.2, and a persistent `GRADLE_USER_HOME` (for example `/work/.gradle`). Milestone 0 checks and installs them.
   Set `ANDROID_HOME`, `ANDROID_NDK_HOME`, and `GRADLE_USER_HOME` in the command with `-e` or in the `run` string.
 - Use the Gradle wrapper with Gradle 9.9.2 (`gradle-wrapper.properties`). AGP 9.5.2 needs Gradle 9.6.0 or newer.
-- Signing: the APK for sideload needs a signature. Create a local keystore outside the repository. Never commit a keystore or a password.
-  Debug builds use the standard debug key.
+- Signing: the APK for sideload needs a signature. Debug builds use the standard debug key. Release builds use a local key
+  that is not in the repository (decided at A8):
+  - The keystore is a PKCS12 file outside the repository. On the builder it is `/work/.android/araeplay-release/release.p12`
+    (mode 700 for the folder, 600 for the file; `/work` is the bind mount, so it persists; `rsync --delete` of `sync` touches only `/work/araeplay`).
+    Keep a copy of the file and of the passwords in a safe place: an update of an installed app needs the same key.
+  - Gradle reads four values from `$GRADLE_USER_HOME/gradle.properties` (on the builder `/work/.gradle/gradle.properties`, mode 600; on a laptop
+    `~/.gradle/gradle.properties`) or from environment variables of the same names: `ARAEPLAY_KEYSTORE` (path of the file),
+    `ARAEPLAY_KEYSTORE_PASSWORD`, `ARAEPLAY_KEY_ALIAS`, and `ARAEPLAY_KEY_PASSWORD`. The key alias is `araeplay-release`.
+  - Create the keystore once. Put the password in a file with mode 600 and give the file to `keytool`, so that no password is on a command line:
+    `keytool -genkeypair -keystore release.p12 -storetype PKCS12 -alias araeplay-release -keyalg RSA -keysize 4096 -validity 10000
+    -dname "CN=araeplay release, O=araeplay" -storepass:file pw.tmp -keypass:file pw.tmp`. Write the four lines into `gradle.properties`, then delete `pw.tmp`.
+  - `app/build.gradle.kts` makes the `release` signing config only when all four values exist. The task `checkReleaseSigning` runs before
+    `preReleaseBuild`. It stops a release build with a clear message when a value or the keystore file is missing. A debug build does not depend
+    on it, because AGP would otherwise make an unsigned release APK without an error.
+  - Build and check the release APK:
+    ```sh
+    /home/nova/araeplay-build-lxc/remote-build-cat.sh run 'nohup /work/gw.sh release assembleRelease > /dev/null 2>&1 &'
+    /home/nova/araeplay-build-lxc/remote-build-cat.sh run 'tail -3 /work/logs/release.log'
+    /home/nova/araeplay-build-lxc/remote-build-cat.sh run '/work/Android/Sdk/build-tools/37.0.0/apksigner verify --print-certs android/app/build/outputs/apk/release/app-release.apk'
+    /home/nova/araeplay-build-lxc/remote-build-cat.sh fetch android/app/build/outputs/apk/release/app-release.apk
+    ```
+    (`/work/gw.sh` is the helper on the builder. It sets `ANDROID_HOME`, `ANDROID_NDK_HOME`, and `GRADLE_USER_HOME`, and writes `/work/logs/<name>.log`.)
+- Release shrinking (R8): see section 5.3 and the file `android/app/proguard-rules.pro`.
 
 ## 11. Target devices and GrapheneOS
 
@@ -557,6 +593,15 @@ the headless emulator, the fake server bridge, and wireless debugging on a Pixel
 - Resolved at A5: the output device name and the output switcher (section 6.3).
 - Open after A5: the format chip has no bit depth (neither `Song` nor `StreamInfo` has it), and the chip for a transcoded stream has no data (the app sets no maximum bit rate before A7). The queue screen has no "Playing from" source (the core keeps no source of the queue). Drag in the queue with the shuffle on moves the entry in the list order, not in the play order. Audio focus and headphones: see section 6.2.
 - Open after A5: the song lists of Search and Favourites play only the tapped song (the screens hold rows, not the whole list). The playlist menu (Rename, Delete) and the reorder of a playlist stay without a function (not A5).
+- Done at A8 (details in A8_CHECKLIST.md): TalkBack names, roles, and states; the 48 dp rule (tested with the Accessibility Test Framework and with the touch bounds of Compose);
+  back handling with predictive back (`enableOnBackInvokedCallback`, `PredictiveBackHandler` for the player layer); release signing; R8 with keep rules; no `com.google.android.gms`
+  in `releaseRuntimeClasspath`. The tests: `AccessibilityTest`, `AccessibilityValidatorTest`, `BackHandlingTest`, and the script `tools/mobile/check-release.sh`.
+- Decided at A8: the "Transcode format" row of Playback (Server default, MP3, Opus) is left out. The core has no call for it. ANDROID_DESIGN.md, section 7.11 still lists it.
+- Open after A8: the dark `primary-container` and the `primary` colours are brighter than in the images of `images/dark/` and `images/`. The mockup uses an HSL formula, and the app uses
+  the Material 3 tonal palette of the shared Rust crate `araeplay-theme`. A change in that crate also changes the desktop app, so it needs a decision (A8_CHECKLIST.md, section 4).
+- Open after A8: the Queue screen has no "Playing from" line (the core keeps no source of the queue; open since A5).
+- Open after A8: the colours of the album-art and wallpaper sources were not compared with the images (the fake server gives one flat cover and the emulator has another wallpaper).
+  The release APK was not run on the Pixels (none reachable): the steps are in MOBILE_TESTING.md.
 - Resolved at A2: `ShortNavigationBar` cannot have 56 dp or a wide active tab (see section 3). The app has a custom bar.
 - Resolved at A2: the icons are vector files (section 2). Navigation 3 is the navigation (section 9).
 - Resolved at A2: the seed colour and the album art colour use the Rust function `material_from_source` and `material_from_image` (section 4). The cxx bridge of `araeplay_theme` is a cargo feature.

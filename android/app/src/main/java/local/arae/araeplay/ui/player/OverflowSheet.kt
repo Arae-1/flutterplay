@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -83,6 +84,7 @@ fun OverflowSheet(
                 iconTint = if (row.song.starred) colors.primary else colors.onSurface,
                 label = stringResource(R.string.overflow_favourite),
                 onClick = { core.library.setFavourite(MarkKind.SONG, row.song.id, !row.song.starred) },
+                toggle = Toggle(row.song.starred, Role.Checkbox),
             )
             SheetRow(icon = R.drawable.ic_star, label = stringResource(R.string.overflow_rating), onClick = null) {
                 Row {
@@ -92,12 +94,12 @@ fun OverflowSheet(
                             contentDescription = stringResource(R.string.overflow_rating_star, star),
                             tint = if (star <= row.rating) colors.primary else colors.outlineVariant,
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(48.dp)
                                 .clickable(role = Role.Button) {
                                     // A tap on the active star takes the rating away.
                                     core.library.setRating(row.song.id, if (star == row.rating) 0 else star)
                                 }
-                                .padding(8.dp),
+                                .padding(12.dp),
                         )
                     }
                 }
@@ -106,6 +108,7 @@ fun OverflowSheet(
                 icon = R.drawable.ic_shuffle,
                 label = stringResource(R.string.overflow_shuffle),
                 onClick = { core.library.setShuffle(!shuffle) },
+                toggle = Toggle(shuffle, Role.Switch),
             ) {
                 Switch(checked = shuffle, onCheckedChange = null)
             }
@@ -133,19 +136,29 @@ fun OverflowSheet(
     }
 }
 
+/** The state of a row that switches: the screen reader says it with the role. */
+private class Toggle(val on: Boolean, val role: Role)
+
 @Composable
 private fun SheetRow(
     @DrawableRes icon: Int,
     label: String,
     onClick: (() -> Unit)?,
     iconTint: Color = MaterialTheme.colorScheme.onSurface,
+    toggle: Toggle? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier),
+            .then(
+                when {
+                    onClick == null -> Modifier
+                    toggle != null -> Modifier.toggleable(value = toggle.on, role = toggle.role, onValueChange = { onClick() })
+                    else -> Modifier.clickable(role = Role.Button, onClick = onClick)
+                },
+            ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(24.dp),
     ) {
