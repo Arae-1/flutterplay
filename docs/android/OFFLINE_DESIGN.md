@@ -1,0 +1,626 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+# araeplay for Android: offline listening, design and technical plan
+
+This document defines the offline feature of the Android app. It has two parts.
+Part A is the product and UX design. Part B is the technical plan, with milestones and tests.
+The first version of the app excludes this feature ([ANDROID_DESIGN.md](ANDROID_DESIGN.md) section 1).
+This document replaces that exclusion for the items in section 1 of this document.
+The desktop design is in [../../OFFLINE_UI.md](../../OFFLINE_UI.md). The architecture is in [ANDROID_ARCHITECTURE.md](ANDROID_ARCHITECTURE.md).
+
+Marks in this document:
+
+- **Verified (code)**: the author read the code in this repository.
+- **Verified (docs)**: the author read the official Android page on 2026-11-26.
+- **Guess**: the author did not verify it. A milestone test shall check it.
+
+All texts, names, and sizes in the examples are invented.
+
+## 1. Scope
+
+In scope:
+
+- Pin an album, a playlist, or a song. The app downloads the files and plays them without a network.
+- A screen "Downloads" with the pins, the progress, and the problems.
+- Download rules: Wi-Fi only, quality, a size limit, pause and resume.
+- Offline mode, manual and automatic, with an offline bar.
+- A cache for streamed audio (not a pin).
+- Offline covers. Offline library lists.
+
+Not in scope:
+
+- A pin for an artist or a genre. The core has no such pin (**verified (code)**, `PinKind` has song, album, and playlist).
+- A choice of the storage folder. See section 9.1.
+- A screen for scrobbles. The core queues scrobbles by itself (section 15).
+- Lyrics. Group playing. Both stay excluded.
+- Tablet layouts.
+
+## 2. Entry points
+
+| Entry | Where | What it does |
+|---|---|---|
+| Menu item "Available offline" | Song menu, album cover menu, playlist menu | Pin or unpin the item |
+| Toggle button | Action row of album and playlist detail | Pin or unpin the item |
+| Row "Available offline" | Overflow sheet of the player | Pin or unpin the song that plays |
+| State icon | Song rows, album tiles, playlist rows | Shows the state. Not a control |
+| Screen "Downloads" | More menu of the bottom bar, Settings card "Downloads", the offline bar, the download notification | The list of pins |
+| Card "Downloads" | Settings | The download settings (section 4.4) |
+| Offline bar | Top of every main screen, in offline mode | Shows the mode. Action "Go online" |
+| Notification "Downloads" | Status bar | Progress. Action "Pause" or "Resume" |
+
+The tab "Downloads" is the eighth tab of the bottom bar editor ([ANDROID_DESIGN.md](ANDROID_DESIGN.md) section 7.11).
+It is off by default. The More menu then shows: Playlists, Favourites, Downloads, Settings.
+
+## 3. Labels
+
+Use the same word for the same thing in all screens. The words are:
+
+| Word | Meaning |
+|---|---|
+| Available offline | The pin of an item. The check mark of a menu item and of the toggle button |
+| Downloads | The screen, the notification, and the settings card |
+| Offline | The mode of the app without the server |
+
+Rules from [ANDROID_DESIGN.md](ANDROID_DESIGN.md) section 3 apply. There is no permanent text that explains an element.
+Exceptions: "Used for new downloads." (section 4.4) is needed because the user otherwise expects that old files change.
+All texts are in `strings.xml`. The core sends codes, not texts.
+
+## 4. Screens
+
+### 4.1 Pin controls
+
+**Menu item.** A checkable `DropdownMenuItem` with the text "Available offline". It is the last item of the song menu,
+after "Go to artist". In the album cover menu and the playlist menu it is the last item too.
+
+- Checked: the pin of this item exists (also while the pin is not stored yet: the check mark follows the tap at once).
+- Disabled in offline mode when it is not checked, because the pin needs the server (**verified (code)**, `Command::Pin` comment: "This is not possible in offline mode").
+  A disabled item has no text of its own. A tap on it shows the message "Not available in offline mode".
+- A checked item stays enabled in offline mode. A tap removes the pin. A remove needs no server.
+- A song that is ready only because its album is pinned shows the item as not checked. The check mark means "pinned", not "ready".
+  This matches the desktop rule (OFFLINE_UI.md assumption A4).
+
+**Toggle button** (album detail and playlist detail). A 48 dp icon toggle button in the action row, between the favourite toggle and the more button.
+Icon: download arrow when off, a check inside a circle when on. It uses the expressive toggle shapes of the other icon buttons.
+The row has a width of 364 dp at a phone of 412 dp. Content: split button about 132 dp, four icon buttons of 48 dp, four gaps of 8 dp = 356 dp (**guess**: the split button width; test in O5).
+The more menu has no second entry for the same action.
+
+**Player overflow sheet.** A new row "Available offline" with a switch, after "Add to playlist". It acts on the song that plays.
+
+**Remove with a dialog.** The remove of an album pin or a playlist pin from the screen "Downloads" asks first (`ConfirmDialog`, 28 dp corners):
+
+- Title: "Remove from offline".
+- Text: "Remove “%1” from offline? The downloaded files are deleted."
+- Buttons: "Cancel", "Remove".
+
+A song pin and a menu toggle remove at once. The user already made two steps (menu, then item).
+This is the rule of the desktop app (OFFLINE_UI.md question Q1).
+
+### 4.2 State icons
+
+States of an item (the same names as the desktop app, OFFLINE_UI.md section 6.1):
+
+| State | Meaning | Icon | Colour role | Description for a screen reader |
+|---|---|---|---|---|
+| Not pinned | No pin | none | none | none |
+| Waiting | Pinned. The download did not start | outline download arrow | `on-surface-variant` | "Waits for the download" |
+| Downloading | A file is in transfer | circular progress, determinate when the size is known | `primary` | "Downloading" |
+| Ready | All files are on the device | filled check circle | `primary` | "Available offline" |
+| Failed | A file failed after the last try | error circle | `error` | "The download failed" |
+| Waiting for Wi-Fi | The Wi-Fi only rule holds the download | outline download arrow with a small Wi-Fi mark | `on-surface-variant` | "Waits for Wi-Fi" |
+
+Placement:
+
+- **Song row**: a 16 dp icon, 8 dp before the duration. The icon shows only when the state is not "Not pinned".
+  There is no reserved column. The title block gets 24 dp narrower in a row with an icon.
+- **Album tile** (cover about 164 dp): a badge of 24 dp in the bottom right corner of the cover, 8 dp from the edges.
+  The badge is a circle of colour `surface-container-highest` at 90 percent. It holds a 16 dp icon.
+  The badge shows only for the pin of the album itself. An album that has ready songs only through a playlist pin has no badge.
+- **Playlist row**: a 16 dp icon at the end of the second line, after the number of songs.
+- **Queue row**: no icon. In offline mode a row that cannot play has the opacity 0.38 (the Material rule for disabled content).
+- Not shown: artist rows, genre rows, the mini player pill, the full-screen player.
+
+Each icon has a minimum contrast of 3:1 against its background (WCAG, shapes). Test every colour scheme as in [ANDROID_DESIGN.md](ANDROID_DESIGN.md) section 6.
+
+Motion: a change of state cross-fades the icon with `fastEffectsSpec` of the motion scheme. The progress ring uses no extra animation
+except the update of its value. With "remove animations" on, the icon changes at once.
+
+### 4.3 Screen "Downloads"
+
+A destination above a tab (like Albums). It shows the bottom bar and the pill. Layout from top to bottom:
+
+1. Top row (48 dp): back arrow, the title "Downloads", a pause or resume icon button, and a more button.
+   - Pause button: visible while files wait. Icon "pause" when running. Icon "play" when paused. Tooltip "Pause the downloads" or "Resume the downloads".
+   - More menu: "Try again" (only with failed files), "Download all again…", "Settings".
+2. Status block (only the parts that apply, one under the other, each a 56 dp row with 24 dp side margin, radius 20 dp, colour `surface-container`):
+   - Problem (colour `error-container`, text `on-error-container`): "The disk is full." with the action "Try again".
+     Other texts: "The offline folder is not available." and "The files cannot be written to the offline folder."
+   - Run: "Downloading 3 of 12" with a determinate linear progress bar (4 dp high) under the text.
+   - Held by the network rule: "Waits for Wi-Fi". Action "Download now" (section 9.3).
+   - Held by offline mode: "Downloads wait until the app is online".
+   - Paused: "Paused: 3 songs wait".
+   - Failures: "2 downloads failed" with the action "Try again".
+3. The list of pins. A row is 72 dp high: cover 48 dp (radius 12 dp), the name (`bodyLarge`), a second line (`bodyMedium`, `on-surface-variant`),
+   a state icon (16 dp), and a remove button (48 dp, icon "remove"). A pin with files that wait shows a 4 dp linear progress bar (`playableCount` of `songCount`).
+   The second line is: kind, then "12 songs", then the size, joined with " · ".
+   Examples: "Album · 12 songs · 96.4 MiB", "Playlist · 14 of 40 songs", "Song · 8.1 MiB".
+   Parts that apply are added: "2 failed", "1 not on the server any more".
+   A tap on an album row or a playlist row opens its detail screen. A tap on a song row does nothing.
+   The order is by name without regard to case, then by kind. The order never depends on the state, so a row does not move while the user aims at it.
+4. Footer line (colour `on-surface-variant`): "3.4 GiB used · 212 GiB free", or "3.4 GiB used" when the free space is not known.
+5. Empty list: a placeholder with the text "Nothing is available offline".
+
+Side margins are 24 dp. The list has a bottom padding of 66 dp (pill rule). Pull down does nothing: the list is local.
+A screen reader gets the actions "Remove from offline" on each row.
+
+### 4.4 Settings card "Downloads"
+
+New card in the Settings root, after "Playback". Round icon, title "Downloads", one line of text with the used space ("3.4 GiB").
+The sub-screen has these groups, in this order. Rows follow the style of the screen "Playback" (value at the end of the row, a menu on tap):
+
+| Group | Row | Values | Default |
+|---|---|---|---|
+| Mode | Work offline | switch | off |
+| Network | Download only on Wi-Fi | switch | on |
+| Quality | Format | Original file, MP3, Opus, AAC | Original file |
+| Quality | Bit rate (only when the format is not Original) | 64, 96, 128, 192, 256, 320 kbit/s | 192 kbit/s |
+| Quality | (button) Download all again… | dialog | none |
+| Storage | Download limit | No limit, 2, 5, 10, 20, 50 GiB | No limit |
+| Storage | Used space | text: "3.4 GiB (412 songs)" | none |
+| Storage | Free space | text | none |
+
+- The values of format and bit rate are the values of the core (**verified (code)**, `OfflineQuality`: formats `mp3`, `opus`, `aac`; rates 64, 96, 128, 192, 256, 320).
+- The first choice of a format uses 192 kbit/s (the same rule as the desktop app, OFFLINE_UI.md assumption A6).
+- Under the Format and Bit rate rows: "Used for new downloads." (`bodyMedium`, `on-surface-variant`).
+- "Download all again…" opens a dialog. Title: "Download all again". Text: "Download all songs again that have another quality? The files stay available until the new files are ready."
+  Buttons "Cancel", "Download". The button is disabled in offline mode and without pins.
+  Result as a message: "%1 songs are queued for a new download." or "All songs have this quality already." (**verified (code)**, `NoticeCode::RedownloadQueued` and `RedownloadNothingToDo` exist).
+- "Work offline" is the manual offline mode. A tap on the switch sends the choice at once. See section 11.
+- The row "Download limit" is new in the Android app (the desktop app has no limit; OFFLINE_UI.md section 13). See section 9.5.
+
+The card "Data and storage" gets two more rows ([ANDROID_DESIGN.md](ANDROID_DESIGN.md) section 7.11):
+
+| Row | Values | Default |
+|---|---|---|
+| Audio cache limit | Off, 256 MiB, 512 MiB, 1 GiB, 2 GiB, 5 GiB | 512 MiB |
+| Audio cache (button) | Shows the used size. A tap clears it ("Clear audio cache") | none |
+
+The existing rows (cover cache size and limit, "Clear cache") stay.
+
+### 4.5 Offline bar
+
+A bar at the top of the content area of the main screens, under the status bar. It shows in offline mode only. Online it takes no space.
+
+- Height 40 dp, side margin 8 dp, radius 20 dp, colour `tertiary-container` (manual) or `error-container` (automatic), text `on-*-container`, `labelLarge`.
+- Text, first sentence by state: "Offline mode is on." (manual) or "The server cannot be reached." (automatic).
+- A second sentence when writes wait: "%1 change waits for the server." or "%1 changes wait for the server." (favourites, ratings, playlist edits, and scrobbles).
+- An action button "Go online" (a text button, 48 dp high). While the probe runs, the text is "Connecting…" and the button is disabled.
+- A tap on the text opens the screen "Downloads".
+- Not in the full-screen player and in the sign-in screen. The player shows no bar.
+- The bar has no close button. It is a state, not a message.
+- A failed "Go online" shows the message "The server cannot be reached." (snackbar).
+
+Motion: the bar slides in and out with `defaultSpatialSpec`. With "remove animations" on, it appears at once.
+Accessibility: the bar is a live region (polite). The action has the description "Go online".
+
+### 4.6 Library lists in offline mode
+
+- Each list reads with the filter `playable_only` (section 12). The counts and durations are those of the ready songs.
+- Empty-list texts in offline mode: "No albums are available offline", "No artists are available offline", "No songs are available offline", "No genres are available offline", "No playlists are available offline".
+- "Play", "Shuffle", "Play next", and "Add to queue" use the ready songs only.
+- Search reads the library cache, so it works. The results show only items with ready songs (**guess**: the core filters search by `playable_only`; test in O6).
+
+### 4.7 Controls that are not available in offline mode
+
+A control that cannot work is disabled, not hidden. A tap on it shows the message "Not available in offline mode".
+The list is the same as the desktop list (OFFLINE_UI.md section 8):
+
+- "Available offline" (to add a pin), "Download all again…", "Try again" of the failures.
+- "Refresh" of the library and the pull-to-refresh of Home. A pull shows the message and does not start a refresh.
+- "Add to playlist", "New playlist", "Rename", "Delete", "Make public", "Remove from playlist", and the drag of rows in a playlist.
+- "Save" of the queue as a playlist.
+
+Controls that stay enabled: favourite hearts and ratings (the core queues the write), pause and resume of downloads, the remove of a pin.
+
+### 4.8 Notification of downloads
+
+- Channel "Downloads", importance low (no sound, no pop-up).
+- While a job runs: title "Downloading 3 of 12", a determinate progress bar, small icon of the app, an ongoing notification.
+  Actions: "Pause" (or "Resume" while paused). A tap on the notification opens the screen "Downloads".
+- A problem changes the title to the text of the problem ("The disk is full.") and ends the job (section 9.2).
+- No notification at the end and no notification for a failure. The screen "Downloads" shows them.
+- The notification of playback is separate and does not change.
+- Permission: `POST_NOTIFICATIONS` is asked once before the first playback (**verified (docs, code)**, ANDROID_ARCHITECTURE.md section 6.2).
+  Whether the user-initiated job needs the permission to show its notification is a **guess**. Test it with the permission denied in O7.
+
+### 4.9 Messages
+
+All messages use the snackbar of [ANDROID_DESIGN.md](ANDROID_DESIGN.md) section 7.13. The core sends codes. The new message kinds:
+
+| Kind | Text |
+|---|---|
+| Pin failed, server not reachable | "“%1” cannot be made available offline. The server cannot be reached." |
+| Pin failed, not found | "“%1” cannot be made available offline. The server does not have it any more." |
+| Pin failed, server error | "“%1” cannot be made available offline. The server refused the request." |
+| Pin failed, over the limit | "“%1” cannot be made available offline. The download limit is reached." |
+| Pin failed, no space | "“%1” cannot be made available offline. The disk is full." |
+| Pin in offline mode | "Not available in offline mode" |
+| Download again | the two texts of section 4.4 |
+| Probe failed | "The server cannot be reached." |
+| Songs skipped in offline mode | the existing `SongsSkipped` and `NoSongCanPlay` messages |
+
+A pin with the code `Busy` shows no message (the request is a repeat). The code `OfflineNotPossible` shows "Not available in offline mode".
+
+## 5. Colour roles and shapes (summary)
+
+| Element | Colour roles | Shape |
+|---|---|---|
+| State icon, ready or downloading | `primary` on the surface | circle 16 dp |
+| State icon, waiting | `on-surface-variant` | circle 16 dp |
+| State icon, failed | `error` | circle 16 dp |
+| Album badge | `surface-container-highest` at 90 percent, icon `primary` | circle 24 dp |
+| Status row, normal | `surface-container`, text `on-surface` | radius 20 dp, height 56 dp |
+| Status row, problem | `error-container`, text `on-error-container` | radius 20 dp |
+| Offline bar, manual | `tertiary-container`, text `on-tertiary-container` | radius 20 dp, height 40 dp |
+| Offline bar, automatic | `error-container`, text `on-error-container` | radius 20 dp, height 40 dp |
+| Linear progress | track `surface-container-highest`, fill `primary` | 4 dp high, flat (the wave is only for the full-screen player) |
+
+Every text and icon shall pass the contrast rules of [ANDROID_DESIGN.md](ANDROID_DESIGN.md) sections 6 and 7.12 for all three colour sources, in light, dark, and pure black.
+The new pairs to test: `on-tertiary-container` on `tertiary-container`, `on-error-container` on `error-container`, `error` on the surface,
+and `primary` on `surface-container-highest`.
+
+## 6. Numbers (dp)
+
+| Item | Value |
+|---|---|
+| Touch target | 48 dp at least |
+| State icon | 16 dp |
+| Album badge | 24 dp, 8 dp from the cover edges |
+| Pin row | 72 dp high, cover 48 dp, cover radius 12 dp |
+| Status row | 56 dp high, radius 20 dp |
+| Offline bar | 40 dp high, side margin 8 dp, radius 20 dp |
+| Linear progress | 4 dp high |
+| Screen side margin | 24 dp |
+| List bottom padding | 66 dp |
+| Toggle button in the action row | 48 dp |
+| Dialog corner radius | 28 dp |
+
+## 7. Accessibility
+
+- Every icon that carries a state has a content description (the column "Description for a screen reader" in section 4.2). The state never depends on the colour alone: the shape of the icon differs.
+- Each progress bar has a progress description ("3 of 12"). The value updates at most 4 times each second.
+- A change of state of a pin row sends no announcement. A failure and a problem send a polite announcement through the snackbar and the status row.
+- The pin rows have the custom actions "Remove from offline" and "Open".
+- All controls have a size of 48 dp. The icon of 16 dp is not a control.
+- The offline bar is a polite live region.
+
+## 8. Error cases
+
+| Case | Behaviour |
+|---|---|
+| Pin while offline | Disabled item. Message "Not available in offline mode" |
+| Pin: server error | Message of section 4.9. The check mark goes back to off |
+| Disk full | The core stops all downloads (`StopReason::DiskFull`). The status row shows the problem. "Try again" resumes |
+| Write error | Same, with `WriteError` |
+| File missing on the disk | The core finds it at the next play (`report_lost_file`) and the song is queued again (**verified (code)**, `local_file` in `stream_urls.rs`) |
+| Song removed from the server | The pin row shows "1 not on the server any more" |
+| Failed after 4 tries | The state Failed. "Try again" retries all failed files (**verified (code)**, `MAX_ATTEMPTS = 4`) |
+| Wi-Fi only and a metered network | The state "Waiting for Wi-Fi" (section 9.3) |
+| The user stops the app in the Task Manager | The process ends. At the next start the core resumes the files with `.part` and a range request (**guess** for the resume: the downloader has `resume` and `parse_range_start`, **verified (code)**; the full cycle needs the test of O7) |
+| Offline without a pin | The lists are empty. The placeholders of section 4.6 show |
+| Plain HTTP server | The same rules as for streams. A redirect to an unconfirmed http origin stops the download (section 10) |
+
+---
+
+# Part B: technical plan
+
+## 9. Downloads
+
+### 9.1 Findings in the code (all verified (code))
+
+| # | Fact | Source |
+|---|---|---|
+| F1 | The core makes its own downloader (`ReqwestDownloader`, tokio and reqwest) and an `OfflineManager` when the transport starts. `Platform` has no downloader field. So Android needs no Kotlin transfer engine. | `araeplay-core/src/core.rs` (near line 320), `handle.rs` |
+| F2 | The note "Platform needs a downloader" in FEATURE_PARITY.md section 10 is old. Update it in milestone O3. | `docs/android/FEATURE_PARITY.md` |
+| F3 | The default folder of the files is `data_dir/offline`. Android sets `data_dir = filesDir/core`. So the default folder is `filesDir/core/offline`. | `offline_settings.rs`, `AraeplayApplication.kt` |
+| F4 | A pin needs `storage_chosen`. Without it the core sends `FolderChoiceNeeded` and waits for `ConfirmFolder`. | `types.rs` (`Command::Pin`) |
+| F5 | The core reads the files with `std::fs` paths. A Storage Access Framework URI cannot work. | `offline_storage.rs` |
+| F6 | The core gives the path of a ready file to the player as a bare path, with `local: true`. | `playback_controller.rs` (`stream_start_at`) |
+| F7 | `ExoAudioPlayer` builds the media source with `OkHttpDataSource.Factory` only. A bare path cannot load. This is a defect for this feature. | `ExoAudioPlayer.kt` (`createPlayer`) |
+| F8 | In offline mode `stream_url` is empty, and a song plays only when it is in the local file index. The queue skips other songs with `SongsSkipped`. | `stream_urls.rs`, `notices.rs` |
+| F9 | The offline mode switches to automatic after 3 failures in a row. A probe runs every 30 seconds with a time-out of 8 seconds. | `offline_mode.rs` |
+| F10 | `Command::SetOfflineMode(false)` leaves the manual mode too. The core does not store the manual choice. The UI shall store it and send it at the start. | `types.rs` |
+| F11 | The core sets `downloads.set_allowed(!offline)` on each change of the offline state. `StopReason::NotAllowed` means "offline". | `core.rs` (`offline_changed`), `offline_downloader.rs` |
+| F12 | The downloader runs 2 files in parallel (maximum 3), keeps 100 MiB of free space (`FREE_SPACE_MARGIN`), and tries a file 4 times. | `offline_downloader.rs` |
+| F13 | The downloader loads covers at 512 px and lyrics for the pins. The library cache (SQLite) holds the metadata. | `offline_downloader.rs` (`COVER_SIZE`, `LYRICS_BATCH`) |
+| F14 | The redirect rule of the downloader stops only a redirect from https to http. It does not use `ConfirmedOrigins`. A redirect from one http origin to another unconfirmed http origin goes on. This is a gap. | `reqwest_downloader.rs` (`redirect_policy`), `araeplay-api/src/reqwest_transport.rs` |
+| F15 | The core writes scrobbles and "now playing" to the write queue (a SQLite table) when offline, and sends them later. | `scrobble.rs`, `write_queue.rs` |
+| F16 | The UniFFI handle has no offline command, no offline update, and no `playable_only` in `ListFilter`. `notices.rs` returns `None` for `FolderChoiceNeeded` and `Redownload*`. | `handle.rs`, `library.rs`, `notices.rs` |
+| F17 | `Song` has the field `size` (bytes). The core can check a limit at the pin. | `araeplay-types/src/records.rs` |
+| F18 | `Core::cover_art_offline_file(cover_art_id)` exists. UniFFI does not export it. | `araeplay-core/src/queries.rs` |
+| F19 | Whether `downloads` is `Some` in the core on Android is not tested. The code path is the same as on the desktop. | **Guess**. Test in O0 |
+
+### 9.2 Job that keeps the downloads alive
+
+The transfers run in the Rust process. The Android part has one task: keep the process running and show a notification while files download.
+
+**Choice: a user-initiated data transfer job (UIDT) of `JobScheduler`.** Not a foreground service of type `dataSync`, and not WorkManager.
+
+Reasons (**verified (docs)**: developer.android.com `uidt`, `data-transfer-options`, and `long-running` pages):
+
+- The pages describe UIDT jobs for "downloading a file" that the user starts, with a notification, and say they "may be able to run for an extended period of time".
+  The `data-transfer-options` page names the case "a media app might let users download albums to play locally".
+- UIDT jobs are exempt from the ordinary job quotas. The WorkManager page says that, from Android 16, long-running workers (which use a foreground service) can use up the job quota.
+- WorkManager has no API for `setUserInitiated` (the `data-transfer-options` page). A WorkManager worker for more than 10 minutes needs a foreground service.
+- The minimum SDK is 36, so UIDT (API 34) needs no fallback.
+- The job holds the constraint "unmetered network" for the Wi-Fi rule (`setRequiredNetwork` with `NET_CAPABILITY_NOT_METERED`, the same capability as `NetworkMeter`).
+- The job can be persisted (`setPersisted`) and the system retries it after a stop that is not caused by low memory.
+- The `dataSync` limit of hours for apps that target Android 15 or newer: **not verified**. The pages that the author read did not state it. Do not rely on a number.
+
+Facts about stops (**verified (docs)**, `uidt` page):
+
+- A tap on "Stop" in the Task Manager ends the process at once, calls no `onStopJob`, and prevents a new schedule. The notification therefore has the action "Pause".
+  The files keep their `.part` state on the disk. The core resumes at the next start.
+- The system can stop the job for a constraint, for a long run, for heat, or for low memory. The app must save its state without `onStopJob`. The core already saves the progress every 2 seconds (`PROGRESS_SAVE_MS`, **verified (code)**).
+- The app can start a UIDT job only while it is visible, or in the cases of the "background activity start" exemptions. A pin is a user action in a visible app, so this fits.
+  The scheduled job runs after the user leaves the app.
+
+Flow:
+
+1. A `DownloadsState` update says that files wait (`overview.queued + overview.downloading > 0`) and the stop reason is `None` or `Metered` (section 9.3).
+2. If the activity is STARTED and no job exists, `OfflineJobScheduler` schedules the job: `JobInfo.Builder(JOB_ID, ComponentName(...))`, `setUserInitiated(true)`,
+   `setRequiredNetwork(...)` (`INTERNET`, and `NOT_METERED` when "Download only on Wi-Fi" is on), `setEstimatedNetworkBytes(pendingBytes, 0)`, `setPersisted(true)`.
+   `RUN_USER_INITIATED_JOBS` is in the manifest. The service `OfflineJobService` has the permission `BIND_JOB_SERVICE`.
+3. `onStartJob` calls `setNotification(params, ID, notification, JOB_END_NOTIFICATION_POLICY_DETACH)`. It collects the updates of the core and updates the notification at most once each second.
+   It returns `true` (work runs on a coroutine).
+4. The job calls `jobFinished(params, false)` when no file waits, or when the stop reason is `DiskFull`, `WriteError`, `NoStorage`, `UserPaused`, or `NotAllowed` (offline).
+   A user action ("Try again", "Resume", "Go online") that makes files wait again schedules a new job from the visible app.
+5. `onStopJob` does nothing except log the stop reason. It returns `true` so that the system retries.
+6. A pin that the core makes from a sync at the start of the app also schedules the job (step 1, the activity is STARTED).
+
+The media playback service keeps the process alive while music plays. The job and the playback service are independent.
+
+Guesses to test in O7: (a) the system retries the job after a constraint stop, (b) `adb shell cmd jobscheduler run -f` and `cmd jobscheduler timeout` give a clean stop and resume,
+(c) the notification needs or does not need `POST_NOTIFICATIONS`.
+
+### 9.3 Rule "Download only on Wi-Fi"
+
+The rule uses the same signal as the playback quality of [ANDROID_DESIGN.md](ANDROID_DESIGN.md) section 7.11: the network is metered when it lacks `NET_CAPABILITY_NOT_METERED`
+(`NetworkMeter.metered`, **verified (code)**). So a hotspot that the user marked as metered holds the downloads, and roaming does too.
+
+The existing gate cannot carry this rule. `set_allowed(!offline)` is the offline gate (F11). A second rule on the same flag would overwrite it, and the UI could not tell the two reasons apart.
+
+Change in the core (milestone O4):
+
+- New command `SetDownloadNetworkAllowed(bool)`. The core keeps the value in the downloader.
+- New stop reason `StopReason::Metered`. The effective gate is `allowed AND network_allowed`. When both fail, `NotAllowed` (offline) wins in the display.
+- `OfflineDownloader::set_network_allowed`, with a test for each of the four combinations.
+
+Change in Android:
+
+- `AraeplayApplication` sends `SetDownloadNetworkAllowed(!(wifiOnly && metered))` at the start and at each change of `NetworkMeter.metered` or of the setting. The value is `true` while the setting is off.
+- The job constraint (section 9.2) matches the same rule, so the system also stops the job on a metered network.
+- The status row shows "Waits for Wi-Fi" with the action "Download now". The action sends `SetDownloadNetworkAllowed(true)` for the run, until the network changes (a one-time permission for this metered network). The setting stays on.
+  This is the only way to download on mobile data without turning the setting off. **Guess**: the user wants it (decision D4).
+- A file that is in transfer when the network becomes metered finishes. The next file waits (**guess**, same as the stream rule: "the song that plays goes on"). The test in O4 shall check what the core does.
+
+### 9.4 Storage location
+
+- Default: `filesDir/core/offline` (F3). It is internal, app-specific storage. No permission is needed. Android encrypts it on API 29 and newer. The system removes it when the user uninstalls the app (**verified (docs)**, `app-specific` page).
+- The system does not delete files of `filesDir` when the device is low on storage. It may delete files of `cacheDir` (**verified (docs)**). So downloads never use `cacheDir`.
+- The backup is off (`allowBackup="false"`, **verified (docs, code)**, ANDROID_ARCHITECTURE.md section 7.3), so the files are not backed up.
+- The Android app does not offer a choice of folder in version 1 of this feature. Both target phones have no SD card slot, and the core cannot use SAF URIs (F5).
+  The alternative `getExternalFilesDir` is on the same internal flash on these phones (**verified (docs)**: it can be a removable volume on other devices) and gives no gain. See decision D2.
+- The app sends `SetOfflineSettings { storage_directory: "", quality_key, storage_chosen: true }` at each start, from DataStore. So `FolderChoiceNeeded` never shows. The notice stays `None` in `notices.rs`, with a test.
+- Free space: the core reads it with `statvfs` through `OfflineStorage::free_bytes` (**verified (code)**, unix). **Guess**: this works on Android for `filesDir`. Test in O3. The app also may read `StorageManager.getAllocatableBytes` (**verified (docs)**) for the settings display. Use one source: the core value.
+
+### 9.5 Storage limit (download limit)
+
+The desktop core has no limit (OFFLINE_UI.md section 13). Android adds one, in the core, because the core knows the sizes.
+
+- New setting in `OfflineSettings`: `limit_bytes` (0 = no limit). New field in `SetOfflineSettings` (a new command variant, `SetDownloadLimit(i64)`, so the stored-settings format of the desktop app does not change).
+- Check at the pin: sum of `Song.size` of the new songs that no pin has yet (F17) + `ready_bytes` + `pending_bytes` of the overview. When the sum is above the limit, the pin does not start and the core sends `PinError::OverLimit`.
+- An item with transcoding has a smaller real size. The check uses the original size, so it is cautious (**guess**: acceptable; decision D5).
+- The limit never deletes files. The user removes pins.
+- The check of free space stays: the downloader stops with `DiskFull` when less than 100 MiB remain (F12).
+
+### 9.6 Quality
+
+The quality is the setting of the core (`OfflineQuality`, key `original` or `mp3@192`). It applies to new downloads. "Download all again" requeues files with another quality (**verified (code)**, `redownload_all`).
+A file that is ready in the old quality stays playable until the new file is ready (the desktop rule, OFFLINE_UI.md section 6.5).
+
+## 10. Redirect policy shared with `ConfirmedOrigins`
+
+Gap F14. A download URL holds the login token. A redirect from the confirmed http origin to another http origin would send the request, with its token, to an origin that the user did not confirm.
+
+Plan (milestone O1, Rust only):
+
+1. `araeplay-api` exports the redirect policy: a public function that takes `Attempt` and `&ConfirmedOrigins` and returns `Action` (the body of `redirect_policy`, with `MAX_REDIRECTS`).
+   `ReqwestTransport` calls it. The rule stays the same: stop at 50 redirects, stop `https` to `http`, stop a change to another http origin that the set does not hold.
+2. `ReqwestDownloader::new(handle, confirmed: ConfirmedOrigins)` uses the same function. The copy in `reqwest_downloader.rs` goes away.
+3. `Core` gives the clone of `confirmed_origins` to the downloader. The core already keeps the set in step with the open session (`set_profile`, `clear`, **verified (code)**).
+4. A blocked redirect of a download gives the error code `network_code::UNCONFIRMED_REDIRECT`. The state of the file is Failed with the code `Network`. It is not retried by the user action "Try again" until the set changes. (**Guess**: the retry rule. Check what `retry_failed` does with a code that cannot succeed.)
+5. Tests: a new file `araeplay-offline/tests/redirects.rs`, like `araeplay-api/tests/redirects.rs`: same origin goes on, http to https goes on, https to http stops, http to a different unconfirmed http origin stops, a confirmed origin goes on.
+6. The Kotlin `PlainHttpInterceptor` (OkHttp) is not involved: the downloader uses reqwest, not OkHttp.
+
+## 11. Offline mode
+
+Manual:
+
+- The switch "Work offline" sends `SetOfflineMode(true)` or `(false)`. The app stores the choice in DataStore (`manual_offline`) and sends it again at each start, because the core does not store it (F10).
+- The core refuses the manual mode while the device is in a group. Android has no group feature now, so this does not apply.
+
+Automatic switch:
+
+- The core switches to automatic offline after 3 failures in a row (F9) and probes every 30 s. The app keeps this rule and adds one thing.
+- When the system reports a network again (`onAvailable`, or `onCapabilitiesChanged` with a default network after a time with none), the app sends `SetOfflineMode(false)` **only when the state is `Automatic`**.
+  The core then probes at once. In `Manual` state the call would end the choice of the user, so the app never sends it then.
+- When the system reports no network, the app does not force offline mode. The core finds the loss by its 3 failures. (**Guess**: this is fast enough. If the user finds it slow, the app can send a new command later. Decision D8.)
+- Airplane mode: the same rule. The offline bar shows "The server cannot be reached." after the 3 failures.
+
+State to the UI:
+
+- `Update::Offline(OfflineState { kind, probing })` goes to `CoreSession.offline` (a `StateFlow`). The offline bar and the settings read it.
+- The playing song keeps playing when the mode changes. The queue skips songs that cannot play (F8), with the existing message.
+
+The mini player, the player, and the queue show no extra offline state.
+
+## 12. UniFFI surface
+
+All names are for `CoreHandle` in `rust/crates/araeplay-android/src/handle.rs`. Types are slim records (the style of `library.rs`). The core types are not exported as they are.
+
+Commands (each is a thin call that sends the core command of the same name):
+
+| Method | Core command |
+|---|---|
+| `pin(kind, item_id)`, `unpin(kind, item_id)` | `Pin`, `Unpin` |
+| `set_offline_settings(storage_directory, quality_key, storage_chosen)` | `SetOfflineSettings` |
+| `confirm_folder(directory)` | `ConfirmFolder` (used only by tests) |
+| `set_offline_mode(manual)` | `SetOfflineMode` |
+| `pause_downloads()`, `resume_downloads()`, `retry_failed_downloads()`, `redownload_all()` | `PauseDownloads`, `ResumeDownloads`, `RetryFailedDownloads`, `RedownloadAll` |
+| `set_download_network_allowed(allowed)` | `SetDownloadNetworkAllowed` (new, O4) |
+| `set_download_limit(bytes)` | `SetDownloadLimit` (new, O4) |
+
+Queries (`suspend fun`):
+
+| Method | Result |
+|---|---|
+| `pins()` | `Vec<PinRow>`: kind, id, name, cover id, song count, playable count, pending count, failed count, missing count, bytes (from `OfflinePin`, **verified (code)**) |
+| `song_states(ids)` | state of each song id, from `OfflineStore::neededSongs` (the read that OFFLINE_UI.md section 5.2 adds; **check** if it exists in the Rust crate) |
+| `offline_free_bytes()` | free bytes of the folder, or -1 |
+| `cover_offline_file(cover_art_id)` | path of the offline cover, or none (F18) |
+
+Updates (a new `CoreUpdate` case each; they follow the rule "sent only when the value changes"):
+
+| Case | Content |
+|---|---|
+| `Offline` | kind (online, manual, automatic) and the probe flag |
+| `Downloads` | `DownloadsView`: the counts, the bytes, the active files (id, bytes done, bytes total), the stop reason, running, paused, revision |
+| `OfflineSettings` | stored settings (folder, quality key, chosen) |
+| `PinFailed` | kind, id, `PinErrorView` |
+| `StorageMoveFinished`, `FolderRejected` | not used on Android. The `match` lists them with a comment |
+
+Filter: `ListFilter.playable_only: bool`. The Kotlin lists set it from `CoreSession.offline`. The shuffle, play, and queue calls read it from the same `ListFilter` (**guess**: `play_list` and `shuffle_list` already pass the whole filter, **verified (code)** for `ListFilter -> LibraryQuery`; test in O3).
+
+Notices: `notices.rs` has no `_` arm (**verified (code)**). The arms that return `None` now get a decision:
+
+| Code | Decision |
+|---|---|
+| `FolderChoiceNeeded` | stays `None`. The app sets the folder at the start. A test checks that it never comes |
+| `RedownloadQueued`, `RedownloadNothingToDo`, `RedownloadFailed` | new `NoticeView` cases with the count |
+| `OfflineNotPossible` | exists. The text "Not available in offline mode" |
+| new `PinError` codes | `NoticeView::PinFailed { kind, name?, reason }` (see below) |
+
+The detail text of an error never goes to the UI (it can hold an address). `PinFailed` carries the code, and the app looks up the name of the item in its own state.
+
+## 13. Android parts
+
+### 13.1 Playback of local files with Media3
+
+The defect F7 comes first.
+
+- Replace `OkHttpDataSource.Factory(callFactory())` as the only factory with `DefaultDataSource.Factory(context, upstream)`, where `upstream` is the OkHttp factory (cache wrapped, section 13.2).
+  `DefaultDataSource` chooses the file data source for a URI without a scheme or with the scheme `file`, and the upstream for `http` and `https`. **Guess**: confirm in the Media3 sources of 1.11.1 (the author did not read `DefaultDataSource` in this session).
+- The item for a local file: `MediaItem.Builder().setUri(Uri.fromFile(File(path)))`. A bare path in `setUri` is also a guess, so convert the path to a `file` URI in `ExoAudioPlayer.item()` when the load request says `local`.
+  The `url` field of the load request holds the path (**verified (code)**, `player.rs` has the fields `url` of the request and of the next file). Whether the request also tells that the file is local is not verified. Use the rule: a URL that starts with `/` is a path.
+- Gapless: tests for local to local, stream to local, and local to stream.
+- Seek in a local file uses byte seek, with no transcoding offset. The core's `seek_url` is not used for a local file (**verified (code)**, `stream_start_at` returns the file first).
+- A file that cannot open: ExoPlayer reports an error. The core's `report_lost_file` runs the next time the core asks for the path (**verified (code)**). The song then streams, or the queue skips it in offline mode.
+
+### 13.2 Cache for streamed audio
+
+Purpose: a song that played once plays again with no network use, and a seek does not load the data again. It is not a pin. The user cannot see or choose the files.
+
+- Media3 classes (**verified (docs)**, `downloading-media` page): `SimpleCache`, `CacheDataSource.Factory`, `StandaloneDatabaseProvider`. The `LeastRecentlyUsedCacheEvictor` is the standard evictor for a streaming cache (**guess**: the author did not open the page of the evictor; check its constructor in the 1.11.1 sources).
+  `NoOpCacheEvictor` is for a download cache that must not evict (the page says so), so it is not used here.
+- One `SimpleCache` instance for the folder, kept as a singleton in `AraeplayApplication` (the page says "This should be a singleton"). A second instance on the same folder is an error (**guess**: the author did not verify the exact exception).
+- Folder: `filesDir/audio-cache`, not `cacheDir`. The system can delete files of `cacheDir` when storage is low (**verified (docs)**), and `SimpleCache` keeps an index of its files. Whether `SimpleCache` survives a delete by the system is a **guess**, so avoid the case.
+  The system "Clear cache" button then does not clear it. The app has its own button.
+- The limit comes from the setting (256 MiB to 5 GiB, default 512 MiB, "Off" = no cache). The limit is read when the cache is built, so a new limit applies at the next start (the same rule as the cover cache, ANDROID_ARCHITECTURE.md section 9).
+  The Settings text shows the used size (`SimpleCache.cacheSpace`, **guess**: the property name; check).
+- Cache key: the stream address has a new login salt on each request, so the address cannot be the key (ANDROID_ARCHITECTURE.md section 8, same problem as the covers). The key is `serverId/songId/qualityKey`
+  (quality key = the active stream quality: `original` or `limit-format`). Set it with `MediaItem.Builder.setCustomCacheKey` (**guess**: the method name; check) or a `CacheKeyFactory` in the `CacheDataSource.Factory`.
+  The core must give the song id and the quality to `ExoAudioPlayer`. The load request has the token only. Plan: `ExoAudioPlayer` asks `CoreHandle` for the key of the token (a new small call), or the core adds a `cache_key` field to `LoadRequest` (preferred, decision D6).
+- The cache wraps the upstream OkHttp factory only. A local file never goes through the cache. A stream with a server-side seek offset (`seek_url`, transcoded streams) is not cached: its bytes are a different range of the song. Set no key for it, and use `FLAG_BLOCK_ON_CACHE`-free reads (**guess**: use a separate non-caching factory for these items).
+- The plain-HTTP interceptor stays in the OkHttp client under the cache, so the cache holds only data from confirmed origins.
+- "Clear audio cache" calls `SimpleCache.release()` on the singleton and deletes the folder, then builds the cache again (**guess**: the safe order; test in O8).
+
+### 13.3 Covers and metadata offline
+
+- Metadata (titles, albums, artists, playlists) is in the library cache (SQLite, **verified (code)**). The lists read it with no network. No work is needed.
+- Covers: the downloader stores the cover of each pin at 512 px (F13). Coil gets a `Fetcher` or a `Mapper` ahead of the network fetcher. For a cover id it asks `cover_offline_file(id)` (F18). When a file exists, Coil loads the file.
+  The size 512 px is larger than every size that the app asks for except the player cover (up to 372 dp, 1024 px on a dense phone). Coil scales down. For the player cover it scales up (**guess**: acceptable look; decision D9).
+- The disk cache key rule stays (`server, cover id, size`). A file cover has its own key, so a wrong size never hits.
+- Without an offline cover and without a Coil cache hit, the cover shows the placeholder of the app. No error message.
+- Lyrics: out of scope. The downloader loads them for the desktop app (F13). The Android app ignores them.
+- The color source "Album art" needs the cover pixels. It uses the same loader, so it works offline for pinned songs.
+
+### 13.4 Scrobbles and writes while offline
+
+- The core already queues plays, favourites, ratings, and the play queue in the write queue (F15, FEATURE_PARITY.md section 9, "Done"). The Android app needs no new logic.
+- The offline bar shows the number of waiting writes: `WriteQueue::pending_count` (**verified (code)**, includes scrobbles). The number goes to the UI as one more field of the `Offline` update (new field `pending_writes`; **guess**: the core sends an update when the queue count changes; if it does not, add one in O3).
+- A scrobble keeps the time of the start (**verified (code)**, the test `a_play_while_offline_waits_in_the_write_queue`).
+- The "Scrobble" switch and the private mode are not part of this feature (FEATURE_PARITY.md priority 12).
+- The queue sends the writes when the app goes online. When the process stays dead, the writes wait in SQLite until the next start. No job is needed (decision D7).
+
+## 14. Process and start
+
+- At the start, in this order: TLS verifier, paths, `CoreHandle.start`, `set_offline_settings` (folder default, chosen, quality from DataStore), `set_offline_mode(manual)` from DataStore, `set_stream_quality`, `set_download_network_allowed`, `set_download_limit`.
+- The core opens the offline store when the session opens and resumes the files by itself (**verified (code)**, `OfflineManager::start`, `set_server`). The app then sees `Downloads` and schedules the job (section 9.2).
+- Sign out: `forget_server` clears the pins, the files, and the cache of the profile (**guess**: the core removes the offline files on `ForgetServer`; test in O3). The app also clears the audio cache and the offline job.
+
+## 15. Milestones and tests
+
+Each milestone ends with a commit. All builds and tests run on the remote builder (MOBILE_TESTING.md). The order puts the two defects (F7 and the Wi-Fi gate) before any screen.
+
+| # | Milestone | Content | Tests |
+|---|---|---|---|
+| O0 | Check | Confirm F19: a core test with the Android crate config that pins an album on the fake server and downloads it | Rust test in `araeplay-android/tests`: pin, wait for `Downloads` idle, the file exists, `local_file` returns its path |
+| O1 | Redirect policy | Section 10 | `araeplay-offline/tests/redirects.rs` (five cases), and the existing `araeplay-api/tests/redirects.rs` still pass |
+| O2 | Local playback | Section 13.1 | Instrumented test `LocalPlaybackTest`: a WAV file plays by path; gapless local to local; stream to local; a missing file gives an error and the queue goes on. JVM test of the path to URI rule |
+| O3 | UniFFI surface | Section 12 without O4 items. Update FEATURE_PARITY.md (F2). Free space call | Rust tests like `library_queries.rs`: each command reaches the core; `pins()` rows; `playable_only` in lists and in `play_list`; the update cases; `FolderChoiceNeeded` never shows; Kotlin JVM tests of the mapping; `notices.rs` exhaustive `match` |
+| O4 | Core gates and limit | `SetDownloadNetworkAllowed`, `StopReason::Metered`, `SetDownloadLimit`, `PinError::OverLimit` | Rust tests: four gate combinations; a file in transfer when the gate closes; the limit refuses a pin that is too big; the limit counts songs that other pins already hold only once |
+| O5 | Pin UI | Section 4.1 and 4.2: menu items, toggle button, player row, state icons, badges, remove dialog, messages for pin errors | Instrumented UI tests with the fake server: pin an album, the check mark follows at once, the badge shows, a failed pin (error 70) resets the check mark and shows the message; contrast test of the new colour pairs for all schemes (extend `ColorSchemesContrastTest`) |
+| O6 | Downloads screen, settings, offline bar | Sections 4.3 to 4.7, 11 (manual mode, DataStore, auto switch call), offline lists | UI tests: the screen lists pins and removes one; "Download all again" dialog; the settings write the quality and send it to the core; manual offline persists over a restart; the bar shows and "Go online" works; lists in offline mode show ready songs only and "Play" queues only those; disabled controls show the message. Layout test at 412 by 915 dp (the toggle button row, guess of section 4.1) |
+| O7 | Job and notification | Sections 9.2, 9.3, 4.8, 14 | Instrumented tests on the emulator: the job starts by `adb shell cmd jobscheduler run -f`; the notification shows progress and "Pause" works; `cmd jobscheduler timeout` stops and the downloads resume; a kill of the process resumes the `.part` file at the next start; a metered network (`NetworkMeter.forceMetered`) holds the downloads and the job constraint is set; the notification with the permission denied |
+| O8 | Audio cache | Section 13.2 | Instrumented tests: the second play of a song makes no `stream` request (the fake server logs requests, `streamCalls`); a seek stays in the cache; two songs with different quality keys do not share data; the limit evicts; "Clear audio cache" works and playback still works; a local file never writes to the cache; a transcoded seek stream is not cached |
+| O9 | Offline end to end | Sections 4.6, 11, 13.3, 13.4 | End-to-end test: pin an album, stop the fake server, the app goes automatic offline after 3 failures, lists show the pin, covers load from files, a favourite and a scrobble wait and the bar shows "2 changes wait"; start the fake server, `SetOfflineMode(false)` is sent, the writes go out with the time of the start. A manual offline start is not left by the network callback |
+
+Quality gates for every milestone: no new text in code outside `strings.xml`; no server address, login, or token in a log line; the contrast tests pass; the release build (R8) plays and downloads (`tools/mobile/check-release.sh`).
+
+## 16. Verified and guess (summary)
+
+| Item | Status |
+|---|---|
+| The core makes the downloader and the manager by itself (F1) | Verified (code). Run on Android: guess (O0) |
+| Redirect gap in the downloader (F14) | Verified (code) |
+| Bare path and OkHttp only in `ExoAudioPlayer` (F6, F7) | Verified (code) |
+| Offline gate shared with the network rule (F11) | Verified (code) |
+| Offline mode constants and `SetOfflineMode` rule (F9, F10) | Verified (code) |
+| UIDT job: API, permission, notification call, stops, exempt from quotas, no Jetpack API | Verified (docs) |
+| WorkManager long-running worker uses a foreground service and can use the job quota (Android 16) | Verified (docs) |
+| `dataSync` time limit in hours | Not verified |
+| App-specific storage: `filesDir` is not evicted, `cacheDir` can be, no permission, removed at uninstall | Verified (docs) |
+| `StorageManager.getAllocatableBytes` for free space | Verified (docs). Not planned as the main source |
+| `SimpleCache` singleton, `CacheDataSource.Factory`, `StandaloneDatabaseProvider`, `NoOpCacheEvictor` is for downloads | Verified (docs) |
+| `LeastRecentlyUsedCacheEvictor`, `setCustomCacheKey`, `cacheSpace`, `DefaultDataSource` file routing | Guess. Check in the Media3 1.11.1 sources in O2 and O8 |
+| `NetworkMeter` rule for metered networks | Verified (code and docs) |
+| UIDT notification and `POST_NOTIFICATIONS` | Guess (O7) |
+| System retries a UIDT job after a constraint stop | Guess (O7) |
+| `statvfs` free space on Android | Guess (O3) |
+| Search with `playable_only` | Guess (O6) |
+| Layout of the action row with five buttons | Guess (O5) |
+| Scaled-up 512 px cover in the player | Guess |
+
+## Decisions to confirm
+
+Each decision has a default. The default is the recommendation. Change a default before milestone O5, because the screens depend on it.
+
+1. **D1: Download engine.** Recommendation: use the Rust downloader of the core, inside a user-initiated data transfer job. Do not build a Kotlin engine and do not use WorkManager.
+2. **D2: Storage folder.** Recommendation: fixed `filesDir/core/offline`, with no folder choice on Android. Add a choice only if a phone with an SD card needs it later.
+3. **D3: Wi-Fi only.** Recommendation: on by default. The rule is "the network is not metered", the same as the Wi-Fi group of the stream quality.
+4. **D4: Override of Wi-Fi only.** Recommendation: the action "Download now" in the status row lets the user download on the metered network once, with the setting unchanged.
+5. **D5: Download limit.** Recommendation: add it in the core, default "No limit", checked at the pin with the original sizes, never deletes files.
+6. **D6: Audio cache key.** Recommendation: the core adds a `cache_key` to the load request (server, song id, quality). Cache folder `filesDir/audio-cache`, default 512 MiB, "Off" allowed.
+7. **D7: Writes while offline.** Recommendation: no extra job. The core sends the queued scrobbles and writes when the app is online again, at the next start if the process died.
+8. **D8: Automatic switch.** Recommendation: keep the core rule (3 failures, probe every 30 s). The app only calls `SetOfflineMode(false)` when a network returns in the Automatic state. Add a faster "no network" switch only if the user asks.
+9. **D9: Offline covers.** Recommendation: use the 512 px cover of the downloader through a Coil mapper, also for the player cover (scaled up).
+10. **D10: Entry to the screen.** Recommendation: the tab "Downloads" is off by default and shows in the More menu, plus the Settings card, the offline bar, and the notification. No new tile on Home or Library.
