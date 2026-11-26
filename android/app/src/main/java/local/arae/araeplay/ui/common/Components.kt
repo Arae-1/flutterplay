@@ -6,6 +6,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.annotation.StringRes
 import androidx.annotation.DrawableRes
 import androidx.annotation.PluralsRes
 import androidx.compose.foundation.layout.Arrangement
@@ -456,3 +457,10 @@ fun formatDuration(milliseconds: Long): String {
 /** The padding of a scrolling list: the space for the bar and the pill at the end. */
 @Composable
 fun bottomListPadding(): PaddingValues = PaddingValues(bottom = LocalBottomInset.current)
+
+/** The text of an empty list. Offline mode has its own text: the list shows only what is on the device. */
+@Composable
+fun emptyText(@StringRes online: Int, @StringRes offline: Int): String {
+    val offlineMode by LocalCore.current.playableOnly.collectAsStateWithLifecycle()
+    return stringResource(if (offlineMode) offline else online)
+}

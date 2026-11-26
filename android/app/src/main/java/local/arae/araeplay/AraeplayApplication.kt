@@ -33,6 +33,8 @@ import local.arae.araeplay.data.SettingsRepository
 import local.arae.araeplay.data.StreamQuality
 import local.arae.araeplay.data.activeStreamQuality
 import local.arae.araeplay.data.downloadNetworkAllowed
+import local.arae.araeplay.data.downloadQualityKey
+import local.arae.araeplay.data.networkEndsOffline
 import local.arae.araeplay.offline.DownloadsNotification
 import local.arae.araeplay.offline.OfflineJobScheduler
 import local.arae.araeplay.data.toCore
@@ -73,6 +75,11 @@ class AraeplayApplication : Application(), SingletonImageLoader.Factory {
     /** The maximum bit rate and the format that apply now: the set of the settings for the network that is active. */
     lateinit var streamQuality: StateFlow<StreamQuality>
         private set
+
+    private val downloadNow = MutableStateFlow(false)
+
+    /** True when the user asked for the screen "Downloads" (the notification). The shell shows the screen and sets the value to false. */
+    val downloadsRequested = MutableStateFlow(false)
 
     /** True while an activity of the app is visible. The system allows a download job to start only then. */
     private val visibleState = MutableStateFlow(false)
@@ -128,17 +135,28 @@ class AraeplayApplication : Application(), SingletonImageLoader.Factory {
     /**
      * Sends the offline settings at each start (OFFLINE_DESIGN.md, section 14): the default folder, chosen, so the core never asks for a folder.
      * Then it sends the network rule and the limit of the downloads at each change, and starts the job of the downloads.
-     * The quality comes from the settings in milestone O6.
+     * The quality and the manual offline mode come from the settings.
      */
     private fun startOffline(scope: CoroutineScope) {
-        core.library.setOfflineSettings("", "original", true)
         DownloadsNotification.createChannel(this)
         val settingsFlow = settings.settings.filterNotNull()
         scope.launch {
-            combine(settingsFlow.map { it.downloadWifiOnly }, networkMeter.metered) { wifiOnly, metered -> downloadNetworkAllowed(wifiOnly, metered) }
+            settingsFlow.map { downloadQualityKey(it.downloadFormat, it.downloadBitRate) }.distinctUntilChanged()
+                .collect { core.library.setOfflineSettings("", it, true) }
+        }
+        // The core does not store the manual mode. The value of the start is the saved choice.
+        scope.launch { if (settingsFlow.first().manualOffline) core.library.setOfflineMode(true) }
+        // A network that returns ends the automatic offline mode at once. A manual choice stays (OFFLINE_DESIGN.md, section 11).
+        scope.launch { networkMeter.returned.collect { if (networkEndsOffline(core.offline.value.kind)) core.library.setOfflineMode(false) } }
+        scope.launch {
+            combine(settingsFlow.map { it.downloadWifiOnly }, networkMeter.metered, downloadNow) { wifiOnly, metered, now ->
+                now || downloadNetworkAllowed(wifiOnly, metered)
+            }
                 .distinctUntilChanged()
                 .collect { core.library.setDownloadNetworkAllowed(it) }
         }
+        // "Download now" holds for the network that the user saw. A new network or a change of its rule ends it (OFFLINE_DESIGN.md, section 9.3).
+        scope.launch { networkMeter.metered.collect { downloadNow.value = false } }
         scope.launch {
             settingsFlow.map { it.downloadLimitGib }.distinctUntilChanged()
                 .collect { core.library.setDownloadLimit(it.toLong() * BYTES_PER_MIB * MIB_PER_GIB) }
@@ -153,7 +171,18 @@ class AraeplayApplication : Application(), SingletonImageLoader.Factory {
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
             override fun onActivityDestroyed(activity: Activity) = Unit
         })
-        OfflineJobScheduler(this, scope, core.downloads, visibleState, settingsFlow.map { it.downloadWifiOnly })
+        OfflineJobScheduler(this, scope, core.downloads, visibleState, combine(settingsFlow.map { it.downloadWifiOnly }, downloadNow) { wifiOnly, now -> wifiOnly && !now })
+    }
+
+    /** Let the downloads use the metered network once, with the setting "Download only on Wi-Fi" unchanged (OFFLINE_DESIGN.md, section 9.3). */
+    fun downloadNow() {
+        downloadNow.value = true
+    }
+
+    /** Choose or leave the manual offline mode. The choice is saved, and the core gets it at once. "Go online" and the switch use it. */
+    fun setWorkOffline(on: Boolean) {
+        settings.update { it.copy(manualOffline = on) }
+        core.library.setOfflineMode(on)
     }
 
     /** The covers go through [httpClient], so the rule for plain HTTP applies to them. The cache has covers only. */

@@ -74,6 +74,13 @@ import local.arae.araeplay.navigation.Destination
 import local.arae.araeplay.navigation.Tab
 import local.arae.araeplay.ui.common.ListPage
 import local.arae.araeplay.ui.common.NoticeHost
+import local.arae.araeplay.ui.common.OfflineBar
+import local.arae.araeplay.ui.downloads.DownloadsScreen
+import local.arae.araeplay.navigation.SettingsPage
+import local.arae.araeplay.data.offlineBarShown
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import local.arae.araeplay.ui.common.LocalBottomInset
 import local.arae.araeplay.ui.common.LocalCore
 import local.arae.araeplay.ui.common.LocalSettings
@@ -129,6 +136,10 @@ fun AraeplayApp() {
     val bottomInset = if (current.showsBar) BottomBarHeight + navigationBottom + PillClearance else navigationBottom
 
     val core = LocalCore.current
+    val app = LocalContext.current.applicationContext as AraeplayApplication
+    val offline by core.offline.collectAsStateWithLifecycle()
+    val session by core.session.collectAsStateWithLifecycle()
+    val barShown = offlineBarShown(offline.kind)
     val scope = rememberCoroutineScope()
     val playerState = core.player.collectAsStateWithLifecycle()
     val queueState = core.queue.collectAsStateWithLifecycle()
@@ -163,6 +174,14 @@ fun AraeplayApp() {
 
     val open: (NavKey) -> Unit = { key -> backStack.add(key) }
     val selectTab: (Tab) -> Unit = { tab -> backStack.selectTab(tab.destination) }
+    // The notification of the downloads asks for the screen "Downloads".
+    val downloadsRequested by app.downloadsRequested.collectAsStateWithLifecycle()
+    LaunchedEffect(downloadsRequested) {
+        if (downloadsRequested) {
+            app.downloadsRequested.value = false
+            backStack.selectTab(Destination.Downloads)
+        }
+    }
     val back: () -> Unit = { backStack.removeLastOrNull() }
     val openAlbum: (String) -> Unit = { open(Destination.AlbumDetail(it)) }
     val openArtist: (String) -> Unit = { open(Destination.ArtistDetail(it)) }
@@ -174,6 +193,21 @@ fun AraeplayApp() {
             LocalPlaybackFacts provides facts,
             LocalPlaybackActions provides actions,
         ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+            AnimatedVisibility(
+                visible = barShown,
+                enter = slideInVertically(motion.defaultSpatialSpec()) { -it },
+                exit = slideOutVertically(motion.defaultSpatialSpec()) { -it },
+            ) {
+                OfflineBar(
+                    offline = offline,
+                    pendingWrites = session?.pendingWrites ?: 0,
+                    onOpen = { selectTab(Tab.Downloads) },
+                    onGoOnline = { app.setWorkOffline(false) },
+                    modifier = Modifier.statusBarsPadding(),
+                )
+            }
+            Box(modifier = Modifier.weight(1f).fillMaxWidth().then(if (barShown) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)) {
             NavDisplay(
                 backStack = backStack,
                 onBack = back,
@@ -223,6 +257,14 @@ fun AraeplayApp() {
                             page = key.page,
                             model = viewModel(factory = viewModelFactory { initializer { SettingsModel(app) } }),
                             onBack = back,
+                        )
+                    }
+                    entry<Destination.Downloads>(metadata = TabMetadata) {
+                        DownloadsScreen(
+                            onBack = back,
+                            onOpenAlbum = openAlbum,
+                            onOpenPlaylist = { open(Destination.PlaylistDetail(it)) },
+                            onSettings = { open(Destination.SettingsDetail(SettingsPage.Downloads)) },
                         )
                     }
                     entry<Destination.Playlists>(metadata = TabMetadata) {
@@ -324,6 +366,8 @@ fun AraeplayApp() {
                     }
                 },
             )
+            }
+            }
         }
         AnimatedVisibility(
             visible = current.showsBar,

@@ -40,13 +40,13 @@ class FavouritesViewModel(core: CoreSession) : ViewModel() {
     private val starred = ListFilter(starredOnly = true)
 
     val artists = PagedList(viewModelScope) { offset, limit ->
-        core.library.artists(starred, offset, limit).let { ListPage(it.rows, it.total) }
+        core.library.artists(core.visible(starred), offset, limit).let { ListPage(it.rows, it.total) }
     }
     val albums = PagedList(viewModelScope) { offset, limit ->
-        core.library.albums(starred, offset, limit).let { ListPage(it.rows, it.total) }
+        core.library.albums(core.visible(starred), offset, limit).let { ListPage(it.rows, it.total) }
     }
     val songs = PagedList(viewModelScope) { offset, limit ->
-        core.library.songs(starred, offset, limit).let { ListPage(it.rows, it.total) }
+        core.library.songs(core.visible(starred), offset, limit).let { ListPage(it.rows, it.total) }
     }
 
     init {

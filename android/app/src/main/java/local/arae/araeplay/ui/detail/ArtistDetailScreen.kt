@@ -24,6 +24,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
 import local.arae.araeplay.R
+import local.arae.araeplay.ui.common.emptyText
 import local.arae.araeplay.ui.common.ListTag
 import local.arae.araeplay.core.AlbumRow
 import local.arae.araeplay.core.ArtistRow
@@ -58,7 +59,7 @@ class ArtistDetailViewModel(private val core: CoreSession, val id: String) : Vie
 
     val albums = PagedList(viewModelScope) { offset, limit ->
         val filter = ListFilter(artistId = id, sort = defaultSortOrder(SortScope.ARTIST_ALBUMS))
-        core.library.albums(filter, offset, limit).let { ListPage(it.rows, it.total) }
+        core.library.albums(core.visible(filter), offset, limit).let { ListPage(it.rows, it.total) }
     }
 
     init {
@@ -121,7 +122,7 @@ fun ArtistDetailScreen(model: ArtistDetailViewModel, onBack: () -> Unit, onAlbum
                 if (index * 2 + 1 >= albums.count) Spacer(Modifier.width(width))
             }
         }
-        item(key = "status") { PagedListStatus(albums, rememberSyncing(), stringResource(R.string.empty_albums)) }
+        item(key = "status") { PagedListStatus(albums, rememberSyncing(), emptyText(R.string.empty_albums, R.string.empty_albums_offline)) }
     }
     if (albums.count > FastScrollMinRows) FastScrollbar(state = state, contentPadding = detailScrollPadding())
     }

@@ -77,7 +77,7 @@ download and offline UI, scrobble UI, radio, and bookmarks. A row with such a fe
 | Filter by starred only | `ListFilter.starred_only` | Done | Used by the Favourites screen. |
 | Filter by genre, by artist, by album, by playlist | `LibraryQuery` | Done | In `ListFilter`. |
 | Filter by year or by decade | no filter on the desktop (the sort has "Year") | N/A | Same as the desktop. Sort by year exists. |
-| Show only items that are available offline | `LibraryQuery.playable_only`, `qml/OfflineBar` | Partly | `ListFilter.playable_only` exists (offline O3). No screen sets it yet (O6). |
+| Show only items that are available offline | `LibraryQuery.playable_only`, `qml/OfflineBar` | Done | `ListFilter.playable_only` (offline O3). In offline mode all lists, the detail screens, "Play", and "Shuffle" set it through `CoreSession.visible` (O6). The Home lists and the search are filtered by the core. |
 | Play count and rating as sort fields | `sort_options.rs` | Done | "Plays" and "Rating" in the sort choices. |
 | Random songs and random albums | Home row "Discover", mode "Random songs" and "Random albums" in `qml/PlaybackModeButton` | Partial | The random album row and list exist (`AlbumListKind.Random`). The shuffle styles "Random songs" and "Random albums" are not exposed. |
 
@@ -190,16 +190,16 @@ download and offline UI, scrobble UI, radio, and bookmarks. A row with such a fe
 
 | Feature | Desktop (where in code) | Android status | Notes |
 |---|---|---|---|
-| Pin songs, albums, playlists for offline play | `qml/OfflineMenuItem`, `qml/OfflineAction`, `Command::Pin`, `Unpin`, `araeplay-offline` | Partly | The core makes its own downloader (test O0). UniFFI: `pin`, `unpin`, `pins`, `song_states` (offline O3). The toggle in the album and playlist screens works (O4). The song menu, the player sheet, and the state icons work (O5). |
-| Downloads popup, progress, retry, pause | `qml/OfflinePopup`, `Command::PauseDownloads`, `ResumeDownloads`, `RetryFailedDownloads` | Partly | UniFFI: `pause_downloads`, `resume_downloads`, `retry_failed_downloads`, and the `Downloads` update (offline O3). The notification of the job has the progress, "Pause", and "Resume" (O4). The screen "Downloads": O6. |
-| Offline mode (manual and automatic) | `qml/OfflineBar`, `Command::SetOfflineMode`, `SetOfflineProbeInterval` | Partly | UniFFI: `set_offline_mode` and the `Offline` update (offline O3). The app keeps the manual choice (O6). No screen yet. |
-| Queue of writes while offline (stars, ratings, playlists) | `araeplay-offline/write_queue.rs` | Partly | In the core. The count of waiting writes is `SessionView.pending_writes` (offline O3). The offline bar comes in O6. |
+| Pin songs, albums, playlists for offline play | `qml/OfflineMenuItem`, `qml/OfflineAction`, `Command::Pin`, `Unpin`, `araeplay-offline` | Done | The core makes its own downloader (test O0). UniFFI: `pin`, `unpin`, `pins`, `song_states` (offline O3). The toggle in the album and playlist screens works (O4). The song menu, the player sheet, and the state icons work (O5). The screen "Downloads" lists the pins and removes them (O6). |
+| Downloads popup, progress, retry, pause | `qml/OfflinePopup`, `Command::PauseDownloads`, `ResumeDownloads`, `RetryFailedDownloads` | Done | UniFFI: `pause_downloads`, `resume_downloads`, `retry_failed_downloads`, and the `Downloads` update (offline O3). The notification of the job has the progress, "Pause", and "Resume" (O4). The screen "Downloads" has the status rows, the pause button, "Try again", and "Download now" (O6). |
+| Offline mode (manual and automatic) | `qml/OfflineBar`, `Command::SetOfflineMode`, `SetOfflineProbeInterval` | Done | UniFFI: `set_offline_mode` and the `Offline` update (offline O3). The switch "Work offline" saves the choice in DataStore and the app sends it at each start. The offline bar has "Go online". A network that returns ends the automatic mode only (O6). |
+| Queue of writes while offline (stars, ratings, playlists) | `araeplay-offline/write_queue.rs` | Done | In the core. The count of waiting writes is `SessionView.pending_writes` (offline O3). The offline bar shows it (O6). |
 | Storage folder and move | `qml/OfflineSettingsPage`, `Command::ChangeStorageDirectory`, `ConfirmFolder` | Done (fixed folder) | The app sets the folder `filesDir/core/offline` with `set_offline_settings` at each start. `ConfirmFolder` and the move are not exported (offline O3). A sign out deletes the downloaded files of the profile. |
-| Download quality, "download all again" | `Command::SetOfflineSettings`, `RedownloadAll` | Partly | UniFFI: `set_offline_settings` and `redownload_all` (offline O3). The screens come in O6. |
-| Offline state icons and badges | `qml/OfflineStateIcon`, `qml/OfflineBadge` | Missing (excluded from version 1) | |
+| Download quality, "download all again" | `Command::SetOfflineSettings`, `RedownloadAll` | Done | UniFFI: `set_offline_settings` and `redownload_all` (offline O3). The page "Downloads" of Settings has the format, the bit rate, and the dialog (O6). |
+| Offline state icons and badges | `qml/OfflineStateIcon`, `qml/OfflineBadge` | Done | Offline O5. |
 | Play a downloaded file (path from the core) | `araeplay-core/stream_urls.rs` (`local_file`), `playback/ExoAudioPlayer.kt` | Done | No UI. Tested with generated files (offline O2). A file exists after a pin (UniFFI calls of O3, screens of O4 and O5). |
 | Redirect rule of downloads (http origins that the user confirmed) | `araeplay-api/reqwest_transport.rs` (`redirect_policy`), `araeplay-offline/reqwest_downloader.rs` | Done | The downloads and the API share one rule (offline O1). No UI. |
-| Download only on Wi-Fi | not on the desktop | Partly | Core gate `SetDownloadNetworkAllowed` and `StopReason::Metered`, the setting `downloadWifiOnly` (default on), and the job constraint work (offline O4). No row in Settings yet (O6). |
+| Download only on Wi-Fi | not on the desktop | Done | Core gate `SetDownloadNetworkAllowed` and `StopReason::Metered`, the setting `downloadWifiOnly` (default on), and the job constraint work (offline O4). The page "Downloads" of Settings has the switch, and the status row has "Download now" (O6). |
 | Cache for streamed audio (not a pin) | not on the desktop | Missing | The Data page limits the cover cache only. ExoPlayer has no audio cache in the app code. |
 
 ## 11. Settings
@@ -245,7 +245,7 @@ download and offline UI, scrobble UI, radio, and bookmarks. A row with such a fe
 The order is by value for a phone player. Items that version 1 excludes are marked with an asterisk.
 
 1. (Done) Playlist management on the detail screen: rename, delete, remove a song, reorder, public switch.
-2. Offline downloads and offline mode*. This is the largest feature of a phone player (travel, no network). The core has most of it. The UniFFI calls are done (offline O3). It still needs the Wi-Fi-only rule (O4), the job and the notification, and screens (O4 to O6).
+2. Offline downloads and offline mode*. This is the largest feature of a phone player (travel, no network). The core has most of it. The UniFFI calls are done (offline O3). The Wi-Fi-only rule, the job, the notification, the pin controls, and the screens are done (O4 to O6). The tests of the stops of the job remain (O7).
 3. Lyrics*. The core fetches and parses synced lyrics. It needs UniFFI calls and a screen in the player.
 4. ReplayGain*. The core has the logic. It needs UniFFI calls and a Media3 volume path.
 5. Artist page: image, biography, similar artists. The core has `artist_info`. It needs UniFFI calls and a header.

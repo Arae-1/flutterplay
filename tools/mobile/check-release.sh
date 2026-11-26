@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Checks a release APK on a device or on the emulator: install, sign in through the screens, play a song,
-# stop it with the button of the notification, pin an album, and look for crashes. See MOBILE_TESTING.md, "Release build".
+# stop it with the button of the notification, pin an album, download its files, and look for crashes. See MOBILE_TESTING.md, "Release build".
 #
 # usage: tools/mobile/check-release.sh <release apk> <server url>
 #
@@ -192,8 +192,33 @@ for _ in $(seq 60); do
 done
 [ -n "$pinned" ] || fail "the songs of the pinned album show no state"
 
+echo "Download the files (OFFLINE_DESIGN.md, O6): turn the rule \"Download only on Wi-Fi\" off on the page of the downloads."
+"$adb" shell input keyevent KEYCODE_BACK   # the album screen closes: the list of the albums shows
+"$adb" shell input keyevent KEYCODE_BACK   # Home
+wait_for text "Albums"
+tap content-desc "Settings"
+wait_for text "Home grid"
+tap text "Downloads"
+wait_for text "Download only on Wi-Fi"
+tap text "Download only on Wi-Fi"
+# The used space shows the number of the files on the device: "3 songs" at the end of the value.
+downloaded=""
+for _ in $(seq 120); do
+    dump
+    if python3 -I - "$work/ui.xml" <<'PY'
+import sys, xml.etree.ElementTree as ET
+sys.exit(0 if any((node.get("text") or "").endswith("(3 songs)") for node in ET.parse(sys.argv[1]).iter("node")) else 1)
+PY
+    then
+        downloaded=yes
+        break
+    fi
+    sleep 1
+done
+[ -n "$downloaded" ] || fail "the files of the pinned album did not come to the device"
+
 echo "Look for crashes."
 if "$adb" logcat -d | grep -E "FATAL EXCEPTION|ClassNotFoundException|NoSuchMethodError|NoSuchFieldError|UnsatisfiedLinkError"; then
     fail "the log has a crash"
 fi
-echo "PASS: the release APK signs in, plays, shows the notification, stops, restores its screen, and pins an album."
+echo "PASS: the release APK signs in, plays, shows the notification, stops, restores its screen, pins an album, and downloads its files."

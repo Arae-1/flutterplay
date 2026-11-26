@@ -10,7 +10,7 @@ enum class AlbumListId { RECENT, FREQUENT, NEWEST, RANDOM }
 
 /** The pages of Settings (ANDROID_DESIGN.md, section 7.11), in the order of the root list. */
 @Serializable
-enum class SettingsPage { Appearance, NowPlaying, BottomBar, HomeGrid, Playback, Data, Server, About }
+enum class SettingsPage { Appearance, NowPlaying, BottomBar, HomeGrid, Playback, Downloads, Data, Server, About }
 
 /**
  * A key of the back stack. The seven tabs of the bottom bar and the More menu are destinations.
@@ -24,6 +24,7 @@ sealed interface Destination : NavKey {
     @Serializable data object Queue : Destination
     @Serializable data object Playlists : Destination
     @Serializable data object Favourites : Destination
+    @Serializable data object Downloads : Destination
     @Serializable data object Settings : Destination
 
     @Serializable data object Albums : Destination

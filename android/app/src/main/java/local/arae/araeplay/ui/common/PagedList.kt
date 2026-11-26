@@ -15,6 +15,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import local.arae.araeplay.data.CoreSession
 import kotlin.math.abs
@@ -241,10 +242,15 @@ fun PageEffect(list: PagedList<*>, index: Int) {
     }
 }
 
-/** Reads the library lists again each time the library cache changes (a sync adds rows, a play changes a count). */
+/**
+ * Reads the library lists again each time the library cache changes (a sync adds rows, a play changes a count),
+ * and each time the app enters or leaves offline mode (the lists then show other rows).
+ */
 fun ViewModel.reloadOnLibraryChange(core: CoreSession, reload: suspend () -> Unit) {
-    val start = core.libraryRevision.value
+    val startRevision = core.libraryRevision.value
+    val startMode = core.playableOnly.value
     viewModelScope.launch {
-        core.libraryRevision.collectLatest { revision -> if (revision != start) reload() }
+        combine(core.libraryRevision, core.playableOnly) { revision, mode -> revision to mode }
+            .collectLatest { (revision, mode) -> if (revision != startRevision || mode != startMode) reload() }
     }
 }

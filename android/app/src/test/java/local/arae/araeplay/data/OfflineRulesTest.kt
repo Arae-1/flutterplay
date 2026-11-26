@@ -116,4 +116,70 @@ class OfflineRulesTest {
         // A file that the user removed during the run does not give a negative count.
         assertEquals(RunProgress(done = 0, total = 2), RunProgress.of(downloads(queued = 2, ready = 399), readyAtStart = 400))
     }
+
+    @Test
+    fun theStatusRowsFollowTheStopReasonAndTheCounts() {
+        assertEquals(emptyList<DownloadStatus>(), downloadStatuses(null))
+        assertEquals(emptyList<DownloadStatus>(), downloadStatuses(downloads(ready = 5)))
+        assertEquals(listOf(DownloadStatus.Running(done = 3, total = 12)), downloadStatuses(downloads(queued = 8, downloading = 1, ready = 3)))
+        assertEquals(listOf(DownloadStatus.WaitsForWifi), downloadStatuses(downloads(queued = 2, stop = StopReasonView.METERED)))
+        assertEquals(listOf(DownloadStatus.WaitsForOnline), downloadStatuses(downloads(queued = 2, stop = StopReasonView.NOT_ALLOWED)))
+        assertEquals(listOf(DownloadStatus.Paused(3)), downloadStatuses(downloads(queued = 3, stop = StopReasonView.USER_PAUSED)))
+        assertEquals(
+            listOf(DownloadStatus.Problem(StopReasonView.DISK_FULL), DownloadStatus.Failures(2)),
+            downloadStatuses(downloads(queued = 3, failed = 2, stop = StopReasonView.DISK_FULL)),
+        )
+        // A problem shows even when no file waits: the user shall see why the downloads stopped.
+        assertEquals(listOf(DownloadStatus.Problem(StopReasonView.NO_STORAGE)), downloadStatuses(downloads(stop = StopReasonView.NO_STORAGE)))
+        // The failures show next to a run.
+        assertEquals(
+            listOf(DownloadStatus.Running(done = 1, total = 2), DownloadStatus.Failures(1)),
+            downloadStatuses(downloads(queued = 1, ready = 1, failed = 1)),
+        )
+    }
+
+    @Test
+    fun thePinsKeepTheOrderOfTheScreenWhateverTheirState() {
+        fun named(name: String, kind: PinKindView) = pin().copy(name = name, kind = kind)
+        val rows = listOf(
+            named("zebra", PinKindView.ALBUM),
+            named("Blue", PinKindView.PLAYLIST),
+            named("blue", PinKindView.ALBUM),
+            named("Apple", PinKindView.SONG),
+        )
+        assertEquals(
+            listOf("Apple", "blue", "Blue", "zebra"),
+            rows.inScreenOrder().map { it.name },
+        )
+        // The same name: the kind decides (album before playlist).
+        assertEquals(PinKindView.ALBUM, rows.inScreenOrder()[1].kind)
+        // A pin that loads sorts like a pin that is ready.
+        assertEquals(rows.inScreenOrder(), rows.map { it.copy(pendingCount = 3) }.inScreenOrder().map { it.copy(pendingCount = 0) })
+    }
+
+    @Test
+    fun onlyTheAutomaticOfflineModeEndsWhenTheNetworkReturns() {
+        assertTrue(networkEndsOffline(OfflineKindView.AUTOMATIC))
+        assertFalse(networkEndsOffline(OfflineKindView.MANUAL))
+        assertFalse(networkEndsOffline(OfflineKindView.ONLINE))
+    }
+
+    @Test
+    fun theListsAndTheBarFollowTheOfflineMode() {
+        assertFalse(playableOnly(OfflineKindView.ONLINE))
+        assertTrue(playableOnly(OfflineKindView.MANUAL))
+        assertTrue(playableOnly(OfflineKindView.AUTOMATIC))
+        assertFalse(offlineBarShown(OfflineKindView.ONLINE))
+        assertTrue(offlineBarShown(OfflineKindView.MANUAL))
+        assertTrue(offlineBarShown(OfflineKindView.AUTOMATIC))
+    }
+
+    @Test
+    fun theQualityKeyIsTheKeyOfTheCore() {
+        assertEquals("original", downloadQualityKey(DownloadFormat.Original, 192))
+        assertEquals("mp3@192", downloadQualityKey(DownloadFormat.Mp3, 192))
+        assertEquals("opus@64", downloadQualityKey(DownloadFormat.Opus, 64))
+        assertEquals("aac@320", downloadQualityKey(DownloadFormat.Aac, 320))
+        assertEquals(listOf(64, 96, 128, 192, 256, 320), DOWNLOAD_BIT_RATES)
+    }
 }

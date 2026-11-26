@@ -80,3 +80,17 @@ object PinTags {
 
 /** The opacity of a control that is not available (the Material rule for disabled content). */
 const val DIMMED_ALPHA = 0.38f
+
+/**
+ * The gate of a control that needs the server (OFFLINE_DESIGN.md, section 4.7). The control stays active in offline mode:
+ * a tap shows the message "Not available in offline mode" and does not run the action.
+ */
+@Composable
+fun rememberOfflineGate(): (action: () -> Unit) -> Unit {
+    val core = LocalCore.current
+    return remember(core) {
+        { action ->
+            if (core.playableOnly.value) core.postNotice(NoticeView.OfflineNotPossible) else action()
+        }
+    }
+}

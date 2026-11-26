@@ -24,6 +24,7 @@ import local.arae.araeplay.core.CoreUpdate
 import local.arae.araeplay.core.ForeignAudioPlayer
 import local.arae.araeplay.core.ForeignSecretStore
 import local.arae.araeplay.core.DownloadsView
+import local.arae.araeplay.core.ListFilter
 import local.arae.araeplay.core.NoticeView
 import local.arae.araeplay.core.OfflineKindView
 import local.arae.araeplay.core.OfflineView
@@ -78,6 +79,7 @@ class CoreSession(paths: AppPaths, secrets: ForeignSecretStore, audio: ForeignAu
     private val streamState = MutableStateFlow(StreamView("", 0, 0, 0))
     private val offlineState = MutableStateFlow(OfflineView(OfflineKindView.ONLINE, probing = false))
     private val downloadsState = MutableStateFlow<DownloadsView?>(null)
+    private val playableOnlyState = MutableStateFlow(false)
 
     /** The state of the player. `null` until the core sent the first state. The player has flows of its own: it updates often. */
     val player: StateFlow<PlayerView?> = playerState.asStateFlow()
@@ -95,6 +97,12 @@ class CoreSession(paths: AppPaths, secrets: ForeignSecretStore, audio: ForeignAu
 
     /** The offline mode of the app. The core is online until it says otherwise. */
     val offline: StateFlow<OfflineView> = offlineState.asStateFlow()
+
+    /** True while the lists show only the items that have a song on the device (offline mode). The lists read again when it changes. */
+    val playableOnly: StateFlow<Boolean> = playableOnlyState.asStateFlow()
+
+    /** The filter of a list call for the mode of the app: offline mode adds the rule "only songs on the device" (OFFLINE_DESIGN.md, section 4.6). */
+    fun visible(filter: ListFilter): ListFilter = filter.copy(playableOnly = playableOnlyState.value)
 
     /**
      * The state of the downloads: the counts, the files that load, and the reason why they stop. `null` until the core sent the first state.
@@ -149,7 +157,10 @@ class CoreSession(paths: AppPaths, secrets: ForeignSecretStore, audio: ForeignAu
             is CoreUpdate.SleepTimer -> sleepState.value = update.sleep
             is CoreUpdate.Stream -> streamState.value = update.stream
             is CoreUpdate.Notice -> noticeEvents.tryEmit(update.notice)
-            is CoreUpdate.Offline -> offlineState.value = update.offline
+            is CoreUpdate.Offline -> {
+                offlineState.value = update.offline
+                playableOnlyState.value = playableOnly(update.offline.kind)
+            }
             is CoreUpdate.Downloads -> downloadsState.value = update.downloads
         }
         // The player updates come often. They stay out of the event flow, which drops the oldest events.
@@ -172,6 +183,11 @@ class CoreSession(paths: AppPaths, secrets: ForeignSecretStore, audio: ForeignAu
     fun seek(positionMs: Long) {
         seekHold.begin(positionMs, SystemClock.elapsedRealtimeNanos())
         handle.seek(positionMs)
+    }
+
+    /** Show a message that the app makes itself (the core sends the others). */
+    fun postNotice(notice: NoticeView) {
+        noticeEvents.tryEmit(notice)
     }
 
     fun forgetServer() = handle.forgetServer()

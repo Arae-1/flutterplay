@@ -24,6 +24,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
 import local.arae.araeplay.R
+import local.arae.araeplay.ui.common.emptyText
 import local.arae.araeplay.ui.player.LocalPlaybackActions
 import local.arae.araeplay.ui.common.ListTag
 import local.arae.araeplay.core.ListFilter
@@ -63,7 +64,7 @@ class PlaylistDetailViewModel(private val core: CoreSession, val id: String) : V
         private set
 
     val songs = PagedList(viewModelScope) { offset, limit ->
-        core.library.songs(ListFilter(playlistId = id), offset, limit).let { ListPage(it.rows, it.total) }
+        core.library.songs(core.visible(ListFilter(playlistId = id)), offset, limit).let { ListPage(it.rows, it.total) }
     }
 
     init {
@@ -174,7 +175,7 @@ fun PlaylistDetailScreen(
                 )
             }
         }
-        item(key = "status") { PagedListStatus(songs, rememberSyncing(), stringResource(R.string.empty_songs)) }
+        item(key = "status") { PagedListStatus(songs, rememberSyncing(), emptyText(R.string.empty_songs, R.string.empty_songs_offline)) }
     }
     if (songs.count > FastScrollMinRows) FastScrollbar(state = state, contentPadding = detailScrollPadding())
     }

@@ -52,10 +52,18 @@ data class AppSettings(
     val cacheLimitMib: Int = DEFAULT_CACHE_MIB,
     /** The app asked for the permission to show notifications. */
     val notificationAsked: Boolean = false,
-    /** The downloads wait while the network is metered (OFFLINE_DESIGN.md, section 9.3). The screen for this setting comes in O6. */
+    /** The downloads wait while the network is metered (OFFLINE_DESIGN.md, section 9.3). */
     val downloadWifiOnly: Boolean = true,
-    /** The limit of the downloaded files in GiB. 0 means no limit. The screen for this setting comes in O6. */
+    /** The limit of the downloaded files in GiB. 0 means no limit. */
     val downloadLimitGib: Int = 0,
+    /** The format of new downloads. [DownloadFormat.Original] means the file of the server. */
+    val downloadFormat: DownloadFormat = DownloadFormat.Original,
+    /** The bit rate of new downloads in kbit/s. It counts only when the format is not [DownloadFormat.Original]. */
+    val downloadBitRate: Int = DEFAULT_DOWNLOAD_BIT_RATE,
+    /**
+     * The user chose offline mode. The core does not store the choice (OFFLINE_DESIGN.md, section 11), so the app sends it at each start.
+     */
+    val manualOffline: Boolean = false,
 ) {
     /** The theme of these settings. [cover] is the cover of the playing song, for the colour source "Album art". */
     fun toThemeSettings(cover: CoverPixels?) = ThemeSettings(
@@ -98,6 +106,9 @@ data class AppSettings(
         /** The maximum bit rates that the user can choose, in kilobits per second. 0 is the original file. */
         val BIT_RATE_CHOICES = listOf(0, 320, 256, 192, 128, 96)
 
+        /** The limits of the downloaded files in GiB that the user can choose. 0 is no limit. */
+        val DOWNLOAD_LIMIT_CHOICES_GIB = listOf(0, 2, 5, 10, 20, 50)
+
         private val DEFAULT_BAR = listOf(Tab.Home, Tab.Library, Tab.Search, Tab.Queue)
 
         fun defaultTabs(): List<Choice<Tab>> = (DEFAULT_BAR + (Tab.entries - DEFAULT_BAR.toSet())).map { Choice(it, it in DEFAULT_BAR) }
@@ -135,6 +146,9 @@ internal object SettingsKeys {
     private val notificationAsked = booleanPreferencesKey("notification_asked")
     private val downloadWifiOnly = booleanPreferencesKey("download_wifi_only")
     private val downloadLimit = intPreferencesKey("download_limit_gib")
+    private val downloadFormat = stringPreferencesKey("download_format")
+    private val downloadBitRate = intPreferencesKey("download_bit_rate")
+    private val manualOffline = booleanPreferencesKey("manual_offline")
 
     fun read(preferences: Preferences): AppSettings {
         val defaults = AppSettings()
@@ -160,6 +174,9 @@ internal object SettingsKeys {
             notificationAsked = preferences[notificationAsked] ?: defaults.notificationAsked,
             downloadWifiOnly = preferences[downloadWifiOnly] ?: defaults.downloadWifiOnly,
             downloadLimitGib = preferences[downloadLimit]?.takeIf { it >= 0 } ?: defaults.downloadLimitGib,
+            downloadFormat = preferences[downloadFormat].toEnum(defaults.downloadFormat),
+            downloadBitRate = preferences[downloadBitRate]?.takeIf { it in DOWNLOAD_BIT_RATES } ?: defaults.downloadBitRate,
+            manualOffline = preferences[manualOffline] ?: defaults.manualOffline,
         )
     }
 
@@ -187,6 +204,9 @@ internal object SettingsKeys {
         preferences[notificationAsked] = settings.notificationAsked
         preferences[downloadWifiOnly] = settings.downloadWifiOnly
         preferences[downloadLimit] = settings.downloadLimitGib
+        preferences[downloadFormat] = settings.downloadFormat.name
+        preferences[downloadBitRate] = settings.downloadBitRate
+        preferences[manualOffline] = settings.manualOffline
     }
 
     /** The quality of a network. A missing value (the file of an older version) comes from the old key for all networks, else it is the default. */

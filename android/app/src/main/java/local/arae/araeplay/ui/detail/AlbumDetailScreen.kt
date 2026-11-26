@@ -39,6 +39,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
 import local.arae.araeplay.R
+import local.arae.araeplay.ui.common.emptyText
 import local.arae.araeplay.ui.common.ListTag
 import local.arae.araeplay.core.AlbumRow
 import local.arae.araeplay.core.ListFilter
@@ -80,7 +81,7 @@ class AlbumDetailViewModel(private val core: CoreSession, val id: String) : View
 
     // The disc headers need all songs of the album, so one page holds the whole album.
     val songs = PagedList(viewModelScope, pageSize = ALBUM_PAGE_SIZE) { offset, limit ->
-        core.library.songs(ListFilter(albumId = id), offset, limit).let { ListPage(it.rows, it.total) }
+        core.library.songs(core.visible(ListFilter(albumId = id)), offset, limit).let { ListPage(it.rows, it.total) }
     }
 
     init {
@@ -199,7 +200,7 @@ fun AlbumDetailScreen(
                 }
             }
         }
-        item(key = "status") { PagedListStatus(songs, rememberSyncing(), stringResource(R.string.empty_songs)) }
+        item(key = "status") { PagedListStatus(songs, rememberSyncing(), emptyText(R.string.empty_songs, R.string.empty_songs_offline)) }
     }
     if (songs.count > FastScrollMinRows) FastScrollbar(state = state, contentPadding = detailScrollPadding())
     }

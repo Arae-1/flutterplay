@@ -26,7 +26,7 @@ import local.arae.araeplay.ui.common.reloadOnLibraryChange
  * [fetch] reads a range of the list for a filter. [baseFilter] has the part of the filter that the screen fixes (an artist, a genre).
  */
 class LibraryListViewModel<T>(
-    core: CoreSession,
+    private val core: CoreSession,
     kind: ListKind,
     val sortScope: SortScope?,
     private val baseFilter: ListFilter = ListFilter(),
@@ -56,7 +56,7 @@ class LibraryListViewModel<T>(
     }
 
     /** The filter of the rows on the screen (the sort and the text included). */
-    fun currentFilter() = baseFilter.copy(sort = sort, text = filterText)
+    fun currentFilter() = core.visible(baseFilter.copy(sort = sort, text = filterText))
 
     fun chooseSort(order: SortOrder) {
         if (order == sort) return

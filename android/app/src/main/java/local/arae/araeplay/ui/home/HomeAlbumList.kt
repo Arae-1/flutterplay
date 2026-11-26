@@ -25,9 +25,14 @@ class HomeAlbumList(private val core: CoreSession, private val kind: AlbumListKi
     var failed: Boolean by mutableStateOf(false)
         private set
 
+    private var loadedMode = false
+
     /** Read the list. [force] asks the server even when the answer of the core is young (the user pulled down or pressed refresh). */
     suspend fun load(force: Boolean) {
-        if (!loaded) {
+        // Offline mode shows the albums that are on the device only, so a change of the mode reads the list of the core again.
+        val mode = core.playableOnly.value
+        if (!loaded || mode != loadedMode) {
+            loadedMode = mode
             runCatching { core.library.homeAlbums(kind) }.onSuccess { albums = it }
         }
         runCatching { core.library.refreshHomeAlbums(kind, force) }

@@ -14,8 +14,11 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import local.arae.araeplay.core.NoticeView
 import local.arae.araeplay.R
+import local.arae.araeplay.ui.common.emptyText
 import local.arae.araeplay.core.AlbumListKind
 import local.arae.araeplay.data.CoreSession
 import local.arae.araeplay.navigation.AlbumListId
@@ -43,14 +46,16 @@ fun AlbumListId.title(): Int = when (this) {
 }
 
 /** An album list that the server makes. The user can ask for a new random list. */
-class AlbumKindViewModel(core: CoreSession, val list: AlbumListId) : ViewModel() {
+class AlbumKindViewModel(private val core: CoreSession, val list: AlbumListId) : ViewModel() {
     val albums = HomeAlbumList(core, list.toKind())
 
     init {
         viewModelScope.launch { albums.load(force = false) }
+        viewModelScope.launch { core.playableOnly.drop(1).collect { albums.load(force = false) } }
     }
 
     fun refresh() {
+        if (core.playableOnly.value) return core.postNotice(NoticeView.OfflineNotPossible)
         viewModelScope.launch { albums.load(force = true) }
     }
 }
@@ -77,7 +82,7 @@ fun AlbumKindScreen(model: AlbumKindViewModel, onBack: () -> Unit, onAlbum: (Str
                 when {
                     !albums.loaded -> ListLoading()
                     albums.albums.isEmpty() && albums.failed -> ListMessage(stringResource(R.string.error_list))
-                    albums.albums.isEmpty() -> ListMessage(stringResource(R.string.empty_albums))
+                    albums.albums.isEmpty() -> ListMessage(emptyText(R.string.empty_albums, R.string.empty_albums_offline))
                 }
             },
         )

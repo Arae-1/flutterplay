@@ -34,7 +34,10 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import local.arae.araeplay.MainActivity
 import local.arae.araeplay.core.PhaseView
+import local.arae.araeplay.core.ListFilter
+import local.arae.araeplay.core.PinKindView
 import local.arae.araeplay.data.FakeServerSession
+import local.arae.araeplay.ui.common.OfflineBarTags
 import local.arae.araeplay.ui.common.FastScrollBubbleTag
 import local.arae.araeplay.ui.common.FastScrollThumbTag
 import local.arae.araeplay.ui.player.PILL_TAG
@@ -171,7 +174,7 @@ class AccessibilityTest {
         waitForText("Home grid")
         compose.waitForIdle()
         check("settings-root")
-        for (card in listOf("Appearance", "Now playing", "Bottom bar", "Home grid", "Playback", "Data and storage", "Server", "About")) {
+        for (card in listOf("Appearance", "Now playing", "Bottom bar", "Home grid", "Playback", "Downloads", "Data and storage", "Server", "About")) {
             click(card)
             compose.waitUntil(WAIT_MS) { described("Back") }
             compose.waitForIdle()
@@ -179,6 +182,48 @@ class AccessibilityTest {
             compose.onAllNodesWithContentDescription("Back")[0].performClick()
             waitForText("Home grid")
         }
+        report()
+    }
+
+    /**
+     * The screen "Downloads" with a run held by the network rule, the offline bar, and the two dialogs (OFFLINE_DESIGN.md, sections 4.3 to 4.5).
+     * The pin of an album goes first, so the list has a row with the state icon and the progress bar.
+     */
+    @Test
+    fun theOfflineScreensPass() {
+        val app = FakeServerSession.app
+        val core = FakeServerSession.core
+        FakeServerSession.signInAndSync(SERVER_STATE)
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        waitForText("Albums")
+        runBlocking { app.settings.update { it.copy(downloadWifiOnly = true) }.join() }
+        app.networkMeter.forceMetered(true)
+        val albumId = runBlocking { core.library.albums(ListFilter(), 0, 1).rows.first().id }
+        core.library.pin(PinKindView.ALBUM, albumId)
+        app.downloadsRequested.value = true
+        waitForText("Waits for Wi-Fi")
+        compose.waitForIdle()
+        check("downloads")
+        compose.onAllNodesWithContentDescription("More options")[0].performClick()
+        waitForText("Download all again…")
+        compose.waitForIdle()
+        check("downloads-menu")
+        click("Download all again…")
+        waitForText("Download")
+        compose.waitForIdle()
+        check("redownload-dialog")
+        click("Cancel")
+        compose.onAllNodesWithContentDescription("Remove from offline")[0].performClick()
+        waitForText("Remove “Album 0000-0” from offline? The downloaded files are deleted.")
+        compose.waitForIdle()
+        check("remove-dialog")
+        click("Cancel")
+        app.setWorkOffline(true)
+        compose.waitUntil(WAIT_MS) { tagged(OfflineBarTags.Bar) }
+        compose.waitForIdle()
+        check("offline-bar")
+        app.setWorkOffline(false)
+        app.networkMeter.forceMetered(null)
         report()
     }
 

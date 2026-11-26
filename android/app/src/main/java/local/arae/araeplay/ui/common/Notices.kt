@@ -52,6 +52,7 @@ fun NoticeView.text(resources: Resources, itemName: String = ""): String = when 
     is NoticeView.RedownloadQueued -> resources.getQuantityString(R.plurals.notice_redownload_queued, count.toInt(), count.toInt())
     NoticeView.RedownloadNothingToDo -> resources.getString(R.string.notice_redownload_nothing)
     NoticeView.RedownloadFailed -> resources.getString(R.string.notice_redownload_failed)
+    NoticeView.GoOnlineFailed -> resources.getString(R.string.notice_go_online_failed)
 }
 
 /** The name of the item of a failed pin, from the library cache. Empty when the cache has no name. */

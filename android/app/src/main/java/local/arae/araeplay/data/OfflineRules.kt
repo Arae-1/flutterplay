@@ -3,8 +3,8 @@ package local.arae.araeplay.data
 
 import local.arae.araeplay.core.ActiveFileView
 import local.arae.araeplay.core.DownloadsView
-import local.arae.araeplay.core.OfflineKindView
 import local.arae.araeplay.core.PinRow
+import local.arae.araeplay.core.OfflineKindView
 import local.arae.araeplay.core.SongOfflineState
 import local.arae.araeplay.core.StopReasonView
 
@@ -105,3 +105,57 @@ data class RunProgress(val done: Int, val total: Int) {
         }
     }
 }
+
+/** A row of the status block of the screen "Downloads" (OFFLINE_DESIGN.md, section 4.3). */
+sealed interface DownloadStatus {
+    /** The downloads stopped for a problem. The action is "Try again". */
+    data class Problem(val reason: StopReasonView) : DownloadStatus
+
+    /** Files load. [done] of [total] files of the pins are on the device. */
+    data class Running(val done: Int, val total: Int) : DownloadStatus
+
+    /** The rule "Download only on Wi-Fi" holds the files. The action is "Download now". */
+    data object WaitsForWifi : DownloadStatus
+
+    /** Offline mode holds the files. */
+    data object WaitsForOnline : DownloadStatus
+
+    /** The user paused the downloads. [waiting] files wait. */
+    data class Paused(val waiting: Int) : DownloadStatus
+
+    /** [count] files failed after the last try. The action is "Try again". */
+    data class Failures(val count: Int) : DownloadStatus
+}
+
+/** The status rows of a state of the downloads, in the order of the screen. A part that does not apply has no row. */
+fun downloadStatuses(downloads: DownloadsView?): List<DownloadStatus> {
+    if (downloads == null) return emptyList()
+    val waiting = downloads.work
+    return buildList {
+        when (downloads.stopReason) {
+            StopReasonView.DISK_FULL, StopReasonView.WRITE_ERROR, StopReasonView.NO_STORAGE -> add(DownloadStatus.Problem(downloads.stopReason))
+            StopReasonView.NONE -> if (waiting > 0) add(DownloadStatus.Running(downloads.ready, downloads.ready + waiting))
+            StopReasonView.METERED -> if (waiting > 0) add(DownloadStatus.WaitsForWifi)
+            StopReasonView.NOT_ALLOWED -> if (waiting > 0) add(DownloadStatus.WaitsForOnline)
+            StopReasonView.USER_PAUSED -> if (waiting > 0) add(DownloadStatus.Paused(waiting))
+            // No server, or a move of the folder: no row. The problem ends by itself, and the list shows the files.
+            StopReasonView.NO_SERVER, StopReasonView.MOVING -> Unit
+        }
+        if (downloads.failed > 0) add(DownloadStatus.Failures(downloads.failed))
+    }
+}
+
+/** The pins in the order of the screen: by name without regard to case, then by kind. The state never decides the order. */
+fun List<PinRow>.inScreenOrder(): List<PinRow> = sortedWith(compareBy<PinRow> { it.name.lowercase() }.thenBy { it.kind })
+
+/**
+ * True when the network that came back shall end the offline mode: only the automatic mode ends this way. A manual choice of the user
+ * stays until the user changes it, and a call `SetOfflineMode(false)` would end it (OFFLINE_DESIGN.md, section 11).
+ */
+fun networkEndsOffline(offline: OfflineKindView): Boolean = offline == OfflineKindView.AUTOMATIC
+
+/** The lists show only the items that have a song on the device while the app is offline (OFFLINE_DESIGN.md, section 4.6). */
+fun playableOnly(offline: OfflineKindView): Boolean = offline != OfflineKindView.ONLINE
+
+/** The offline bar shows in offline mode only. A manual mode has the text "Offline mode is on.", the automatic mode names the server. */
+fun offlineBarShown(offline: OfflineKindView): Boolean = offline != OfflineKindView.ONLINE

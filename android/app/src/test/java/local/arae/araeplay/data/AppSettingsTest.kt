@@ -18,7 +18,7 @@ class AppSettingsTest {
     fun theDefaultsAreTheDesignDefaults() {
         val settings = AppSettings()
         assertEquals(listOf(Tab.Home, Tab.Library, Tab.Search, Tab.Queue), settings.barTabs)
-        assertEquals(listOf(Tab.Playlists, Tab.Favourites, Tab.Settings), settings.hiddenTabs)
+        assertEquals(listOf(Tab.Playlists, Tab.Favourites, Tab.Downloads, Tab.Settings), settings.hiddenTabs)
         assertEquals(listOf(Tile.Albums, Tile.Artists, Tile.Songs, Tile.Playlists, Tile.Favourites, Tile.Random), settings.shownTiles)
         assertEquals(HomeSection.entries, settings.shownSections)
         assertEquals(3, settings.homeColumns)
@@ -26,6 +26,9 @@ class AppSettingsTest {
         assertEquals(StreamQuality(0, TranscodeFormat.ServerDefault), settings.mobile)
         assertEquals(true, settings.downloadWifiOnly)
         assertEquals(0, settings.downloadLimitGib)
+        assertEquals(DownloadFormat.Original, settings.downloadFormat)
+        assertEquals(192, settings.downloadBitRate)
+        assertEquals(false, settings.manualOffline)
     }
 
     @Test
@@ -47,6 +50,9 @@ class AppSettingsTest {
             notificationAsked = true,
             downloadWifiOnly = false,
             downloadLimitGib = 5,
+            downloadFormat = DownloadFormat.Aac,
+            downloadBitRate = 256,
+            manualOffline = true,
         )
         val preferences = mutablePreferencesOf()
         SettingsKeys.write(preferences, changed)
@@ -60,11 +66,15 @@ class AppSettingsTest {
             stringPreferencesKey("bar_tabs") to "Nothing:1,Home:0",
             stringPreferencesKey("wifi_transcode_format") to "Flac",
             intPreferencesKey("mobile_max_bit_rate") to 100,
+            stringPreferencesKey("download_format") to "Flac",
+            intPreferencesKey("download_bit_rate") to 100,
         )
         val settings = SettingsKeys.read(preferences)
         assertEquals(StreamQuality(), settings.wifi)
         assertEquals(StreamQuality(), settings.mobile)
         assertEquals(ThemeMode.System, settings.themeMode)
+        assertEquals(DownloadFormat.Original, settings.downloadFormat)
+        assertEquals(192, settings.downloadBitRate)
         // The unknown name goes. Home is off. The tabs that the text does not name follow in the default order.
         assertEquals(Tab.Home, settings.tabs.first().item)
         assertEquals(false, settings.tabs.first().on)

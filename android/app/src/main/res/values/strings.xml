@@ -274,6 +274,7 @@
     <string name="settings_format_server_default">Server default</string>
     <string name="settings_format_mp3">MP3</string>
     <string name="settings_format_opus">Opus</string>
+    <string name="settings_format_aac">AAC</string>
     <string name="settings_cache_limit">Cache size limit</string>
     <string name="settings_cache_used">In use</string>
     <string name="settings_clear_cache">Clear cache</string>
@@ -285,4 +286,71 @@
     <string name="settings_version">Version</string>
     <string name="settings_licence">Licence</string>
     <string name="settings_libraries">Libraries</string>
+
+    <string name="tab_downloads">Downloads</string>
+    <string name="downloads_pause">Pause the downloads</string>
+    <string name="downloads_resume">Resume the downloads</string>
+    <string name="downloads_all_again">Download all again…</string>
+    <string name="downloads_empty">Nothing is available offline</string>
+    <string name="downloads_remove">Remove from offline</string>
+    <string name="downloads_status_running">Downloading %1$d of %2$d</string>
+    <string name="downloads_status_wifi">Waits for Wi-Fi</string>
+    <string name="downloads_status_online">Downloads wait until the app is online</string>
+    <plurals name="downloads_status_paused">
+        <item quantity="one">Paused: %d song waits</item>
+        <item quantity="other">Paused: %d songs wait</item>
+    </plurals>
+    <plurals name="downloads_status_failed">
+        <item quantity="one">%d download failed</item>
+        <item quantity="other">%d downloads failed</item>
+    </plurals>
+    <string name="downloads_download_now">Download now</string>
+    <string name="downloads_kind_album">Album</string>
+    <string name="downloads_kind_playlist">Playlist</string>
+    <string name="downloads_kind_song">Song</string>
+    <string name="downloads_partial">%1$d of %2$d songs</string>
+    <plurals name="downloads_row_failed">
+        <item quantity="one">%d failed</item>
+        <item quantity="other">%d failed</item>
+    </plurals>
+    <plurals name="downloads_row_missing">
+        <item quantity="one">%d not on the server any more</item>
+        <item quantity="other">%d not on the server any more</item>
+    </plurals>
+    <string name="downloads_footer">%1$s used · %2$s free</string>
+    <string name="downloads_footer_no_free">%1$s used</string>
+    <string name="settings_downloads">Downloads</string>
+    <string name="settings_downloads_mode">Mode</string>
+    <string name="settings_downloads_network">Network</string>
+    <string name="settings_downloads_quality">Quality</string>
+    <string name="settings_downloads_storage">Storage</string>
+    <string name="settings_work_offline">Work offline</string>
+    <string name="settings_wifi_only">Download only on Wi-Fi</string>
+    <string name="settings_dl_format">Format</string>
+    <string name="settings_dl_format_original">Original file</string>
+    <string name="settings_dl_bit_rate">Bit rate</string>
+    <string name="settings_dl_new_only">Used for new downloads.</string>
+    <string name="settings_dl_limit">Download limit</string>
+    <string name="settings_dl_limit_none">No limit</string>
+    <string name="settings_dl_limit_gib">%d GiB</string>
+    <string name="settings_dl_used">Used space</string>
+    <string name="settings_dl_used_value">%1$s (%2$d songs)</string>
+    <string name="settings_dl_free">Free space</string>
+    <string name="redownload_title">Download all again</string>
+    <string name="redownload_text">Download all songs again that have another quality? The files stay available until the new files are ready.</string>
+    <string name="redownload_confirm">Download</string>
+    <string name="offline_bar_manual">Offline mode is on.</string>
+    <string name="offline_bar_auto">The server cannot be reached.</string>
+    <plurals name="offline_bar_writes">
+        <item quantity="one">%d change waits for the server.</item>
+        <item quantity="other">%d changes wait for the server.</item>
+    </plurals>
+    <string name="offline_go_online">Go online</string>
+    <string name="offline_connecting">Connecting…</string>
+    <string name="empty_artists_offline">No artists are available offline</string>
+    <string name="empty_albums_offline">No albums are available offline</string>
+    <string name="empty_songs_offline">No songs are available offline</string>
+    <string name="empty_genres_offline">No genres are available offline</string>
+    <string name="empty_playlists_offline">No playlists are available offline</string>
+    <string name="notice_go_online_failed">The server cannot be reached.</string>
 </resources>

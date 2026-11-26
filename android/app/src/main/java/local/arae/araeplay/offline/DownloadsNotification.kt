@@ -49,7 +49,9 @@ object DownloadsNotification {
         val open = PendingIntent.getActivity(
             context,
             0,
-            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(MainActivity.EXTRA_OPEN_DOWNLOADS, true),
             PendingIntent.FLAG_IMMUTABLE,
         )
         return Notification.Builder(context, CHANNEL_ID)

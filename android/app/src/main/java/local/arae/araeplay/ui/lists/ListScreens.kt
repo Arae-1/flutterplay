@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.araeplay.ui.lists
 
+import local.arae.araeplay.ui.common.rememberOfflineGate
 import local.arae.araeplay.ui.common.itemMotion
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,6 +39,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import local.arae.araeplay.R
+import local.arae.araeplay.ui.common.emptyText
 import local.arae.araeplay.ui.player.LocalPlaybackActions
 import local.arae.araeplay.ui.player.NameDialog
 import local.arae.araeplay.ui.common.ListTag
@@ -129,7 +131,7 @@ fun ArtistsScreen(model: LibraryListViewModel<ArtistRow>, onBack: () -> Unit, on
             model = model,
             title = stringResource(R.string.title_artists),
             count = { countText(R.plurals.count_artists, it) },
-            emptyText = stringResource(R.string.empty_artists),
+            emptyText = emptyText(R.string.empty_artists, R.string.empty_artists_offline),
         ) { artist, _ ->
             ListRow(
                 title = artist.name,
@@ -153,7 +155,7 @@ fun SongsScreen(
             model = model,
             title = stringResource(R.string.title_songs),
             count = { countText(R.plurals.count_songs, it) },
-            emptyText = stringResource(R.string.empty_songs),
+            emptyText = emptyText(R.string.empty_songs, R.string.empty_songs_offline),
         ) { song, index ->
             SongListRow(
                 song = song,
@@ -173,7 +175,7 @@ fun GenresScreen(model: LibraryListViewModel<GenreRow>, onBack: () -> Unit, onGe
             model = model,
             title = stringResource(R.string.title_genres),
             count = { countText(R.plurals.count_genres, it) },
-            emptyText = stringResource(R.string.empty_genres),
+            emptyText = emptyText(R.string.empty_genres, R.string.empty_genres_offline),
         ) { genre, _ ->
             ListRow(
                 title = genre.name,
@@ -205,11 +207,12 @@ fun GenresScreen(model: LibraryListViewModel<GenreRow>, onBack: () -> Unit, onGe
 fun PlaylistsScreen(model: LibraryListViewModel<PlaylistRow>, onBack: () -> Unit, onPlaylist: (String) -> Unit) {
     val core = LocalCore.current
     var creating by remember { mutableStateOf(false) }
+    val offlineGate = rememberOfflineGate()
     ListFrame(
         model = model,
         onBack = onBack,
         actions = {
-            IconButton(onClick = { creating = true }, shapes = IconButtonDefaults.shapes(), modifier = Modifier.testTag(PlaylistsTags.New)) {
+            IconButton(onClick = { offlineGate { creating = true } }, shapes = IconButtonDefaults.shapes(), modifier = Modifier.testTag(PlaylistsTags.New)) {
                 Icon(painterResource(R.drawable.ic_add), contentDescription = stringResource(R.string.picker_new))
             }
         },
@@ -218,7 +221,7 @@ fun PlaylistsScreen(model: LibraryListViewModel<PlaylistRow>, onBack: () -> Unit
             model = model,
             title = stringResource(R.string.tab_playlists),
             count = { countText(R.plurals.count_playlists, it) },
-            emptyText = stringResource(R.string.empty_playlists),
+            emptyText = emptyText(R.string.empty_playlists, R.string.empty_playlists_offline),
         ) { playlist, _ ->
             ListRow(
                 title = playlist.name,
@@ -265,7 +268,7 @@ fun AlbumsScreen(model: LibraryListViewModel<AlbumRow>, title: String, onBack: (
             albumAt = list::get,
             onAlbum = onAlbum,
             pages = list,
-            status = { PagedListStatus(list, rememberSyncing(), stringResource(R.string.empty_albums)) },
+            status = { PagedListStatus(list, rememberSyncing(), emptyText(R.string.empty_albums, R.string.empty_albums_offline)) },
         )
     }
 }

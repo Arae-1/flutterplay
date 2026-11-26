@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.araeplay.ui.settings
 
+import android.text.format.Formatter
 import androidx.annotation.DrawableRes
+import androidx.compose.ui.platform.LocalContext
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -31,18 +33,20 @@ private fun Page.title(): Int = when (this) {
     Page.BottomBar -> R.string.settings_bottom_bar
     Page.HomeGrid -> R.string.settings_home_grid
     Page.Playback -> R.string.settings_playback
+    Page.Downloads -> R.string.settings_downloads
     Page.Data -> R.string.settings_data
     Page.Server -> R.string.settings_server
     Page.About -> R.string.settings_about
 }
 
 @StringRes
-private fun Page.summary(): Int = when (this) {
+private fun Page.summary(): Int? = when (this) {
     Page.Appearance -> R.string.settings_appearance_summary
     Page.NowPlaying -> R.string.settings_now_playing_summary
     Page.BottomBar -> R.string.settings_bottom_bar_summary
     Page.HomeGrid -> R.string.settings_home_grid_summary
     Page.Playback -> R.string.settings_playback_summary
+    Page.Downloads -> null
     Page.Data -> R.string.settings_data_summary
     Page.Server -> R.string.settings_server_summary
     Page.About -> R.string.settings_about_summary
@@ -55,6 +59,7 @@ private fun Page.icon(): Int = when (this) {
     Page.BottomBar -> R.drawable.ic_menu
     Page.HomeGrid -> R.drawable.ic_grid_view
     Page.Playback -> R.drawable.ic_music_note
+    Page.Downloads -> R.drawable.ic_download
     Page.Data -> R.drawable.ic_album
     Page.Server -> R.drawable.ic_cloud
     Page.About -> R.drawable.ic_info
@@ -68,6 +73,8 @@ fun settingsCardTag(page: Page) = "settings-card-${page.name}"
 fun SettingsRoot(onBack: () -> Unit, onOpen: (Page) -> Unit) {
     val session by LocalCore.current.session.collectAsStateWithLifecycle()
     val serverSummary = session.serverSummary() ?: stringResource(R.string.settings_server_summary)
+    val downloads by LocalCore.current.downloads.collectAsStateWithLifecycle()
+    val usedSummary = Formatter.formatShortFileSize(LocalContext.current, downloads?.readyBytes ?: 0)
     val main = Page.entries - Page.About
     SettingsPage(title = stringResource(R.string.tab_settings), onBack = onBack) {
         Column(modifier = Modifier.padding(horizontal = ScreenMargin), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -75,7 +82,11 @@ fun SettingsRoot(onBack: () -> Unit, onOpen: (Page) -> Unit) {
                 SettingsCard(
                     icon = page.icon(),
                     title = stringResource(page.title()),
-                    summary = if (page == Page.Server) serverSummary else stringResource(page.summary()),
+                    summary = when (page) {
+                        Page.Server -> serverSummary
+                        Page.Downloads -> usedSummary
+                        else -> stringResource(checkNotNull(page.summary()))
+                    },
                     shape = groupShape(index, main.size),
                     onClick = { onOpen(page) },
                     modifier = Modifier.testTag(settingsCardTag(page)),
@@ -85,7 +96,7 @@ fun SettingsRoot(onBack: () -> Unit, onOpen: (Page) -> Unit) {
             SettingsCard(
                 icon = Page.About.icon(),
                 title = stringResource(Page.About.title()),
-                summary = stringResource(Page.About.summary()),
+                summary = stringResource(checkNotNull(Page.About.summary())),
                 shape = RoundedCornerShape(CARD_RADIUS),
                 onClick = { onOpen(Page.About) },
                 modifier = Modifier.testTag(settingsCardTag(Page.About)),
@@ -123,6 +134,7 @@ fun SettingsDetailScreen(page: Page, model: SettingsModel, onBack: () -> Unit) {
         Page.BottomBar -> BottomBarPage(settings, model, onBack)
         Page.HomeGrid -> HomeGridPage(settings, model, onBack)
         Page.Playback -> PlaybackPage(settings, model, onBack)
+        Page.Downloads -> DownloadsPage(settings, model, onBack)
         Page.Data -> DataPage(settings, model, onBack)
         Page.Server -> ServerPage(session, model, onBack)
         Page.About -> AboutPage(onBack)

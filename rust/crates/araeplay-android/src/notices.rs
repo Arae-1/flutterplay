@@ -59,6 +59,8 @@ pub enum NoticeView {
     RedownloadNothingToDo,
     /// The new downloads could not start.
     RedownloadFailed,
+    /// A probe of the server that the user started ("Go online") got no answer.
+    GoOnlineFailed,
 }
 
 /// The message for an update of the core, or `None` when the update is no message.
@@ -86,6 +88,7 @@ pub fn notice_of_update(update: &Update) -> Option<NoticeView> {
             })
         }
         Update::Notice(notice) => notice_of_code(notice),
+        Update::GoOnlineFailed(_) => Some(NoticeView::GoOnlineFailed),
         _ => None,
     }
 }
@@ -253,6 +256,16 @@ mod tests {
             notice_of_update(&notice(NoticeCode::RedownloadFailed, "")),
             Some(NoticeView::RedownloadFailed)
         );
+    }
+
+    #[test]
+    fn a_failed_go_online_gives_a_message_without_the_detail() {
+        let update = Update::GoOnlineFailed(araeplay_types::ApiError::new(
+            ErrorKind::Network,
+            "http://music.example/rest/ping?t=secret",
+            0,
+        ));
+        assert_eq!(notice_of_update(&update), Some(NoticeView::GoOnlineFailed));
     }
 
     #[test]

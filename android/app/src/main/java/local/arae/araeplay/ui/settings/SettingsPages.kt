@@ -38,7 +38,18 @@ import androidx.compose.ui.unit.dp
 import local.arae.araeplay.R
 import local.arae.araeplay.core.SessionView
 import local.arae.araeplay.data.AppSettings
+import local.arae.araeplay.data.DOWNLOAD_BIT_RATES
+import local.arae.araeplay.data.DownloadFormat
 import local.arae.araeplay.data.StreamQuality
+import local.arae.araeplay.core.OfflineKindView
+import local.arae.araeplay.ui.common.DIMMED_ALPHA
+import local.arae.araeplay.ui.common.LocalCore
+import local.arae.araeplay.ui.common.rememberOfflineGate
+import local.arae.araeplay.ui.downloads.RedownloadDialog
+import local.arae.araeplay.ui.downloads.rememberFreeBytes
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.alpha
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import local.arae.araeplay.data.TranscodeFormat
 import local.arae.araeplay.ui.common.ConfirmDialog
 import local.arae.araeplay.ui.common.ScreenMargin
@@ -188,6 +199,133 @@ private fun QualityRows(quality: StreamQuality, tag: String, update: ((StreamQua
         onSelect = { format -> update { it.copy(format = format) } },
         tag = "$tag-format",
     )
+}
+
+/** The test tags of the controls of the page "Downloads". */
+object DownloadSettingsTags {
+    const val WorkOffline = "dl-work-offline"
+    const val WifiOnly = "dl-wifi-only"
+    const val Format = "dl-format"
+    const val BitRate = "dl-bit-rate"
+    const val Again = "dl-again"
+    const val Limit = "dl-limit"
+    const val Used = "dl-used"
+    const val Free = "dl-free"
+}
+
+/**
+ * Downloads (OFFLINE_DESIGN.md, section 4.4): the manual offline mode, the network rule, the quality and the limit of the downloads,
+ * and the space that they use. The app sends each change to the core at once (see `AraeplayApplication`).
+ */
+@Composable
+fun DownloadsPage(settings: AppSettings, model: SettingsModel, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val core = LocalCore.current
+    val downloads by core.downloads.collectAsStateWithLifecycle()
+    val pins by core.pins.collectAsStateWithLifecycle()
+    val offline by core.offline.collectAsStateWithLifecycle()
+    val gate = rememberOfflineGate()
+    val freeBytes = rememberFreeBytes(downloads)
+    var askAgain by remember { mutableStateOf(false) }
+    SettingsPage(title = stringResource(R.string.settings_downloads), onBack = onBack) {
+        SectionLabel(stringResource(R.string.settings_downloads_mode))
+        SwitchRow(
+            label = stringResource(R.string.settings_work_offline),
+            checked = settings.manualOffline,
+            onChange = model::setWorkOffline,
+            modifier = Modifier.testTag(DownloadSettingsTags.WorkOffline),
+        )
+        SectionLabel(stringResource(R.string.settings_downloads_network))
+        SwitchRow(
+            label = stringResource(R.string.settings_wifi_only),
+            checked = settings.downloadWifiOnly,
+            onChange = { value -> model.change { it.copy(downloadWifiOnly = value) } },
+            modifier = Modifier.testTag(DownloadSettingsTags.WifiOnly),
+        )
+        SectionLabel(stringResource(R.string.settings_downloads_quality))
+        ChoiceRow(
+            label = stringResource(R.string.settings_dl_format),
+            choices = DownloadFormat.entries,
+            selected = settings.downloadFormat,
+            text = { format ->
+                stringResource(
+                    when (format) {
+                        DownloadFormat.Original -> R.string.settings_dl_format_original
+                        DownloadFormat.Mp3 -> R.string.settings_format_mp3
+                        DownloadFormat.Opus -> R.string.settings_format_opus
+                        DownloadFormat.Aac -> R.string.settings_format_aac
+                    },
+                )
+            },
+            onSelect = { format -> model.change { it.copy(downloadFormat = format) } },
+            tag = DownloadSettingsTags.Format,
+        )
+        if (settings.downloadFormat != DownloadFormat.Original) {
+            ChoiceRow(
+                label = stringResource(R.string.settings_dl_bit_rate),
+                choices = DOWNLOAD_BIT_RATES,
+                selected = settings.downloadBitRate,
+                text = { kbps -> stringResource(R.string.player_format_kbps, kbps) },
+                onSelect = { kbps -> model.change { it.copy(downloadBitRate = kbps) } },
+                tag = DownloadSettingsTags.BitRate,
+            )
+        }
+        // The user otherwise expects that the old files change (OFFLINE_DESIGN.md, section 3).
+        Text(
+            text = stringResource(R.string.settings_dl_new_only),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = ScreenMargin, vertical = 8.dp),
+        )
+        val dimmed = offline.kind != OfflineKindView.ONLINE
+        OutlinedButton(
+            onClick = { gate { askAgain = true } },
+            enabled = pins.isNotEmpty(),
+            shapes = ButtonDefaults.shapes(),
+            modifier = Modifier
+                .padding(horizontal = ScreenMargin)
+                .alpha(if (dimmed) DIMMED_ALPHA else 1f)
+                .testTag(DownloadSettingsTags.Again),
+        ) { Text(stringResource(R.string.downloads_all_again)) }
+        SectionLabel(stringResource(R.string.settings_downloads_storage))
+        ChoiceRow(
+            label = stringResource(R.string.settings_dl_limit),
+            choices = AppSettings.DOWNLOAD_LIMIT_CHOICES_GIB,
+            selected = settings.downloadLimitGib,
+            text = { gib ->
+                if (gib == 0) stringResource(R.string.settings_dl_limit_none) else stringResource(R.string.settings_dl_limit_gib, gib)
+            },
+            onSelect = { gib -> model.change { it.copy(downloadLimitGib = gib) } },
+            tag = DownloadSettingsTags.Limit,
+        )
+        LabelValueRow(
+            label = stringResource(R.string.settings_dl_used),
+            value = stringResource(
+                R.string.settings_dl_used_value,
+                Formatter.formatShortFileSize(context, downloads?.readyBytes ?: 0),
+                downloads?.ready ?: 0,
+            ),
+            tag = DownloadSettingsTags.Used,
+        )
+        LabelValueRow(
+            label = stringResource(R.string.settings_dl_free),
+            value = freeBytes?.let { Formatter.formatShortFileSize(context, it) }.orEmpty(),
+            tag = DownloadSettingsTags.Free,
+        )
+    }
+    if (askAgain) RedownloadDialog(onDismiss = { askAgain = false })
+}
+
+/** A row with a label and a value that the user cannot change. */
+@Composable
+private fun LabelValueRow(label: String, value: String, tag: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth().height(56.dp).padding(horizontal = ScreenMargin).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+        Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 /** Data and storage: the size limit of the cover cache, the size that it uses now, and the button that clears it. */

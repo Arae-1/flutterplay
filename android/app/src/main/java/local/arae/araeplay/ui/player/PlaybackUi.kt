@@ -45,12 +45,12 @@ class PlaybackActions(
 ) {
     /** Replace the queue with a list (an album, an artist, all songs) and play the song at [row]. */
     fun playList(filter: ListFilter, row: Int = 0) {
-        beforePlayback { scope.launch { runCatching { core.library.playList(filter, row) } } }
+        beforePlayback { scope.launch { runCatching { core.library.playList(core.visible(filter), row) } } }
     }
 
     /** Turn the shuffle mode on, replace the queue with a list, and play a random song of the list. */
     fun shuffleList(filter: ListFilter) {
-        beforePlayback { scope.launch { runCatching { core.library.shuffleList(filter) } } }
+        beforePlayback { scope.launch { runCatching { core.library.shuffleList(core.visible(filter)) } } }
     }
 
     fun playSongs(songIds: List<String>, start: Int) = beforePlayback { core.library.playSongs(songIds, start.toUInt()) }

@@ -24,6 +24,9 @@ class SettingsModel(private val app: AraeplayApplication) : ViewModel() {
         app.settings.update(transform)
     }
 
+    /** Choose or leave the manual offline mode. The choice is saved, and the core gets it at once. */
+    fun setWorkOffline(on: Boolean) = app.setWorkOffline(on)
+
     fun refreshCacheSize() {
         viewModelScope.launch { cacheBytes = withContext(Dispatchers.IO) { app.coverCache.size } }
     }

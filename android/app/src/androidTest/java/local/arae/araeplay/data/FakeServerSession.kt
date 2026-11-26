@@ -8,6 +8,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import local.arae.araeplay.AraeplayApplication
 import local.arae.araeplay.core.ListFilter
+import local.arae.araeplay.core.OfflineKindView
 import local.arae.araeplay.core.PhaseView
 import local.arae.araeplay.core.RepeatView
 import local.arae.araeplay.core.SleepModeView
@@ -187,6 +188,9 @@ object FakeServerSession {
         withTimeout(TIMEOUT_MS) { core.session.first { it?.phase == PhaseView.NO_SERVER } }
         core.signIn(checkNotNull(serverUrl), USER, PASSWORD, plainHttpConfirmed = true)
         withTimeout(TIMEOUT_MS) { core.session.first { it?.phase == PhaseView.READY } }
+        // A test that left the offline mode on would start the next test offline. The core takes the command with a server.
+        core.library.setOfflineMode(false)
+        withTimeout(TIMEOUT_MS) { core.offline.first { it.kind == OfflineKindView.ONLINE } }
         withTimeout(TIMEOUT_MS) {
             while (songTotal(core) < SONGS || albumTotal(core) < ALBUMS) delay(POLL_MS)
         }

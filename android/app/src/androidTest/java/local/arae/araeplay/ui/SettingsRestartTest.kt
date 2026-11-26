@@ -15,7 +15,10 @@ import androidx.test.platform.app.InstrumentationRegistry
 import local.arae.araeplay.AraeplayApplication
 import local.arae.araeplay.MainActivity
 import local.arae.araeplay.data.ColorSourceKind
+import local.arae.araeplay.core.OfflineKindView
+import local.arae.araeplay.data.DownloadFormat
 import local.arae.araeplay.data.FakeServerSession
+import local.arae.araeplay.ui.settings.DownloadSettingsTags
 import local.arae.araeplay.data.TranscodeFormat
 import local.arae.araeplay.navigation.Tab
 import local.arae.araeplay.ui.home.Tile
@@ -91,11 +94,19 @@ class SettingsRestartTest {
         click("Opus")
         clickTag("mobile-bit-rate")
         click("96 kbps")
+        back()
+        click("Downloads")
+        clickTag(DownloadSettingsTags.Format)
+        click("Opus")
+        clickTag(DownloadSettingsTags.BitRate)
+        click("128 kbps")
+        clickTag(DownloadSettingsTags.WorkOffline)
         compose.waitUntil(WAIT_MS) {
             val saved = settings
             saved.homeColumns == 4 && Tile.Artists !in saved.shownTiles && Tab.Playlists in saved.barTabs && Tab.Queue !in saved.barTabs &&
                 !saved.progressFill && saved.themeMode == ThemeMode.Dark && saved.colorSource == ColorSourceKind.Seed &&
-                saved.wifi.format == TranscodeFormat.Opus && saved.mobile.maxBitRate == 96
+                saved.wifi.format == TranscodeFormat.Opus && saved.mobile.maxBitRate == 96 &&
+                saved.downloadFormat == DownloadFormat.Opus && saved.downloadBitRate == 128 && saved.manualOffline
         }
     }
 
@@ -116,6 +127,12 @@ class SettingsRestartTest {
             assertEquals(SeedPresets.all[4], saved.seedArgb)
             assertEquals(TranscodeFormat.Opus, saved.wifi.format)
             assertEquals(96, saved.mobile.maxBitRate)
+            assertEquals(DownloadFormat.Opus, saved.downloadFormat)
+            assertEquals(128, saved.downloadBitRate)
+            // The manual offline mode comes back in the new process: the core does not store it, the app sends it at the start.
+            assertTrue(saved.manualOffline)
+            compose.waitUntil(WAIT_MS) { app.core.offline.value.kind == OfflineKindView.MANUAL }
+            waitForText("Offline mode is on.")
             // The screens use the saved values: no tile "Artists", four columns, and the bar has Playlists and no Queue.
             assertFalse(shown("Artists"))
             val albumsX = compose.onNodeWithText("Albums").fetchSemanticsNode().positionInRoot.x
@@ -124,6 +141,7 @@ class SettingsRestartTest {
             compose.waitUntil(WAIT_MS) { compose.onAllNodesWithContentDescription("Playlists").fetchSemanticsNodes().isNotEmpty() }
             assertTrue(compose.onAllNodesWithContentDescription("Queue").fetchSemanticsNodes().isEmpty())
         } finally {
+            app.setWorkOffline(false)
             FakeServerSession.resetSettings()
             FakeServerSession.forget()
         }

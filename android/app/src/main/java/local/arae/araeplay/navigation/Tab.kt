@@ -20,6 +20,7 @@ enum class Tab(
     Queue(Destination.Queue, R.string.tab_queue, R.drawable.ic_queue_music),
     Playlists(Destination.Playlists, R.string.tab_playlists, R.drawable.ic_playlist_play),
     Favourites(Destination.Favourites, R.string.tab_favourites, R.drawable.ic_favorite),
+    Downloads(Destination.Downloads, R.string.tab_downloads, R.drawable.ic_download),
     Settings(Destination.Settings, R.string.tab_settings, R.drawable.ic_settings, showsBar = false),
     ;
 

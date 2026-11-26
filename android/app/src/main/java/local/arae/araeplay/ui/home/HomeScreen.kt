@@ -37,7 +37,9 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import local.arae.araeplay.core.NoticeView
 import local.arae.araeplay.R
 import local.arae.araeplay.ui.common.ListTag
 import local.arae.araeplay.core.AlbumListKind
@@ -72,11 +74,14 @@ class HomeViewModel(private val core: CoreSession) : ViewModel() {
 
     init {
         viewModelScope.launch { loadAll(force = false) }
+        // The lists change with the offline mode.
+        viewModelScope.launch { core.playableOnly.drop(1).collect { loadAll(force = false) } }
     }
 
-    /** The user pulled down: ask the server for all lists. */
+    /** The user pulled down: ask the server for all lists. Offline mode needs no refresh: the user gets the message instead. */
     fun refresh() {
         if (refreshing) return
+        if (core.playableOnly.value) return core.postNotice(NoticeView.OfflineNotPossible)
         refreshing = true
         viewModelScope.launch {
             try {

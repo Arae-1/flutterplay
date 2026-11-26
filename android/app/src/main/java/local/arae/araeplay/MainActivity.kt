@@ -20,7 +20,20 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         startServiceWhenPlaybackStarts()
+        requestDownloadsScreen(intent)
         setContent { AraeplayRoot() }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        requestDownloadsScreen(intent)
+    }
+
+    /** The notification of the downloads opens the screen "Downloads". The shell shows it when it runs. */
+    private fun requestDownloadsScreen(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_OPEN_DOWNLOADS, false) == true) {
+            (application as AraeplayApplication).downloadsRequested.value = true
+        }
     }
 
     /**
@@ -39,5 +52,10 @@ class MainActivity : ComponentActivity() {
                     .collect { startService(Intent(this@MainActivity, PlaybackService::class.java)) }
             }
         }
+    }
+
+    companion object {
+        /** The extra of the intent that asks for the screen "Downloads". */
+        const val EXTRA_OPEN_DOWNLOADS = "local.arae.araeplay.extra.OPEN_DOWNLOADS"
     }
 }
