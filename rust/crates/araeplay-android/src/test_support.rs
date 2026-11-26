@@ -4,7 +4,9 @@
 
 use std::sync::{Arc, Mutex};
 
-use crate::handle::UpdateListener;
+use araeplay_testserver::{FakeServer, FakeServerOptions};
+
+use crate::handle::{AppPaths, CoreHandle, UpdateListener};
 use crate::library::ListFilter;
 use crate::offline::{DownloadsView, OfflineView};
 use crate::playback::PlayerView;
@@ -226,5 +228,102 @@ impl ForeignAudioPlayer for RecordingPlayer {
     fn set_next(&self, _next: Option<NextTrackSpec>) {}
     fn can_seek_to(&self, _position_ms: u64) -> bool {
         false
+    }
+}
+
+/// A core with the configuration of the Android app, a fake server, and a signed-in session.
+pub(crate) struct Fixture {
+    /// The fake server starts and stops on this runtime. The calls of the handle do not use it.
+    pub(crate) runtime: tokio::runtime::Runtime,
+    pub(crate) server: FakeServer,
+    pub(crate) directory: tempfile::TempDir,
+    pub(crate) collector: Arc<Collector>,
+    pub(crate) player: Arc<RecordingPlayer>,
+    pub(crate) handle: Arc<CoreHandle>,
+}
+
+impl Fixture {
+    pub(crate) fn start(options: FakeServerOptions) -> Self {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a runtime");
+        let server = runtime
+            .block_on(FakeServer::start(options))
+            .expect("the fake server (set ARAEPLAY_FAKESERVER)");
+        let directory = tempfile::tempdir().expect("a folder");
+        let folder = |name: &str| directory.path().join(name).display().to_string();
+        let collector = Arc::new(Collector::default());
+        let player = Arc::new(RecordingPlayer::default());
+        let handle = CoreHandle::start(
+            AppPaths {
+                data_dir: folder("data"),
+                cache_dir: folder("cache"),
+                config_dir: folder("config"),
+                download_dir: folder("downloads"),
+            },
+            Arc::new(NoSecrets),
+            player.clone(),
+            collector.clone(),
+        );
+        let fixture = Self {
+            runtime,
+            server,
+            directory,
+            collector,
+            player,
+            handle,
+        };
+        // The app sends the folder before the first sign in, as it does at each start.
+        fixture
+            .handle
+            .set_offline_settings(String::new(), "original".to_owned(), true);
+        fixture.sign_in();
+        fixture
+    }
+
+    pub(crate) fn sign_in(&self) {
+        let ready_before = self.collector.sessions_ready();
+        self.handle.sign_in(
+            self.server.base_url().to_owned(),
+            self.server.user().to_owned(),
+            self.server.password().to_owned(),
+            true,
+        );
+        wait_for("the session", || {
+            self.collector.sessions_ready() > ready_before
+        });
+    }
+
+    /// The albums of the library cache, in the order of the default list. Waits for the sync.
+    pub(crate) fn albums(&self, wanted: i32) -> Vec<crate::library::AlbumRow> {
+        until_plain("the synced albums", || async {
+            self.handle
+                .albums(plain_filter(false), 0, wanted)
+                .await
+                .is_ok_and(|page| page.rows.len() == wanted as usize)
+        });
+        block_on(self.handle.albums(plain_filter(false), 0, wanted))
+            .expect("albums")
+            .rows
+    }
+
+    pub(crate) fn song_ids(&self, album_id: &str) -> Vec<String> {
+        let filter = ListFilter {
+            album_id: album_id.to_owned(),
+            ..plain_filter(false)
+        };
+        until_plain("the synced songs", || async {
+            self.handle
+                .songs(filter.clone(), 0, 50)
+                .await
+                .is_ok_and(|page| !page.rows.is_empty())
+        });
+        block_on(self.handle.songs(filter, 0, 50))
+            .expect("songs")
+            .rows
+            .into_iter()
+            .map(|row| row.id)
+            .collect()
     }
 }

@@ -33,9 +33,8 @@ In version 1:
 - Detail screens for album, artist, and playlist.
 - Settings.
 
-Not in version 1. Do not build the user interface for these:
+Not in version 1. Do not build the user interface for these (lyrics were in this list at first. They are built now: sections 7.8.1 and 7.11):
 
-- Lyrics.
 - Group playing.
 - Equalizer.
 - ReplayGain and crossfade.
@@ -337,6 +336,8 @@ Panel (a tonal panel, colour `surface-container-high`, rounded top corners). Fro
 
 There is no "next song" row. There is no rating row on the face of the player.
 
+The top bar has a lyrics button (icon of three lines) between the album name and the overflow button. See section 7.8.1.
+
 Expanded state:
 
 ![Expanded player](images/player-expanded-queue.png)
@@ -355,6 +356,45 @@ Wallpaper colours:
 Dark mode:
 
 ![Player in dark mode](images/dark/player.png)
+
+### 7.8.1 Lyrics
+
+The lyrics replace the cover in the full-screen player. The top bar, the panel with the progress line, and the five-button cluster stay as they are.
+
+Entry:
+
+- The lyrics button is in the top bar, 48 dp wide, left of the overflow button. It has the icon of three lines.
+  Its description is "Show lyrics". While the lyrics show, the icon has the colour `primary` and the description is "Show the cover".
+- A tap on the button switches between the cover and the lyrics. The choice stays from song to song and while the player is open.
+  The lyrics view ends when the user closes the player layer and opens it again.
+- While the queue is expanded, a tap on the button collapses the panel and shows the lyrics.
+
+Lyrics view:
+
+- It fills the cover zone: a rounded container (20 dp corner radius, colour `surface-container-low`), 20 dp margin at the left and at the right,
+  8 dp above and below. A line has 20 dp padding at the sides and 12 dp above and below. The text role is `title-large`.
+- Synced lyrics (each line has a start time): the current line has the colour `primary`. All other lines have `on-surface-variant`.
+  The colour changes with the effects spring. The view scrolls by itself and keeps the current line at one third of its height.
+  The current line is the last line that starts at or before the position (the same rule as the desktop app).
+- A tap on a line of synced lyrics seeks to the start of that line, and the view follows again. Each line is a button of 48 dp height at least.
+  A line with no text is a break of 24 dp. It is no button.
+- A scroll by hand ends the automatic scroll. Then the button "Follow" shows at the lower right (16 dp from the edges). A tap on it
+  scrolls to the current line and starts the automatic scroll again. The button does not show while the lyrics are not synced.
+- Plain lyrics (no start times): the lines have the colour `on-surface-variant`. No line is current, no line is a button, and the view scrolls by hand only.
+- The view shows the lines only. Word timing of the server is not used.
+
+States with no lyrics:
+
+- Loading: the loading indicator, in the middle of the container.
+- No lyrics: the text "No lyrics".
+- The lookup failed (no answer from the server, or the app is offline and the song is not on the device): the text "The lyrics did not load."
+  and the button "Try again". The core does not keep a failed lookup, so the button asks again.
+
+Where the lyrics come from: the core asks, in this order, the files of the downloads (a pinned song keeps its lyrics), the server, and
+lrclib.net only when the user switched on "Look up on lrclib.net" (section 7.11). The app has no other source.
+
+Accessibility: each line of synced lyrics is a button with the action "Go to this line". The current line has the state "selected".
+No live region reads the lines out: TalkBack would then read each line while the song plays.
 
 ### 7.9 Audio behaviour that the screens show
 
@@ -424,6 +464,11 @@ The rule: "Mobile data" applies to a network that is metered (it lacks the capab
 This includes mobile data, roaming, and a Wi-Fi network that the user marked as metered. "Wi-Fi" applies to all other networks (Wi-Fi, Ethernet).
 The chip of the format in the player (section 7.8) shows the bit rate of the stream that plays: the rate that the player reports,
 else the limit of the stream, else the default rate of the format. It shows no number when none is known.
+
+Lyrics (in the page Playback, below the two groups of the quality):
+
+- The group "Lyrics": the switch "Look up on lrclib.net" (off by default). It lets the core send the artist, the title, the album, and the length
+  of a song to lrclib.net when the server has no lyrics for it.
 
 Data and storage (not drawn): cache size limit, the size that the cache uses now, and a button "Clear cache".
 

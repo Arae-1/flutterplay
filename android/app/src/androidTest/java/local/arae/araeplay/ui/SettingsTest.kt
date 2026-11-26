@@ -29,6 +29,7 @@ import local.arae.araeplay.data.AppSettings
 import local.arae.araeplay.data.ColorSourceKind
 import local.arae.araeplay.data.FakeServerSession
 import local.arae.araeplay.data.StreamQuality
+import local.arae.araeplay.ui.settings.LyricsSettingsTags
 import local.arae.araeplay.data.TranscodeFormat
 import local.arae.araeplay.navigation.Tab
 import local.arae.araeplay.ui.home.Tile
@@ -269,6 +270,16 @@ class SettingsTest {
         waitUntil { FakeServerSession.streamCalls().any { it.songId == "s0-0-2" && it.format == "raw" } }
         val third = FakeServerSession.streamCalls().filter { it.songId == "s0-0-2" }
         assertTrue(third.toString(), third.last().let { it.format == "raw" && it.maxBitRate == 0 })
+    }
+
+    @Test
+    fun theLyricsSwitchSetsTheLookupOnLrclib() {
+        openSettingsPage("Playback")
+        assertFalse(settings.lookupOnLrclib)
+        clickTag(LyricsSettingsTags.Lrclib)
+        waitUntil { settings.lookupOnLrclib }
+        clickTag(LyricsSettingsTags.Lrclib)
+        waitUntil { !settings.lookupOnLrclib }
     }
 
     @Test

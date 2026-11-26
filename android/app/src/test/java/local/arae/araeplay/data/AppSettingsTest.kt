@@ -30,6 +30,7 @@ class AppSettingsTest {
         assertEquals(192, settings.downloadBitRate)
         assertEquals(false, settings.manualOffline)
         assertEquals(512, settings.audioCacheLimitMib)
+        assertEquals(false, settings.lookupOnLrclib)
     }
 
     @Test
@@ -55,6 +56,7 @@ class AppSettingsTest {
             downloadFormat = DownloadFormat.Aac,
             downloadBitRate = 256,
             manualOffline = true,
+            lookupOnLrclib = true,
         )
         val preferences = mutablePreferencesOf()
         SettingsKeys.write(preferences, changed)

@@ -167,7 +167,19 @@ fun PlaybackPage(settings: AppSettings, model: SettingsModel, onBack: () -> Unit
         QualityRows(settings.wifi, tag = "wifi") { change -> model.change { it.copy(wifi = change(it.wifi)) } }
         SectionLabel(stringResource(R.string.settings_mobile_data))
         QualityRows(settings.mobile, tag = "mobile") { change -> model.change { it.copy(mobile = change(it.mobile)) } }
+        SectionLabel(stringResource(R.string.settings_lyrics))
+        SwitchRow(
+            label = stringResource(R.string.settings_lyrics_lrclib),
+            checked = settings.lookupOnLrclib,
+            onChange = { checked -> model.change { it.copy(lookupOnLrclib = checked) } },
+            modifier = Modifier.testTag(LyricsSettingsTags.Lrclib),
+        )
     }
+}
+
+/** The test tags of the lyrics rows. */
+object LyricsSettingsTags {
+    const val Lrclib = "lyrics-lrclib"
 }
 
 /** The two rows of one set: the maximum bit rate and the format. [update] changes the set in the settings. */

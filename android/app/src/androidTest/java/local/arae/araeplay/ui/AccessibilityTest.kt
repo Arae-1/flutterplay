@@ -22,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.percentOffset
 import androidx.compose.ui.unit.dp
@@ -41,6 +42,7 @@ import local.arae.araeplay.ui.common.OfflineBarTags
 import local.arae.araeplay.ui.common.FastScrollBubbleTag
 import local.arae.araeplay.ui.common.FastScrollThumbTag
 import local.arae.araeplay.ui.player.PILL_TAG
+import local.arae.araeplay.ui.player.LyricsTags
 import local.arae.araeplay.ui.player.PlayerTags
 import org.junit.After
 import org.junit.Assert.fail
@@ -112,6 +114,7 @@ class AccessibilityTest {
     @Test
     fun theScreensOfTheAppPass() {
         FakeServerSession.signInAndSync(SERVER_STATE)
+        FakeServerSession.setLyrics("s0-0-0", synced = true, lines = (0..40).map { it * 3_000L to "Lyric line $it" })
         scenario = ActivityScenario.launch(MainActivity::class.java)
         waitForText("Albums")
         check("home")
@@ -137,6 +140,16 @@ class AccessibilityTest {
         compose.waitUntil(WAIT_MS) { tagged(PlayerTags.Screen) }
         compose.waitForIdle()
         check("player")
+
+        // The lyrics view with the button "Follow": a scroll by hand shows the button.
+        compose.onAllNodesWithContentDescription("Show lyrics")[0].performClick()
+        compose.waitUntil(WAIT_MS) { tagged(LyricsTags.Current) }
+        compose.onNodeWithTag(LyricsTags.List).performTouchInput { swipeDown() }
+        compose.waitUntil(WAIT_MS) { tagged(LyricsTags.Follow) }
+        check("player-lyrics")
+        compose.onNodeWithTag(LyricsTags.Follow).performClick()
+        compose.onAllNodesWithContentDescription("Show the cover")[0].performClick()
+        compose.waitUntil(WAIT_MS) { !tagged(LyricsTags.Panel) }
 
         compose.onAllNodes(hasText(" of 3", substring = true))[0].performClick()
         compose.waitUntil(WAIT_MS) { tagged(PlayerTags.Queue) }

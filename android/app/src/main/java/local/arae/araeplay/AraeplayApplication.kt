@@ -148,6 +148,17 @@ class AraeplayApplication : Application(), SingletonImageLoader.Factory {
             .onEach { core.library.setStreamQuality(it.maxBitRate, it.format.toCore()) }
             .stateIn(scope, SharingStarted.Eagerly, StreamQuality())
         startOffline(scope)
+        startLyricsOptions(scope)
+    }
+
+    /**
+     * Sends the lyrics setting at each start and at each change. The core does not keep it (ANDROID_ARCHITECTURE.md, section 6.4).
+     */
+    private fun startLyricsOptions(scope: CoroutineScope) {
+        val settingsFlow = settings.settings.filterNotNull()
+        scope.launch {
+            settingsFlow.map { it.lookupOnLrclib }.distinctUntilChanged().collect { core.library.setLookupOnLrclib(it) }
+        }
     }
 
     /**

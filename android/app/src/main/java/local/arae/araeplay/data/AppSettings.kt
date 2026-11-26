@@ -66,6 +66,8 @@ data class AppSettings(
      * The user chose offline mode. The core does not store the choice (OFFLINE_DESIGN.md, section 11), so the app sends it at each start.
      */
     val manualOffline: Boolean = false,
+    /** The core may ask lrclib.net for lyrics that the server does not have. It is a request to a third party, so it is off by default. */
+    val lookupOnLrclib: Boolean = false,
 ) {
     /** The theme of these settings. [cover] is the cover of the playing song, for the colour source "Album art". */
     fun toThemeSettings(cover: CoverPixels?) = ThemeSettings(
@@ -156,6 +158,7 @@ internal object SettingsKeys {
     private val downloadFormat = stringPreferencesKey("download_format")
     private val downloadBitRate = intPreferencesKey("download_bit_rate")
     private val manualOffline = booleanPreferencesKey("manual_offline")
+    private val lookupOnLrclib = booleanPreferencesKey("lookup_on_lrclib")
 
     fun read(preferences: Preferences): AppSettings {
         val defaults = AppSettings()
@@ -185,6 +188,7 @@ internal object SettingsKeys {
             downloadFormat = preferences[downloadFormat].toEnum(defaults.downloadFormat),
             downloadBitRate = preferences[downloadBitRate]?.takeIf { it in DOWNLOAD_BIT_RATES } ?: defaults.downloadBitRate,
             manualOffline = preferences[manualOffline] ?: defaults.manualOffline,
+            lookupOnLrclib = preferences[lookupOnLrclib] ?: defaults.lookupOnLrclib,
         )
     }
 
@@ -216,6 +220,7 @@ internal object SettingsKeys {
         preferences[downloadFormat] = settings.downloadFormat.name
         preferences[downloadBitRate] = settings.downloadBitRate
         preferences[manualOffline] = settings.manualOffline
+        preferences[lookupOnLrclib] = settings.lookupOnLrclib
     }
 
     /** The quality of a network. A missing value (the file of an older version) comes from the old key for all networks, else it is the default. */

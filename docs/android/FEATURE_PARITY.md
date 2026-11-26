@@ -21,8 +21,9 @@ Paths of the desktop code are short. `qml/X` means `src/ui/qml/X.qml`. `desktop/
 `logic/X` means `rust/crates/araeplay-desktop-logic/src/X.rs`. `core/X` means `rust/crates/araeplay-core/src/X.rs`.
 Android paths are under `android/app/src/main/java/local/arae/araeplay/`.
 
-Version 1 of the Android app excludes these features on purpose: lyrics, group playing, equalizer, ReplayGain, crossfade,
+Version 1 of the Android app excluded these features on purpose: lyrics, group playing, equalizer, ReplayGain, crossfade,
 download and offline UI, scrobble UI, radio, and bookmarks. A row with such a feature shows "Missing (excluded from version 1)".
+The offline UI and lyrics are built since then (the rows say so). ReplayGain is the next in order.
 
 ## 1. Account and server
 
@@ -169,8 +170,9 @@ download and offline UI, scrobble UI, radio, and bookmarks. A row with such a fe
 
 | Feature | Desktop (where in code) | Android status | Notes |
 |---|---|---|---|
-| Lyrics (synced, word-level, unsynced) | `qml/LyricsModule`, `core/lyrics.rs`, `araeplay-lyrics`, `araeplay-lrc` | Missing (excluded from version 1) | In the core. Not in UniFFI. |
-| Lookup of lyrics on lrclib.net | `Command::SetLookupOnLrclib`, `core/lrclib.rs` | Missing (excluded from version 1) | In the core. Not in UniFFI. |
+| Lyrics (synced, word-level, unsynced) | `qml/LyricsModule`, `core/lyrics.rs`, `araeplay-lyrics`, `araeplay-lrc` | Partial | Synced and plain lyrics, in the player in the place of the cover (`ui/player/LyricsPanel.kt`, UniFFI `CoreHandle.lyrics`). The current line is highlighted and followed, a tap on a line seeks, a scroll by hand stops the follow ("Follow" brings it back). Word-level timing is not shown (the core parses it, the screen shows whole lines). |
+| Lyrics of pinned songs on the device | `core/lyrics.rs` (local source), `araeplay-offline` | Done | The downloader stores the lyrics with each pinned song. The core reads them first, also in offline mode (`audio_tests.rs`). |
+| Lookup of lyrics on lrclib.net | `Command::SetLookupOnLrclib`, `core/lrclib.rs` | Done | Settings, Playback, "Look up on lrclib.net" (off by default). `CoreHandle.set_lookup_on_lrclib`. |
 | Cover art | `qml/CoverArt`, `core::Core::cover_art` | Done | `CoreHandle.cover_url`, `ui/common/CoverLoader.kt`. |
 | Cover cache with a size limit and "Clear cache" | `core::Core::cover_art`, cover cache in `AppPaths.cache_dir` | Partial | Settings, Data and storage (`SettingsModel.clearCache`). The limit and the button cover the cover disk cache (`coverCache`) only. The new limit applies at the next start. |
 | Colours from the cover art | `qml/Main`, `desktop/dynamic_theme.rs`, `araeplay-theme` | Done | Colour source "Album art" (`ui/theme/`, `material_palette_from_image`). |
@@ -204,7 +206,7 @@ download and offline UI, scrobble UI, radio, and bookmarks. A row with such a fe
 
 Offline downloads are complete (offline O9). Still missing or not tested in this area:
 
-- A pin for an artist or a genre (the core has no such pin). The choice of the storage folder (a fixed folder; the core cannot use SAF URIs). Offline lyrics (the downloader stores them, the app has no lyrics screen).
+- A pin for an artist or a genre (the core has no such pin). The choice of the storage folder (a fixed folder; the core cannot use SAF URIs).
 - A faster switch to offline mode when the system reports the loss of the network. Now the core needs 3 failed requests (OFFLINE_DESIGN.md, section 11).
 - Not tested: the button "Stop" of the Task Manager, a kill by low memory other than SIGKILL, a transcoded stream (no length) in the audio cache against a real Navidrome, and the look of the 512 px cover scaled up in the player while offline.
 - Not tested on a phone: everything above ran on the emulator with the fake server. The real server, TalkBack on the new screens, and the pixel check of the colour pairs on the Pixel are for the user.
@@ -255,7 +257,7 @@ The order is by value for a phone player. Items that version 1 excludes are mark
 
 1. (Done) Playlist management on the detail screen: rename, delete, remove a song, reorder, public switch.
 2. (Done) Offline downloads and offline mode (offline O0 to O9). Pins, the screen "Downloads", the settings, the job and its notification, the offline bar, offline lists and covers, the audio cache, and the automatic switch on a returned network are built and tested. What is still missing is in section 10.
-3. Lyrics*. The core fetches and parses synced lyrics. It needs UniFFI calls and a screen in the player.
+3. (Done) Lyrics. UniFFI call, the lyrics view in the player, and the lrclib switch. Word-level timing is not shown.
 4. ReplayGain*. The core has the logic. It needs UniFFI calls and a Media3 volume path.
 5. Artist page: image, biography, similar artists. The core has `artist_info`. It needs UniFFI calls and a header.
 6. Shuffle options and play modes: shuffle style, repeat count, stop after current song, auto-continue with similar songs, play similar. All exist in the core.
@@ -277,7 +279,7 @@ Commands (`types.rs` `Command`):
 - Play: `PlaySongs` (with song records), `Stop`, `SetVolume`, `SetPitchCorrection`, `SetShuffleStyle`, `SetAutoContinue`, `SetRepeatCount`, `SetStopAfterCurrent`, `DismissPlayerError`.
 - Queue: `QueueAppendSongs`, `QueuePlayNextSongs` (songs that are not in the cache).
 - Analysis: `SetAnalysisEnabled`, `RequestAnalysis` (visualiser).
-- Settings: `SetScrobbleEnabled`, `SetPrivateMode`, `SetRestoreQueue`, `SetQueueWriteInterval`, `SetLookupOnLrclib`, `SetCrossfadeSeconds`, `SetReplayGain`, `SetEqualizer*`, `ApplyEqualizerPreset`, `SetEqualizerUserPresets`.
+- Settings: `SetScrobbleEnabled`, `SetPrivateMode`, `SetRestoreQueue`, `SetQueueWriteInterval`, `SetCrossfadeSeconds`, `SetReplayGain`, `SetEqualizer*`, `ApplyEqualizerPreset`, `SetEqualizerUserPresets`.
 - Sleep timer: `ToggleSleepTimer`.
 - Bookmarks: `CreateBookmark`, `BookmarkCurrent`, `DeleteBookmark`, `PlayBookmark`.
 - Radio: `PlayRadio`, `CreateRadioStation`, `UpdateRadioStation`, `DeleteRadioStation`.

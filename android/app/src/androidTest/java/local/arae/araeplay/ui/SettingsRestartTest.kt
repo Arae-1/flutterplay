@@ -19,6 +19,7 @@ import local.arae.araeplay.core.OfflineKindView
 import local.arae.araeplay.data.DownloadFormat
 import local.arae.araeplay.data.FakeServerSession
 import local.arae.araeplay.ui.settings.DownloadSettingsTags
+import local.arae.araeplay.ui.settings.LyricsSettingsTags
 import local.arae.araeplay.data.TranscodeFormat
 import local.arae.araeplay.navigation.Tab
 import local.arae.araeplay.ui.home.Tile
@@ -94,6 +95,7 @@ class SettingsRestartTest {
         click("Opus")
         clickTag("mobile-bit-rate")
         click("96 kbps")
+        clickTag(LyricsSettingsTags.Lrclib)
         back()
         click("Downloads")
         clickTag(DownloadSettingsTags.Format)
@@ -106,6 +108,7 @@ class SettingsRestartTest {
             saved.homeColumns == 4 && Tile.Artists !in saved.shownTiles && Tab.Playlists in saved.barTabs && Tab.Queue !in saved.barTabs &&
                 !saved.progressFill && saved.themeMode == ThemeMode.Dark && saved.colorSource == ColorSourceKind.Seed &&
                 saved.wifi.format == TranscodeFormat.Opus && saved.mobile.maxBitRate == 96 &&
+                saved.lookupOnLrclib &&
                 saved.downloadFormat == DownloadFormat.Opus && saved.downloadBitRate == 128 && saved.manualOffline
         }
     }
@@ -127,6 +130,7 @@ class SettingsRestartTest {
             assertEquals(SeedPresets.all[4], saved.seedArgb)
             assertEquals(TranscodeFormat.Opus, saved.wifi.format)
             assertEquals(96, saved.mobile.maxBitRate)
+            assertTrue(saved.lookupOnLrclib)
             assertEquals(DownloadFormat.Opus, saved.downloadFormat)
             assertEquals(128, saved.downloadBitRate)
             // The manual offline mode comes back in the new process: the core does not store it, the app sends it at the start.

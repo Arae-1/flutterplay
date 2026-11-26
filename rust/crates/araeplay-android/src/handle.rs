@@ -14,9 +14,10 @@ use url::Url;
 
 use crate::library::{
     AlbumListKind, AlbumPage, AlbumRow, ArtistPage, ArtistRow, GenrePage, LibraryError, ListFilter,
-    ListKind, PlaylistPage, PlaylistRow, SearchView, SectionStart, SongPage, artist_query,
+    ListKind, PlaylistPage, PlaylistRow, SearchView, SectionStart, SongPage, SongRow, artist_query,
     page_request,
 };
+use crate::lyrics::{LyricsView, request_of};
 use crate::notices::notice_of_update;
 use crate::offline::{DownloadsView, OfflineView, PinKindView, PinRow, SongStateRow};
 use crate::playback::{
@@ -204,6 +205,20 @@ impl CoreHandle {
             max_bit_rate,
             format: format.into(),
         }));
+    }
+
+    /// Allow the core to ask lrclib.net for lyrics that the server does not have. The core keeps no choice: the app sets it at each start.
+    pub fn set_lookup_on_lrclib(&self, enabled: bool) {
+        self.core.send(Command::SetLookupOnLrclib(enabled));
+    }
+
+    /// The lyrics of a song. The core asks the files of the downloads first, then the server, then lrclib.net when the app allows it.
+    /// A failed lookup is not kept: the next call asks again.
+    pub async fn lyrics(&self, song: SongRow) -> LyricsView {
+        match self.core.lyrics(request_of(&song)).await {
+            Ok(result) => result.into(),
+            Err(_) => LyricsView::Failed,
+        }
     }
 
     /// True when the app may send a request to the address. An https address is always allowed.

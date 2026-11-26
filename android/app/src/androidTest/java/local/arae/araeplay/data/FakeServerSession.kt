@@ -79,6 +79,7 @@ object FakeServerSession {
             val id = playlists.getJSONObject(index).getString("id")
             if (id != "p1" && id != "p2") post("remove-playlist", """{"id":"$id"}""")
         }
+        post("lyrics", """{"clear":true}""")
         post("playlist", """{"id":"p1","name":"Favourites mix","owner":"$USER","isPublic":false,"songIds":["s0-0-1","s0-0-0"]}""")
         post("playlist", """{"id":"p2","name":"Empty","owner":"$USER","isPublic":true,"songIds":[]}""")
     }
@@ -95,6 +96,22 @@ object FakeServerSession {
             .put("owner", playlist.owner)
             .put("isPublic", playlist.isPublic)
             .put("songIds", JSONArray(playlist.songIds))
+            .toString(),
+    )
+
+    /**
+     * Give a song of the fake server lyrics. [lines] are the start in ms and the text of each line. A line of unsynced lyrics has no start,
+     * so its start is ignored. The lyrics stay until the next [resetServer].
+     */
+    fun setLyrics(songId: String, synced: Boolean, lines: List<Pair<Long, String>>) = post(
+        "lyrics",
+        JSONObject()
+            .put("songId", songId)
+            .put("synced", synced)
+            .put(
+                "lines",
+                JSONArray(lines.map { (start, text) -> JSONObject().put("startMs", start).put("text", text) }),
+            )
             .toString(),
     )
 

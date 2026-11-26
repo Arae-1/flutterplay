@@ -384,6 +384,20 @@ is needed to read a stack trace of a release build. Keep it with the APK that yo
   An invalid token throws `IllegalArgumentException`: the code then uses the call without argument.
   The Android 17 page says that an app that uses the output switcher as its picker does not need the local network permission.
 
+### 6.4 Lyrics
+
+Lyrics (milestone L). The core finds the lyrics (`Core::lyrics`, `araeplay_core::lyrics`). The order of the sources: the files of the downloads (the downloader asks the same lookup
+and stores the answer with each pinned song), then the server, then lrclib.net only when `set_lookup_on_lrclib(true)`. The server call is `getLyricsBySongId` when the server
+lists the extension `songLyrics`, else the older `getLyrics` with the artist and the title (checked on opensubsonic.github.io/docs/endpoints/getlyricsbysongid: the parameter
+`id`; the answer `lyricsList` with `structuredLyrics`, each with `lang`, `synced`, `offset`, and `line` entries with `start` in ms and `value`). The core applies `offset`, sorts the lines, and
+keeps a bounded cache in memory (50 songs, "no lyrics" included). A failed lookup (no answer) is not kept.
+
+- UniFFI: `CoreHandle.lyrics(song: SongRow): LyricsView` (async), with `Found { synced, lines }`, `NotFound`, and `Failed`. The word cues stay in the core. `set_lookup_on_lrclib(enabled)`.
+  The Kotlin code calls `lyrics` on `Dispatchers.IO` (as the cover interceptor does for its core call).
+- The line rule is in Kotlin too, for the screen: `currentLineIndex` (`LyricsState.kt`) is a copy of `current_line_index` of the core, with the same test vectors (`LyricsStateTest`).
+  Reason: the screen needs the index at 4 steps each second, and a call over UniFFI for each step is not needed for a binary search.
+- The UI is `LyricsPanel` in the player (ANDROID_DESIGN.md, section 7.8.1).
+
 ## 7. Network and security
 
 ### 7.1 Local network permission (target 37)

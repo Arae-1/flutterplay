@@ -59,6 +59,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -130,6 +131,7 @@ object PlayerTags {
     const val Play = "player-play"
     const val Queue = "player-queue-list"
     const val Seek = "player-seek"
+    const val Lyrics = "player-lyrics"
 }
 
 private val SideMargin = 20.dp
@@ -195,6 +197,8 @@ fun PlayerScreen(
     val entryId = player?.currentEntryId ?: 0uL
     val row = remember(queue, entryId) { queue.firstOrNull { it.entryId == entryId } }
     var overflowOpen by rememberSaveable { mutableStateOf(false) }
+    // The lyrics take the place of the cover. The choice stays from song to song.
+    var lyricsOpen by rememberSaveable { mutableStateOf(false) }
     val position = rememberPositionMs(core)
     val motion = MaterialTheme.motionScheme
 
@@ -220,7 +224,16 @@ fun PlayerScreen(
             label = "queuePanel",
         ) { isExpanded ->
             Column(modifier = Modifier.fillMaxSize()) {
-                TopBar(current, onClose = onClose, onMore = { overflowOpen = true })
+                TopBar(
+                    current,
+                    lyricsOpen = lyricsOpen,
+                    onClose = onClose,
+                    onLyrics = {
+                        lyricsOpen = !lyricsOpen
+                        if (isExpanded) onExpandedChange(false)
+                    },
+                    onMore = { overflowOpen = true },
+                )
                 if (isExpanded) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = SideMargin).padding(top = 8.dp, bottom = 16.dp),
@@ -236,6 +249,8 @@ fun PlayerScreen(
                             onArtist = { onArtist(current.song.artistId); onClose() },
                         )
                     }
+                } else if (lyricsOpen) {
+                    LyricsPanel(core = core, song = current.song, position = position, modifier = Modifier.weight(1f))
                 } else {
                     CoverZone(
                         row = current,
@@ -370,7 +385,7 @@ private fun Modifier.verticalSwipe(onUp: () -> Unit, onDown: () -> Unit): Modifi
 }
 
 @Composable
-private fun TopBar(row: QueueRow, onClose: () -> Unit, onMore: () -> Unit) {
+private fun TopBar(row: QueueRow, lyricsOpen: Boolean, onClose: () -> Unit, onLyrics: () -> Unit, onMore: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth().statusBarsPadding().height(48.dp).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -397,6 +412,13 @@ private fun TopBar(row: QueueRow, onClose: () -> Unit, onMore: () -> Unit) {
                     maxLines = 1,
                 )
             }
+        }
+        IconButton(onClick = onLyrics, shapes = IconButtonDefaults.shapes(), modifier = Modifier.testTag(PlayerTags.Lyrics)) {
+            Icon(
+                painterResource(R.drawable.ic_lyrics),
+                contentDescription = stringResource(if (lyricsOpen) R.string.player_show_cover else R.string.player_show_lyrics),
+                tint = if (lyricsOpen) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+            )
         }
         IconButton(onClick = onMore, shapes = IconButtonDefaults.shapes()) {
             Icon(painterResource(R.drawable.ic_more_vert), contentDescription = stringResource(R.string.action_more_options))

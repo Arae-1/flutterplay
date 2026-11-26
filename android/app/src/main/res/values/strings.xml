@@ -18,6 +18,12 @@
     <string name="pill_next">Next</string>
     <string name="pill_open_player">Open the player</string>
     <string name="player_collapse">Close the player</string>
+    <string name="player_show_lyrics">Show lyrics</string>
+    <string name="player_show_cover">Show the cover</string>
+    <string name="lyrics_none">No lyrics</string>
+    <string name="lyrics_failed">The lyrics did not load.</string>
+    <string name="lyrics_follow">Follow</string>
+    <string name="lyrics_seek">Go to this line</string>
     <string name="player_queue_position">%1$d of %2$d</string>
     <string name="player_sleep_off">Sleep off</string>
     <string name="player_sleep_on">Sleep %s</string>
@@ -231,7 +237,7 @@
     <string name="settings_home_grid">Home grid</string>
     <string name="settings_home_grid_summary">Shortcut tiles and sections</string>
     <string name="settings_playback">Playback</string>
-    <string name="settings_playback_summary">Streaming quality</string>
+    <string name="settings_playback_summary">Streaming quality, lyrics</string>
     <string name="settings_data">Data and storage</string>
     <string name="settings_data_summary">Covers, audio</string>
     <string name="settings_server">Server</string>
@@ -357,4 +363,6 @@
     <string name="empty_genres_offline">No genres are available offline</string>
     <string name="empty_playlists_offline">No playlists are available offline</string>
     <string name="notice_go_online_failed">The server cannot be reached.</string>
+    <string name="settings_lyrics">Lyrics</string>
+    <string name="settings_lyrics_lrclib">Look up on lrclib.net</string>
 </resources>
