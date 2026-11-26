@@ -24,7 +24,7 @@ pub mod transport;
 
 pub use native_client::{NativeClient, NativeListRequest, NativePage};
 #[cfg(feature = "reqwest-transport")]
-pub use reqwest_transport::ReqwestTransport;
+pub use reqwest_transport::{ConfirmedOrigins, ReqwestTransport};
 pub use subsonic_client::SubsonicClient;
 pub use transport::{
     ApiObserver, ApiTransport, BoxFuture, Gate, HttpRequest, HttpResponse, HttpTransport, Method,

@@ -43,3 +43,7 @@ required-features = ["reqwest-transport"]
 [[test]]
 name = "fakeserver"
 required-features = ["reqwest-transport"]
+
+[[test]]
+name = "redirects"
+required-features = ["reqwest-transport"]

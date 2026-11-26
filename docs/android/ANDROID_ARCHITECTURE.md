@@ -408,9 +408,12 @@ Decision:
    - OkHttp: `PlainHttpInterceptor` (a network interceptor, so each redirect is checked) asks `CoreHandle.allows_request`. This allows `https`, and an `http`
      address with the same scheme, host, and port as the open session. `createHttpClient` makes the client. Tests: `PlainHttpInterceptorTest`.
    - Coil: not needed at A3 (no cover is shown). Milestone A4 gives Coil the client of `AraeplayApplication.httpClient`. Milestone A5 gives it to Media3.
-   - Known gap (found at A3, not changed): the redirect rule of the reqwest transport (`araeplay_api`, shared with the desktop app) stops only a
-     redirect from `https` to `http`. A confirmed `http` server can redirect to another `http` address, and the core follows it. The OkHttp client stops this.
-     Decide whether the transport shall also stop a redirect to another unconfirmed `http` origin (it needs the confirmed origin in the transport).
+   - Redirects in the core (gap from A3, closed): the redirect rule of the reqwest transport (`araeplay_api`, shared with the desktop app) stops a redirect
+     from `https` to `http`. It also stops a redirect from an `http` address to another `http` origin (scheme, host, and port) unless the user confirmed that origin.
+     A redirect inside the same origin and a redirect from `http` to `https` go on. The transport holds `ConfirmedOrigins`. The core fills it from the profile of
+     the open session with the rule of `ServerProfile` (`set_profile`), and clears it when the session ends. A blocked redirect gives a `Network` error with the code
+     `network_code::UNCONFIRMED_REDIRECT` and the text "Blocked redirect: the server redirects to an http address that you did not confirm".
+     The UI shows it like the other network errors. Tests: `araeplay-api/tests/redirects.rs`.
 
 Android 17 changes for apps that target 37: Certificate Transparency is on by default (certificates from public CAs are logged,
 so Let's Encrypt and similar work). Certificates from user-added CAs are exempt by default. Encrypted Client Hello is on when the library supports it.
@@ -731,7 +734,7 @@ the headless emulator, the fake server bridge, and wireless debugging on a Pixel
 
 - Resolved at A3: the cleartext rule with OkHttp and the Rust sockets (section 7.2), the local network rule for a private address and loopback (section 7.1),
   and the TLS verifier on Android (section 7.4).
-- Open after A3: a redirect from a confirmed `http` address to another `http` address in the reqwest transport (section 7.2).
+- Resolved after A3: a redirect from a confirmed `http` address to another unconfirmed `http` origin in the reqwest transport (section 7.2).
 - Open after A3: the other address ranges and `.local` names for the local network permission need a test on a device with such a network.
 - Open after A3: an https login that succeeds needs a server with a trusted certificate (the fake server has no TLS option).
 - Resolved at A7: Settings, Server has the button "Sign out" (`forget_server`: the profile, the password, and the core cache go) and the button "Remove confirmation" (the new core command `RevokePlainHttp`: it clears the confirmation of the saved profile and goes back to the sign-in form, which asks again).

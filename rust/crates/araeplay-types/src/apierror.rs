@@ -20,6 +20,8 @@ pub mod network_code {
     pub const TOO_MANY_REDIRECTS: i32 = 10;
     /// A redirect from https to http. The transport does not follow it.
     pub const INSECURE_REDIRECT: i32 = 11;
+    /// A redirect from an http address to another http origin that the user did not confirm. The transport does not follow it.
+    pub const UNCONFIRMED_REDIRECT: i32 = 12;
     /// Another failure of the network.
     pub const UNKNOWN: i32 = 99;
     /// The scheme of the address is not known (or the address is not valid).

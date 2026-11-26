@@ -1071,7 +1071,7 @@ async fn ping_timeout_reports_network_timeout() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_request_without_redirects_gets_the_redirect_answer() {
-    use araeplay_api::{Gate, HttpRequest};
+    use araeplay_api::{ApiTransport, ConfirmedOrigins, Gate, HttpRequest, ReqwestTransport};
 
     let target = MockServer::start().await;
     target.set_handler(|_| json("{}"));
@@ -1080,7 +1080,15 @@ async fn a_request_without_redirects_gets_the_redirect_answer() {
     server.set_handler(move |_| MockResponse::status(302).with_header("Location", &location));
     let url = Url::parse(&format!("{}/start", server.url())).unwrap();
 
-    let transport = api_transport();
+    // The target is another http origin, so the user must confirm it for the redirect to go on.
+    let confirmed = ConfirmedOrigins::default();
+    let mut target_profile = profile_for(&target.url());
+    target_profile.confirm_plain_http();
+    confirmed.set_profile(&target_profile);
+    let transport = ApiTransport::new(Arc::new(
+        ReqwestTransport::with_confirmed_origins(tokio::runtime::Handle::current(), confirmed)
+            .expect("the HTTP client starts"),
+    ));
     let response = transport
         .fetch(
             HttpRequest::get(url.clone(), None).without_redirects(),

@@ -3,18 +3,21 @@
 //!
 //! The rules are the rules of the C++ transport (Qt network access).
 //! Redirects are followed up to 50 times. They are never followed from https to http.
+//! A redirect from an http address to another http origin is followed only when the user confirmed that origin.
 //! The time-out is a time without progress. The certificate is always checked. No proxy is used.
 
+use std::collections::HashSet;
 use std::error::Error as StdError;
 use std::fmt;
 use std::io;
+use std::sync::{Arc, PoisonError, RwLock};
 
-use araeplay_types::{ApiError, ErrorKind, network_code};
+use araeplay_types::{ApiError, ErrorKind, ServerProfile, network_code};
 use reqwest::redirect::{Action, Attempt, Policy};
 use rustls::{CertificateError, Error as TlsError};
 use tokio::runtime::Handle;
 use tokio::time::timeout;
-use url::Url;
+use url::{Origin, Url};
 
 use crate::transport::{
     BoxFuture, HttpRequest, HttpResponse, HttpTransport, Method, TransportError,
@@ -23,11 +26,47 @@ use crate::transport::{
 /// The most redirects that a request follows (the limit of Qt).
 const MAX_REDIRECTS: usize = 50;
 
+/// The http origins that the user confirmed. The owner of the transport keeps a clone and updates it.
+/// The set is empty at the start, so a redirect to another http origin stops until the owner confirms the origin.
+#[derive(Clone, Default)]
+pub struct ConfirmedOrigins(Arc<RwLock<HashSet<Origin>>>);
+
+impl ConfirmedOrigins {
+    /// Replace the set with the origin of the profile, when the profile uses http and the user confirmed its address.
+    /// The rule of the confirmation is the rule of the profile.
+    pub fn set_profile(&self, profile: &ServerProfile) {
+        let mut origins = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        origins.clear();
+        if profile.uses_plain_http()
+            && !profile.needs_plain_http_confirmation()
+            && let Ok(url) = Url::parse(&profile.base_url)
+        {
+            origins.insert(url.origin());
+        }
+    }
+
+    /// Remove all origins.
+    pub fn clear(&self) {
+        self.0
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+    }
+
+    fn contains(&self, url: &Url) -> bool {
+        self.0
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .contains(&url.origin())
+    }
+}
+
 /// Why the redirect policy stopped a request.
 #[derive(Debug)]
 enum RedirectStop {
     TooMany,
     Insecure,
+    Unconfirmed,
 }
 
 impl fmt::Display for RedirectStop {
@@ -35,26 +74,31 @@ impl fmt::Display for RedirectStop {
         formatter.write_str(match self {
             Self::TooMany => "Too many redirects",
             Self::Insecure => "Insecure redirect: the server redirects from https to http",
+            Self::Unconfirmed => {
+                "Blocked redirect: the server redirects to an http address that you did not confirm"
+            }
         })
     }
 }
 
 impl StdError for RedirectStop {}
 
-fn redirect_policy(attempt: Attempt<'_>) -> Action {
+fn redirect_policy(attempt: Attempt<'_>, confirmed: &ConfirmedOrigins) -> Action {
     if attempt.previous().len() >= MAX_REDIRECTS {
         return attempt.error(RedirectStop::TooMany);
     }
-    let downgrade = attempt
-        .previous()
-        .last()
-        .is_some_and(|previous| previous.scheme() == "https")
-        && attempt.url().scheme() == "http";
-    if downgrade {
-        attempt.error(RedirectStop::Insecure)
-    } else {
-        attempt.follow()
+    let target = attempt.url();
+    if target.scheme() == "http"
+        && let Some(source) = attempt.previous().last()
+    {
+        if source.scheme() == "https" {
+            return attempt.error(RedirectStop::Insecure);
+        }
+        if source.origin() != target.origin() && !confirmed.contains(target) {
+            return attempt.error(RedirectStop::Unconfirmed);
+        }
     }
+    attempt.follow()
 }
 
 /// The transport on reqwest. It runs each exchange as a task of the tokio runtime.
@@ -73,6 +117,17 @@ impl ReqwestTransport {
     /// # Errors
     /// Returns an error when the TLS layer cannot start (for example the system has no usable certificate store).
     pub fn new(handle: Handle) -> Result<Self, ApiError> {
+        Self::with_confirmed_origins(handle, ConfirmedOrigins::default())
+    }
+
+    /// Like [`Self::new`]. A redirect from an http address to another http origin goes on when the set holds the other origin.
+    ///
+    /// # Errors
+    /// Returns an error when the TLS layer cannot start.
+    pub fn with_confirmed_origins(
+        handle: Handle,
+        confirmed: ConfirmedOrigins,
+    ) -> Result<Self, ApiError> {
         let build = |policy: Policy| {
             reqwest::Client::builder()
                 .redirect(policy)
@@ -87,7 +142,9 @@ impl ReqwestTransport {
                 })
         };
         Ok(Self {
-            client: build(Policy::custom(redirect_policy))?,
+            client: build(Policy::custom(move |attempt| {
+                redirect_policy(attempt, &confirmed)
+            }))?,
             client_without_redirects: build(Policy::none())?,
             handle,
         })
@@ -237,6 +294,7 @@ fn classify_chain(error: &reqwest::Error, errors: &[&(dyn StdError + 'static)]) 
             let code = match stop {
                 RedirectStop::TooMany => network_code::TOO_MANY_REDIRECTS,
                 RedirectStop::Insecure => network_code::INSECURE_REDIRECT,
+                RedirectStop::Unconfirmed => network_code::UNCONFIRMED_REDIRECT,
             };
             return TransportError::network(stop.to_string(), code);
         }

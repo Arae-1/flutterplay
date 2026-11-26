@@ -10,7 +10,9 @@ use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
-use araeplay_api::{ApiTransport, HttpTransport, NativeClient, ReqwestTransport, SubsonicClient};
+use araeplay_api::{
+    ApiTransport, ConfirmedOrigins, HttpTransport, NativeClient, ReqwestTransport, SubsonicClient,
+};
 use araeplay_group::{
     ControllerEvent as GroupControllerEvent, GroupMode, GroupPlayback, GroupPlaybackConfig,
     GroupPlaybackEvent, Placement, PlaybackControl, RepeatMode as GroupRepeat, SongCheck, SongInfo,
@@ -266,11 +268,14 @@ impl Core {
             queue.set_playable_filter(Some(Box::new(move |song| provider.is_playable(song))));
         });
 
+        let confirmed_origins = ConfirmedOrigins::default();
         let raw_transport: Result<Arc<dyn HttpTransport>, CoreError> = match platform.transport {
             Some(transport) => Ok(transport),
-            None => ReqwestTransport::new(handle.clone())
-                .map(|transport| Arc::new(transport) as Arc<dyn HttpTransport>)
-                .map_err(CoreError::from),
+            None => {
+                ReqwestTransport::with_confirmed_origins(handle.clone(), confirmed_origins.clone())
+                    .map(|transport| Arc::new(transport) as Arc<dyn HttpTransport>)
+                    .map_err(CoreError::from)
+            }
         };
         // The client of lrclib.net has its own transport wrapper. It shares nothing with the API of the server.
         let lrclib = raw_transport.as_ref().ok().map(|transport| {
@@ -454,6 +459,7 @@ impl Core {
             cache_dir: platform.paths.cache_dir(),
             secrets: platform.secrets,
             transport,
+            confirmed_origins,
             shared: Arc::clone(&shared),
             profiles: ProfileStore::new(),
             session: SessionState::default(),
@@ -1141,6 +1147,8 @@ struct Actor {
     cache_dir: String,
     secrets: Arc<dyn SecretStore>,
     transport: Result<Arc<ApiTransport>, CoreError>,
+    /// The http origins that a redirect may reach. It follows the profile of the open session.
+    confirmed_origins: ConfirmedOrigins,
     shared: Arc<Shared>,
     profiles: ProfileStore,
 
@@ -3427,6 +3435,7 @@ impl Actor {
 
     fn make_server(&self, profile: &ServerProfile, password: &str) -> Result<Server, CoreError> {
         let transport = self.transport.clone()?;
+        self.confirmed_origins.set_profile(profile);
         Ok(Server {
             profile: profile.clone(),
             subsonic: Arc::new(SubsonicClient::new(
@@ -3581,6 +3590,7 @@ impl Actor {
     fn install(&mut self, mut server: Server, library: LibraryDb) {
         let fresh = server.fresh;
         self.discard_server();
+        self.confirmed_origins.set_profile(&server.profile);
         let library = Arc::new(library);
         server.library = Some(Arc::clone(&library));
         self.epoch += 1;
@@ -4635,6 +4645,7 @@ impl Actor {
     }
 
     fn discard_server(&mut self) {
+        self.confirmed_origins.clear();
         if self.server.is_none() {
             return;
         }
