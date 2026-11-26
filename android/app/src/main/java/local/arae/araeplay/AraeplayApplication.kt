@@ -148,14 +148,19 @@ class AraeplayApplication : Application(), SingletonImageLoader.Factory {
             .onEach { core.library.setStreamQuality(it.maxBitRate, it.format.toCore()) }
             .stateIn(scope, SharingStarted.Eagerly, StreamQuality())
         startOffline(scope)
-        startLyricsOptions(scope)
+        startAudioOptions(scope)
     }
 
     /**
-     * Sends the lyrics setting at each start and at each change. The core does not keep it (ANDROID_ARCHITECTURE.md, section 6.4).
+     * Sends the ReplayGain options and the lyrics setting at each start and at each change. The core keeps neither (ANDROID_ARCHITECTURE.md, section 6.4).
+     * The core limits the gains and chooses the gain of each song. The player applies what the core gives it.
      */
-    private fun startLyricsOptions(scope: CoroutineScope) {
+    private fun startAudioOptions(scope: CoroutineScope) {
         val settingsFlow = settings.settings.filterNotNull()
+        scope.launch {
+            settingsFlow.map { it.replayGain }.distinctUntilChanged()
+                .collect { core.library.setReplayGain(it.mode.toCore(), it.preampDb.toDouble(), it.fallbackDb.toDouble(), it.preventClipping) }
+        }
         scope.launch {
             settingsFlow.map { it.lookupOnLrclib }.distinctUntilChanged().collect { core.library.setLookupOnLrclib(it) }
         }

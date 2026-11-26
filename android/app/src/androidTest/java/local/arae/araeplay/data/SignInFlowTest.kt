@@ -164,6 +164,7 @@ private class SilentAudio : ForeignAudioPlayer {
     override fun setSpeed(speed: Double) = Unit
     override fun setPitchCorrection(enabled: Boolean) = Unit
     override fun setVolume(volume: Float) = Unit
+    override fun setGain(gainDb: Double) = Unit
     override fun setNext(next: NextTrackSpec?) = Unit
     override fun canSeekTo(positionMs: ULong) = false
 }

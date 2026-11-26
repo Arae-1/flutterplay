@@ -95,6 +95,9 @@ pub trait ForeignAudioPlayer: Send + Sync {
     fn set_speed(&self, speed: f64);
     fn set_pitch_correction(&self, enabled: bool);
     fn set_volume(&self, volume: f32);
+    /// Change the ReplayGain of the file that plays, in dB (ANDROID_ARCHITECTURE.md, section 6.4). The gain of a file at its load comes with
+    /// `LoadSpec` and `NextTrackSpec`. The core can call this with the same value more than once.
+    fn set_gain(&self, gain_db: f64);
     /// Set the file that plays after the current file, or remove it with `None`.
     fn set_next(&self, next: Option<NextTrackSpec>);
     /// True when the player can seek to the position without a new load. The call shall not wait for the player.
@@ -159,7 +162,7 @@ impl AudioPlayer for AudioBridge {
         PlayerCaps {
             equalizer: false,
             analysis: false,
-            replaygain: false,
+            replaygain: true,
             crossfade: false,
             gapless: true,
             exact_position: false,
@@ -183,6 +186,9 @@ impl AudioPlayer for AudioBridge {
     }
     fn set_volume(&self, volume: f32) {
         self.0.set_volume(volume);
+    }
+    fn set_gain(&self, gain_db: f64) {
+        self.0.set_gain(gain_db);
     }
     fn set_equalizer(&self, _eq: Option<EqSettings>) {}
     fn set_next(&self, next: Option<NextTrack>) {
@@ -218,10 +224,11 @@ mod tests {
         }
         fn load(&self, request: LoadSpec) {
             self.note(format!(
-                "load {} {} {} next={:?} key={}",
+                "load {} {} {} gain={:?} next={:?} key={}",
                 request.token,
                 request.url,
                 request.start_paused,
+                request.replaygain_db,
                 request.next.map(|next| next.token),
                 request.cache_key
             ));
@@ -241,10 +248,13 @@ mod tests {
         fn set_volume(&self, volume: f32) {
             self.note(format!("volume {volume}"));
         }
+        fn set_gain(&self, gain_db: f64) {
+            self.note(format!("gain {gain_db}"));
+        }
         fn set_next(&self, next: Option<NextTrackSpec>) {
             self.note(format!(
                 "next {:?}",
-                next.map(|next| (next.token, next.cache_key))
+                next.map(|next| (next.token, next.replaygain_db, next.cache_key))
             ));
         }
         fn can_seek_to(&self, position_ms: u64) -> bool {
@@ -294,15 +304,17 @@ mod tests {
         let player = AudioBridge::attach(fake.clone(), events);
         assert!(!player.capabilities().exact_position);
         assert!(player.capabilities().gapless);
+        assert!(player.capabilities().replaygain);
         player.load(LoadRequest {
             token: 7,
             url: "http://example/a".to_owned(),
             start_paused: true,
             cache_key: "p/a/0-".to_owned(),
+            replaygain_db: Some(-4.5),
             next: Some(NextTrack {
                 token: 8,
                 url: "http://example/b".to_owned(),
-                replaygain_db: None,
+                replaygain_db: Some(1.25),
                 cache_key: "p/b/0-".to_owned(),
             }),
             ..LoadRequest::default()
@@ -312,20 +324,22 @@ mod tests {
         player.set_next(Some(NextTrack {
             token: 9,
             url: "http://example/c".to_owned(),
-            replaygain_db: None,
+            replaygain_db: Some(-2.0),
             cache_key: "p/c/0-".to_owned(),
         }));
+        player.set_gain(-6.0);
         player.set_next(None);
         player.stop();
         assert_eq!(
             *fake.calls.lock().expect("lock"),
             vec![
-                "load 7 http://example/a true next=Some(8) key=p/a/0-",
+                "load 7 http://example/a true gain=Some(-4.5) next=Some(8) key=p/a/0-",
                 "paused false",
                 "seek 1500",
-                "next Some((9, \"p/c/0-\"))",
+                "next Some((9, Some(-2.0), \"p/c/0-\"))",
+                "gain -6",
                 "next None",
-                "load 0  true next=None key=",
+                "load 0  true gain=None next=None key=",
             ]
         );
         assert!(player.can_seek_to(10));

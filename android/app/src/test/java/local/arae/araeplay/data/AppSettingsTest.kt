@@ -30,7 +30,23 @@ class AppSettingsTest {
         assertEquals(192, settings.downloadBitRate)
         assertEquals(false, settings.manualOffline)
         assertEquals(512, settings.audioCacheLimitMib)
+        assertEquals(ReplayGainSettings(ReplayGainMode.Off, 0f, 0f, true), settings.replayGain)
         assertEquals(false, settings.lookupOnLrclib)
+    }
+
+    @Test
+    fun theReplayGainValuesStayInsideTheLimitsOnAStep() {
+        assertEquals(15f, ReplayGainSettings.limited(40f), 0f)
+        assertEquals(-15f, ReplayGainSettings.limited(-40f), 0f)
+        assertEquals(2.5f, ReplayGainSettings.limited(2.6f), 0f)
+        assertEquals(-1f, ReplayGainSettings.limited(-0.9f), 0f)
+        assertEquals(0f, ReplayGainSettings.limited(Float.NaN), 0f)
+        val preferences = mutablePreferencesOf()
+        preferences[androidx.datastore.preferences.core.floatPreferencesKey("replay_gain_preamp_db")] = 99f
+        preferences[stringPreferencesKey("replay_gain_mode")] = "nonsense"
+        val read = SettingsKeys.read(preferences).replayGain
+        assertEquals(15f, read.preampDb, 0f)
+        assertEquals(ReplayGainMode.Off, read.mode)
     }
 
     @Test
@@ -56,6 +72,7 @@ class AppSettingsTest {
             downloadFormat = DownloadFormat.Aac,
             downloadBitRate = 256,
             manualOffline = true,
+            replayGain = ReplayGainSettings(ReplayGainMode.Album, preampDb = 3.5f, fallbackDb = -2f, preventClipping = false),
             lookupOnLrclib = true,
         )
         val preferences = mutablePreferencesOf()

@@ -25,6 +25,7 @@ use crate::playback::{
     StreamView,
 };
 use crate::player::{AudioBridge, ForeignAudioPlayer};
+use crate::replaygain::{ReplayGainModeView, settings_of};
 use crate::secrets::{ForeignSecretStore, SecretBridge};
 use crate::session::{CoreUpdate, SessionView};
 
@@ -205,6 +206,23 @@ impl CoreHandle {
             max_bit_rate,
             format: format.into(),
         }));
+    }
+
+    /// Set the ReplayGain options. The core chooses the gain of each song and gives it to the player with the load of the song.
+    /// The core limits `preamp_db` and `fallback_db` to -15 dB up to +15 dB. The core does not keep the options: the app sets them at each start.
+    pub fn set_replay_gain(
+        &self,
+        mode: ReplayGainModeView,
+        preamp_db: f64,
+        fallback_db: f64,
+        prevent_clipping: bool,
+    ) {
+        self.core.send(Command::SetReplayGain(settings_of(
+            mode,
+            preamp_db,
+            fallback_db,
+            prevent_clipping,
+        )));
     }
 
     /// Allow the core to ask lrclib.net for lyrics that the server does not have. The core keeps no choice: the app sets it at each start.

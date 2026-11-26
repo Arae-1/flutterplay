@@ -28,8 +28,15 @@ import local.arae.araeplay.core.PhaseView
 import local.arae.araeplay.data.AppSettings
 import local.arae.araeplay.data.ColorSourceKind
 import local.arae.araeplay.data.FakeServerSession
+import local.arae.araeplay.data.ReplayGainMode
+import local.arae.araeplay.data.ReplayGainSettings
 import local.arae.araeplay.data.StreamQuality
 import local.arae.araeplay.ui.settings.LyricsSettingsTags
+import local.arae.araeplay.ui.settings.ReplayGainTags
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.performSemanticsAction
 import local.arae.araeplay.data.TranscodeFormat
 import local.arae.araeplay.navigation.Tab
 import local.arae.araeplay.ui.home.Tile
@@ -270,6 +277,38 @@ class SettingsTest {
         waitUntil { FakeServerSession.streamCalls().any { it.songId == "s0-0-2" && it.format == "raw" } }
         val third = FakeServerSession.streamCalls().filter { it.songId == "s0-0-2" }
         assertTrue(third.toString(), third.last().let { it.format == "raw" && it.maxBitRate == 0 })
+    }
+
+    @Test
+    fun theReplayGainRowsChangeTheOptionsAndTheyWorkOnlyWhileTheModeIsOn() {
+        openSettingsPage("Playback")
+        val on = ReplayGainSettings(ReplayGainMode.Track, preampDb = 3.5f, fallbackDb = -2f, preventClipping = false)
+        // The mode "Off" is the default. The three other controls are off.
+        compose.waitUntil(WAIT_MS) { compose.onAllNodes(hasTestTag(ReplayGainTags.Preamp)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag(ReplayGainTags.Preamp).performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithTag(ReplayGainTags.Fallback).assertIsNotEnabled()
+        assertEquals(ReplayGainSettings(), settings.replayGain)
+
+        clickTag(ReplayGainTags.Mode)
+        click("Track")
+        waitUntil { settings.replayGain.mode == ReplayGainMode.Track }
+        compose.onNodeWithTag(ReplayGainTags.Preamp).performScrollTo().assertIsEnabled()
+        compose.onNodeWithTag(ReplayGainTags.Preamp).performSemanticsAction(SemanticsActions.SetProgress) { it(3.5f) }
+        compose.onNodeWithTag(ReplayGainTags.Fallback).performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { it(-2f) }
+        clickTag(ReplayGainTags.Clipping)
+        waitUntil { settings.replayGain == on }
+        waitForText("+3.5 dB")
+        waitForText("\u22122.0 dB")
+
+        clickTag(ReplayGainTags.Mode)
+        click("Album in order, else track")
+        waitUntil { settings.replayGain.mode == ReplayGainMode.Auto }
+        clickTag(ReplayGainTags.Mode)
+        click("Off")
+        waitUntil { settings.replayGain.mode == ReplayGainMode.Off }
+        compose.onNodeWithTag(ReplayGainTags.Preamp).performScrollTo().assertIsNotEnabled()
+        // The values stay for the next time that the mode is on.
+        assertEquals(on.copy(mode = ReplayGainMode.Off), settings.replayGain)
     }
 
     @Test

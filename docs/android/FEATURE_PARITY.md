@@ -23,7 +23,7 @@ Android paths are under `android/app/src/main/java/local/arae/araeplay/`.
 
 Version 1 of the Android app excluded these features on purpose: lyrics, group playing, equalizer, ReplayGain, crossfade,
 download and offline UI, scrobble UI, radio, and bookmarks. A row with such a feature shows "Missing (excluded from version 1)".
-The offline UI and lyrics are built since then (the rows say so). ReplayGain is the next in order.
+The offline UI, lyrics, and ReplayGain are built since then (the rows say so).
 
 ## 1. Account and server
 
@@ -99,7 +99,7 @@ The offline UI and lyrics are built since then (the rows say so). ReplayGain is 
 | Pitch correction on and off | `Command::SetPitchCorrection` | Missing | In the core. Not in UniFFI. |
 | Gapless playback | `araeplay-mpv`, `core::Core` (next track) | Done | `NextTrackSpec` and `ForeignAudioPlayer.set_next`, `ExoAudioPlayer.kt`. Not tested on a real device for this inventory. |
 | Crossfade | `qml/AudioSettingsPage`, `Command::SetCrossfadeSeconds`, `Platform.secondary_player` | Missing (excluded from version 1) | `secondary_player` is `None` on Android. Not in UniFFI. |
-| ReplayGain | `qml/AudioSettingsPage`, `Command::SetReplayGain`, `araeplay-playback/replaygain.rs` | Missing (excluded from version 1) | In the core. Not in UniFFI. Media3 has loudness APIs that a later version can use. |
+| ReplayGain | `qml/AudioSettingsPage`, `Command::SetReplayGain`, `araeplay-playback/replaygain.rs` | Done | Settings, Playback: mode (Off, Track, Album, Album in order else track), preamp, songs without data, and prevent clipping, as on the desktop. The core chooses the gain of each song and gives it to the player (`LoadSpec`, `NextTrackSpec`, `set_gain`). `GainAudioProcessor` applies it in the audio sink, also a gain above 0 dB. Default mode: Off. The first fraction of a second of a song after a gapless change can play with the gain of the song before (ANDROID_ARCHITECTURE.md, section 6.4). |
 | Equalizer and presets | `qml/EqualizerModule`, `Command::SetEqualizer*`, `araeplay-playback/equalizer.rs` | Missing (excluded from version 1) | In the core. Not in UniFFI. The Android player is Media3 ExoPlayer, so the core filter chain does not run on it. |
 | Sleep timer (minutes, end of song, album, queue) | `qml/SleepTimerMenu`, `qml/SleepTimerDialog`, `Command::StartSleepTimer`, `StartSleepTimerAtEnd` | Partial | `CoreHandle.start_sleep_timer`, menu in the player. `SleepModeView` has off, time, end of song, end of album, and end of queue. The player menu offers all of them except "end of album". |
 | Streaming quality limit (max bit rate) | `qml/AudioSettingsPage`, `Command::SetStreamQuality` | Done | One value for Wi-Fi and one for mobile data (`data/StreamQuality.kt`, `network/NetworkMeter.kt`). |
@@ -258,7 +258,7 @@ The order is by value for a phone player. Items that version 1 excludes are mark
 1. (Done) Playlist management on the detail screen: rename, delete, remove a song, reorder, public switch.
 2. (Done) Offline downloads and offline mode (offline O0 to O9). Pins, the screen "Downloads", the settings, the job and its notification, the offline bar, offline lists and covers, the audio cache, and the automatic switch on a returned network are built and tested. What is still missing is in section 10.
 3. (Done) Lyrics. UniFFI call, the lyrics view in the player, and the lrclib switch. Word-level timing is not shown.
-4. ReplayGain*. The core has the logic. It needs UniFFI calls and a Media3 volume path.
+4. (Done) ReplayGain. UniFFI call, the settings, and a gain processor in the audio sink of Media3.
 5. Artist page: image, biography, similar artists. The core has `artist_info`. It needs UniFFI calls and a header.
 6. Shuffle options and play modes: shuffle style, repeat count, stop after current song, auto-continue with similar songs, play similar. All exist in the core.
 7. Play history and statistics. The core stores the data. It needs two UniFFI calls and two screens.
@@ -279,7 +279,7 @@ Commands (`types.rs` `Command`):
 - Play: `PlaySongs` (with song records), `Stop`, `SetVolume`, `SetPitchCorrection`, `SetShuffleStyle`, `SetAutoContinue`, `SetRepeatCount`, `SetStopAfterCurrent`, `DismissPlayerError`.
 - Queue: `QueueAppendSongs`, `QueuePlayNextSongs` (songs that are not in the cache).
 - Analysis: `SetAnalysisEnabled`, `RequestAnalysis` (visualiser).
-- Settings: `SetScrobbleEnabled`, `SetPrivateMode`, `SetRestoreQueue`, `SetQueueWriteInterval`, `SetCrossfadeSeconds`, `SetReplayGain`, `SetEqualizer*`, `ApplyEqualizerPreset`, `SetEqualizerUserPresets`.
+- Settings: `SetScrobbleEnabled`, `SetPrivateMode`, `SetRestoreQueue`, `SetQueueWriteInterval`, `SetCrossfadeSeconds`, `SetEqualizer*`, `ApplyEqualizerPreset`, `SetEqualizerUserPresets`.
 - Sleep timer: `ToggleSleepTimer`.
 - Bookmarks: `CreateBookmark`, `BookmarkCurrent`, `DeleteBookmark`, `PlayBookmark`.
 - Radio: `PlayRadio`, `CreateRadioStation`, `UpdateRadioStation`, `DeleteRadioStation`.
@@ -293,7 +293,7 @@ Queries (`Core` methods in `queries.rs`):
 - `play_history`, `listening_stats`, `artist_info`, `refresh_artist_info`, `song_details`, `share_lookup`, `bookmarks`, `radio_stations`.
 - `cover_art_file`, `cover_cache_path` (Android uses `cover_url` and its own image loader).
 
-Updates (`Update` in `types.rs`) that `CoreHandle.start` drops (the `_` arm of `notice_of_update`): `Levels`, `Scrobble`, `ReplayGain`, `Equalizer`,
+Updates (`Update` in `types.rs`) that `CoreHandle.start` drops (the `_` arm of `notice_of_update`): `Levels`, `Scrobble`, `ReplayGain` (the update that confirms the options; the app sets them itself), `Equalizer`,
 `SleepTimerFinished`, `BookmarksChanged`, `BookmarkFailed`, `RadioStationsChanged`, `RadioStationFailed`, `PlaylistExport`, `SimilarSongsFailed`, `GoOnlineFailed`,
 `OfflineSettings`, `FolderRejected`, `StorageMoveFinished`, `PlayOrder`, `Group`, `GroupEvent`, `GroupsFound`, and the other `PlaylistDone` events.
 `PlaylistFailed`, `MarkFailed`, and `Notice` reach the UI as `CoreUpdate::Notice` and show as a message (`notices.rs`). `PlaylistDone(SongsAdded)` shows "Added ...". The `Notice` codes of missing features give no message.

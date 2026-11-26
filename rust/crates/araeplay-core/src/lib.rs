@@ -54,10 +54,10 @@ pub use types::{
     GroupMode, GroupPlatform, GroupQueueItem, GroupRole, GroupSong, GroupState, GroupSuggestion,
     HomeAlbums, Mark, MarkChange, MarkFailure, MoveProgress, Notice, NoticeCode, OfflineHooks,
     OfflineKind, OfflineState, Overview, PageRequest, PinError, PinFailure, PinKind, PinRequest,
-    Platform, PlayerError, PlayerErrorCode, PlayerFactory, PlayerState, ReplayGainSettings,
-    RootProblem, ScrobbleState, SessionPhase, SessionState, ShareLookup, SleepTimerMode,
-    SleepTimerState, SongDetails, StopReason, StorageMoveError, StoredOfflineSettings,
-    SuggestionEnd, SyncPhase, Update,
+    Platform, PlayerError, PlayerErrorCode, PlayerFactory, PlayerState, ReplayGainMode,
+    ReplayGainSettings, RootProblem, ScrobbleState, SessionPhase, SessionState, ShareLookup,
+    SleepTimerMode, SleepTimerState, SongDetails, StopReason, StorageMoveError,
+    StoredOfflineSettings, SuggestionEnd, SyncPhase, Update,
 };
 pub use types::{
     PlaylistEvent, PlaylistExport, PlaylistExportError, TrackerClockHandle, system_tracker_clock,

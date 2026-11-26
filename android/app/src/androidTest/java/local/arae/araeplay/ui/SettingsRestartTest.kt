@@ -20,6 +20,8 @@ import local.arae.araeplay.data.DownloadFormat
 import local.arae.araeplay.data.FakeServerSession
 import local.arae.araeplay.ui.settings.DownloadSettingsTags
 import local.arae.araeplay.ui.settings.LyricsSettingsTags
+import local.arae.araeplay.ui.settings.ReplayGainTags
+import local.arae.araeplay.data.ReplayGainMode
 import local.arae.araeplay.data.TranscodeFormat
 import local.arae.araeplay.navigation.Tab
 import local.arae.araeplay.ui.home.Tile
@@ -95,6 +97,8 @@ class SettingsRestartTest {
         click("Opus")
         clickTag("mobile-bit-rate")
         click("96 kbps")
+        clickTag(ReplayGainTags.Mode)
+        click("Album")
         clickTag(LyricsSettingsTags.Lrclib)
         back()
         click("Downloads")
@@ -108,7 +112,7 @@ class SettingsRestartTest {
             saved.homeColumns == 4 && Tile.Artists !in saved.shownTiles && Tab.Playlists in saved.barTabs && Tab.Queue !in saved.barTabs &&
                 !saved.progressFill && saved.themeMode == ThemeMode.Dark && saved.colorSource == ColorSourceKind.Seed &&
                 saved.wifi.format == TranscodeFormat.Opus && saved.mobile.maxBitRate == 96 &&
-                saved.lookupOnLrclib &&
+                saved.replayGain.mode == ReplayGainMode.Album && saved.lookupOnLrclib &&
                 saved.downloadFormat == DownloadFormat.Opus && saved.downloadBitRate == 128 && saved.manualOffline
         }
     }
@@ -130,6 +134,7 @@ class SettingsRestartTest {
             assertEquals(SeedPresets.all[4], saved.seedArgb)
             assertEquals(TranscodeFormat.Opus, saved.wifi.format)
             assertEquals(96, saved.mobile.maxBitRate)
+            assertEquals(ReplayGainMode.Album, saved.replayGain.mode)
             assertTrue(saved.lookupOnLrclib)
             assertEquals(DownloadFormat.Opus, saved.downloadFormat)
             assertEquals(128, saved.downloadBitRate)

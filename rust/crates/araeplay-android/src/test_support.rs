@@ -116,6 +116,7 @@ impl ForeignAudioPlayer for SilentPlayer {
     fn set_speed(&self, _speed: f64) {}
     fn set_pitch_correction(&self, _enabled: bool) {}
     fn set_volume(&self, _volume: f32) {}
+    fn set_gain(&self, _gain_db: f64) {}
     fn set_next(&self, _next: Option<NextTrackSpec>) {}
     fn can_seek_to(&self, _position_ms: u64) -> bool {
         false
@@ -207,11 +208,17 @@ pub(crate) fn until_plain<F: std::future::Future<Output = bool>>(
 #[derive(Default)]
 pub(crate) struct RecordingPlayer {
     loads: Mutex<Vec<LoadSpec>>,
+    gains: Mutex<Vec<f64>>,
 }
 
 impl RecordingPlayer {
     pub(crate) fn loads(&self) -> Vec<LoadSpec> {
         self.loads.lock().expect("lock").clone()
+    }
+
+    /// The values of `set_gain`, in the order of the calls.
+    pub(crate) fn gains(&self) -> Vec<f64> {
+        self.gains.lock().expect("lock").clone()
     }
 }
 
@@ -225,6 +232,9 @@ impl ForeignAudioPlayer for RecordingPlayer {
     fn set_speed(&self, _speed: f64) {}
     fn set_pitch_correction(&self, _enabled: bool) {}
     fn set_volume(&self, _volume: f32) {}
+    fn set_gain(&self, gain_db: f64) {
+        self.gains.lock().expect("lock").push(gain_db);
+    }
     fn set_next(&self, _next: Option<NextTrackSpec>) {}
     fn can_seek_to(&self, _position_ms: u64) -> bool {
         false

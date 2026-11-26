@@ -13,6 +13,7 @@ mod offline;
 mod offline_tests;
 mod playback;
 mod player;
+mod replaygain;
 mod secrets;
 mod session;
 #[cfg(test)]

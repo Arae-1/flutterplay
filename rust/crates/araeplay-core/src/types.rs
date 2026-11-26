@@ -23,7 +23,9 @@ pub use araeplay_offline::{
     FileProgress, MoveProgress, Overview, PinError, PinKind, RootProblem, StopReason,
     StorageMoveError,
 };
-pub use araeplay_playback::{EqSettings, EqualizerPreset, ReplayGainSettings, SleepTimerMode};
+pub use araeplay_playback::{
+    EqSettings, EqualizerPreset, ReplayGainMode, ReplayGainSettings, SleepTimerMode,
+};
 
 use crate::listdiff::ListDiff;
 use crate::stream_urls::StreamQuality;

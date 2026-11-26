@@ -33,11 +33,11 @@ In version 1:
 - Detail screens for album, artist, and playlist.
 - Settings.
 
-Not in version 1. Do not build the user interface for these (lyrics were in this list at first. They are built now: sections 7.8.1 and 7.11):
+Not in version 1. Do not build the user interface for these (lyrics and ReplayGain were in this list at first. They are built now: sections 7.8.1 and 7.11):
 
 - Group playing.
 - Equalizer.
-- ReplayGain and crossfade.
+- Crossfade.
 - Download and offline UI.
 - Scrobble UI.
 - Radio, bookmarks, and any feature that Navidrome does not have.
@@ -465,10 +465,18 @@ This includes mobile data, roaming, and a Wi-Fi network that the user marked as 
 The chip of the format in the player (section 7.8) shows the bit rate of the stream that plays: the rate that the player reports,
 else the limit of the stream, else the default rate of the format. It shows no number when none is known.
 
-Lyrics (in the page Playback, below the two groups of the quality):
+ReplayGain and lyrics (in the page Playback, below the two groups of the quality):
 
+- The group "ReplayGain": the row "Mode" with the value Off, Track, Album, or "Album in order, else track" (a tap opens a menu),
+  the slider "Preamp" (−15 dB up to +15 dB, steps of 0.5 dB, the gain at the end of the label), the slider "Songs without data" (the same range),
+  and the switch "Prevent clipping". The three controls below the row "Mode" are dimmed and do not work while the mode is "Off".
+  The default is the mode "Off", preamp 0 dB, songs without data 0 dB, and "Prevent clipping" on.
 - The group "Lyrics": the switch "Look up on lrclib.net" (off by default). It lets the core send the artist, the title, the album, and the length
   of a song to lrclib.net when the server has no lyrics for it.
+- The rules of the gain are the rules of the desktop app and live in the core: "Track" uses the track gain. "Album" uses the album gain, or the
+  track gain when the song has no album gain. "Album in order, else track" uses the album gain when the queue plays the album of the song in order.
+  The preamp is added to the gain of a song that has values. A song without values gets the gain of "Songs without data".
+  "Prevent clipping" lowers the gain so that the peak of the song stays at full scale at most. The core limits the gain to −96 dB up to +12 dB.
 
 Data and storage (not drawn): cache size limit, the size that the cache uses now, and a button "Clear cache".
 

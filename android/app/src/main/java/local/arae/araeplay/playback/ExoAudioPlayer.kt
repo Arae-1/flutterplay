@@ -16,7 +16,10 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import local.arae.araeplay.core.EngineStateView
 import local.arae.araeplay.core.ForeignAudioPlayer
@@ -49,6 +52,9 @@ class ExoAudioPlayer(
     @Volatile
     private var sink: PlayerEventSink? = null
 
+    // The one processor of the audio sink. Its gain follows the file that plays (see [onMediaItemTransition]).
+    private val gainProcessor = GainAudioProcessor()
+
     /** The answer of `can_seek_to`. The listener sets it, so the call of the core never touches ExoPlayer. */
     @Volatile
     private var seekable = false
@@ -61,6 +67,15 @@ class ExoAudioPlayer(
     private var speed = 1f
     private var pitchCorrection = true
     private var lastStream: Triple<String, Int, Int>? = null
+
+    /** The ReplayGain of each file that the player holds, by token (the current file and the next file). The core gives the value with the file. */
+    private val gains = mutableMapOf<Long, Double>()
+
+    /** The gain that ExoPlayer applies now, in dB (ANDROID_ARCHITECTURE.md, section 6.4). The tests read it. */
+    val appliedGainDb: Double get() = gainProcessor.gainDb
+
+    /** The bytes of audio that went through the gain processor. The tests read it. */
+    val gainProcessedBytes: Long get() = gainProcessor.processedBytes
 
     /** The ExoPlayer, for the session of milestone A6. Call it on the main thread only. */
     fun player(): ExoPlayer = exo ?: createPlayer().also { exo = it }
@@ -82,6 +97,10 @@ class ExoAudioPlayer(
         lastStream = null
         sink?.streamInfo(codec = "", bitRate = 0, sampleRate = 0, channels = 0)
         sink?.state(EngineStateView.Loading)
+        gains.clear()
+        gains[request.token.toLong()] = request.replaygainDb ?: 0.0
+        request.next?.let { gains[it.token.toLong()] = it.replaygainDb ?: 0.0 }
+        gainProcessor.gainDb = request.replaygainDb ?: 0.0
         val items = listOfNotNull(
             item(request.token, request.url, request.cacheKey),
             request.next?.let { item(it.token, it.url, it.cacheKey) },
@@ -118,9 +137,17 @@ class ExoAudioPlayer(
         exo?.volume = volume.coerceIn(0f, 1f)
     }
 
+    override fun setGain(gainDb: Double) = post {
+        // The core sets the gain of the file that plays. The file that follows keeps the gain that came with it.
+        gains[currentToken] = gainDb
+        gainProcessor.gainDb = gainDb
+    }
+
     override fun setNext(next: NextTrackSpec?) = post {
         val player = exo ?: return@post
         if (currentToken == 0L) return@post
+        gains.keys.retainAll { it == currentToken }
+        next?.let { gains[it.token.toLong()] = it.replaygainDb ?: 0.0 }
         val index = player.currentMediaItemIndex + 1
         when {
             next == null && player.mediaItemCount > index -> player.removeMediaItems(index, player.mediaItemCount)
@@ -151,6 +178,7 @@ class ExoAudioPlayer(
         currentToken = 0L
         seekable = false
         awaitingReady = false
+        gains.clear()
         exo?.let {
             it.stop()
             it.clearMediaItems()
@@ -168,7 +196,15 @@ class ExoAudioPlayer(
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
-        val player = ExoPlayer.Builder(context)
+        val renderers = object : DefaultRenderersFactory(context) {
+            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink =
+                DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+                    .setAudioProcessors(arrayOf(gainProcessor))
+                    .build()
+        }
+        val player = ExoPlayer.Builder(context, renderers)
             .setLooper(Looper.getMainLooper())
             .setMediaSourceFactory(sources)
             .setAudioAttributes(audio, /* handleAudioFocus = */ true)
@@ -237,6 +273,8 @@ class ExoAudioPlayer(
             val token = mediaItem?.mediaId?.toLongOrNull() ?: return
             val player = exo ?: return
             currentToken = token
+            gains.keys.retainAll { it == token }
+            gainProcessor.gainDb = gains[token] ?: 0.0
             seekable = player.isCurrentMediaItemSeekable
             // The core holds the pause state, as it does for a file that starts the first time.
             if (player.playWhenReady == holdPaused) player.playWhenReady = !holdPaused

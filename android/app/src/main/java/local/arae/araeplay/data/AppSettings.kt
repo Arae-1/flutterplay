@@ -4,6 +4,7 @@ package local.arae.araeplay.data
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import local.arae.araeplay.navigation.Tab
@@ -66,6 +67,7 @@ data class AppSettings(
      * The user chose offline mode. The core does not store the choice (OFFLINE_DESIGN.md, section 11), so the app sends it at each start.
      */
     val manualOffline: Boolean = false,
+    val replayGain: ReplayGainSettings = ReplayGainSettings(),
     /** The core may ask lrclib.net for lyrics that the server does not have. It is a request to a third party, so it is off by default. */
     val lookupOnLrclib: Boolean = false,
 ) {
@@ -158,6 +160,10 @@ internal object SettingsKeys {
     private val downloadFormat = stringPreferencesKey("download_format")
     private val downloadBitRate = intPreferencesKey("download_bit_rate")
     private val manualOffline = booleanPreferencesKey("manual_offline")
+    private val replayGainMode = stringPreferencesKey("replay_gain_mode")
+    private val replayGainPreamp = floatPreferencesKey("replay_gain_preamp_db")
+    private val replayGainFallback = floatPreferencesKey("replay_gain_fallback_db")
+    private val replayGainClipping = booleanPreferencesKey("replay_gain_prevent_clipping")
     private val lookupOnLrclib = booleanPreferencesKey("lookup_on_lrclib")
 
     fun read(preferences: Preferences): AppSettings {
@@ -188,6 +194,12 @@ internal object SettingsKeys {
             downloadFormat = preferences[downloadFormat].toEnum(defaults.downloadFormat),
             downloadBitRate = preferences[downloadBitRate]?.takeIf { it in DOWNLOAD_BIT_RATES } ?: defaults.downloadBitRate,
             manualOffline = preferences[manualOffline] ?: defaults.manualOffline,
+            replayGain = ReplayGainSettings(
+                mode = preferences[replayGainMode].toEnum(defaults.replayGain.mode),
+                preampDb = preferences[replayGainPreamp]?.let(ReplayGainSettings::limited) ?: defaults.replayGain.preampDb,
+                fallbackDb = preferences[replayGainFallback]?.let(ReplayGainSettings::limited) ?: defaults.replayGain.fallbackDb,
+                preventClipping = preferences[replayGainClipping] ?: defaults.replayGain.preventClipping,
+            ),
             lookupOnLrclib = preferences[lookupOnLrclib] ?: defaults.lookupOnLrclib,
         )
     }
@@ -220,6 +232,10 @@ internal object SettingsKeys {
         preferences[downloadFormat] = settings.downloadFormat.name
         preferences[downloadBitRate] = settings.downloadBitRate
         preferences[manualOffline] = settings.manualOffline
+        preferences[replayGainMode] = settings.replayGain.mode.name
+        preferences[replayGainPreamp] = settings.replayGain.preampDb
+        preferences[replayGainFallback] = settings.replayGain.fallbackDb
+        preferences[replayGainClipping] = settings.replayGain.preventClipping
         preferences[lookupOnLrclib] = settings.lookupOnLrclib
     }
 

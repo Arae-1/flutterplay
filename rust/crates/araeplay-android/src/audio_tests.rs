@@ -1,11 +1,50 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The tests of the lyrics of the handle, with the fake server.
+//! The tests of the lyrics and of the ReplayGain options of the handle, with the fake server.
+//!
+//! The fake server gives each generated song the id `s<artist>-<album>-<song>` and these values (`FakeNavidrome::replayGainOf`):
+//! track gain `-4.5 - song`, album gain `-6.0 - album`, track peak `0.8 + 0.05 * song`, and album peak `0.95`.
+//! A song whose number plus 1 is a multiple of 4 has no values.
 
 use araeplay_testserver::{FakeServerOptions, LyricsInput, LyricsLineInput};
 
 use crate::library::SongRow;
 use crate::lyrics::{LyricLineView, LyricsView};
-use crate::test_support::{Fixture, block_on, until_plain};
+use crate::replaygain::ReplayGainModeView;
+use crate::test_support::{Fixture, block_on, until_plain, wait_for};
+
+/// The numbers of an id like `s3-1-2`: the album and the song.
+fn album_and_song(id: &str) -> (i32, i32) {
+    let parts: Vec<i32> = id[1..]
+        .split('-')
+        .map(|part| part.parse().expect("a number"))
+        .collect();
+    (parts[1], parts[2])
+}
+
+/// The gain that the core shall give for the fake song, from the formula of the desktop app (`ReplayGainSettings::gain_db`).
+fn expected_gain(
+    id: &str,
+    album_mode: bool,
+    preamp_db: f64,
+    fallback_db: f64,
+    clipping: bool,
+) -> f64 {
+    let (album, song) = album_and_song(id);
+    if song % 4 == 3 {
+        return fallback_db;
+    }
+    let (gain, peak) = if album_mode {
+        (-6.0 - f64::from(album), 0.95)
+    } else {
+        (-4.5 - f64::from(song), 0.8 + 0.05 * f64::from(song))
+    };
+    let gain = gain + preamp_db;
+    if clipping {
+        gain.min(-20.0 * peak.log10())
+    } else {
+        gain
+    }
+}
 
 fn the_song(fixture: &Fixture, song_id: &str) -> SongRow {
     let filter = crate::library::ListFilter {
@@ -152,4 +191,104 @@ fn the_lyrics_of_a_pinned_song_come_from_the_device() {
         block_on(fixture.handle.lyrics(song)),
         LyricsView::Found { synced: true, ref lines } if lines.len() == 2
     ));
+}
+
+/// The first song of the album that has ReplayGain values, and one that has none.
+fn songs_with_and_without_values(ids: &[String]) -> (String, String) {
+    let with = ids
+        .iter()
+        .find(|id| album_and_song(id).1 % 4 != 3)
+        .expect("a song with values");
+    let without = ids
+        .iter()
+        .find(|id| album_and_song(id).1 % 4 == 3)
+        .expect("a song without values");
+    (with.clone(), without.clone())
+}
+
+/// Play the song and return the gain of its load. The queue and the player do not change between the calls.
+fn gain_of_the_load(fixture: &Fixture, song_id: &str) -> Option<f64> {
+    let before = fixture.player.loads().len();
+    fixture.handle.play_songs(vec![song_id.to_owned()], 0);
+    wait_for("the load of the song", || {
+        fixture.player.loads().len() > before
+    });
+    fixture.player.loads()[before].replaygain_db
+}
+
+#[test]
+fn the_core_gives_the_player_the_gain_of_the_mode() {
+    let fixture = Fixture::start(FakeServerOptions::default());
+    let album = fixture.albums(1).remove(0);
+    let ids = fixture.song_ids(&album.id);
+    let (with, without) = songs_with_and_without_values(&ids);
+    let close = |value: Option<f64>, expected: f64| {
+        let value = value.expect("a gain");
+        assert!((value - expected).abs() < 1e-6, "{value} is not {expected}");
+    };
+
+    fixture
+        .handle
+        .set_replay_gain(ReplayGainModeView::Off, 0.0, 0.0, true);
+    close(gain_of_the_load(&fixture, &with), 0.0);
+
+    fixture
+        .handle
+        .set_replay_gain(ReplayGainModeView::Track, 0.0, 0.0, true);
+    close(
+        gain_of_the_load(&fixture, &with),
+        expected_gain(&with, false, 0.0, 0.0, true),
+    );
+
+    fixture
+        .handle
+        .set_replay_gain(ReplayGainModeView::Album, 0.0, 0.0, true);
+    close(
+        gain_of_the_load(&fixture, &with),
+        expected_gain(&with, true, 0.0, 0.0, true),
+    );
+
+    // The preamp raises the gain, and the peak stops it when the clipping rule is on.
+    fixture
+        .handle
+        .set_replay_gain(ReplayGainModeView::Track, 10.0, 0.0, true);
+    let limited = gain_of_the_load(&fixture, &with);
+    close(limited, expected_gain(&with, false, 10.0, 0.0, true));
+    assert!(limited.expect("a gain") < 10.0 - 4.5);
+    fixture
+        .handle
+        .set_replay_gain(ReplayGainModeView::Track, 10.0, 0.0, false);
+    close(
+        gain_of_the_load(&fixture, &with),
+        expected_gain(&with, false, 10.0, 0.0, false),
+    );
+
+    // A song without values gets the fallback gain, also with a preamp (the preamp is for songs with values).
+    fixture
+        .handle
+        .set_replay_gain(ReplayGainModeView::Track, 3.0, -2.5, true);
+    close(gain_of_the_load(&fixture, &without), -2.5);
+}
+
+#[test]
+fn a_change_of_the_options_reaches_the_song_that_plays() {
+    let fixture = Fixture::start(FakeServerOptions::default());
+    let album = fixture.albums(1).remove(0);
+    let ids = fixture.song_ids(&album.id);
+    let (with, _) = songs_with_and_without_values(&ids);
+    fixture
+        .handle
+        .set_replay_gain(ReplayGainModeView::Off, 0.0, 0.0, true);
+    gain_of_the_load(&fixture, &with);
+    fixture
+        .handle
+        .set_replay_gain(ReplayGainModeView::Track, 0.0, 0.0, true);
+    let expected = expected_gain(&with, false, 0.0, 0.0, true);
+    wait_for("the new gain", || {
+        fixture
+            .player
+            .gains()
+            .iter()
+            .any(|gain| (gain - expected).abs() < 1e-6)
+    });
 }

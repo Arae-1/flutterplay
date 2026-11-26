@@ -233,8 +233,8 @@ transport starts. A test of the crate (`offline_tests.rs`, milestone O0 of [OFFL
 waits for the files in `data_dir/offline`, and checks that the core gives the path of a file to the player.
 The tests of the crate share their helpers in `test_support.rs` (a listener that collects the updates, a player that does nothing or records the loads).
 
-`PlayerCaps` for Android version 1: `gapless = true`, `exact_position = false`, `equalizer = false`, `analysis = false`,
-`replaygain = false`, `crossfade = false`. The sleep timer and the speed are core features. The speed goes to
+`PlayerCaps` for Android: `gapless = true`, `exact_position = false`, `equalizer = false`, `analysis = false`,
+`replaygain = true` (since milestone R, section 6.4), `crossfade = false`. The sleep timer and the speed are core features. The speed goes to
 `Player.setPlaybackParameters`.
 
 ### 5.3 Build of the Rust library
@@ -384,7 +384,27 @@ is needed to read a stack trace of a release build. Keep it with the APK that yo
   An invalid token throws `IllegalArgumentException`: the code then uses the call without argument.
   The Android 17 page says that an app that uses the output switcher as its picker does not need the local network permission.
 
-### 6.4 Lyrics
+### 6.4 ReplayGain and lyrics
+
+ReplayGain (milestone R). The core does all the work except the last step: it chooses the gain of each song (`ReplayGainSettings::gain_db`: the mode, the
+preamp, the gain of songs without values, and the peak rule), and it gives the value in dB to the player with `LoadSpec.replaygain_db`, with
+`NextTrackSpec.replaygain_db`, and with the new call `ForeignAudioPlayer.set_gain` (a change of the options while a song plays). The player applies the value.
+Checked against the documentation of Media3 1.11.1 (developer.android.com, 2026-11-27):
+
+- The ExoPlayer page lists no ReplayGain handling. ExoPlayer does not read the tags of a song, and the app turns no loudness feature on. So the core value is the only gain.
+- `ExoPlayer.setVolume` takes 0 to 1 (`@FloatRange(from = 0, to = 1.0)`). It cannot raise a quiet song. `GainProcessor` of Media3 (`androidx.media3.common.audio`)
+  takes a factor in the range 0 to 1 as well, and a `GainProvider` that does not change. So the app has its own `GainAudioProcessor` (`BaseAudioProcessor`).
+- The processor is in the audio sink: `DefaultRenderersFactory.buildAudioSink` returns a `DefaultAudioSink` with `setAudioProcessors(arrayOf(gain))`.
+  Per the documentation this is the same as `DefaultAudioProcessorChain(audioProcessors)`, so the speed (Sonic) still works. The documentation says that
+  processing is not available with float output and not for passthrough or offload. The app turns none of them on. The processor handles 16-bit PCM and float PCM.
+  It saturates 16-bit samples at full scale. A format that it does not handle makes it inactive (the song plays with no gain).
+- The core calls `core.set_volume` for the user volume too. It stays at 1.0 (the phone has its own volume), so the two do not mix.
+- Timing at a gapless change. The processor does not know the border between two songs. `ExoAudioPlayer` keeps the gain of each file by token and sets the gain of
+  the new song at `onMediaItemTransition`. The audio sink holds a short buffer, so the first part of the new song (as long as the buffer of the sink; the length is not measured) can play with the gain of the old song.
+  This is a known limit. It is not corrected, because Media3 gives no hook at the sample where the next file starts.
+- The app keeps the options in DataStore (`ReplayGainSettings`: mode, preamp, songs without data, prevent clipping), and sends them with `set_replay_gain` at each start and at each change
+  (`AraeplayApplication.startAudioOptions`). The core does not keep them. The default is the mode "Off".
+- Test hooks: `ExoAudioPlayer.appliedGainDb` and `gainProcessedBytes`. `ReplayGainTest` reads them.
 
 Lyrics (milestone L). The core finds the lyrics (`Core::lyrics`, `araeplay_core::lyrics`). The order of the sources: the files of the downloads (the downloader asks the same lookup
 and stores the answer with each pinned song), then the server, then lrclib.net only when `set_lookup_on_lrclib(true)`. The server call is `getLyricsBySongId` when the server
