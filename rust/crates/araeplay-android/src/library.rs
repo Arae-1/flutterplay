@@ -5,7 +5,8 @@
 
 use araeplay_core::{CoreError, PageRequest};
 use araeplay_store::{
-    LibraryQuery, SortContext, SortSpec, default_sort, sort_field, sort_fields, sort_key, sort_text,
+    LibraryEntity, LibraryQuery, Section, SortContext, SortSpec, default_sort, section_of,
+    sort_field, sort_fields, sort_key, sort_text,
 };
 use araeplay_types::{Album, Artist, Genre, Page, Playlist, SearchResults, Song};
 
@@ -125,15 +126,42 @@ impl From<ListFilter> for LibraryQuery {
     }
 }
 
-/// The letter of the section of a row in a list sorted by name: the first letter of its sort key, in upper case.
-/// The store orders the rows by the same key, so the rows of one section are next to each other in the list.
-/// A key that starts with a character that is not a letter has the section `#`.
-pub(crate) fn section_of(sort_key: &str) -> String {
-    sort_key
-        .chars()
-        .next()
-        .filter(|first| first.is_alphabetic())
-        .map_or_else(|| "#".to_owned(), |first| first.to_uppercase().collect())
+/// The lists that have a section index.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ListKind {
+    Albums,
+    Artists,
+    Songs,
+    Genres,
+    Playlists,
+}
+
+impl From<ListKind> for LibraryEntity {
+    fn from(kind: ListKind) -> Self {
+        match kind {
+            ListKind::Albums => Self::Album,
+            ListKind::Artists => Self::Artist,
+            ListKind::Songs => Self::Song,
+            ListKind::Genres => Self::Genre,
+            ListKind::Playlists => Self::Playlist,
+        }
+    }
+}
+
+/// The start of a section of a list sorted by name: its letter and the offset of its first row.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SectionStart {
+    pub letter: String,
+    pub offset: i32,
+}
+
+impl From<Section> for SectionStart {
+    fn from(section: Section) -> Self {
+        Self {
+            letter: section.letter,
+            offset: section.offset,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -536,6 +564,77 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn a_list_kind_is_an_entity_of_the_store() {
+        assert_eq!(LibraryEntity::from(ListKind::Albums), LibraryEntity::Album);
+        assert_eq!(
+            LibraryEntity::from(ListKind::Artists),
+            LibraryEntity::Artist
+        );
+        assert_eq!(LibraryEntity::from(ListKind::Songs), LibraryEntity::Song);
+        assert_eq!(LibraryEntity::from(ListKind::Genres), LibraryEntity::Genre);
+        assert_eq!(
+            LibraryEntity::from(ListKind::Playlists),
+            LibraryEntity::Playlist
+        );
+    }
+
+    #[test]
+    fn a_section_start_keeps_the_letter_and_the_offset() {
+        let start = SectionStart::from(Section {
+            letter: "K".to_owned(),
+            offset: 42,
+        });
+        assert_eq!((start.letter.as_str(), start.offset), ("K", 42));
+    }
+
+    #[test]
+    fn the_index_and_the_rows_have_the_same_letters_for_three_thousand_albums() {
+        let mut store = araeplay_store::LibraryStore::new();
+        store.open_in_memory().expect("open");
+        // The names start with letters, digits, and symbols, and every fifth artist has a sort name of its own.
+        let albums: Vec<Album> = (0..3000)
+            .map(|i| {
+                let first = ["a", "É", "m", "7", "(", "z", "~"][i % 7];
+                Album {
+                    id: format!("al{i:04}"),
+                    name: format!("{first}{i:04}"),
+                    sort_name: if i % 5 == 0 {
+                        format!("q{i:04}")
+                    } else {
+                        String::new()
+                    },
+                    ..Album::default()
+                }
+            })
+            .collect();
+        store.upsert_albums(&albums, 1).expect("upsert");
+
+        let query = LibraryQuery::for_entity(LibraryEntity::Album);
+        let sections = store.sections(&query).expect("sections");
+        let rows: Vec<AlbumRow> = store
+            .fetch_albums(&query, 0, 3000)
+            .expect("rows")
+            .iter()
+            .map(AlbumRow::from)
+            .collect();
+        assert_eq!(rows.len(), 3000);
+        // Each section starts where the letter of the row changes, and nowhere else.
+        let mut expected = Vec::new();
+        for (offset, row) in rows.iter().enumerate() {
+            if offset == 0 || rows[offset - 1].section != row.section {
+                expected.push((row.section.clone(), i32::try_from(offset).expect("small")));
+            }
+        }
+        let found: Vec<(String, i32)> = sections
+            .into_iter()
+            .map(SectionStart::from)
+            .map(|start| (start.letter, start.offset))
+            .collect();
+        assert_eq!(found, expected);
+        assert!(found.iter().any(|(letter, _)| letter == "#"));
     }
 
     #[test]

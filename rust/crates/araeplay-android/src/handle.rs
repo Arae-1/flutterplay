@@ -13,7 +13,8 @@ use url::Url;
 
 use crate::library::{
     AlbumListKind, AlbumPage, AlbumRow, ArtistPage, ArtistRow, GenrePage, LibraryError, ListFilter,
-    PlaylistPage, PlaylistRow, SearchView, SongPage, artist_query, page_request,
+    ListKind, PlaylistPage, PlaylistRow, SearchView, SectionStart, SongPage, artist_query,
+    page_request,
 };
 use crate::playback::{
     MarkKind, PlayerView, QueueChange, RepeatView, SleepModeView, SleepView, StreamView,
@@ -414,6 +415,17 @@ impl CoreHandle {
             .playlists(filter.into(), page_request(offset, limit))
             .await?;
         Ok(page.into())
+    }
+
+    /// The sections of a list: the letter and the offset of the first row of each, in the order of the list.
+    /// The answer is empty when the list is not sorted by name. The rows of the same list have the same letters in `section`.
+    pub async fn sections(
+        &self,
+        kind: ListKind,
+        filter: ListFilter,
+    ) -> Result<Vec<SectionStart>, LibraryError> {
+        let sections = self.core.sections(kind.into(), filter.into()).await?;
+        Ok(sections.into_iter().map(SectionStart::from).collect())
     }
 
     /// One album of the library cache, or `None` when the cache has no album with the id.

@@ -243,6 +243,18 @@ fn decompose_code_point(code: u32, out: &mut Vec<u32>) {
     }
 }
 
+/// The letter of the section of a row in a list sorted by name: the first letter of its sort key, in upper case.
+/// The store orders the rows by the same key, so the rows of one section are next to each other in the list.
+/// A key that starts with a character that is not a letter has the section `#`.
+/// The rows of the screens and the section index of the store both use this function, so they cannot disagree.
+pub fn section_of(sort_key: &str) -> String {
+    sort_key
+        .chars()
+        .next()
+        .filter(|first| first.is_alphabetic())
+        .map_or_else(|| "#".to_owned(), |first| first.to_uppercase().collect())
+}
+
 /// Return text for sorting. Remove accents and fold case, so that SQLite compares plain bytes.
 /// The library stores this text in columns `sort_key`, `artist_key`, and `album_key`.
 pub fn sort_text(text: &str) -> String {

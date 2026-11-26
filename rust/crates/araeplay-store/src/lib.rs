@@ -21,7 +21,7 @@ pub use artist_info_store::{ArtistInfoStore, StoredArtistInfo};
 pub use artist_initials::artist_initials;
 pub use error::{StoreError, StoreResult};
 pub use home_list_store::{HomeList, HomeListStore};
-pub use library_store::{LibraryItem, LibraryStore, sort_key};
+pub use library_store::{LibraryItem, LibraryStore, Section, sort_key};
 pub use listening_stats_store::{
     DailyPlayCount, ListeningStatsReport, ListeningStatsStore, ListeningSummary, TopAlbumStat,
     TopArtistStat, TopSongStat,
@@ -35,7 +35,7 @@ pub use profile_store::ProfileStore;
 pub use query::{LibraryEntity, LibraryQuery};
 pub use scrobble_store::{PendingScrobble, ScrobbleStore};
 pub use sort::{
-    SortContext, SortList, SortSpec, default_sort, effective_sort, sort_context_from_name,
-    sort_context_name, sort_field, sort_fields, sort_list_from_name, sort_list_name, sort_list_of,
-    sort_songs, sort_text,
+    SortContext, SortList, SortSpec, default_sort, effective_sort, section_of,
+    sort_context_from_name, sort_context_name, sort_field, sort_fields, sort_list_from_name,
+    sort_list_name, sort_list_of, sort_songs, sort_text,
 };

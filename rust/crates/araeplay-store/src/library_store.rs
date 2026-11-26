@@ -11,7 +11,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, Row, params, params_fro
 use crate::error::{StoreError, StoreResult};
 use crate::migrations::{LIBRARY_MIGRATIONS, open_sqlite};
 use crate::query::{LibraryEntity, LibraryQuery};
-use crate::sort::{SortSpec, sort_field, sort_text};
+use crate::sort::{SortSpec, section_of, sort_field, sort_text};
 
 const ARTIST_COLUMNS: &str = "id, name, sort_name, album_count, cover_art_id, starred_at, rating";
 const ALBUM_COLUMNS: &str = "id, name, sort_name, artist_id, artist_name, year, genre, song_count, duration_ms, cover_art_id, created_at, starred_at, rating";
@@ -34,6 +34,16 @@ pub enum LibraryItem {
     Genre(Genre),
     Playlist(Playlist),
 }
+
+/// The start of a section of a list sorted by name: the letter and the offset of its first row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Section {
+    pub letter: String,
+    pub offset: i32,
+}
+
+/// Every order by name starts with the column `sort_key`. The other orders start with another column or with a sub-query.
+const NAME_ORDER_PREFIX: &str = "sort_key";
 
 /// The text that orders an album or an artist: the sort name when the server has one, else the name.
 pub fn sort_key(sort_name: &str, name: &str) -> String {
@@ -1305,6 +1315,37 @@ impl LibraryStore {
                 })
                 .collect()
         })
+    }
+
+    /// The sections of the list that `query` describes, in the order of the list: the letter and the offset of the first row of each.
+    /// A section is a run of rows with the same letter, so a letter that comes twice in the order (a symbol that sorts after `z`)
+    /// gives two sections, and the list shows a header at the start of each. The list has no sections when it is not
+    /// ordered by name (a year, a count): the answer is empty. One SQL query reads the first character of the sort key of each row.
+    pub fn sections(&self, query: &LibraryQuery) -> StoreResult<Vec<Section>> {
+        let parts = select_parts(query);
+        if !parts.order_by.starts_with(NAME_ORDER_PREFIX) {
+            return Ok(Vec::new());
+        }
+        let sql = format!(
+            "SELECT substr(sort_key, 1, 1) FROM {}{} ORDER BY {}",
+            parts.from,
+            where_clause(&parts),
+            parts.order_by
+        );
+        let mut stmt = self.connection()?.prepare(&sql)?;
+        let firsts =
+            stmt.query_map(params_from_iter(parts.binds.iter()), |row| text_col(row, 0))?;
+        let mut sections: Vec<Section> = Vec::new();
+        for (offset, first) in firsts.enumerate() {
+            let letter = section_of(&first?);
+            if sections.last().is_none_or(|last| last.letter != letter) {
+                sections.push(Section {
+                    letter,
+                    offset: i32::try_from(offset).unwrap_or(i32::MAX),
+                });
+            }
+        }
+        Ok(sections)
     }
 
     /// Count all items matching `query`.

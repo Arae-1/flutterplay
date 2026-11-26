@@ -9,8 +9,8 @@ use futures_util::StreamExt;
 
 use araeplay_store::{
     ArtistInfoStore, HomeListStore, LibraryEntity, LibraryQuery, LibraryStore,
-    ListeningStatsReport, ListeningStatsStore, PlayHistoryEntry, PlayHistoryStore, SortSpec,
-    StoreResult,
+    ListeningStatsReport, ListeningStatsStore, PlayHistoryEntry, PlayHistoryStore, Section,
+    SortSpec, StoreResult,
 };
 use araeplay_types::{
     Album, Artist, Bookmark, Genre, InternetRadioStation, Page, Playlist, SearchResults, Song,
@@ -59,6 +59,23 @@ impl Core {
             Some(downloads) => downloads.pins_async().await,
             None => Vec::new(),
         }
+    }
+
+    /// The sections of a list sorted by name (see `LibraryStore::sections`). Empty for another order.
+    pub async fn sections(
+        &self,
+        entity: LibraryEntity,
+        mut query: LibraryQuery,
+    ) -> Result<Vec<Section>, CoreError> {
+        let server = self.server()?;
+        query.entity = entity;
+        self.on_runtime(async move {
+            server
+                .library
+                .run(move |store| store.sections(&query))
+                .await
+        })
+        .await
     }
 
     pub async fn albums(

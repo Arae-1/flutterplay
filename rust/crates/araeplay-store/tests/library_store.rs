@@ -4,7 +4,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use araeplay_store::{
     LIBRARY_MIGRATIONS, LibraryEntity, LibraryItem, LibraryQuery, LibraryStore, PlayQueueCopy,
-    PlayQueueCopyStore, apply_migrations,
+    PlayQueueCopyStore, apply_migrations, section_of, sort_key,
 };
 use araeplay_types::{Album, Artist, Genre, ItemKind, Playlist, Song, StarredItems};
 use rusqlite::Connection;
@@ -1233,4 +1233,169 @@ fn migrates_from_every_prior_version_0_to_12_to_newest() {
             );
         }
     }
+}
+
+fn section_pairs(store: &LibraryStore, query: &LibraryQuery) -> Vec<(String, i32)> {
+    store
+        .sections(query)
+        .expect("sections")
+        .into_iter()
+        .map(|section| (section.letter, section.offset))
+        .collect()
+}
+
+fn pair(letter: &str, offset: i32) -> (String, i32) {
+    (letter.to_owned(), offset)
+}
+
+#[test]
+fn sections_of_names_that_skip_letters_start_at_the_first_row_of_each_letter() {
+    let mut store = LibraryStore::new();
+    store.open_in_memory().expect("open");
+    let artists = [
+        ("1", "Adam"),
+        ("2", "Ärger"),
+        ("3", "Dren"),
+        ("4", "Dust"),
+        ("5", "Mira"),
+        ("6", "Zed"),
+    ]
+    .map(|(id, name)| make_artist(id, name));
+    store.upsert_artists(&artists, 1).expect("upsert");
+
+    let ascending = query(LibraryEntity::Artist);
+    assert_eq!(
+        section_pairs(&store, &ascending),
+        [pair("A", 0), pair("D", 2), pair("M", 4), pair("Z", 5)]
+    );
+    // The rows have the same letters as the index. Each section starts where the letter of the row changes.
+    let rows = store.fetch_artists(&ascending, 0, 100).expect("rows");
+    for section in section_pairs(&store, &ascending) {
+        let row = &rows[section.1 as usize];
+        assert_eq!(section_of(&sort_key(&row.sort_name, &row.name)), section.0);
+    }
+
+    let mut descending = LibraryQuery::sorted(LibraryEntity::Artist, "name", true);
+    assert_eq!(
+        section_pairs(&store, &descending),
+        [pair("Z", 0), pair("M", 1), pair("D", 2), pair("A", 4)]
+    );
+    descending.text = "d".to_owned();
+    assert_eq!(
+        section_pairs(&store, &descending),
+        [pair("Z", 0), pair("D", 1), pair("A", 3)]
+    );
+}
+
+#[test]
+fn symbols_and_digits_are_the_section_hash_and_a_symbol_after_z_makes_a_second_section() {
+    let mut store = LibraryStore::new();
+    store.open_in_memory().expect("open");
+    let playlists: Vec<Playlist> = ["(untitled)", "1999", "Alpha", "Zulu", "~tilde"]
+        .iter()
+        .enumerate()
+        .map(|(index, name)| Playlist {
+            id: format!("p{index}"),
+            name: (*name).to_owned(),
+            ..Playlist::default()
+        })
+        .collect();
+    store.replace_playlists(&playlists).expect("playlists");
+
+    assert_eq!(
+        section_pairs(&store, &query(LibraryEntity::Playlist)),
+        [pair("#", 0), pair("A", 2), pair("Z", 3), pair("#", 4)]
+    );
+}
+
+#[test]
+fn a_list_that_is_not_sorted_by_name_has_no_sections() {
+    let mut store = LibraryStore::new();
+    store.open_in_memory().expect("open");
+    store
+        .upsert_albums(
+            &[
+                make_album("a1", "Alpha", "x", 2001),
+                make_album("a2", "Beta", "x", 1999),
+            ],
+            1,
+        )
+        .expect("albums");
+
+    assert_eq!(
+        section_pairs(&store, &query(LibraryEntity::Album)),
+        [pair("A", 0), pair("B", 1)]
+    );
+    for field in ["year", "artist", "added", "plays", "rating"] {
+        let sorted = LibraryQuery::sorted(LibraryEntity::Album, field, false);
+        assert!(section_pairs(&store, &sorted).is_empty(), "{field}");
+    }
+    store
+        .upsert_songs(&[make_song("s1", "Title", "a1", 1, 1)], 1)
+        .expect("songs");
+    let in_album = LibraryQuery {
+        album_id: "a1".to_owned(),
+        ..query(LibraryEntity::Song)
+    };
+    assert!(section_pairs(&store, &in_album).is_empty());
+}
+
+#[test]
+fn the_sections_of_an_empty_list_are_empty() {
+    let mut store = LibraryStore::new();
+    store.open_in_memory().expect("open");
+    for entity in [
+        LibraryEntity::Album,
+        LibraryEntity::Artist,
+        LibraryEntity::Song,
+        LibraryEntity::Genre,
+        LibraryEntity::Playlist,
+    ] {
+        assert!(section_pairs(&store, &query(entity)).is_empty());
+    }
+}
+
+#[test]
+fn the_sections_of_three_thousand_songs_match_the_letters_of_the_rows() {
+    let mut store = LibraryStore::new();
+    store.open_in_memory().expect("open");
+    const TOTAL: i32 = 3000;
+    let songs: Vec<Song> = (0..TOTAL)
+        .map(|i| {
+            let letter = char::from(b'a' + u8::try_from(i / 120).expect("small") % 26);
+            make_song(
+                &format!("id{i:04}"),
+                &format!("{letter}{i:04}"),
+                "al1",
+                1,
+                1,
+            )
+        })
+        .collect();
+    store.upsert_songs(&songs, 1).expect("upsert");
+
+    let q = LibraryQuery::sorted(LibraryEntity::Song, "title", false);
+    let sections = store.sections(&q).expect("sections");
+    assert_eq!(sections.len(), 25);
+    assert_eq!(sections[0].offset, 0);
+    // The letter of each row, read through the pages, agrees with the section that holds its offset.
+    let mut letter_at = Vec::new();
+    for offset in (0..TOTAL).step_by(100) {
+        for song in store.fetch_songs(&q, offset, 100).expect("page") {
+            letter_at.push(section_of(&sort_key("", &song.title)));
+        }
+    }
+    assert_eq!(letter_at.len(), TOTAL as usize);
+    for (index, section) in sections.iter().enumerate() {
+        let end = sections.get(index + 1).map_or(TOTAL, |next| next.offset);
+        for offset in section.offset..end {
+            assert_eq!(letter_at[offset as usize], section.letter);
+        }
+    }
+    // A page at any offset works: the lists have random access.
+    let late = store
+        .fetch_songs(&q, 2400, 100)
+        .expect("page at 80 percent");
+    assert_eq!(late.len(), 100);
+    assert_eq!(late[0].id, "id2400");
 }
