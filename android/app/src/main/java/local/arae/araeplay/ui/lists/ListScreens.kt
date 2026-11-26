@@ -53,29 +53,6 @@ import local.arae.araeplay.ui.common.bottomListPadding
 import local.arae.araeplay.ui.common.rememberSyncing
 import local.arae.araeplay.ui.common.countText
 
-/** What a list shows between the rows: a letter, or a row with its place in the list. */
-private sealed interface Entry<out T> {
-    data class Letter(val letter: String) : Entry<Nothing>
-    data class Item<T>(val row: T, val index: Int) : Entry<T>
-}
-
-/** The rows with the letters of their sections. A list that is not sorted by name has no letters. */
-private fun <T> entriesOf(rows: List<T>, sections: Boolean, section: (T) -> String): List<Entry<T>> {
-    val entries = ArrayList<Entry<T>>(rows.size + if (sections) SECTION_ESTIMATE else 0)
-    var last: String? = null
-    rows.forEachIndexed { index, row ->
-        if (sections) {
-            val letter = section(row)
-            if (letter != last) entries += Entry.Letter(letter)
-            last = letter
-        }
-        entries += Entry.Item(row, index)
-    }
-    return entries
-}
-
-private const val SECTION_ESTIMATE = 27
-
 /** The sort fields that order a list by a name. Only these lists show letters. */
 private fun LibraryListViewModel<*>.sortedByName(): Boolean = sort?.field.let { it == null || it == "name" || it == "title" }
 
@@ -91,22 +68,17 @@ private fun <T : Any> ColumnList(
     row: @Composable (T) -> Unit,
 ) {
     val list = model.list
-    val entries = remember(list.rows, model.sort) { entriesOf(list.rows, model.sortedByName(), section) }
+    val entries = remember(list.rows, model.sort) { listEntries(list.rows, model.sortedByName(), section) }
     LazyColumn(contentPadding = bottomListPadding(), modifier = Modifier.fillMaxSize().testTag(ListTag)) {
         item(key = "title") { ScreenTitle(title = title, subtitle = list.total?.let { count(it) }) }
         items(
             count = entries.size,
-            key = { index ->
-                when (val entry = entries[index]) {
-                    is Entry.Letter -> "letter-${entry.letter}"
-                    is Entry.Item -> key(entry.row)
-                }
-            },
+            key = { index -> entries[index].key(key) },
         ) { index ->
             Box(modifier = itemMotion()) {
                 when (val entry = entries[index]) {
-                    is Entry.Letter -> SectionLetter(entry.letter)
-                    is Entry.Item -> {
+                    is ListEntry.Letter -> SectionLetter(entry.letter)
+                    is ListEntry.Item -> {
                         LoadMoreEffect(list, entry.index)
                         row(entry.row)
                     }
@@ -271,7 +243,7 @@ fun AlbumGridList(
     pages: PagedList<*>? = null,
     status: @Composable () -> Unit = {},
 ) {
-    val entries = remember(albums, sections) { entriesOf(albums, sections) { it.section } }
+    val entries = remember(albums, sections) { listEntries(albums, sections) { it.section } }
     val width = gridCardWidth()
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
@@ -283,17 +255,12 @@ fun AlbumGridList(
         item(key = "title", span = { GridItemSpan(maxLineSpan) }) { TitleInGrid(title = title, subtitle = subtitle) }
         items(
             count = entries.size,
-            key = { index ->
-                when (val entry = entries[index]) {
-                    is Entry.Letter -> "letter-${entry.letter}"
-                    is Entry.Item -> entry.row.id
-                }
-            },
-            span = { index -> GridItemSpan(if (entries[index] is Entry.Letter) maxLineSpan else 1) },
+            key = { index -> entries[index].key { it.id } },
+            span = { index -> GridItemSpan(if (entries[index] is ListEntry.Letter) maxLineSpan else 1) },
         ) { index ->
             when (val entry = entries[index]) {
-                is Entry.Letter -> LetterInGrid(entry.letter)
-                is Entry.Item -> {
+                is ListEntry.Letter -> LetterInGrid(entry.letter)
+                is ListEntry.Item -> {
                     if (pages != null) LoadMoreEffect(pages, entry.index)
                     AlbumCard(album = entry.row, width = width, onClick = { onAlbum(entry.row.id) }, modifier = itemMotion())
                 }

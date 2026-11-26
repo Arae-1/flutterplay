@@ -5,7 +5,7 @@
 
 use araeplay_core::{CoreError, PageRequest};
 use araeplay_store::{
-    LibraryQuery, SortContext, SortSpec, default_sort, sort_field, sort_fields, sort_text,
+    LibraryQuery, SortContext, SortSpec, default_sort, sort_field, sort_fields, sort_key, sort_text,
 };
 use araeplay_types::{Album, Artist, Genre, Page, Playlist, SearchResults, Song};
 
@@ -125,10 +125,11 @@ impl From<ListFilter> for LibraryQuery {
     }
 }
 
-/// The letter of the section of a name in a sorted list: the first letter without accent, in upper case.
-/// A name that starts with a digit or a sign has the section `#`.
-pub(crate) fn section_of(name: &str) -> String {
-    sort_text(name.trim())
+/// The letter of the section of a row in a list sorted by name: the first letter of its sort key, in upper case.
+/// The store orders the rows by the same key, so the rows of one section are next to each other in the list.
+/// A key that starts with a character that is not a letter has the section `#`.
+pub(crate) fn section_of(sort_key: &str) -> String {
+    sort_key
         .chars()
         .next()
         .filter(|first| first.is_alphabetic())
@@ -162,7 +163,7 @@ impl From<&Album> for AlbumRow {
             duration_ms: album.duration_ms,
             cover_art_id: album.cover_art_id.clone(),
             starred: album.is_starred(),
-            section: section_of(&album.name),
+            section: section_of(&sort_key(&album.sort_name, &album.name)),
         }
     }
 }
@@ -185,7 +186,7 @@ impl From<&Artist> for ArtistRow {
             album_count: artist.album_count,
             cover_art_id: artist.cover_art_id.clone(),
             starred: artist.is_starred(),
-            section: section_of(&artist.name),
+            section: section_of(&sort_key(&artist.sort_name, &artist.name)),
         }
     }
 }
@@ -221,7 +222,7 @@ impl From<&Song> for SongRow {
             duration_ms: song.duration_ms,
             cover_art_id: song.cover_art_key().to_owned(),
             starred: song.is_starred(),
-            section: section_of(&song.title),
+            section: section_of(&sort_text(&song.title)),
         }
     }
 }
@@ -240,7 +241,7 @@ impl From<&Genre> for GenreRow {
             name: genre.name.clone(),
             song_count: genre.song_count,
             album_count: genre.album_count,
-            section: section_of(&genre.name),
+            section: section_of(&sort_text(&genre.name)),
         }
     }
 }
@@ -265,7 +266,7 @@ impl From<&Playlist> for PlaylistRow {
             song_count: playlist.song_count,
             duration_ms: playlist.duration_ms,
             cover_art_id: playlist.cover_art_id.clone(),
-            section: section_of(&playlist.name),
+            section: section_of(&sort_text(&playlist.name)),
         }
     }
 }
@@ -403,18 +404,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_section_is_the_first_letter_without_accent_in_upper_case() {
-        assert_eq!(section_of("Mira Vance"), "M");
-        assert_eq!(section_of("  émile"), "E");
-        assert_eq!(section_of("Ärger"), "A");
-        assert_eq!(section_of("ñandú"), "N");
+    fn a_section_is_the_first_letter_of_the_sort_key_in_upper_case() {
+        assert_eq!(section_of(&sort_text("Mira Vance")), "M");
+        assert_eq!(section_of(&sort_text("Ärger")), "A");
+        assert_eq!(section_of(&sort_text("ñandú")), "N");
     }
 
     #[test]
     fn a_name_with_no_letter_at_the_start_has_the_section_hash() {
-        assert_eq!(section_of("1999"), "#");
-        assert_eq!(section_of("(untitled)"), "#");
+        assert_eq!(section_of(&sort_text("1999")), "#");
+        assert_eq!(section_of(&sort_text("(untitled)")), "#");
         assert_eq!(section_of(""), "#");
+        // A space sorts before the letters, so the row sorts at the top and has the section of the top.
+        assert_eq!(section_of(&sort_text("  émile")), "#");
+    }
+
+    #[test]
+    fn an_artist_has_the_section_of_its_sort_name_because_the_list_is_ordered_by_it() {
+        let artist = Artist {
+            name: "Johnny Cash".to_owned(),
+            sort_name: "Cash, Johnny".to_owned(),
+            ..Artist::default()
+        };
+        assert_eq!(ArtistRow::from(&artist).section, "C");
     }
 
     #[test]

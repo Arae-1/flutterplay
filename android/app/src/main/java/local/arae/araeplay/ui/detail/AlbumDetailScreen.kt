@@ -95,7 +95,7 @@ class AlbumDetailViewModel(private val core: CoreSession, val id: String) : View
 
 /** A row of the song list of an album: a header of a disc, or a song. */
 private sealed interface AlbumEntry {
-    data class Disc(val number: Int) : AlbumEntry
+    data class Disc(val number: Int, val index: Int) : AlbumEntry
     data class Song(val row: SongRow, val index: Int) : AlbumEntry
 }
 
@@ -104,7 +104,7 @@ private fun albumEntries(songs: List<SongRow>): List<AlbumEntry> {
     val entries = ArrayList<AlbumEntry>(songs.size)
     var disc = -1
     songs.forEachIndexed { index, song ->
-        if (manyDiscs && song.discNumber != disc) entries += AlbumEntry.Disc(song.discNumber)
+        if (manyDiscs && song.discNumber != disc) entries += AlbumEntry.Disc(song.discNumber, index)
         disc = song.discNumber
         entries += AlbumEntry.Song(song, index)
     }
@@ -168,7 +168,7 @@ fun AlbumDetailScreen(
             count = entries.size,
             key = { index ->
                 when (val entry = entries[index]) {
-                    is AlbumEntry.Disc -> "disc-${entry.number}"
+                    is AlbumEntry.Disc -> "disc-${entry.index}"
                     is AlbumEntry.Song -> entry.row.id
                 }
             },

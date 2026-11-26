@@ -35,7 +35,8 @@ pub enum LibraryItem {
     Playlist(Playlist),
 }
 
-fn sort_key(sort_name: &str, name: &str) -> String {
+/// The text that orders an album or an artist: the sort name when the server has one, else the name.
+pub fn sort_key(sort_name: &str, name: &str) -> String {
     sort_text(if sort_name.is_empty() {
         name
     } else {

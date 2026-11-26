@@ -21,7 +21,7 @@ pub use artist_info_store::{ArtistInfoStore, StoredArtistInfo};
 pub use artist_initials::artist_initials;
 pub use error::{StoreError, StoreResult};
 pub use home_list_store::{HomeList, HomeListStore};
-pub use library_store::{LibraryItem, LibraryStore};
+pub use library_store::{LibraryItem, LibraryStore, sort_key};
 pub use listening_stats_store::{
     DailyPlayCount, ListeningStatsReport, ListeningStatsStore, ListeningSummary, TopAlbumStat,
     TopArtistStat, TopSongStat,
