@@ -102,7 +102,7 @@ fun PlaylistDetailScreen(
             item(key = "actions") {
                 ActionRow {
                     PlayListButton(ListFilter(playlistId = model.id))
-                    ShuffleToggle()
+                    ShuffleListButton(ListFilter(playlistId = model.id))
                     PlaylistMenu()
                 }
             }

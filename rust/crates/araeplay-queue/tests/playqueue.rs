@@ -874,3 +874,20 @@ fn play_order_keeps_full_shuffle_order_and_playable_flags() {
     assert!(queue.go_to_next());
     assert_eq!(queue.current_entry_id(), second_id);
 }
+
+#[test]
+fn a_random_row_is_in_the_list_and_a_shuffled_replace_starts_the_order_with_it() {
+    let mut queue = PlayQueue::new();
+    assert_eq!(queue.random_row(0), 0);
+    queue.seed_random(7);
+    queue.set_shuffle(true);
+    let letters = "abcdefghij";
+    for _ in 0..20 {
+        let row = queue.random_row(letters.len());
+        assert!(row < letters.len());
+        queue.replace(make_songs_owned(&ids(letters)), row);
+        let order = queue.play_order();
+        assert_eq!(order.len(), letters.len());
+        assert_eq!(order[0].id, queue.entries()[row].id);
+    }
+}

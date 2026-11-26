@@ -158,3 +158,22 @@ fn offline_the_missing_song_is_dropped_and_the_server_is_not_asked() {
     harness.until("the append", |h| ids_of(h) == ["cached"]);
     assert!(transport.queries_of("getSong").is_empty());
 }
+
+#[test]
+fn play_shuffled_turns_the_shuffle_on_and_plays_one_song_of_the_list() {
+    let mut harness = Harness::connected(RecordingTransport::ok());
+    let ids: Vec<String> = (0..12).map(|number| format!("song-{number}")).collect();
+    seed(&harness, ids.iter().map(|id| group_song(id)).collect());
+    harness.core.send(Command::PlayShuffled {
+        song_ids: ids.clone(),
+    });
+    harness.until("the shuffled play", |h| {
+        h.player.shuffle && h.player.song.is_some()
+    });
+    assert_eq!(ids_of(&harness), ids);
+    let start = harness.player.queue_index.expect("a current row");
+    assert_eq!(
+        harness.player.song.as_ref().map(|song| song.id.as_str()),
+        Some(ids[start].as_str())
+    );
+}

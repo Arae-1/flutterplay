@@ -879,6 +879,10 @@ pub enum Command {
         song_ids: Vec<String>,
         start: usize,
     },
+    /// Turn the shuffle mode on, replace the queue with the songs (ids of the library cache), and play a random song of them.
+    PlayShuffled {
+        song_ids: Vec<String>,
+    },
     /// Replace the queue with these song records, and play the song at `start`.
     /// The records are used as they are. The library is not read (C++ `Playback::playSongList`).
     PlaySongs {

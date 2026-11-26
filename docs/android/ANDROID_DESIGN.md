@@ -258,12 +258,18 @@ Album:
 
 - A large cover at the top with rounded bottom corners. A back button and a more button lie on the cover.
 - Title (large), then a line: artist, year, number of songs, duration.
-- Action row: a split button "Play" (the arrow opens: Play next, Add to queue), a shuffle toggle, a favourite toggle, a more button.
+- Action row: a split button "Play" (the arrow opens: Play next, Add to queue), a shuffle button, a favourite toggle, a more button.
 - Song list: a number (or the equaliser mark for the song that plays now), title, duration, and a more button.
   The song that plays now has the colour `primary-container`. Multi-disc albums show a header for each disc.
 - The more menu of a song: Play next, Add to queue, Add to playlist, Favourite, Go to artist.
 
 Artist and playlist detail use the Album layout. The mockup has no image for them.
+
+The shuffle button of Album, Artist, and Playlist does two things at once. It turns the shuffle mode on, and it plays a random song of the list at once.
+The queue then holds all songs of the list, and the play order starts with that song.
+The queue panel of the player and the Queue screen show the shuffled order.
+The button looks pressed while the shuffle mode is on. A press while the shuffle mode is on starts a new random song.
+The user turns the shuffle mode off with the shuffle key of the player.
 
 - Artist: the artist image on top, then the line "N albums". The action row has Play and Shuffle.
   Under it: a grid of albums (2 columns). Under it: "Top songs" when the server has data.

@@ -1282,6 +1282,7 @@ fn fill_found(
 #[derive(Clone, Copy)]
 enum SongsAction {
     Play { start: usize },
+    PlayShuffled,
     Append,
     PlayNext,
 }
@@ -2738,6 +2739,10 @@ impl Actor {
                 self.start_songs(id, SongsAction::Play { start }, song_ids);
                 return;
             }
+            Command::PlayShuffled { song_ids } => {
+                self.start_songs(id, SongsAction::PlayShuffled, song_ids);
+                return;
+            }
             Command::QueueAppend { song_ids } => {
                 self.start_songs(id, SongsAction::Append, song_ids);
                 return;
@@ -2836,7 +2841,10 @@ impl Actor {
                 }
             }
             Command::NotifyLibraryChanged => self.touch_library(async {}),
-            Command::Play { .. } | Command::QueueAppend { .. } | Command::QueuePlayNext { .. } => {}
+            Command::Play { .. }
+            | Command::PlayShuffled { .. }
+            | Command::QueueAppend { .. }
+            | Command::QueuePlayNext { .. } => {}
             Command::PlaySongs { songs, start } => {
                 if !songs.is_empty() {
                     self.controller.lock().play_songs(songs, start);
@@ -3329,6 +3337,11 @@ impl Actor {
             SongsAction::Play { .. } => {
                 if !songs.is_empty() {
                     self.controller.lock().play_songs(songs, new_start);
+                }
+            }
+            SongsAction::PlayShuffled => {
+                if !songs.is_empty() {
+                    self.controller.lock().play_songs_shuffled(songs);
                 }
             }
             SongsAction::Append => self.add_songs(false, songs),

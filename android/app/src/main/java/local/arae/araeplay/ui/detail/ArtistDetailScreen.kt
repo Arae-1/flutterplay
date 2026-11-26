@@ -96,7 +96,7 @@ fun ArtistDetailScreen(model: ArtistDetailViewModel, onBack: () -> Unit, onAlbum
             item(key = "actions") {
                 ActionRow {
                     PlayListButton(ListFilter(artistId = model.id))
-                    ShuffleToggle()
+                    ShuffleListButton(ListFilter(artistId = model.id))
                 }
             }
         } else if (model.missing) {

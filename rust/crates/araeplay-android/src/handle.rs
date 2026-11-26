@@ -212,6 +212,16 @@ impl CoreHandle {
         Ok(())
     }
 
+    /// Turn the shuffle mode on, replace the queue with the songs of a list, and play a random song of the list.
+    /// A list of more than `MAX_LIST_SONGS` songs gives its first `MAX_LIST_SONGS` songs.
+    pub async fn shuffle_list(&self, filter: ListFilter) -> Result<(), LibraryError> {
+        let (song_ids, _) = self.list_song_ids(filter, 0).await?;
+        if !song_ids.is_empty() {
+            self.core.send(Command::PlayShuffled { song_ids });
+        }
+        Ok(())
+    }
+
     /// Put the songs of a list after the song that plays now.
     pub async fn queue_list_next(&self, filter: ListFilter) -> Result<(), LibraryError> {
         let (song_ids, _) = self.list_song_ids(filter, 0).await?;

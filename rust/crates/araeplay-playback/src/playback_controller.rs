@@ -932,6 +932,14 @@ impl PlaybackController {
         }
     }
 
+    /// Turn the shuffle mode on, replace the queue with the songs, and play a random song of them.
+    /// The play order is built after the shuffle mode is on, so the random song is the first song of the order.
+    pub fn play_songs_shuffled(&mut self, songs: Vec<Song>) {
+        self.set_shuffle(true);
+        let start_row = self.queue.random_row(songs.len());
+        self.play_songs(songs, start_row);
+    }
+
     pub fn set_shuffle(&mut self, shuffle: bool) {
         if let Some(delegate) = self.delegate.as_ref() {
             delegate.set_shuffle(shuffle);

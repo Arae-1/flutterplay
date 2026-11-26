@@ -22,6 +22,7 @@ import local.arae.araeplay.ui.player.PlayerTags
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeNotNull
 import org.junit.Before
 import org.junit.Rule
@@ -96,7 +97,22 @@ class ShuffleOrderTest {
         waitUntil { core.upNext.value == after.drop(currentRow + 1) }
     }
 
+    @Test
+    fun theShuffleButtonOfAnAlbumTurnsTheShuffleOnAndPlaysOneSong() {
+        compose.onAllNodesWithText("Albums")[0].performClick()
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Album 0000-0").fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodesWithText("Album 0000-0")[0].performClick()
+        compose.waitUntil(WAIT_MS) { compose.onAllNodes(hasContentDescription("Shuffle")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodesWithContentDescription("Shuffle")[0].performClick()
+        waitUntil { core.player.value?.shuffle == true && core.player.value?.playing == true && core.queue.value.size == ALBUM_SONGS }
+        val entries = core.queue.value.map { it.entryId }
+        val current = core.player.value?.currentEntryId
+        assertTrue(current in entries)
+        assertEquals(entries.filter { it != current }.sorted(), core.upNext.value.sorted())
+    }
+
     private companion object {
+        const val ALBUM_SONGS = 3
         const val SONGS = 12
         const val WAIT_MS = 60_000L
     }

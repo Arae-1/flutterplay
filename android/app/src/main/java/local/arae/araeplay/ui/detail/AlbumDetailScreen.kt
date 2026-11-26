@@ -160,7 +160,7 @@ fun AlbumDetailScreen(
             item(key = "actions") {
                 ActionRow {
                     PlayListButton(ListFilter(albumId = model.id))
-                    ShuffleToggle()
+                    ShuffleListButton(ListFilter(albumId = model.id))
                     ActionToggle(
                         checked = album.starred,
                         onChange = { actions.setFavourite(MarkKind.ALBUM, album.id, it) },

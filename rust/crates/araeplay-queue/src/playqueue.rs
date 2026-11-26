@@ -192,6 +192,14 @@ impl PlayQueue {
         self.rng = StdRng::seed_from_u64(seed);
     }
 
+    /// Pick a random row of a list with `count` rows. Return 0 for an empty list.
+    pub fn random_row(&mut self, count: usize) -> usize {
+        if count == 0 {
+            return 0;
+        }
+        self.rng.random_range(0..count)
+    }
+
     /// Take all pending events emitted since the last call.
     pub fn take_events(&mut self) -> Vec<QueueEvent> {
         std::mem::take(&mut self.events)

@@ -48,6 +48,11 @@ class PlaybackActions(
         beforePlayback { scope.launch { runCatching { core.library.playList(filter, row) } } }
     }
 
+    /** Turn the shuffle mode on, replace the queue with a list, and play a random song of the list. */
+    fun shuffleList(filter: ListFilter) {
+        beforePlayback { scope.launch { runCatching { core.library.shuffleList(filter) } } }
+    }
+
     fun playSongs(songIds: List<String>, start: Int) = beforePlayback { core.library.playSongs(songIds, start.toUInt()) }
 
     fun playNext(songIds: List<String>) = core.library.queuePlayNext(songIds)

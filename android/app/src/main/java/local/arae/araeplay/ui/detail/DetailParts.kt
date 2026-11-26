@@ -190,12 +190,12 @@ fun ActionToggle(checked: Boolean, onChange: (Boolean) -> Unit, icon: Int, @Stri
     }
 }
 
-/** The shuffle toggle. It shows and sets the shuffle mode of the player. */
+/** The shuffle button for the songs of a list. It turns the shuffle mode on and plays a random song of the list. */
 @Composable
-fun ShuffleToggle() {
+fun ShuffleListButton(filter: ListFilter) {
     val actions = LocalPlaybackActions.current
     val on = LocalPlaybackFacts.current.shuffle
-    ActionToggle(checked = on, onChange = actions::setShuffle, icon = R.drawable.ic_shuffle, description = R.string.action_shuffle)
+    ActionToggle(checked = on, onChange = { actions.shuffleList(filter) }, icon = R.drawable.ic_shuffle, description = R.string.action_shuffle)
 }
 
 /** The split button "Play" for the songs of a list: [filter] names the list. */

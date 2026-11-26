@@ -174,10 +174,13 @@ Follow RUST_PLAN.md section 4.2. Short form:
   Paging 3 is not used: the core gives the total and a stable order, so a small own class is enough and adds no library.
 - Decided at the fast scroller: `CoreHandle.sections(kind, filter)` gives the section index of a list: the letter and the offset of the first row of each section, in the order of the list
   (see section 9.3). The call is empty when the list is not sorted by name.
-- Decided at A5: `CoreHandle` has the commands of the player and of the queue (`play_songs`, `play_list`, `queue_list_next`, `queue_list_end`, `pause`, `resume`,
+- Decided at A5: `CoreHandle` has the commands of the player and of the queue (`play_songs`, `play_list`, `shuffle_list`, `queue_list_next`, `queue_list_end`, `pause`, `resume`,
   `toggle_play_pause`, `next`, `previous`, `seek`, `set_shuffle`, `set_repeat`, `set_speed`, `start_sleep_timer`, `play_index`, `queue_play_next`, `queue_append`, `queue_remove`,
   `queue_move`, `queue_clear`, `set_favourite`, `set_rating`, `playlist_add_songs`, `playlist_create`, `playlist_create_from_queue`). `play_list` takes a `ListFilter`, reads the
   song ids in Rust (up to 5000 songs around the row), and sends `Command::Play`. So Kotlin never holds all ids of a list.
+  `shuffle_list` takes a `ListFilter` too. It reads the first 5000 song ids and sends one command, `Command::PlayShuffled`. The core turns the shuffle mode on, replaces the queue,
+  and plays a random row (`PlaybackController::play_songs_shuffled`). The core builds the play order after the shuffle mode is on, so the random song is the first song of the order.
+  The detail screens of an album, an artist, and a playlist call it through `PlaybackActions.shuffleList`. The queue panel and the Queue screen read the same order from `UpNext`.
   `CoreUpdate` has the cases `Player` (a `PlayerView`, sent only when it changes), `Queue` (a `QueueChange`: the diffs of the core, applied in Kotlin), `UpNext` (the entry ids after the
   current song in play order), `SleepTimer`, and `Stream`. `CoreSession` keeps each of them in its own `StateFlow`. These updates do not go to the `updates` `SharedFlow`:
   the player sends 4 or more updates each second, and the buffer of 64 slots would drop the session events that the sign-in screen needs.
