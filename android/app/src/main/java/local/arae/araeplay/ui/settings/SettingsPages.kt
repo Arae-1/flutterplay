@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import local.arae.araeplay.R
 import local.arae.araeplay.core.SessionView
 import local.arae.araeplay.data.AppSettings
+import local.arae.araeplay.data.TranscodeFormat
 import local.arae.araeplay.ui.common.ScreenMargin
 import local.arae.araeplay.ui.home.Tile
 
@@ -142,7 +143,7 @@ fun NowPlayingPage(settings: AppSettings, model: SettingsModel, onBack: () -> Un
     }
 }
 
-/** Playback: the maximum bit rate of the streams. The core adds the limit to the address of each stream. */
+/** Playback: the maximum bit rate and the format of the streams. The core adds both to the address of each stream. */
 @Composable
 fun PlaybackPage(settings: AppSettings, model: SettingsModel, onBack: () -> Unit) {
     SettingsPage(title = stringResource(R.string.settings_playback), onBack = onBack) {
@@ -154,6 +155,21 @@ fun PlaybackPage(settings: AppSettings, model: SettingsModel, onBack: () -> Unit
                 if (kbps == 0) stringResource(R.string.settings_bit_rate_original) else stringResource(R.string.player_format_kbps, kbps)
             },
             onSelect = { kbps -> model.change { it.copy(maxBitRate = kbps) } },
+        )
+        SectionLabel(stringResource(R.string.settings_transcode_format))
+        RadioChoices(
+            choices = TranscodeFormat.entries,
+            selected = settings.transcodeFormat,
+            label = { format ->
+                stringResource(
+                    when (format) {
+                        TranscodeFormat.ServerDefault -> R.string.settings_format_server_default
+                        TranscodeFormat.Mp3 -> R.string.settings_format_mp3
+                        TranscodeFormat.Opus -> R.string.settings_format_opus
+                    },
+                )
+            },
+            onSelect = { format -> model.change { it.copy(transcodeFormat = format) } },
         )
     }
 }

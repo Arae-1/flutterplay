@@ -20,6 +20,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import local.arae.araeplay.data.SeekHold
+import local.arae.araeplay.data.TranscodeFormat
+import local.arae.araeplay.data.toCore
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import local.arae.araeplay.ui.common.AnimatedHeart
@@ -752,8 +754,8 @@ private fun Chips(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (settings.chips.format) {
-            val transcoded = stream.isTranscodedFor(row, settings.maxBitRate)
-            formatText(row, stream, transcoded)?.let { text ->
+            val transcoded = stream.isTranscodedFor(row, settings.maxBitRate, settings.transcodeFormat)
+            formatText(row, stream, transcoded, settings.transcodeFormat)?.let { text ->
                 val colors = MaterialTheme.colorScheme
                 PlayerChip(
                     icon = null,
@@ -857,19 +859,28 @@ private fun PlayerChip(
 
 private val LosslessSuffixes = setOf("FLAC", "WAV", "ALAC", "AIFF", "APE", "WV")
 
-/** True when the server transcodes the song for the limit. The rule is the one of the core. */
-private fun StreamView.isTranscodedFor(row: QueueRow, maxBitRate: Int): Boolean =
-    streamIsTranscoded(row.bitRate, maxBitRate) && codec.isNotEmpty()
+/** True when the server transcodes the song for the limit or for the format. The rule is the one of the core. */
+private fun StreamView.isTranscodedFor(row: QueueRow, maxBitRate: Int, format: TranscodeFormat): Boolean =
+    streamIsTranscoded(row.bitRate, maxBitRate, row.suffix, format.toCore()) && codec.isNotEmpty()
 
 /**
- * The format chip, for example "FLAC 44.1 kHz" or "MP3 320 kbps". A transcoded stream shows the format that the server sends and
- * the note "(transcoded)", for example "Opus 128 kbps (transcoded)". It is null when nothing is known.
+ * The format chip, for example "FLAC 44.1 kHz" or "MP3 320 kbps". A transcoded stream shows the chosen format, or the format that
+ * the server sends when the user chose the server default, and the note "(transcoded)", for example "Opus 128 kbps (transcoded)". It is null when nothing is known.
  */
 @Composable
-private fun formatText(row: QueueRow, stream: StreamView, transcoded: Boolean): String? {
+private fun formatText(row: QueueRow, stream: StreamView, transcoded: Boolean, format: TranscodeFormat): String? {
     if (transcoded) {
-        val name = if (stream.codec == "opus") "Opus" else stream.codec.uppercase()
-        return stringResource(R.string.player_format_transcoded, name, (stream.bitRate + 500) / 1000)
+        val name = when (format) {
+            TranscodeFormat.Mp3 -> "MP3"
+            TranscodeFormat.Opus -> "Opus"
+            TranscodeFormat.ServerDefault -> if (stream.codec == "opus") "Opus" else stream.codec.uppercase()
+        }
+        val kbps = (stream.bitRate + 500) / 1000
+        return if (kbps > 0) {
+            stringResource(R.string.player_format_transcoded, name, kbps)
+        } else {
+            stringResource(R.string.player_format_transcoded_unknown_rate, name)
+        }
     }
     val name = row.suffix.ifEmpty { stream.codec }.uppercase()
     if (name.isEmpty()) return null

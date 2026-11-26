@@ -501,9 +501,14 @@ Version 1 trusts the system CAs. It has no screen for custom CAs.
     The lists (tabs, tiles, sections) are one text each (`Name:1,Name:0`); a name that a later version adds goes to the end, an unknown name goes.
   - The bottom bar editor keeps 2 to 4 tabs on (`AppSettings.withTab`). The drag handle is the hand made drag of the Queue screen. No library.
   - Playback quality: the maximum bit rate (Original, 320, 256, 192, 128, 96) is in DataStore. The core does not keep it, so `AraeplayApplication` sends it at the start and at each change
-    (`CoreHandle.set_max_stream_bit_rate`, new). The transcode format (Server default, MP3, Opus) is NOT built: the core has no call for it (`stream_url` passes an empty format; only the offline path sets one).
-  - The chip of a transcoded stream: `stream_is_transcoded` (Rust, the rule of the core: a limit is set and the bit rate of the song is above it). The chip then shows the delivered codec and
-    bit rate from `StreamView`, the note "(transcoded)", and the colour `tertiary-container`. The fake server serves a WAV click track whatever the limit is, so the instrumented test checks the note.
+    (`CoreHandle.set_max_stream_bit_rate`, new). The transcode format (Server default, MP3, Opus) is in DataStore too (key `transcode_format`, the name of `TranscodeFormat`).
+    `AraeplayApplication` sends it the same way (`CoreHandle.set_stream_format` with `StreamFormatView`, the command `SetStreamFormat` of the core). The core keeps it in `Shared`
+    and adds the parameter `format=mp3` or `format=opus` to each stream address. The server default adds no format of this setting. The address of a stream without a limit and without a format
+    keeps `format=raw` (the original file). The address of a stream with a limit and the server default has `maxBitRate` and no `format`. The two settings go together: `maxBitRate=128&format=opus`.
+    A change applies to the next stream address (the core refreshes the address of the next song).
+  - The chip of a transcoded stream: `stream_is_transcoded` (Rust, the rule of the core: a limit is set and the bit rate of the song is above it, or a format is set and the suffix of the file of the song is another format; `seek_url` uses the same rule). The chip then shows the chosen format (or the delivered codec for the server default) and
+    bit rate from `StreamView`, the note "(transcoded)", and the colour `tertiary-container`. The note shows without a bit rate when the player reports none. The fake server serves a WAV click track whatever the limit or the format is, so the instrumented test checks the note.
+    The fake server logs the `format` and the `maxBitRate` of each "stream" request (`streamCalls` in the control state), and `SettingsTest` reads the log to check the address.
   - Cache: the Coil disk cache (`AraeplayApplication.coverCache`) shows its size and clears (with the memory cache). The limit (64 MiB to 1 GiB) is read when the cache is built, so a new limit
     applies at the next start (`DiskCache.maxSize` is read only). The core has no call to clear or measure its own cache, so Settings does not show it.
   - Album art as colour source works now: `rememberCurrentCoverPixels` loads the cover of the current song (`loadCoverBitmap`, shared with the notification) and gives the pixels to the theme.
@@ -748,7 +753,7 @@ the headless emulator, the fake server bridge, and wireless debugging on a Pixel
 - Done at A8 (details in A8_CHECKLIST.md): TalkBack names, roles, and states; the 48 dp rule (tested with the Accessibility Test Framework and with the touch bounds of Compose);
   back handling with predictive back (`enableOnBackInvokedCallback`, `PredictiveBackHandler` for the player layer); release signing; R8 with keep rules; no `com.google.android.gms`
   in `releaseRuntimeClasspath`. The tests: `AccessibilityTest`, `AccessibilityValidatorTest`, `BackHandlingTest`, and the script `tools/mobile/check-release.sh`.
-- Decided at A8: the "Transcode format" row of Playback (Server default, MP3, Opus) is left out. The core has no call for it. ANDROID_DESIGN.md, section 7.11 still lists it.
+- Decided after A8: the "Transcode format" row of Playback (Server default, MP3, Opus) is built (section 9, "Playback quality").
 - Open after A8: the dark `primary-container` and the `primary` colours are brighter than in the images of `images/dark/` and `images/`. The mockup uses an HSL formula, and the app uses
   the Material 3 tonal palette of the shared Rust crate `araeplay-theme`. A change in that crate also changes the desktop app, so it needs a decision (A8_CHECKLIST.md, section 4).
 - Open after A8: the Queue screen has no "Playing from" line (the core keeps no source of the queue; open since A5).

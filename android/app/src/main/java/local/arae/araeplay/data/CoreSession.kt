@@ -19,6 +19,7 @@ import local.arae.araeplay.core.QueueChange
 import local.arae.araeplay.core.QueueRow
 import local.arae.araeplay.core.SessionView
 import local.arae.araeplay.core.SleepView
+import local.arae.araeplay.core.StreamFormatView
 import local.arae.araeplay.core.StreamView
 import local.arae.araeplay.core.UpdateListener
 import local.arae.araeplay.network.RequestPolicy
@@ -134,4 +135,11 @@ internal fun QueueChange.applyTo(rows: List<QueueRow>): List<QueueRow> = when (t
         val first = at.toInt()
         this.rows.forEachIndexed { offset, row -> if (first + offset < list.size) list[first + offset] = row }
     }
+}
+
+/** The format of the core that belongs to the choice of the user. */
+fun TranscodeFormat.toCore(): StreamFormatView = when (this) {
+    TranscodeFormat.ServerDefault -> StreamFormatView.SERVER_DEFAULT
+    TranscodeFormat.Mp3 -> StreamFormatView.MP3
+    TranscodeFormat.Opus -> StreamFormatView.OPUS
 }

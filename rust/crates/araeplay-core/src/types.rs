@@ -26,6 +26,7 @@ pub use araeplay_offline::{
 pub use araeplay_playback::{EqSettings, EqualizerPreset, ReplayGainSettings, SleepTimerMode};
 
 use crate::listdiff::ListDiff;
+use crate::stream_urls::StreamFormat;
 
 /// The settings of the core itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -996,6 +997,9 @@ pub enum Command {
     /// The most kilobits per second that a stream may have: 0 (no limit), 64, 96, 128, 192, 256, or 320. Another value does
     /// nothing. The server transcodes a song above the limit.
     SetMaxStreamBitRate(i32),
+    /// The format that the server transcodes the streams to. The address of a stream has no format for the server default.
+    /// The server transcodes a song of another format. The next stream address of the player has the format.
+    SetStreamFormat(StreamFormat),
     /// Look up lyrics on lrclib.net when the server has none. Off by default. The UI sends the stored setting at the start. A
     /// request to lrclib.net holds only the artist, the title, the album, and the length of the song. The core forgets the
     /// lyrics that it kept, so the next lookup uses the new setting.

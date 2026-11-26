@@ -406,7 +406,7 @@ Now playing (not drawn): switches for the chips of the player (format, output de
 The queue position chip cannot be turned off.
 
 Playback (not drawn): maximum streaming bit rate (Original, 320, 256, 192, 128, 96 kbps) and the transcode format
-(Server default, MP3, Opus). The default is Original.
+(Server default, MP3, Opus). The default is Original and Server default.
 
 Data and storage (not drawn): cache size limit, the size that the cache uses now, and a button "Clear cache".
 

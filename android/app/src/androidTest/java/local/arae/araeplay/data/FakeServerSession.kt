@@ -60,7 +60,7 @@ object FakeServerSession {
              "artistInfoAvailable":true,"songLyricsExtension":true,"removedSongs":[],"latencyMs":0,"missingSongs":0,
              "maxAlbumPageSize":500,"starredIds":[],"ratings":{},
              "playQueue":{"ids":[],"current":0,"position":0,"changed":"","changedBy":""},
-             "clearScrobbles":true,"clearAnnotationCalls":true,"clearPlayCounts":true}
+             "clearScrobbles":true,"clearStreamCalls":true,"clearAnnotationCalls":true,"clearPlayCounts":true}
             """.trimIndent(),
         )
         // The playlists: a new server has "p1" and "p2" only.
@@ -72,6 +72,12 @@ object FakeServerSession {
         }
         post("playlist", """{"id":"p1","name":"Favourites mix","owner":"$USER","isPublic":false,"songIds":["s0-0-1","s0-0-0"]}""")
         post("playlist", """{"id":"p2","name":"Empty","owner":"$USER","isPublic":true,"songIds":[]}""")
+    }
+
+    /** The formats that the "stream" requests of the fake server asked for, in order. An empty text is a request without a format. */
+    fun streamFormats(): List<String> {
+        val calls = JSONObject(stateText()).getJSONArray("streamCalls")
+        return List(calls.length()) { calls.getJSONObject(it).getString("format") }
     }
 
     private fun stateText(): String {

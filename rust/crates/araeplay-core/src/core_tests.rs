@@ -18,7 +18,7 @@ use araeplay_types::{ErrorKind, ItemKind};
 
 use crate::{
     Command, Core, CoreConfig, ErrorCode, MarkChange, MarkFailure, OfflineKind, OfflineState,
-    Platform, PlayerState, SessionPhase, SessionState, Update, UpdateStream,
+    Platform, PlayerState, SessionPhase, SessionState, StreamFormat, Update, UpdateStream,
 };
 
 mod bare_songs;
@@ -1014,6 +1014,65 @@ fn the_stream_asks_for_the_original_file_and_then_for_the_limit() {
         last_load_url(&calls).contains("maxBitRate=128")
     });
     assert!(!last_load_url(&calls).contains("format=raw"));
+}
+
+#[test]
+fn the_stream_asks_for_the_chosen_format() {
+    let transport = RecordingTransport::ok();
+    transport.route("getPlayQueue", &one_song_queue(320, 0));
+    let (mut harness, calls) = Harness::connected_recording(transport, &[], PlayerCaps::default());
+    harness.until("the restored queue", |h| h.queue.len() == 1);
+    for (format, expected) in [
+        (StreamFormat::Mp3, "format=mp3"),
+        (StreamFormat::Opus, "format=opus"),
+        (StreamFormat::ServerDefault, "format=raw"),
+    ] {
+        harness.core.send(Command::SetStreamFormat(format));
+        harness.core.send(Command::PlayIndex(0));
+        harness.until(expected, |_| last_load_url(&calls).contains(expected));
+        // A format without a limit sends no limit.
+        assert!(!last_load_url(&calls).contains("maxBitRate"));
+    }
+    // The server default with a limit sends the limit and no format.
+    harness
+        .core
+        .send(Command::SetStreamFormat(StreamFormat::ServerDefault));
+    harness.core.send(Command::SetMaxStreamBitRate(128));
+    harness.core.send(Command::PlayIndex(0));
+    harness.until("the limit without a format", |_| {
+        let url = last_load_url(&calls);
+        url.contains("maxBitRate=128") && !url.contains("format=")
+    });
+    // The format and the limit go together.
+    harness
+        .core
+        .send(Command::SetStreamFormat(StreamFormat::Opus));
+    harness.core.send(Command::SetMaxStreamBitRate(128));
+    harness.core.send(Command::PlayIndex(0));
+    harness.until("the format and the limit", |_| {
+        let url = last_load_url(&calls);
+        url.contains("format=opus") && url.contains("maxBitRate=128")
+    });
+}
+
+#[test]
+fn a_stream_of_a_chosen_format_starts_at_the_offset_without_a_limit() {
+    let transport = RecordingTransport::ok();
+    transport.route("getPlayQueue", &one_song_queue(320, 61_000));
+    transport.route("getOpenSubsonicExtensions", TRANSCODE_EXTENSIONS);
+    let (mut harness, calls) = Harness::connected_recording(
+        transport,
+        &[Command::SetStreamFormat(StreamFormat::Mp3)],
+        PlayerCaps::default(),
+    );
+    harness.until("the position", |h| h.player.position_ms == 61_000);
+    harness.core.send(Command::Resume);
+    harness.until("the load", |_| !last_load_url(&calls).is_empty());
+    let url = last_load_url(&calls);
+    assert!(
+        url.contains("timeOffset=61") && url.contains("format=mp3") && !url.contains("maxBitRate"),
+        "{url}"
+    );
 }
 
 #[test]

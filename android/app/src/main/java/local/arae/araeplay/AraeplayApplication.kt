@@ -22,6 +22,7 @@ import local.arae.araeplay.core.AppPaths
 import local.arae.araeplay.data.CoreSession
 import local.arae.araeplay.data.KeystoreSecretStore
 import local.arae.araeplay.data.SettingsRepository
+import local.arae.araeplay.data.toCore
 import local.arae.araeplay.network.createHttpClient
 import local.arae.araeplay.playback.CoreSessionPlayer
 import local.arae.araeplay.playback.ExoAudioPlayer
@@ -88,10 +89,11 @@ class AraeplayApplication : Application(), SingletonImageLoader.Factory {
         )
         core = CoreSession(paths, KeystoreSecretStore(noBackupFilesDir.resolve("secrets")), audio)
         settings = SettingsRepository(this)
-        // The core does not keep the maximum bit rate. The app sends the saved value at the start and at each change.
-        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
-            settings.settings.filterNotNull().map { it.maxBitRate }.distinctUntilChanged().collect { core.library.setMaxStreamBitRate(it) }
-        }
+        // The core does not keep the maximum bit rate and the format of the streams. The app sends the saved values at the start and at each change.
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val saved = settings.settings.filterNotNull()
+        scope.launch { saved.map { it.maxBitRate }.distinctUntilChanged().collect { core.library.setMaxStreamBitRate(it) } }
+        scope.launch { saved.map { it.transcodeFormat }.distinctUntilChanged().collect { core.library.setStreamFormat(it.toCore()) } }
     }
 
     /** The covers go through [httpClient], so the rule for plain HTTP applies to them. The cache has covers only. */

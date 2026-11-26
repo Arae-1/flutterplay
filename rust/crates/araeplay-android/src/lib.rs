@@ -12,6 +12,8 @@ mod theme;
 #[cfg(target_os = "android")]
 mod tls;
 
+use playback::StreamFormatView;
+
 uniffi::setup_scaffolding!();
 
 /// The version of the Rust core.
@@ -20,20 +22,60 @@ pub fn core_version() -> String {
     araeplay_core::VERSION.to_owned()
 }
 
-/// True when the server transcodes a song of `song_bit_rate` kilobits per second for the limit `max_bit_rate`.
-/// 0 means "no limit" or "not known". The core uses the same rule.
+/// True when the server transcodes a song for the limit `max_bit_rate` or for the format.
+/// `song_bit_rate` is in kilobits per second. 0 means "no limit" or "not known". The core uses the same rule.
+/// `song_suffix` is the file suffix of the song, for example "flac".
 #[uniffi::export]
-pub fn stream_is_transcoded(song_bit_rate: i32, max_bit_rate: i32) -> bool {
-    araeplay_core::is_transcoded(song_bit_rate, max_bit_rate)
+pub fn stream_is_transcoded(
+    song_bit_rate: i32,
+    max_bit_rate: i32,
+    song_suffix: String,
+    format: StreamFormatView,
+) -> bool {
+    araeplay_core::is_transcoded(song_bit_rate, max_bit_rate, &song_suffix, format.into())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::core_version;
+    use araeplay_core::StreamFormat;
+
+    use super::{StreamFormatView, core_version, stream_is_transcoded};
 
     #[test]
     fn the_core_version_is_the_version_of_the_workspace() {
         assert_eq!(core_version(), env!("CARGO_PKG_VERSION"));
         assert!(!core_version().is_empty());
+    }
+
+    #[test]
+    fn a_song_is_transcoded_for_the_limit_or_for_the_format() {
+        let default = StreamFormatView::ServerDefault;
+        assert!(!stream_is_transcoded(320, 0, "flac".into(), default));
+        assert!(stream_is_transcoded(320, 128, "flac".into(), default));
+        assert!(stream_is_transcoded(
+            0,
+            0,
+            "flac".into(),
+            StreamFormatView::Mp3
+        ));
+        assert!(!stream_is_transcoded(
+            0,
+            0,
+            "mp3".into(),
+            StreamFormatView::Mp3
+        ));
+    }
+
+    #[test]
+    fn the_views_of_the_format_map_to_the_formats_of_the_core() {
+        assert_eq!(
+            StreamFormat::from(StreamFormatView::ServerDefault),
+            StreamFormat::ServerDefault
+        );
+        assert_eq!(StreamFormat::from(StreamFormatView::Mp3), StreamFormat::Mp3);
+        assert_eq!(
+            StreamFormat::from(StreamFormatView::Opus),
+            StreamFormat::Opus
+        );
     }
 }

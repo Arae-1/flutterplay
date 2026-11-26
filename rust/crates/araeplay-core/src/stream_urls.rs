@@ -11,10 +11,57 @@ use crate::core::Shared;
 /// The values of the maximum stream bit rate that the user can set, in kilobits per second. 0 means no limit.
 pub(crate) const STREAM_BIT_RATES: [i32; 7] = [0, 64, 96, 128, 192, 256, 320];
 
+/// The format that the server transcodes the streams to.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum StreamFormat {
+    /// The address has no format. The server uses its own setting for the player.
+    #[default]
+    ServerDefault = 0,
+    Mp3 = 1,
+    Opus = 2,
+}
+
+impl StreamFormat {
+    /// The value of the parameter `format` of the stream address. It is empty for the server default.
+    pub fn parameter(self) -> &'static str {
+        match self {
+            Self::ServerDefault => "",
+            Self::Mp3 => "mp3",
+            Self::Opus => "opus",
+        }
+    }
+
+    pub(crate) fn from_u8(value: u8) -> Self {
+        match value {
+            1 => Self::Mp3,
+            2 => Self::Opus,
+            _ => Self::ServerDefault,
+        }
+    }
+}
+
 /// True when the server transcodes a song for the limit: the limit is set and the bit rate of the song is above it.
 /// A song without a bit rate counts as a song that the server sends as it is.
-pub fn is_transcoded(song_bit_rate: i32, max_bit_rate: i32) -> bool {
+pub fn is_transcoded_for_limit(song_bit_rate: i32, max_bit_rate: i32) -> bool {
     max_bit_rate > 0 && song_bit_rate > max_bit_rate
+}
+
+/// True when the server transcodes a song for the format: a format is set and the file of the song has another format.
+/// A song without a file suffix counts as a song of another format.
+pub fn is_transcoded_for_format(song_suffix: &str, format: StreamFormat) -> bool {
+    format != StreamFormat::ServerDefault && !song_suffix.eq_ignore_ascii_case(format.parameter())
+}
+
+/// True when the server transcodes a song for the limit or for the format.
+pub fn is_transcoded(
+    song_bit_rate: i32,
+    max_bit_rate: i32,
+    song_suffix: &str,
+    format: StreamFormat,
+) -> bool {
+    is_transcoded_for_limit(song_bit_rate, max_bit_rate)
+        || is_transcoded_for_format(song_suffix, format)
 }
 
 /// Return the address of a radio station in its normal form. Return an empty text when it is no http or https address with a host.
@@ -100,15 +147,17 @@ impl Shared {
             return normalized_http_url(&song.stream_url);
         }
         let max_bit_rate = self.max_bit_rate.load(Ordering::Relaxed);
+        let format = self.stream_format();
         server
             .subsonic
-            .stream_url(&song.id, max_bit_rate, 0, "")
+            .stream_url(&song.id, max_bit_rate, 0, format.parameter())
             .map(String::from)
             .unwrap_or_default()
     }
 
     /// Return the address of a stream that starts `offset_seconds` into the song. Return an empty text when the song needs no such stream.
-    /// A stream that the server sends as it is can seek by bytes. The server transcodes a song when its bit rate is above the limit.
+    /// A stream that the server sends as it is can seek by bytes. The server transcodes a song when its bit rate is above the limit
+    /// or when its file has another format than the chosen format.
     /// A song without a bit rate counts as a song that the server sends as it is.
     /// An offset on such a stream would start the song at the wrong place. The exception is a song of a group.
     pub(crate) fn seek_url(&self, song: &Song, offset_seconds: i32) -> String {
@@ -117,23 +166,25 @@ impl Shared {
             return String::new();
         };
         let max_bit_rate = self.max_bit_rate.load(Ordering::Relaxed);
+        let format = self.stream_format();
         // The songs of a group have no bit rate. So in a group, the player decides.
         // The controller asks for the stream with an offset only when the player cannot seek.
         // The server sends a stream that it does not transcode, with the ability to seek.
         let unknown_rate_is_fine = song.bit_rate <= 0 && self.in_group.load(Ordering::Relaxed);
+        let limit_transcodes = max_bit_rate > 0
+            && (is_transcoded_for_limit(song.bit_rate, max_bit_rate) || unknown_rate_is_fine);
         if server
             .offline
             .as_ref()
             .is_some_and(|mode| mode.is_offline())
             || !server.subsonic.capabilities().transcode_offset
-            || max_bit_rate <= 0
-            || (song.bit_rate <= max_bit_rate && !unknown_rate_is_fine)
+            || !(limit_transcodes || is_transcoded_for_format(&song.suffix, format))
         {
             return String::new();
         }
         server
             .subsonic
-            .stream_url(&song.id, max_bit_rate, offset_seconds, "")
+            .stream_url(&song.id, max_bit_rate, offset_seconds, format.parameter())
             .map(String::from)
             .unwrap_or_default()
     }
@@ -141,14 +192,42 @@ impl Shared {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_transcoded, normalized_http_url};
+    use super::{StreamFormat, is_transcoded, is_transcoded_for_format, normalized_http_url};
 
     #[test]
     fn a_song_is_transcoded_only_above_a_limit() {
-        assert!(!is_transcoded(320, 0));
-        assert!(!is_transcoded(128, 128));
-        assert!(is_transcoded(129, 128));
-        assert!(!is_transcoded(0, 128));
+        let default = StreamFormat::ServerDefault;
+        assert!(!is_transcoded(320, 0, "flac", default));
+        assert!(!is_transcoded(128, 128, "flac", default));
+        assert!(is_transcoded(129, 128, "flac", default));
+        assert!(!is_transcoded(0, 128, "flac", default));
+    }
+
+    #[test]
+    fn a_song_is_transcoded_for_a_format_that_its_file_does_not_have() {
+        assert!(is_transcoded(0, 0, "flac", StreamFormat::Mp3));
+        assert!(is_transcoded(0, 0, "mp3", StreamFormat::Opus));
+        assert!(is_transcoded(0, 0, "", StreamFormat::Opus));
+        assert!(!is_transcoded_for_format("MP3", StreamFormat::Mp3));
+        assert!(!is_transcoded_for_format("opus", StreamFormat::Opus));
+        assert!(!is_transcoded_for_format(
+            "flac",
+            StreamFormat::ServerDefault
+        ));
+    }
+
+    #[test]
+    fn the_format_has_the_value_of_the_address_parameter() {
+        assert_eq!(StreamFormat::ServerDefault.parameter(), "");
+        assert_eq!(StreamFormat::Mp3.parameter(), "mp3");
+        assert_eq!(StreamFormat::Opus.parameter(), "opus");
+        for format in [
+            StreamFormat::ServerDefault,
+            StreamFormat::Mp3,
+            StreamFormat::Opus,
+        ] {
+            assert_eq!(StreamFormat::from_u8(format as u8), format);
+        }
     }
 
     #[test]

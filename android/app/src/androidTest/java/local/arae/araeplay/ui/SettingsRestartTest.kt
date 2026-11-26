@@ -16,6 +16,7 @@ import local.arae.araeplay.AraeplayApplication
 import local.arae.araeplay.MainActivity
 import local.arae.araeplay.data.ColorSourceKind
 import local.arae.araeplay.data.FakeServerSession
+import local.arae.araeplay.data.TranscodeFormat
 import local.arae.araeplay.navigation.Tab
 import local.arae.araeplay.ui.home.Tile
 import local.arae.araeplay.ui.settings.swatchTag
@@ -84,10 +85,14 @@ class SettingsRestartTest {
         click("Appearance")
         clickTag("mode-Dark")
         clickTag(swatchTag(4))
+        back()
+        click("Playback")
+        click("Opus")
         compose.waitUntil(WAIT_MS) {
             val saved = settings
             saved.homeColumns == 4 && Tile.Artists !in saved.shownTiles && Tab.Playlists in saved.barTabs && Tab.Queue !in saved.barTabs &&
-                !saved.progressFill && saved.themeMode == ThemeMode.Dark && saved.colorSource == ColorSourceKind.Seed
+                !saved.progressFill && saved.themeMode == ThemeMode.Dark && saved.colorSource == ColorSourceKind.Seed &&
+                saved.transcodeFormat == TranscodeFormat.Opus
         }
     }
 
@@ -106,6 +111,7 @@ class SettingsRestartTest {
             assertEquals(ThemeMode.Dark, saved.themeMode)
             assertEquals(ColorSourceKind.Seed, saved.colorSource)
             assertEquals(SeedPresets.all[4], saved.seedArgb)
+            assertEquals(TranscodeFormat.Opus, saved.transcodeFormat)
             // The screens use the saved values: no tile "Artists", four columns, and the bar has Playlists and no Queue.
             assertFalse(shown("Artists"))
             val albumsX = compose.onNodeWithText("Albums").fetchSemanticsNode().positionInRoot.x

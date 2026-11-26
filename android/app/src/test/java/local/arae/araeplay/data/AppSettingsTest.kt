@@ -21,6 +21,7 @@ class AppSettingsTest {
         assertEquals(HomeSection.entries, settings.shownSections)
         assertEquals(3, settings.homeColumns)
         assertEquals(0, settings.maxBitRate)
+        assertEquals(TranscodeFormat.ServerDefault, settings.transcodeFormat)
     }
 
     @Test
@@ -37,6 +38,7 @@ class AppSettingsTest {
             progressFill = false,
             chips = ChipSettings(format = false, sleep = false),
             maxBitRate = 128,
+            transcodeFormat = TranscodeFormat.Opus,
             cacheLimitMib = 512,
             notificationAsked = true,
         )
@@ -50,8 +52,10 @@ class AppSettingsTest {
         val preferences = mutablePreferencesOf(
             stringPreferencesKey("theme_mode") to "Purple",
             stringPreferencesKey("bar_tabs") to "Nothing:1,Home:0",
+            stringPreferencesKey("transcode_format") to "Flac",
         )
         val settings = SettingsKeys.read(preferences)
+        assertEquals(TranscodeFormat.ServerDefault, settings.transcodeFormat)
         assertEquals(ThemeMode.System, settings.themeMode)
         // The unknown name goes. Home is off. The tabs that the text does not name follow in the default order.
         assertEquals(Tab.Home, settings.tabs.first().item)

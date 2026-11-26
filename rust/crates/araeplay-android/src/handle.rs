@@ -17,7 +17,8 @@ use crate::library::{
     page_request,
 };
 use crate::playback::{
-    MarkKind, PlayerView, QueueChange, RepeatView, SleepModeView, SleepView, StreamView,
+    MarkKind, PlayerView, QueueChange, RepeatView, SleepModeView, SleepView, StreamFormatView,
+    StreamView,
 };
 use crate::player::{AudioBridge, ForeignAudioPlayer};
 use crate::secrets::{ForeignSecretStore, SecretBridge};
@@ -181,6 +182,13 @@ impl CoreHandle {
     /// The core does not keep the value: the app sets it at each start.
     pub fn set_max_stream_bit_rate(&self, kbps: i32) {
         self.core.send(Command::SetMaxStreamBitRate(kbps));
+    }
+
+    /// Set the format that the server transcodes the streams to. The next stream address of the player has the format.
+    /// `ServerDefault` adds no format to the address. The server transcodes a song of another format.
+    /// The core does not keep the value: the app sets it at each start.
+    pub fn set_stream_format(&self, format: StreamFormatView) {
+        self.core.send(Command::SetStreamFormat(format.into()));
     }
 
     /// True when the app may send a request to the address. An https address is always allowed.

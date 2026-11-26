@@ -4,6 +4,7 @@
 
 use araeplay_core::{
     ListDiff, PlayerError, PlayerErrorCode, PlayerState, SleepTimerMode, SleepTimerState,
+    StreamFormat,
 };
 use araeplay_queue::{QueueEntry, RepeatMode};
 use araeplay_types::{ItemKind, Song};
@@ -34,6 +35,24 @@ impl From<RepeatView> for RepeatMode {
             RepeatView::Off => Self::Off,
             RepeatView::All => Self::All,
             RepeatView::One => Self::One,
+        }
+    }
+}
+
+/// The format that the server transcodes the streams to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum StreamFormatView {
+    ServerDefault,
+    Mp3,
+    Opus,
+}
+
+impl From<StreamFormatView> for StreamFormat {
+    fn from(view: StreamFormatView) -> Self {
+        match view {
+            StreamFormatView::ServerDefault => Self::ServerDefault,
+            StreamFormatView::Mp3 => Self::Mp3,
+            StreamFormatView::Opus => Self::Opus,
         }
     }
 }

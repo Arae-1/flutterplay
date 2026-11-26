@@ -18,6 +18,9 @@ import local.arae.araeplay.ui.theme.ThemeMode
 /** The kind of colour source that the user chose. The seed colour is in [AppSettings.seedArgb]. */
 enum class ColorSourceKind { Wallpaper, Seed, AlbumArt }
 
+/** The format that the server transcodes the streams to. The core adds it to the address of each stream. */
+enum class TranscodeFormat { ServerDefault, Mp3, Opus }
+
 /** An item of a list that the user orders and switches on and off. */
 data class Choice<T>(val item: T, val on: Boolean)
 
@@ -47,6 +50,7 @@ data class AppSettings(
     val chips: ChipSettings = ChipSettings(),
     /** The maximum bit rate of the streams in kilobits per second. 0 means the original file. */
     val maxBitRate: Int = 0,
+    val transcodeFormat: TranscodeFormat = TranscodeFormat.ServerDefault,
     val cacheLimitMib: Int = DEFAULT_CACHE_MIB,
     /** The app asked for the permission to show notifications. */
     val notificationAsked: Boolean = false,
@@ -118,6 +122,7 @@ internal object SettingsKeys {
     private val chipSpeed = booleanPreferencesKey("chip_speed")
     private val chipSleep = booleanPreferencesKey("chip_sleep")
     private val maxBitRate = intPreferencesKey("max_bit_rate")
+    private val transcodeFormat = stringPreferencesKey("transcode_format")
     private val cacheLimit = intPreferencesKey("cache_limit_mib")
     private val notificationAsked = booleanPreferencesKey("notification_asked")
 
@@ -140,6 +145,7 @@ internal object SettingsKeys {
                 sleep = preferences[chipSleep] ?: true,
             ),
             maxBitRate = preferences[maxBitRate]?.takeIf { it in AppSettings.BIT_RATE_CHOICES } ?: defaults.maxBitRate,
+            transcodeFormat = preferences[transcodeFormat].toEnum(defaults.transcodeFormat),
             cacheLimitMib = preferences[cacheLimit]?.takeIf { it in AppSettings.CACHE_CHOICES_MIB } ?: defaults.cacheLimitMib,
             notificationAsked = preferences[notificationAsked] ?: defaults.notificationAsked,
         )
@@ -160,6 +166,7 @@ internal object SettingsKeys {
         preferences[chipSpeed] = settings.chips.speed
         preferences[chipSleep] = settings.chips.sleep
         preferences[maxBitRate] = settings.maxBitRate
+        preferences[transcodeFormat] = settings.transcodeFormat.name
         preferences[cacheLimit] = settings.cacheLimitMib
         preferences[notificationAsked] = settings.notificationAsked
     }

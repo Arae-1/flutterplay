@@ -27,6 +27,7 @@ import local.arae.araeplay.MainActivity
 import local.arae.araeplay.core.PhaseView
 import local.arae.araeplay.data.ColorSourceKind
 import local.arae.araeplay.data.FakeServerSession
+import local.arae.araeplay.data.TranscodeFormat
 import local.arae.araeplay.navigation.Tab
 import local.arae.araeplay.ui.home.Tile
 import local.arae.araeplay.ui.player.PILL_TAG
@@ -197,6 +198,33 @@ class SettingsTest {
         clickDescription("Pause")
         compose.onNodeWithTag(PILL_TAG).performTouchInput { click(percentOffset(0.35f, 0.5f)) }
         waitUntil { compose.onAllNodes(hasText("(transcoded)", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun theChosenFormatGoesToTheServerAndGivesTheTranscodedChip() {
+        openSettingsPage("Playback")
+        waitForText("Transcode format")
+        compose.onAllNodesWithText("MP3")[0].performScrollTo().performClick()
+        waitUntil { settings.transcodeFormat == TranscodeFormat.Mp3 }
+        backToHome()
+        core.library.playSongs(listOf("s0-0-0"), 0u)
+        waitUntil { "mp3" in FakeServerSession.streamFormats() }
+        waitUntil { core.player.value?.playing == true }
+        clickDescription("Pause")
+        compose.onNodeWithTag(PILL_TAG).performTouchInput { click(percentOffset(0.35f, 0.5f)) }
+        waitUntil { compose.onAllNodes(hasText("MP3", substring = true) and hasText("(transcoded)", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun theServerDefaultAsksForTheOriginalFileWithoutALimitAndForNoFormatWithALimit() {
+        core.library.playSongs(listOf("s0-0-0"), 0u)
+        waitUntil { FakeServerSession.streamFormats().isNotEmpty() }
+        assertEquals(listOf("raw"), FakeServerSession.streamFormats().distinct())
+        runBlocking { app.settings.update { it.copy(maxBitRate = 128) }.join() }
+        FakeServerSession.control("""{"clearStreamCalls":true}""")
+        core.library.playSongs(listOf("s0-0-1"), 0u)
+        waitUntil { FakeServerSession.streamFormats().isNotEmpty() }
+        assertEquals(listOf(""), FakeServerSession.streamFormats().distinct())
     }
 
     @Test

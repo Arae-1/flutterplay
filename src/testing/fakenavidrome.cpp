@@ -711,6 +711,15 @@ QJsonObject FakeNavidrome::controlStateJson() const
         });
     }
 
+    QJsonArray streamCallArray;
+    for (const StreamCall &call : streamCalls) {
+        streamCallArray.append(QJsonObject{
+            {QStringLiteral("songId"), call.songId},
+            {QStringLiteral("format"), call.format},
+            {QStringLiteral("maxBitRate"), call.maxBitRate},
+        });
+    }
+
     QJsonObject ratingsObject;
     for (auto it = ratings.cbegin(); it != ratings.cend(); ++it) {
         ratingsObject.insert(it.key(), it.value());
@@ -743,6 +752,7 @@ QJsonObject FakeNavidrome::controlStateJson() const
     return QJsonObject{
         {QStringLiteral("hits"), hitsObject},
         {QStringLiteral("scrobbles"), scrobbleArray},
+        {QStringLiteral("streamCalls"), streamCallArray},
         {QStringLiteral("annotationCalls"), stringArray(annotationCalls)},
         {QStringLiteral("playQueue"), queueObject},
         {QStringLiteral("playQueueSaves"), playQueueSaves},
@@ -887,6 +897,9 @@ MockResponse FakeNavidrome::handleControl(const MockRequest &request)
         }
         if (body.value(QStringLiteral("clearScrobbles")).toBool()) {
             scrobbles.clear();
+        }
+        if (body.value(QStringLiteral("clearStreamCalls")).toBool()) {
+            streamCalls.clear();
         }
         if (body.value(QStringLiteral("clearAnnotationCalls")).toBool()) {
             annotationCalls.clear();
@@ -1583,6 +1596,11 @@ MockResponse FakeNavidrome::handleSubsonic(const MockRequest &request)
         return handleSongStream(request);
     }
     if (endpoint == QLatin1String("stream")) {
+        StreamCall call;
+        call.songId = request.query.queryItemValue(QStringLiteral("id"));
+        call.format = request.query.queryItemValue(QStringLiteral("format"));
+        call.maxBitRate = request.query.queryItemValue(QStringLiteral("maxBitRate")).toInt();
+        streamCalls.append(call);
         if (streamData.isEmpty()) {
             return errorDocument(request, 70, QStringLiteral("Media file not found"));
         }
