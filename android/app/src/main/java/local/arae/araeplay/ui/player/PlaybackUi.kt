@@ -55,6 +55,11 @@ class PlaybackActions(
 
     fun playSongs(songIds: List<String>, start: Int) = beforePlayback { core.library.playSongs(songIds, start.toUInt()) }
 
+    /** Replace the queue with the song and the songs that the server gives as similar songs. The core sends a message when it cannot. */
+    fun playSimilar(songId: String) {
+        beforePlayback { core.playSimilar(songId) }
+    }
+
     fun playNext(songIds: List<String>) = core.library.queuePlayNext(songIds)
 
     fun addToQueue(songIds: List<String>) = core.library.queueAppend(songIds)

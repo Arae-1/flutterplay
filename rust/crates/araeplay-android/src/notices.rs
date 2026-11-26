@@ -61,11 +61,15 @@ pub enum NoticeView {
     RedownloadFailed,
     /// A probe of the server that the user started ("Go online") got no answer.
     GoOnlineFailed,
+    /// The server has no song that is like the song of "Play similar". The queue did not change.
+    NoSimilarSongs,
+    /// The server did not answer the request of "Play similar", or it refused. The queue did not change.
+    SimilarFailed,
 }
 
 /// The message for an update of the core, or `None` when the update is no message.
 ///
-/// The updates of the features that the app does not have stay out: bookmarks, radio stations, similar songs, groups,
+/// The updates of the features that the app does not have stay out: bookmarks, radio stations, groups,
 /// and the choice of the folder of the offline files. The app has no command that can cause them.
 /// A feature that adds such a command shall add its message here.
 pub fn notice_of_update(update: &Update) -> Option<NoticeView> {
@@ -89,6 +93,7 @@ pub fn notice_of_update(update: &Update) -> Option<NoticeView> {
         }
         Update::Notice(notice) => notice_of_code(notice),
         Update::GoOnlineFailed(_) => Some(NoticeView::GoOnlineFailed),
+        Update::SimilarSongsFailed(_) => Some(NoticeView::SimilarFailed),
         _ => None,
     }
 }
@@ -108,7 +113,11 @@ fn notice_of_code(notice: &Notice) -> Option<NoticeView> {
             count: notice.detail.parse().unwrap_or(0),
         }),
         NoticeCode::NoSongCanPlay => Some(NoticeView::NoSongCanPlay),
-        NoticeCode::OfflineNotPossible => Some(NoticeView::OfflineNotPossible),
+        // "Play similar" needs the server, so the offline message is the right one.
+        NoticeCode::OfflineNotPossible | NoticeCode::SimilarOffline => {
+            Some(NoticeView::OfflineNotPossible)
+        }
+        NoticeCode::NoSimilarSongs => Some(NoticeView::NoSimilarSongs),
         NoticeCode::RedownloadQueued => Some(NoticeView::RedownloadQueued {
             count: notice.detail.parse().unwrap_or(0),
         }),
@@ -125,9 +134,7 @@ fn notice_of_code(notice: &Notice) -> Option<NoticeView> {
         | NoticeCode::RadioStationUpdated
         | NoticeCode::RadioStationDeleted
         | NoticeCode::NotAvailableInGroup
-        | NoticeCode::HostControlsGroup
-        | NoticeCode::NoSimilarSongs
-        | NoticeCode::SimilarOffline => None,
+        | NoticeCode::HostControlsGroup => None,
     }
 }
 
@@ -234,6 +241,26 @@ mod tests {
             notice_of_update(&notice(NoticeCode::FolderChoiceNeeded, "")),
             None
         );
+    }
+
+    #[test]
+    fn the_notices_of_play_similar_reach_the_ui() {
+        let notice = |code| {
+            Update::Notice(Notice {
+                code,
+                detail: String::new(),
+            })
+        };
+        assert_eq!(
+            notice_of_update(&notice(NoticeCode::NoSimilarSongs)),
+            Some(NoticeView::NoSimilarSongs)
+        );
+        assert_eq!(
+            notice_of_update(&notice(NoticeCode::SimilarOffline)),
+            Some(NoticeView::OfflineNotPossible)
+        );
+        let failed = Update::SimilarSongsFailed(failure(ErrorCode::Api(ErrorKind::Network)));
+        assert_eq!(notice_of_update(&failed), Some(NoticeView::SimilarFailed));
     }
 
     #[test]

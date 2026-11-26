@@ -21,7 +21,11 @@ import local.arae.araeplay.data.FakeServerSession
 import local.arae.araeplay.ui.settings.DownloadSettingsTags
 import local.arae.araeplay.ui.settings.LyricsSettingsTags
 import local.arae.araeplay.ui.settings.ReplayGainTags
+import local.arae.araeplay.data.PlayModeSettings
 import local.arae.araeplay.data.ReplayGainMode
+import local.arae.araeplay.data.ShuffleStyle
+import local.arae.araeplay.core.ShuffleStyleView
+import local.arae.araeplay.ui.settings.PlayModeSettingsTags
 import local.arae.araeplay.data.TranscodeFormat
 import local.arae.araeplay.navigation.Tab
 import local.arae.araeplay.ui.home.Tile
@@ -100,6 +104,12 @@ class SettingsRestartTest {
         clickTag(ReplayGainTags.Mode)
         click("Album")
         clickTag(LyricsSettingsTags.Lrclib)
+        clickTag(PlayModeSettingsTags.ShuffleStyle)
+        click("Random albums")
+        clickTag(PlayModeSettingsTags.RepeatCount)
+        click("5 times")
+        clickTag(PlayModeSettingsTags.AutoContinue)
+        clickTag(PlayModeSettingsTags.PitchCorrection)
         back()
         click("Downloads")
         clickTag(DownloadSettingsTags.Format)
@@ -113,6 +123,7 @@ class SettingsRestartTest {
                 !saved.progressFill && saved.themeMode == ThemeMode.Dark && saved.colorSource == ColorSourceKind.Seed &&
                 saved.wifi.format == TranscodeFormat.Opus && saved.mobile.maxBitRate == 96 &&
                 saved.replayGain.mode == ReplayGainMode.Album && saved.lookupOnLrclib &&
+                saved.playModes == PlayModeSettings(ShuffleStyle.ByAlbum, repeatCount = 5, autoContinue = true, pitchCorrection = false) &&
                 saved.downloadFormat == DownloadFormat.Opus && saved.downloadBitRate == 128 && saved.manualOffline
         }
     }
@@ -136,6 +147,13 @@ class SettingsRestartTest {
             assertEquals(96, saved.mobile.maxBitRate)
             assertEquals(ReplayGainMode.Album, saved.replayGain.mode)
             assertTrue(saved.lookupOnLrclib)
+            assertEquals(PlayModeSettings(ShuffleStyle.ByAlbum, repeatCount = 5, autoContinue = true, pitchCorrection = false), saved.playModes)
+            // The core does not keep the modes: the app sends them at the start of the new process.
+            compose.waitUntil(WAIT_MS) {
+                app.core.player.value?.let {
+                    it.shuffleStyle == ShuffleStyleView.BY_ALBUM && it.repeatCount == 5 && it.autoContinue && !it.pitchCorrection
+                } == true
+            }
             assertEquals(DownloadFormat.Opus, saved.downloadFormat)
             assertEquals(128, saved.downloadBitRate)
             // The manual offline mode comes back in the new process: the core does not store it, the app sends it at the start.

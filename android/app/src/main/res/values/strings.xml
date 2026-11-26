@@ -28,6 +28,7 @@
     <string name="player_sleep_off">Sleep off</string>
     <string name="player_sleep_on">Sleep %s</string>
     <string name="player_sleep_end_song">End of song</string>
+    <string name="player_sleep_end_album">End of album</string>
     <string name="player_sleep_end_queue">End of queue</string>
     <string name="player_sleep_cancel">Sleep off</string>
     <string name="player_sleep_minutes">%d minutes</string>
@@ -237,7 +238,7 @@
     <string name="settings_home_grid">Home grid</string>
     <string name="settings_home_grid_summary">Shortcut tiles and sections</string>
     <string name="settings_playback">Playback</string>
-    <string name="settings_playback_summary">Streaming quality, ReplayGain, lyrics</string>
+    <string name="settings_playback_summary">Streaming quality, ReplayGain, lyrics, play modes</string>
     <string name="settings_data">Data and storage</string>
     <string name="settings_data_summary">Covers, audio</string>
     <string name="settings_server">Server</string>
@@ -375,4 +376,26 @@
     <string name="settings_gain_db">%1$s dB</string>
     <string name="settings_lyrics">Lyrics</string>
     <string name="settings_lyrics_lrclib">Look up on lrclib.net</string>
+    <string name="mode_shuffle_style">Shuffle style</string>
+    <string name="mode_shuffle_random">Random songs</string>
+    <string name="mode_shuffle_albums">Random albums</string>
+    <string name="mode_shuffle_weighted">Weighted</string>
+    <string name="mode_repeat_count">Repeat count</string>
+    <plurals name="mode_repeat_times">
+        <item quantity="one">%d time</item>
+        <item quantity="other">%d times</item>
+    </plurals>
+    <string name="mode_stop_after_song">Stop after song</string>
+    <string name="mode_auto_continue">Add similar at end</string>
+    <string name="mode_play_similar">Play similar</string>
+    <string name="mode_pitch_correction">Pitch correction</string>
+    <string name="mode_sheet_title">Play modes</string>
+    <string name="mode_queue_button">Modes</string>
+    <string name="mode_chip_repeat">Repeat %dx</string>
+    <string name="mode_chip_shuffle_albums">Albums shuffle</string>
+    <string name="mode_chip_shuffle_weighted">Weighted shuffle</string>
+    <string name="repeat_one_times">One, %s</string>
+    <string name="settings_play_modes">Play modes</string>
+    <string name="notice_no_similar_songs">No similar songs</string>
+    <string name="notice_similar_failed">Similar songs did not load.</string>
 </resources>

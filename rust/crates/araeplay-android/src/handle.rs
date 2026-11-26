@@ -21,8 +21,8 @@ use crate::lyrics::{LyricsView, request_of};
 use crate::notices::notice_of_update;
 use crate::offline::{DownloadsView, OfflineView, PinKindView, PinRow, SongStateRow};
 use crate::playback::{
-    MarkKind, PlayerView, QueueChange, RepeatView, SleepModeView, SleepView, StreamFormatView,
-    StreamView,
+    MarkKind, PlayerView, QueueChange, RepeatView, ShuffleStyleView, SleepModeView, SleepView,
+    StreamFormatView, StreamView,
 };
 use crate::player::{AudioBridge, ForeignAudioPlayer};
 use crate::replaygain::{ReplayGainModeView, settings_of};
@@ -330,6 +330,49 @@ impl CoreHandle {
 
     pub fn set_speed(&self, speed: f64) {
         self.core.send(Command::SetSpeed(speed));
+    }
+
+    /// Set the way that the shuffle puts the songs in order. With the shuffle on, the play order changes at once.
+    /// The core does not keep the style: the app sets it at each start.
+    pub fn set_shuffle_style(&self, style: ShuffleStyleView) {
+        self.core.send(Command::SetShuffleStyle(style.into()));
+    }
+
+    /// Set how many times the repeat mode "One" plays the song again. The core limits the value to 1 up to 10.
+    /// The core does not keep the count: the app sets it at each start.
+    pub fn set_repeat_count(&self, count: i32) {
+        self.core.send(Command::SetRepeatCount(count));
+    }
+
+    /// Stop the playback when the current song ends. The core clears the flag when the playback stops.
+    pub fn set_stop_after_current(&self, stop: bool) {
+        self.core.send(Command::SetStopAfterCurrent(stop));
+    }
+
+    /// When the queue ends, let the core add similar songs and go on. The core does not keep the flag: the app sets it at each start.
+    pub fn set_auto_continue(&self, auto_continue: bool) {
+        self.core.send(Command::SetAutoContinue(auto_continue));
+    }
+
+    /// Set the pitch correction. On: the pitch stays the same when the speed changes. The core does not keep it: the app sets it at each start.
+    pub fn set_pitch_correction(&self, enabled: bool) {
+        self.core.send(Command::SetPitchCorrection(enabled));
+    }
+
+    /// Replace the queue with the song and the songs that the server gives as similar songs, and play the first.
+    /// The song is the first song of the queue. The queue stays as it is when the server has no similar song or refuses the request:
+    /// the core sends a message. In offline mode the core sends a message too.
+    pub async fn play_similar(&self, song_id: String) {
+        let seed = self
+            .core
+            .song_details(vec![song_id.clone()])
+            .await
+            .ok()
+            .and_then(|details| details.found.into_iter().next());
+        self.core.send(Command::PlaySimilar {
+            id: song_id,
+            seed: seed.map(Box::new),
+        });
     }
 
     /// Start the sleep timer for a time in minutes, or for the end of the song, the album, or the queue.

@@ -1044,6 +1044,10 @@ impl AudioPlayer for SharedPlayer {
         self.inner.set_gain(gain_db);
     }
 
+    fn set_pitch_correction(&self, enabled: bool) {
+        self.inner.set_pitch_correction(enabled);
+    }
+
     fn can_seek_to(&self, position_ms: u64) -> bool {
         self.inner.can_seek_to(position_ms)
     }

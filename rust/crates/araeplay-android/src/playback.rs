@@ -6,7 +6,7 @@ use araeplay_core::{
     ListDiff, PlayerError, PlayerErrorCode, PlayerState, SleepTimerMode, SleepTimerState,
     StreamFormat,
 };
-use araeplay_queue::{QueueEntry, RepeatMode};
+use araeplay_queue::{QueueEntry, RepeatMode, ShuffleStyle};
 use araeplay_types::{ItemKind, Song};
 
 use crate::library::SongRow;
@@ -35,6 +35,37 @@ impl From<RepeatView> for RepeatMode {
             RepeatView::Off => Self::Off,
             RepeatView::All => Self::All,
             RepeatView::One => Self::One,
+        }
+    }
+}
+
+/// The way that the shuffle puts the songs in order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ShuffleStyleView {
+    /// Every song has the same chance.
+    Random,
+    /// The albums come in random order. The songs of an album keep the album order.
+    ByAlbum,
+    /// A song with a higher rating, and a song that played less, comes earlier on average.
+    Weighted,
+}
+
+impl From<ShuffleStyle> for ShuffleStyleView {
+    fn from(style: ShuffleStyle) -> Self {
+        match style {
+            ShuffleStyle::Random => Self::Random,
+            ShuffleStyle::ByAlbum => Self::ByAlbum,
+            ShuffleStyle::Weighted => Self::Weighted,
+        }
+    }
+}
+
+impl From<ShuffleStyleView> for ShuffleStyle {
+    fn from(view: ShuffleStyleView) -> Self {
+        match view {
+            ShuffleStyleView::Random => Self::Random,
+            ShuffleStyleView::ByAlbum => Self::ByAlbum,
+            ShuffleStyleView::Weighted => Self::Weighted,
         }
     }
 }
@@ -121,6 +152,15 @@ pub struct PlayerView {
     pub has_next: bool,
     pub shuffle: bool,
     pub repeat: RepeatView,
+    pub shuffle_style: ShuffleStyleView,
+    /// How many times the repeat mode "One" plays the song again. From 1 to 10.
+    pub repeat_count: i32,
+    /// The playback stops when the current song ends. The sleep timer mode "end of song" sets the same flag.
+    pub stop_after_current: bool,
+    /// When the queue ends, the core adds similar songs and goes on.
+    pub auto_continue: bool,
+    /// On: the pitch stays the same when the speed changes.
+    pub pitch_correction: bool,
     pub error: Option<PlayerFailure>,
 }
 
@@ -140,6 +180,11 @@ impl From<&PlayerState> for PlayerView {
             has_next: state.has_next,
             shuffle: state.shuffle,
             repeat: state.repeat.into(),
+            shuffle_style: state.shuffle_style.into(),
+            repeat_count: state.repeat_count,
+            stop_after_current: state.stop_after_current,
+            auto_continue: state.auto_continue,
+            pitch_correction: state.pitch_correction,
             error: state.error.as_ref().map(PlayerFailure::from),
         }
     }
@@ -329,6 +374,17 @@ mod tests {
     }
 
     #[test]
+    fn the_views_of_the_shuffle_style_map_to_the_styles_of_the_core() {
+        for style in [
+            ShuffleStyle::Random,
+            ShuffleStyle::ByAlbum,
+            ShuffleStyle::Weighted,
+        ] {
+            assert_eq!(ShuffleStyle::from(ShuffleStyleView::from(style)), style);
+        }
+    }
+
+    #[test]
     fn each_diff_of_the_queue_has_a_change() {
         let reset = QueueChange::from(ListDiff::Reset(vec![entry(1, "A"), entry(2, "B")]));
         assert!(matches!(&reset, QueueChange::Reset { rows } if rows.len() == 2));
@@ -375,5 +431,18 @@ mod tests {
             view.error.map(|error| error.kind),
             Some(PlayerFailureKind::NoPlayableStream)
         );
+        // The other modes keep the values of the core.
+        let state = PlayerState {
+            shuffle_style: ShuffleStyle::Weighted,
+            repeat_count: 4,
+            stop_after_current: true,
+            auto_continue: true,
+            pitch_correction: false,
+            ..PlayerState::default()
+        };
+        let view = PlayerView::from(&state);
+        assert_eq!(view.shuffle_style, ShuffleStyleView::Weighted);
+        assert_eq!(view.repeat_count, 4);
+        assert!(view.stop_after_current && view.auto_continue && !view.pitch_correction);
     }
 }

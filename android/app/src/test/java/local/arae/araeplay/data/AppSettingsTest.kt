@@ -32,6 +32,7 @@ class AppSettingsTest {
         assertEquals(512, settings.audioCacheLimitMib)
         assertEquals(ReplayGainSettings(ReplayGainMode.Off, 0f, 0f, true), settings.replayGain)
         assertEquals(false, settings.lookupOnLrclib)
+        assertEquals(PlayModeSettings(ShuffleStyle.Random, 1, autoContinue = false, pitchCorrection = true), settings.playModes)
     }
 
     @Test
@@ -74,10 +75,26 @@ class AppSettingsTest {
             manualOffline = true,
             replayGain = ReplayGainSettings(ReplayGainMode.Album, preampDb = 3.5f, fallbackDb = -2f, preventClipping = false),
             lookupOnLrclib = true,
+            playModes = PlayModeSettings(ShuffleStyle.Weighted, repeatCount = 5, autoContinue = true, pitchCorrection = false),
         )
         val preferences = mutablePreferencesOf()
         SettingsKeys.write(preferences, changed)
         assertEquals(changed, SettingsKeys.read(preferences))
+    }
+
+    @Test
+    fun aPlayModeThatIsNotValidGivesTheDefault() {
+        val preferences = mutablePreferencesOf(
+            stringPreferencesKey("shuffle_style") to "Chaos",
+            intPreferencesKey("repeat_count") to 4,
+        )
+        assertEquals(PlayModeSettings(), SettingsKeys.read(preferences).playModes)
+        // Every count of the choices is valid, and the core accepts all of them (1 up to 10).
+        assertEquals(listOf(1, 2, 3, 5, 10), PlayModeSettings.REPEAT_COUNTS)
+        for (count in PlayModeSettings.REPEAT_COUNTS) {
+            preferences[intPreferencesKey("repeat_count")] = count
+            assertEquals(count, SettingsKeys.read(preferences).playModes.repeatCount)
+        }
     }
 
     @Test

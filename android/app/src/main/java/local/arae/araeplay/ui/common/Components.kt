@@ -385,6 +385,7 @@ fun SongMenu(song: SongRow, onGoToArtist: () -> Unit, modifier: Modifier = Modif
                     stringResource(if (song.starred) R.string.song_unfavourite else R.string.song_favourite),
                     onClick = { actions.setFavourite(MarkKind.SONG, song.id, !song.starred) },
                 ),
+                MenuEntry(stringResource(R.string.mode_play_similar), onClick = { actions.playSimilar(song.id) }),
                 MenuEntry(stringResource(R.string.song_go_to_artist), onClick = onGoToArtist, enabled = song.artistId.isNotEmpty()),
                 MenuEntry(
                     stringResource(R.string.pin_action),

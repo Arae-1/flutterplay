@@ -70,6 +70,7 @@ data class AppSettings(
     val replayGain: ReplayGainSettings = ReplayGainSettings(),
     /** The core may ask lrclib.net for lyrics that the server does not have. It is a request to a third party, so it is off by default. */
     val lookupOnLrclib: Boolean = false,
+    val playModes: PlayModeSettings = PlayModeSettings(),
 ) {
     /** The theme of these settings. [cover] is the cover of the playing song, for the colour source "Album art". */
     fun toThemeSettings(cover: CoverPixels?) = ThemeSettings(
@@ -165,6 +166,10 @@ internal object SettingsKeys {
     private val replayGainFallback = floatPreferencesKey("replay_gain_fallback_db")
     private val replayGainClipping = booleanPreferencesKey("replay_gain_prevent_clipping")
     private val lookupOnLrclib = booleanPreferencesKey("lookup_on_lrclib")
+    private val shuffleStyle = stringPreferencesKey("shuffle_style")
+    private val repeatCount = intPreferencesKey("repeat_count")
+    private val autoContinue = booleanPreferencesKey("auto_continue")
+    private val pitchCorrection = booleanPreferencesKey("pitch_correction")
 
     fun read(preferences: Preferences): AppSettings {
         val defaults = AppSettings()
@@ -201,6 +206,12 @@ internal object SettingsKeys {
                 preventClipping = preferences[replayGainClipping] ?: defaults.replayGain.preventClipping,
             ),
             lookupOnLrclib = preferences[lookupOnLrclib] ?: defaults.lookupOnLrclib,
+            playModes = PlayModeSettings(
+                shuffleStyle = preferences[shuffleStyle].toEnum(defaults.playModes.shuffleStyle),
+                repeatCount = preferences[repeatCount]?.takeIf { it in PlayModeSettings.REPEAT_COUNTS } ?: defaults.playModes.repeatCount,
+                autoContinue = preferences[autoContinue] ?: defaults.playModes.autoContinue,
+                pitchCorrection = preferences[pitchCorrection] ?: defaults.playModes.pitchCorrection,
+            ),
         )
     }
 
@@ -237,6 +248,10 @@ internal object SettingsKeys {
         preferences[replayGainFallback] = settings.replayGain.fallbackDb
         preferences[replayGainClipping] = settings.replayGain.preventClipping
         preferences[lookupOnLrclib] = settings.lookupOnLrclib
+        preferences[shuffleStyle] = settings.playModes.shuffleStyle.name
+        preferences[repeatCount] = settings.playModes.repeatCount
+        preferences[autoContinue] = settings.playModes.autoContinue
+        preferences[pitchCorrection] = settings.playModes.pitchCorrection
     }
 
     /** The quality of a network. A missing value (the file of an older version) comes from the old key for all networks, else it is the default. */

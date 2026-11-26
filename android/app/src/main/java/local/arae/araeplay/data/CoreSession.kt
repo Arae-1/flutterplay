@@ -126,8 +126,10 @@ class CoreSession(paths: AppPaths, secrets: ForeignSecretStore, audio: ForeignAu
     /** The state of every song that a pin needs, by song id. It reads again at the same changes as [pins]. */
     val songStates: StateFlow<Map<String, SongOfflineState>> = songStateMap.asStateFlow()
 
+    /** The scope of the work that lives as long as the core: the reads of the pins and the calls that Kotlin starts and does not wait for. */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     init {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         scope.launch {
             combine(
                 downloadsState.filterNotNull().map { listOf(it.revision, it.queued, it.downloading, it.ready, it.failed, it.waitingForRetry) },
@@ -143,6 +145,14 @@ class CoreSession(paths: AppPaths, secrets: ForeignSecretStore, audio: ForeignAu
 
     /** The library queries of the core: lists as pages, details, search, and the cover addresses. */
     val library: CoreHandle get() = handle
+
+    /**
+     * Replace the queue with the song and its similar songs (the core sends a message when it cannot). The call does not wait for the core,
+     * and it does not end when the screen that started it closes.
+     */
+    fun playSimilar(songId: String) {
+        scope.launch { runCatching { handle.playSimilar(songId) } }
+    }
 
     /** The rule of the app for plain HTTP: the core knows which address the user confirmed. */
     val requestPolicy = RequestPolicy { url -> handle.allowsRequest(url.toString()) }

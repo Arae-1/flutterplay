@@ -293,7 +293,8 @@ The user turns the shuffle mode off with the shuffle key of the player.
 
 - Title "Queue" and a text button "Clear" at the right.
 - A line "Playing from Glass Orchard, 9 songs left".
-- A button group with "Shuffle" and "Save" (save the queue as a playlist).
+- A button group with "Shuffle", "Modes", and "Save" (save the queue as a playlist). "Modes" opens the sheet of the play modes (section 7.10.1).
+- Under the button group, a row of chips shows each play mode that is on (section 7.10.1, "State display"). The row has no chip when no mode is on.
 - "Now playing": the current song on the colour `primary-container`.
 - "Up next": a list. Each row has a drag handle, a cover, title, artist, duration, and a remove button.
   The user drags the handle to reorder. A tap on a row plays that song.
@@ -331,7 +332,8 @@ Panel (a tonal panel, colour `surface-container-high`, rounded top corners). Fro
    - Queue position, for example "4 of 12", with a queue icon. A tap opens the queue (the expanded panel, see below).
    - Output device, for example "Pixel Buds Pro". A tap opens the output picker of the system.
    - Playback speed, for example "1.0x". A tap opens a list of speeds (0.5x up to 2.0x).
-   - Sleep timer, for example "Sleep off". A tap opens a list of times.
+   - Sleep timer, for example "Sleep off". A tap opens a list: "Sleep off", 15, 30, 45, 60, and 90 minutes, "End of song", "End of album", and "End of queue".
+   - The chips of the play modes that are on (section 7.10.1). They come after the sleep timer chip.
    A chip that has no data (for example the format of an unknown song) does not show.
 
 There is no "next song" row. There is no rating row on the face of the player.
@@ -413,9 +415,67 @@ A bottom sheet opens from the overflow button. Rows from top to bottom:
 - Rating: five stars. A tap on a star sets the rating. A tap on the active star clears it. Rating appears only here.
 - Shuffle (a switch).
 - Repeat (value: Off, All, One. A tap changes the value).
+- Shuffle style, Repeat count, Stop after song, and Add similar at end (section 7.10.1).
+- Play similar (section 7.10.1).
 - Add to playlist (opens the playlist picker).
+- Available offline (a switch).
 - Go to album.
 - Go to artist.
+
+The rows are more than a small screen shows, so the content of the sheet scrolls.
+
+### 7.10.1 Play modes
+
+The core has the logic of each mode (the desktop app uses the same). The app only sets the mode and shows the state that the core sends.
+
+| Control | Label | Values | Core command | Kept after a restart |
+|---|---|---|---|---|
+| Shuffle style | "Shuffle style" | "Random songs", "Random albums", "Weighted" | `SetShuffleStyle` | yes |
+| Repeat count | "Repeat count" | "1 time", "2 times", "3 times", "5 times", "10 times" | `SetRepeatCount` | yes |
+| Stop after song | "Stop after song" | switch | `SetStopAfterCurrent` | no |
+| Add similar songs at the end of the queue | "Add similar at end" | switch | `SetAutoContinue` | yes |
+| Play similar | "Play similar" | action | `PlaySimilar` | not a mode |
+| Pitch correction | "Pitch correction" | switch | `SetPitchCorrection` | yes |
+
+The rules, as the core applies them:
+
+- Shuffle style "Random songs": every song has the same chance. "Random albums": the albums come in random order and the songs of an album keep the album order.
+  "Weighted": a song with a higher rating, and a song that played less, comes earlier on average. A new style changes the play order at once while the shuffle is on.
+- Repeat count counts the repeats of the repeat mode "One". With the count 2, the song plays 3 times. Then the repeat mode goes to "Off" and the queue goes on.
+  The count has no effect in the other repeat modes.
+- Stop after song: the playback stops when the current song ends. The core clears the flag when the playback stops. The sleep timer mode "End of song" uses the same flag,
+  so the switch is on while that timer waits. A change of the switch changes the flag, and the sleep timer chip stays as it is.
+- Add similar at end: when the last song of the queue ends, the core asks the server for songs that are like the artist of the last song. When the server has none, it takes random songs.
+  The core adds the songs that are not in the queue yet, and the playback goes on. In offline mode, the queue ends as usual.
+- Play similar: the core replaces the queue with the song and up to 50 songs that the server gives, and plays the first. The queue stays as it is when the server has no similar song
+  (message "No similar songs"), when the server refuses (message "Similar songs did not load."), and in offline mode (message "Not available in offline mode").
+- Pitch correction: on, the pitch stays the same when the speed changes. Off, the pitch follows the speed. The default is on.
+
+Where each control lives:
+
+- The overflow sheet of the player has all of them except Pitch correction, in the order of the table. Shuffle and Repeat stay above them.
+  "Shuffle style" is dimmed while the shuffle is off, and "Repeat count" is dimmed while the repeat mode is not "One". A dimmed row still works.
+- The Queue screen has the button "Modes". It opens a bottom sheet with the title "Play modes" and the same rows (Shuffle, Repeat, and the rows above, except Play similar).
+- The menu of a song (the three dots of a row) has "Play similar" for that song.
+- Settings, Playback has the group "Play modes" with Shuffle style, Repeat count, Add similar at end, and Pitch correction. These four are the values that the app keeps and sends to the core at each start.
+  Both places write the same setting, so they show the same value.
+
+State display:
+
+- The core is the source of the state. The rows and the chips read the state of the player, not the setting.
+- The player and the Queue screen show a chip for each mode that is on, in this order:
+  "Stop after song" (icon stop), "Add similar at end" (icon of sparkles), "Repeat 3x" (shown while the repeat mode is "One"), and "Albums shuffle" or "Weighted shuffle"
+  (shown while the shuffle is on and the style is not "Random songs").
+  A tap on the chip of a switch turns it off. A tap on the chip of the repeat count or of the shuffle style opens a menu of the choices.
+- The repeat key of the cluster keeps its icon and its colour. Its state text adds the count while the mode is "One": "One, 3 times".
+- A mode that is off shows no chip and no permanent text.
+
+Numbers: rows of the sheet are 56 dp high with a 24 dp icon, a gap of 24 dp, and a side padding of 24 dp (the rows of section 7.10). The chips are 32 dp high with a gap of 8 dp (section 4).
+The value of a row (for example "Random albums") is body large in `on-surface-variant`. A dimmed row has the alpha of the other dimmed rows (`DIMMED_ALPHA`).
+The button "Modes" has the shape and the height of the buttons "Shuffle" and "Save". The sheet has the shape of the overflow sheet (44 dp top corners).
+
+Accessibility: a switch row has the role Switch and the state "on" or "off". A row with a value says its label and its value, for example "Shuffle style, Random albums".
+Each row and each chip has a touch area of 48 dp at least. A chip says its text. The messages of Play similar go to the live region of the message bar.
 
 ### 7.11 Settings
 
@@ -477,6 +537,9 @@ ReplayGain and lyrics (in the page Playback, below the two groups of the quality
   track gain when the song has no album gain. "Album in order, else track" uses the album gain when the queue plays the album of the song in order.
   The preamp is added to the gain of a song that has values. A song without values gets the gain of "Songs without data".
   "Prevent clipping" lowers the gain so that the peak of the song stays at full scale at most. The core limits the gain to −96 dB up to +12 dB.
+
+Play modes (in the page Playback, below the group "Lyrics"): the rows "Shuffle style" and "Repeat count" with the value at the end of the row (a tap opens a menu of the choices),
+and the switches "Add similar at end" and "Pitch correction". The defaults are "Random songs", "1 time", off, and on. The rules are in section 7.10.1.
 
 Data and storage (not drawn): cache size limit, the size that the cache uses now, and a button "Clear cache".
 

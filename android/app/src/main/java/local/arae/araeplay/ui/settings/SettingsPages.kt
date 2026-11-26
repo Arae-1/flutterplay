@@ -169,6 +169,8 @@ fun PlaybackPage(settings: AppSettings, model: SettingsModel, onBack: () -> Unit
         QualityRows(settings.mobile, tag = "mobile") { change -> model.change { it.copy(mobile = change(it.mobile)) } }
         SectionLabel(stringResource(R.string.settings_replay_gain))
         ReplayGainRows(settings.replayGain) { change -> model.change { it.copy(replayGain = change(it.replayGain)) } }
+        SectionLabel(stringResource(R.string.settings_play_modes))
+        PlayModeSettingsRows(settings.playModes) { change -> model.change { it.copy(playModes = change(it.playModes)) } }
         SectionLabel(stringResource(R.string.settings_lyrics))
         SwitchRow(
             label = stringResource(R.string.settings_lyrics_lrclib),

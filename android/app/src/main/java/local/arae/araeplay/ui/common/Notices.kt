@@ -53,6 +53,8 @@ fun NoticeView.text(resources: Resources, itemName: String = ""): String = when 
     NoticeView.RedownloadNothingToDo -> resources.getString(R.string.notice_redownload_nothing)
     NoticeView.RedownloadFailed -> resources.getString(R.string.notice_redownload_failed)
     NoticeView.GoOnlineFailed -> resources.getString(R.string.notice_go_online_failed)
+    NoticeView.NoSimilarSongs -> resources.getString(R.string.notice_no_similar_songs)
+    NoticeView.SimilarFailed -> resources.getString(R.string.notice_similar_failed)
 }
 
 /** The name of the item of a failed pin, from the library cache. Empty when the cache has no name. */

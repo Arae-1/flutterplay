@@ -105,6 +105,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import local.arae.araeplay.R
 import local.arae.araeplay.core.MarkKind
+import local.arae.araeplay.core.PlayerView
 import local.arae.araeplay.core.QueueRow
 import local.arae.araeplay.core.RepeatView
 import local.arae.araeplay.core.SleepModeView
@@ -142,12 +143,8 @@ private val QuietKey = 50.dp
 private val RoundKey = 66.dp
 private val PlayKeyWidth = 131.dp
 private val PlayKeyHeight = 81.dp
-private val ChipHeight = 32.dp
 /** Two speeds are the same speed when they differ by less than this value. The chip shows one decimal. */
 private const val SPEED_MATCH = 0.05f
-private val ChipRadius = 10.dp
-private val ChipPressedRadius = 6.dp
-private const val ChipPressedScale = 0.96f
 private val PlayKeyPressedRadius = 24.dp
 private val QuietKeyPressedRadius = 16.dp
 private val CheckedKeyRadius = 18.dp
@@ -311,6 +308,7 @@ fun PlayerScreen(
                             playing = state.playing,
                             shuffle = state.shuffle,
                             repeat = state.repeat,
+                            repeatCount = state.repeatCount,
                             onShuffle = { core.library.setShuffle(!state.shuffle) },
                             onPrevious = { core.library.previous() },
                             onPlayPause = { core.library.togglePlayPause() },
@@ -324,7 +322,7 @@ fun PlayerScreen(
                             stream = stream,
                             queueSize = queue.size,
                             index = state.queueIndex?.toInt() ?: 0,
-                            speed = state.speed.toFloat(),
+                            player = state,
                             sleep = sleep,
                             onQueue = { onExpandedChange(!isExpanded) },
                         )
@@ -351,8 +349,7 @@ fun PlayerScreen(
         OverflowSheet(
             core = core,
             row = current,
-            shuffle = state.shuffle,
-            repeat = state.repeat,
+            player = state,
             onDismiss = { overflowOpen = false },
             onPickPlaylist = { overflowOpen = false; onPickPlaylist(listOf(current.song.id)) },
             onAlbum = { overflowOpen = false; onAlbum(current.song.albumId); onClose() },
@@ -649,6 +646,7 @@ private fun Cluster(
     playing: Boolean,
     shuffle: Boolean,
     repeat: RepeatView,
+    repeatCount: Int,
     onShuffle: () -> Unit,
     onPrevious: () -> Unit,
     onPlayPause: () -> Unit,
@@ -691,13 +689,11 @@ private fun Cluster(
             description = stringResource(R.string.player_repeat),
             checked = repeat != RepeatView.OFF,
             onClick = onRepeat,
-            state = stringResource(
-                when (repeat) {
-                    RepeatView.OFF -> R.string.repeat_off
-                    RepeatView.ALL -> R.string.repeat_all
-                    RepeatView.ONE -> R.string.repeat_one
-                },
-            ),
+            state = when (repeat) {
+                RepeatView.OFF -> stringResource(R.string.repeat_off)
+                RepeatView.ALL -> stringResource(R.string.repeat_all)
+                RepeatView.ONE -> stringResource(R.string.repeat_one_times, repeatCountText(repeatCount))
+            },
         )
     }
 }
@@ -767,10 +763,11 @@ private fun Chips(
     stream: StreamView,
     queueSize: Int,
     index: Int,
-    speed: Float,
+    player: PlayerView,
     sleep: SleepView?,
     onQueue: () -> Unit,
 ) {
+    val speed = player.speed.toFloat()
     val settings = LocalSettings.current
     val quality = LocalStreamQuality.current
     val (outputName, showSwitcher) = rememberOutputDevice()
@@ -848,10 +845,12 @@ private fun Chips(
                         )
                     }
                     add(MenuEntry(stringResource(R.string.player_sleep_end_song), onClick = { core.library.startSleepTimer(SleepModeView.END_OF_SONG, 0) }))
+                    add(MenuEntry(stringResource(R.string.player_sleep_end_album), onClick = { core.library.startSleepTimer(SleepModeView.END_OF_ALBUM, 0) }))
                     add(MenuEntry(stringResource(R.string.player_sleep_end_queue), onClick = { core.library.startSleepTimer(SleepModeView.END_OF_QUEUE, 0) }))
                 },
             )
         }
+        PlayModeChips(core, player)
         Spacer(Modifier.width(24.dp))
     }
 }
@@ -861,40 +860,8 @@ private fun sleepText(sleep: SleepView?): String = when (sleep?.mode) {
     null, SleepModeView.OFF -> stringResource(R.string.player_sleep_off)
     SleepModeView.TIME -> stringResource(R.string.player_sleep_on, formatDuration(sleep.remainingSeconds * 1000L))
     SleepModeView.END_OF_SONG -> stringResource(R.string.player_sleep_end_song)
-    SleepModeView.END_OF_ALBUM, SleepModeView.END_OF_QUEUE -> stringResource(R.string.player_sleep_end_queue)
-}
-
-@Composable
-private fun PlayerChip(
-    @DrawableRes icon: Int?,
-    text: String,
-    onClick: (() -> Unit)?,
-    container: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
-    content: Color = MaterialTheme.colorScheme.onSurface,
-) {
-    val modifier = Modifier.height(ChipHeight)
-    val body: @Composable () -> Unit = {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp).height(ChipHeight),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (icon != null) Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(18.dp), tint = content)
-            Text(text = text, style = MaterialTheme.typography.labelMedium, color = content, maxLines = 1)
-        }
-    }
-    if (onClick == null) {
-        Surface(modifier = modifier, shape = RoundedCornerShape(ChipRadius), color = container, content = body)
-    } else {
-        PressSurface(
-            onClick = onClick,
-            modifier = modifier,
-            shapes = PressShapes(ChipRadius, ChipPressedRadius),
-            color = container,
-            scale = ChipPressedScale,
-            contentAlignment = Alignment.CenterStart,
-        ) { body() }
-    }
+    SleepModeView.END_OF_ALBUM -> stringResource(R.string.player_sleep_end_album)
+    SleepModeView.END_OF_QUEUE -> stringResource(R.string.player_sleep_end_queue)
 }
 
 private val LosslessSuffixes = setOf("FLAC", "WAV", "ALAC", "AIFF", "APE", "WV")

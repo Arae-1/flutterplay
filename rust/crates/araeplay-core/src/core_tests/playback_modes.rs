@@ -172,3 +172,47 @@ fn auto_continue_takes_random_songs_when_the_artist_has_no_similar_songs() {
     assert_eq!(transport.queries_of("getSimilarSongs2").len(), 1);
     assert_eq!(transport.queries_of("getRandomSongs").len(), 1);
 }
+
+#[test]
+fn stop_after_current_takes_the_next_song_from_the_player_and_stops_at_the_end() {
+    let transport = RecordingTransport::ok();
+    transport.route(
+        "getPlayQueue",
+        &play_queue_answer(&["s1", "s2", "s3"], "s1", 0),
+    );
+    let (mut harness, calls) = Harness::connected_recording(transport, &[], PlayerCaps::default());
+    harness.until("the restored queue", |h| h.queue.len() == 3);
+    harness.core.send(Command::PlayIndex(0));
+    harness.until("the first song", |_| {
+        last_load_url(&calls).contains("id=s1")
+    });
+    let events = engine_events(&calls);
+    events.state(EngineState::Ready);
+    harness.until("playing", |h| h.player.playing);
+    let last_next = |calls: &Arc<Mutex<PlayerCalls>>| {
+        calls
+            .lock()
+            .expect("lock")
+            .nexts
+            .last()
+            .cloned()
+            .flatten()
+            .map(|next| next.url)
+    };
+    harness.until("the second song waits in the player", |_| {
+        last_next(&calls).is_some_and(|url| url.contains("id=s2"))
+    });
+
+    // The flag takes the second song from the player. A second change brings it back, and a third takes it away again.
+    harness.core.send(Command::SetStopAfterCurrent(true));
+    harness.until("no next song", |_| last_next(&calls).is_none());
+    harness.core.send(Command::SetStopAfterCurrent(false));
+    harness.until("the next song again", |_| last_next(&calls).is_some());
+    harness.core.send(Command::SetStopAfterCurrent(true));
+    harness.until("no next song again", |_| last_next(&calls).is_none());
+
+    events.state(EngineState::Ended);
+    harness.until("stopped on the next song", |h| {
+        !h.player.playing && h.player.queue_index == Some(1) && !h.player.stop_after_current
+    });
+}

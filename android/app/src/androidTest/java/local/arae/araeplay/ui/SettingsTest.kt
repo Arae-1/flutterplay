@@ -29,7 +29,11 @@ import local.arae.araeplay.data.AppSettings
 import local.arae.araeplay.data.ColorSourceKind
 import local.arae.araeplay.data.FakeServerSession
 import local.arae.araeplay.data.ReplayGainMode
+import local.arae.araeplay.data.PlayModeSettings
 import local.arae.araeplay.data.ReplayGainSettings
+import local.arae.araeplay.data.ShuffleStyle
+import local.arae.araeplay.core.ShuffleStyleView
+import local.arae.araeplay.ui.settings.PlayModeSettingsTags
 import local.arae.araeplay.data.StreamQuality
 import local.arae.araeplay.ui.settings.LyricsSettingsTags
 import local.arae.araeplay.ui.settings.ReplayGainTags
@@ -309,6 +313,29 @@ class SettingsTest {
         compose.onNodeWithTag(ReplayGainTags.Preamp).performScrollTo().assertIsNotEnabled()
         // The values stay for the next time that the mode is on.
         assertEquals(on.copy(mode = ReplayGainMode.Off), settings.replayGain)
+    }
+
+    @Test
+    fun thePlayModeRowsWriteTheSettingsAndTheCoreFollows() {
+        openSettingsPage("Playback")
+        clickTag(PlayModeSettingsTags.ShuffleStyle)
+        click("Weighted")
+        clickTag(PlayModeSettingsTags.RepeatCount)
+        click("10 times")
+        clickTag(PlayModeSettingsTags.AutoContinue)
+        clickTag(PlayModeSettingsTags.PitchCorrection)
+        waitUntil {
+            settings.playModes == PlayModeSettings(ShuffleStyle.Weighted, repeatCount = 10, autoContinue = true, pitchCorrection = false)
+        }
+        // The app sends the values to the core, and the player state shows them.
+        waitUntil {
+            core.player.value?.let {
+                it.shuffleStyle == ShuffleStyleView.WEIGHTED && it.repeatCount == 10 && it.autoContinue && !it.pitchCorrection
+            } == true
+        }
+        // The values of the page are the chosen values.
+        assertTrue(shown("Weighted"))
+        assertTrue(shown("10 times"))
     }
 
     @Test

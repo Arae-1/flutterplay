@@ -209,6 +209,11 @@ Follow RUST_PLAN.md section 4.2. Short form:
   The package `offline` has `OfflineJobService` (a user-initiated data transfer job: the notification with the progress of the run, "Pause", and "Resume"), `OfflineJobScheduler` (schedules the job while files wait and an activity is visible),
   `DownloadsNotification` (channel "downloads", low importance), and `DownloadsActionReceiver`. The rules of the job and of the pin states are pure functions in `data/OfflineRules.kt` (JVM tests). `PinToggle` is the toggle of the album and the playlist screens.
 - Decided at offline O6 (see OFFLINE_DESIGN.md, sections 4.3 to 4.7 and 11): the package `ui/downloads` has the screen "Downloads" and the dialog "Download all again". `AraeplayApplication` sends the download quality (`downloadQualityKey`) and the saved manual offline mode at each start, ends the automatic offline mode when `NetworkMeter.returned` fires, and owns `setWorkOffline`, `downloadNow`, and `downloadsRequested` (the notification opens the screen). `CoreSession.visible(filter)` adds `playable_only` in offline mode, and `reloadOnLibraryChange` reads the lists again when the mode changes. `OfflineBar` sits above the navigation in `AraeplayApp` and consumes the status bar inset while it shows.
+- Decided at the play modes milestone (ANDROID_DESIGN.md, section 7.10.1): `CoreHandle` has `set_shuffle_style`, `set_repeat_count`, `set_stop_after_current`, `set_auto_continue`, `set_pitch_correction`,
+  and `play_similar(song_id)`. `play_similar` is async: it reads the song from the cache with `Core::song_details`, so the command has the seed song that the core needs (`Command::PlaySimilar { id, seed }`).
+  `PlayerView` has `shuffle_style` (`ShuffleStyleView`), `repeat_count`, `stop_after_current`, `auto_continue`, and `pitch_correction`. The core keeps the values. The screens show them from the `PlayerView`.
+  `NoticeView` has `NoSimilarSongs` and `SimilarFailed` (from `Update::SimilarSongsFailed`). The code `SimilarOffline` gives the existing `OfflineNotPossible`.
+  The core clamps the repeat count to 1 up to 10. A test of the crate checks that each setter reaches the `PlayerView`.
 - Kotlin: `CoreSession` implements `UpdateListener`. It holds the state in a `StateFlow` (`session`) and sends every update to a `SharedFlow` (`updates`).
   A screen that needs each change (the sign-in screen waits for the end of the connect attempt) collects `updates`, because a `StateFlow` can skip a short state.
 
@@ -417,6 +422,24 @@ keeps a bounded cache in memory (50 songs, "no lyrics" included). A failed looku
 - The line rule is in Kotlin too, for the screen: `currentLineIndex` (`LyricsState.kt`) is a copy of `current_line_index` of the core, with the same test vectors (`LyricsStateTest`).
   Reason: the screen needs the index at 4 steps each second, and a call over UniFFI for each step is not needed for a binary search.
 - The UI is `LyricsPanel` in the player (ANDROID_DESIGN.md, section 7.8.1).
+
+### 6.5 Play modes
+
+The core has the logic of the modes (`araeplay-queue` `PlaybackModes`, `araeplay-playback` `PlaybackController`, and `araeplay-core`). The app has no rule for them. It sets a mode and reads the state.
+
+- Which mode is kept where. The core keeps no setting. As for ReplayGain (section 6.4), the app keeps the values that the user wants after a restart and sends them at each start and at each change:
+  `AppSettings.playModes` (`PlayModeSettings`: `shuffleStyle`, `repeatCount`, `autoContinue`, `pitchCorrection`) in DataStore, and `AraeplayApplication.startAudioOptions` sends each field with its own `distinctUntilChanged`
+  collector. The screens (the overflow sheet, the sheet of the Queue screen, and Settings, Playback) write the setting through `PlayModeControls`. They never call the core for these four values.
+  So there is one path from a tap to the core, and the player state shows the result. `stop after song` is a one-shot flag of the core: the screens call `set_stop_after_current` and nothing is kept.
+  The shuffle and the repeat mode are not kept (as before this milestone).
+- The player state. `PlayerView` carries the five values. A chip or a row reads them from `CoreSession.player`. A change that the core refuses or clamps (the repeat count) shows as the core has it.
+- Pitch correction. The core sends `set_pitch_correction` to the player. (Found in this milestone: `SharedPlayer` of the core did not forward the call, so the player never got it. It forwards it now. A test of the handle checks the call.) `ExoAudioPlayer.applySpeed` already sets `PlaybackParameters(speed, pitch)` with the pitch 1 when the correction is on and the speed when it is off
+  (the class `PlaybackParameters` of Media3 1.11.1 has the constructor `PlaybackParameters(float speed, float pitch)`).
+- Gapless playback and the modes. The core decides the next song (`NextTrackSpec` through `set_next`). A change of the repeat mode, the repeat count, the shuffle style, or the stop flag changes that decision,
+  and the core sends `set_next` again, so the player does not play a song that the core no longer wants. `PlayModesTest` checks this on the emulator for the stop flag and the repeat count, and a test of the core (`playback_modes.rs`) checks the `set_next` calls.
+- Play similar. `play_similar` needs a full `Song` as the seed. The handle reads it from the cache (`song_details`). The core asks the server (`getSimilarSongs2`), and it replaces the queue.
+  The fake server answers `getSimilarSongs2` with songs only when the control field `similarSongsAvailable` is true. Its answer and the answer of `getRandomSongs` (used by "Add similar at end") are the last songs of the library, last first.
+- The messages of the modes come from `notices.rs` (`NoSimilarSongs`, `SimilarFailed`, and the existing `OfflineNotPossible`).
 
 ## 7. Network and security
 

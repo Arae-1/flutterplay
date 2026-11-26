@@ -152,7 +152,7 @@ class AraeplayApplication : Application(), SingletonImageLoader.Factory {
     }
 
     /**
-     * Sends the ReplayGain options and the lyrics setting at each start and at each change. The core keeps neither (ANDROID_ARCHITECTURE.md, section 6.4).
+     * Sends the ReplayGain options, the lyrics setting, and the play modes at each start and at each change. The core keeps none of them (ANDROID_ARCHITECTURE.md, sections 6.4 and 6.5).
      * The core limits the gains and chooses the gain of each song. The player applies what the core gives it.
      */
     private fun startAudioOptions(scope: CoroutineScope) {
@@ -164,6 +164,12 @@ class AraeplayApplication : Application(), SingletonImageLoader.Factory {
         scope.launch {
             settingsFlow.map { it.lookupOnLrclib }.distinctUntilChanged().collect { core.library.setLookupOnLrclib(it) }
         }
+        // The play modes (ANDROID_ARCHITECTURE.md, section 6.5). Each field has its own collector, so a change of one mode sends one command.
+        val modes = settingsFlow.map { it.playModes }
+        scope.launch { modes.map { it.shuffleStyle }.distinctUntilChanged().collect { core.library.setShuffleStyle(it.toCore()) } }
+        scope.launch { modes.map { it.repeatCount }.distinctUntilChanged().collect { core.library.setRepeatCount(it) } }
+        scope.launch { modes.map { it.autoContinue }.distinctUntilChanged().collect { core.library.setAutoContinue(it) } }
+        scope.launch { modes.map { it.pitchCorrection }.distinctUntilChanged().collect { core.library.setPitchCorrection(it) } }
     }
 
     /**

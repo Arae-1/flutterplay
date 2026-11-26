@@ -9,7 +9,7 @@ use araeplay_testserver::{FakeServer, FakeServerOptions};
 use crate::handle::{AppPaths, CoreHandle, UpdateListener};
 use crate::library::ListFilter;
 use crate::offline::{DownloadsView, OfflineView};
-use crate::playback::PlayerView;
+use crate::playback::{PlayerView, QueueChange};
 use crate::player::{ForeignAudioPlayer, LoadSpec, NextTrackSpec, PlayerEventSink};
 use crate::secrets::ForeignSecretStore;
 use crate::session::CoreUpdate;
@@ -90,6 +90,42 @@ impl Collector {
                 matches!(update, CoreUpdate::Session { session } if session.phase == crate::session::PhaseView::Ready)
             })
             .count()
+    }
+
+    /// The rows of the queue, as the diffs of the core give them.
+    pub(crate) fn queue_song_ids(&self) -> Vec<String> {
+        let mut rows: Vec<String> = Vec::new();
+        for update in self.0.lock().expect("lock").iter() {
+            let CoreUpdate::Queue { change } = update else {
+                continue;
+            };
+            let ids = |rows: &[crate::playback::QueueRow]| -> Vec<String> {
+                rows.iter().map(|row| row.song.id.clone()).collect()
+            };
+            match change {
+                QueueChange::Reset { rows: new } => rows = ids(new),
+                QueueChange::Insert { at, rows: new } => {
+                    let at = (*at as usize).min(rows.len());
+                    rows.splice(at..at, ids(new));
+                }
+                QueueChange::Remove { at, count } => {
+                    rows.drain(*at as usize..(*at + *count) as usize);
+                }
+                QueueChange::Move { from, to, count } => {
+                    let moved: Vec<String> = rows
+                        .drain(*from as usize..(*from + *count) as usize)
+                        .collect();
+                    let to = (*to as usize).min(rows.len());
+                    rows.splice(to..to, moved);
+                }
+                QueueChange::Replace { at, rows: new } => {
+                    for (offset, id) in ids(new).into_iter().enumerate() {
+                        rows[*at as usize + offset] = id;
+                    }
+                }
+            }
+        }
+        rows
     }
 
     pub(crate) fn last_up_next(&self) -> Option<Vec<u64>> {
@@ -209,11 +245,17 @@ pub(crate) fn until_plain<F: std::future::Future<Output = bool>>(
 pub(crate) struct RecordingPlayer {
     loads: Mutex<Vec<LoadSpec>>,
     gains: Mutex<Vec<f64>>,
+    pitches: Mutex<Vec<bool>>,
 }
 
 impl RecordingPlayer {
     pub(crate) fn loads(&self) -> Vec<LoadSpec> {
         self.loads.lock().expect("lock").clone()
+    }
+
+    /// The values of `set_pitch_correction`, in the order of the calls.
+    pub(crate) fn pitches(&self) -> Vec<bool> {
+        self.pitches.lock().expect("lock").clone()
     }
 
     /// The values of `set_gain`, in the order of the calls.
@@ -230,7 +272,9 @@ impl ForeignAudioPlayer for RecordingPlayer {
     fn set_paused(&self, _paused: bool) {}
     fn seek(&self, _position_ms: u64) {}
     fn set_speed(&self, _speed: f64) {}
-    fn set_pitch_correction(&self, _enabled: bool) {}
+    fn set_pitch_correction(&self, enabled: bool) {
+        self.pitches.lock().expect("lock").push(enabled);
+    }
     fn set_volume(&self, _volume: f32) {}
     fn set_gain(&self, gain_db: f64) {
         self.gains.lock().expect("lock").push(gain_db);

@@ -11,6 +11,7 @@ import local.arae.araeplay.core.ListFilter
 import local.arae.araeplay.core.OfflineKindView
 import local.arae.araeplay.core.PhaseView
 import local.arae.araeplay.core.RepeatView
+import local.arae.araeplay.core.ShuffleStyleView
 import local.arae.araeplay.core.SleepModeView
 import local.arae.araeplay.data.AppSettings
 import org.json.JSONArray
@@ -202,8 +203,18 @@ object FakeServerSession {
         core.library.setRepeat(RepeatView.OFF)
         core.library.setSpeed(1.0)
         core.library.startSleepTimer(SleepModeView.OFF, 0)
+        core.library.setStopAfterCurrent(false)
+        // The modes that the app keeps (shuffle style, repeat count, similar songs, pitch) come from the settings. `resetSettings` wrote
+        // the defaults, and the application sends them to the core.
         // The core answers in order. A player state that is not there yet has the default modes.
-        withTimeout(TIMEOUT_MS) { core.player.first { it == null || (!it.shuffle && it.repeat == RepeatView.OFF) } }
+        withTimeout(TIMEOUT_MS) {
+            core.player.first {
+                it == null || (
+                    !it.shuffle && it.repeat == RepeatView.OFF && it.shuffleStyle == ShuffleStyleView.RANDOM && it.repeatCount == 1 &&
+                        !it.stopAfterCurrent && !it.autoContinue && it.pitchCorrection
+                    )
+            }
+        }
     }
 
     /**

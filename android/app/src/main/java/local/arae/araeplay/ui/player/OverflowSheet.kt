@@ -13,6 +13,7 @@ import local.arae.araeplay.ui.common.PressArea
 import local.arae.araeplay.ui.common.PressShapes
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,6 +22,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -45,7 +48,7 @@ import local.arae.araeplay.core.PinKindView
 import local.arae.araeplay.ui.common.rememberPinControl
 import local.arae.araeplay.ui.common.DIMMED_ALPHA
 import local.arae.araeplay.core.QueueRow
-import local.arae.araeplay.core.RepeatView
+import local.arae.araeplay.core.PlayerView
 import local.arae.araeplay.data.CoreSession
 
 object OverflowTags {
@@ -58,8 +61,7 @@ object OverflowTags {
 fun OverflowSheet(
     core: CoreSession,
     row: QueueRow,
-    shuffle: Boolean,
-    repeat: RepeatView,
+    player: PlayerView,
     onDismiss: () -> Unit,
     onPickPlaylist: () -> Unit,
     onAlbum: () -> Unit,
@@ -73,7 +75,8 @@ fun OverflowSheet(
         containerColor = colors.surfaceContainerLow,
         modifier = Modifier.testTag(OverflowTags.Sheet),
     ) {
-        Column(modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 16.dp)) {
+        // The rows are more than a small screen shows, so the content scrolls.
+        Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 16.dp)) {
             Row(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = row.song.title,
@@ -124,31 +127,13 @@ fun OverflowSheet(
                     }
                 }
             }
+            PlayModeRows(core, player)
             SheetRow(
-                icon = R.drawable.ic_shuffle,
-                label = stringResource(R.string.overflow_shuffle),
-                onClick = { core.library.setShuffle(!shuffle) },
-                toggle = Toggle(shuffle, Role.Switch),
-            ) {
-                Switch(checked = shuffle, onCheckedChange = null)
-            }
-            SheetRow(
-                icon = if (repeat == RepeatView.ONE) R.drawable.ic_repeat_one else R.drawable.ic_repeat,
-                label = stringResource(R.string.overflow_repeat),
-                onClick = { core.library.setRepeat(repeat.next()) },
-            ) {
-                Text(
-                    text = stringResource(
-                        when (repeat) {
-                            RepeatView.OFF -> R.string.repeat_off
-                            RepeatView.ALL -> R.string.repeat_all
-                            RepeatView.ONE -> R.string.repeat_one
-                        },
-                    ),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = colors.onSurfaceVariant,
-                )
-            }
+                icon = R.drawable.ic_queue_play_next,
+                label = stringResource(R.string.mode_play_similar),
+                onClick = { onDismiss(); core.playSimilar(row.song.id) },
+                modifier = Modifier.testTag(PlayModeTags.PlaySimilar),
+            )
             SheetRow(icon = R.drawable.ic_add, label = stringResource(R.string.song_add_to_playlist), onClick = onPickPlaylist)
             val pin = rememberPinControl(PinKindView.SONG, row.song.id)
             SheetRow(
@@ -167,16 +152,17 @@ fun OverflowSheet(
 }
 
 /** The state of a row that switches: the screen reader says it with the role. */
-private class Toggle(val on: Boolean, val role: Role)
+internal class Toggle(val on: Boolean, val role: Role)
 
 @Composable
-private fun SheetRow(
+internal fun SheetRow(
     @DrawableRes icon: Int,
     label: String,
     onClick: (() -> Unit)?,
     iconTint: Color = MaterialTheme.colorScheme.onSurface,
     toggle: Toggle? = null,
     dimmed: Boolean = false,
+    modifier: Modifier = Modifier,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val row = @Composable {
@@ -196,18 +182,18 @@ private fun SheetRow(
         }
     }
     when {
-        onClick == null -> row()
+        onClick == null -> Box(modifier) { row() }
         toggle != null -> PressToggleSurface(
             checked = toggle.on,
             onCheckedChange = { onClick() },
             role = toggle.role,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = modifier.fillMaxWidth(),
             shapes = PressShapes(RowRadius, RowPressedRadius),
             contentAlignment = Alignment.CenterStart,
         ) { row() }
         else -> PressSurface(
             onClick = onClick,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = modifier.fillMaxWidth(),
             shapes = PressShapes(RowRadius, RowPressedRadius),
             contentAlignment = Alignment.CenterStart,
         ) { row() }

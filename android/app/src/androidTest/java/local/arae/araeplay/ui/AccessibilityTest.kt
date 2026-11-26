@@ -37,7 +37,12 @@ import local.arae.araeplay.MainActivity
 import local.arae.araeplay.core.PhaseView
 import local.arae.araeplay.core.ListFilter
 import local.arae.araeplay.core.PinKindView
+import local.arae.araeplay.core.RepeatView
 import local.arae.araeplay.data.FakeServerSession
+import local.arae.araeplay.data.PlayModeSettings
+import local.arae.araeplay.data.ShuffleStyle
+import local.arae.araeplay.ui.player.PlayModeTags
+import androidx.compose.ui.test.performScrollTo
 import local.arae.araeplay.ui.common.OfflineBarTags
 import local.arae.araeplay.ui.common.FastScrollBubbleTag
 import local.arae.araeplay.ui.common.FastScrollThumbTag
@@ -165,6 +170,28 @@ class AccessibilityTest {
         InstrumentationRegistry.getInstrumentation().uiAutomation
             .performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
         compose.waitUntil(WAIT_MS) { !shown("Rating") }
+
+        // The play modes: with each mode on, the chips of the player and the rows of the sheet show their states.
+        val core = FakeServerSession.core
+        core.library.setShuffle(true)
+        core.library.setRepeat(RepeatView.ONE)
+        core.library.setStopAfterCurrent(true)
+        runBlocking {
+            FakeServerSession.app.settings.update {
+                it.copy(playModes = PlayModeSettings(ShuffleStyle.ByAlbum, repeatCount = 3, autoContinue = true))
+            }.join()
+        }
+        compose.waitUntil(WAIT_MS) { tagged(PlayModeTags.StopChip) && tagged(PlayModeTags.ShuffleChip) && tagged(PlayModeTags.RepeatChip) }
+        compose.waitForIdle()
+        check("player-mode-chips")
+        compose.onAllNodesWithContentDescription("More options")[0].performClick()
+        waitForText("Rating")
+        compose.onNodeWithTag(PlayModeTags.AutoContinue).performScrollTo()
+        compose.waitForIdle()
+        check("player-overflow-modes")
+        InstrumentationRegistry.getInstrumentation().uiAutomation
+            .performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        compose.waitUntil(WAIT_MS) { !shown("Rating") }
         compose.onAllNodesWithContentDescription("Close the player")[0].performClick()
         compose.waitUntil(WAIT_MS) { !tagged(PlayerTags.Screen) }
 
@@ -172,6 +199,16 @@ class AccessibilityTest {
         waitForText("Up next")
         compose.waitForIdle()
         check("queue")
+        // The Queue screen with the chips of the modes, and its sheet of the modes.
+        compose.waitUntil(WAIT_MS) { tagged(PlayModeTags.StopChip) }
+        check("queue-mode-chips")
+        compose.onNodeWithTag(PlayModeTags.QueueButton).performClick()
+        compose.waitUntil(WAIT_MS) { tagged(PlayModeTags.Sheet) }
+        compose.waitForIdle()
+        check("queue-modes-sheet")
+        InstrumentationRegistry.getInstrumentation().uiAutomation
+            .performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        compose.waitUntil(WAIT_MS) { !tagged(PlayModeTags.Sheet) }
 
         compose.onAllNodesWithContentDescription("Search")[0].performClick()
         compose.waitUntil(WAIT_MS) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }

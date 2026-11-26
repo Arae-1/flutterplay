@@ -80,7 +80,7 @@ The offline UI, lyrics, and ReplayGain are built since then (the rows say so).
 | Filter by year or by decade | no filter on the desktop (the sort has "Year") | N/A | Same as the desktop. Sort by year exists. |
 | Show only items that are available offline | `LibraryQuery.playable_only`, `qml/OfflineBar` | Done | `ListFilter.playable_only` (offline O3). In offline mode all lists, the detail screens, "Play", and "Shuffle" set it through `CoreSession.visible` (O6). The Home lists and the search are filtered by the core. |
 | Play count and rating as sort fields | `sort_options.rs` | Done | "Plays" and "Rating" in the sort choices. |
-| Random songs and random albums | Home row "Discover", mode "Random songs" and "Random albums" in `qml/PlaybackModeButton` | Partial | The random album row and list exist (`AlbumListKind.Random`). The shuffle styles "Random songs" and "Random albums" are not exposed. |
+| Random songs and random albums | Home row "Discover", mode "Random songs" and "Random albums" in `qml/PlaybackModeButton` | Done | The random album row and list exist (`AlbumListKind.Random`). The shuffle styles "Random songs", "Random albums", and "Weighted" are in the overflow sheet, the sheet of the Queue screen, and Settings, Playback (play modes milestone). |
 
 ## 4. Playback
 
@@ -90,18 +90,18 @@ The offline UI, lyrics, and ReplayGain are built since then (the rows say so).
 | Stop | `Command::Stop`, MPRIS Stop | Partial | The notification has a Stop key that clears the queue (`PlaybackService.kt`). `Command::Stop` is not in UniFFI. |
 | Volume | `Command::SetVolume`, `qml/NowPlayingBar` | N/A | The phone uses the hardware volume keys and the system volume. |
 | Shuffle | `qml/PlaybackModeButton`, `Command::SetShuffle` | Done | `CoreHandle.set_shuffle`. |
-| Shuffle style (random songs, random albums, weighted by rating and plays) | `Command::SetShuffleStyle`, `qml/PlaybackModeButton` | Missing | In the core. Not in UniFFI. |
+| Shuffle style (random songs, random albums, weighted by rating and plays) | `Command::SetShuffleStyle`, `qml/PlaybackModeButton` | Done | `CoreHandle.set_shuffle_style`. The row "Shuffle style" (overflow sheet, Queue sheet, Settings) and a chip while the style is not "Random songs". The app keeps the style and sends it at each start. |
 | Repeat (off, all, one) | `Command::SetRepeat` | Done | `CoreHandle.set_repeat`. |
-| Repeat count | `Command::SetRepeatCount`, `qml/PlaybackModeButton` | Missing | In the core. Not in UniFFI. |
-| Stop after the current song | `Command::SetStopAfterCurrent` | Missing | In the core. Not in UniFFI. The sleep timer mode "end of song" is a similar function. |
-| Auto-continue with similar songs | `Command::SetAutoContinue`, `core/queue_filler.rs` | Missing | In the core. Not in UniFFI. |
+| Repeat count | `Command::SetRepeatCount`, `qml/PlaybackModeButton` | Done | `CoreHandle.set_repeat_count`. The choices 1, 2, 3, 5, and 10 (as on the desktop). The row "Repeat count", a chip "Repeat 3x" while the repeat mode is "One", and the state text of the repeat key. |
+| Stop after the current song | `Command::SetStopAfterCurrent` | Done | `CoreHandle.set_stop_after_current`. The row "Stop after song" and a chip that turns it off. The flag is not kept after a restart. The sleep timer mode "End of song" sets the same flag, so the switch is on while that timer waits. |
+| Auto-continue with similar songs | `Command::SetAutoContinue`, `core/queue_filler.rs` | Done | `CoreHandle.set_auto_continue`. The row "Add similar at end" (overflow sheet, Queue sheet, Settings) and a chip. The core asks for the similar songs of the artist and takes random songs when there are none. |
 | Playback speed | `qml/SpeedButton`, `Command::SetSpeed` | Done | Speed chip in the player (`PlayerScreen.kt`). |
-| Pitch correction on and off | `Command::SetPitchCorrection` | Missing | In the core. Not in UniFFI. |
+| Pitch correction on and off | `Command::SetPitchCorrection` | Done | `CoreHandle.set_pitch_correction`. The switch is in Settings, Playback (the desktop has it in the speed popup). `ExoAudioPlayer` sets the pitch of `PlaybackParameters` (1 with the correction on, the speed with it off). |
 | Gapless playback | `araeplay-mpv`, `core::Core` (next track) | Done | `NextTrackSpec` and `ForeignAudioPlayer.set_next`, `ExoAudioPlayer.kt`. Not tested on a real device for this inventory. |
 | Crossfade | `qml/AudioSettingsPage`, `Command::SetCrossfadeSeconds`, `Platform.secondary_player` | Missing (excluded from version 1) | `secondary_player` is `None` on Android. Not in UniFFI. |
 | ReplayGain | `qml/AudioSettingsPage`, `Command::SetReplayGain`, `araeplay-playback/replaygain.rs` | Done | Settings, Playback: mode (Off, Track, Album, Album in order else track), preamp, songs without data, and prevent clipping, as on the desktop. The core chooses the gain of each song and gives it to the player (`LoadSpec`, `NextTrackSpec`, `set_gain`). `GainAudioProcessor` applies it in the audio sink, also a gain above 0 dB. Default mode: Off. The first fraction of a second of a song after a gapless change can play with the gain of the song before (ANDROID_ARCHITECTURE.md, section 6.4). |
 | Equalizer and presets | `qml/EqualizerModule`, `Command::SetEqualizer*`, `araeplay-playback/equalizer.rs` | Missing (excluded from version 1) | In the core. Not in UniFFI. The Android player is Media3 ExoPlayer, so the core filter chain does not run on it. |
-| Sleep timer (minutes, end of song, album, queue) | `qml/SleepTimerMenu`, `qml/SleepTimerDialog`, `Command::StartSleepTimer`, `StartSleepTimerAtEnd` | Partial | `CoreHandle.start_sleep_timer`, menu in the player. `SleepModeView` has off, time, end of song, end of album, and end of queue. The player menu offers all of them except "end of album". |
+| Sleep timer (minutes, end of song, album, queue) | `qml/SleepTimerMenu`, `qml/SleepTimerDialog`, `Command::StartSleepTimer`, `StartSleepTimerAtEnd` | Done (no custom time) | `CoreHandle.start_sleep_timer`, menu in the player with "Sleep off", 15 to 90 minutes, "End of song", "End of album", and "End of queue". The chip shows each mode with its own text. There is no custom time (the desktop has a dialog). |
 | Streaming quality limit (max bit rate) | `qml/AudioSettingsPage`, `Command::SetStreamQuality` | Done | One value for Wi-Fi and one for mobile data (`data/StreamQuality.kt`, `network/NetworkMeter.kt`). |
 | Transcode format | `Command::SetStreamQuality` | Done | Server default, MP3, Opus. |
 | Stream information (codec, bit rate, transcoded) | `qml/NowPlayingModule`, `Update::StreamInfo` | Done | Format chip in the player (`StreamView`). |
@@ -111,7 +111,7 @@ The offline UI, lyrics, and ReplayGain are built since then (the rows say so).
 | Visualiser | `qml/VisualiserStrip`, `qml/VisualiserSettingsPage`, `Command::SetAnalysisEnabled` | Missing | Not in the scope of version 1. Not in UniFFI. |
 | Mini player window | `qml/MiniPlayerWindow` | N/A | The mini player pill replaces it (`ui/player/NowPlayingPill.kt`). |
 | Playback error and skip notices | `Update::Notice`, `Command::DismissPlayerError` | Partial | `PlayerView.error` shows the error. `Update::Notice` ("songs skipped", "no song can play") is not forwarded. |
-| Play similar songs | `qml/PlaySimilarMenuItem`, `Command::PlaySimilar`, `core/similar.rs` | Missing | In the core. Not in UniFFI. |
+| Play similar songs | `qml/PlaySimilarMenuItem`, `Command::PlaySimilar`, `core/similar.rs` | Partial | `CoreHandle.play_similar(song_id)` (async: it reads the seed song from the cache). "Play similar" is in the overflow sheet and in the menu of a song row. The messages "No similar songs", "Similar songs did not load.", and the offline message show. Not for an album (the desktop has it for an album too). |
 | Resume bookmark | `qml/BookmarksPage`, `Command::PlayBookmark` | Missing (excluded from version 1) | See the Bookmarks row. |
 
 ## 5. Queue
@@ -260,7 +260,7 @@ The order is by value for a phone player. Items that version 1 excludes are mark
 3. (Done) Lyrics. UniFFI call, the lyrics view in the player, and the lrclib switch. Word-level timing is not shown.
 4. (Done) ReplayGain. UniFFI call, the settings, and a gain processor in the audio sink of Media3.
 5. Artist page: image, biography, similar artists. The core has `artist_info`. It needs UniFFI calls and a header.
-6. Shuffle options and play modes: shuffle style, repeat count, stop after current song, auto-continue with similar songs, play similar. All exist in the core.
+6. (Done) Shuffle options and play modes: shuffle style, repeat count, stop after current song, auto-continue with similar songs, play similar, and pitch correction. The sleep timer menu has "End of album".
 7. Play history and statistics. The core stores the data. It needs two UniFFI calls and two screens.
 8. Bookmarks* (resume of long tracks and podcasts-like files). The core has the commands.
 9. Android Auto and a media browse tree. A car is a common use of a phone player. It needs a `MediaLibraryService` on top of the library calls.
@@ -276,14 +276,13 @@ These items are in `araeplay-core` (a `Command`, an `Update`, or a `Core` method
 Commands (`types.rs` `Command`):
 
 - Session: `Refresh`, `NotifyLibraryChanged`, `ClearPlays`.
-- Play: `PlaySongs` (with song records), `Stop`, `SetVolume`, `SetPitchCorrection`, `SetShuffleStyle`, `SetAutoContinue`, `SetRepeatCount`, `SetStopAfterCurrent`, `DismissPlayerError`.
+- Play: `PlaySongs` (with song records), `Stop`, `SetVolume`, `DismissPlayerError`.
 - Queue: `QueueAppendSongs`, `QueuePlayNextSongs` (songs that are not in the cache).
 - Analysis: `SetAnalysisEnabled`, `RequestAnalysis` (visualiser).
 - Settings: `SetScrobbleEnabled`, `SetPrivateMode`, `SetRestoreQueue`, `SetQueueWriteInterval`, `SetCrossfadeSeconds`, `SetEqualizer*`, `ApplyEqualizerPreset`, `SetEqualizerUserPresets`.
 - Sleep timer: `ToggleSleepTimer`.
 - Bookmarks: `CreateBookmark`, `BookmarkCurrent`, `DeleteBookmark`, `PlayBookmark`.
 - Radio: `PlayRadio`, `CreateRadioStation`, `UpdateRadioStation`, `DeleteRadioStation`.
-- Similar: `PlaySimilar`.
 - Playlists: `PlaylistExport`. (The other playlist commands have a UniFFI call. `PlaylistCreate` always sends `public` false.)
 - Offline: `SetOfflineProbeInterval`, `ConfirmFolder`, `CancelFolderChoice`, `ChangeStorageDirectory`, `CancelStorageMove`. (The other offline commands have a UniFFI call since offline O3.)
 - Group: all `Group*` commands.
@@ -294,9 +293,9 @@ Queries (`Core` methods in `queries.rs`):
 - `cover_art_file`, `cover_cache_path` (Android uses `cover_url` and its own image loader).
 
 Updates (`Update` in `types.rs`) that `CoreHandle.start` drops (the `_` arm of `notice_of_update`): `Levels`, `Scrobble`, `ReplayGain` (the update that confirms the options; the app sets them itself), `Equalizer`,
-`SleepTimerFinished`, `BookmarksChanged`, `BookmarkFailed`, `RadioStationsChanged`, `RadioStationFailed`, `PlaylistExport`, `SimilarSongsFailed`, `GoOnlineFailed`,
+`SleepTimerFinished`, `BookmarksChanged`, `BookmarkFailed`, `RadioStationsChanged`, `RadioStationFailed`, `PlaylistExport`, `GoOnlineFailed`,
 `OfflineSettings`, `FolderRejected`, `StorageMoveFinished`, `PlayOrder`, `Group`, `GroupEvent`, `GroupsFound`, and the other `PlaylistDone` events.
-`PlaylistFailed`, `MarkFailed`, and `Notice` reach the UI as `CoreUpdate::Notice` and show as a message (`notices.rs`). `PlaylistDone(SongsAdded)` shows "Added ...". The `Notice` codes of missing features give no message.
+`PlaylistFailed`, `MarkFailed`, `SimilarSongsFailed`, and `Notice` reach the UI as `CoreUpdate::Notice` and show as a message (`notices.rs`). `PlaylistDone(SongsAdded)` shows "Added ...". The `Notice` codes of missing features give no message.
 
 Platform hooks that Android leaves empty in `Platform` (`CoreHandle.start`): `secondary_player` (crossfade), `group`, `transport`.
 

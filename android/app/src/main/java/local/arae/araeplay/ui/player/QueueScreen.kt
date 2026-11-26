@@ -3,7 +3,10 @@ package local.arae.araeplay.ui.player
 
 import local.arae.araeplay.ui.common.PressShapes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -71,11 +74,13 @@ fun QueueScreen(core: CoreSession) {
     val queue by core.queue.collectAsStateWithLifecycle()
     val player by core.player.collectAsStateWithLifecycle()
     val upNextIds by core.upNext.collectAsStateWithLifecycle()
+    val modes = player
     val currentId = player?.currentEntryId ?: 0uL
     val current = queue.firstOrNull { it.entryId == currentId }
     val shuffle = player?.shuffle == true
     val upNext = remember(queue, upNextIds, currentId, shuffle) { upNextRows(queue, upNextIds, currentId, shuffle) }
     var saving by remember { mutableStateOf(false) }
+    var modesOpen by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
 
@@ -114,7 +119,9 @@ fun QueueScreen(core: CoreSession) {
         item(key = "actions") {
             val shuffleLabel = stringResource(R.string.action_shuffle)
             val saveLabel = stringResource(R.string.queue_save)
+            val modesLabel = stringResource(R.string.mode_queue_button)
             val shuffleSource = remember { MutableInteractionSource() }
+            val modesSource = remember { MutableInteractionSource() }
             val saveSource = remember { MutableInteractionSource() }
             ButtonGroup(
                 overflowIndicator = {},
@@ -144,6 +151,21 @@ fun QueueScreen(core: CoreSession) {
                 customItem(
                     buttonGroupContent = {
                         FilledTonalButton(
+                            onClick = { modesOpen = true },
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier.animateWidth(modesSource).testTag(PlayModeTags.QueueButton),
+                            interactionSource = modesSource,
+                        ) {
+                            Icon(painterResource(R.drawable.ic_tune), contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(modesLabel)
+                        }
+                    },
+                    menuContent = {},
+                )
+                customItem(
+                    buttonGroupContent = {
+                        FilledTonalButton(
                             onClick = { saving = true },
                             shapes = ButtonDefaults.shapes(),
                             modifier = Modifier.animateWidth(saveSource),
@@ -156,6 +178,16 @@ fun QueueScreen(core: CoreSession) {
                     },
                     menuContent = {},
                 )
+            }
+        }
+        if (modes != null && modes.hasModeChip()) {
+            item(key = "mode-chips") {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = ScreenMargin, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    PlayModeChips(core, modes)
+                }
             }
         }
         if (current != null) {
@@ -188,6 +220,7 @@ fun QueueScreen(core: CoreSession) {
             }
         }
     }
+    if (modesOpen && modes != null) PlayModesSheet(core, modes, onDismiss = { modesOpen = false })
     if (saving) {
         NameDialog(
             title = stringResource(R.string.picker_new),

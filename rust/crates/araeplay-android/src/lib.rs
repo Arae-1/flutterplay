@@ -7,6 +7,8 @@ mod audio_tests;
 mod handle;
 mod library;
 mod lyrics;
+#[cfg(test)]
+mod modes_tests;
 mod notices;
 mod offline;
 #[cfg(test)]
