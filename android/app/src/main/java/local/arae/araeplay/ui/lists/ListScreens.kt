@@ -20,10 +20,15 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -34,6 +39,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import local.arae.araeplay.R
 import local.arae.araeplay.ui.player.LocalPlaybackActions
+import local.arae.araeplay.ui.player.NameDialog
 import local.arae.araeplay.ui.common.ListTag
 import local.arae.araeplay.core.AlbumRow
 import local.arae.araeplay.core.ArtistRow
@@ -45,6 +51,7 @@ import local.arae.araeplay.ui.common.ListRow
 import local.arae.araeplay.ui.common.AlbumCardPlaceholder
 import local.arae.araeplay.ui.common.FastScrollbar
 import local.arae.araeplay.ui.common.ListLayout
+import local.arae.araeplay.ui.common.LocalCore
 import local.arae.araeplay.ui.common.ListRowPlaceholder
 import local.arae.araeplay.ui.common.PageEffect
 import local.arae.araeplay.ui.common.PagedList
@@ -193,7 +200,17 @@ fun GenresScreen(model: LibraryListViewModel<GenreRow>, onBack: () -> Unit, onGe
 
 @Composable
 fun PlaylistsScreen(model: LibraryListViewModel<PlaylistRow>, onBack: () -> Unit, onPlaylist: (String) -> Unit) {
-    ListFrame(model, onBack) {
+    val core = LocalCore.current
+    var creating by remember { mutableStateOf(false) }
+    ListFrame(
+        model = model,
+        onBack = onBack,
+        actions = {
+            IconButton(onClick = { creating = true }, shapes = IconButtonDefaults.shapes(), modifier = Modifier.testTag(PlaylistsTags.New)) {
+                Icon(painterResource(R.drawable.ic_add), contentDescription = stringResource(R.string.picker_new))
+            }
+        },
+    ) {
         ColumnList(
             model = model,
             title = stringResource(R.string.tab_playlists),
@@ -202,12 +219,32 @@ fun PlaylistsScreen(model: LibraryListViewModel<PlaylistRow>, onBack: () -> Unit
         ) { playlist, _ ->
             ListRow(
                 title = playlist.name,
-                subtitle = countText(R.plurals.count_songs, playlist.songCount),
+                // The name of the owner shows only for a playlist of another user.
+                subtitle = listOfNotNull(
+                    countText(R.plurals.count_songs, playlist.songCount),
+                    playlist.owner.takeIf { !playlist.owned },
+                ).joinToString(SEPARATOR),
                 onClick = { onPlaylist(playlist.id) },
                 leading = { RowCover(playlist.coverArtId) },
             )
         }
     }
+    if (creating) {
+        NameDialog(
+            title = stringResource(R.string.picker_new),
+            confirmLabel = stringResource(R.string.action_create),
+            onCancel = { creating = false },
+            onConfirm = {
+                core.library.playlistCreate(it, emptyList())
+                creating = false
+            },
+        )
+    }
+}
+
+/** The tags of the controls of the Playlists screen. */
+object PlaylistsTags {
+    const val New = "playlist-new"
 }
 
 /** The albums of the library or of a genre, as a grid of covers. */

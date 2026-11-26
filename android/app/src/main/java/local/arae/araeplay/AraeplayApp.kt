@@ -73,6 +73,7 @@ import local.arae.araeplay.navigation.BottomBarHeight
 import local.arae.araeplay.navigation.Destination
 import local.arae.araeplay.navigation.Tab
 import local.arae.araeplay.ui.common.ListPage
+import local.arae.araeplay.ui.common.NoticeHost
 import local.arae.araeplay.ui.common.LocalBottomInset
 import local.arae.araeplay.ui.common.LocalCore
 import local.arae.araeplay.ui.common.LocalSettings
@@ -376,6 +377,7 @@ fun AraeplayApp() {
             onPickPlaylist = { picking = it },
         )
         picking?.let { songIds -> PlaylistPicker(core, songIds) { picking = null } }
+        NoticeHost(core, Modifier.align(Alignment.BottomCenter).padding(horizontal = 8.dp).padding(bottom = bottomInset))
     }
   }
 }

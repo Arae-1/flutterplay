@@ -3,6 +3,8 @@ package local.arae.araeplay.ui.common
 
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenuPopup
@@ -10,10 +12,13 @@ import androidx.compose.material3.MenuAnchorPosition
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.SelectableDropdownMenuItem
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import local.arae.araeplay.R
 
 /**
  * The shape of a bottom sheet: large top corners. The value is the one of the panel of the player (ANDROID_DESIGN.md, section 5),
@@ -91,4 +96,35 @@ fun AppMenuPopup(
     ) {
         DropdownMenuGroup(shapes = MenuDefaults.groupShape(0, 1), content = content)
     }
+}
+
+/**
+ * The dialog that asks the user to confirm an action that cannot be undone. [onConfirm] runs after the dialog closes.
+ * [confirmModifier] is for the test tag of the confirm button.
+ */
+@Composable
+fun ConfirmDialog(
+    title: String,
+    text: String,
+    confirmLabel: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    confirmModifier: Modifier = Modifier,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(text) },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onDismiss()
+                    onConfirm()
+                },
+                shapes = ButtonDefaults.shapes(),
+                modifier = confirmModifier,
+            ) { Text(confirmLabel) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.action_cancel)) } },
+    )
 }

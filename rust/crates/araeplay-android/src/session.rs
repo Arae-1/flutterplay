@@ -5,6 +5,7 @@
 use araeplay_core::{CoreError, ErrorCode, SessionPhase, SessionState};
 use araeplay_types::ErrorKind;
 
+use crate::notices::NoticeView;
 use crate::playback::{PlayerView, QueueChange, SleepView, StreamView};
 
 /// Where the session is.
@@ -91,6 +92,10 @@ pub enum CoreUpdate {
     /// The stream information of the file that plays. A new load sends an empty value first.
     Stream {
         stream: StreamView,
+    },
+    /// Something did not work, or the core did not do what the user asked. The UI shows a short message.
+    Notice {
+        notice: NoticeView,
     },
 }
 

@@ -29,4 +29,6 @@ jni.workspace = true
 rustls-platform-verifier.workspace = true
 
 [dev-dependencies]
+araeplay_testserver = { path = "../araeplay-testserver" }
+tempfile.workspace = true
 tokio.workspace = true

@@ -182,6 +182,13 @@ pub struct Playlist {
     pub cover_art_id: String,
 }
 
+impl Playlist {
+    /// True when the user owns the playlist. A playlist without an owner counts as owned.
+    pub fn is_owned_by(&self, user_name: &str) -> bool {
+        self.owner.is_empty() || self.owner == user_name
+    }
+}
+
 /// An album with its songs, as getAlbum returns it.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct AlbumDetail {

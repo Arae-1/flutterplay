@@ -33,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -43,14 +44,14 @@ import local.arae.araeplay.core.PlaylistRow
 import local.arae.araeplay.data.CoreSession
 import local.arae.araeplay.ui.common.ScreenMargin
 
-/** The playlists of the library, for the picker. The list reads all playlists. */
+/** The playlists of the user, for the picker. A playlist of another user is read only, so the list leaves it out. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlaylistPicker(core: CoreSession, songIds: List<String>, onDismiss: () -> Unit) {
     var playlists by remember { mutableStateOf<List<PlaylistRow>>(emptyList()) }
     var naming by remember { mutableStateOf(false) }
     LaunchedEffect(core) {
-        playlists = runCatching { core.library.playlists(ListFilter(), 0, PLAYLIST_LIMIT).rows }.getOrDefault(emptyList())
+        playlists = runCatching { core.library.playlists(ListFilter(ownPlaylistsOnly = true), 0, PLAYLIST_LIMIT).rows }.getOrDefault(emptyList())
     }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -104,8 +105,10 @@ fun PlaylistPicker(core: CoreSession, songIds: List<String>, onDismiss: () -> Un
     }
     if (naming) {
         NameDialog(
+            title = stringResource(R.string.picker_new),
+            confirmLabel = stringResource(R.string.action_create),
             onCancel = { naming = false },
-            onCreate = { name ->
+            onConfirm = { name ->
                 core.library.playlistCreate(name, songIds)
                 naming = false
                 onDismiss()
@@ -114,13 +117,19 @@ fun PlaylistPicker(core: CoreSession, songIds: List<String>, onDismiss: () -> Un
     }
 }
 
-/** The dialog that asks for the name of a new playlist. */
+/** The dialog that asks for the name of a playlist. [initial] is the name that the field shows first. */
 @Composable
-fun NameDialog(onCancel: () -> Unit, onCreate: (String) -> Unit) {
-    var name by remember { mutableStateOf("") }
+fun NameDialog(
+    title: String,
+    confirmLabel: String,
+    onCancel: () -> Unit,
+    onConfirm: (String) -> Unit,
+    initial: String = "",
+) {
+    var name by remember { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = onCancel,
-        title = { Text(stringResource(R.string.picker_new)) },
+        title = { Text(title) },
         text = {
             OutlinedTextField(
                 value = name,
@@ -128,16 +137,24 @@ fun NameDialog(onCancel: () -> Unit, onCreate: (String) -> Unit) {
                 label = { Text(stringResource(R.string.picker_name)) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions.Default,
+                modifier = Modifier.testTag(NameFieldTag),
             )
         },
         confirmButton = {
-            TextButton(onClick = { onCreate(name.trim()) }, enabled = name.isNotBlank(), shapes = ButtonDefaults.shapes()) {
-                Text(stringResource(R.string.action_create))
-            }
+            TextButton(
+                onClick = { onConfirm(name.trim()) },
+                enabled = name.isNotBlank(),
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier.testTag(NameConfirmTag),
+            ) { Text(confirmLabel) }
         },
         dismissButton = { TextButton(onClick = onCancel, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.action_cancel)) } },
     )
 }
+
+/** The test tags of the field and of the confirm button of [NameDialog]. */
+const val NameFieldTag = "name-field"
+const val NameConfirmTag = "name-confirm"
 
 private const val PLAYLIST_LIMIT = 500
 

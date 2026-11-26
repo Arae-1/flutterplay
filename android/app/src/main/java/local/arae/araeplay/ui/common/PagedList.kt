@@ -100,6 +100,21 @@ class PagedList<T>(
         if (within < PREFETCH_DISTANCE) start(page - 1)
     }
 
+    /**
+     * Move the row at [from] so that it ends at [to], in the pages that are loaded. The screen shows the new order at once, before the core
+     * has stored it. Nothing changes when a row between the two places is not loaded: the next [refresh] shows the order.
+     */
+    fun move(from: Int, to: Int) {
+        val low = minOf(from, to)
+        val window = (low..maxOf(from, to)).map { get(it) ?: return }
+        val changed = pages.toMutableMap()
+        window.moved(from - low, to - low).forEachIndexed { offset, row ->
+            val index = low + offset
+            changed[index / pageSize] = changed.getValue(index / pageSize).toMutableList().also { it[index % pageSize] = row }
+        }
+        pages = changed
+    }
+
     /** Read the failed page again. */
     fun retry() {
         failed = false

@@ -119,6 +119,30 @@ class PagedListTest {
     }
 
     @Test
+    fun aMovedRowEndsAtItsNewPlaceAcrossAPageEdge() = runTest(StandardTestDispatcher()) {
+        val list = list(Source(35))
+        advanceUntilIdle()
+        list.request(15)
+        advanceUntilIdle()
+        // Row 8 goes down over the edge of the first page.
+        list.move(8, 12)
+        assertEquals(listOf(0, 1, 2, 3, 4, 5, 6, 7, 9, 10), (0 until 10).map { list[it] })
+        assertEquals(listOf(11, 12, 8, 13), (10 until 14).map { list[it] })
+        // The same row goes back up.
+        list.move(12, 3)
+        assertEquals(listOf(0, 1, 2, 8, 3, 4, 5, 6, 7, 9), (0 until 10).map { list[it] })
+        assertEquals(35, list.count)
+    }
+
+    @Test
+    fun aMoveThatReachesAPageThatIsNotLoadedChangesNothing() = runTest(StandardTestDispatcher()) {
+        val list = list(Source(35))
+        advanceUntilIdle()
+        list.move(2, 25)
+        assertEquals((0 until 10).toList(), list.rows)
+    }
+
+    @Test
     fun aFailedPageStopsTheListUntilTheUserTriesAgain() = runTest(StandardTestDispatcher()) {
         val source = Source(25).apply { failNext = true }
         val list = list(source)

@@ -17,6 +17,7 @@ use crate::library::{
     ListKind, PlaylistPage, PlaylistRow, SearchView, SectionStart, SongPage, artist_query,
     page_request,
 };
+use crate::notices::notice_of_update;
 use crate::playback::{
     MarkKind, PlayerView, QueueChange, RepeatView, SleepModeView, SleepView, StreamFormatView,
     StreamView,
@@ -128,7 +129,11 @@ impl CoreHandle {
                         Update::StreamInfo(info) => listener.on_update(CoreUpdate::Stream {
                             stream: StreamView::from(&info),
                         }),
-                        _ => {}
+                        other => {
+                            if let Some(notice) = notice_of_update(&other) {
+                                listener.on_update(CoreUpdate::Notice { notice });
+                            }
+                        }
                     }
                 }
             })
@@ -352,6 +357,45 @@ impl CoreHandle {
         });
     }
 
+    /// Rename a playlist of the user. The core trims the name. An empty name does nothing.
+    pub fn playlist_rename(&self, playlist_id: String, name: String) {
+        self.core.send(Command::PlaylistRename {
+            id: playlist_id,
+            name,
+        });
+    }
+
+    /// Delete a playlist of the user on the server and in the cache.
+    pub fn playlist_delete(&self, playlist_id: String) {
+        self.core.send(Command::PlaylistDelete { id: playlist_id });
+    }
+
+    /// Remove the song at a row of a playlist of the user. A row that does not exist does nothing.
+    pub fn playlist_remove_at(&self, playlist_id: String, row: u32) {
+        self.core.send(Command::PlaylistRemoveAt {
+            id: playlist_id,
+            row: row as usize,
+        });
+    }
+
+    /// Move the song at row `from` of a playlist of the user, so that it ends at row `to`.
+    /// The cache changes first. The server gets the whole new order.
+    pub fn playlist_move(&self, playlist_id: String, from: u32, to: u32) {
+        self.core.send(Command::PlaylistMove {
+            id: playlist_id,
+            from: from as usize,
+            to: to as usize,
+        });
+    }
+
+    /// Make a playlist of the user public or private.
+    pub fn playlist_set_public(&self, playlist_id: String, public: bool) {
+        self.core.send(Command::PlaylistSetPublic {
+            id: playlist_id,
+            public,
+        });
+    }
+
     /// Create a private playlist with the songs of the queue.
     pub fn playlist_create_from_queue(&self, name: String) {
         self.core.send(Command::PlaylistCreateFromQueue {
@@ -426,11 +470,12 @@ impl CoreHandle {
         offset: i32,
         limit: i32,
     ) -> Result<PlaylistPage, LibraryError> {
+        let user_name = self.user_name();
         let page = self
             .core
-            .playlists(filter.into(), page_request(offset, limit))
+            .playlists(filter.into_query(&user_name), page_request(offset, limit))
             .await?;
-        Ok(page.into())
+        Ok(PlaylistPage::new(page, &user_name))
     }
 
     /// The sections of a list: the letter and the offset of the first row of each, in the order of the list.
@@ -440,7 +485,8 @@ impl CoreHandle {
         kind: ListKind,
         filter: ListFilter,
     ) -> Result<Vec<SectionStart>, LibraryError> {
-        let sections = self.core.sections(kind.into(), filter.into()).await?;
+        let query = filter.into_query(&self.user_name());
+        let sections = self.core.sections(kind.into(), query).await?;
         Ok(sections.into_iter().map(SectionStart::from).collect())
     }
 
@@ -460,12 +506,13 @@ impl CoreHandle {
 
     /// One playlist of the library cache, or `None` when the cache has no playlist with the id.
     pub async fn playlist(&self, id: String) -> Result<Option<PlaylistRow>, LibraryError> {
+        let user_name = self.user_name();
         Ok(self
             .core
             .playlist(id)
             .await?
             .as_ref()
-            .map(PlaylistRow::from))
+            .map(|playlist| PlaylistRow::new(playlist, &user_name)))
     }
 
     /// The album list of a kind as the cache holds it. It is empty before the first refresh.
@@ -495,6 +542,11 @@ impl CoreHandle {
 }
 
 impl CoreHandle {
+    /// The user name of the open session. It is empty without a session.
+    fn user_name(&self) -> String {
+        lock(&self.session).user_name.clone()
+    }
+
     /// The ids of the songs of a list, and the row of the start in them (see `list_window`).
     async fn list_song_ids(
         &self,
@@ -690,6 +742,24 @@ mod tests {
                 })
         }
 
+        fn notices(&self) -> Vec<crate::notices::NoticeView> {
+            self.0
+                .lock()
+                .expect("lock")
+                .iter()
+                .filter_map(|update| match update {
+                    CoreUpdate::Notice { notice } => Some(notice.clone()),
+                    _ => None,
+                })
+                .collect()
+        }
+
+        fn session_ready(&self) -> bool {
+            self.0.lock().expect("lock").iter().any(|update| {
+                matches!(update, CoreUpdate::Session { session } if session.phase == crate::session::PhaseView::Ready)
+            })
+        }
+
         fn last_up_next(&self) -> Option<Vec<u64>> {
             self.0
                 .lock()
@@ -801,5 +871,199 @@ mod tests {
                 && collector.last_up_next().is_some_and(|order| order == rows)
         });
         let _ = std::fs::remove_dir_all(&directory);
+    }
+
+    fn plain_filter(own_playlists_only: bool) -> ListFilter {
+        ListFilter {
+            sort: None,
+            album_id: String::new(),
+            artist_id: String::new(),
+            genre: String::new(),
+            playlist_id: String::new(),
+            starred_only: false,
+            own_playlists_only,
+            text: String::new(),
+        }
+    }
+
+    /// Run `check` until it is true. `check` reads the core through the async calls of the handle.
+    fn until_async<F: std::future::Future<Output = bool>>(
+        runtime: &tokio::runtime::Runtime,
+        what: &str,
+        mut check: impl FnMut() -> F,
+    ) {
+        wait_for(what, || runtime.block_on(check()));
+    }
+
+    /// The playlist calls change the server and the cache. A refused write gives a message. A playlist of another user is read only.
+    #[test]
+    fn the_playlist_calls_change_the_playlists_and_a_refused_write_gives_a_message() {
+        use araeplay_testserver::{FakeServer, PlaylistInput, StateUpdate};
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a runtime");
+        let server = runtime
+            .block_on(FakeServer::start_default())
+            .expect("the fake server (set ARAEPLAY_FAKESERVER)");
+        runtime
+            .block_on(server.set_playlist(&PlaylistInput {
+                id: "pb".to_owned(),
+                name: "Bob mix".to_owned(),
+                owner: Some("bob".to_owned()),
+                is_public: true,
+                song_ids: vec!["s0-0-0".to_owned()],
+            }))
+            .expect("the playlist of another user");
+        let directory = tempfile::tempdir().expect("a folder");
+        let folder = |name: &str| directory.path().join(name).display().to_string();
+        let collector = Arc::new(Collector::default());
+        let handle = CoreHandle::start(
+            AppPaths {
+                data_dir: folder("data"),
+                cache_dir: folder("cache"),
+                config_dir: folder("config"),
+                download_dir: folder("downloads"),
+            },
+            Arc::new(NoSecrets),
+            Arc::new(SilentPlayer),
+            collector.clone(),
+        );
+        handle.sign_in(
+            server.base_url().to_owned(),
+            server.user().to_owned(),
+            server.password().to_owned(),
+            true,
+        );
+        wait_for("the session", || collector.session_ready());
+        let playlists = |own: bool| {
+            let handle = &handle;
+            async move {
+                handle
+                    .playlists(plain_filter(own), 0, 50)
+                    .await
+                    .map(|page| page.rows)
+                    .unwrap_or_default()
+            }
+        };
+        until_async(&runtime, "the synced playlists", || async {
+            playlists(false).await.len() == 3
+        });
+
+        // The playlist of bob is in the list, and it is not owned. The filter of the own playlists leaves it out.
+        let all = runtime.block_on(playlists(false));
+        let bob = all.iter().find(|row| row.id == "pb").expect("bob mix");
+        assert!(!bob.owned && bob.is_public);
+        let own = runtime.block_on(playlists(true));
+        assert_eq!(own.len(), 2);
+        assert!(own.iter().all(|row| row.owned));
+
+        // Create, rename, make public.
+        let songs: Vec<String> = runtime
+            .block_on(handle.songs(plain_filter(false), 0, 3))
+            .expect("songs")
+            .rows
+            .into_iter()
+            .map(|row| row.id)
+            .collect();
+        handle.playlist_create("Road".to_owned(), songs.clone());
+        until_async(&runtime, "the new playlist", || async {
+            playlists(true).await.iter().any(|row| row.name == "Road")
+        });
+        let road = runtime
+            .block_on(playlists(true))
+            .into_iter()
+            .find(|row| row.name == "Road")
+            .expect("Road");
+        assert!(!road.is_public && road.song_count == 3);
+        handle.playlist_rename(road.id.clone(), "  Trip ".to_owned());
+        handle.playlist_set_public(road.id.clone(), true);
+        until_async(&runtime, "the rename and the public state", || async {
+            handle
+                .playlist(road.id.clone())
+                .await
+                .ok()
+                .flatten()
+                .is_some_and(|row| row.name == "Trip" && row.is_public)
+        });
+
+        // Remove a song and move a song. The songs of the playlist keep the order that the calls give.
+        let ids_of = |id: String| {
+            let handle = &handle;
+            async move {
+                let mut filter = plain_filter(false);
+                filter.playlist_id = id;
+                handle
+                    .songs(filter, 0, 10)
+                    .await
+                    .map(|page| page.rows.into_iter().map(|row| row.id).collect::<Vec<_>>())
+                    .unwrap_or_default()
+            }
+        };
+        handle.playlist_remove_at(road.id.clone(), 0);
+        until_async(&runtime, "the removed song", || async {
+            ids_of(road.id.clone()).await == songs[1..]
+        });
+        handle.playlist_move(road.id.clone(), 0, 1);
+        until_async(&runtime, "the moved song", || async {
+            ids_of(road.id.clone()).await == [songs[2].clone(), songs[1].clone()]
+        });
+        let server_ids = runtime
+            .block_on(server.state())
+            .expect("the state")
+            .playlists
+            .into_iter()
+            .find(|playlist| playlist.id == road.id)
+            .expect("Road on the server")
+            .song_ids;
+        assert_eq!(server_ids, [songs[2].clone(), songs[1].clone()]);
+
+        // Add songs: the core says so.
+        handle.playlist_add_songs(road.id.clone(), vec![songs[0].clone()]);
+        wait_for("the message for the added song", || {
+            collector.notices().iter().any(|notice| {
+                matches!(
+                    notice,
+                    crate::notices::NoticeView::SongsAdded { count: 1, .. }
+                )
+            })
+        });
+
+        // A refused write gives a message, and the playlist stays as it was.
+        runtime
+            .block_on(server.set_state(&StateUpdate {
+                failing_endpoint: Some("updatePlaylist".to_owned()),
+                ..StateUpdate::default()
+            }))
+            .expect("the failing endpoint");
+        handle.playlist_rename(road.id.clone(), "Never".to_owned());
+        wait_for("the message for the refused write", || {
+            collector.notices().iter().any(|notice| {
+                matches!(
+                    notice,
+                    crate::notices::NoticeView::PlaylistFailed {
+                        reason: crate::notices::FailureReason::Refused
+                    }
+                )
+            })
+        });
+        let name = runtime
+            .block_on(handle.playlist(road.id.clone()))
+            .expect("the playlist")
+            .map(|row| row.name);
+        assert_eq!(name.as_deref(), Some("Trip"));
+        runtime
+            .block_on(server.set_state(&StateUpdate {
+                failing_endpoint: Some(String::new()),
+                ..StateUpdate::default()
+            }))
+            .expect("the endpoint works again");
+
+        // Delete.
+        handle.playlist_delete(road.id.clone());
+        until_async(&runtime, "the deleted playlist", || async {
+            !playlists(true).await.iter().any(|row| row.id == road.id)
+        });
     }
 }

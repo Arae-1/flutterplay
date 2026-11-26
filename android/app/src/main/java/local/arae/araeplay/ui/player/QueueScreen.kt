@@ -3,9 +3,7 @@ package local.arae.araeplay.ui.player
 
 import local.arae.araeplay.ui.common.PressShapes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,9 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import kotlinx.coroutines.launch
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
@@ -33,42 +28,35 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlin.math.roundToInt
 import local.arae.araeplay.R
 import local.arae.araeplay.core.QueueRow
 import local.arae.araeplay.data.CoreSession
+import local.arae.araeplay.ui.common.DragHandle
 import local.arae.araeplay.ui.common.ListMessage
-import local.arae.araeplay.ui.common.PressFeedback
 import local.arae.araeplay.ui.common.PressSurface
 import local.arae.araeplay.ui.common.RowPressedRadius
 import local.arae.araeplay.ui.common.RowRadius
-import local.arae.araeplay.ui.common.pressedKeyColor
-import local.arae.araeplay.ui.common.rememberDragPress
-import local.arae.araeplay.ui.common.rememberPressSource
 import local.arae.araeplay.ui.common.RowCover
 import local.arae.araeplay.ui.common.ScreenMargin
 import local.arae.araeplay.ui.common.bottomListPadding
 import local.arae.araeplay.ui.common.countText
+import local.arae.araeplay.ui.common.draggedRow
 import local.arae.araeplay.ui.common.formatDuration
+import local.arae.araeplay.ui.common.moveActions
+import local.arae.araeplay.ui.common.rememberRowDrag
+import local.arae.araeplay.ui.common.targetRow
 
 object QueueTags {
     const val List = "queue-list"
@@ -192,7 +180,7 @@ fun QueueScreen(core: CoreSession) {
                     },
                     onRemove = { core.library.queueRemove(listOf(row.entryId)) },
                     onDropped = { rows ->
-                        val target = upNext.getOrNull((index + rows).coerceIn(0, upNext.lastIndex)) ?: return@UpNextRow
+                        val target = upNext.getOrNull(targetRow(index, rows, upNext.size)) ?: return@UpNextRow
                         val to = queue.indexOfFirst { it.entryId == target.entryId }
                         if (to >= 0 && target.entryId != row.entryId) core.library.queueMove(row.entryId, to.toUInt())
                     },
@@ -202,8 +190,10 @@ fun QueueScreen(core: CoreSession) {
     }
     if (saving) {
         NameDialog(
+            title = stringResource(R.string.picker_new),
+            confirmLabel = stringResource(R.string.action_create),
             onCancel = { saving = false },
-            onCreate = { name ->
+            onConfirm = { name ->
                 core.library.playlistCreateFromQueue(name)
                 saving = false
             },
@@ -273,30 +263,15 @@ private fun UpNextRow(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    val moveUp = stringResource(R.string.action_move_up)
-    val moveDown = stringResource(R.string.action_move_down)
-    // The finger moves the row ([drag]). After the drop the row settles with a spring ([settle]). The placement of the list moves the
-    // row to its new place at the same time, so [settle] starts at the distance that the finger moved.
-    var drag by remember { mutableFloatStateOf(0f) }
-    val settle = remember { Animatable(0f) }
-    val scope = rememberCoroutineScope()
-    val settleSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
-    val dropped by rememberUpdatedState(onDropped)
-    val handleSource = rememberPressSource()
-    val handlePress = rememberDragPress(handleSource)
+    // The list moves the row to its new place with `animateItem`, so the row settles from the place of the finger.
+    val drag = rememberRowDrag(UpNextRowHeight, settles = true, onDropped = onDropped)
     PressSurface(
         onClick = onPlay,
         modifier = modifier
             .fillMaxWidth()
             .height(UpNextRowHeight)
-            .graphicsLayer { translationY = drag + settle.value }
-            .semantics {
-                // The drag handle needs a touch gesture. A screen reader moves the song with these actions.
-                customActions = buildList {
-                    if (index > 0) add(CustomAccessibilityAction(moveUp) { dropped(-1); true })
-                    if (index < count - 1) add(CustomAccessibilityAction(moveDown) { dropped(1); true })
-                }
-            },
+            .draggedRow(drag)
+            .moveActions(index, count, onDropped),
         shapes = PressShapes(RowRadius, RowPressedRadius),
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -304,47 +279,7 @@ private fun UpNextRow(
             modifier = Modifier.fillMaxSize().padding(start = 8.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            PressFeedback(
-                interactionSource = handleSource,
-                shapes = PressShapes(HandleRadius, HandlePressedRadius),
-                modifier = Modifier
-                    .size(48.dp)
-                    .pointerInput(row.entryId) {
-                        detectDragGestures(
-                            onDragStart = { handlePress.start(it) },
-                            onDragEnd = {
-                                handlePress.end()
-                                val rows = (drag / UpNextRowHeight.toPx()).roundToInt()
-                                scope.launch {
-                                    settle.snapTo(drag)
-                                    drag = 0f
-                                    settle.animateTo(0f, settleSpec)
-                                }
-                                if (rows != 0) dropped(rows)
-                            },
-                            onDragCancel = {
-                                handlePress.cancel()
-                                scope.launch {
-                                    settle.snapTo(drag)
-                                    drag = 0f
-                                    settle.animateTo(0f, settleSpec)
-                                }
-                            },
-                            onDrag = { change, amount ->
-                                change.consume()
-                                drag += amount.y
-                            },
-                        )
-                    },
-                color = colors.onSurface.copy(alpha = 0f),
-                pressedColor = pressedKeyColor(colors.onSurface),
-            ) {
-                Icon(
-                    painterResource(R.drawable.ic_drag_handle),
-                    contentDescription = stringResource(R.string.queue_reorder),
-                    tint = colors.onSurfaceVariant,
-                )
-            }
+            DragHandle(drag, key = row.entryId)
             RowCover(row.song.coverArtId)
             Spacer(Modifier.width(16.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -379,6 +314,3 @@ private fun UpNextRow(
         }
     }
 }
-
-private val HandleRadius = 24.dp
-private val HandlePressedRadius = 14.dp

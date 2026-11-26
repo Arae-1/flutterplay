@@ -6,7 +6,7 @@ use araeplay_types::Playlist;
 
 /// True when the active user owns the playlist. A playlist without an owner counts as owned (C++ `isOwnedPlaylist`).
 pub fn is_owned(playlist: &Playlist, user_name: &str) -> bool {
-    playlist.owner.is_empty() || playlist.owner == user_name
+    playlist.is_owned_by(user_name)
 }
 
 /// The playlists of the active user, in the order of the cache, and the number of the playlists of other users.

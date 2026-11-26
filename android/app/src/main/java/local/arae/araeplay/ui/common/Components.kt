@@ -251,6 +251,7 @@ fun ListRow(
     container: Color = Color.Unspecified,
     onContainer: Color = MaterialTheme.colorScheme.onSurface,
     onContainerVariant: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    startPadding: Dp = ScreenMargin,
     leading: @Composable () -> Unit,
     trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
@@ -263,7 +264,7 @@ fun ListRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = ScreenMargin, end = if (trailing == null) ScreenMargin else 8.dp, top = 8.dp, bottom = 8.dp),
+                .padding(start = startPadding, end = if (trailing == null) ScreenMargin else 8.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             leading()
@@ -302,7 +303,10 @@ fun RowCover(coverArtId: String, modifier: Modifier = Modifier, shape: Shape = C
     CoverImage(coverArtId = coverArtId, width = RowCoverSize, modifier = modifier.size(RowCoverSize), shape = shape)
 }
 
-/** A song in a list: the cover, the title, a second line, the duration, and the menu of the song. */
+/**
+ * A song in a list: the cover, the title, a second line, the duration, and the menu of the song.
+ * [handle] is the drag handle of a list that the user can reorder. It comes before the cover. [menuEntries] come at the end of the song menu.
+ */
 @Composable
 fun SongListRow(
     song: SongRow,
@@ -310,6 +314,8 @@ fun SongListRow(
     onClick: () -> Unit,
     onGoToArtist: () -> Unit,
     modifier: Modifier = Modifier,
+    handle: (@Composable () -> Unit)? = null,
+    menuEntries: List<MenuEntry> = emptyList(),
 ) {
     val current = LocalPlaybackFacts.current.currentSongId == song.id
     val colors = MaterialTheme.colorScheme
@@ -322,7 +328,11 @@ fun SongListRow(
         container = if (current) colors.primaryContainer else Color.Unspecified,
         onContainer = if (current) colors.onPrimaryContainer else colors.onSurface,
         onContainerVariant = if (current) colors.onPrimaryContainer else colors.onSurfaceVariant,
-        leading = { RowCover(song.coverArtId) },
+        startPadding = if (handle != null) HandleRowStart else ScreenMargin,
+        leading = {
+            handle?.invoke()
+            RowCover(song.coverArtId)
+        },
         trailing = {
             Text(
                 text = formatDuration(song.durationMs),
@@ -330,14 +340,17 @@ fun SongListRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 8.dp),
             )
-            SongMenu(song = song, onGoToArtist = onGoToArtist)
+            SongMenu(song = song, onGoToArtist = onGoToArtist, extraEntries = menuEntries)
         },
     )
 }
 
-/** The menu of a song (ANDROID_DESIGN.md, section 7.6). */
+/** The start padding of a row that has a drag handle. The handle has its own space, so the row needs less margin. */
+private val HandleRowStart = 8.dp
+
+/** The menu of a song (ANDROID_DESIGN.md, section 7.6). [extraEntries] come after the entries of every song menu. */
 @Composable
-fun SongMenu(song: SongRow, onGoToArtist: () -> Unit, modifier: Modifier = Modifier) {
+fun SongMenu(song: SongRow, onGoToArtist: () -> Unit, modifier: Modifier = Modifier, extraEntries: List<MenuEntry> = emptyList()) {
     var expanded by remember { mutableStateOf(false) }
     val actions = LocalPlaybackActions.current
     Box(modifier = modifier) {
@@ -360,7 +373,7 @@ fun SongMenu(song: SongRow, onGoToArtist: () -> Unit, modifier: Modifier = Modif
                     onClick = { actions.setFavourite(MarkKind.SONG, song.id, !song.starred) },
                 ),
                 MenuEntry(stringResource(R.string.song_go_to_artist), onClick = onGoToArtist, enabled = song.artistId.isNotEmpty()),
-            ),
+            ) + extraEntries,
         )
     }
 }

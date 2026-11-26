@@ -14,6 +14,7 @@ import local.arae.araeplay.core.CoreHandle
 import local.arae.araeplay.core.CoreUpdate
 import local.arae.araeplay.core.ForeignAudioPlayer
 import local.arae.araeplay.core.ForeignSecretStore
+import local.arae.araeplay.core.NoticeView
 import local.arae.araeplay.core.PlayerView
 import local.arae.araeplay.core.QueueChange
 import local.arae.araeplay.core.QueueRow
@@ -40,6 +41,17 @@ class CoreSession(paths: AppPaths, secrets: ForeignSecretStore, audio: ForeignAu
     val session: StateFlow<SessionView?> = sessionState.asStateFlow()
 
     val updates: SharedFlow<CoreUpdate> = updateEvents.asSharedFlow()
+
+    private val noticeEvents = MutableSharedFlow<NoticeView>(
+        extraBufferCapacity = NOTICE_BUFFER,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+
+    /**
+     * The messages for the user: a write that failed, songs that were skipped, an action that needs the server. The shell shows each one
+     * as a short message. A message that comes while nobody collects is lost, which is right: it is about something that just happened.
+     */
+    val notices: SharedFlow<NoticeView> = noticeEvents.asSharedFlow()
 
     private val libraryRevisionState = MutableStateFlow(0L)
 
@@ -84,6 +96,7 @@ class CoreSession(paths: AppPaths, secrets: ForeignSecretStore, audio: ForeignAu
             is CoreUpdate.UpNext -> upNextIds.value = update.entryIds
             is CoreUpdate.SleepTimer -> sleepState.value = update.sleep
             is CoreUpdate.Stream -> streamState.value = update.stream
+            is CoreUpdate.Notice -> noticeEvents.tryEmit(update.notice)
         }
         // The player updates come often. They stay out of the event flow, which drops the oldest events.
         if (update is CoreUpdate.Session || update is CoreUpdate.LibraryChanged) updateEvents.tryEmit(update)
@@ -111,6 +124,7 @@ class CoreSession(paths: AppPaths, secrets: ForeignSecretStore, audio: ForeignAu
 
     private companion object {
         const val EVENT_BUFFER = 64
+        const val NOTICE_BUFFER = 8
     }
 }
 

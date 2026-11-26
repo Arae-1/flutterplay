@@ -153,14 +153,14 @@ download and offline UI, scrobble UI, radio, and bookmarks. A row with such a fe
 | Feature | Desktop (where in code) | Android status | Notes |
 |---|---|---|---|
 | Show a playlist and play it | `qml/PlaylistsPage`, `qml/PlaylistList` | Done | `ui/detail/PlaylistDetailScreen.kt`. |
-| Create a playlist (with songs) | `qml/NewPlaylistDialog`, `Command::PlaylistCreate` | Done | `playlist_create`, picker in `ui/player/PlaylistPicker.kt`. New playlists are private (the picker has no public switch). |
-| Add songs to a playlist | `qml/AddToPlaylistMenu`, `Command::PlaylistAddSongs` | Done | `playlist_add_songs`. |
-| Rename a playlist | `Command::PlaylistRename` | Partial | The menu item exists, and its action is empty (`PlaylistDetailScreen.kt`, `onClick = {}`). The core command exists. Not in UniFFI. |
-| Delete a playlist | `Command::PlaylistDelete` | Partial | The menu item exists, and its action is empty. The core command exists. Not in UniFFI. |
-| Remove a song from a playlist | `Command::PlaylistRemoveAt` | Missing | In the core. Not in UniFFI. |
-| Reorder songs of a playlist | `Command::PlaylistMove` | Missing | In the core. Not in UniFFI. |
-| Make a playlist public or private | `Command::PlaylistSetPublic` | Missing | In the core. Not in UniFFI. |
-| Playlists of other users (shared playlists) | `qml/PlaylistsPage` ("Shared playlists"), `LibraryQuery.playlist_owner`, `shared_playlists_only` | Partial | The detail screen shows the owner. `ListFilter` has no owner filter, so the list does not separate shared playlists. |
+| Create a playlist (with songs) | `qml/NewPlaylistDialog`, `Command::PlaylistCreate` | Done | `playlist_create`: the picker (with songs) and the button "New playlist" of the Playlists list (empty). New playlists are private. The user makes one public in the playlist menu. |
+| Add songs to a playlist | `qml/AddToPlaylistMenu`, `Command::PlaylistAddSongs` | Partial | `playlist_add_songs` from the song menu and the player sheet. The picker lists the own playlists only and a message confirms the add. A whole album or playlist cannot be added yet. |
+| Rename a playlist | `Command::PlaylistRename` | Done | Playlist menu, `playlist_rename`. |
+| Delete a playlist | `Command::PlaylistDelete` | Done | Playlist menu with a confirmation dialog, `playlist_delete`. |
+| Remove a song from a playlist | `Command::PlaylistRemoveAt` | Done | "Remove from playlist" in the song menu, `playlist_remove_at`. |
+| Reorder songs of a playlist | `Command::PlaylistMove` | Done | Drag handle, and "Move up" and "Move down" for screen readers, `playlist_move`. |
+| Make a playlist public or private | `Command::PlaylistSetPublic` | Done | Playlist menu, `playlist_set_public`. The detail screen shows "Public". |
+| Playlists of other users (shared playlists) | `qml/PlaylistsPage` ("Shared playlists"), `LibraryQuery.playlist_owner`, `shared_playlists_only` | Partial | `PlaylistRow.owned` (the core rule) makes a playlist of another user read only: no menu, no handles, no remove. The list shows the owner. `ListFilter.own_playlists_only` gives the own playlists (the picker). The list has no separate tab for shared playlists. |
 | Export a playlist (file) and copy a playlist code | `Command::PlaylistExport`, `qml/PlaylistsPage` | Missing | In the core. Not in UniFFI. |
 | Load a playlist code or file | `qml/PlaylistsPage` ("Load code or file...") | Missing | In the core. Not in UniFFI. |
 | Save the queue as a playlist | `qml/QueueModule` | Done | See the queue section. |
@@ -242,7 +242,7 @@ download and offline UI, scrobble UI, radio, and bookmarks. A row with such a fe
 
 The order is by value for a phone player. Items that version 1 excludes are marked with an asterisk.
 
-1. Playlist management on the detail screen: rename, delete, remove a song, reorder, public switch. The menu items exist and do nothing, and the core commands exist (`PlaylistRename`, `PlaylistDelete`, `PlaylistRemoveAt`, `PlaylistMove`, `PlaylistSetPublic`).
+1. (Done) Playlist management on the detail screen: rename, delete, remove a song, reorder, public switch.
 2. Offline downloads and offline mode*. This is the largest feature of a phone player (travel, no network). The core has all of it. It needs UniFFI calls, a Wi-Fi-only rule, a storage choice, and screens.
 3. Lyrics*. The core fetches and parses synced lyrics. It needs UniFFI calls and a screen in the player.
 4. ReplayGain*. The core has the logic. It needs UniFFI calls and a Media3 volume path.
@@ -271,7 +271,7 @@ Commands (`types.rs` `Command`):
 - Bookmarks: `CreateBookmark`, `BookmarkCurrent`, `DeleteBookmark`, `PlayBookmark`.
 - Radio: `PlayRadio`, `CreateRadioStation`, `UpdateRadioStation`, `DeleteRadioStation`.
 - Similar: `PlaySimilar`.
-- Playlists: `PlaylistRename`, `PlaylistSetPublic`, `PlaylistRemoveAt`, `PlaylistMove`, `PlaylistDelete`, `PlaylistExport`. (`PlaylistCreate` and `PlaylistAddSongs` have a UniFFI call, but `public` is always false.)
+- Playlists: `PlaylistExport`. (The other playlist commands have a UniFFI call. `PlaylistCreate` always sends `public` false.)
 - Offline: `SetOfflineMode`, `SetOfflineProbeInterval`, `SetOfflineSettings`, `Pin`, `Unpin`, `ConfirmFolder`, `CancelFolderChoice`, `ChangeStorageDirectory`, `CancelStorageMove`, `RedownloadAll`, `PauseDownloads`, `ResumeDownloads`, `RetryFailedDownloads`.
 - Group: all `Group*` commands.
 
@@ -281,11 +281,10 @@ Queries (`Core` methods in `queries.rs`):
 - `offline_snapshot`, `pins`.
 - `cover_art_file`, `cover_art_offline_file`, `cover_cache_path` (Android uses `cover_url` and its own image loader).
 
-Updates (`Update` in `types.rs`) that `CoreHandle.start` drops (the `_ => {}` arm): `Levels`, `Scrobble`, `ReplayGain`, `Equalizer`,
-`SleepTimerFinished`, `BookmarksChanged`, `BookmarkFailed`, `RadioStationsChanged`, `RadioStationFailed`, `PlaylistDone`,
-`PlaylistFailed`, `PlaylistExport`, `SimilarSongsFailed`, `Offline`, `GoOnlineFailed`, `Downloads`, `PinFailed`, `OfflineSettings`,
-`FolderRejected`, `StorageMoveFinished`, `MarkFailed`, `PlayOrder`, `Notice`, `Group`, `GroupEvent`, `GroupsFound`.
-Two of these matter now even without new features: `PlaylistFailed` and `MarkFailed` (a failed write has no message in the UI today) and `Notice`.
+Updates (`Update` in `types.rs`) that `CoreHandle.start` drops (the `_` arm of `notice_of_update`): `Levels`, `Scrobble`, `ReplayGain`, `Equalizer`,
+`SleepTimerFinished`, `BookmarksChanged`, `BookmarkFailed`, `RadioStationsChanged`, `RadioStationFailed`, `PlaylistExport`, `SimilarSongsFailed`, `Offline`, `GoOnlineFailed`,
+`Downloads`, `PinFailed`, `OfflineSettings`, `FolderRejected`, `StorageMoveFinished`, `PlayOrder`, `Group`, `GroupEvent`, `GroupsFound`, and the other `PlaylistDone` events.
+`PlaylistFailed`, `MarkFailed`, and `Notice` reach the UI as `CoreUpdate::Notice` and show as a message (`notices.rs`). `PlaylistDone(SongsAdded)` shows "Added ...". The `Notice` codes of missing features give no message.
 
 Platform hooks that Android leaves empty in `Platform` (`CoreHandle.start`): `secondary_player` (crossfade), `group`, `transport`.
 

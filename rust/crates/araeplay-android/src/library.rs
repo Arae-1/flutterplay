@@ -103,9 +103,23 @@ pub struct ListFilter {
     pub playlist_id: String,
     #[uniffi(default = false)]
     pub starred_only: bool,
+    /// Only the playlists of the signed-in user (a playlist without an owner counts as owned).
+    #[uniffi(default = false)]
+    pub own_playlists_only: bool,
     /// Only the items that contain this text in their names.
     #[uniffi(default = "")]
     pub text: String,
+}
+
+impl ListFilter {
+    /// The query of the store for the filter. `user_name` is the signed-in user: the filter of the own playlists needs it.
+    pub fn into_query(self, user_name: &str) -> LibraryQuery {
+        let mut query = LibraryQuery::from(self.clone());
+        if self.own_playlists_only {
+            query.playlist_owner = user_name.to_owned();
+        }
+        query
+    }
 }
 
 impl From<ListFilter> for LibraryQuery {
@@ -279,18 +293,25 @@ pub struct PlaylistRow {
     pub id: String,
     pub name: String,
     pub owner: String,
+    /// The signed-in user owns the playlist. Only the owner can change it.
+    pub owned: bool,
+    /// Other users can see the playlist.
+    pub is_public: bool,
     pub song_count: i32,
     pub duration_ms: i64,
     pub cover_art_id: String,
     pub section: String,
 }
 
-impl From<&Playlist> for PlaylistRow {
-    fn from(playlist: &Playlist) -> Self {
+impl PlaylistRow {
+    /// The row of a playlist for the signed-in user `user_name`.
+    pub fn new(playlist: &Playlist, user_name: &str) -> Self {
         Self {
             id: playlist.id.clone(),
             name: playlist.name.clone(),
             owner: playlist.owner.clone(),
+            owned: playlist.is_owned_by(user_name),
+            is_public: playlist.is_public,
             song_count: playlist.song_count,
             duration_ms: playlist.duration_ms,
             cover_art_id: playlist.cover_art_id.clone(),
@@ -362,10 +383,17 @@ impl From<Page<Genre>> for GenrePage {
     }
 }
 
-impl From<Page<Playlist>> for PlaylistPage {
-    fn from(page: Page<Playlist>) -> Self {
-        let (rows, total) = page_of(page);
-        Self { rows, total }
+impl PlaylistPage {
+    /// The page of playlists for the signed-in user `user_name`.
+    pub fn new(page: Page<Playlist>, user_name: &str) -> Self {
+        Self {
+            rows: page
+                .items
+                .iter()
+                .map(|playlist| PlaylistRow::new(playlist, user_name))
+                .collect(),
+            total: page.total_count,
+        }
     }
 }
 
@@ -469,6 +497,7 @@ mod tests {
             genre: "Rock".to_owned(),
             playlist_id: "pl1".to_owned(),
             starred_only: true,
+            own_playlists_only: false,
             text: "  glass ".to_owned(),
         });
         assert_eq!(query.sort, SortSpec::new("year", true));
@@ -490,9 +519,44 @@ mod tests {
             genre: String::new(),
             playlist_id: String::new(),
             starred_only: false,
+            own_playlists_only: false,
             text: String::new(),
         });
         assert!(query.sort.is_empty());
+    }
+
+    #[test]
+    fn the_filter_of_own_playlists_sets_the_owner_of_the_query() {
+        let filter = |own_playlists_only| ListFilter {
+            sort: None,
+            album_id: String::new(),
+            artist_id: String::new(),
+            genre: String::new(),
+            playlist_id: String::new(),
+            starred_only: false,
+            own_playlists_only,
+            text: String::new(),
+        };
+        let query = filter(true).into_query("ann");
+        assert_eq!(query.playlist_owner, "ann");
+        assert!(!query.shared_playlists_only);
+        assert!(filter(false).into_query("ann").playlist_owner.is_empty());
+    }
+
+    #[test]
+    fn a_playlist_row_says_if_the_user_owns_it_and_if_it_is_public() {
+        let playlist = |owner: &str| Playlist {
+            id: "p1".to_owned(),
+            name: "Mix".to_owned(),
+            owner: owner.to_owned(),
+            is_public: true,
+            ..Playlist::default()
+        };
+        let own = PlaylistRow::new(&playlist("ann"), "ann");
+        assert!(own.owned && own.is_public);
+        assert!(!PlaylistRow::new(&playlist("bob"), "ann").owned);
+        // A playlist that has no owner in the cache counts as owned, as on the desktop.
+        assert!(PlaylistRow::new(&playlist(""), "ann").owned);
     }
 
     #[test]

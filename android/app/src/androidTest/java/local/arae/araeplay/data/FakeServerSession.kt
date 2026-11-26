@@ -12,6 +12,7 @@ import local.arae.araeplay.core.PhaseView
 import local.arae.araeplay.core.RepeatView
 import local.arae.araeplay.core.SleepModeView
 import local.arae.araeplay.data.AppSettings
+import org.json.JSONArray
 import org.json.JSONObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -74,6 +75,40 @@ object FakeServerSession {
         post("playlist", """{"id":"p2","name":"Empty","owner":"$USER","isPublic":true,"songIds":[]}""")
     }
 
+    /** A playlist of the fake server. */
+    data class ServerPlaylist(val id: String, val name: String, val owner: String, val isPublic: Boolean, val songIds: List<String>)
+
+    /** Add or replace a playlist on the fake server. The core sees it at the next sync, so call this before [signInAndSync]. */
+    fun setPlaylist(playlist: ServerPlaylist) = post(
+        "playlist",
+        JSONObject()
+            .put("id", playlist.id)
+            .put("name", playlist.name)
+            .put("owner", playlist.owner)
+            .put("isPublic", playlist.isPublic)
+            .put("songIds", JSONArray(playlist.songIds))
+            .toString(),
+    )
+
+    /** The playlists that the fake server holds now. */
+    fun serverPlaylists(): List<ServerPlaylist> {
+        val playlists = JSONObject(stateText()).getJSONArray("playlists")
+        return List(playlists.length()) {
+            val playlist = playlists.getJSONObject(it)
+            val songs = playlist.getJSONArray("songIds")
+            ServerPlaylist(
+                id = playlist.getString("id"),
+                name = playlist.getString("name"),
+                owner = playlist.getString("owner"),
+                isPublic = playlist.getBoolean("isPublic"),
+                songIds = List(songs.length()) { index -> songs.getString(index) },
+            )
+        }
+    }
+
+    /** Make the fake server refuse one endpoint of the Subsonic API (for example `updatePlaylist`). An empty name ends it. */
+    fun failEndpoint(endpoint: String) = control(JSONObject().put("failingEndpoint", endpoint).toString())
+
     /** A "stream" request of the fake server. [format] is empty for a request without a format. [maxBitRate] is 0 for a request without a limit. */
     data class StreamCall(val songId: String, val format: String, val maxBitRate: Int)
 
@@ -128,13 +163,15 @@ object FakeServerSession {
     /**
      * Forget the saved server, sign in again, and wait until the core has the whole library of the fake server.
      * The server, the settings, and the player modes start from the defaults. [serverState] is a body for the control path
-     * that the test needs after the reset (for example `{"starredIds":["s0-0-0"]}`).
+     * that the test needs after the reset (for example `{"starredIds":["s0-0-0"]}`). [playlists] are put on the server after the reset,
+     * so the first sync reads them.
      */
-    fun signInAndSync(serverState: String? = null) = runBlocking {
+    fun signInAndSync(serverState: String? = null, playlists: List<ServerPlaylist> = emptyList()) = runBlocking {
         val core = core
         resetServer()
         // The state that the test needs comes after the reset.
         serverState?.let { control(it) }
+        playlists.forEach(::setPlaylist)
         resetSettings()
         resetPlayerModes()
         core.forgetServer()

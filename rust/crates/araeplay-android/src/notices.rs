@@ -1,0 +1,206 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The messages for the user. The core sends many updates that say that something did not work, or that it did not do what
+//! the user asked. This module keeps the ones that the screens of the app can cause, and turns each one into a `NoticeView`.
+//! The UI shows each `NoticeView` as a short message. The detail text of a failure is not part of it: it can name the server.
+
+use araeplay_core::{
+    CoreError, ErrorCode, MarkChange, MarkFailure, Notice, NoticeCode, PlaylistEvent, Update,
+};
+use araeplay_types::ErrorKind;
+
+/// Why a write did not work. The UI chooses its text from this value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FailureReason {
+    /// The server did not answer: no connection, a time-out, or the app is offline.
+    Unreachable,
+    /// The server answered and did not accept the change.
+    Refused,
+}
+
+impl From<&CoreError> for FailureReason {
+    fn from(error: &CoreError) -> Self {
+        match error.code {
+            ErrorCode::Api(ErrorKind::Network | ErrorKind::Offline)
+            | ErrorCode::Offline
+            | ErrorCode::NoServer => Self::Unreachable,
+            _ => Self::Refused,
+        }
+    }
+}
+
+/// One message for the user.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum NoticeView {
+    /// A write to a playlist did not work (create, rename, delete, add, remove, move, public). The playlist is as it was on the server.
+    PlaylistFailed { reason: FailureReason },
+    /// The server did not store the favourite mark. The core put the old mark back.
+    FavouriteFailed { reason: FailureReason },
+    /// The server did not store the rating. The core put the old rating back.
+    RatingFailed { reason: FailureReason },
+    /// The server stored songs in a playlist. `name` is empty when the cache has no name.
+    SongsAdded { name: String, count: u32 },
+    /// The queue skipped songs that cannot play.
+    SongsSkipped { count: u32 },
+    /// No song of the request can play.
+    NoSongCanPlay,
+    /// The action needs the server, and the app is offline.
+    OfflineNotPossible,
+}
+
+/// The message for an update of the core, or `None` when the update is no message.
+///
+/// The updates of the features that the app does not have stay out: bookmarks, radio stations, pins and downloads, offline mode,
+/// similar songs, groups, and the folder of the offline files. The app has no command that can cause them.
+/// A feature that adds such a command shall add its message here.
+pub fn notice_of_update(update: &Update) -> Option<NoticeView> {
+    match update {
+        Update::PlaylistFailed(error) => Some(NoticeView::PlaylistFailed {
+            reason: error.into(),
+        }),
+        Update::PlaylistDone(PlaylistEvent::SongsAdded { name, count, .. }) => {
+            Some(NoticeView::SongsAdded {
+                name: name.clone(),
+                count: u32::try_from(*count).unwrap_or(u32::MAX),
+            })
+        }
+        Update::MarkFailed(failure) => Some(mark_notice(failure)),
+        Update::Notice(notice) => notice_of_code(notice),
+        _ => None,
+    }
+}
+
+fn mark_notice(failure: &MarkFailure) -> NoticeView {
+    let reason = FailureReason::from(&failure.error);
+    match failure.change {
+        MarkChange::Star | MarkChange::Unstar => NoticeView::FavouriteFailed { reason },
+        MarkChange::Rating => NoticeView::RatingFailed { reason },
+    }
+}
+
+/// The message for a notice of the core. The list has no `_` arm: a new code of the core needs a decision here.
+fn notice_of_code(notice: &Notice) -> Option<NoticeView> {
+    match notice.code {
+        NoticeCode::SongsSkipped => Some(NoticeView::SongsSkipped {
+            count: notice.detail.parse().unwrap_or(0),
+        }),
+        NoticeCode::NoSongCanPlay => Some(NoticeView::NoSongCanPlay),
+        NoticeCode::OfflineNotPossible => Some(NoticeView::OfflineNotPossible),
+        NoticeCode::BookmarkSaved
+        | NoticeCode::BookmarkDeleted
+        | NoticeCode::RadioAddressInvalid
+        | NoticeCode::RedownloadQueued
+        | NoticeCode::RedownloadNothingToDo
+        | NoticeCode::RedownloadFailed
+        | NoticeCode::FolderChoiceNeeded
+        | NoticeCode::RadioInputInvalid
+        | NoticeCode::RadioHomePageInvalid
+        | NoticeCode::RadioStationCreated
+        | NoticeCode::RadioStationUpdated
+        | NoticeCode::RadioStationDeleted
+        | NoticeCode::NotAvailableInGroup
+        | NoticeCode::HostControlsGroup
+        | NoticeCode::NoSimilarSongs
+        | NoticeCode::SimilarOffline => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use araeplay_types::ItemKind;
+
+    use super::*;
+
+    fn failure(code: ErrorCode) -> CoreError {
+        CoreError::new(code, "http://music.example/rest/x?t=secret")
+    }
+
+    #[test]
+    fn a_failed_playlist_write_is_a_message_without_the_detail() {
+        let update = Update::PlaylistFailed(failure(ErrorCode::Api(ErrorKind::Network)));
+        assert_eq!(
+            notice_of_update(&update),
+            Some(NoticeView::PlaylistFailed {
+                reason: FailureReason::Unreachable
+            })
+        );
+        let update = Update::PlaylistFailed(failure(ErrorCode::Api(ErrorKind::Server)));
+        assert_eq!(
+            notice_of_update(&update),
+            Some(NoticeView::PlaylistFailed {
+                reason: FailureReason::Refused
+            })
+        );
+    }
+
+    #[test]
+    fn a_failed_mark_says_what_the_server_did_not_store() {
+        for (change, favourite) in [
+            (MarkChange::Star, true),
+            (MarkChange::Unstar, true),
+            (MarkChange::Rating, false),
+        ] {
+            let update = Update::MarkFailed(MarkFailure {
+                change,
+                kind: ItemKind::Song,
+                item_id: "s1".to_owned(),
+                error: failure(ErrorCode::Offline),
+                previous: araeplay_core::Mark::Rating(0),
+            });
+            let reason = FailureReason::Unreachable;
+            let expected = if favourite {
+                NoticeView::FavouriteFailed { reason }
+            } else {
+                NoticeView::RatingFailed { reason }
+            };
+            assert_eq!(notice_of_update(&update), Some(expected));
+        }
+    }
+
+    #[test]
+    fn songs_added_to_a_playlist_give_a_message_and_other_events_do_not() {
+        let added = Update::PlaylistDone(PlaylistEvent::SongsAdded {
+            id: "p1".to_owned(),
+            name: "Mix".to_owned(),
+            count: 2,
+        });
+        assert_eq!(
+            notice_of_update(&added),
+            Some(NoticeView::SongsAdded {
+                name: "Mix".to_owned(),
+                count: 2
+            })
+        );
+        let renamed = Update::PlaylistDone(PlaylistEvent::Renamed {
+            id: "p1".to_owned(),
+            name: "Mix".to_owned(),
+        });
+        assert_eq!(notice_of_update(&renamed), None);
+        assert_eq!(notice_of_update(&Update::PlayEnded), None);
+    }
+
+    #[test]
+    fn the_notices_of_the_queue_reach_the_ui_and_the_notices_of_missing_features_do_not() {
+        let notice = |code, detail: &str| {
+            Update::Notice(Notice {
+                code,
+                detail: detail.to_owned(),
+            })
+        };
+        assert_eq!(
+            notice_of_update(&notice(NoticeCode::SongsSkipped, "3")),
+            Some(NoticeView::SongsSkipped { count: 3 })
+        );
+        assert_eq!(
+            notice_of_update(&notice(NoticeCode::NoSongCanPlay, "")),
+            Some(NoticeView::NoSongCanPlay)
+        );
+        assert_eq!(
+            notice_of_update(&notice(NoticeCode::OfflineNotPossible, "")),
+            Some(NoticeView::OfflineNotPossible)
+        );
+        assert_eq!(
+            notice_of_update(&notice(NoticeCode::RadioStationCreated, "")),
+            None
+        );
+    }
+}

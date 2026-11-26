@@ -174,6 +174,18 @@ Follow RUST_PLAN.md section 4.2. Short form:
   Paging 3 is not used: the core gives the total and a stable order, so a small own class is enough and adds no library.
 - Decided at the fast scroller: `CoreHandle.sections(kind, filter)` gives the section index of a list: the letter and the offset of the first row of each section, in the order of the list
   (see section 9.3). The call is empty when the list is not sorted by name.
+- Decided at the playlist milestone: `CoreHandle` has the playlist writes `playlist_rename`, `playlist_delete`, `playlist_remove_at`, `playlist_move`, and `playlist_set_public` (the core commands
+  `PlaylistRename`, `PlaylistDelete`, `PlaylistRemoveAt`, `PlaylistMove`, `PlaylistSetPublic`). A write goes to the server first. The core then changes its cache and sends `LibraryChanged`,
+  so a list reads its rows again. `PlaylistMove` is the exception: the core changes its cache first and sends the whole order to the server after that, so the UI moves the row in its loaded pages
+  at once (`PagedList.move`). A playlist write that fails sends `PlaylistFailed` and changes nothing on the server (a failed move leaves the new order in the cache, as on the desktop).
+  `PlaylistRow` has `is_public` and `owned`. The core decides `owned` (`Playlist::is_owned_by` of `araeplay_types`: the owner is empty or the user name of the session),
+  so Kotlin has no rule for it, and the desktop uses the same function. `ListFilter.own_playlists_only` selects the playlists of the user (the picker uses it). The handle gives the user name of
+  the session to the conversion (`ListFilter::into_query`).
+- Decided at the playlist milestone (messages): `CoreHandle::start` no longer drops the failure updates. The module `notices.rs` turns an `Update` into a `NoticeView` (`PlaylistFailed`, `FavouriteFailed`,
+  `RatingFailed`, `SongsAdded`, `SongsSkipped`, `NoSongCanPlay`, `OfflineNotPossible`) with a `FailureReason` (`Unreachable` or `Refused`). The detail text of a core error is not sent: it can hold an address.
+  The `match` over `NoticeCode` has no `_` arm, so a new code of the core needs a decision. The updates of features that the app has no command for (bookmarks, radio, pins, downloads, groups, similar songs)
+  stay out. A feature that adds such a command adds its `NoticeView` there. `CoreUpdate::Notice` goes to `CoreSession.notices` (a `SharedFlow`, not the `updates` flow, which drops old events). The shell shows each message with
+  `NoticeHost` (`ui/common/Notices.kt`: `SnackbarHost` of Material3 1.5.0; `showSnackbar` in `collectLatest`, so a new message replaces the old one). The texts are in `strings.xml`.
 - Decided at A5: `CoreHandle` has the commands of the player and of the queue (`play_songs`, `play_list`, `shuffle_list`, `queue_list_next`, `queue_list_end`, `pause`, `resume`,
   `toggle_play_pause`, `next`, `previous`, `seek`, `set_shuffle`, `set_repeat`, `set_speed`, `start_sleep_timer`, `play_index`, `queue_play_next`, `queue_append`, `queue_remove`,
   `queue_move`, `queue_clear`, `set_favourite`, `set_rating`, `playlist_add_songs`, `playlist_create`, `playlist_create_from_queue`). `play_list` takes a `ListFilter`, reads the
@@ -548,6 +560,11 @@ whenever the core said "playing". The core says "playing" before the player send
 so the position jumped by the length of the pause and the progress fill of the pill went wide for up to one step (250 ms). `extrapolatePosition` now moves
 only a fresh sample (not older than three steps of the player). `ExtrapolatePositionTest` and `PressFeedbackTest#theSongPositionDoesNotJumpWhenPlayStarts` check it.
 
+Reorder by drag (decided at the playlist milestone): `ui/common/RowDrag.kt` holds the code that the Queue screen and the playlist screen share. `RowDragState` keeps the finger offset of one row.
+`DragHandle` draws the handle and reports the drag as a press. `Modifier.draggedRow` moves the row. `Modifier.moveActions` gives a screen reader "Move up" and "Move down". The index maths is in `ReorderMath.kt`
+(`rowsMoved`, `targetRow`, `moved`) and has JVM tests. The Queue rows settle with a spring after the drop, because the list moves them to their new place with `animateItem`. The rows of a playlist have the index as key
+(a playlist can hold a song twice), so they do not travel: `settles = false` and the row jumps. `PagedList.move` changes the loaded pages at once. The next `refresh` brings the order that the core stored.
+
 Popups (Compose Material3 1.5.0, names checked in the sources `Menu.kt`, `MenuDefaults.kt`, `SheetDefaults.kt`, `AlertDialog.kt`):
 
 - Every menu uses `AppMenu` or `AppMenuPopup` (`ui/common/Popups.kt`). They use `DropdownMenuPopup`, one `DropdownMenuGroup` with `MenuDefaults.groupShape`,
@@ -555,7 +572,7 @@ Popups (Compose Material3 1.5.0, names checked in the sources `Menu.kt`, `MenuDe
   The menus are: More (bottom bar), song menu, the menu on the cover of an album, the playlist menu, the sort menu, the account menu, the speed menu,
   the sleep menu, and the menu of the split button. `DropdownMenu` (plain) is not used any more.
 - The bottom sheets (overflow sheet, playlist picker) use `SheetShape`: top corners of 44 dp, the value of the player panel.
-- The dialogs (new playlist, sign out, colour) use `AlertDialog` with the default shape (`AlertDialogDefaults.shape`, 28 dp, the Expressive value) and
+- The dialogs (new playlist and rename: `NameDialog`; delete a playlist and sign out: `ConfirmDialog`; colour) use `AlertDialog` with the default shape (`AlertDialogDefaults.shape`, 28 dp, the Expressive value) and
   buttons with `ButtonDefaults.shapes()`.
 
 ### 9.2 Motion (decided after the motion round)
@@ -750,11 +767,11 @@ the headless emulator, the fake server bridge, and wireless debugging on a Pixel
 - Resolved at A7: Settings, Server has the button "Sign out" (`forget_server`: the profile, the password, and the core cache go) and the button "Remove confirmation" (the new core command `RevokePlainHttp`: it clears the confirmation of the saved profile and goes back to the sign-in form, which asks again).
 - Resolved at A4 for Coil: Coil 3.6.3 (built with OkHttp 4.12.0) works with OkHttp 5.5.1 (`CoverLoadingTest` on the emulator: the cover loads through the shared client, the memory and disk caches hit with the explicit keys, and an unconfirmed `http` origin fails in the interceptor). Gradle resolves `okhttp:4.12.0 -> 5.5.1`. Resolved at A5 for Media3: `media3-datasource-okhttp` 1.11.1 (built with OkHttp 4.12.0) plays the streams of the fake server through OkHttp 5.5.1 (`PlaybackTest` on the emulator: the stream loads through the shared client with the plain-HTTP interceptor, and the position moves).
 - Found at A4: a network interceptor runs after the connection opened. A request to an unconfirmed address that cannot be reached fails with a connect error first. The rule still holds, because no request is sent.
-- Not in A4 (the core or the milestone has no support): the artist "Top songs" (the core has no call for top songs), the playlist writes (create, rename, delete, reorder), and the playback actions of the buttons and menus (A5). These controls show as in the design and do nothing yet.
+- Not in A4 (the core or the milestone has no support): the artist "Top songs" (the core has no call for top songs). The playlist writes came with the playlist milestone and the playback actions with A5.
 - Resolved at A6: the list of active apps (section 6.2). Not tested at A6: a real Pixel and GrapheneOS, Bluetooth media buttons, and the 10 minute timeout of the foreground state.
 - Resolved at A5: the output device name and the output switcher (section 6.3).
 - Open after A5: the format chip has no bit depth (neither `Song` nor `StreamInfo` has it), and the chip for a transcoded stream has no data (the app sets no maximum bit rate before A7). The queue screen has no "Playing from" source (the core keeps no source of the queue). Drag in the queue with the shuffle on moves the entry in the list order, not in the play order. Audio focus and headphones: see section 6.2.
-- Open after A5: the song lists of Search and Favourites play only the tapped song (the screens hold rows, not the whole list). The playlist menu (Rename, Delete) and the reorder of a playlist stay without a function (not A5).
+- Open after A5: the song lists of Search and Favourites play only the tapped song (the screens hold rows, not the whole list).
 - Done at A8 (details in A8_CHECKLIST.md): TalkBack names, roles, and states; the 48 dp rule (tested with the Accessibility Test Framework and with the touch bounds of Compose);
   back handling with predictive back (`enableOnBackInvokedCallback`, `PredictiveBackHandler` for the player layer); release signing; R8 with keep rules; no `com.google.android.gms`
   in `releaseRuntimeClasspath`. The tests: `AccessibilityTest`, `AccessibilityValidatorTest`, `BackHandlingTest`, and the script `tools/mobile/check-release.sh`.
@@ -770,3 +787,9 @@ the headless emulator, the fake server bridge, and wireless debugging on a Pixel
 - Resolved at A2: the icons are vector files (section 2). Navigation 3 is the navigation (section 9).
 - Resolved at A2: the seed colour and the album art colour use the Rust function `material_from_source` and `material_from_image` (section 4). The cxx bridge of `araeplay_theme` is a cargo feature.
 - A later `SplitButton` in Compose Material3: check after each update.
+- Done at the playlist milestone: rename, delete (with a confirmation), remove a song, reorder by drag, public or private, create from the Playlists list, add to a playlist with a message,
+  and playlists of other users as read only lists. Messages for failed writes: `PlaylistFailed`, `MarkFailed`, and `Notice` reach the UI (section 5.1). Tests: `notices.rs` and the playlist test of `handle.rs`
+  (fake server, Rust), `ReorderMathTest` and `PagedListTest` (JVM), `PlaylistEditTest` (emulator).
+- Open after the playlist milestone: a failed `PlaylistMove` leaves the new order in the cache while the server has the old one (the core rule of the desktop). The message says the server did not accept the change,
+  and the order of the server returns when the app reads the playlist from the server again. The drag does not scroll the list by itself when a row reaches the edge of the screen (same as the Queue screen). "Add to playlist" exists for songs only,
+  not for a whole album or playlist.

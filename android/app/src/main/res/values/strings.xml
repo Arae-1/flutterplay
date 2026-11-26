@@ -139,6 +139,30 @@
     <string name="song_go_to_artist">Go to artist</string>
     <string name="playlist_rename">Rename</string>
     <string name="playlist_delete">Delete</string>
+    <string name="playlist_make_public">Make public</string>
+    <string name="playlist_make_private">Make private</string>
+    <string name="playlist_public">Public</string>
+    <string name="playlist_remove_song">Remove from playlist</string>
+    <string name="playlist_rename_title">Rename playlist</string>
+    <string name="playlist_delete_title">Delete playlist</string>
+    <string name="playlist_delete_text">Delete \"%1$s\"?</string>
+    <string name="notice_playlist_unreachable">Cannot change the playlist. The server cannot be reached.</string>
+    <string name="notice_playlist_refused">The server did not accept the change to the playlist.</string>
+    <string name="notice_favourite_unreachable">Cannot save the favourite. The server cannot be reached.</string>
+    <string name="notice_favourite_refused">The server did not save the favourite.</string>
+    <string name="notice_rating_unreachable">Cannot save the rating. The server cannot be reached.</string>
+    <string name="notice_rating_refused">The server did not save the rating.</string>
+    <string name="notice_the_playlist">the playlist</string>
+    <plurals name="notice_songs_added">
+        <item quantity="one">Added %1$d song to %2$s</item>
+        <item quantity="other">Added %1$d songs to %2$s</item>
+    </plurals>
+    <plurals name="notice_songs_skipped">
+        <item quantity="one">%d song cannot play and was skipped</item>
+        <item quantity="other">%d songs cannot play and were skipped</item>
+    </plurals>
+    <string name="notice_no_song_can_play">No song can play.</string>
+    <string name="notice_offline_not_possible">This needs the server.</string>
     <string name="sign_in_subtitle">Sign in to your server</string>
     <string name="sign_in_address">Server address</string>
     <string name="sign_in_user">User name</string>

@@ -9,7 +9,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
@@ -30,6 +30,8 @@ import local.arae.araeplay.core.ListFilter
 import local.arae.araeplay.core.PlaylistRow
 import local.arae.araeplay.core.SongRow
 import local.arae.araeplay.data.CoreSession
+import local.arae.araeplay.ui.common.ConfirmDialog
+import local.arae.araeplay.ui.common.DragHandle
 import local.arae.araeplay.ui.common.ListLoading
 import local.arae.araeplay.ui.common.ListMessage
 import local.arae.araeplay.ui.common.ListPage
@@ -42,11 +44,17 @@ import local.arae.araeplay.ui.common.PagedList
 import local.arae.araeplay.ui.common.PagedListStatus
 import local.arae.araeplay.ui.common.SongListRow
 import local.arae.araeplay.ui.common.bottomListPadding
+import local.arae.araeplay.ui.common.RowCoverSize
 import local.arae.araeplay.ui.common.countText
+import local.arae.araeplay.ui.common.draggedRow
+import local.arae.araeplay.ui.common.moveActions
+import local.arae.araeplay.ui.common.rememberRowDrag
+import local.arae.araeplay.ui.common.targetRow
+import local.arae.araeplay.ui.player.NameDialog
 import local.arae.araeplay.ui.common.reloadOnLibraryChange
 import local.arae.araeplay.ui.common.rememberSyncing
 
-/** The playlist and its songs. */
+/** The playlist and its songs. The owner of the playlist can change it. */
 class PlaylistDetailViewModel(private val core: CoreSession, val id: String) : ViewModel() {
     var playlist: PlaylistRow? by mutableStateOf(null)
         private set
@@ -73,7 +81,34 @@ class PlaylistDetailViewModel(private val core: CoreSession, val id: String) : V
             }
         }
     }
+
+    // The writes go to the core. The core changes the cache when the server has stored the change, and the list reads the rows again.
+    // A refused write gives a message (`CoreSession.notices`).
+
+    fun rename(name: String) = core.library.playlistRename(id, name)
+
+    fun setPublic(public: Boolean) = core.library.playlistSetPublic(id, public)
+
+    fun delete() = core.library.playlistDelete(id)
+
+    fun removeAt(row: Int) = core.library.playlistRemoveAt(id, row.toUInt())
+
+    /** Move the song at [from] to [to]. The list shows the new order at once. */
+    fun move(from: Int, to: Int) {
+        if (from == to) return
+        songs.move(from, to)
+        core.library.playlistMove(id, from.toUInt(), to.toUInt())
+    }
 }
+
+/** The tags of the controls that only the owner of a playlist has. */
+object PlaylistTags {
+    const val Menu = "playlist-menu"
+    const val DeleteConfirm = "playlist-delete-confirm"
+}
+
+/** A dialog of the playlist menu. */
+private enum class PlaylistDialog { Rename, Delete }
 
 @Composable
 fun PlaylistDetailScreen(
@@ -82,9 +117,11 @@ fun PlaylistDetailScreen(
     onArtist: (String) -> Unit,
 ) {
     val playlist = model.playlist
+    val owned = playlist?.owned == true
     val actions = LocalPlaybackActions.current
     val songs = model.songs
     val state = rememberLazyListState()
+    var dialog by remember { mutableStateOf<PlaylistDialog?>(null) }
     Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(state = state, contentPadding = bottomListPadding(), modifier = Modifier.fillMaxSize().testTag(ListTag)) {
         item(key = "hero") { DetailHero(coverArtId = playlist?.coverArtId.orEmpty(), onBack = onBack) }
@@ -96,6 +133,7 @@ fun PlaylistDetailScreen(
                         playlist.owner,
                         countText(R.plurals.count_songs, playlist.songCount),
                         minutesText(playlist.durationMs),
+                        stringResource(R.string.playlist_public).takeIf { playlist.isPublic },
                     ),
                 )
             }
@@ -103,7 +141,14 @@ fun PlaylistDetailScreen(
                 ActionRow {
                     PlayListButton(ListFilter(playlistId = model.id))
                     ShuffleListButton(ListFilter(playlistId = model.id))
-                    PlaylistMenu()
+                    if (owned) {
+                        PlaylistMenu(
+                            public = playlist.isPublic,
+                            onRename = { dialog = PlaylistDialog.Rename },
+                            onSetPublic = model::setPublic,
+                            onDelete = { dialog = PlaylistDialog.Delete },
+                        )
+                    }
                 }
             }
         } else if (model.missing) {
@@ -116,6 +161,8 @@ fun PlaylistDetailScreen(
             val song = songs[index]
             if (song == null) {
                 ListRowPlaceholder()
+            } else if (owned) {
+                OwnedSongRow(model, song, index, onArtist)
             } else {
                 SongListRow(
                     song = song,
@@ -129,20 +176,73 @@ fun PlaylistDetailScreen(
     }
     if (songs.count > FastScrollMinRows) FastScrollbar(state = state, contentPadding = detailScrollPadding())
     }
+    when (dialog) {
+        PlaylistDialog.Rename -> NameDialog(
+            title = stringResource(R.string.playlist_rename_title),
+            confirmLabel = stringResource(R.string.playlist_rename),
+            initial = playlist?.name.orEmpty(),
+            onCancel = { dialog = null },
+            onConfirm = {
+                model.rename(it)
+                dialog = null
+            },
+        )
+        PlaylistDialog.Delete -> ConfirmDialog(
+            title = stringResource(R.string.playlist_delete_title),
+            text = stringResource(R.string.playlist_delete_text, playlist?.name.orEmpty()),
+            confirmLabel = stringResource(R.string.playlist_delete),
+            onConfirm = {
+                model.delete()
+                onBack()
+            },
+            onDismiss = { dialog = null },
+            confirmModifier = Modifier.testTag(PlaylistTags.DeleteConfirm),
+        )
+        null -> Unit
+    }
 }
 
-/** The menu of a playlist. The playlist writes (rename, delete) are not part of this milestone: the entries only close the menu. */
+/** A song of a playlist of the user: a drag handle to reorder, and "Remove from playlist" in the menu of the song. */
 @Composable
-private fun PlaylistMenu() {
+private fun OwnedSongRow(model: PlaylistDetailViewModel, song: SongRow, index: Int, onArtist: (String) -> Unit) {
+    val actions = LocalPlaybackActions.current
+    val songs = model.songs
+    // The list has one row for each index, so a moved row does not travel to its new place: it jumps (no settle).
+    val moved: (Int) -> Unit = { rows -> model.move(index, targetRow(index, rows, songs.count)) }
+    val drag = rememberRowDrag(PlaylistRowHeight, settles = false, onDropped = moved)
+    SongListRow(
+        song = song,
+        subtitle = song.artistName,
+        onClick = { actions.playList(ListFilter(playlistId = model.id), index) },
+        onGoToArtist = { onArtist(song.artistId) },
+        modifier = Modifier.draggedRow(drag).moveActions(index, songs.count, moved),
+        handle = { DragHandle(drag, key = index) },
+        menuEntries = listOf(MenuEntry(stringResource(R.string.playlist_remove_song), onClick = { model.removeAt(index) })),
+    )
+}
+
+/** The height of a song row: the cover and the padding of the row. */
+private val PlaylistRowHeight = RowCoverSize + 16.dp
+
+/** The menu of a playlist of the user. */
+@Composable
+private fun PlaylistMenu(public: Boolean, onRename: () -> Unit, onSetPublic: (Boolean) -> Unit, onDelete: () -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { expanded = true }, shapes = IconButtonDefaults.shapes()) {
+        IconButton(onClick = { expanded = true }, shapes = IconButtonDefaults.shapes(), modifier = Modifier.testTag(PlaylistTags.Menu)) {
             Icon(painterResource(R.drawable.ic_more_vert), contentDescription = stringResource(R.string.action_more_options))
         }
         AppMenu(
             expanded = expanded,
             onDismiss = { expanded = false },
-            entries = listOf(R.string.playlist_rename, R.string.playlist_delete).map { MenuEntry(stringResource(it), onClick = {}) },
+            entries = listOf(
+                MenuEntry(stringResource(R.string.playlist_rename), onClick = onRename),
+                MenuEntry(
+                    stringResource(if (public) R.string.playlist_make_private else R.string.playlist_make_public),
+                    onClick = { onSetPublic(!public) },
+                ),
+                MenuEntry(stringResource(R.string.playlist_delete), onClick = onDelete),
+            ),
         )
     }
 }

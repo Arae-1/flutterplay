@@ -7,6 +7,7 @@ import local.arae.araeplay.ui.common.AppMenu
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -38,12 +39,19 @@ import local.arae.araeplay.ui.common.TopRow
 
 /**
  * The frame of a list screen (ANDROID_DESIGN.md, section 7.4): the back arrow, the sort button, and the search button in the
- * top row, and under it the filter field when the user opened it. [content] is the list.
+ * top row, and under it the filter field when the user opened it. [actions] are buttons of the screen before the sort button.
+ * [content] is the list.
  */
 @Composable
-fun <T> ListFrame(model: LibraryListViewModel<T>, onBack: () -> Unit, content: @Composable () -> Unit) {
+fun <T> ListFrame(
+    model: LibraryListViewModel<T>,
+    onBack: () -> Unit,
+    actions: @Composable RowScope.() -> Unit = {},
+    content: @Composable () -> Unit,
+) {
     Column(modifier = Modifier.fillMaxSize()) {
         TopRow(onBack = onBack) {
+            actions()
             val scope = model.sortScope
             val sort = model.sort
             if (scope != null && sort != null) {

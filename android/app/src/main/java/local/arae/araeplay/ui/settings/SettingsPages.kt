@@ -40,6 +40,7 @@ import local.arae.araeplay.core.SessionView
 import local.arae.araeplay.data.AppSettings
 import local.arae.araeplay.data.StreamQuality
 import local.arae.araeplay.data.TranscodeFormat
+import local.arae.araeplay.ui.common.ConfirmDialog
 import local.arae.araeplay.ui.common.ScreenMargin
 import local.arae.araeplay.ui.home.Tile
 
@@ -244,17 +245,13 @@ fun ServerPage(session: SessionView?, model: SettingsModel, onBack: () -> Unit) 
         ) { Text(stringResource(R.string.settings_sign_out)) }
     }
     if (confirmSignOut) {
-        AlertDialog(
-            onDismissRequest = { confirmSignOut = false },
-            title = { Text(stringResource(R.string.settings_sign_out)) },
-            text = { Text(stringResource(R.string.settings_sign_out_text)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmSignOut = false
-                    model.signOut()
-                }, shapes = ButtonDefaults.shapes(), modifier = Modifier.testTag("sign-out-confirm")) { Text(stringResource(R.string.settings_sign_out)) }
-            },
-            dismissButton = { TextButton(onClick = { confirmSignOut = false }, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.action_cancel)) } },
+        ConfirmDialog(
+            title = stringResource(R.string.settings_sign_out),
+            text = stringResource(R.string.settings_sign_out_text),
+            confirmLabel = stringResource(R.string.settings_sign_out),
+            onConfirm = model::signOut,
+            onDismiss = { confirmSignOut = false },
+            confirmModifier = Modifier.testTag("sign-out-confirm"),
         )
     }
 }

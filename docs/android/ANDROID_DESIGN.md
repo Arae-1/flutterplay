@@ -273,10 +273,20 @@ The user turns the shuffle mode off with the shuffle key of the player.
 
 - Artist: the artist image on top, then the line "N albums". The action row has Play and Shuffle.
   Under it: a grid of albums (2 columns). Under it: "Top songs" when the server has data.
-- Playlist: the cover (a mosaic of 4 covers or the playlist cover), the name, the owner, the number of songs, the duration.
-  The action row has Play, Shuffle, and the more menu (Rename, Delete). The user can remove a song with the more menu of the song.
-  The user can reorder songs by drag.
-- A playlist is created in the list Playlists with a button "+" and from the menu "Add to playlist" ("New playlist").
+- Playlist: the cover (a mosaic of 4 covers or the playlist cover), the name, the owner, the number of songs, the duration, and the word "Public"
+  when other users can see the playlist. The action row has Play, Shuffle, and the more menu.
+  Only the owner of a playlist can change it. A playlist that has no owner in the cache counts as owned. For a playlist of another user the screen has no more menu,
+  no drag handles, and no "Remove from playlist" entry.
+  - The more menu of the owner: Rename (a dialog with the name in the field), Make public or Make private (the entry shows the action that a tap does),
+    and Delete (a confirmation dialog with "Delete" and "Cancel"; after "Delete" the app goes back to the list).
+  - Each song row has a drag handle at its start, in the style of the handle of the Queue screen. The user drags the handle up or down to reorder.
+    The row jumps to its new place and the list shows the new order at once. A screen reader uses the actions "Move up" and "Move down".
+    The menu of a song has "Remove from playlist" as its last entry.
+  - A write that the server refuses shows a message (section 7.13).
+- The list Playlists has a button "New playlist" ("+") in the top row. It opens the name dialog. The new playlist is private and empty.
+  A row of a playlist of another user shows the owner after the number of songs ("3 songs · bob").
+- "Add to playlist" (the menu of a song and the overflow sheet of the player) opens the picker. The picker lists only the playlists of the user, and "New playlist".
+  After the songs are added, a message says so (section 7.13).
 
 ### 7.7 Queue
 
@@ -460,6 +470,17 @@ Other colour sources and pure black (`home-wallpaper`, `player-wallpaper`, `home
 `player-pure-black` in `images/dark/`):
 
 ![Player dark, wallpaper](images/dark/player-wallpaper.png) ![Player dark, album art](images/dark/player-album-art.png) ![Home dark, pure black](images/dark/home-pure-black.png)
+
+### 7.13 Messages
+
+- A short message (a Material snackbar, shown above the bottom bar and the pill) tells the user that something did not work, or that an action did what it should.
+  A new message replaces the one on the screen. The message has no button.
+- The core sends the kind of the message and the reason, never a text. The app has the texts. A message says what did not work and, when the reason is known, why
+  ("Cannot save the favourite. The server cannot be reached.", "The server did not accept the change to the playlist.").
+- The messages in version 1: a playlist write that failed, a favourite or a rating that the server did not store, "Added 1 song to Road trip" after "Add to playlist",
+  and the notices of the queue (songs that cannot play, an action that needs the server).
+- The core has more updates that say that a write failed (bookmarks, radio stations, downloads, groups). Version 1 has no screen that can cause them,
+  so the app shows no message for them. The code that turns an update into a message (`notices.rs`) lists the others, so a new feature adds its message there.
 
 ## 8. Shapes and motion
 
