@@ -31,6 +31,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -40,6 +41,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import local.arae.araeplay.R
 import local.arae.araeplay.core.MarkKind
+import local.arae.araeplay.core.PinKindView
+import local.arae.araeplay.ui.common.rememberPinControl
+import local.arae.araeplay.ui.common.DIMMED_ALPHA
 import local.arae.araeplay.core.QueueRow
 import local.arae.araeplay.core.RepeatView
 import local.arae.araeplay.data.CoreSession
@@ -146,6 +150,16 @@ fun OverflowSheet(
                 )
             }
             SheetRow(icon = R.drawable.ic_add, label = stringResource(R.string.song_add_to_playlist), onClick = onPickPlaylist)
+            val pin = rememberPinControl(PinKindView.SONG, row.song.id)
+            SheetRow(
+                icon = R.drawable.ic_download,
+                label = stringResource(R.string.pin_action),
+                onClick = { pin.set(!pin.checked) },
+                toggle = Toggle(pin.checked, Role.Switch),
+                dimmed = pin.dimmed,
+            ) {
+                Switch(checked = pin.checked, onCheckedChange = null)
+            }
             SheetRow(icon = R.drawable.ic_album, label = stringResource(R.string.song_go_to_album), onClick = onAlbum)
             SheetRow(icon = R.drawable.ic_person, label = stringResource(R.string.song_go_to_artist), onClick = onArtist)
         }
@@ -162,11 +176,12 @@ private fun SheetRow(
     onClick: (() -> Unit)?,
     iconTint: Color = MaterialTheme.colorScheme.onSurface,
     toggle: Toggle? = null,
+    dimmed: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val row = @Composable {
         Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).alpha(if (dimmed) DIMMED_ALPHA else 1f),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(24.dp),
         ) {

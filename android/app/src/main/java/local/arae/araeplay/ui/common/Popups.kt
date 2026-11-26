@@ -9,6 +9,7 @@ import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.material3.MenuAnchorPosition
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.SelectableDropdownMenuItem
 import androidx.compose.material3.Text
@@ -36,6 +37,11 @@ class MenuEntry(
     val icon: (@Composable () -> Unit)? = null,
     /** Null for an action. For a choice: true when the entry is the current value. */
     val selected: Boolean? = null,
+    /**
+     * True for an entry that cannot work now but stays active: the entry looks like a disabled one, and a tap shows a message.
+     * A disabled menu item takes no tap, so it could not show the message.
+     */
+    val dimmed: Boolean = false,
 )
 
 /**
@@ -64,6 +70,7 @@ fun AppMenu(
                     shape = shapes.shape,
                     enabled = entry.enabled,
                     leadingIcon = entry.icon,
+                    colors = if (entry.dimmed) dimmedColors() else MenuDefaults.itemColors(),
                 )
             } else {
                 SelectableDropdownMenuItem(
@@ -73,11 +80,27 @@ fun AppMenu(
                     shapes = shapes,
                     enabled = entry.enabled,
                     selectedLeadingIcon = entry.icon,
+                    colors = if (entry.dimmed) dimmedSelectableColors() else MenuDefaults.selectableItemColors(),
                 )
             }
         }
     }
 }
+
+@Composable
+private fun dimmedColors() = MenuDefaults.itemColors(
+    textColor = MaterialTheme.colorScheme.onSurface.copy(alpha = DimmedAlpha),
+    leadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = DimmedAlpha),
+)
+
+@Composable
+private fun dimmedSelectableColors() = MenuDefaults.selectableItemColors(
+    textColor = MaterialTheme.colorScheme.onSurface.copy(alpha = DimmedAlpha),
+    leadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = DimmedAlpha),
+    selectedLeadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = DimmedAlpha),
+)
+
+private const val DimmedAlpha = DIMMED_ALPHA
 
 /** The popup of a menu with free content, for example a menu that shows information. The content sits in one rounded group. */
 @Composable

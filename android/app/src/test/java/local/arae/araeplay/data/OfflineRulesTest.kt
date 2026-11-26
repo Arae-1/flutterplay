@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.araeplay.data
 
+import local.arae.araeplay.core.ActiveFileView
 import local.arae.araeplay.core.DownloadsView
+import local.arae.araeplay.core.OfflineKindView
+import local.arae.araeplay.core.SongOfflineState
 import local.arae.araeplay.core.PinKindView
 import local.arae.araeplay.core.PinRow
 import local.arae.araeplay.core.StopReasonView
@@ -32,11 +35,40 @@ class OfflineRulesTest {
         assertEquals(PinState.None, pinState(null, downloads()))
         assertEquals(PinState.Downloading, pinState(pin(pending = 3), downloads(queued = 3)))
         assertEquals(PinState.Downloading, pinState(pin(pending = 3), null))
-        assertEquals(PinState.Waiting, pinState(pin(pending = 3), downloads(queued = 3, stop = StopReasonView.METERED)))
+        assertEquals(PinState.WaitingForWifi, pinState(pin(pending = 3), downloads(queued = 3, stop = StopReasonView.METERED)))
+        assertEquals(PinState.Waiting, pinState(pin(pending = 3), downloads(queued = 3, stop = StopReasonView.USER_PAUSED)))
         assertEquals(PinState.Failed, pinState(pin(playable = 3, failed = 1), downloads(failed = 1)))
         assertEquals(PinState.Ready, pinState(pin(playable = 4), downloads(ready = 4)))
         // A song that waits counts before a song that failed.
         assertEquals(PinState.Downloading, pinState(pin(pending = 1, failed = 1), downloads(queued = 1, failed = 1)))
+    }
+
+    @Test
+    fun theMarkOfAPinHasTheProgressOnlyWhileItLoads() {
+        assertEquals(null, pinMark(null, downloads()))
+        assertEquals(OfflineMark(PinState.Downloading, 0.25f), pinMark(pin(songs = 4, playable = 1, pending = 3), downloads(queued = 3)))
+        assertEquals(OfflineMark(PinState.Ready), pinMark(pin(playable = 4), downloads(ready = 4)))
+        assertEquals(OfflineMark(PinState.WaitingForWifi), pinMark(pin(pending = 3), downloads(queued = 3, stop = StopReasonView.METERED)))
+    }
+
+    @Test
+    fun theMarkOfASongFollowsItsStateAndItsOwnBytes() {
+        val loading = downloads(downloading = 1).copy(active = listOf(ActiveFileView(songId = "s1", bytesDone = 25, bytesTotal = 100)))
+        assertEquals(null, songMark(null, "s1", loading))
+        assertEquals(OfflineMark(PinState.Ready), songMark(SongOfflineState.READY, "s1", loading))
+        assertEquals(OfflineMark(PinState.Failed), songMark(SongOfflineState.FAILED, "s1", loading))
+        assertEquals(OfflineMark(PinState.Downloading, 0.25f), songMark(SongOfflineState.DOWNLOADING, "s1", loading))
+        assertEquals(OfflineMark(PinState.Downloading, null), songMark(SongOfflineState.DOWNLOADING, "s2", loading))
+        assertEquals(OfflineMark(PinState.Waiting), songMark(SongOfflineState.WAITING, "s1", downloads(queued = 1)))
+        assertEquals(OfflineMark(PinState.WaitingForWifi), songMark(SongOfflineState.WAITING, "s1", downloads(queued = 1, stop = StopReasonView.METERED)))
+    }
+
+    @Test
+    fun aNewPinNeedsTheServerButARemoveDoesNot() {
+        assertFalse(pinDimmed(OfflineKindView.ONLINE, pinned = false))
+        assertTrue(pinDimmed(OfflineKindView.MANUAL, pinned = false))
+        assertTrue(pinDimmed(OfflineKindView.AUTOMATIC, pinned = false))
+        assertFalse(pinDimmed(OfflineKindView.MANUAL, pinned = true))
     }
 
     @Test

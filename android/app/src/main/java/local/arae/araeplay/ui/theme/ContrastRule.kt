@@ -4,6 +4,7 @@ package local.arae.araeplay.ui.theme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import local.arae.araeplay.ui.common.badgeColor
 
 /** The contrast rule of ANDROID_DESIGN.md, section 6 (WCAG). */
 object ContrastRule {
@@ -34,9 +35,17 @@ object ContrastRule {
                 TextPair("onSurface on $name", scheme.onSurface, background),
                 TextPair("onSurfaceVariant on $name", scheme.onSurfaceVariant, background),
                 TextPair("primary on $name", scheme.primary, background),
+                // The state icon "failed" and the offline bar (OFFLINE_DESIGN.md, section 5).
+                TextPair("error on $name", scheme.error, background),
             )
         }
+        // The icon in the badge of an album cover: the badge is `surfaceContainerHighest` at 90 percent over the cover. The worst
+        // background is the surface, so the pair uses the badge over the surface.
+        val badge = badgeColor(scheme.surfaceContainerHighest, scheme.surface)
         return onSurface + listOf(
+            TextPair("primary on the album badge", scheme.primary, badge),
+            TextPair("onSurfaceVariant on the album badge", scheme.onSurfaceVariant, badge),
+            TextPair("error on the album badge", scheme.error, badge),
             TextPair("onBackground on background", scheme.onBackground, scheme.background),
             TextPair("onPrimary on primary", scheme.onPrimary, scheme.primary),
             TextPair("onPrimaryContainer on primaryContainer", scheme.onPrimaryContainer, scheme.primaryContainer),

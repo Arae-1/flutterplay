@@ -60,7 +60,7 @@ download and offline UI, scrobble UI, radio, and bookmarks. A row with such a fe
 | Bottom bar with a choice of tabs | not on the desktop (sidebar) | Done | `navigation/BottomBar.kt`. This is an Android addition. |
 | Play history page | `qml/HistoryPage`, `core::Core::play_history`, `Command::ClearPlays` | Missing | In the core. Not in UniFFI. |
 | Statistics page | `qml/StatsPage`, `core::Core::listening_stats` | Missing | In the core. Not in UniFFI. |
-| Bookmarks page | `qml/BookmarksPage`, `qml/BookmarkDialog`, `Command::CreateBookmark`, `DeleteBookmark`, `PlayBookmark` | Partly | The toggle "Available offline" in the album and playlist screens (offline O4). Menu items, the player row, and state icons: O5. |
+| Bookmarks page | `qml/BookmarksPage`, `qml/BookmarkDialog`, `Command::CreateBookmark`, `DeleteBookmark`, `PlayBookmark` | Partly | The toggle "Available offline" in the album and playlist screens (offline O4). The song menu, the player sheet, and the state icons (offline O5). |
 | Internet radio page | `qml/RadioPage`, `qml/RadioStationDialog`, `Command::PlayRadio`, `CreateRadioStation`, `UpdateRadioStation`, `DeleteRadioStation` | Missing (excluded from version 1) | In the core. Not in UniFFI. |
 | Listen together (group playing) | `qml/GroupPage`, `qml/HostGroupDialog`, `qml/JoinGroupDialog`, `araeplay-group*` crates | Missing (excluded from version 1) | In the core (`Command::Group*`). `Platform.group` is `None` on Android. |
 | Resizable columns, side panel, sidebar | `qml/ResizableSidebar`, `qml/SidePanel`, `qml/PageColumnHandle` | N/A | Desktop layout. |
@@ -146,7 +146,7 @@ download and offline UI, scrobble UI, radio, and bookmarks. A row with such a fe
 | Links on names (artist, album) | `qml/NameLink`, `qml/NameLine` | Done | `onGoToArtist` in track rows. |
 | Song details (tags, file, bit rate) | `Core::song_details` | Missing | In the core. Not in UniFFI. The format chip shows the stream only. |
 | Share a song or an album (link) | not on the desktop | N/A | Navidrome shares are not used by the desktop either. No work is planned. |
-| Pin for offline (song, album, playlist) | `qml/OfflineMenuItem`, `Command::Pin`, `Unpin` | Missing (excluded from version 1) | In the core. Not in UniFFI. |
+| Pin for offline (song, album, playlist) | `qml/OfflineMenuItem`, `Command::Pin`, `Unpin` | Done | The song menu, the overflow sheet of the player, and the toggle of an album and of a playlist (offline O5). |
 
 ## 7. Playlists
 
@@ -190,7 +190,7 @@ download and offline UI, scrobble UI, radio, and bookmarks. A row with such a fe
 
 | Feature | Desktop (where in code) | Android status | Notes |
 |---|---|---|---|
-| Pin songs, albums, playlists for offline play | `qml/OfflineMenuItem`, `qml/OfflineAction`, `Command::Pin`, `Unpin`, `araeplay-offline` | Partly | The core makes its own downloader (test O0). UniFFI: `pin`, `unpin`, `pins`, `song_states` (offline O3). The toggle in the album and playlist screens works (O4). The rest: O5. |
+| Pin songs, albums, playlists for offline play | `qml/OfflineMenuItem`, `qml/OfflineAction`, `Command::Pin`, `Unpin`, `araeplay-offline` | Partly | The core makes its own downloader (test O0). UniFFI: `pin`, `unpin`, `pins`, `song_states` (offline O3). The toggle in the album and playlist screens works (O4). The song menu, the player sheet, and the state icons work (O5). |
 | Downloads popup, progress, retry, pause | `qml/OfflinePopup`, `Command::PauseDownloads`, `ResumeDownloads`, `RetryFailedDownloads` | Partly | UniFFI: `pause_downloads`, `resume_downloads`, `retry_failed_downloads`, and the `Downloads` update (offline O3). The notification of the job has the progress, "Pause", and "Resume" (O4). The screen "Downloads": O6. |
 | Offline mode (manual and automatic) | `qml/OfflineBar`, `Command::SetOfflineMode`, `SetOfflineProbeInterval` | Partly | UniFFI: `set_offline_mode` and the `Offline` update (offline O3). The app keeps the manual choice (O6). No screen yet. |
 | Queue of writes while offline (stars, ratings, playlists) | `araeplay-offline/write_queue.rs` | Partly | In the core. The count of waiting writes is `SessionView.pending_writes` (offline O3). The offline bar comes in O6. |

@@ -578,6 +578,19 @@ impl CoreHandle {
             .collect()
     }
 
+    /// The state of every song that a pin needs. The lists use it for the state icons of their rows.
+    pub async fn all_song_states(&self) -> Vec<SongStateRow> {
+        let snapshot = self.core.offline_snapshot().await;
+        snapshot
+            .songs
+            .iter()
+            .map(|(song_id, song)| SongStateRow {
+                song_id: song_id.clone(),
+                state: song.into(),
+            })
+            .collect()
+    }
+
     /// The free bytes of the disk that holds the offline files, or -1 when the core cannot read them.
     pub async fn offline_free_bytes(&self) -> i64 {
         self.core.offline_free_bytes().await

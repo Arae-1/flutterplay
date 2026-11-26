@@ -96,6 +96,9 @@ object FakeServerSession {
             .toString(),
     )
 
+    /** Remove a playlist from the fake server. The core keeps it in its cache until the next sync. */
+    fun removePlaylist(id: String) = post("remove-playlist", """{"id":"$id"}""")
+
     /** The playlists that the fake server holds now. */
     fun serverPlaylists(): List<ServerPlaylist> {
         val playlists = JSONObject(stateText()).getJSONArray("playlists")

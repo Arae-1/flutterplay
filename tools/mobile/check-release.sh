@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Checks a release APK on a device or on the emulator: install, sign in through the screens, play a song,
-# stop it with the button of the notification, and look for crashes. See MOBILE_TESTING.md, "Release build".
+# stop it with the button of the notification, pin an album, and look for crashes. See MOBILE_TESTING.md, "Release build".
 #
 # usage: tools/mobile/check-release.sh <release apk> <server url>
 #
@@ -95,6 +95,14 @@ type_text() {
     "$adb" shell "$commands"
 }
 
+# Print the number of nodes whose attribute has the value.
+count_nodes() {
+    python3 -I - "$work/ui.xml" "$1" "$2" <<'PY'
+import sys, xml.etree.ElementTree as ET
+print(sum(1 for node in ET.parse(sys.argv[1]).iter("node") if node.get(sys.argv[2]) == sys.argv[3]))
+PY
+}
+
 wait_for() {
     local attribute=$1 value=$2
     for _ in $(seq 60); do
@@ -169,8 +177,23 @@ wait_for content-desc "Back"   # the album screen shows (its songs are below the
 "$adb" shell settings put system user_rotation 0
 wait_for text "Song 0000-0-00"
 
+echo "Pin the album (OFFLINE_DESIGN.md, O5): the core, the state of the downloads, and the icons of the rows work in the R8 build."
+tap content-desc "Available offline" 0   # the toggle of the album screen
+# A song row shows its state. The emulator has a mobile network that costs data, so the downloads wait for Wi-Fi. A phone with Wi-Fi downloads.
+pinned=""
+for _ in $(seq 60); do
+    dump
+    if [ "$(count_nodes content-desc "Waits for Wi-Fi")" -gt 0 ] || [ "$(count_nodes content-desc "Downloading")" -gt 0 ] ||
+        [ "$(count_nodes content-desc "Available offline")" -gt 1 ]; then
+        pinned=yes
+        break
+    fi
+    sleep 1
+done
+[ -n "$pinned" ] || fail "the songs of the pinned album show no state"
+
 echo "Look for crashes."
 if "$adb" logcat -d | grep -E "FATAL EXCEPTION|ClassNotFoundException|NoSuchMethodError|NoSuchFieldError|UnsatisfiedLinkError"; then
     fail "the log has a crash"
 fi
-echo "PASS: the release APK signs in, plays, shows the notification, stops, and restores its screen."
+echo "PASS: the release APK signs in, plays, shows the notification, stops, restores its screen, and pins an album."

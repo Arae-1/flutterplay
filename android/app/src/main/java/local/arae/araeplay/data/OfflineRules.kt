@@ -1,24 +1,63 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.araeplay.data
 
+import local.arae.araeplay.core.ActiveFileView
 import local.arae.araeplay.core.DownloadsView
+import local.arae.araeplay.core.OfflineKindView
 import local.arae.araeplay.core.PinRow
+import local.arae.araeplay.core.SongOfflineState
 import local.arae.araeplay.core.StopReasonView
 
 /** The state of a pinned item for the screens (OFFLINE_DESIGN.md, section 4.2). */
-enum class PinState { None, Waiting, Downloading, Ready, Failed }
+enum class PinState { None, Waiting, WaitingForWifi, Downloading, Ready, Failed }
+
+/** A state for a state icon, with the progress of the download from 0 to 1, or `null` when the size is not known. */
+data class OfflineMark(val state: PinState, val progress: Float? = null)
 
 /**
  * The state of an item from its pin row and the state of the downloads. A pin with songs that wait is "Downloading" while the
- * downloader runs and "Waiting" while something holds it. A pin with failed songs and no song that waits is "Failed".
+ * downloader runs, "Waiting for Wi-Fi" while the network rule holds it, and "Waiting" while anything else holds it.
+ * A pin with failed songs and no song that waits is "Failed".
  */
 fun pinState(row: PinRow?, downloads: DownloadsView?): PinState = when {
     row == null -> PinState.None
-    row.pendingCount > 0 ->
-        if (downloads == null || downloads.stopReason == StopReasonView.NONE) PinState.Downloading else PinState.Waiting
+    row.pendingCount > 0 -> waitingState(downloads)
     row.failedCount > 0 -> PinState.Failed
     else -> PinState.Ready
 }
+
+private fun waitingState(downloads: DownloadsView?): PinState = when (downloads?.stopReason) {
+    null, StopReasonView.NONE -> PinState.Downloading
+    StopReasonView.METERED -> PinState.WaitingForWifi
+    else -> PinState.Waiting
+}
+
+/** The mark of the pin of an item, or `null` when the item has no pin. The album badge and the playlist row show it. */
+fun pinMark(row: PinRow?, downloads: DownloadsView?): OfflineMark? {
+    val state = pinState(row, downloads)
+    return if (state == PinState.None) null else OfflineMark(state, row?.fraction()?.takeIf { state == PinState.Downloading })
+}
+
+/**
+ * The mark of a song from the state that the core gives for it, or `null` when no pin needs the song.
+ * A file in transfer shows the progress of its own bytes. A file that waits is "Waiting for Wi-Fi" while the network rule holds the downloads.
+ */
+fun songMark(song: SongOfflineState?, songId: String, downloads: DownloadsView?): OfflineMark? = when (song) {
+    null -> null
+    SongOfflineState.READY -> OfflineMark(PinState.Ready)
+    SongOfflineState.FAILED -> OfflineMark(PinState.Failed)
+    SongOfflineState.DOWNLOADING -> OfflineMark(PinState.Downloading, downloads?.active?.firstOrNull { it.songId == songId }?.progress())
+    SongOfflineState.WAITING ->
+        OfflineMark(if (downloads?.stopReason == StopReasonView.METERED) PinState.WaitingForWifi else PinState.Waiting)
+}
+
+private fun ActiveFileView.progress(): Float? = if (bytesTotal <= 0) null else (bytesDone.toFloat() / bytesTotal).coerceIn(0f, 1f)
+
+/**
+ * True when the control "Available offline" cannot work: offline mode needs no server to remove a pin, but a new pin needs it
+ * (OFFLINE_DESIGN.md, section 4.1). The control stays active in the UI and shows the message when the user taps it.
+ */
+fun pinDimmed(offline: OfflineKindView, pinned: Boolean): Boolean = offline != OfflineKindView.ONLINE && !pinned
 
 /** The part of the songs of a pin that are on the device, from 0 to 1. */
 fun PinRow.fraction(): Float = if (songCount <= 0) 0f else (playableCount.toFloat() / songCount).coerceIn(0f, 1f)

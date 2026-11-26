@@ -231,6 +231,11 @@ fn a_pin_gives_its_row_the_states_of_its_songs_and_the_updates_of_the_downloads(
             .iter()
             .all(|row| row.state == SongOfflineState::Ready)
     );
+    let mut all = block_on(fixture.handle.all_song_states());
+    all.sort_by(|a, b| a.song_id.cmp(&b.song_id));
+    let mut expected: Vec<_> = states.clone();
+    expected.sort_by(|a, b| a.song_id.cmp(&b.song_id));
+    assert_eq!(all, expected, "all_song_states lists the songs of the pins");
 
     wait_for("the update of the downloads", || {
         fixture

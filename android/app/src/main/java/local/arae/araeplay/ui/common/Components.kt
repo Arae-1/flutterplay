@@ -32,6 +32,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,8 +52,10 @@ import local.arae.araeplay.R
 import local.arae.araeplay.data.AppSettings
 import local.arae.araeplay.data.CoreSession
 import local.arae.araeplay.data.StreamQuality
+import local.arae.araeplay.data.pinDimmed
 import local.arae.araeplay.core.AlbumRow
 import local.arae.araeplay.core.MarkKind
+import local.arae.araeplay.core.PinKindView
 import local.arae.araeplay.core.SongRow
 import local.arae.araeplay.ui.player.LocalPlaybackActions
 import local.arae.araeplay.ui.player.LocalPlaybackFacts
@@ -213,12 +216,17 @@ fun AlbumCard(album: AlbumRow, width: Dp, onClick: () -> Unit, modifier: Modifie
         scale = TilePressedScale,
     ) {
         Column {
-            CoverImage(
-                coverArtId = album.coverArtId,
-                width = width,
-                modifier = Modifier.size(width),
-                shape = RoundedCornerShape(20.dp),
-            )
+            Box {
+                CoverImage(
+                    coverArtId = album.coverArtId,
+                    width = width,
+                    modifier = Modifier.size(width),
+                    shape = RoundedCornerShape(20.dp),
+                )
+                rememberPinMark(PinKindView.ALBUM, album.id)?.let {
+                    OfflineBadge(it, modifier = Modifier.align(Alignment.BottomEnd).padding(OfflineBadgeInset))
+                }
+            }
             Spacer(Modifier.height(8.dp))
             Text(
                 text = album.name,
@@ -334,6 +342,7 @@ fun SongListRow(
             RowCover(song.coverArtId)
         },
         trailing = {
+            rememberSongMark(song.id)?.let { OfflineStateIcon(it, modifier = Modifier.padding(start = 8.dp)) }
             Text(
                 text = formatDuration(song.durationMs),
                 style = MaterialTheme.typography.bodyMedium,
@@ -353,6 +362,9 @@ private val HandleRowStart = 8.dp
 fun SongMenu(song: SongRow, onGoToArtist: () -> Unit, modifier: Modifier = Modifier, extraEntries: List<MenuEntry> = emptyList()) {
     var expanded by remember { mutableStateOf(false) }
     val actions = LocalPlaybackActions.current
+    val core = LocalCore.current
+    val pinned = rememberSongPinned(song.id)
+    val offline by core.offline.collectAsState()
     Box(modifier = modifier) {
         IconButton(onClick = { expanded = true }, shapes = IconButtonDefaults.shapes()) {
             Icon(
@@ -373,6 +385,13 @@ fun SongMenu(song: SongRow, onGoToArtist: () -> Unit, modifier: Modifier = Modif
                     onClick = { actions.setFavourite(MarkKind.SONG, song.id, !song.starred) },
                 ),
                 MenuEntry(stringResource(R.string.song_go_to_artist), onClick = onGoToArtist, enabled = song.artistId.isNotEmpty()),
+                MenuEntry(
+                    stringResource(R.string.pin_action),
+                    onClick = { if (pinned) core.library.unpin(PinKindView.SONG, song.id) else core.library.pin(PinKindView.SONG, song.id) },
+                    selected = pinned,
+                    dimmed = pinDimmed(offline.kind, pinned),
+                    icon = { Icon(painterResource(R.drawable.ic_check), contentDescription = null) },
+                ),
             ) + extraEntries,
         )
     }

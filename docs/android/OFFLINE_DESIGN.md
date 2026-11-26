@@ -68,20 +68,21 @@ All texts are in `strings.xml`. The core sends codes, not texts.
 
 ### 4.1 Pin controls
 
-**Menu item.** A checkable `DropdownMenuItem` with the text "Available offline". It is the last item of the song menu,
-after "Go to artist". In the album cover menu and the playlist menu it is the last item too.
+**Menu item.** A checkable menu item (`SelectableDropdownMenuItem`, with a check mark) with the text "Available offline". It is the last item of the song menu,
+after "Go to artist". The playlist detail and the album detail have the toggle button instead (see below).
 
 - Checked: the pin of this item exists (also while the pin is not stored yet: the check mark follows the tap at once).
-- Disabled in offline mode when it is not checked, because the pin needs the server (**verified (code)**, `Command::Pin` comment: "This is not possible in offline mode").
-  A disabled item has no text of its own. A tap on it shows the message "Not available in offline mode".
+- Dimmed in offline mode when it is not checked, because the pin needs the server (**verified (code)**, `Command::Pin` comment: "This is not possible in offline mode").
+  **Plan correction (O5):** a disabled Compose menu item takes no tap, so it cannot show a message. The item looks disabled (opacity 0.38, the Material rule) and stays active. The tap sends the pin, and the core answers with the notice `OfflineNotPossible`, which shows the message "Not available in offline mode". The toggle button and the row of the overflow sheet follow the same rule (`pinDimmed`, JVM test; `PinUiTest.aNewPinInOfflineModeShowsTheMessageAndAPinStaysRemovable`).
 - A checked item stays enabled in offline mode. A tap removes the pin. A remove needs no server.
 - A song that is ready only because its album is pinned shows the item as not checked. The check mark means "pinned", not "ready".
   This matches the desktop rule (OFFLINE_UI.md assumption A4).
 
 **Toggle button** (album detail and playlist detail). A 48 dp icon toggle button in the action row, between the favourite toggle and the more button.
 Icon: download arrow when off, a check inside a circle when on. It uses the expressive toggle shapes of the other icon buttons.
-The row has a width of 364 dp at a phone of 412 dp. Content: split button about 132 dp, four icon buttons of 48 dp, four gaps of 8 dp = 356 dp (**guess**: the split button width; test in O5).
-The more menu has no second entry for the same action.
+The row has a width of 364 dp at a phone of 412 dp. Content: split button about 132 dp, four icon buttons of 48 dp, four gaps of 8 dp = 356 dp.
+**Verified (test, O5)**: the app has no more button in the action row, so the row has the split button and three toggle buttons of 56 dp. `PinUiTest.theActionRowOfTheAlbumHoldsAllButtonsInOneLine` checks on a screen of 412 dp that the buttons share one line, do not overlap, and stay inside the margin of 24 dp.
+The more menu has no second entry for the same action. **Plan correction (O5):** section 2 also names the album cover menu and the playlist menu for the item "Available offline". This contradicts the rule above. The toggle button is the control of an album and of a playlist, so these two menus get no item. The album tile has no menu. Only the song menu and the overflow sheet get the control.
 
 **Player overflow sheet.** A new row "Available offline" with a switch, after "Add to playlist". It acts on the song that plays.
 
@@ -114,7 +115,7 @@ Placement:
 - **Album tile** (cover about 164 dp): a badge of 24 dp in the bottom right corner of the cover, 8 dp from the edges.
   The badge is a circle of colour `surface-container-highest` at 90 percent. It holds a 16 dp icon.
   The badge shows only for the pin of the album itself. An album that has ready songs only through a playlist pin has no badge.
-- **Playlist row**: a 16 dp icon at the end of the second line, after the number of songs.
+- **Playlist row**: a 16 dp icon at the end of the row. **Plan correction (O5):** `ListRow` has one text for each line and no slot inside the second line, so the icon sits in the end slot of the row.
 - **Queue row**: no icon. In offline mode a row that cannot play has the opacity 0.38 (the Material rule for disabled content).
 - Not shown: artist rows, genre rows, the mini player pill, the full-screen player.
 
@@ -241,13 +242,13 @@ All messages use the snackbar of [ANDROID_DESIGN.md](ANDROID_DESIGN.md) section 
 | Pin failed, not found | "“%1” cannot be made available offline. The server does not have it any more." |
 | Pin failed, server error | "“%1” cannot be made available offline. The server refused the request." |
 | Pin failed, over the limit | "“%1” cannot be made available offline. The download limit is reached." |
-| Pin failed, no space | "“%1” cannot be made available offline. The disk is full." |
+| Pin failed, no space | "“%1” cannot be made available offline. The disk is full." (**O5**: the text was "The app cannot save it." before and now follows this table) |
 | Pin in offline mode | "Not available in offline mode" |
 | Download again | the two texts of section 4.4 |
 | Probe failed | "The server cannot be reached." |
 | Songs skipped in offline mode | the existing `SongsSkipped` and `NoSongCanPlay` messages |
 
-A pin with the code `Busy` shows no message (the request is a repeat). The code `OfflineNotPossible` shows "Not available in offline mode".
+A pin with the code `Busy` shows no message (the request is a repeat). The code `OfflineNotPossible` shows "Not available in offline mode" (**O5**: the app showed "This needs the server." before; `strings.xml` now has the text of this section).
 
 ## 5. Colour roles and shapes (summary)
 
@@ -609,7 +610,8 @@ Status of the milestones:
 | O2 | Done. A missing file does not make the queue go on (section 13.1). The 7 cases of `LocalPlaybackTest` fail with the old factory (checked) |
 | O3 | Done. Exports 8 commands, 4 queries, `playable_only`, 2 updates, and 4 notices (section 12). Plan corrections: `ConfirmFolder` and the `OfflineSettings` update are not exported; one path for a failed pin; `pending_writes` is a field of `SessionView`; `ForgetServer` did not delete the files and now does (section 14). A test with a poll without tokio found that `offline_free_bytes` needed `Core::on_runtime` |
 | O4 | Done. The first download works from end to end in the app (section 15, row O4). The emulator has a mobile network that the system calls metered, so the test also shows the Wi-Fi rule and the job constraint at work |
-| O5 to O9 | Open |
+| O5 | Done. Menu item in the song menu, row with a switch in the overflow sheet, state icons on song rows (album detail and all lists), badge on the album tile, icon on the playlist row, the dialog of the remove (`RemoveOfflineDialog`, used by O6), the texts of the pin errors, and the text of `OfflineNotPossible`. New core call `all_song_states` (one query for the icons of all rows; the plan had `song_states(ids)` only). Plan corrections: section 4.1 (menus of album and playlist, dimmed item), section 4.2 (playlist icon), and the release check below. Tests: `PinUiTest` (7 cases), `RemoveOfflineDialogTest` (1 case), `OfflineRulesTest` (new cases), `ColorSchemesContrastTest` (new pairs). **Release check (O5, plan correction):** a test of the download in the R8 build as an instrumented test cannot run. A build type with minify on and `testBuildType` makes the test APK use the classes of the app, and R8 removes the library classes that only the tests use (`androidx.tracing.Trace`, then `kotlin.jvm.internal.Lambda`). Rules that keep them would change the R8 result, so the test would not check the release. The Android page on testing optimized builds says to test a release build with UI Automator. So `tools/mobile/check-release.sh` (UI Automator, the signed release APK) now also pins the album and waits for the state icon of a song row. The transfer of the files in the R8 build needs the rule "Download only on Wi-Fi" off, because the emulator has a metered mobile network. The switch comes with the settings page of O6, so O6 adds the full download to `check-release.sh` |
+| O6 to O9 | Open |
 
 ## 16. Verified and guess (summary)
 
@@ -633,7 +635,7 @@ Status of the milestones:
 | The job constraint `NOT_METERED` holds the job on a metered network | Verified (O4, `dumpsys jobscheduler`: the constraint CONNECTIVITY was not satisfied). The retry after a stop: guess (O7) |
 | `statvfs` free space on Android | Verified (test O3, emulator) |
 | Search with `playable_only` | Guess (O6) |
-| Layout of the action row with five buttons | Guess (O5) |
+| Layout of the action row | Verified (test O5). The row has four buttons, not five |
 | Scaled-up 512 px cover in the player | Guess |
 
 ## Decisions to confirm

@@ -55,7 +55,9 @@ import local.arae.araeplay.ui.common.FastScrollbar
 import local.arae.araeplay.ui.common.detailScrollPadding
 import local.arae.araeplay.ui.common.ListPage
 import local.arae.araeplay.ui.common.PagedList
+import local.arae.araeplay.ui.common.OfflineStateIcon
 import local.arae.araeplay.ui.common.PagedListStatus
+import local.arae.araeplay.ui.common.rememberSongMark
 import local.arae.araeplay.ui.common.PressSurface
 import local.arae.araeplay.ui.common.RowPressedRadius
 import local.arae.araeplay.ui.common.RowRadius
@@ -248,6 +250,7 @@ private fun TrackRow(song: SongRow, onClick: () -> Unit, onGoToArtist: () -> Uni
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            rememberSongMark(song.id)?.let { OfflineStateIcon(it, modifier = Modifier.padding(start = 8.dp)) }
             Text(
                 text = formatDuration(song.durationMs),
                 style = MaterialTheme.typography.bodyMedium,

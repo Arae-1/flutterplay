@@ -53,7 +53,10 @@ import local.arae.araeplay.ui.common.FastScrollbar
 import local.arae.araeplay.ui.common.ListLayout
 import local.arae.araeplay.ui.common.LocalCore
 import local.arae.araeplay.ui.common.ListRowPlaceholder
+import local.arae.araeplay.ui.common.OfflineStateIcon
 import local.arae.araeplay.ui.common.PageEffect
+import local.arae.araeplay.ui.common.rememberPinMark
+import local.arae.araeplay.core.PinKindView
 import local.arae.araeplay.ui.common.PagedList
 import local.arae.araeplay.ui.common.PagedListStatus
 import local.arae.araeplay.ui.common.RowCover
@@ -226,6 +229,9 @@ fun PlaylistsScreen(model: LibraryListViewModel<PlaylistRow>, onBack: () -> Unit
                 ).joinToString(SEPARATOR),
                 onClick = { onPlaylist(playlist.id) },
                 leading = { RowCover(playlist.coverArtId) },
+                trailing = rememberPinMark(PinKindView.PLAYLIST, playlist.id)?.let { mark ->
+                    { OfflineStateIcon(mark, modifier = Modifier.padding(end = 16.dp)) }
+                },
             )
         }
     }

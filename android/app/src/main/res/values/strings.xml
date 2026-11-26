@@ -87,6 +87,10 @@
     <string name="pin_downloading">Downloading</string>
     <string name="pin_waiting">Waits for the download</string>
     <string name="pin_failed">The download failed</string>
+    <string name="pin_waiting_wifi">Waits for Wi-Fi</string>
+    <string name="remove_offline_title">Remove from offline</string>
+    <string name="remove_offline_text">Remove “%1$s” from offline? The downloaded files are deleted.</string>
+    <string name="remove_offline_confirm">Remove</string>
     <string name="action_favourite">Favourite</string>
     <string name="see_all">See all</string>
     <string name="title_albums">Albums</string>
@@ -184,7 +188,7 @@
     <string name="notice_pin_unreachable">%1$s cannot be made available offline. The server cannot be reached.</string>
     <string name="notice_pin_not_found">%1$s cannot be made available offline. The server does not have it any more.</string>
     <string name="notice_pin_refused">%1$s cannot be made available offline. The server refused the request.</string>
-    <string name="notice_pin_storage">%1$s cannot be made available offline. The app cannot save it.</string>
+    <string name="notice_pin_storage">%1$s cannot be made available offline. The disk is full.</string>
     <string name="notice_pin_over_limit">%1$s cannot be made available offline. The download limit is reached.</string>
     <plurals name="notice_redownload_queued">
         <item quantity="one">%d song is queued for a new download.</item>
@@ -192,7 +196,7 @@
     </plurals>
     <string name="notice_redownload_nothing">All songs have this quality already.</string>
     <string name="notice_redownload_failed">The new download could not start.</string>
-    <string name="notice_offline_not_possible">This needs the server.</string>
+    <string name="notice_offline_not_possible">Not available in offline mode</string>
     <string name="sign_in_subtitle">Sign in to your server</string>
     <string name="sign_in_address">Server address</string>
     <string name="sign_in_user">User name</string>

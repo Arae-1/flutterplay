@@ -31,6 +31,7 @@ import local.arae.araeplay.core.PlayerView
 import local.arae.araeplay.core.QueueChange
 import local.arae.araeplay.core.QueueRow
 import local.arae.araeplay.core.SessionView
+import local.arae.araeplay.core.SongOfflineState
 import local.arae.araeplay.core.SleepView
 import local.arae.araeplay.core.StreamFormatView
 import local.arae.araeplay.core.StreamView
@@ -112,6 +113,11 @@ class CoreSession(paths: AppPaths, secrets: ForeignSecretStore, audio: ForeignAu
      */
     val pins: StateFlow<List<PinRow>> = pinRows.asStateFlow()
 
+    private val songStateMap = MutableStateFlow<Map<String, SongOfflineState>>(emptyMap())
+
+    /** The state of every song that a pin needs, by song id. It reads again at the same changes as [pins]. */
+    val songStates: StateFlow<Map<String, SongOfflineState>> = songStateMap.asStateFlow()
+
     init {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         scope.launch {
@@ -120,7 +126,10 @@ class CoreSession(paths: AppPaths, secrets: ForeignSecretStore, audio: ForeignAu
                 sessionState.map { it?.phase },
             ) { counts, phase -> counts to phase }
                 .distinctUntilChanged()
-                .collect { pinRows.value = runCatching { handle.pins() }.getOrDefault(emptyList()) }
+                .collect {
+                    pinRows.value = runCatching { handle.pins() }.getOrDefault(emptyList())
+                    songStateMap.value = runCatching { handle.allSongStates().associate { it.songId to it.state } }.getOrDefault(emptyMap())
+                }
         }
     }
 
