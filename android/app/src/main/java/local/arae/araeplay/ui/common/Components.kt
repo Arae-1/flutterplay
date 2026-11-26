@@ -392,7 +392,7 @@ fun ListMessage(text: String, modifier: Modifier = Modifier, actionLabel: String
 @Composable
 fun <T> PagedListStatus(list: PagedList<T>, syncing: Boolean, emptyText: String, modifier: Modifier = Modifier) {
     when {
-        list.rows.isNotEmpty() -> Unit
+        list.count > 0 -> Unit
         list.failed -> ListMessage(
             text = stringResource(R.string.error_list),
             modifier = modifier,

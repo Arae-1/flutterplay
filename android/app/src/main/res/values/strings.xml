@@ -60,6 +60,7 @@
     <string name="action_back">Back</string>
     <string name="action_account">Account</string>
     <string name="action_sort">Sort</string>
+    <string name="fast_scroll">Scroll position</string>
     <string name="action_filter">Filter this list</string>
     <string name="action_close_filter">Close the filter</string>
     <string name="action_clear">Clear</string>

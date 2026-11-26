@@ -7,6 +7,10 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
@@ -31,6 +35,8 @@ import kotlinx.coroutines.withTimeout
 import local.arae.araeplay.MainActivity
 import local.arae.araeplay.core.PhaseView
 import local.arae.araeplay.data.FakeServerSession
+import local.arae.araeplay.ui.common.FastScrollBubbleTag
+import local.arae.araeplay.ui.common.FastScrollThumbTag
 import local.arae.araeplay.ui.player.PILL_TAG
 import local.arae.araeplay.ui.player.PlayerTags
 import org.junit.After
@@ -173,6 +179,28 @@ class AccessibilityTest {
             compose.onAllNodesWithContentDescription("Back")[0].performClick()
             waitForText("Home grid")
         }
+        report()
+    }
+
+    /** The fast scroller: the thumb has a label and a 48 dp touch target while the finger holds it, and the bubble shows. */
+    @Test
+    fun theFastScrollerPasses() {
+        FakeServerSession.signInAndSync(SERVER_STATE)
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        waitForText("Albums")
+        click("Songs")
+        waitForText("3000 songs")
+        val driver = FastScrollDriver(compose)
+        driver.showThumb()
+        driver.grab()
+        // A list that is scrolled has rows that the edge cuts, and the check of the touch size refuses them. So check at the start of the list.
+        driver.dragBackTo(0f)
+        check("songs-with-thumb")
+        driver.dragTo(0.5f)
+        compose.onNodeWithTag(FastScrollThumbTag).assertContentDescriptionEquals("Scroll position")
+            .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp).assert(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
+        compose.onNodeWithTag(FastScrollBubbleTag).assertExists()
+        driver.release()
         report()
     }
 

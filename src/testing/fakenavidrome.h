@@ -44,6 +44,7 @@ public:
     int maxAlbumPageSize = 500;
     /// The artists (by number) that have no image. The server then leaves out their cover art id, as Navidrome does for an artist with no image.
     QSet<int> artistsWithoutImage;
+    bool spreadTitles = false; ///< Song titles start with letters from A to Z in blocks, so a list sorted by title has 26 sections.
     bool messyGenres = false; ///< Genre texts differ in case from the genre list, and some albums have no genre.
     int extraGenres = 0; ///< The number of genres that the genre list holds in addition to "Rock" and "Pop".
     bool emptyStarred = false; ///< The list of starred items is empty.
@@ -276,6 +277,7 @@ private:
     int songsInAlbum(int artist, int album) const;
     QList<QString> allSongIds() const;
     QString genreOf(int album) const;
+    QString songTitle(int artist, int album, int song) const;
     QJsonObject songJson(int artist, int album, int song) const;
     /// The song with an id of the form "s<artist>-<album>-<song>". An empty object for any other id.
     QJsonObject songJsonById(const QString &id) const;

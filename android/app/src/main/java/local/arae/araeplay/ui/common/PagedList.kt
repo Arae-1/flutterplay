@@ -11,25 +11,37 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import local.arae.araeplay.data.CoreSession
+import kotlin.math.abs
 
 /** One range of a list and the number of all rows of the list. */
 data class ListPage<T>(val rows: List<T>, val total: Int)
 
 /**
  * A list that reads its rows page by page from the core (RUST_PLAN.md, section 4.2: library lists are pulled in pages).
- * The first page loads at once. A screen calls [LoadMoreEffect] in each row, and the list loads the next page
- * when the user comes near the end. The state is Compose state: a screen reads it and recomposes.
+ * The list has random access. After the first page it knows the number of all rows, and a screen shows a placeholder
+ * for each row that is not loaded. A screen calls [PageEffect] in each row. The effect reads the page that holds the row, and the
+ * next page or the page before when the row is near the edge of its page. The pages stay in a map by their index.
+ * A read for a page that the screen does not need any more (the user dragged far) is cancelled.
+ *
+ * [loadSections] gives the section index of the list (the first row of each letter). It is read together with the first page,
+ * so the letter headers and the rows come in one step. The state is Compose state: a screen reads it and recomposes.
  */
 class PagedList<T>(
     private val scope: CoroutineScope,
     private val pageSize: Int = PAGE_SIZE,
+    private val loadSections: (suspend () -> List<Section>)? = null,
     private val load: suspend (offset: Int, limit: Int) -> ListPage<T>,
 ) {
-    /** The rows that were read so far, in the order of the list. */
-    var rows: List<T> by mutableStateOf(emptyList())
+    private var pages by mutableStateOf<Map<Int, List<T>>>(emptyMap())
+
+    /** The items of the list: its rows and its letter headers. Empty until the first page arrived. */
+    var layout: ListLayout by mutableStateOf(ListLayout(0))
         private set
 
     /** The number of all rows of the list. `null` until the first page arrived. */
@@ -44,73 +56,89 @@ class PagedList<T>(
     var failed: Boolean by mutableStateOf(false)
         private set
 
-    private var job: Job? = null
+    private val jobs = HashMap<Int, Job>()
+    private var refreshJob: Job? = null
     private var generation = 0
+    private var focus = 0
 
     init {
-        loadMore()
+        loadFirst()
     }
 
-    /** True when the rows that were read are all rows of the list. */
-    val complete: Boolean get() = total?.let { rows.size >= it } ?: false
+    /** The number of rows, loaded or not. */
+    val count: Int get() = total ?: 0
 
-    /** True when the row at [index] is near the end of the rows that were read. A screen that shows such a row reads the next page. */
-    fun isNearEnd(index: Int): Boolean = index >= rows.size - PREFETCH_DISTANCE
+    /** The row at [index], or `null` when its page is not loaded. */
+    operator fun get(index: Int): T? = pages[index / pageSize]?.getOrNull(index % pageSize)
 
-    /** Read the next page. This does nothing while a page loads, after a failure, and at the end of the list. */
-    fun loadMore() {
-        if (job?.isActive == true || failed || complete) return
-        val start = rows.size
-        val current = generation
-        loading = true
-        job = scope.launch {
-            val result = runCatching { load(start, pageSize) }
-            if (current != generation) return@launch
-            result.onSuccess { page ->
-                rows = rows + page.rows
-                total = page.total
-                failed = false
-            }.onFailure { error ->
-                if (error is CancellationException) throw error
-                failed = true
-            }
-            loading = false
+    /** The rows that are loaded without a gap from the start of the list. */
+    val rows: List<T>
+        get() = buildList {
+            var page = 0
+            while (true) addAll(pages[page++] ?: break)
         }
+
+    /** True when the screen shall call [request] for the row at [index]: the row is not loaded, or it is near the edge of a page that is not. */
+    fun needs(index: Int): Boolean {
+        val page = index / pageSize
+        val within = index % pageSize
+        return get(index) == null ||
+            (within >= pageSize - PREFETCH_DISTANCE && missing(page + 1)) ||
+            (within < PREFETCH_DISTANCE && missing(page - 1))
+    }
+
+    /** Read the page that holds the row at [index], and the neighbour page when the row is near it. Pages that are far from the row stop. */
+    fun request(index: Int) {
+        val all = total ?: return
+        if (failed || all == 0) return
+        val page = index.coerceIn(0, all - 1) / pageSize
+        val within = index % pageSize
+        focus = page
+        jobs.keys.filter { abs(it - page) > 1 }.forEach { jobs.remove(it)?.cancel() }
+        start(page)
+        if (within >= pageSize - PREFETCH_DISTANCE) start(page + 1)
+        if (within < PREFETCH_DISTANCE) start(page - 1)
     }
 
     /** Read the failed page again. */
     fun retry() {
         failed = false
-        loadMore()
+        if (total == null) loadFirst() else request(focus * pageSize)
     }
 
     /** The list is another list now (a new sort order or a new filter). Drop the rows and read the first page. */
     fun reset() {
-        generation++
-        job?.cancel()
-        rows = emptyList()
+        cancelAll()
+        pages = emptyMap()
+        layout = ListLayout(0)
         total = null
         failed = false
-        loading = false
-        loadMore()
+        focus = 0
+        loadFirst()
     }
 
     /**
-     * The library changed. Read the rows that the screen has again and replace them in place, so the scroll position stays.
-     * The list reads at least one page, so a list that was empty can fill.
+     * The library changed. Read the pages around the place that the screen shows, and the section index, again. The old rows stay on the
+     * screen until the new ones arrive, then they are replaced in one step, so the scroll position stays and no placeholder shows.
+     * Other pages are dropped. They load again when the screen needs them.
      */
     fun refresh() {
-        generation++
-        job?.cancel()
+        cancelAll()
         val current = generation
-        val count = maxOf(rows.size, pageSize)
+        val wanted = (focus - 1..focus + 1).filter { it >= 0 }
         loading = true
-        job = scope.launch {
-            val result = runCatching { load(0, count) }
+        refreshJob = scope.launch {
+            val result = runCatching {
+                coroutineScope {
+                    val sections = async { loadSections?.invoke().orEmpty() }
+                    val read = wanted.map { page -> async { page to load(page * pageSize, pageSize) } }.awaitAll()
+                    Triple(sections.await(), read.associate { it }, read.first().second.total)
+                }
+            }
             if (current != generation) return@launch
-            result.onSuccess { page ->
-                rows = page.rows
-                total = page.total
+            result.onSuccess { (sections, read, rows) ->
+                pages = read.mapValues { it.value.rows }
+                apply(rows, sections)
                 failed = false
             }.onFailure { error ->
                 if (error is CancellationException) throw error
@@ -120,19 +148,81 @@ class PagedList<T>(
         }
     }
 
+    private fun loadFirst() {
+        val current = generation
+        loading = true
+        jobs[0] = scope.launch {
+            val result = runCatching {
+                coroutineScope {
+                    val sections = async { loadSections?.invoke().orEmpty() }
+                    val page = load(0, pageSize)
+                    page to sections.await()
+                }
+            }
+            if (current != generation) return@launch
+            result.onSuccess { (page, sections) ->
+                pages = mapOf(0 to page.rows)
+                apply(page.total, sections)
+                failed = false
+            }.onFailure { error ->
+                if (error is CancellationException) throw error
+                failed = true
+            }
+            jobs.remove(0)
+            loading = jobs.isNotEmpty()
+        }
+    }
+
+    private fun start(page: Int) {
+        val rows = total ?: return
+        if (page < 0 || page * pageSize >= rows || pages.containsKey(page) || jobs.containsKey(page)) return
+        val current = generation
+        loading = true
+        jobs[page] = scope.launch {
+            val result = runCatching { load(page * pageSize, pageSize) }
+            if (current != generation) return@launch
+            result.onSuccess { read ->
+                pages = pages + (page to read.rows)
+                if (read.total != total) apply(read.total, layout.sections)
+            }.onFailure { error ->
+                if (error is CancellationException) throw error
+                failed = true
+            }
+            jobs.remove(page)
+            loading = jobs.isNotEmpty()
+        }
+    }
+
+    private fun missing(page: Int): Boolean {
+        val rows = total ?: return false
+        return page >= 0 && page * pageSize < rows && !pages.containsKey(page)
+    }
+
+    private fun apply(rows: Int, sections: List<Section>) {
+        total = rows
+        layout = ListLayout(rows, sections)
+    }
+
+    private fun cancelAll() {
+        generation++
+        refreshJob?.cancel()
+        jobs.values.forEach { it.cancel() }
+        jobs.clear()
+    }
+
     private companion object {
         const val PAGE_SIZE = 100
 
-        /** The list loads the next page when the screen shows a row that is this near to the last row. */
+        /** The list reads the next page or the page before when the screen shows a row that is this near the edge of its page. */
         const val PREFETCH_DISTANCE = 20
     }
 }
 
-/** Call this in the composition of the row at [index]. Near the end of the list, it reads the next page. */
+/** Call this in the composition of the row at [index]. It reads the page of the row when the page is not loaded. */
 @Composable
-fun LoadMoreEffect(list: PagedList<*>, index: Int) {
-    if (list.isNearEnd(index)) {
-        LaunchedEffect(index, list.rows.size) { list.loadMore() }
+fun PageEffect(list: PagedList<*>, index: Int) {
+    if (list.needs(index)) {
+        LaunchedEffect(index, list.total) { list.request(index) }
     }
 }
 

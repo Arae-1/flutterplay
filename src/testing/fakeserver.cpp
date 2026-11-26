@@ -21,6 +21,7 @@ int main(int argc, char *argv[])
     parser.addOption({QStringLiteral("artists"), QStringLiteral("Number of artists."), QStringLiteral("count"), QStringLiteral("20")});
     parser.addOption({QStringLiteral("albums"), QStringLiteral("Albums for each artist."), QStringLiteral("count"), QStringLiteral("5")});
     parser.addOption({QStringLiteral("songs"), QStringLiteral("Songs for each album."), QStringLiteral("count"), QStringLiteral("10")});
+    parser.addOption({QStringLiteral("spread-titles"), QStringLiteral("Start the song titles with letters from A to Z in blocks.")});
     parser.addOption({QStringLiteral("no-native"), QStringLiteral("Answer 404 on the native API.")});
     parser.addOption({QStringLiteral("stream-seconds"), QStringLiteral("Length of the click track that the stream endpoint serves. 0 serves no audio."),
                       QStringLiteral("seconds"), QStringLiteral("0")});
@@ -34,6 +35,7 @@ int main(int argc, char *argv[])
                                             parser.value(QStringLiteral("albums")).toInt(),
                                             parser.value(QStringLiteral("songs")).toInt());
     server.controlEnabled = true;
+    server.spreadTitles = parser.isSet(QStringLiteral("spread-titles"));
     server.nativeEnabled = !parser.isSet(QStringLiteral("no-native"));
     QTemporaryDir directory;
     const int streamSeconds = parser.value(QStringLiteral("stream-seconds")).toInt();

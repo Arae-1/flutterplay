@@ -19,6 +19,7 @@ class PagedListTest {
     private class Source(var total: Int) {
         val calls = mutableListOf<Pair<Int, Int>>()
         var failNext = false
+        var sectionCalls = 0
 
         suspend fun load(offset: Int, limit: Int): ListPage<Int> {
             calls += offset to limit
@@ -28,44 +29,93 @@ class PagedListTest {
             }
             return ListPage((offset until minOf(offset + limit, total)).toList(), total)
         }
+
+        suspend fun sections(): List<Section> {
+            sectionCalls++
+            return listOf(Section("A", 0), Section("B", 40))
+        }
     }
 
-    private fun TestScope.list(source: Source, pageSize: Int = 10) =
-        PagedList(this, pageSize) { offset, limit -> source.load(offset, limit) }
+    private fun TestScope.list(source: Source, pageSize: Int = 10, withSections: Boolean = false) =
+        PagedList(this, pageSize, if (withSections) source::sections else null) { offset, limit -> source.load(offset, limit) }
 
     @Test
-    fun theFirstPageLoadsAtOnce() = runTest(StandardTestDispatcher()) {
-        val source = Source(25)
-        val list = list(source)
+    fun theFirstPageLoadsAtOnceAndTheListKnowsAllRows() = runTest(StandardTestDispatcher()) {
+        val list = list(Source(25))
         assertNull(list.total)
+        assertEquals(0, list.count)
         advanceUntilIdle()
-        assertEquals((0 until 10).toList(), list.rows)
-        assertEquals(25, list.total)
+        assertEquals(25, list.count)
+        assertEquals(0, list[0])
+        assertEquals(9, list[9])
+        assertNull(list[10])
+        assertNull(list[24])
         assertFalse(list.loading)
     }
 
     @Test
-    fun theNextPagesLoadUntilTheListIsComplete() = runTest(StandardTestDispatcher()) {
-        val source = Source(25)
-        val list = list(source)
+    fun aRequestFarFromTheStartLoadsOnlyThePagesAroundTheRow() = runTest(StandardTestDispatcher()) {
+        val source = Source(3000)
+        val list = list(source, pageSize = 100)
         advanceUntilIdle()
-        list.loadMore()
+        list.request(2400)
         advanceUntilIdle()
-        list.loadMore()
-        advanceUntilIdle()
-        assertEquals((0 until 25).toList(), list.rows)
-        assertTrue(list.complete)
-        list.loadMore()
-        advanceUntilIdle()
-        assertEquals(listOf(0 to 10, 10 to 10, 20 to 10), source.calls)
+        assertEquals(2400, list[2400])
+        assertEquals(2499, list[2499])
+        assertNull(list[2200])
+        assertNull(list[1000])
+        // The row is at the start of its page, so the page before it loads too.
+        assertEquals(setOf(0 to 100, 2300 to 100, 2400 to 100), source.calls.toSet())
     }
 
     @Test
-    fun aRowNearTheEndIsNearTheEndAndARowAtTheStartIsNot() = runTest(StandardTestDispatcher()) {
+    fun aRowNearTheEdgeOfAPageLoadsTheNeighbourPageToo() = runTest(StandardTestDispatcher()) {
+        val source = Source(1000)
+        val list = list(source, pageSize = 100)
+        advanceUntilIdle()
+        list.request(285)
+        advanceUntilIdle()
+        assertEquals(setOf(0 to 100, 200 to 100, 300 to 100), source.calls.toSet())
+        list.request(510)
+        advanceUntilIdle()
+        assertEquals(510, list[510])
+        assertEquals(499, list[499])
+    }
+
+    @Test
+    fun theScreenNeedsARowThatIsNotLoadedAndANeighbourNearTheEdge() = runTest(StandardTestDispatcher()) {
         val list = list(Source(1000), pageSize = 100)
         advanceUntilIdle()
-        assertFalse(list.isNearEnd(10))
-        assertTrue(list.isNearEnd(85))
+        assertFalse(list.needs(50))
+        assertTrue(list.needs(85))
+        assertTrue(list.needs(500))
+        list.request(500)
+        advanceUntilIdle()
+        assertFalse(list.needs(550))
+    }
+
+    @Test
+    fun aReadThatTheScreenDoesNotNeedAnyMoreStops() = runTest(StandardTestDispatcher()) {
+        val source = Source(3000)
+        val list = list(source, pageSize = 100)
+        advanceUntilIdle()
+        list.request(1050)
+        list.request(2550)
+        advanceUntilIdle()
+        assertNull(list[1050])
+        assertEquals(2550, list[2550])
+    }
+
+    @Test
+    fun theRowsAreTheLoadedPagesFromTheStartWithoutAGap() = runTest(StandardTestDispatcher()) {
+        val list = list(Source(35))
+        advanceUntilIdle()
+        list.request(30)
+        advanceUntilIdle()
+        assertEquals((0 until 10).toList(), list.rows)
+        list.request(15)
+        advanceUntilIdle()
+        assertEquals((0 until 35).toList(), list.rows)
     }
 
     @Test
@@ -74,14 +124,37 @@ class PagedListTest {
         val list = list(source)
         advanceUntilIdle()
         assertTrue(list.failed)
-        assertTrue(list.rows.isEmpty())
-        list.loadMore()
-        advanceUntilIdle()
-        assertEquals(1, source.calls.size)
+        assertEquals(0, list.count)
         list.retry()
         advanceUntilIdle()
         assertFalse(list.failed)
-        assertEquals(10, list.rows.size)
+        assertEquals(25, list.count)
+        assertEquals(0, list[0])
+    }
+
+    @Test
+    fun aFailedLaterPageIsReadAgainByRetry() = runTest(StandardTestDispatcher()) {
+        val source = Source(100)
+        val list = list(source)
+        advanceUntilIdle()
+        source.failNext = true
+        list.request(60)
+        advanceUntilIdle()
+        assertTrue(list.failed)
+        assertNull(list[60])
+        list.retry()
+        advanceUntilIdle()
+        assertEquals(60, list[60])
+    }
+
+    @Test
+    fun theSectionIndexComesWithTheFirstPage() = runTest(StandardTestDispatcher()) {
+        val source = Source(100)
+        val list = list(source, withSections = true)
+        advanceUntilIdle()
+        assertEquals(1, source.sectionCalls)
+        assertEquals(102, list.layout.itemCount)
+        assertEquals("B", list.layout.letterAt(list.layout.itemOfRow(60)))
     }
 
     @Test
@@ -99,33 +172,52 @@ class PagedListTest {
         advanceUntilIdle()
         assertEquals(10, list.rows.size)
         assertTrue(list.rows.all { it.startsWith("call2") })
+        assertEquals(100, list.count)
     }
 
     @Test
-    fun aRefreshReplacesTheRowsThatTheScreenHas() = runTest(StandardTestDispatcher()) {
-        val source = Source(25)
-        val list = list(source)
+    fun aRefreshKeepsTheOldRowsUntilTheNewPagesArriveAndThenReplacesThem() = runTest(StandardTestDispatcher()) {
+        val source = Source(1000)
+        val list = list(source, pageSize = 100)
         advanceUntilIdle()
-        list.loadMore()
+        list.request(450)
         advanceUntilIdle()
-        source.total = 27
+        source.total = 1010
         list.refresh()
+        assertEquals(450, list[450])
+        assertEquals(1000, list.count)
         advanceUntilIdle()
-        assertEquals(20, source.calls.last().second)
-        assertEquals(20, list.rows.size)
-        assertEquals(27, list.total)
-        assertFalse(list.complete)
+        assertEquals(1010, list.count)
+        assertEquals(450, list[450])
+        // The pages that are far from the screen are dropped. They load when the screen needs them.
+        assertNull(list[0])
+        assertEquals(setOf(300 to 100, 400 to 100, 500 to 100), source.calls.takeLast(3).toSet())
     }
 
     @Test
-    fun aRefreshOfAnEmptyListReadsOnePage() = runTest(StandardTestDispatcher()) {
+    fun aRefreshOfAnEmptyListFillsIt() = runTest(StandardTestDispatcher()) {
         val source = Source(0)
         val list = list(source)
         advanceUntilIdle()
-        assertTrue(list.rows.isEmpty())
+        assertEquals(0, list.count)
         source.total = 5
         list.refresh()
         advanceUntilIdle()
-        assertEquals(5, list.rows.size)
+        assertEquals(5, list.count)
+        assertEquals(listOf(0, 1, 2, 3, 4), list.rows)
+    }
+
+    @Test
+    fun aRefreshThatShrinksTheListDropsTheRowsAfterTheEnd() = runTest(StandardTestDispatcher()) {
+        val source = Source(300)
+        val list = list(source, pageSize = 100)
+        advanceUntilIdle()
+        list.request(250)
+        advanceUntilIdle()
+        source.total = 120
+        list.refresh()
+        advanceUntilIdle()
+        assertEquals(120, list.count)
+        assertTrue(list.layout.itemCount == 120)
     }
 }

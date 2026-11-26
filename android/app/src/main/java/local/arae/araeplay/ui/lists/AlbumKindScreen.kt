@@ -8,6 +8,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -18,6 +19,7 @@ import local.arae.araeplay.R
 import local.arae.araeplay.core.AlbumListKind
 import local.arae.araeplay.data.CoreSession
 import local.arae.araeplay.navigation.AlbumListId
+import local.arae.araeplay.ui.common.ListLayout
 import local.arae.araeplay.ui.common.ListLoading
 import local.arae.araeplay.ui.common.ListMessage
 import local.arae.araeplay.ui.common.TopRow
@@ -67,8 +69,8 @@ fun AlbumKindScreen(model: AlbumKindViewModel, onBack: () -> Unit, onAlbum: (Str
         AlbumGridList(
             title = stringResource(model.list.title()),
             subtitle = null,
-            albums = albums.albums,
-            sections = false,
+            layout = remember(albums.albums.size) { ListLayout(albums.albums.size) },
+            albumAt = albums.albums::getOrNull,
             onAlbum = onAlbum,
             modifier = Modifier.weight(1f),
             status = {

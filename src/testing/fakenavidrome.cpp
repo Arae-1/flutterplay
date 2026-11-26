@@ -259,6 +259,17 @@ std::optional<FakeNavidrome::ReplayGain> FakeNavidrome::replayGainOf(int album, 
     return ReplayGain{-4.5 - song, -6.0 - album, 0.8 + 0.05 * song, 0.95};
 }
 
+QString FakeNavidrome::songTitle(int artist, int album, int song) const
+{
+    const QString title = QStringLiteral("Song %1-%2-%3").arg(artist, 4, 10, QLatin1Char('0')).arg(album).arg(song, 2, 10, QLatin1Char('0'));
+    if (!spreadTitles) {
+        return title;
+    }
+    const qint64 index = (static_cast<qint64>(artist) * m_albumsPerArtist + album) * m_songsPerAlbum + song;
+    const int block = static_cast<int>(qMin<qint64>(25, index * 26 / qMax(1, totalSongs())));
+    return QStringLiteral("%1 - %2").arg(QChar(u'A' + block), title);
+}
+
 QJsonObject FakeNavidrome::songJson(int artist, int album, int song) const
 {
     QJsonObject gain{{"fallbackGain", kFallbackGain}};
@@ -271,7 +282,7 @@ QJsonObject FakeNavidrome::songJson(int artist, int album, int song) const
     }
     return withUserState(QJsonObject{{"replayGain", gain},
                        {"id", songId(artist, album, song)},
-                       {"title", QStringLiteral("Song %1-%2-%3").arg(artist, 4, 10, QLatin1Char('0')).arg(album).arg(song, 2, 10, QLatin1Char('0'))},
+                       {"title", songTitle(artist, album, song)},
                        {"albumId", QStringLiteral("al%1-%2").arg(artist).arg(album)},
                        {"album", QStringLiteral("Album %1-%2").arg(artist, 4, 10, QLatin1Char('0')).arg(album)},
                        {"artistId", QStringLiteral("ar%1").arg(artist)},

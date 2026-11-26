@@ -6,6 +6,7 @@ import local.arae.araeplay.ui.common.MenuEntry
 import local.arae.araeplay.ui.common.AppMenu
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -32,7 +33,11 @@ import local.arae.araeplay.data.CoreSession
 import local.arae.araeplay.ui.common.ListLoading
 import local.arae.araeplay.ui.common.ListMessage
 import local.arae.araeplay.ui.common.ListPage
-import local.arae.araeplay.ui.common.LoadMoreEffect
+import local.arae.araeplay.ui.common.FastScrollMinRows
+import local.arae.araeplay.ui.common.FastScrollbar
+import local.arae.araeplay.ui.common.ListRowPlaceholder
+import local.arae.araeplay.ui.common.PageEffect
+import local.arae.araeplay.ui.common.detailScrollPadding
 import local.arae.araeplay.ui.common.PagedList
 import local.arae.araeplay.ui.common.PagedListStatus
 import local.arae.araeplay.ui.common.SongListRow
@@ -79,7 +84,9 @@ fun PlaylistDetailScreen(
     val playlist = model.playlist
     val actions = LocalPlaybackActions.current
     val songs = model.songs
-    LazyColumn(contentPadding = bottomListPadding(), modifier = Modifier.fillMaxSize().testTag(ListTag)) {
+    val state = rememberLazyListState()
+    Box(modifier = Modifier.fillMaxSize()) {
+    LazyColumn(state = state, contentPadding = bottomListPadding(), modifier = Modifier.fillMaxSize().testTag(ListTag)) {
         item(key = "hero") { DetailHero(coverArtId = playlist?.coverArtId.orEmpty(), onBack = onBack) }
         if (playlist != null) {
             item(key = "title") {
@@ -104,17 +111,23 @@ fun PlaylistDetailScreen(
         } else {
             item(key = "loading") { ListLoading() }
         }
-        items(songs.rows.size, key = { index -> "$index-${songs.rows[index].id}" }) { index ->
-            val song = songs.rows[index]
-            LoadMoreEffect(songs, index)
-            SongListRow(
-                song = song,
-                subtitle = song.artistName,
-                onClick = { actions.playList(ListFilter(playlistId = model.id), index) },
-                onGoToArtist = { onArtist(song.artistId) },
-            )
+        items(songs.count, key = { index -> index }) { index ->
+            PageEffect(songs, index)
+            val song = songs[index]
+            if (song == null) {
+                ListRowPlaceholder()
+            } else {
+                SongListRow(
+                    song = song,
+                    subtitle = song.artistName,
+                    onClick = { actions.playList(ListFilter(playlistId = model.id), index) },
+                    onGoToArtist = { onArtist(song.artistId) },
+                )
+            }
         }
         item(key = "status") { PagedListStatus(songs, rememberSyncing(), stringResource(R.string.empty_songs)) }
+    }
+    if (songs.count > FastScrollMinRows) FastScrollbar(state = state, contentPadding = detailScrollPadding())
     }
 }
 

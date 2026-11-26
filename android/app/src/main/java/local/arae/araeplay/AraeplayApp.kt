@@ -65,6 +65,7 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import local.arae.araeplay.core.ListFilter
+import local.arae.araeplay.core.ListKind
 import local.arae.araeplay.core.SortScope
 import local.arae.araeplay.data.CoreSession
 import local.arae.araeplay.navigation.BottomBar
@@ -226,7 +227,7 @@ fun AraeplayApp() {
                     entry<Destination.Playlists>(metadata = TabMetadata) {
                         PlaylistsScreen(
                             model = coreViewModel { core ->
-                                LibraryListViewModel(core, SortScope.PLAYLISTS) { filter, offset, limit ->
+                                LibraryListViewModel(core, ListKind.PLAYLISTS, SortScope.PLAYLISTS) { filter, offset, limit ->
                                     core.library.playlists(filter, offset, limit).let { ListPage(it.rows, it.total) }
                                 }
                             },
@@ -262,7 +263,7 @@ fun AraeplayApp() {
                     entry<Destination.Artists> {
                         ArtistsScreen(
                             model = coreViewModel { core ->
-                                LibraryListViewModel(core, SortScope.ARTISTS) { filter, offset, limit ->
+                                LibraryListViewModel(core, ListKind.ARTISTS, SortScope.ARTISTS) { filter, offset, limit ->
                                     core.library.artists(filter, offset, limit).let { ListPage(it.rows, it.total) }
                                 }
                             },
@@ -273,7 +274,7 @@ fun AraeplayApp() {
                     entry<Destination.Songs> {
                         SongsScreen(
                             model = coreViewModel { core ->
-                                LibraryListViewModel(core, SortScope.SONGS) { filter, offset, limit ->
+                                LibraryListViewModel(core, ListKind.SONGS, SortScope.SONGS) { filter, offset, limit ->
                                     core.library.songs(filter, offset, limit).let { ListPage(it.rows, it.total) }
                                 }
                             },
@@ -284,7 +285,7 @@ fun AraeplayApp() {
                     entry<Destination.Genres> {
                         GenresScreen(
                             model = coreViewModel { core ->
-                                LibraryListViewModel(core, null) { filter, offset, limit ->
+                                LibraryListViewModel(core, ListKind.GENRES, null) { filter, offset, limit ->
                                     core.library.genres(filter, offset, limit).let { ListPage(it.rows, it.total) }
                                 }
                             },
@@ -381,7 +382,7 @@ fun AraeplayApp() {
 
 /** The albums of the library (all, or the filter), as a list that has the sort menu. */
 private fun albumListModel(core: CoreSession, base: ListFilter) =
-    LibraryListViewModel(core, SortScope.ALBUMS, base) { filter, offset, limit ->
+    LibraryListViewModel(core, ListKind.ALBUMS, SortScope.ALBUMS, base) { filter, offset, limit ->
         core.library.albums(filter, offset, limit).let { ListPage(it.rows, it.total) }
     }
 

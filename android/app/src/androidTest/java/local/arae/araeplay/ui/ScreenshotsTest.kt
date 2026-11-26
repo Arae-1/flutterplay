@@ -87,6 +87,12 @@ class ScreenshotsTest {
     fun screensDark() = shootScreens("dark")
 
     @Test
+    fun fastScrollLight() = shootFastScroll("light")
+
+    @Test
+    fun fastScrollDark() = shootFastScroll("dark")
+
+    @Test
     fun popupsLight() = shootPopups("light")
 
     @Test
@@ -241,6 +247,34 @@ class ScreenshotsTest {
         compose.waitUntil(WAIT_MS) { shown("Album 0001-0") }
         compose.waitForIdle()
         shot(folder, "$mode-search-results")
+    }
+
+    /** The Artists list with the thumb, and the Songs list while the thumb is dragged (the bubble, and a placeholder when it shows). */
+    private fun shootFastScroll(mode: String) {
+        val folder = folder()
+        setTheme(mode)
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        compose.waitUntil(WAIT_MS) { shown("Albums") }
+        val driver = FastScrollDriver(compose)
+        click("Artists")
+        compose.waitUntil(WAIT_MS) { shown("100 artists") }
+        driver.showThumb()
+        shot(folder, "$mode-fast-scroll-artists")
+        compose.onAllNodesWithContentDescription("Back")[0].performClick()
+        compose.waitUntil(WAIT_MS) { shown("Songs") }
+        click("Songs")
+        compose.waitUntil(WAIT_MS) { shown("3000 songs") }
+        driver.showThumb()
+        driver.grab()
+        driver.dragTo(0.55f)
+        // The page of the new place may not be loaded yet: take the picture at once, without the pause of `shot`.
+        if (driver.placeholderShown()) {
+            val bitmap = instrumentation().uiAutomation.takeScreenshot()
+            File(folder, "$mode-fast-scroll-placeholders.png").outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        compose.waitUntil(WAIT_MS) { !driver.placeholderShown() }
+        shot(folder, "$mode-fast-scroll-bubble")
+        driver.release()
     }
 
     private fun setTheme(mode: String) {

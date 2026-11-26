@@ -21,7 +21,8 @@ import local.arae.araeplay.core.ListFilter
 import local.arae.araeplay.data.CoreSession
 import local.arae.araeplay.ui.common.ListPage
 import local.arae.araeplay.ui.common.ListRow
-import local.arae.araeplay.ui.common.LoadMoreEffect
+import local.arae.araeplay.ui.common.ListRowPlaceholder
+import local.arae.araeplay.ui.common.PageEffect
 import local.arae.araeplay.ui.common.PagedList
 import local.arae.araeplay.ui.common.PagedListStatus
 import local.arae.araeplay.ui.common.RowCover
@@ -68,14 +69,14 @@ fun FavouritesScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         TopRow(onBack = onBack)
         val lists = listOf(model.artists, model.albums, model.songs)
-        val empty = lists.all { it.rows.isEmpty() }
+        val empty = lists.all { it.count == 0 }
         LazyColumn(contentPadding = bottomListPadding(), modifier = Modifier.weight(1f).testTag(ListTag)) {
             item(key = "title") { ScreenTitle(title = stringResource(R.string.tab_favourites)) }
-            if (model.artists.rows.isNotEmpty()) {
+            if (model.artists.count > 0) {
                 item(key = "artists-header") { SectionTitle(stringResource(R.string.title_artists)) }
-                items(model.artists.rows.size, key = { "artist-${model.artists.rows[it].id}" }) { index ->
-                    val artist = model.artists.rows[index]
-                    LoadMoreEffect(model.artists, index)
+                items(model.artists.count, key = { "artist-$it" }) { index ->
+                    PageEffect(model.artists, index)
+                    val artist = model.artists[index] ?: return@items ListRowPlaceholder(itemMotion())
                     ListRow(
                         title = artist.name,
                         subtitle = countText(R.plurals.count_albums, artist.albumCount),
@@ -85,11 +86,11 @@ fun FavouritesScreen(
                     )
                 }
             }
-            if (model.albums.rows.isNotEmpty()) {
+            if (model.albums.count > 0) {
                 item(key = "albums-header") { SectionTitle(stringResource(R.string.title_albums)) }
-                items(model.albums.rows.size, key = { "album-${model.albums.rows[it].id}" }) { index ->
-                    val album = model.albums.rows[index]
-                    LoadMoreEffect(model.albums, index)
+                items(model.albums.count, key = { "album-$it" }) { index ->
+                    PageEffect(model.albums, index)
+                    val album = model.albums[index] ?: return@items ListRowPlaceholder(itemMotion())
                     ListRow(
                         title = album.name,
                         subtitle = albumSubtitle(album),
@@ -99,11 +100,11 @@ fun FavouritesScreen(
                     )
                 }
             }
-            if (model.songs.rows.isNotEmpty()) {
+            if (model.songs.count > 0) {
                 item(key = "songs-header") { SectionTitle(stringResource(R.string.title_songs)) }
-                items(model.songs.rows.size, key = { "song-${model.songs.rows[it].id}" }) { index ->
-                    val song = model.songs.rows[index]
-                    LoadMoreEffect(model.songs, index)
+                items(model.songs.count, key = { "song-$it" }) { index ->
+                    PageEffect(model.songs, index)
+                    val song = model.songs[index] ?: return@items ListRowPlaceholder(itemMotion())
                     SongListRow(
                         song = song,
                         subtitle = song.artistName,

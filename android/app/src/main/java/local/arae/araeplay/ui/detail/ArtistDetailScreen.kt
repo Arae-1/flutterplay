@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,7 +35,11 @@ import local.arae.araeplay.ui.common.AlbumCard
 import local.arae.araeplay.ui.common.ListLoading
 import local.arae.araeplay.ui.common.ListMessage
 import local.arae.araeplay.ui.common.ListPage
-import local.arae.araeplay.ui.common.LoadMoreEffect
+import local.arae.araeplay.ui.common.AlbumCardPlaceholder
+import local.arae.araeplay.ui.common.FastScrollMinRows
+import local.arae.araeplay.ui.common.FastScrollbar
+import local.arae.araeplay.ui.common.PageEffect
+import local.arae.araeplay.ui.common.detailScrollPadding
 import local.arae.araeplay.ui.common.PagedList
 import local.arae.araeplay.ui.common.PagedListStatus
 import local.arae.araeplay.ui.common.ScreenMargin
@@ -77,9 +83,11 @@ class ArtistDetailViewModel(private val core: CoreSession, val id: String) : Vie
 fun ArtistDetailScreen(model: ArtistDetailViewModel, onBack: () -> Unit, onAlbum: (String) -> Unit) {
     val artist = model.artist
     val albums = model.albums
-    val pairs = remember(albums.rows) { albums.rows.chunked(2) }
+    val pairs = (albums.count + 1) / 2
     val width = gridCardWidth()
-    LazyColumn(contentPadding = bottomListPadding(), modifier = Modifier.fillMaxSize().testTag(ListTag)) {
+    val state = rememberLazyListState()
+    Box(modifier = Modifier.fillMaxSize()) {
+    LazyColumn(state = state, contentPadding = bottomListPadding(), modifier = Modifier.fillMaxSize().testTag(ListTag)) {
         item(key = "hero") { DetailHero(coverArtId = artist?.coverArtId.orEmpty(), onBack = onBack) }
         if (artist != null) {
             item(key = "title") {
@@ -96,18 +104,25 @@ fun ArtistDetailScreen(model: ArtistDetailViewModel, onBack: () -> Unit, onAlbum
         } else {
             item(key = "loading") { ListLoading() }
         }
-        items(count = pairs.size, key = { pairs[it].first().id }) { index ->
-            LoadMoreEffect(albums, index * 2 + 1)
+        items(count = pairs, key = { it }) { index ->
+            PageEffect(albums, index * 2)
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = ScreenMargin).padding(top = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                for (album in pairs[index]) {
-                    AlbumCard(album = album, width = width, onClick = { onAlbum(album.id) })
+                for (row in index * 2 until minOf(index * 2 + 2, albums.count)) {
+                    val album = albums[row]
+                    if (album == null) {
+                        AlbumCardPlaceholder(width)
+                    } else {
+                        AlbumCard(album = album, width = width, onClick = { onAlbum(album.id) })
+                    }
                 }
-                if (pairs[index].size == 1) Spacer(Modifier.width(width))
+                if (index * 2 + 1 >= albums.count) Spacer(Modifier.width(width))
             }
         }
         item(key = "status") { PagedListStatus(albums, rememberSyncing(), stringResource(R.string.empty_albums)) }
+    }
+    if (albums.count > FastScrollMinRows) FastScrollbar(state = state, contentPadding = detailScrollPadding())
     }
 }

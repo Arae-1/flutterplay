@@ -10,21 +10,24 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import local.arae.araeplay.core.ListFilter
+import local.arae.araeplay.core.ListKind
 import local.arae.araeplay.core.SortOrder
 import local.arae.araeplay.core.SortScope
 import local.arae.araeplay.core.defaultSortOrder
 import local.arae.araeplay.data.CoreSession
 import local.arae.araeplay.ui.common.ListPage
 import local.arae.araeplay.ui.common.PagedList
+import local.arae.araeplay.ui.common.Section
 import local.arae.araeplay.ui.common.reloadOnLibraryChange
 
 /**
  * The state of a list screen: the rows (in pages), the sort order, and the text filter.
- * [sortScope] names the list for the sort menu. It is `null` for a list that has no sort order.
+ * [kind] names the list for the section index (the letters of the sections). [sortScope] names the list for the sort menu. It is `null` for a list that has no sort order.
  * [fetch] reads a range of the list for a filter. [baseFilter] has the part of the filter that the screen fixes (an artist, a genre).
  */
 class LibraryListViewModel<T>(
     core: CoreSession,
+    kind: ListKind,
     val sortScope: SortScope?,
     private val baseFilter: ListFilter = ListFilter(),
     private val fetch: suspend (filter: ListFilter, offset: Int, limit: Int) -> ListPage<T>,
@@ -41,7 +44,10 @@ class LibraryListViewModel<T>(
     var filterOpen: Boolean by mutableStateOf(false)
         private set
 
-    val list = PagedList(viewModelScope) { offset, limit -> fetch(currentFilter(), offset, limit) }
+    val list = PagedList(
+        scope = viewModelScope,
+        loadSections = { core.library.sections(kind, currentFilter()).map { Section(it.letter, it.offset) } },
+    ) { offset, limit -> fetch(currentFilter(), offset, limit) }
 
     private var filterJob: Job? = null
 

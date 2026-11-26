@@ -170,9 +170,10 @@ Follow RUST_PLAN.md section 4.2. Short form:
   `CoreUpdate` has a second case, `LibraryChanged { revision }`, and `SessionView` has `syncing`. A list reads its rows again at each revision.
   The core got three thin queries for this (`Core::album`, `Core::playlist`, `Core::cover_url`) and the store got `album_by_id`.
   A test polls the queries on an executor that is not tokio (`library_queries.rs`), as Kotlin does.
-  The lists are pages, not diffs (RUST_PLAN.md section 4.2): a library list is pulled. Kotlin keeps the pages in `PagedList` (100 rows a page,
-  the next page loads 20 rows before the end, a change of the library replaces the rows in place so the scroll position stays).
+  The lists are pages, not diffs (RUST_PLAN.md section 4.2): a library list is pulled. Kotlin keeps the pages in `PagedList` (100 rows a page, random access: see section 9.3).
   Paging 3 is not used: the core gives the total and a stable order, so a small own class is enough and adds no library.
+- Decided at the fast scroller: `CoreHandle.sections(kind, filter)` gives the section index of a list: the letter and the offset of the first row of each section, in the order of the list
+  (see section 9.3). The call is empty when the list is not sorted by name.
 - Decided at A5: `CoreHandle` has the commands of the player and of the queue (`play_songs`, `play_list`, `queue_list_next`, `queue_list_end`, `pause`, `resume`,
   `toggle_play_pause`, `next`, `previous`, `seek`, `set_shuffle`, `set_repeat`, `set_speed`, `start_sleep_timer`, `play_index`, `queue_play_next`, `queue_append`, `queue_remove`,
   `queue_move`, `queue_clear`, `set_favourite`, `set_rating`, `playlist_add_songs`, `playlist_create`, `playlist_create_from_queue`). `play_list` takes a `ListFilter`, reads the
@@ -608,6 +609,47 @@ Clip of a press surface: `PressSurface` and the other surfaces of the family dra
 (`PressFeedback(clipContent = false)`). A card whose text sits at the left edge of the last line was cut by the round corner of the clip (the first letter of the
 artist line of an album card). `PressFeedback` itself (pill, keys) still clips, because a key has no content at the corners.
 
+### 9.3 Fast scroller and random-access lists
+
+A long list has a fast scroller: a thin thumb at the right edge with a bubble that shows the letter of the section.
+Material3 1.5.0 and Foundation 1.13 have only `Modifier.nonInteractiveScrollbar` (it draws and takes no touch), so the app has its own code.
+
+Core: `CoreHandle.sections(kind: ListKind, filter: ListFilter)` gives a list of `SectionStart(letter, offset)`. The store makes it with one SQL query
+(`LibraryStore::sections`): it reads the first character of `sort_key` of each row in the order of the list, and it groups the rows in runs of the same letter.
+A letter that comes twice in the order (a symbol that sorts after `z`, the section `#`) gives two sections, and the list shows a header at the start of each.
+The function `section_of` of the store crate (`araeplay-store`, `sort.rs`) is the only rule for the letter. The rows (`AlbumRow.section` and the others) and the index use it,
+so they cannot disagree. The answer is empty when the order is not by name (the ORDER BY of the query does not start with `sort_key`): a year, a count, the order of an album or of a playlist.
+Kotlin has no sort rule. An empty index means that the list has no letters, no headers, and no bubble.
+
+Random access: the list queries already read any `offset` and `limit` (SQL `LIMIT` and `OFFSET`). `PagedList` knows the total after the first page. It keeps the pages in a map by page index
+and reads the page that holds a requested row (`request`), and the next page or the page before when the row is near the edge of its page. The first read gets the first page and the section index in one step,
+so the headers and the rows come together. A request cancels the reads of pages that are more than one page away (the user dragged far). A change of the library (`refresh`) reads the pages
+around the place that the screen shows and the section index again, and replaces the pages in one step: the old rows stay on the screen until the new ones arrive, and the other pages are dropped.
+A new sort or filter (`reset`) drops everything. Late answers of an old generation are ignored.
+
+Items: `ListLayout` (pure class) maps the rows and the headers of the section index to the items of the lazy list: a header is an item before the first row of its section. It does not use the rows that are loaded,
+so the number of items is fixed from the first page. The key of a row is its offset, and the key of a header is `section-<item>`: a placeholder and the real row at the same offset have the same key, so `itemMotion()` shows no fade
+when a page arrives. A row that is not loaded shows `ListRowPlaceholder` or `AlbumCardPlaceholder` (`Placeholders.kt`): the layout of the real row (the same padding and heights), faint shapes, and no text.
+
+`FastScrollbar` (`ui/common/FastScrollbar.kt`, one composable for `LazyListState` and `LazyGridState`) goes in a `Box` over the list:
+
+- The thumb shows while the list scrolls, and it fades out after 1.5 s without a scroll (`defaultEffectsSpec`). It leaves the composition when it is hidden, so it takes no touch and has no semantics at rest.
+- The thumb length is the share of the visible items with a minimum of 48 dp. The position and the target of a drag are numbers of items (`FastScrollMath`), from the total number of items, not from the rows that are loaded.
+  A drag calls `scrollToItem` (no animation). The finger is measured in the coordinates of the window, because the thumb moves while the list scrolls.
+- The touch target is 48 dp wide and as long as the thumb. The node takes touches only inside its bounds, so it never covers a button of a row. The visual part is a thin rounded bar. While the finger holds it, it grows to 12 dp and the corner changes
+  (`fastSpatialSpec`), and the colour changes to `primary` (`fastEffectsSpec`). There is no square highlight (section 9.1).
+- The bubble (`primaryContainer`, `onPrimaryContainer`, 64 dp, large letter) shows left of the thumb at the height of the thumb while it is dragged (scale and fade with `fastSpatialSpec` and `fastEffectsSpec`). It shows the letter of the first item that shows.
+  A list with no sections has no bubble.
+- The padding of the track is the bottom inset of the lists (the bar and the pill) and the end inset of the system bars. A detail screen adds the status bar at the top (`detailScrollPadding`).
+- TalkBack: the thumb has the description "Scroll position", a range from 0 to 1 and the action `setProgress` (a scroll by position), and the state description with the letter.
+
+Where it is used: Artists, Albums (grid, `LazyGridState`), the album lists of Home (`AlbumKindScreen`: the same grid, in memory, no letters and no bubble), Songs, Genres, Playlists, the playlist detail and the album detail with more than 30 rows, and the albums of an artist with more than 30 albums.
+Version 1 has NO thumb on: Favourites (three lists in one column: a thumb needs one count and one index), the Queue (the remove button and the drag handle sit at the right edge, where the thumb would be),
+the search results (at most 30 rows of each kind).
+The album detail reads the whole album in one page (1000 rows), because the disc headers need all songs.
+
+Checks: `ListLayoutTest`, `FastScrollMathTest`, and `PagedListTest` (JVM); `FastScrollbarTest` and the step `theFastScrollerPasses` of `AccessibilityTest` (emulator); the Rust tests of `sections` in the store and android crates.
+
 ## 10. Build and run (only on the remote builder)
 
 Never build on the laptop. Use `/home/nova/araeplay-build-lxc/remote-build-cat.sh` (see its header):
@@ -704,6 +746,8 @@ the headless emulator, the fake server bridge, and wireless debugging on a Pixel
 - Open after A8: the dark `primary-container` and the `primary` colours are brighter than in the images of `images/dark/` and `images/`. The mockup uses an HSL formula, and the app uses
   the Material 3 tonal palette of the shared Rust crate `araeplay-theme`. A change in that crate also changes the desktop app, so it needs a decision (A8_CHECKLIST.md, section 4).
 - Open after A8: the Queue screen has no "Playing from" line (the core keeps no source of the queue; open since A5).
+- Done at the fast scroller (section 9.3): `sections` of the core, random-access `PagedList`, `FastScrollbar`. Open: no thumb on Favourites, the Queue, and the search results (reasons in section 9.3);
+  the pages that were loaded stay in memory until the list closes (3000 rows are small; a library of 100000 rows needs an eviction).
 - Open after A8: the colours of the album-art and wallpaper sources were not compared with the images (the fake server gives one flat cover and the emulator has another wallpaper).
   The release APK was not run on the Pixels (none reachable): the steps are in MOBILE_TESTING.md.
 - Resolved at A2: `ShortNavigationBar` cannot have 56 dp or a wide active tab (see section 3). The app has a custom bar.

@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.res.painterResource
@@ -47,7 +49,9 @@ import local.arae.araeplay.core.SongRow
 import local.arae.araeplay.data.CoreSession
 import local.arae.araeplay.ui.common.ListLoading
 import local.arae.araeplay.ui.common.ListMessage
-import local.arae.araeplay.ui.common.LoadMoreEffect
+import local.arae.araeplay.ui.common.FastScrollMinRows
+import local.arae.araeplay.ui.common.FastScrollbar
+import local.arae.araeplay.ui.common.detailScrollPadding
 import local.arae.araeplay.ui.common.ListPage
 import local.arae.araeplay.ui.common.PagedList
 import local.arae.araeplay.ui.common.PagedListStatus
@@ -71,7 +75,8 @@ class AlbumDetailViewModel(private val core: CoreSession, val id: String) : View
     var missing: Boolean by mutableStateOf(false)
         private set
 
-    val songs = PagedList(viewModelScope) { offset, limit ->
+    // The disc headers need all songs of the album, so one page holds the whole album.
+    val songs = PagedList(viewModelScope, pageSize = ALBUM_PAGE_SIZE) { offset, limit ->
         core.library.songs(ListFilter(albumId = id), offset, limit).let { ListPage(it.rows, it.total) }
     }
 
@@ -92,6 +97,9 @@ class AlbumDetailViewModel(private val core: CoreSession, val id: String) : View
         }
     }
 }
+
+/** The most songs of an album that one page reads. */
+private const val ALBUM_PAGE_SIZE = 1000
 
 /** A row of the song list of an album: a header of a disc, or a song. */
 private sealed interface AlbumEntry {
@@ -121,7 +129,9 @@ fun AlbumDetailScreen(
     val actions = LocalPlaybackActions.current
     val songs = model.songs
     val entries = remember(songs.rows) { albumEntries(songs.rows) }
-    LazyColumn(contentPadding = bottomListPadding(), modifier = Modifier.fillMaxSize().testTag(ListTag)) {
+    val state = rememberLazyListState()
+    Box(modifier = Modifier.fillMaxSize()) {
+    LazyColumn(state = state, contentPadding = bottomListPadding(), modifier = Modifier.fillMaxSize().testTag(ListTag)) {
         item(key = "hero") {
             DetailHero(coverArtId = album?.coverArtId.orEmpty(), onBack = onBack) {
                 HeroMenu(
@@ -181,12 +191,13 @@ fun AlbumDetailScreen(
                     modifier = Modifier.padding(start = ScreenMargin, top = 16.dp, bottom = 4.dp),
                 )
                 is AlbumEntry.Song -> {
-                    LoadMoreEffect(songs, entry.index)
                     TrackRow(song = entry.row, onClick = { actions.playList(ListFilter(albumId = model.id), entry.index) }, onGoToArtist = { onArtist(entry.row.artistId) })
                 }
             }
         }
         item(key = "status") { PagedListStatus(songs, rememberSyncing(), stringResource(R.string.empty_songs)) }
+    }
+    if (songs.count > FastScrollMinRows) FastScrollbar(state = state, contentPadding = detailScrollPadding())
     }
 }
 

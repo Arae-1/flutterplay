@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -40,7 +42,11 @@ import local.arae.araeplay.core.PlaylistRow
 import local.arae.araeplay.core.SongRow
 import local.arae.araeplay.ui.common.AlbumCard
 import local.arae.araeplay.ui.common.ListRow
-import local.arae.araeplay.ui.common.LoadMoreEffect
+import local.arae.araeplay.ui.common.AlbumCardPlaceholder
+import local.arae.araeplay.ui.common.FastScrollbar
+import local.arae.araeplay.ui.common.ListLayout
+import local.arae.araeplay.ui.common.ListRowPlaceholder
+import local.arae.araeplay.ui.common.PageEffect
 import local.arae.araeplay.ui.common.PagedList
 import local.arae.araeplay.ui.common.PagedListStatus
 import local.arae.araeplay.ui.common.RowCover
@@ -53,41 +59,42 @@ import local.arae.araeplay.ui.common.bottomListPadding
 import local.arae.araeplay.ui.common.rememberSyncing
 import local.arae.araeplay.ui.common.countText
 
-/** The sort fields that order a list by a name. Only these lists show letters. */
-private fun LibraryListViewModel<*>.sortedByName(): Boolean = sort?.field.let { it == null || it == "name" || it == "title" }
-
-/** A list of rows in one column, under the title of the screen. */
+/** A list of rows in one column, under the title of the screen. [row] gets the row and its place in the list. */
 @Composable
 private fun <T : Any> ColumnList(
     model: LibraryListViewModel<T>,
     title: String,
     count: @Composable (Int) -> String,
     emptyText: String,
-    section: (T) -> String,
-    key: (T) -> Any,
-    row: @Composable (T) -> Unit,
+    row: @Composable (item: T, index: Int) -> Unit,
 ) {
     val list = model.list
-    val entries = remember(list.rows, model.sort) { listEntries(list.rows, model.sortedByName(), section) }
-    LazyColumn(contentPadding = bottomListPadding(), modifier = Modifier.fillMaxSize().testTag(ListTag)) {
-        item(key = "title") { ScreenTitle(title = title, subtitle = list.total?.let { count(it) }) }
-        items(
-            count = entries.size,
-            key = { index -> entries[index].key(key) },
-        ) { index ->
-            Box(modifier = itemMotion()) {
-                when (val entry = entries[index]) {
-                    is ListEntry.Letter -> SectionLetter(entry.letter)
-                    is ListEntry.Item -> {
-                        LoadMoreEffect(list, entry.index)
-                        row(entry.row)
+    val layout = list.layout
+    val state = rememberLazyListState()
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyColumn(state = state, contentPadding = bottomListPadding(), modifier = Modifier.fillMaxSize().testTag(ListTag)) {
+            item(key = "title") { ScreenTitle(title = title, subtitle = list.total?.let { count(it) }) }
+            items(count = layout.itemCount, key = { item -> layout.key(item) }) { item ->
+                Box(modifier = itemMotion()) {
+                    val header = layout.headerAt(item)
+                    if (header >= 0) {
+                        SectionLetter(layout.sections[header].letter)
+                    } else {
+                        val index = layout.rowAt(item)
+                        PageEffect(list, index)
+                        val loaded = list[index]
+                        if (loaded == null) ListRowPlaceholder() else row(loaded, index)
                     }
                 }
             }
+            item(key = "status") { PagedListStatus(list, rememberSyncing(), emptyText) }
         }
-        item(key = "status") { PagedListStatus(list, rememberSyncing(), emptyText) }
+        FastScrollbar(state = state, label = { layout.letterAt(it - TitleItems) })
     }
 }
+
+/** The items that come before the first row of a list: the title. */
+private const val TitleItems = 1
 
 /** The width of a card in a grid of two columns. */
 @Composable
@@ -113,9 +120,7 @@ fun ArtistsScreen(model: LibraryListViewModel<ArtistRow>, onBack: () -> Unit, on
             title = stringResource(R.string.title_artists),
             count = { countText(R.plurals.count_artists, it) },
             emptyText = stringResource(R.string.empty_artists),
-            section = { it.section },
-            key = { it.id },
-        ) { artist ->
+        ) { artist, _ ->
             ListRow(
                 title = artist.name,
                 subtitle = countText(R.plurals.count_albums, artist.albumCount),
@@ -139,14 +144,12 @@ fun SongsScreen(
             title = stringResource(R.string.title_songs),
             count = { countText(R.plurals.count_songs, it) },
             emptyText = stringResource(R.string.empty_songs),
-            section = { it.section },
-            key = { it.id },
-        ) { song ->
+        ) { song, index ->
             SongListRow(
                 song = song,
                 subtitle = song.artistName,
                 // The queue gets the songs of the list in its order, and the song that the user tapped plays.
-                onClick = { actions.playList(model.currentFilter(), model.list.rows.indexOfFirst { it.id == song.id }) },
+                onClick = { actions.playList(model.currentFilter(), index) },
                 onGoToArtist = { onArtist(song.artistId) },
             )
         }
@@ -161,9 +164,7 @@ fun GenresScreen(model: LibraryListViewModel<GenreRow>, onBack: () -> Unit, onGe
             title = stringResource(R.string.title_genres),
             count = { countText(R.plurals.count_genres, it) },
             emptyText = stringResource(R.string.empty_genres),
-            section = { it.section },
-            key = { it.name },
-        ) { genre ->
+        ) { genre, _ ->
             ListRow(
                 title = genre.name,
                 subtitle = listOf(
@@ -198,9 +199,7 @@ fun PlaylistsScreen(model: LibraryListViewModel<PlaylistRow>, onBack: () -> Unit
             title = stringResource(R.string.tab_playlists),
             count = { countText(R.plurals.count_playlists, it) },
             emptyText = stringResource(R.string.empty_playlists),
-            section = { it.section },
-            key = { it.id },
-        ) { playlist ->
+        ) { playlist, _ ->
             ListRow(
                 title = playlist.name,
                 subtitle = countText(R.plurals.count_songs, playlist.songCount),
@@ -219,8 +218,8 @@ fun AlbumsScreen(model: LibraryListViewModel<AlbumRow>, title: String, onBack: (
         AlbumGridList(
             title = title,
             subtitle = list.total?.let { countText(R.plurals.count_albums, it) },
-            albums = list.rows,
-            sections = model.sortedByName(),
+            layout = list.layout,
+            albumAt = list::get,
             onAlbum = onAlbum,
             pages = list,
             status = { PagedListStatus(list, rememberSyncing(), stringResource(R.string.empty_albums)) },
@@ -229,44 +228,55 @@ fun AlbumsScreen(model: LibraryListViewModel<AlbumRow>, title: String, onBack: (
 }
 
 /**
- * A grid of album covers in two columns, under the title of the screen. [sections] puts the letter of each section above its covers.
- * [pages] is the paged list that the albums come from. The grid reads its next page when the user comes near the end.
+ * A grid of album covers in two columns, under the title of the screen. [layout] has the letter headers (none for a list that has no
+ * sections). [albumAt] gives the album at a row, or `null` for a row whose page is not loaded: the grid shows a placeholder.
+ * [pages] is the paged list that the albums come from. The grid reads the page of a row when the row shows.
  */
 @Composable
 fun AlbumGridList(
     title: String,
     subtitle: String?,
-    albums: List<AlbumRow>,
-    sections: Boolean,
+    layout: ListLayout,
+    albumAt: (Int) -> AlbumRow?,
     onAlbum: (String) -> Unit,
     modifier: Modifier = Modifier,
     pages: PagedList<*>? = null,
     status: @Composable () -> Unit = {},
 ) {
-    val entries = remember(albums, sections) { listEntries(albums, sections) { it.section } }
     val width = gridCardWidth()
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(2),
-        contentPadding = gridPadding(),
-        horizontalArrangement = Arrangement.spacedBy(GridSpacing),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        modifier = modifier.fillMaxSize().testTag(ListTag),
-    ) {
-        item(key = "title", span = { GridItemSpan(maxLineSpan) }) { TitleInGrid(title = title, subtitle = subtitle) }
-        items(
-            count = entries.size,
-            key = { index -> entries[index].key { it.id } },
-            span = { index -> GridItemSpan(if (entries[index] is ListEntry.Letter) maxLineSpan else 1) },
-        ) { index ->
-            when (val entry = entries[index]) {
-                is ListEntry.Letter -> LetterInGrid(entry.letter)
-                is ListEntry.Item -> {
-                    if (pages != null) LoadMoreEffect(pages, entry.index)
-                    AlbumCard(album = entry.row, width = width, onClick = { onAlbum(entry.row.id) }, modifier = itemMotion())
+    val state = rememberLazyGridState()
+    Box(modifier = modifier.fillMaxSize()) {
+        LazyVerticalGrid(
+            state = state,
+            columns = GridCells.Fixed(2),
+            contentPadding = gridPadding(),
+            horizontalArrangement = Arrangement.spacedBy(GridSpacing),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            modifier = Modifier.fillMaxSize().testTag(ListTag),
+        ) {
+            item(key = "title", span = { GridItemSpan(maxLineSpan) }) { TitleInGrid(title = title, subtitle = subtitle) }
+            items(
+                count = layout.itemCount,
+                key = { item -> layout.key(item) },
+                span = { item -> GridItemSpan(if (layout.headerAt(item) >= 0) maxLineSpan else 1) },
+            ) { item ->
+                val header = layout.headerAt(item)
+                if (header >= 0) {
+                    LetterInGrid(layout.sections[header].letter)
+                } else {
+                    val index = layout.rowAt(item)
+                    if (pages != null) PageEffect(pages, index)
+                    val album = albumAt(index)
+                    if (album == null) {
+                        AlbumCardPlaceholder(width)
+                    } else {
+                        AlbumCard(album = album, width = width, onClick = { onAlbum(album.id) }, modifier = itemMotion())
+                    }
                 }
             }
+            item(key = "status", span = { GridItemSpan(maxLineSpan) }) { Box(Modifier.fillMaxWidth()) { status() } }
         }
-        item(key = "status", span = { GridItemSpan(maxLineSpan) }) { Box(Modifier.fillMaxWidth()) { status() } }
+        FastScrollbar(state = state, label = { layout.letterAt(it - TitleItems) })
     }
 }
 
