@@ -431,6 +431,9 @@ Decision:
      the open session with the rule of `ServerProfile` (`set_profile`), and clears it when the session ends. A blocked redirect gives a `Network` error with the code
      `network_code::UNCONFIRMED_REDIRECT` and the text "Blocked redirect: the server redirects to an http address that you did not confirm".
      The UI shows it like the other network errors. Tests: `araeplay-api/tests/redirects.rs`.
+   - Redirects of downloads (gap F14 of [OFFLINE_DESIGN.md](OFFLINE_DESIGN.md), closed at O1): the downloader of the core (`ReqwestDownloader`, reqwest) uses the same
+     function (`araeplay_api::redirect_policy`) with a clone of the same `ConfirmedOrigins`. A blocked redirect gives a failed file with the code `Network`
+     (the downloader shows no other code for a failed transfer). Tests: `araeplay-offline/tests/redirects.rs` (http cases) and `araeplay-api/tests/redirects.rs` (https cases).
 
 Android 17 changes for apps that target 37: Certificate Transparency is on by default (certificates from public CAs are logged,
 so Let's Encrypt and similar work). Certificates from user-added CAs are exempt by default. Encrypted Client Hello is on when the library supports it.

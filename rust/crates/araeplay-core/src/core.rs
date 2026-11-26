@@ -317,7 +317,8 @@ impl Core {
             offline
         });
         let downloads = transport.as_ref().ok().and_then(|transport| {
-            let downloader = ReqwestDownloader::new(handle.clone()).ok()?;
+            let downloader =
+                ReqwestDownloader::new(handle.clone(), confirmed_origins.clone()).ok()?;
             let manager = OfflineManager::with_reqwest_downloader(
                 Arc::clone(transport),
                 Arc::new(downloader),

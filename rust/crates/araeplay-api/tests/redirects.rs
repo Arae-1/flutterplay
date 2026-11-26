@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use araeplay_api::{
     ApiTransport, ConfirmedOrigins, Gate, HttpRequest, HttpResponse, ReqwestTransport,
+    redirect_policy,
 };
 use araeplay_types::{ApiError, ErrorKind, ServerProfile, network_code};
 use common::{MockResponse, MockServer};
@@ -141,4 +142,61 @@ async fn a_redirect_from_http_to_https_is_followed() {
         .await
         .unwrap_err();
     assert_eq!(error.kind, ErrorKind::Certificate, "{error}");
+}
+
+/// A client with the shared redirect rule that accepts the self-signed certificate of the mock server.
+/// The transport of the app never does this, so the two cases with TLS use this client.
+fn lenient_client(confirmed: ConfirmedOrigins) -> reqwest::Client {
+    reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::custom(move |attempt| {
+            redirect_policy(attempt, &confirmed)
+        }))
+        .tls_danger_accept_invalid_certs(true)
+        .no_proxy()
+        .build()
+        .expect("the HTTP client starts")
+}
+
+/// The texts of an error and of its causes.
+fn chain_text(error: &(dyn std::error::Error + 'static)) -> String {
+    let mut parts = vec![error.to_string()];
+    let mut source = error.source();
+    while let Some(cause) = source {
+        parts.push(cause.to_string());
+        source = cause.source();
+    }
+    parts.join(": ")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_redirect_from_https_to_http_is_blocked() {
+    let target = answering().await;
+    let source = MockServer::start_tls().await;
+    let location = format!("{}/target", target.url());
+    source.set_handler(move |_| MockResponse::status(302).with_header("Location", &location));
+    let confirmed = ConfirmedOrigins::default();
+    confirmed.set_profile(&confirmed_profile(&target.url()));
+
+    let error = lenient_client(confirmed)
+        .get(format!("{}/start", source.url()))
+        .send()
+        .await
+        .unwrap_err();
+    assert!(chain_text(&error).contains("Insecure redirect"), "{error}");
+    assert!(target.requests().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_redirect_from_http_to_https_reaches_the_target() {
+    let target = MockServer::start_tls().await;
+    target.set_handler(|_| MockResponse::json("{}"));
+    let source = redirecting_to(format!("{}/target", target.url())).await;
+
+    let response = lenient_client(ConfirmedOrigins::default())
+        .get(format!("{}/start", source.url()))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    assert_eq!(target.requests().len(), 1);
 }

@@ -83,7 +83,15 @@ impl fmt::Display for RedirectStop {
 
 impl StdError for RedirectStop {}
 
-fn redirect_policy(attempt: Attempt<'_>, confirmed: &ConfirmedOrigins) -> Action {
+/// The redirect rule of every reqwest client of the app, for the API and for the downloads. The URL of a request holds the login token,
+/// so a redirect shall not take it to an origin that the user did not confirm. The rule:
+/// - stop after 50 redirects,
+/// - stop a redirect from https to http,
+/// - stop a redirect from an http address to another http origin that `confirmed` does not hold,
+/// - follow all other redirects.
+///
+/// A stopped redirect is an error of the request. The transport gives it a network code (`network_code`).
+pub fn redirect_policy(attempt: Attempt<'_>, confirmed: &ConfirmedOrigins) -> Action {
     if attempt.previous().len() >= MAX_REDIRECTS {
         return attempt.error(RedirectStop::TooMany);
     }

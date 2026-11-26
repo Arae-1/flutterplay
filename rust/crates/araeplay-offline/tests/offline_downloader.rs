@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use araeplay_api::ConfirmedOrigins;
 use araeplay_offline::{
     FileState, OfflineDownloader, OfflineDownloaderEvent, OfflineError, OfflineErrorCode,
     OfflineQuality, OfflineStorage, OfflineStore, PinKind, RemoteState, ReqwestDownloader,
@@ -71,7 +72,8 @@ impl Setup {
     async fn new(songs: i32, albums: i32) -> Self {
         let f = Fixture::new(songs, albums).await;
         let handle = tokio::runtime::Handle::current();
-        let reqwest_dl = Arc::new(ReqwestDownloader::new(handle).unwrap());
+        let reqwest_dl =
+            Arc::new(ReqwestDownloader::new(handle, ConfirmedOrigins::default()).unwrap());
         let dl_trait: Arc<dyn Downloader> = reqwest_dl.clone();
         let downloader = OfflineDownloader::new(
             Arc::clone(&f.transport),

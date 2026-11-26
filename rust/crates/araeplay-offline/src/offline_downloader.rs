@@ -2050,7 +2050,7 @@ mod cover_write_tests {
     use std::path::PathBuf;
     use std::sync::Arc;
 
-    use araeplay_api::{ApiTransport, ReqwestTransport};
+    use araeplay_api::{ApiTransport, ConfirmedOrigins, ReqwestTransport};
     use tempfile::TempDir;
 
     use super::OfflineDownloader;
@@ -2061,7 +2061,8 @@ mod cover_write_tests {
     fn downloader() -> Arc<OfflineDownloader> {
         let handle = tokio::runtime::Handle::current();
         let transport = ApiTransport::new(Arc::new(ReqwestTransport::new(handle.clone()).unwrap()));
-        let downloads = Arc::new(ReqwestDownloader::new(handle.clone()).unwrap());
+        let downloads =
+            Arc::new(ReqwestDownloader::new(handle.clone(), ConfirmedOrigins::default()).unwrap());
         OfflineDownloader::new(transport, downloads, Arc::new(TokioRuntime::new(handle)))
     }
 

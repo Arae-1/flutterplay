@@ -8,10 +8,11 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use araeplay_api::transport::{TRANSFER_TIMEOUT, USER_AGENT};
+use araeplay_api::{ConfirmedOrigins, redirect_policy};
 use araeplay_platform::{
     DownloadEvent, DownloadOutcome, DownloadProgress, DownloadRequest, Downloader,
 };
-use reqwest::redirect::{Action, Attempt, Policy};
+use reqwest::redirect::Policy;
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::timeout;
@@ -20,43 +21,9 @@ use crate::offline_downloader::{TransferMetadata, TransferMetadataListener};
 use crate::offline_error::{OfflineError, OfflineErrorCode};
 use crate::offline_storage::{OfflineStorage, StorageIoError, is_disk_full};
 
-const MAX_REDIRECTS: usize = 50;
 const MAX_BAD_BODY_BYTES: usize = 64 * 1024;
 const MINIMUM_FILE_BYTES: u64 = 1024;
 const WRITER_QUEUE_DEPTH: usize = 8;
-
-#[derive(Debug)]
-enum RedirectStop {
-    TooMany,
-    Insecure,
-}
-
-impl std::fmt::Display for RedirectStop {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Self::TooMany => "Too many redirects",
-            Self::Insecure => "Insecure redirect: the server redirects from https to http",
-        })
-    }
-}
-
-impl std::error::Error for RedirectStop {}
-
-fn redirect_policy(attempt: Attempt<'_>) -> Action {
-    if attempt.previous().len() >= MAX_REDIRECTS {
-        return attempt.error(RedirectStop::TooMany);
-    }
-    let downgrade = attempt
-        .previous()
-        .last()
-        .is_some_and(|prev| prev.scheme() == "https")
-        && attempt.url().scheme() == "http";
-    if downgrade {
-        attempt.error(RedirectStop::Insecure)
-    } else {
-        attempt.follow()
-    }
-}
 
 fn looks_like_text(content_type: &str) -> bool {
     let lower = content_type.to_ascii_lowercase();
@@ -127,9 +94,13 @@ pub struct ReqwestDownloader {
 
 impl ReqwestDownloader {
     /// Create a downloader executing transfers on `handle`.
-    pub fn new(handle: Handle) -> Result<Self, String> {
+    /// A redirect follows the rule of the API client ([`redirect_policy`]): the download address holds the login token,
+    /// so it never goes to an http origin that is not in `confirmed`.
+    pub fn new(handle: Handle, confirmed: ConfirmedOrigins) -> Result<Self, String> {
         let client = reqwest::Client::builder()
-            .redirect(Policy::custom(redirect_policy))
+            .redirect(Policy::custom(move |attempt| {
+                redirect_policy(attempt, &confirmed)
+            }))
             .no_proxy()
             .build()
             .map_err(|err| format!("The HTTP client cannot start: {err}"))?;

@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use araeplay_api::ConfirmedOrigins;
 use araeplay_offline::{
     FileState, FinishedFile, LyricsFetchOutcome, LyricsFetcher, LyricsRequest, OfflineManager,
     OfflineManagerEvent, OfflinePin, OfflineSettings, OfflineStorage, OfflineStore,
@@ -62,7 +63,8 @@ impl Setup {
     async fn new(chosen: bool, songs: i32, albums: i32) -> Self {
         let f = Fixture::new(songs, albums).await;
         let handle = tokio::runtime::Handle::current();
-        let reqwest_dl = Arc::new(ReqwestDownloader::new(handle).unwrap());
+        let reqwest_dl =
+            Arc::new(ReqwestDownloader::new(handle, ConfirmedOrigins::default()).unwrap());
         let manager = OfflineManager::with_reqwest_downloader(
             Arc::clone(&f.transport),
             reqwest_dl,

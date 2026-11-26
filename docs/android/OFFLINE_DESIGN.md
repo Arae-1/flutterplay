@@ -331,7 +331,7 @@ and `primary` on `surface-container-highest`.
 | F11 | The core sets `downloads.set_allowed(!offline)` on each change of the offline state. `StopReason::NotAllowed` means "offline". | `core.rs` (`offline_changed`), `offline_downloader.rs` |
 | F12 | The downloader runs 2 files in parallel (maximum 3), keeps 100 MiB of free space (`FREE_SPACE_MARGIN`), and tries a file 4 times. | `offline_downloader.rs` |
 | F13 | The downloader loads covers at 512 px and lyrics for the pins. The library cache (SQLite) holds the metadata. | `offline_downloader.rs` (`COVER_SIZE`, `LYRICS_BATCH`) |
-| F14 | The redirect rule of the downloader stops only a redirect from https to http. It does not use `ConfirmedOrigins`. A redirect from one http origin to another unconfirmed http origin goes on. This is a gap. | `reqwest_downloader.rs` (`redirect_policy`), `araeplay-api/src/reqwest_transport.rs` |
+| F14 | The redirect rule of the downloader stopped only a redirect from https to http. It did not use `ConfirmedOrigins`. A redirect from one http origin to another unconfirmed http origin went on. **Closed in O1.** | `reqwest_downloader.rs`, `araeplay-api/src/reqwest_transport.rs` (`redirect_policy`) |
 | F15 | The core writes scrobbles and "now playing" to the write queue (a SQLite table) when offline, and sends them later. | `scrobble.rs`, `write_queue.rs` |
 | F16 | The UniFFI handle has no offline command, no offline update, and no `playable_only` in `ListFilter`. `notices.rs` returns `None` for `FolderChoiceNeeded` and `Redownload*`. | `handle.rs`, `library.rs`, `notices.rs` |
 | F17 | `Song` has the field `size` (bytes). The core can check a limit at the pin. | `araeplay-types/src/records.rs` |
@@ -431,14 +431,22 @@ A file that is ready in the old quality stays playable until the new file is rea
 
 Gap F14. A download URL holds the login token. A redirect from the confirmed http origin to another http origin would send the request, with its token, to an origin that the user did not confirm.
 
-Plan (milestone O1, Rust only):
+Done in milestone O1 (Rust only):
 
-1. `araeplay-api` exports the redirect policy: a public function that takes `Attempt` and `&ConfirmedOrigins` and returns `Action` (the body of `redirect_policy`, with `MAX_REDIRECTS`).
+1. `araeplay-api` exports the redirect policy: `redirect_policy(Attempt, &ConfirmedOrigins) -> Action` (the body of the old private function, with `MAX_REDIRECTS`).
    `ReqwestTransport` calls it. The rule stays the same: stop at 50 redirects, stop `https` to `http`, stop a change to another http origin that the set does not hold.
-2. `ReqwestDownloader::new(handle, confirmed: ConfirmedOrigins)` uses the same function. The copy in `reqwest_downloader.rs` goes away.
-3. `Core` gives the clone of `confirmed_origins` to the downloader. The core already keeps the set in step with the open session (`set_profile`, `clear`, **verified (code)**).
-4. A blocked redirect of a download gives the error code `network_code::UNCONFIRMED_REDIRECT`. The state of the file is Failed with the code `Network`. It is not retried by the user action "Try again" until the set changes. (**Guess**: the retry rule. Check what `retry_failed` does with a code that cannot succeed.)
-5. Tests: a new file `araeplay-offline/tests/redirects.rs`, like `araeplay-api/tests/redirects.rs`: same origin goes on, http to https goes on, https to http stops, http to a different unconfirmed http origin stops, a confirmed origin goes on.
+2. `ReqwestDownloader::new(handle, confirmed: ConfirmedOrigins)` uses the same function. The copy in `reqwest_downloader.rs` is gone.
+3. `Core` gives a clone of `confirmed_origins` to the downloader. The core already keeps the set in step with the open session (`set_profile`, `clear`, **verified (code)**).
+4. A blocked redirect of a download makes the transfer fail with the offline code `Network`. The downloader maps every failure of the request to this code (it has no finer codes),
+   and the plan keeps that. **Plan correction:** the first plan said that "Try again" would not retry such a file until the set changes.
+   That is not so (**verified (code)**): `retry_failed` requeues every failed file and the `retryable` flag of `DownloadOutcome` is not read.
+   So a blocked file gets the 4 tries like every network failure, and "Try again" starts it again. It fails again until the set changes. No rule was added. A rule would need a new code
+   in `OfflineErrorCode`, and the desktop text list would need a new text.
+5. Tests. `araeplay-offline/tests/redirects.rs` runs the downloader against small http servers: same origin goes on, a confirmed origin goes on, an unconfirmed origin stops
+   (and the target gets no request), an address that the user did not confirm does not count, and a chain of more than 50 redirects stops.
+   **Plan correction:** the two cases with TLS (https to http stops, http to https goes on) are in `araeplay-api/tests/redirects.rs`, not in the downloader tests.
+   The downloader checks the certificate and the test server has a self-signed one. The two tests use a client with the shared function and `tls_danger_accept_invalid_certs`
+   (the method `danger_accept_invalid_certs` is deprecated in reqwest 0.13.5, **verified (code)** in the sources of the crate). The case "https to http stops" had no test before.
 6. The Kotlin `PlainHttpInterceptor` (OkHttp) is not involved: the downloader uses reqwest, not OkHttp.
 
 ## 11. Offline mode
@@ -574,7 +582,7 @@ Each milestone ends with a commit. All builds and tests run on the remote builde
 | # | Milestone | Content | Tests |
 |---|---|---|---|
 | O0 | Check | Confirm F19: a core test with the Android crate config that pins an album on the fake server and downloads it | Rust test in `araeplay-android/src/offline_tests.rs` (the crate is a `cdylib`, so an integration test in `tests/` cannot link it): pin, wait for the files, play a song, the player gets the path of the file |
-| O1 | Redirect policy | Section 10 | `araeplay-offline/tests/redirects.rs` (five cases), and the existing `araeplay-api/tests/redirects.rs` still pass |
+| O1 | Redirect policy | Section 10 | `araeplay-offline/tests/redirects.rs` (five cases, http), `araeplay-api/tests/redirects.rs` (two new cases with TLS, and the old cases still pass) |
 | O2 | Local playback | Section 13.1 | Instrumented test `LocalPlaybackTest`: a WAV file plays by path; gapless local to local; stream to local; a missing file gives an error and the queue goes on. JVM test of the path to URI rule |
 | O3 | UniFFI surface | Section 12 without O4 items. Update FEATURE_PARITY.md (F2). Free space call | Rust tests like `library_queries.rs`: each command reaches the core; `pins()` rows; `playable_only` in lists and in `play_list`; the update cases; `FolderChoiceNeeded` never shows; Kotlin JVM tests of the mapping; `notices.rs` exhaustive `match` |
 | O4 | Core gates and limit | `SetDownloadNetworkAllowed`, `StopReason::Metered`, `SetDownloadLimit`, `PinError::OverLimit` | Rust tests: four gate combinations; a file in transfer when the gate closes; the limit refuses a pin that is too big; the limit counts songs that other pins already hold only once |
@@ -591,7 +599,7 @@ Status of the milestones:
 | # | Status |
 |---|---|
 | O0 | Done. F19 holds. The test waits for the files on the disk, because `CoreHandle` does not send the `Downloads` update yet (O3) |
-| O1 | Open |
+| O1 | Done. `retry_failed` has no rule for a blocked redirect (section 10, item 4) |
 | O2 | Open |
 | O3 to O9 | Open |
 
@@ -600,7 +608,7 @@ Status of the milestones:
 | Item | Status |
 |---|---|
 | The core makes the downloader and the manager by itself (F1) | Verified (code). Run with the Android crate configuration: verified (test O0). Run on a device: O7 |
-| Redirect gap in the downloader (F14) | Verified (code) |
+| Redirect gap in the downloader (F14) | Verified (code). Closed in O1 (tests) |
 | Bare path and OkHttp only in `ExoAudioPlayer` (F6, F7) | Verified (code) |
 | Offline gate shared with the network rule (F11) | Verified (code) |
 | Offline mode constants and `SetOfflineMode` rule (F9, F10) | Verified (code) |

@@ -51,3 +51,7 @@ required-features = ["reqwest-downloader"]
 [[test]]
 name = "offline_manager"
 required-features = ["reqwest-downloader"]
+
+[[test]]
+name = "redirects"
+required-features = ["reqwest-downloader"]
