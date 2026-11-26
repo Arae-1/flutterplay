@@ -336,7 +336,7 @@ and `primary` on `surface-container-highest`.
 | F16 | The UniFFI handle has no offline command, no offline update, and no `playable_only` in `ListFilter`. `notices.rs` returns `None` for `FolderChoiceNeeded` and `Redownload*`. | `handle.rs`, `library.rs`, `notices.rs` |
 | F17 | `Song` has the field `size` (bytes). The core can check a limit at the pin. | `araeplay-types/src/records.rs` |
 | F18 | `Core::cover_art_offline_file(cover_art_id)` exists. UniFFI does not export it. | `araeplay-core/src/queries.rs` |
-| F19 | Whether `downloads` is `Some` in the core on Android is not tested. The code path is the same as on the desktop. | **Guess**. Test in O0 |
+| F19 | The core has a downloader with the configuration of the Android crate: a pinned album downloads into `data_dir/offline`, and the core gives the path of the file to the player. | **Verified (code, test)**. O0: `offline_tests.rs` in `araeplay-android` |
 
 ### 9.2 Job that keeps the downloads alive
 
@@ -573,7 +573,7 @@ Each milestone ends with a commit. All builds and tests run on the remote builde
 
 | # | Milestone | Content | Tests |
 |---|---|---|---|
-| O0 | Check | Confirm F19: a core test with the Android crate config that pins an album on the fake server and downloads it | Rust test in `araeplay-android/tests`: pin, wait for `Downloads` idle, the file exists, `local_file` returns its path |
+| O0 | Check | Confirm F19: a core test with the Android crate config that pins an album on the fake server and downloads it | Rust test in `araeplay-android/src/offline_tests.rs` (the crate is a `cdylib`, so an integration test in `tests/` cannot link it): pin, wait for the files, play a song, the player gets the path of the file |
 | O1 | Redirect policy | Section 10 | `araeplay-offline/tests/redirects.rs` (five cases), and the existing `araeplay-api/tests/redirects.rs` still pass |
 | O2 | Local playback | Section 13.1 | Instrumented test `LocalPlaybackTest`: a WAV file plays by path; gapless local to local; stream to local; a missing file gives an error and the queue goes on. JVM test of the path to URI rule |
 | O3 | UniFFI surface | Section 12 without O4 items. Update FEATURE_PARITY.md (F2). Free space call | Rust tests like `library_queries.rs`: each command reaches the core; `pins()` rows; `playable_only` in lists and in `play_list`; the update cases; `FolderChoiceNeeded` never shows; Kotlin JVM tests of the mapping; `notices.rs` exhaustive `match` |
@@ -586,11 +586,20 @@ Each milestone ends with a commit. All builds and tests run on the remote builde
 
 Quality gates for every milestone: no new text in code outside `strings.xml`; no server address, login, or token in a log line; the contrast tests pass; the release build (R8) plays and downloads (`tools/mobile/check-release.sh`).
 
+Status of the milestones:
+
+| # | Status |
+|---|---|
+| O0 | Done. F19 holds. The test waits for the files on the disk, because `CoreHandle` does not send the `Downloads` update yet (O3) |
+| O1 | Open |
+| O2 | Open |
+| O3 to O9 | Open |
+
 ## 16. Verified and guess (summary)
 
 | Item | Status |
 |---|---|
-| The core makes the downloader and the manager by itself (F1) | Verified (code). Run on Android: guess (O0) |
+| The core makes the downloader and the manager by itself (F1) | Verified (code). Run with the Android crate configuration: verified (test O0). Run on a device: O7 |
 | Redirect gap in the downloader (F14) | Verified (code) |
 | Bare path and OkHttp only in `ExoAudioPlayer` (F6, F7) | Verified (code) |
 | Offline gate shared with the network rule (F11) | Verified (code) |

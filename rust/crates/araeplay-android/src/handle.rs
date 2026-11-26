@@ -59,7 +59,7 @@ pub trait UpdateListener: Send + Sync {
 /// The core of the app. The `Application` class owns the only handle.
 #[derive(uniffi::Object)]
 pub struct CoreHandle {
-    core: Core,
+    pub(crate) core: Core,
     /// The last state of the session, for the answer of `allows_request`.
     session: Arc<Mutex<SessionState>>,
 }
@@ -626,6 +626,9 @@ fn same_origin(a: &Url, b: &Url) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::{
+        Collector, NoSecrets, SilentPlayer, plain_filter, until_async, wait_for,
+    };
 
     fn ready(server_url: &str) -> SessionState {
         SessionState {
@@ -718,108 +721,6 @@ mod tests {
         assert!(!address_is_valid("ftp://music.example".to_owned()));
     }
 
-    /// Collects the updates that the core sends to Kotlin.
-    #[derive(Default)]
-    struct Collector(Mutex<Vec<CoreUpdate>>);
-
-    impl UpdateListener for Collector {
-        fn on_update(&self, update: CoreUpdate) {
-            self.0.lock().expect("lock").push(update);
-        }
-    }
-
-    impl Collector {
-        /// The state of the player and the play order, as the last updates give them.
-        fn last_player(&self) -> Option<PlayerView> {
-            self.0
-                .lock()
-                .expect("lock")
-                .iter()
-                .rev()
-                .find_map(|update| match update {
-                    CoreUpdate::Player { player } => Some(player.clone()),
-                    _ => None,
-                })
-        }
-
-        fn notices(&self) -> Vec<crate::notices::NoticeView> {
-            self.0
-                .lock()
-                .expect("lock")
-                .iter()
-                .filter_map(|update| match update {
-                    CoreUpdate::Notice { notice } => Some(notice.clone()),
-                    _ => None,
-                })
-                .collect()
-        }
-
-        fn session_ready(&self) -> bool {
-            self.0.lock().expect("lock").iter().any(|update| {
-                matches!(update, CoreUpdate::Session { session } if session.phase == crate::session::PhaseView::Ready)
-            })
-        }
-
-        fn last_up_next(&self) -> Option<Vec<u64>> {
-            self.0
-                .lock()
-                .expect("lock")
-                .iter()
-                .rev()
-                .find_map(|update| match update {
-                    CoreUpdate::UpNext { entry_ids } => Some(entry_ids.clone()),
-                    _ => None,
-                })
-        }
-    }
-
-    /// A player that does nothing. It reports the capabilities of the player of Android through the bridge.
-    struct SilentPlayer;
-
-    impl ForeignAudioPlayer for SilentPlayer {
-        fn attach(&self, _events: Arc<crate::player::PlayerEventSink>) {}
-        fn load(&self, _request: crate::player::LoadSpec) {}
-        fn set_paused(&self, _paused: bool) {}
-        fn seek(&self, _position_ms: u64) {}
-        fn set_speed(&self, _speed: f64) {}
-        fn set_pitch_correction(&self, _enabled: bool) {}
-        fn set_volume(&self, _volume: f32) {}
-        fn set_next(&self, _next: Option<crate::player::NextTrackSpec>) {}
-        fn can_seek_to(&self, _position_ms: u64) -> bool {
-            false
-        }
-    }
-
-    struct NoSecrets;
-
-    #[async_trait::async_trait]
-    impl ForeignSecretStore for NoSecrets {
-        async fn get(&self, _key: String) -> Result<Option<String>, crate::secrets::SecretFailure> {
-            Ok(None)
-        }
-        async fn put(
-            &self,
-            _key: String,
-            _secret: String,
-        ) -> Result<(), crate::secrets::SecretFailure> {
-            Ok(())
-        }
-        async fn delete(&self, _key: String) -> Result<(), crate::secrets::SecretFailure> {
-            Ok(())
-        }
-    }
-
-    fn wait_for(what: &str, mut condition: impl FnMut() -> bool) {
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
-        while !condition() {
-            assert!(
-                std::time::Instant::now() < end,
-                "timeout while waiting for: {what}"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-    }
-
     #[test]
     fn the_shuffle_command_changes_the_player_state_and_the_up_next_order() {
         let directory =
@@ -871,28 +772,6 @@ mod tests {
                 && collector.last_up_next().is_some_and(|order| order == rows)
         });
         let _ = std::fs::remove_dir_all(&directory);
-    }
-
-    fn plain_filter(own_playlists_only: bool) -> ListFilter {
-        ListFilter {
-            sort: None,
-            album_id: String::new(),
-            artist_id: String::new(),
-            genre: String::new(),
-            playlist_id: String::new(),
-            starred_only: false,
-            own_playlists_only,
-            text: String::new(),
-        }
-    }
-
-    /// Run `check` until it is true. `check` reads the core through the async calls of the handle.
-    fn until_async<F: std::future::Future<Output = bool>>(
-        runtime: &tokio::runtime::Runtime,
-        what: &str,
-        mut check: impl FnMut() -> F,
-    ) {
-        wait_for(what, || runtime.block_on(check()));
     }
 
     /// The playlist calls change the server and the cache. A refused write gives a message. A playlist of another user is read only.

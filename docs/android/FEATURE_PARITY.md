@@ -190,7 +190,7 @@ download and offline UI, scrobble UI, radio, and bookmarks. A row with such a fe
 
 | Feature | Desktop (where in code) | Android status | Notes |
 |---|---|---|---|
-| Pin songs, albums, playlists for offline play | `qml/OfflineMenuItem`, `qml/OfflineAction`, `Command::Pin`, `Unpin`, `araeplay-offline` | Missing (excluded from version 1) | In the core (`Platform` needs a downloader). Not in UniFFI. |
+| Pin songs, albums, playlists for offline play | `qml/OfflineMenuItem`, `qml/OfflineAction`, `Command::Pin`, `Unpin`, `araeplay-offline` | Missing (excluded from version 1) | In the core. The core makes its own downloader (test O0). Not in UniFFI. |
 | Downloads popup, progress, retry, pause | `qml/OfflinePopup`, `Command::PauseDownloads`, `ResumeDownloads`, `RetryFailedDownloads` | Missing (excluded from version 1) | In the core. Not in UniFFI. |
 | Offline mode (manual and automatic) | `qml/OfflineBar`, `Command::SetOfflineMode`, `SetOfflineProbeInterval` | Missing (excluded from version 1) | In the core. Not in UniFFI. |
 | Queue of writes while offline (stars, ratings, playlists) | `araeplay-offline/write_queue.rs` | Missing (excluded from version 1) | In the core. No UI is needed except the offline bar. |

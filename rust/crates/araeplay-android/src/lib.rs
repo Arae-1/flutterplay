@@ -5,10 +5,14 @@
 mod handle;
 mod library;
 mod notices;
+#[cfg(test)]
+mod offline_tests;
 mod playback;
 mod player;
 mod secrets;
 mod session;
+#[cfg(test)]
+mod test_support;
 mod theme;
 #[cfg(target_os = "android")]
 mod tls;

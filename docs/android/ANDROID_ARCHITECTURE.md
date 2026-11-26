@@ -214,8 +214,13 @@ Follow RUST_PLAN.md section 4.2. Short form:
 State at A5: `SecretStore`, `Paths`, and `AudioPlayer` are done (`KeystoreSecretStore`, `AppPaths`, `ExoAudioPlayer`). The core runs with no second player,
 no group platform, and the default HTTP transport (reqwest). `NetworkState` comes later.
 
-Not implemented in version 1: `Discovery*` (no group playing), `Downloader` (no offline UI), `Notifier`, `Tray`, `Shortcuts`.
+Not implemented in version 1: `Discovery*` (no group playing), `Notifier`, `Tray`, `Shortcuts`.
 The core must run with these traits absent. Check this at milestone A1.
+
+The offline files need no Kotlin trait. The core makes its own downloader (`ReqwestDownloader`) and its own `OfflineManager` when the
+transport starts. A test of the crate (`offline_tests.rs`, milestone O0 of [OFFLINE_DESIGN.md](OFFLINE_DESIGN.md)) pins an album on the fake server,
+waits for the files in `data_dir/offline`, and checks that the core gives the path of a file to the player.
+The tests of the crate share their helpers in `test_support.rs` (a listener that collects the updates, a player that does nothing or records the loads).
 
 `PlayerCaps` for Android version 1: `gapless = true`, `exact_position = false`, `equalizer = false`, `analysis = false`,
 `replaygain = false`, `crossfade = false`. The sleep timer and the speed are core features. The speed goes to
