@@ -1,0 +1,296 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+# Feature parity: desktop app and Android app
+
+This document lists the features of the desktop app and the state of each feature in the Android app.
+It is an inventory, not a plan. The scope of version 1 is in [ANDROID_DESIGN.md](ANDROID_DESIGN.md) section 1.
+
+## How to read this document
+
+Status values:
+
+- **Done**: the Android app has the feature, with a user interface when the feature needs one.
+- **Partial**: the Android app has a part of the feature. The notes say what is missing.
+- **Missing**: the Android app does not have the feature.
+- **N/A**: the feature does not apply to a phone, or the platform gives it in another way.
+
+Where a feature is missing, the notes say if the Rust core has it, and if UniFFI exposes it.
+UniFFI surface = `rust/crates/araeplay-android/src/handle.rs` (`CoreHandle`) and the types in the same crate.
+The core command list is `Command` in `rust/crates/araeplay-core/src/types.rs`.
+
+Paths of the desktop code are short. `qml/X` means `src/ui/qml/X.qml`. `desktop/X` means `rust/crates/araeplay-desktop/src/X.rs`.
+`logic/X` means `rust/crates/araeplay-desktop-logic/src/X.rs`. `core/X` means `rust/crates/araeplay-core/src/X.rs`.
+Android paths are under `android/app/src/main/java/local/arae/araeplay/`.
+
+Version 1 of the Android app excludes these features on purpose: lyrics, group playing, equalizer, ReplayGain, crossfade,
+download and offline UI, scrobble UI, radio, and bookmarks. A row with such a feature shows "Missing (excluded from version 1)".
+
+## 1. Account and server
+
+| Feature | Desktop (where in code) | Android status | Notes |
+|---|---|---|---|
+| Sign in with address, user name, password | `qml/SetupPage`, `core::Command::Connect` | Done | `ui/signin/SignInScreen.kt`, `CoreHandle.sign_in`. |
+| Plain-HTTP warning and confirmation for each address | `qml/SetupPage`, `qml/ServerSettingsPage`, `Command::ConfirmPlainHttp`, `RevokePlainHttp` | Done | The sign-in screen confirms. Settings, Server shows the confirmation and removes it. |
+| Local-network and TLS certificate checks | `araeplay-api` | Done | `platform/TlsVerifier.kt`, `network/LocalNetwork.kt`, `network/PlainHttpInterceptor.kt`. |
+| Password in the system secret store | `credentialstore.cpp`, `platform-linux/secret.rs` | Done | `data/KeystoreSecretStore.kt` (Android Keystore). |
+| Remove the server and the cache | `qml/ServerSettingsPage`, `Command::ForgetServer` | Done | Settings, Server, Sign out. |
+| Sign in again after a failure | `qml/ServerSettingsPage`, `Command::SignInAgain` | Partial | `CoreHandle.sign_in_again` exists. No Kotlin code calls it. The user signs out and signs in. |
+| Several servers or profiles | `araeplay-store/profile_store.rs` (table of profiles) | N/A | The desktop UI has one server too. No work is planned. |
+| Library sync and "Sync now" | `qml/LibrarySettingsPage`, `qml/SyncStatusBar`, `Command::Refresh` | Partial | The core syncs after sign-in and shows `syncing`. The Home screen has pull to refresh, but only for the album rows. No "Sync now" for the whole library and no "last sync" time. `Command::Refresh` is not in UniFFI. |
+| Server-side queue restore at start | `qml/GeneralSettingsPage`, `Command::SetRestoreQueue`, `core/queue_sync.rs` | Partial | The core restores the queue (default on). No setting to turn it off. |
+| Save interval of the queue to the server | `qml/PlaybackSettingsPage`, `Command::SetQueueWriteInterval` | Partial | The core saves with its default interval. No setting. |
+
+## 2. Navigation and pages
+
+| Feature | Desktop (where in code) | Android status | Notes |
+|---|---|---|---|
+| Home with album rows (recent, frequent, newest, random) | `qml/HomePage`, `qml/AlbumRow`, `logic/home_album_list.rs` | Done | `ui/home/HomeScreen.kt`. Rows and tiles can be turned on and off. "Recently added" is a section, and its page is `AlbumList(NEWEST)`. |
+| Page of all albums of a Home row | `qml/HomePage` (titles open the sorted albums page) | Done | `Destination.AlbumList`. |
+| Albums list with sort and filter | `qml/AlbumsPage`, `logic/sort_options.rs` | Done | `ui/lists/ListScreens.kt`, `ListFilter`, `sort_choices`. |
+| Artists list | `qml/ArtistsPage`, `qml/ArtistList` | Done | |
+| Songs list | `qml/SongsPage`, `qml/SongList` | Done | |
+| Genres list and albums of a genre | `qml/GenresPage`, `qml/GenreList` | Done | `Destination.GenreAlbums`. Songs of a genre have no screen, but `ListFilter.genre` supports them. |
+| Playlists list | `qml/PlaylistsPage` | Done | Own playlists only. See the playlist section for shared playlists. |
+| Favourites page (artists, albums, songs) | `qml/FavoritesPage` | Done | `ui/lists/FavouritesScreen.kt`. |
+| Album detail page | `qml/AlbumsPage` (album mode) | Done | `ui/detail/AlbumDetailScreen.kt`. Shows discs and the favourite state of the album. |
+| Artist detail page | `qml/AlbumsPage` (artist mode), `qml/ArtistHeader` | Partial | `ui/detail/ArtistDetailScreen.kt` shows the albums. It has no artist image, no biography, no similar artists. |
+| Artist image | `qml/ArtistImage`, setting "Show artist images" | Missing | The core has the data (`artist_info`). Not in UniFFI. |
+| Artist info (biography, Last.fm and MusicBrainz links, similar artists) | `qml/ArtistInfoSection`, `core::Core::artist_info`, `refresh_artist_info`, `desktop/artist_info_source.rs` | Missing | In the core. Not in UniFFI. |
+| Alphabet index (fast scroller) on long lists | not on the desktop | Done | `ui/common/FastScrollbar.kt`, `CoreHandle.sections`. This is an Android addition. |
+| Back and Home actions, history of pages | `qml/Main` (`goBack`, `goHome`), `qml/Navigation` | Done | Android back stack with Navigation 3 (`navigation/`). |
+| Bottom bar with a choice of tabs | not on the desktop (sidebar) | Done | `navigation/BottomBar.kt`. This is an Android addition. |
+| Play history page | `qml/HistoryPage`, `core::Core::play_history`, `Command::ClearPlays` | Missing | In the core. Not in UniFFI. |
+| Statistics page | `qml/StatsPage`, `core::Core::listening_stats` | Missing | In the core. Not in UniFFI. |
+| Bookmarks page | `qml/BookmarksPage`, `qml/BookmarkDialog`, `Command::CreateBookmark`, `DeleteBookmark`, `PlayBookmark` | Missing (excluded from version 1) | In the core. Not in UniFFI. |
+| Internet radio page | `qml/RadioPage`, `qml/RadioStationDialog`, `Command::PlayRadio`, `CreateRadioStation`, `UpdateRadioStation`, `DeleteRadioStation` | Missing (excluded from version 1) | In the core. Not in UniFFI. |
+| Listen together (group playing) | `qml/GroupPage`, `qml/HostGroupDialog`, `qml/JoinGroupDialog`, `araeplay-group*` crates | Missing (excluded from version 1) | In the core (`Command::Group*`). `Platform.group` is `None` on Android. |
+| Resizable columns, side panel, sidebar | `qml/ResizableSidebar`, `qml/SidePanel`, `qml/PageColumnHandle` | N/A | Desktop layout. |
+| Remember scroll position of a list | `qml/ScrollMemory`, `qml/ScrollPositions` | Partial | Compose keeps the list state while the screen stays in the back stack. It is not saved across process death. |
+
+## 3. Search, sort, and filter
+
+| Feature | Desktop (where in code) | Android status | Notes |
+|---|---|---|---|
+| Search for artists, albums, songs | `qml/SearchPage`, `qml/SearchBox`, `core::Core::search` | Done | `ui/search/SearchScreen.kt`, `CoreHandle.search`. 30 results of each kind. |
+| Sort of the search results | `qml/SortBar` in `qml/SearchPage` | Missing | `CoreHandle.search` uses the default sort (`SortSpec::default()`). The core takes a sort. |
+| Sort of each list (name, artist, year, date added, plays, rating, length) | `qml/SortBar`, `qml/SortControl`, `qml/SortState`, `logic/sort_spec` | Done | `ui/lists/ListFrame.kt`, `sort_choices`, `default_sort_order`. `AppSettings` does not store the sort, so the sort resets at each start of the app. The desktop stores it. |
+| Filter a list by text | `qml/SongList` and others (search box in a page) | Done | `ListFilter.text`, `action_filter`. |
+| Filter by starred only | `ListFilter.starred_only` | Done | Used by the Favourites screen. |
+| Filter by genre, by artist, by album, by playlist | `LibraryQuery` | Done | In `ListFilter`. |
+| Filter by year or by decade | no filter on the desktop (the sort has "Year") | N/A | Same as the desktop. Sort by year exists. |
+| Show only items that are available offline | `LibraryQuery.playable_only`, `qml/OfflineBar` | Missing (excluded from version 1) | Not in `ListFilter`. |
+| Play count and rating as sort fields | `sort_options.rs` | Done | "Plays" and "Rating" in the sort choices. |
+| Random songs and random albums | Home row "Discover", mode "Random songs" and "Random albums" in `qml/PlaybackModeButton` | Partial | The random album row and list exist (`AlbumListKind.Random`). The shuffle styles "Random songs" and "Random albums" are not exposed. |
+
+## 4. Playback
+
+| Feature | Desktop (where in code) | Android status | Notes |
+|---|---|---|---|
+| Play, pause, previous, next, seek | `qml/TransportButtons`, `qml/SeekBar`, `Command::Pause`, `Resume`, `Next`, `Previous`, `Seek` | Done | `ui/player/PlayerScreen.kt`, `NowPlayingPill.kt`. |
+| Stop | `Command::Stop`, MPRIS Stop | Partial | The notification has a Stop key that clears the queue (`PlaybackService.kt`). `Command::Stop` is not in UniFFI. |
+| Volume | `Command::SetVolume`, `qml/NowPlayingBar` | N/A | The phone uses the hardware volume keys and the system volume. |
+| Shuffle | `qml/PlaybackModeButton`, `Command::SetShuffle` | Done | `CoreHandle.set_shuffle`. |
+| Shuffle style (random songs, random albums, weighted by rating and plays) | `Command::SetShuffleStyle`, `qml/PlaybackModeButton` | Missing | In the core. Not in UniFFI. |
+| Repeat (off, all, one) | `Command::SetRepeat` | Done | `CoreHandle.set_repeat`. |
+| Repeat count | `Command::SetRepeatCount`, `qml/PlaybackModeButton` | Missing | In the core. Not in UniFFI. |
+| Stop after the current song | `Command::SetStopAfterCurrent` | Missing | In the core. Not in UniFFI. The sleep timer mode "end of song" is a similar function. |
+| Auto-continue with similar songs | `Command::SetAutoContinue`, `core/queue_filler.rs` | Missing | In the core. Not in UniFFI. |
+| Playback speed | `qml/SpeedButton`, `Command::SetSpeed` | Done | Speed chip in the player (`PlayerScreen.kt`). |
+| Pitch correction on and off | `Command::SetPitchCorrection` | Missing | In the core. Not in UniFFI. |
+| Gapless playback | `araeplay-mpv`, `core::Core` (next track) | Done | `NextTrackSpec` and `ForeignAudioPlayer.set_next`, `ExoAudioPlayer.kt`. Not tested on a real device for this inventory. |
+| Crossfade | `qml/AudioSettingsPage`, `Command::SetCrossfadeSeconds`, `Platform.secondary_player` | Missing (excluded from version 1) | `secondary_player` is `None` on Android. Not in UniFFI. |
+| ReplayGain | `qml/AudioSettingsPage`, `Command::SetReplayGain`, `araeplay-playback/replaygain.rs` | Missing (excluded from version 1) | In the core. Not in UniFFI. Media3 has loudness APIs that a later version can use. |
+| Equalizer and presets | `qml/EqualizerModule`, `Command::SetEqualizer*`, `araeplay-playback/equalizer.rs` | Missing (excluded from version 1) | In the core. Not in UniFFI. The Android player is Media3 ExoPlayer, so the core filter chain does not run on it. |
+| Sleep timer (minutes, end of song, album, queue) | `qml/SleepTimerMenu`, `qml/SleepTimerDialog`, `Command::StartSleepTimer`, `StartSleepTimerAtEnd` | Partial | `CoreHandle.start_sleep_timer`, menu in the player. `SleepModeView` has off, time, end of song, end of album, and end of queue. The player menu offers all of them except "end of album". |
+| Streaming quality limit (max bit rate) | `qml/AudioSettingsPage`, `Command::SetMaxStreamBitRate` | Done | One value for Wi-Fi and one for mobile data (`data/StreamQuality.kt`, `network/NetworkMeter.kt`). |
+| Transcode format | `Command::SetStreamFormat` | Done | Server default, MP3, Opus. |
+| Stream information (codec, bit rate, transcoded) | `qml/NowPlayingModule`, `Update::StreamInfo` | Done | Format chip in the player (`StreamView`). |
+| Audio output device | not on the desktop (mpv chooses) | Done | `playback/OutputDevice.kt`, output chip. This is an Android addition. |
+| Audio focus and "becoming noisy" pause | not on the desktop | Done | `ExoAudioPlayer.kt` (`handleAudioFocus`, `setHandleAudioBecomingNoisy`). |
+| Seek hold (press and hold for a fast seek) | not on the desktop | Done | `data/SeekHold.kt`. |
+| Visualiser | `qml/VisualiserStrip`, `qml/VisualiserSettingsPage`, `Command::SetAnalysisEnabled` | Missing | Not in the scope of version 1. Not in UniFFI. |
+| Mini player window | `qml/MiniPlayerWindow` | N/A | The mini player pill replaces it (`ui/player/NowPlayingPill.kt`). |
+| Playback error and skip notices | `Update::Notice`, `Command::DismissPlayerError` | Partial | `PlayerView.error` shows the error. `Update::Notice` ("songs skipped", "no song can play") is not forwarded. |
+| Play similar songs | `qml/PlaySimilarMenuItem`, `Command::PlaySimilar`, `core/similar.rs` | Missing | In the core. Not in UniFFI. |
+| Resume bookmark | `qml/BookmarksPage`, `Command::PlayBookmark` | Missing (excluded from version 1) | See the Bookmarks row. |
+
+## 5. Queue
+
+| Feature | Desktop (where in code) | Android status | Notes |
+|---|---|---|---|
+| Show the queue with the current song | `qml/QueueModule`, `qml/QueueList` | Done | `ui/player/QueueScreen.kt`. |
+| Play a song of the queue | `Command::PlayIndex` | Done | `CoreHandle.play_index`. |
+| Play next, add to the queue (song) | `qml/PlayMenu`, `Command::QueuePlayNext`, `QueueAppend` | Done | `CoreHandle.queue_play_next`, `queue_append`. |
+| Play next, add to the queue (album, artist, playlist, any list) | `qml/AlbumMenu`, `qml/PlayMenu` | Done | `queue_list_next`, `queue_list_end`. Limit of 5000 songs for a list. |
+| Remove from the queue | `Command::QueueRemove` | Done | |
+| Reorder the queue | `Command::QueueMove`, `qml/QueueList` | Done | Move up, move down, and drag (`ui/player/QueueOrder.kt`). The desktop has no drag and drop (see ROADMAP.md). |
+| Clear the queue | `Command::QueueClear` | Done | |
+| Save the queue as a playlist | `qml/QueueModule` | Done | `playlist_create_from_queue`. |
+| Share the queue as a code or as a file; load a code | `qml/QueueModule`, `qml/QueueImportDialog`, `araeplay-queue/queuecode.rs`, `logic/queue_sharing.rs` | Missing | In the core (`Core::share_lookup`). Not in UniFFI. A phone share sheet is a fit. |
+| Clock times in the queue ("show clock times") | `qml/QueueModule`, `queue_clock_times` | Missing | The queue screen shows the time left only. |
+| Total length of the queue | `qml/QueueModule` | Done | "songs left" text in the queue header. |
+| Up next order under shuffle | `Update::QueueOrder`, `PlayOrder` | Done | `CoreUpdate.UpNext`. |
+| Queue sync with the server (save and restore) | `core/queue_sync.rs`, `desktop/write_queue.rs` | Done | The core does it. See the "Server-side queue restore" row for the missing settings. |
+| Skip songs that cannot play offline (dim rows) | `qml/QueueList`, `Notice::SongsSkipped` | Missing (excluded from version 1) | Linked to the offline feature. |
+
+## 6. Library actions on items
+
+| Feature | Desktop (where in code) | Android status | Notes |
+|---|---|---|---|
+| Favourite a song | `qml/FavoriteButton`, `qml/HeartIcon`, `Command::Star`, `Unstar` | Done | `CoreHandle.set_favourite(MarkKind.SONG, ...)`. |
+| Favourite an album | `qml/AlbumMenu` | Done | Album detail screen. |
+| Favourite an artist | `qml/ArtistHeader` | Partial | `MarkKind` supports an artist. The artist detail screen has no favourite control. The Favourites screen lists starred artists. |
+| Rating of a song (1 to 5 stars) | `qml/StarRating`, `Command::SetRating` | Done | In the player overflow sheet (`CoreHandle.set_rating`). Song rows in lists do not show a rating. |
+| Rating of an album or an artist | not on the desktop | N/A | Same as the desktop. |
+| Play count display | sort "Plays"; `qml/StatsPage` | Partial | The sort works. No row shows a play count. |
+| Go to the album or the artist of a song | `qml/SongMenu`, `qml/NameLink` | Done | "Go to album" and "Go to artist" in the song menu and in the overflow sheet. |
+| Links on names (artist, album) | `qml/NameLink`, `qml/NameLine` | Done | `onGoToArtist` in track rows. |
+| Song details (tags, file, bit rate) | `Core::song_details` | Missing | In the core. Not in UniFFI. The format chip shows the stream only. |
+| Share a song or an album (link) | not on the desktop | N/A | Navidrome shares are not used by the desktop either. No work is planned. |
+| Pin for offline (song, album, playlist) | `qml/OfflineMenuItem`, `Command::Pin`, `Unpin` | Missing (excluded from version 1) | In the core. Not in UniFFI. |
+
+## 7. Playlists
+
+| Feature | Desktop (where in code) | Android status | Notes |
+|---|---|---|---|
+| Show a playlist and play it | `qml/PlaylistsPage`, `qml/PlaylistList` | Done | `ui/detail/PlaylistDetailScreen.kt`. |
+| Create a playlist (with songs) | `qml/NewPlaylistDialog`, `Command::PlaylistCreate` | Done | `playlist_create`, picker in `ui/player/PlaylistPicker.kt`. New playlists are private (the picker has no public switch). |
+| Add songs to a playlist | `qml/AddToPlaylistMenu`, `Command::PlaylistAddSongs` | Done | `playlist_add_songs`. |
+| Rename a playlist | `Command::PlaylistRename` | Partial | The menu item exists, and its action is empty (`PlaylistDetailScreen.kt`, `onClick = {}`). The core command exists. Not in UniFFI. |
+| Delete a playlist | `Command::PlaylistDelete` | Partial | The menu item exists, and its action is empty. The core command exists. Not in UniFFI. |
+| Remove a song from a playlist | `Command::PlaylistRemoveAt` | Missing | In the core. Not in UniFFI. |
+| Reorder songs of a playlist | `Command::PlaylistMove` | Missing | In the core. Not in UniFFI. |
+| Make a playlist public or private | `Command::PlaylistSetPublic` | Missing | In the core. Not in UniFFI. |
+| Playlists of other users (shared playlists) | `qml/PlaylistsPage` ("Shared playlists"), `LibraryQuery.playlist_owner`, `shared_playlists_only` | Partial | The detail screen shows the owner. `ListFilter` has no owner filter, so the list does not separate shared playlists. |
+| Export a playlist (file) and copy a playlist code | `Command::PlaylistExport`, `qml/PlaylistsPage` | Missing | In the core. Not in UniFFI. |
+| Load a playlist code or file | `qml/PlaylistsPage` ("Load code or file...") | Missing | In the core. Not in UniFFI. |
+| Save the queue as a playlist | `qml/QueueModule` | Done | See the queue section. |
+
+## 8. Lyrics and media extras
+
+| Feature | Desktop (where in code) | Android status | Notes |
+|---|---|---|---|
+| Lyrics (synced, word-level, unsynced) | `qml/LyricsModule`, `core/lyrics.rs`, `araeplay-lyrics`, `araeplay-lrc` | Missing (excluded from version 1) | In the core. Not in UniFFI. |
+| Lookup of lyrics on lrclib.net | `Command::SetLookupOnLrclib`, `core/lrclib.rs` | Missing (excluded from version 1) | In the core. Not in UniFFI. |
+| Cover art | `qml/CoverArt`, `core::Core::cover_art` | Done | `CoreHandle.cover_url`, `ui/common/CoverLoader.kt`. |
+| Cover cache with a size limit and "Clear cache" | `core::Core::cover_art`, cover cache in `AppPaths.cache_dir` | Partial | Settings, Data and storage (`SettingsModel.clearCache`). The limit and the button cover the cover disk cache (`coverCache`) only. The new limit applies at the next start. |
+| Colours from the cover art | `qml/Main`, `desktop/dynamic_theme.rs`, `araeplay-theme` | Done | Colour source "Album art" (`ui/theme/`, `material_palette_from_image`). |
+
+## 9. Scrobbling and history
+
+| Feature | Desktop (where in code) | Android status | Notes |
+|---|---|---|---|
+| Scrobble plays to the server | `qml/PlaybackSettingsPage`, `core/scrobble.rs`, `Command::SetScrobbleEnabled` | Partial | The core scrobbles with its default (on). No setting to turn it off (excluded from version 1 as a UI). |
+| Private mode | `Command::SetPrivateMode`, `qml/PlaybackModeButton` | Missing (excluded from version 1) | In the core. Not in UniFFI. |
+| Queue of scrobbles while offline | `core/scrobble.rs`, `araeplay-store/scrobble_store.rs` | Done | In the core. The queue works without a UI. |
+| Local play history | `qml/HistoryPage`, `araeplay-store/play_history_store.rs` | Missing | The core records plays. No UniFFI call reads them. |
+| Listening statistics | `qml/StatsPage`, `listening_stats_store.rs` | Missing | The core computes them. Not in UniFFI. |
+| Discord Rich Presence | `qml/DiscordSettingsPage`, `araeplay-discord` | N/A | Desktop only. |
+
+## 10. Offline mode and downloads
+
+| Feature | Desktop (where in code) | Android status | Notes |
+|---|---|---|---|
+| Pin songs, albums, playlists for offline play | `qml/OfflineMenuItem`, `qml/OfflineAction`, `Command::Pin`, `Unpin`, `araeplay-offline` | Missing (excluded from version 1) | In the core (`Platform` needs a downloader). Not in UniFFI. |
+| Downloads popup, progress, retry, pause | `qml/OfflinePopup`, `Command::PauseDownloads`, `ResumeDownloads`, `RetryFailedDownloads` | Missing (excluded from version 1) | In the core. Not in UniFFI. |
+| Offline mode (manual and automatic) | `qml/OfflineBar`, `Command::SetOfflineMode`, `SetOfflineProbeInterval` | Missing (excluded from version 1) | In the core. Not in UniFFI. |
+| Queue of writes while offline (stars, ratings, playlists) | `araeplay-offline/write_queue.rs` | Missing (excluded from version 1) | In the core. No UI is needed except the offline bar. |
+| Storage folder and move | `qml/OfflineSettingsPage`, `Command::ChangeStorageDirectory`, `ConfirmFolder` | Missing (excluded from version 1) | On Android the app folder or the Storage Access Framework applies. |
+| Download quality, "download all again" | `Command::SetOfflineSettings`, `RedownloadAll` | Missing (excluded from version 1) | In the core. Not in UniFFI. |
+| Offline state icons and badges | `qml/OfflineStateIcon`, `qml/OfflineBadge` | Missing (excluded from version 1) | |
+| Download only on Wi-Fi | not on the desktop | Missing | Needed with offline downloads. `network/NetworkMeter.kt` already tells the network type. |
+| Cache for streamed audio (not a pin) | not on the desktop | Missing | The Data page limits the cover cache only. ExoPlayer has no audio cache in the app code. |
+
+## 11. Settings
+
+| Feature | Desktop (where in code) | Android status | Notes |
+|---|---|---|---|
+| Theme: light, dark, system | `qml/GeneralSettingsPage`, KDE colour scheme | Done | `ui/settings/AppearancePage.kt`. |
+| Pure black background | not on the desktop | Done | |
+| Colour source: wallpaper, seed colour, album art | `Colours from cover art` (desktop: on or off) | Done | `AppSettings.colorSource`. |
+| Choice of the bottom bar tabs | not on the desktop | Done | Settings, Bottom bar. |
+| Home grid (columns, tiles, sections) | not on the desktop | Done | Settings, Home grid. |
+| Chips in the player (format, output, speed, sleep) | not on the desktop | Done | Settings, Now playing. |
+| Progress fill in the mini player | not on the desktop | Done | |
+| Streaming quality per network | `qml/AudioSettingsPage` (one value) | Done | Wi-Fi and mobile data. |
+| Close to tray, tray icon | `qml/GeneralSettingsPage`, `desktop/tray.rs` | N/A | Desktop only. |
+| Notify on song change | `qml/PlaybackSettingsPage`, `desktop/notifier.rs` | N/A | The media notification shows the song. |
+| Notify about group events | `qml/PlaybackSettingsPage` | Missing (excluded from version 1) | Group playing is excluded. |
+| Keyboard shortcuts, global shortcuts | `qml/ShortcutsSettingsPage`, `logic/app_shortcuts.rs`, `global_shortcuts.rs` | N/A | A phone has no keyboard shortcuts. Headset keys work through the media session. |
+| Reset settings per page | `reset_general`, `reset_playback`, `reset_audio` | Missing | Low value. |
+| Language | desktop English only | N/A | English only on both. |
+| About: version and licences | `qml/` (about dialog, KAboutData) | Done | Settings, About. |
+| Setting for the core logs or a bug report | `araeplay-playback/log_redaction.rs` | Missing | The core redacts logs. No UI to share them. |
+
+## 12. System integration
+
+| Feature | Desktop (where in code) | Android status | Notes |
+|---|---|---|---|
+| Media controls and metadata | MPRIS: `platform-linux/mpris.rs`, `desktop/mpris_link.rs` | Done | `MediaSession` in `playback/PlaybackService.kt` (notification, lock screen, Bluetooth, headset keys). |
+| Cover in the media notification | MPRIS `mpris:artUrl` | Done | `playback/CoverBitmapLoader.kt`. |
+| Foreground service and playback in the background | not needed | Done | `PlaybackService`. |
+| Notification permission | not needed | Done | `ui/player/NotificationPermission.kt`. |
+| Media keys | `integration/actionids.cpp`, KGlobalAccel | Done | Through the media session. |
+| Android Auto and media browse tree | not on the desktop | Missing | `PlaybackService` serves the session only. A browse tree (library root) is not built. |
+| Home screen widget | not on the desktop | Missing | Not planned in version 1. |
+| Quick settings tile, lock screen controls | not on the desktop | Partial | The lock screen shows the media notification. No tile. |
+| Share target (open a link or a queue code) | not on the desktop | Missing | See "Share the queue". |
+| Mobile data and Wi-Fi quality switch | not on the desktop | Done | |
+| Backup and restore of settings | not on the desktop | Missing | DataStore settings are in the app data. No export. |
+| Wireless debug and test tools | not applicable | N/A | See `WIRELESS_ADB_SETUP.md`. |
+
+## 13. Biggest gaps for a phone player
+
+The order is by value for a phone player. Items that version 1 excludes are marked with an asterisk.
+
+1. Playlist management on the detail screen: rename, delete, remove a song, reorder, public switch. The menu items exist and do nothing, and the core commands exist (`PlaylistRename`, `PlaylistDelete`, `PlaylistRemoveAt`, `PlaylistMove`, `PlaylistSetPublic`).
+2. Offline downloads and offline mode*. This is the largest feature of a phone player (travel, no network). The core has all of it. It needs UniFFI calls, a Wi-Fi-only rule, a storage choice, and screens.
+3. Lyrics*. The core fetches and parses synced lyrics. It needs UniFFI calls and a screen in the player.
+4. ReplayGain*. The core has the logic. It needs UniFFI calls and a Media3 volume path.
+5. Artist page: image, biography, similar artists. The core has `artist_info`. It needs UniFFI calls and a header.
+6. Shuffle options and play modes: shuffle style, repeat count, stop after current song, auto-continue with similar songs, play similar. All exist in the core.
+7. Play history and statistics. The core stores the data. It needs two UniFFI calls and two screens.
+8. Bookmarks* (resume of long tracks and podcasts-like files). The core has the commands.
+9. Android Auto and a media browse tree. A car is a common use of a phone player. It needs a `MediaLibraryService` on top of the library calls.
+10. Queue share as a code or as a file, and load of a code. A share sheet is a good fit.
+11. Crossfade* and equalizer*. Both need an Android audio path (Media3 effects). The core settings exist.
+12. Setting to turn scrobbling and private mode on and off*. The core scrobbles now with no choice for the user.
+13. Sort of the search results, "Sync now" for the whole library, and a sign-in again action.
+
+## 14. Core features that exist and UniFFI does not expose
+
+These items are in `araeplay-core` (a `Command`, an `Update`, or a `Core` method). `CoreHandle` has no call for them.
+
+Commands (`types.rs` `Command`):
+
+- Session: `Refresh`, `NotifyLibraryChanged`, `ClearPlays`.
+- Play: `PlaySongs` (with song records), `Stop`, `SetVolume`, `SetPitchCorrection`, `SetShuffleStyle`, `SetAutoContinue`, `SetRepeatCount`, `SetStopAfterCurrent`, `DismissPlayerError`.
+- Queue: `QueueAppendSongs`, `QueuePlayNextSongs` (songs that are not in the cache).
+- Analysis: `SetAnalysisEnabled`, `RequestAnalysis` (visualiser).
+- Settings: `SetScrobbleEnabled`, `SetPrivateMode`, `SetRestoreQueue`, `SetQueueWriteInterval`, `SetLookupOnLrclib`, `SetCrossfadeSeconds`, `SetReplayGain`, `SetEqualizer*`, `ApplyEqualizerPreset`, `SetEqualizerUserPresets`.
+- Sleep timer: `ToggleSleepTimer`.
+- Bookmarks: `CreateBookmark`, `BookmarkCurrent`, `DeleteBookmark`, `PlayBookmark`.
+- Radio: `PlayRadio`, `CreateRadioStation`, `UpdateRadioStation`, `DeleteRadioStation`.
+- Similar: `PlaySimilar`.
+- Playlists: `PlaylistRename`, `PlaylistSetPublic`, `PlaylistRemoveAt`, `PlaylistMove`, `PlaylistDelete`, `PlaylistExport`. (`PlaylistCreate` and `PlaylistAddSongs` have a UniFFI call, but `public` is always false.)
+- Offline: `SetOfflineMode`, `SetOfflineProbeInterval`, `SetOfflineSettings`, `Pin`, `Unpin`, `ConfirmFolder`, `CancelFolderChoice`, `ChangeStorageDirectory`, `CancelStorageMove`, `RedownloadAll`, `PauseDownloads`, `ResumeDownloads`, `RetryFailedDownloads`.
+- Group: all `Group*` commands.
+
+Queries (`Core` methods in `queries.rs`):
+
+- `play_history`, `listening_stats`, `artist_info`, `refresh_artist_info`, `song_details`, `share_lookup`, `bookmarks`, `radio_stations`.
+- `offline_snapshot`, `pins`.
+- `cover_art_file`, `cover_art_offline_file`, `cover_cache_path` (Android uses `cover_url` and its own image loader).
+
+Updates (`Update` in `types.rs`) that `CoreHandle.start` drops (the `_ => {}` arm): `Levels`, `Scrobble`, `ReplayGain`, `Equalizer`,
+`SleepTimerFinished`, `BookmarksChanged`, `BookmarkFailed`, `RadioStationsChanged`, `RadioStationFailed`, `PlaylistDone`,
+`PlaylistFailed`, `PlaylistExport`, `SimilarSongsFailed`, `Offline`, `GoOnlineFailed`, `Downloads`, `PinFailed`, `OfflineSettings`,
+`FolderRejected`, `StorageMoveFinished`, `MarkFailed`, `PlayOrder`, `Notice`, `Group`, `GroupEvent`, `GroupsFound`.
+Two of these matter now even without new features: `PlaylistFailed` and `MarkFailed` (a failed write has no message in the UI today) and `Notice`.
+
+Platform hooks that Android leaves empty in `Platform` (`CoreHandle.start`): `secondary_player` (crossfade), `group`, `transport`.
+
+Other facts for later work:
+
+- `ListFilter` does not carry `playlist_owner`, `shared_playlists_only`, or `playable_only`, but `LibraryQuery` has them.
+- `CoreConfig::default()` is the only configuration. `CoreConfig.lrclib_address` is `None`.
+- `CoreHandle.search` has no sort argument. `Core::search` takes one.
