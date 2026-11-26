@@ -76,6 +76,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -157,8 +160,8 @@ private val SeekTouchHeight = 48.dp
 private val ThumbWidth = 4.dp
 private val ThumbDraggedWidth = 2.dp
 private val ThumbHeight = 24.dp
-/** The gap between the played part and the track. The handle sits in it, with 2 dp of space on each side. */
-private val ThumbGap = 8.dp
+/** The gap between the played part and the track. The handle sits in its centre with 6 dp of space on each side (the space of the Material 3 slider). */
+private val ThumbGap = 16.dp
 
 /** How far the expanded panel shrinks while the back gesture runs, at full progress. */
 private const val PanelBackScaleDrop = 0.08f
@@ -517,14 +520,20 @@ private fun SeekBar(
     val share = { dragShare ?: if (durationMs > 0) (shownMs().toFloat() / durationMs).coerceIn(0f, 1f) else 0f }
     val thumbWidth = animateDpAsState(if (dragShare != null) ThumbDraggedWidth else ThumbWidth, MaterialTheme.motionScheme.fastSpatialSpec(), label = "thumb")
     val thumbColor = MaterialTheme.colorScheme.primary
-    val strokeWidth = with(androidx.compose.ui.platform.LocalDensity.current) { 6.dp.toPx() }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val strokeWidth = with(density) { 6.dp.toPx() }
     val stroke = remember(strokeWidth) { Stroke(width = strokeWidth, cap = StrokeCap.Round) }
+    var lineWidth by remember { mutableFloatStateOf(0f) }
+    val geometry = remember(lineWidth, density) {
+        with(density) { SeekGeometry(lineWidth, strokeWidth / 2, ThumbGap.toPx(), ThumbWidth.toPx()) }
+    }
     val seekLabel = stringResource(R.string.player_seek)
     Column {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(SeekTouchHeight)
+                .onSizeChanged { lineWidth = it.width.toFloat() }
                 .testTag(PlayerTags.Seek)
                 .semantics {
                     // A screen reader reads the position and moves it with the volume keys or the adjust gesture. The value counts whole seconds.
@@ -540,12 +549,12 @@ private fun SeekBar(
                 }
                 .drawWithContent {
                     drawContent()
-                    // The handle of the Expressive slider: a rounded bar at the end of the played part.
+                    // The handle of the Expressive slider: a rounded bar in the centre of the gap.
                     val width = thumbWidth.value.toPx()
                     val height = ThumbHeight.toPx()
                     drawRoundRect(
                         color = thumbColor,
-                        topLeft = Offset(share() * size.width - width / 2, (size.height - height) / 2),
+                        topLeft = Offset(geometry.handleCentre(share()) - width / 2, (size.height - height) / 2),
                         size = Size(width, height),
                         cornerRadius = CornerRadius(width / 2),
                     )
@@ -569,8 +578,14 @@ private fun SeekBar(
             contentAlignment = Alignment.Center,
         ) {
             LinearWavyProgressIndicator(
-                progress = share,
-                modifier = Modifier.fillMaxWidth(),
+                progress = { geometry.indicatorProgress(share()) },
+                // The indicator makes its own gap smaller near the start of the line, so the gap of the handle is cut out of the drawing.
+                modifier = Modifier.fillMaxWidth().drawWithContent {
+                    val at = share()
+                    clipRect(left = geometry.gapStart(at), right = geometry.gapEnd(at), clipOp = ClipOp.Difference) {
+                        this@drawWithContent.drawContent()
+                    }
+                },
                 stroke = stroke,
                 trackStroke = stroke,
                 gapSize = ThumbGap,
