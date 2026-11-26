@@ -128,6 +128,10 @@ public:
     QHash<QString, QByteArray> songFiles;
     /// The original file of a song.
     QByteArray fileOf(const QString &id) const;
+    /// The size of the file that a song has when "songFiles" has no entry. The default file is padded with zero bytes up to this size. 0 keeps the small file.
+    qint64 defaultSongFileBytes = 0;
+    /// The rate of the original files in bytes each second. 0 sends a file at once. It lets a test stop a transfer in the middle.
+    int fileBytesPerSecond = 0;
     /// The file that a song has when "songFiles" has no entry. It is a small valid MP3 stream. The size depends on the id.
     static QByteArray defaultSongFile(const QString &id);
     /// The file that a transcode gives: the first part of the original. The part is larger for a higher bit rate.

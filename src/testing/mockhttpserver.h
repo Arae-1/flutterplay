@@ -34,7 +34,7 @@ struct MockResponse {
     /// The answer has no "Content-Length". The body goes out in chunks ("Transfer-Encoding: chunked"), like the stream of a
     /// server that transcodes. The answer is not seekable.
     bool unsized = false;
-    /// For an unsized answer: the rate of the body in bytes each second. 0 sends the whole body at once.
+    /// The rate of the body in bytes each second. 0 sends the whole body at once. A sized answer keeps its "Content-Length".
     int bytesPerSecond = 0;
     /// The server sends only this many bytes of the body and then closes the connection. A sized answer keeps the "Content-Length" of
     /// the whole body. An unsized answer ends without the last chunk. So the client sees a transfer that stopped too soon. -1 sends all.
@@ -79,6 +79,8 @@ private:
     void acceptConnection();
     void readFrom(QTcpSocket *socket, QByteArray *buffer);
     /// Send an unsized answer in chunks at the rate of the response. The socket closes at the end.
+    /// Send the head and then the body at a fixed rate. The socket closes at the end.
+    static void sendSlowly(QTcpSocket *socket, const QByteArray &head, const QByteArray &body, int bytesPerSecond);
     static void sendUnsized(QTcpSocket *socket, const MockResponse &response);
     static bool parseRequest(const QByteArray &buffer, MockRequest *request);
 

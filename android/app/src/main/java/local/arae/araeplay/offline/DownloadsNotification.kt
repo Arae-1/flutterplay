@@ -65,7 +65,8 @@ object DownloadsNotification {
         val intent = PendingIntent.getBroadcast(
             context,
             0,
-            Intent(name).setPackage(context.packageName),
+            // An explicit intent: the receiver has no intent filter, so an intent with an action only never reaches it.
+            Intent(context, DownloadsActionReceiver::class.java).setAction(name),
             PendingIntent.FLAG_IMMUTABLE,
         )
         return Notification.Action.Builder(null, context.getString(label), intent).build()

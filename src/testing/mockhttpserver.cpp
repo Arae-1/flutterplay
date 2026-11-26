@@ -201,7 +201,21 @@ void MockHttpServer::readFrom(QTcpSocket *socket, QByteArray *buffer)
         reply += header.first + ": " + header.second + "\r\n";
     }
     reply += "\r\n";
-    reply += response.cutBodyAfter >= 0 ? response.body.left(response.cutBodyAfter) : response.body;
+    const QByteArray body = response.cutBodyAfter >= 0 ? response.body.left(response.cutBodyAfter) : response.body;
+    if (response.bytesPerSecond > 0) {
+        const auto start = [reply, body, rate = response.bytesPerSecond, socket = QPointer<QTcpSocket>(socket)]() {
+            if (socket) {
+                sendSlowly(socket, reply, body, rate);
+            }
+        };
+        if (response.delayMs > 0) {
+            QTimer::singleShot(response.delayMs, socket, start);
+        } else {
+            start();
+        }
+        return;
+    }
+    reply += body;
     const auto send = [reply, socket = QPointer<QTcpSocket>(socket)]() {
         if (socket) {
             socket->write(reply);
@@ -213,6 +227,27 @@ void MockHttpServer::readFrom(QTcpSocket *socket, QByteArray *buffer)
     } else {
         send();
     }
+}
+
+void MockHttpServer::sendSlowly(QTcpSocket *socket, const QByteArray &head, const QByteArray &body, int bytesPerSecond)
+{
+    socket->write(head);
+    // A slice is the data of 50 ms. The timer belongs to the socket, so a closed connection ends it.
+    constexpr int sliceMs = 50;
+    const qsizetype sliceBytes = std::max<qsizetype>(1, static_cast<qsizetype>(bytesPerSecond) * sliceMs / 1000);
+    auto sent = std::make_shared<qsizetype>(0);
+    auto *timer = new QTimer(socket);
+    timer->setTimerType(Qt::PreciseTimer);
+    connect(timer, &QTimer::timeout, timer, [socket, timer, body, sliceBytes, sent]() {
+        const QByteArray slice = body.mid(*sent, sliceBytes);
+        *sent += slice.size();
+        socket->write(slice);
+        if (*sent >= body.size()) {
+            timer->stop();
+            socket->disconnectFromHost();
+        }
+    });
+    timer->start(sliceMs);
 }
 
 void MockHttpServer::sendUnsized(QTcpSocket *socket, const MockResponse &response)

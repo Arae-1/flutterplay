@@ -61,8 +61,11 @@ class OfflineJobService : JobService() {
         Log.i(TAG, "The system stopped the download job, reason ${params.stopReason}")
         scope?.cancel()
         scope = null
-        val downloads = (application as AraeplayApplication).core.downloads.value
-        // The system tries again when files still wait and the user did not pause.
+        val app = application as AraeplayApplication
+        val downloads = app.core.downloads.value
+        // The retry of the system does not start (see OfflineJobScheduler), so the app schedules a new job when it is visible.
+        app.offlineJobs.jobStopped()
+        // The system keeps its retry when files still wait and the user did not pause. It is the way back when the app is not visible.
         return downloads != null && jobStep(downloads) == JobStep.Continue && downloads.stopReason != StopReasonView.USER_PAUSED
     }
 

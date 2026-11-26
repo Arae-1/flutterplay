@@ -72,6 +72,10 @@ class AraeplayApplication : Application(), SingletonImageLoader.Factory {
     lateinit var networkMeter: NetworkMeter
         private set
 
+    /** Schedules the download job. The job service tells it when the system stopped the job. */
+    lateinit var offlineJobs: OfflineJobScheduler
+        private set
+
     /** The maximum bit rate and the format that apply now: the set of the settings for the network that is active. */
     lateinit var streamQuality: StateFlow<StreamQuality>
         private set
@@ -171,7 +175,7 @@ class AraeplayApplication : Application(), SingletonImageLoader.Factory {
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
             override fun onActivityDestroyed(activity: Activity) = Unit
         })
-        OfflineJobScheduler(this, scope, core.downloads, visibleState, combine(settingsFlow.map { it.downloadWifiOnly }, downloadNow) { wifiOnly, now -> wifiOnly && !now })
+        offlineJobs = OfflineJobScheduler(this, scope, core.downloads, visibleState, combine(settingsFlow.map { it.downloadWifiOnly }, downloadNow) { wifiOnly, now -> wifiOnly && !now })
     }
 
     /** Let the downloads use the metered network once, with the setting "Download only on Wi-Fi" unchanged (OFFLINE_DESIGN.md, section 9.3). */

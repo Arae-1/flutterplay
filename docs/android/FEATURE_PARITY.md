@@ -245,7 +245,7 @@ download and offline UI, scrobble UI, radio, and bookmarks. A row with such a fe
 The order is by value for a phone player. Items that version 1 excludes are marked with an asterisk.
 
 1. (Done) Playlist management on the detail screen: rename, delete, remove a song, reorder, public switch.
-2. Offline downloads and offline mode*. This is the largest feature of a phone player (travel, no network). The core has most of it. The UniFFI calls are done (offline O3). The Wi-Fi-only rule, the job, the notification, the pin controls, and the screens are done (O4 to O6). The tests of the stops of the job remain (O7).
+2. Offline downloads and offline mode*. This is the largest feature of a phone player (travel, no network). The core has most of it. The UniFFI calls are done (offline O3). The Wi-Fi-only rule, the job, the notification, the pin controls, and the screens are done (O4 to O6). The tests of the stops of the job are done (O7).
 3. Lyrics*. The core fetches and parses synced lyrics. It needs UniFFI calls and a screen in the player.
 4. ReplayGain*. The core has the logic. It needs UniFFI calls and a Media3 volume path.
 5. Artist page: image, biography, similar artists. The core has `artist_info`. It needs UniFFI calls and a header.

@@ -147,7 +147,14 @@ QByteArray FakeNavidrome::defaultSongFile(const QString &id)
 QByteArray FakeNavidrome::fileOf(const QString &id) const
 {
     const auto found = songFiles.constFind(id);
-    return found != songFiles.cend() ? *found : defaultSongFile(id);
+    if (found != songFiles.cend()) {
+        return *found;
+    }
+    QByteArray file = defaultSongFile(id);
+    if (defaultSongFileBytes > file.size()) {
+        file.append(QByteArray(defaultSongFileBytes - file.size(), '\0'));
+    }
+    return file;
 }
 
 QByteArray FakeNavidrome::transcodeOf(const QByteArray &original, int bitRateKbps)
@@ -717,6 +724,8 @@ QJsonObject FakeNavidrome::controlStateJson() const
             {QStringLiteral("songId"), call.songId},
             {QStringLiteral("format"), call.format},
             {QStringLiteral("maxBitRate"), call.maxBitRate},
+            {QStringLiteral("range"), call.range},
+            {QStringLiteral("status"), call.status},
         });
     }
 
@@ -856,6 +865,18 @@ MockResponse FakeNavidrome::handleControl(const MockRequest &request)
         if (body.contains(QStringLiteral("removedSongs"))) {
             const QStringList list = toStringList(body.value(QStringLiteral("removedSongs")).toArray());
             removedSongs = QSet<QString>(list.cbegin(), list.cend());
+        }
+        if (body.contains(QStringLiteral("serveSongFiles"))) {
+            serveSongFiles = body.value(QStringLiteral("serveSongFiles")).toBool();
+        }
+        if (body.contains(QStringLiteral("rangeSupported"))) {
+            rangeSupported = body.value(QStringLiteral("rangeSupported")).toBool();
+        }
+        if (body.contains(QStringLiteral("songFileBytes"))) {
+            defaultSongFileBytes = body.value(QStringLiteral("songFileBytes")).toInteger();
+        }
+        if (body.contains(QStringLiteral("fileBytesPerSecond"))) {
+            fileBytesPerSecond = body.value(QStringLiteral("fileBytesPerSecond")).toInt();
         }
         if (body.contains(QStringLiteral("latencyMs"))) {
             latencyMs = body.value(QStringLiteral("latencyMs")).toInt();
@@ -1248,6 +1269,7 @@ MockResponse FakeNavidrome::handleSongStream(const MockRequest &request)
     MockResponse response;
     response.contentType = transcode ? contentTypeOf(call.format.isEmpty() ? QStringLiteral("mp3") : call.format) : contentTypeOf(suffix);
     response.body = body;
+    response.bytesPerSecond = transcode ? 0 : fileBytesPerSecond;
     if (const auto cut = streamCuts.constFind(id); cut != streamCuts.cend()) {
         response.cutBodyAfter = cut->bytes;
         if (cut->once) {

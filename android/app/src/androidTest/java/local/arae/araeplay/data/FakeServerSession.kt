@@ -68,6 +68,7 @@ object FakeServerSession {
              "artistInfoAvailable":true,"songLyricsExtension":true,"removedSongs":[],"latencyMs":0,"missingSongs":0,
              "maxAlbumPageSize":500,"starredIds":[],"ratings":{},
              "playQueue":{"ids":[],"current":0,"position":0,"changed":"","changedBy":""},
+             "serveSongFiles":false,"rangeSupported":true,"songFileBytes":0,"fileBytesPerSecond":0,
              "clearScrobbles":true,"clearStreamCalls":true,"clearAnnotationCalls":true,"clearPlayCounts":true}
             """.trimIndent(),
         )
@@ -119,15 +120,15 @@ object FakeServerSession {
     /** Make the fake server refuse one endpoint of the Subsonic API (for example `updatePlaylist`). An empty name ends it. */
     fun failEndpoint(endpoint: String) = control(JSONObject().put("failingEndpoint", endpoint).toString())
 
-    /** A "stream" request of the fake server. [format] is empty for a request without a format. [maxBitRate] is 0 for a request without a limit. */
-    data class StreamCall(val songId: String, val format: String, val maxBitRate: Int)
+    /** A "stream" request of the fake server. [format] is empty for a request without a format. [maxBitRate] is 0 for a request without a limit. [range] is the header "Range" ("" without one). [status] is the HTTP status of the answer. */
+    data class StreamCall(val songId: String, val format: String, val maxBitRate: Int, val range: String = "", val status: Int = 0)
 
     /** The "stream" requests of the fake server, in order. */
     fun streamCalls(): List<StreamCall> {
         val calls = JSONObject(stateText()).getJSONArray("streamCalls")
         return List(calls.length()) {
             val call = calls.getJSONObject(it)
-            StreamCall(call.getString("songId"), call.getString("format"), call.getInt("maxBitRate"))
+            StreamCall(call.getString("songId"), call.getString("format"), call.getInt("maxBitRate"), call.optString("range"), call.optInt("status"))
         }
     }
 
