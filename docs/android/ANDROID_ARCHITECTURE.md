@@ -723,6 +723,18 @@ Never build on the laptop. Use `/home/nova/araeplay-build-lxc/remote-build-cat.s
     (`/work/gw.sh` is the helper on the builder. It sets `ANDROID_HOME`, `ANDROID_NDK_HOME`, and `GRADLE_USER_HOME`, and writes `/work/logs/<name>.log`.)
 - Release shrinking (R8): see section 5.3 and the file `android/app/proguard-rules.pro`.
 
+### App icon
+
+- The source is `android/icon-source/araeplay-icon.svg` (a circle with a radial gradient, a faint ellipse, and the butterfly in two paths).
+  The other design files stay outside the repository.
+- Run `tools/mobile/make-icon-resources.py` after you change the SVG. It writes `drawable/ic_launcher_background.xml`,
+  `drawable/ic_launcher_foreground.xml`, `drawable/ic_notification.xml`, and `mipmap-anydpi/ic_launcher.xml`. Do not edit these files by hand.
+- The layers are 108 dp. The circle of the SVG is the 72 dp area that the launcher mask shows. The butterfly is inside the 66 dp safe zone.
+  The background has a solid base so that the area outside the circle is never transparent.
+- The monochrome layer for themed icons is the foreground drawable (the system reads only its alpha).
+  `minSdk` 36 needs no bitmap fallback and no `roundIcon` (Android developer documentation, "Adaptive icons").
+- The small icon of the media notification is `ic_notification` (the butterfly, white, 24 dp).
+
 ## 11. Target devices and GrapheneOS
 
 - Devices: Pixel 10 Pro and Pixel 6 Pro. Both have an arm64 CPU. Both run GrapheneOS. Check the Android version of each with

@@ -52,7 +52,7 @@ class PlaybackService : MediaSessionService() {
             DefaultMediaNotificationProvider.Builder(this)
                 .setChannelName(R.string.notification_channel_playback)
                 .build()
-                .also { it.setSmallIcon(R.drawable.ic_music_note) },
+                .also { it.setSmallIcon(R.drawable.ic_notification) },
         )
         app.playbackSessionToken = newSession.platformToken
         setListener(StartListener())
