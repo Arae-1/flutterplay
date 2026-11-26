@@ -70,6 +70,23 @@
     <string name="action_play">Play</string>
     <string name="action_play_options">Play options</string>
     <string name="action_shuffle">Shuffle</string>
+    <string name="dl_channel_name">Downloads</string>
+    <string name="dl_progress">Downloading %1$d of %2$d</string>
+    <plurals name="dl_paused">
+        <item quantity="one">Paused: %d song waits</item>
+        <item quantity="other">Paused: %d songs wait</item>
+    </plurals>
+    <string name="dl_pause">Pause</string>
+    <string name="dl_resume">Resume</string>
+    <string name="dl_problem_disk_full">The disk is full.</string>
+    <string name="dl_problem_no_storage">The offline folder is not available.</string>
+    <string name="dl_problem_write">The files cannot be written to the offline folder.</string>
+    <string name="pin_action">Available offline</string>
+    <string name="pin_off">Not available offline</string>
+    <string name="pin_ready">Available offline</string>
+    <string name="pin_downloading">Downloading</string>
+    <string name="pin_waiting">Waits for the download</string>
+    <string name="pin_failed">The download failed</string>
     <string name="action_favourite">Favourite</string>
     <string name="see_all">See all</string>
     <string name="title_albums">Albums</string>
@@ -168,6 +185,7 @@
     <string name="notice_pin_not_found">%1$s cannot be made available offline. The server does not have it any more.</string>
     <string name="notice_pin_refused">%1$s cannot be made available offline. The server refused the request.</string>
     <string name="notice_pin_storage">%1$s cannot be made available offline. The app cannot save it.</string>
+    <string name="notice_pin_over_limit">%1$s cannot be made available offline. The download limit is reached.</string>
     <plurals name="notice_redownload_queued">
         <item quantity="one">%d song is queued for a new download.</item>
         <item quantity="other">%d songs are queued for a new download.</item>

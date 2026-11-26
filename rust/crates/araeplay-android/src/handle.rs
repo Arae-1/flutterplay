@@ -464,6 +464,19 @@ impl CoreHandle {
         self.core.send(Command::ResumeDownloads);
     }
 
+    /// Allow the downloads to use the network, or hold them (the stop reason `Metered`). The app sends the result of its rule
+    /// "Download only on Wi-Fi" at each start and at each change of the network or of the setting. It is separate from the offline mode.
+    /// A file in transfer stops, keeps its partial file, and goes on with a range request when the downloads run again.
+    pub fn set_download_network_allowed(&self, allowed: bool) {
+        self.core.send(Command::SetDownloadNetworkAllowed(allowed));
+    }
+
+    /// Set the most bytes that the downloaded files of all pins can hold. 0 means no limit. A pin that would go over the limit
+    /// sends the notice `PinFailed` with the reason `OverLimit`. The limit never deletes files. The app sends it at each start.
+    pub fn set_download_limit(&self, bytes: i64) {
+        self.core.send(Command::SetDownloadLimit(bytes));
+    }
+
     /// Try the files again that failed.
     pub fn retry_failed_downloads(&self) {
         self.core.send(Command::RetryFailedDownloads);

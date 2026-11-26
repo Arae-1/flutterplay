@@ -150,6 +150,9 @@ pub enum PinError {
     ServerError,
     #[error("database error")]
     Database,
+    /// The new songs do not fit in the download limit (`OfflineManager::set_limit_bytes`).
+    #[error("over the limit")]
+    OverLimit,
 }
 
 /// Reason why moving the offline storage folder failed or did not start.

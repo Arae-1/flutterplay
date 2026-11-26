@@ -2857,6 +2857,16 @@ impl Actor {
                     downloads.downloader().retry_failed();
                 }
             }
+            Command::SetDownloadNetworkAllowed(allowed) => {
+                if let Some(downloads) = &self.downloads {
+                    downloads.downloader().set_network_allowed(allowed);
+                }
+            }
+            Command::SetDownloadLimit(bytes) => {
+                if let Some(downloads) = &self.downloads {
+                    downloads.set_limit_bytes(bytes);
+                }
+            }
             Command::SetOfflineMode(manual) => {
                 if let Some(offline) = &self.offline {
                     // The offline mode refuses the manual mode while the device is in a group: the state stays as it is.

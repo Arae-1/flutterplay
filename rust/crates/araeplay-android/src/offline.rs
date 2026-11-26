@@ -78,6 +78,8 @@ pub enum StopReasonView {
     UserPaused,
     DiskFull,
     WriteError,
+    /// The network rule of the app holds the downloads ("Download only on Wi-Fi" on a metered network).
+    Metered,
 }
 
 impl From<StopReason> for StopReasonView {
@@ -91,6 +93,7 @@ impl From<StopReason> for StopReasonView {
             StopReason::UserPaused => Self::UserPaused,
             StopReason::DiskFull => Self::DiskFull,
             StopReason::WriteError => Self::WriteError,
+            StopReason::Metered => Self::Metered,
         }
     }
 }
@@ -233,6 +236,8 @@ pub enum PinFailReason {
     Storage,
     /// The session ended before the pin started.
     NoServer,
+    /// The new songs do not fit in the download limit.
+    OverLimit,
 }
 
 impl PinFailReason {
@@ -245,6 +250,7 @@ impl PinFailReason {
             PinError::NotFound => Some(Self::NotFound),
             PinError::ServerError => Some(Self::ServerRefused),
             PinError::Database => Some(Self::Storage),
+            PinError::OverLimit => Some(Self::OverLimit),
         }
     }
 }
@@ -385,6 +391,10 @@ mod tests {
         assert_eq!(
             PinFailReason::of(PinError::NoServer),
             Some(PinFailReason::NoServer)
+        );
+        assert_eq!(
+            PinFailReason::of(PinError::OverLimit),
+            Some(PinFailReason::OverLimit)
         );
     }
 }

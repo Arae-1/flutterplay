@@ -35,8 +35,11 @@ object FakeServerSession {
 
     val serverUrl: String? get() = InstrumentationRegistry.getArguments().getString("serverUrl")
 
+    val app: AraeplayApplication
+        get() = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as AraeplayApplication
+
     val core: CoreSession
-        get() = (InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as AraeplayApplication).core
+        get() = app.core
 
     /** The folder `filesDir` of the app. The core keeps its data below it. */
     fun filesDir(): java.io.File = InstrumentationRegistry.getInstrumentation().targetContext.filesDir

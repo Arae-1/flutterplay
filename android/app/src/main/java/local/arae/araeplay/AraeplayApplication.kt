@@ -11,7 +11,14 @@ import coil3.disk.directory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import android.app.Activity
+import android.os.Bundle
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
@@ -25,6 +32,9 @@ import local.arae.araeplay.data.KeystoreSecretStore
 import local.arae.araeplay.data.SettingsRepository
 import local.arae.araeplay.data.StreamQuality
 import local.arae.araeplay.data.activeStreamQuality
+import local.arae.araeplay.data.downloadNetworkAllowed
+import local.arae.araeplay.offline.DownloadsNotification
+import local.arae.araeplay.offline.OfflineJobScheduler
 import local.arae.araeplay.data.toCore
 import local.arae.araeplay.network.NetworkMeter
 import local.arae.araeplay.network.createHttpClient
@@ -63,6 +73,9 @@ class AraeplayApplication : Application(), SingletonImageLoader.Factory {
     /** The maximum bit rate and the format that apply now: the set of the settings for the network that is active. */
     lateinit var streamQuality: StateFlow<StreamQuality>
         private set
+
+    /** True while an activity of the app is visible. The system allows a download job to start only then. */
+    private val visibleState = MutableStateFlow(false)
 
     /** The settings of the app (DataStore). The core keeps the server profile and the playback state. */
     lateinit var settings: SettingsRepository
@@ -109,6 +122,38 @@ class AraeplayApplication : Application(), SingletonImageLoader.Factory {
         streamQuality = activeStreamQuality(settings.settings.filterNotNull(), networkMeter.metered)
             .onEach { core.library.setStreamQuality(it.maxBitRate, it.format.toCore()) }
             .stateIn(scope, SharingStarted.Eagerly, StreamQuality())
+        startOffline(scope)
+    }
+
+    /**
+     * Sends the offline settings at each start (OFFLINE_DESIGN.md, section 14): the default folder, chosen, so the core never asks for a folder.
+     * Then it sends the network rule and the limit of the downloads at each change, and starts the job of the downloads.
+     * The quality comes from the settings in milestone O6.
+     */
+    private fun startOffline(scope: CoroutineScope) {
+        core.library.setOfflineSettings("", "original", true)
+        DownloadsNotification.createChannel(this)
+        val settingsFlow = settings.settings.filterNotNull()
+        scope.launch {
+            combine(settingsFlow.map { it.downloadWifiOnly }, networkMeter.metered) { wifiOnly, metered -> downloadNetworkAllowed(wifiOnly, metered) }
+                .distinctUntilChanged()
+                .collect { core.library.setDownloadNetworkAllowed(it) }
+        }
+        scope.launch {
+            settingsFlow.map { it.downloadLimitGib }.distinctUntilChanged()
+                .collect { core.library.setDownloadLimit(it.toLong() * BYTES_PER_MIB * MIB_PER_GIB) }
+        }
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            private var started = 0
+            override fun onActivityStarted(activity: Activity) { visibleState.value = ++started > 0 }
+            override fun onActivityStopped(activity: Activity) { visibleState.value = --started > 0 }
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        })
+        OfflineJobScheduler(this, scope, core.downloads, visibleState, settingsFlow.map { it.downloadWifiOnly })
     }
 
     /** The covers go through [httpClient], so the rule for plain HTTP applies to them. The cache has covers only. */
@@ -120,5 +165,6 @@ class AraeplayApplication : Application(), SingletonImageLoader.Factory {
 
     private companion object {
         const val BYTES_PER_MIB = 1024L * 1024L
+        const val MIB_PER_GIB = 1024L
     }
 }

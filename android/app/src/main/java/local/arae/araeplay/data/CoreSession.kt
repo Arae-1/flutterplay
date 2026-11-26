@@ -2,7 +2,16 @@
 package local.arae.araeplay.data
 
 import android.os.SystemClock
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import local.arae.araeplay.core.PinRow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -94,6 +103,26 @@ class CoreSession(paths: AppPaths, secrets: ForeignSecretStore, audio: ForeignAu
 
     // The flows come first: the core can call onUpdate while `start` runs.
     private val handle = CoreHandle.start(paths, secrets, audio, this)
+
+    private val pinRows = MutableStateFlow<List<PinRow>>(emptyList())
+
+    /**
+     * The pins, sorted by name. The list reads again when the pins or the counts of the files change (not for each byte that loads),
+     * and when the session changes (a sign out removes the pins).
+     */
+    val pins: StateFlow<List<PinRow>> = pinRows.asStateFlow()
+
+    init {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        scope.launch {
+            combine(
+                downloadsState.filterNotNull().map { listOf(it.revision, it.queued, it.downloading, it.ready, it.failed, it.waitingForRetry) },
+                sessionState.map { it?.phase },
+            ) { counts, phase -> counts to phase }
+                .distinctUntilChanged()
+                .collect { pinRows.value = runCatching { handle.pins() }.getOrDefault(emptyList()) }
+        }
+    }
 
     /** The library queries of the core: lists as pages, details, search, and the cover addresses. */
     val library: CoreHandle get() = handle

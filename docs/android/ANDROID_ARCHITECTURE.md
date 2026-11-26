@@ -204,6 +204,10 @@ Follow RUST_PLAN.md section 4.2. Short form:
   so it stays out of `updates`. `NoticeView` has `PinFailed { kind, id, reason }` and the three `Redownload*` cases. `SessionView.pending_writes` is the count of the writes that wait for the server.
   The module `offline.rs` holds the slim views. The core does not export `ConfirmFolder` and the move of the folder: the app sets the folder at each start. A sign out (`ForgetServer`) deletes the downloaded files of the profile.
   An async call of the core that needs tokio shall enter the runtime of the core (`Core::on_runtime`). The tests of the crate that read the handle poll the calls with `test_support::block_on` (no tokio on the thread), as Kotlin does.
+- Decided at offline O4 (see OFFLINE_DESIGN.md, sections 9.2 and 9.3): `CoreHandle` has `set_download_network_allowed` and `set_download_limit`. `AraeplayApplication.startOffline` sends the default folder (chosen), the network rule
+  (`downloadNetworkAllowed(wifiOnly, metered)` from the setting and `NetworkMeter`), and the limit at each start and at each change. `CoreSession.pins` is the list of the pins. It reads again when the revision or the counts of the files change.
+  The package `offline` has `OfflineJobService` (a user-initiated data transfer job: the notification with the progress of the run, "Pause", and "Resume"), `OfflineJobScheduler` (schedules the job while files wait and an activity is visible),
+  `DownloadsNotification` (channel "downloads", low importance), and `DownloadsActionReceiver`. The rules of the job and of the pin states are pure functions in `data/OfflineRules.kt` (JVM tests). `PinToggle` is the toggle of the album and the playlist screens.
 - Kotlin: `CoreSession` implements `UpdateListener`. It holds the state in a `StateFlow` (`session`) and sends every update to a `SharedFlow` (`updates`).
   A screen that needs each change (the sign-in screen waits for the end of the connect attempt) collects `updates`, because a `StateFlow` can skip a short state.
 

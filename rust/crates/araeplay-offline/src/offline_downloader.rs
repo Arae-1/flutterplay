@@ -77,6 +77,8 @@ pub enum StopReason {
     UserPaused,
     DiskFull,
     WriteError,
+    /// The network is not allowed for the downloads (the Wi-Fi only rule of the Android app). The desktop app never sets it.
+    Metered,
 }
 
 /// Transfer phase of an active or waiting file download.
@@ -173,6 +175,7 @@ struct Inner {
     started: bool,
     user_paused: bool,
     allowed: bool,
+    network_allowed: bool,
     moving: bool,
     problem: StopReason,
     last_reported: StopReason,
@@ -259,6 +262,7 @@ impl OfflineDownloader {
                 started: false,
                 user_paused: false,
                 allowed: true,
+                network_allowed: true,
                 moving: false,
                 problem: StopReason::None,
                 last_reported: StopReason::None,
@@ -570,6 +574,9 @@ impl OfflineDownloader {
         if inner.user_paused {
             return StopReason::UserPaused;
         }
+        if !inner.network_allowed {
+            return StopReason::Metered;
+        }
         inner.problem
     }
 
@@ -620,6 +627,25 @@ impl OfflineDownloader {
             inner.allowed = allowed;
         }
         self.update_running();
+    }
+
+    /// Allow or disallow network transfers for the network rule of the app (the Wi-Fi only rule). The gate of the offline mode
+    /// (`set_allowed`) is separate: transfers run only when both gates are open. The offline mode and a pause of the user win over
+    /// this gate in `stop_reason`. A file in transfer stops, as for any other reason, and keeps its `.part` file.
+    pub fn set_network_allowed(self: &Arc<Self>, allowed: bool) {
+        {
+            let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            inner.network_allowed = allowed;
+        }
+        self.update_running();
+    }
+
+    /// Return `true` when the network rule of the app allows transfers.
+    pub fn is_network_allowed(&self) -> bool {
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .network_allowed
     }
 
     /// Return `true` when network transfers are allowed.

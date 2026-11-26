@@ -826,3 +826,80 @@ async fn the_overview_and_the_signals_follow_the_work() {
     assert_eq!(s.downloader.overview().active_bytes_done, 0);
     assert!(s.downloader.active_files().is_empty());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_network_gate_and_the_offline_gate_hold_the_downloads_in_all_four_combinations() {
+    // (offline mode allows, network rule allows, the reason that shows). The offline mode wins over the network rule.
+    let cases = [
+        (true, true, StopReason::None),
+        (false, true, StopReason::NotAllowed),
+        (true, false, StopReason::Metered),
+        (false, false, StopReason::NotAllowed),
+    ];
+    for (allowed, network_allowed, reason) in cases {
+        let s = Setup::new(2, 1).await;
+        s.downloader.set_allowed(allowed);
+        s.downloader.set_network_allowed(network_allowed);
+        s.f.pin_album(&Fixture::song_ids(2));
+        s.downloader.start();
+        assert_eq!(s.downloader.stop_reason(), reason);
+        assert_eq!(s.downloader.is_running(), reason == StopReason::None);
+        if reason == StopReason::None {
+            assert!(wait_sync(|| s.downloader.is_idle()).await);
+            assert_eq!(s.downloader.overview().ready, 2);
+        } else {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert_eq!(s.f.server.stream_calls().len(), 0, "{reason:?}");
+            // Opening one gate is not enough when the other is closed.
+            s.downloader.set_allowed(true);
+            s.downloader.set_network_allowed(true);
+            assert!(wait_sync(|| s.downloader.is_idle()).await);
+            assert_eq!(s.downloader.overview().ready, 2);
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pause_of_the_user_wins_over_the_network_gate_and_the_gate_stays_closed_after_the_resume()
+{
+    let s = Setup::new(2, 1).await;
+    s.downloader.set_network_allowed(false);
+    s.downloader.pause();
+    assert_eq!(s.downloader.stop_reason(), StopReason::UserPaused);
+    s.downloader.resume();
+    assert_eq!(s.downloader.stop_reason(), StopReason::Metered);
+    assert!(!s.downloader.is_network_allowed());
+    s.downloader.set_network_allowed(true);
+    assert_eq!(s.downloader.stop_reason(), StopReason::None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_in_transfer_when_the_network_gate_closes_stops_and_the_next_files_wait() {
+    let s = Setup::new(6, 1).await;
+    s.f.server.state.lock().unwrap().latency_ms = 60;
+    s.f.pin_album(&Fixture::song_ids(6));
+    s.downloader.start();
+    assert!(wait_sync(|| !s.downloader.active_files().is_empty()).await);
+
+    s.downloader.set_network_allowed(false);
+    assert_eq!(s.downloader.stop_reason(), StopReason::Metered);
+    assert!(s.downloader.active_files().is_empty());
+    assert!(
+        wait_sync(|| s
+            .f
+            .offline(|store| store.file_counts().unwrap())
+            .downloading
+            == 0)
+        .await
+    );
+    // The stopped files are queued again. None of them failed.
+    assert_eq!(s.f.offline(|store| store.file_counts().unwrap()).failed, 0);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let calls = s.f.server.stream_calls().len();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(s.f.server.stream_calls().len(), calls, "no new request");
+
+    s.downloader.set_network_allowed(true);
+    assert!(wait_sync(|| s.downloader.is_idle()).await);
+    assert_eq!(s.downloader.overview().ready, 6);
+}

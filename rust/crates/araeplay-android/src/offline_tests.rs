@@ -400,3 +400,53 @@ fn the_folder_stays_over_a_sign_out_and_the_sign_out_deletes_the_files() {
     fixture.wait_for_album(&album.id, song_ids.len());
     assert!(song_files(&fixture.offline_folder()) >= song_ids.len());
 }
+
+/// The network rule holds the downloads (stop reason `Metered`). A pin that does not fit the download limit gives the message
+/// `PinFailed` with the reason `OverLimit`, and the pin goes on when the limit is off (offline O4).
+#[test]
+fn the_network_rule_holds_the_downloads_and_the_limit_refuses_a_pin() {
+    let fixture = Fixture::start(FakeServerOptions {
+        stream_seconds: 2,
+        ..FakeServerOptions::default()
+    });
+    let album = fixture.albums(1).remove(0);
+    let song_ids = fixture.song_ids(&album.id);
+
+    fixture.handle.set_download_limit(1);
+    fixture.handle.pin(PinKindView::Album, album.id.clone());
+    wait_for("the message of the pin over the limit", || {
+        fixture
+            .collector
+            .notices()
+            .contains(&NoticeView::PinFailed {
+                kind: PinKindView::Album,
+                id: album.id.clone(),
+                reason: PinFailReason::OverLimit,
+            })
+    });
+    assert!(block_on(fixture.handle.pins()).is_empty());
+
+    fixture.handle.set_download_limit(0);
+    fixture.handle.set_download_network_allowed(false);
+    fixture.handle.pin(PinKindView::Album, album.id.clone());
+    wait_for("the hold of the network rule", || {
+        fixture
+            .collector
+            .last_downloads()
+            .is_some_and(|view| view.stop_reason == StopReasonView::Metered)
+    });
+    until_plain("the pin", || async {
+        !fixture.handle.pins().await.is_empty()
+    });
+    assert_eq!(song_files(&fixture.offline_folder()), 0, "held");
+
+    fixture.handle.set_download_network_allowed(true);
+    fixture.wait_for_album(&album.id, song_ids.len());
+    assert_eq!(
+        fixture
+            .collector
+            .last_downloads()
+            .map(|view| view.stop_reason),
+        Some(StopReasonView::None)
+    );
+}

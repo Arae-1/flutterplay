@@ -45,6 +45,7 @@ fun NoticeView.text(resources: Resources, itemName: String = ""): String = when 
             PinFailReason.NOT_FOUND -> R.string.notice_pin_not_found
             PinFailReason.SERVER_REFUSED -> R.string.notice_pin_refused
             PinFailReason.STORAGE -> R.string.notice_pin_storage
+            PinFailReason.OVER_LIMIT -> R.string.notice_pin_over_limit
         },
         if (itemName.isEmpty()) resources.getString(R.string.notice_the_item) else resources.getString(R.string.notice_item_name, itemName),
     )

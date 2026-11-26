@@ -32,6 +32,8 @@ class OfflineCoreTest {
     fun setUp() {
         assumeNotNull(FakeServerSession.serverUrl)
         FakeServerSession.signInAndSync()
+        // The emulator has a mobile network, which is metered. The rule "Download only on Wi-Fi" would hold the downloads.
+        runBlocking { FakeServerSession.app.settings.update { it.copy(downloadWifiOnly = false) }.join() }
         // The app sends the folder at each start. The folder is the default folder of the core: `filesDir/core/offline`.
         core.library.setOfflineSettings("", "original", true)
     }

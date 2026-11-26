@@ -27,6 +27,7 @@ import local.arae.araeplay.R
 import local.arae.araeplay.ui.player.LocalPlaybackActions
 import local.arae.araeplay.ui.common.ListTag
 import local.arae.araeplay.core.ListFilter
+import local.arae.araeplay.core.PinKindView
 import local.arae.araeplay.core.PlaylistRow
 import local.arae.araeplay.core.SongRow
 import local.arae.araeplay.data.CoreSession
@@ -141,6 +142,7 @@ fun PlaylistDetailScreen(
                 ActionRow {
                     PlayListButton(ListFilter(playlistId = model.id))
                     ShuffleListButton(ListFilter(playlistId = model.id))
+                    PinToggle(PinKindView.PLAYLIST, model.id)
                     if (owned) {
                         PlaylistMenu(
                             public = playlist.isPublic,

@@ -24,6 +24,8 @@ class AppSettingsTest {
         assertEquals(3, settings.homeColumns)
         assertEquals(StreamQuality(0, TranscodeFormat.ServerDefault), settings.wifi)
         assertEquals(StreamQuality(0, TranscodeFormat.ServerDefault), settings.mobile)
+        assertEquals(true, settings.downloadWifiOnly)
+        assertEquals(0, settings.downloadLimitGib)
     }
 
     @Test
@@ -43,6 +45,8 @@ class AppSettingsTest {
             mobile = StreamQuality(96, TranscodeFormat.Opus),
             cacheLimitMib = 512,
             notificationAsked = true,
+            downloadWifiOnly = false,
+            downloadLimitGib = 5,
         )
         val preferences = mutablePreferencesOf()
         SettingsKeys.write(preferences, changed)

@@ -52,6 +52,10 @@ data class AppSettings(
     val cacheLimitMib: Int = DEFAULT_CACHE_MIB,
     /** The app asked for the permission to show notifications. */
     val notificationAsked: Boolean = false,
+    /** The downloads wait while the network is metered (OFFLINE_DESIGN.md, section 9.3). The screen for this setting comes in O6. */
+    val downloadWifiOnly: Boolean = true,
+    /** The limit of the downloaded files in GiB. 0 means no limit. The screen for this setting comes in O6. */
+    val downloadLimitGib: Int = 0,
 ) {
     /** The theme of these settings. [cover] is the cover of the playing song, for the colour source "Album art". */
     fun toThemeSettings(cover: CoverPixels?) = ThemeSettings(
@@ -129,6 +133,8 @@ internal object SettingsKeys {
     private val legacyFormat = stringPreferencesKey("transcode_format")
     private val cacheLimit = intPreferencesKey("cache_limit_mib")
     private val notificationAsked = booleanPreferencesKey("notification_asked")
+    private val downloadWifiOnly = booleanPreferencesKey("download_wifi_only")
+    private val downloadLimit = intPreferencesKey("download_limit_gib")
 
     fun read(preferences: Preferences): AppSettings {
         val defaults = AppSettings()
@@ -152,6 +158,8 @@ internal object SettingsKeys {
             mobile = readQuality(preferences, mobileMaxBitRate, mobileFormat),
             cacheLimitMib = preferences[cacheLimit]?.takeIf { it in AppSettings.CACHE_CHOICES_MIB } ?: defaults.cacheLimitMib,
             notificationAsked = preferences[notificationAsked] ?: defaults.notificationAsked,
+            downloadWifiOnly = preferences[downloadWifiOnly] ?: defaults.downloadWifiOnly,
+            downloadLimitGib = preferences[downloadLimit]?.takeIf { it >= 0 } ?: defaults.downloadLimitGib,
         )
     }
 
@@ -177,6 +185,8 @@ internal object SettingsKeys {
         preferences.remove(legacyFormat)
         preferences[cacheLimit] = settings.cacheLimitMib
         preferences[notificationAsked] = settings.notificationAsked
+        preferences[downloadWifiOnly] = settings.downloadWifiOnly
+        preferences[downloadLimit] = settings.downloadLimitGib
     }
 
     /** The quality of a network. A missing value (the file of an older version) comes from the old key for all networks, else it is the default. */

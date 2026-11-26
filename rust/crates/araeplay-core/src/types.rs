@@ -989,6 +989,13 @@ pub enum Command {
     ResumeDownloads,
     /// Try the failed downloads again.
     RetryFailedDownloads,
+    /// Allow the downloads to use the network (`true`), or hold them (`false`, the stop reason `Metered`). The app sends the result of its own
+    /// network rule, for example "Download only on Wi-Fi". It is separate from the offline mode (`SetOfflineMode`) and from the pause of the user.
+    /// The desktop app never sends it, so its downloads always run.
+    SetDownloadNetworkAllowed(bool),
+    /// Set the most bytes that the downloaded files of all pins can hold. 0 means no limit. A pin of songs that would go over the limit
+    /// gives `PinError::OverLimit`. The limit never deletes files. The core does not store it: the app sends it at each start.
+    SetDownloadLimit(i64),
     /// Read the play queue of the server at the start of a session, and put it into the queue.
     SetRestoreQueue(bool),
     /// The seconds between two writes of the queue to the server while a song plays: 5, 10, 15, 30, or 60.

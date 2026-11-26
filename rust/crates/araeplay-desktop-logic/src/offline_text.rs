@@ -69,7 +69,8 @@ pub fn file_error(code: OfflineErrorCode, status: i32) -> Option<OfflineText> {
 /// The text of a pin that failed. None for a pin that is stored and for a busy pin: they need no message.
 pub fn pin_error(error: PinError) -> Option<OfflineText> {
     Some(match error {
-        PinError::None | PinError::Busy => return None,
+        // The desktop app sets no download limit, so it never gets `OverLimit`.
+        PinError::None | PinError::Busy | PinError::OverLimit => return None,
         PinError::NoServer => OfflineText::PinNoServer,
         PinError::Unreachable => OfflineText::PinUnreachable,
         PinError::NotFound => OfflineText::PinNotFound,
@@ -101,7 +102,9 @@ pub fn stop_reason(reason: StopReason) -> Option<OfflineText> {
         | StopReason::NoServer
         | StopReason::Moving
         | StopReason::NotAllowed
-        | StopReason::UserPaused => None,
+        | StopReason::UserPaused
+        // The desktop app never sends `SetDownloadNetworkAllowed`.
+        | StopReason::Metered => None,
     }
 }
 

@@ -121,6 +121,8 @@ struct Inner {
     album_rows_busy: bool,
     settings: OfflineSettings,
     allowed: bool,
+    /// The most bytes that the files of all pins can hold. 0 means no limit.
+    limit_bytes: i64,
     pinning: HashSet<String>,
     syncing: bool,
     run: Option<SyncRun>,
@@ -231,6 +233,7 @@ impl OfflineManager {
                 album_rows_busy: false,
                 settings: OfflineSettings::default(),
                 allowed: true,
+                limit_bytes: 0,
                 pinning: HashSet::new(),
                 syncing: false,
                 run: None,
@@ -431,6 +434,55 @@ impl OfflineManager {
         self.downloader.set_quality(quality);
         self.apply_storage();
         self.downloader.kick();
+    }
+
+    /// Set the download limit in bytes. 0 means no limit. A pin that would go over the limit gets `PinError::OverLimit`.
+    /// The limit never deletes files. It does not change pins that exist.
+    pub fn set_limit_bytes(&self, limit_bytes: i64) {
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .limit_bytes = limit_bytes.max(0);
+    }
+
+    fn limit_bytes(&self) -> i64 {
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .limit_bytes
+    }
+
+    /// True when the songs that no pin needs yet, with the files that the pins hold or still need, are more than `limit` bytes.
+    /// The check uses the sizes of the original files, so it is cautious for a transcoded quality.
+    async fn exceeds_limit(&self, songs: &[Song], limit: i64) -> bool {
+        let library = self
+            .inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .library
+            .clone();
+        let Some(library) = library else {
+            return false;
+        };
+        let sizes: HashMap<String, i64> = songs
+            .iter()
+            .map(|song| (song.id.clone(), song.size.max(0)))
+            .collect();
+        let rx = library.run(move |lib| {
+            let store = OfflineStore::new(lib);
+            let needed = store.needed_songs().unwrap_or_default();
+            let held = store.file_counts().unwrap_or_default();
+            let new_bytes: i64 = sizes
+                .iter()
+                .filter(|(id, _)| !needed.contains_key(*id))
+                .map(|(_, size)| *size)
+                .sum();
+            held.ready_bytes
+                .saturating_add(held.pending_bytes)
+                .saturating_add(new_bytes)
+                > limit
+        });
+        rx.await.unwrap_or(false)
     }
 
     /// Start the downloader.
@@ -1053,23 +1105,31 @@ impl OfflineManager {
                     return;
                 }
             };
-            let songs = container.songs.clone();
-            let mgr_done = Arc::clone(&mgr);
-            mgr.apply_container(container, true, Vec::new(), move |applied| {
-                let ok = applied.ok;
-                let mgr_rows = Arc::clone(&mgr_done);
-                finish(
-                    mgr_done,
-                    if ok {
-                        PinError::None
-                    } else {
-                        PinError::Database
-                    },
-                );
-                if ok {
-                    mgr_rows.request_album_rows(&songs);
+            let limit = mgr.limit_bytes();
+            let runtime = Arc::clone(&mgr.runtime);
+            runtime.spawn(Box::pin(async move {
+                if limit > 0 && mgr.exceeds_limit(&container.songs, limit).await {
+                    finish(mgr, PinError::OverLimit);
+                    return;
                 }
-            });
+                let songs = container.songs.clone();
+                let mgr_done = Arc::clone(&mgr);
+                mgr.apply_container(container, true, Vec::new(), move |applied| {
+                    let ok = applied.ok;
+                    let mgr_rows = Arc::clone(&mgr_done);
+                    finish(
+                        mgr_done,
+                        if ok {
+                            PinError::None
+                        } else {
+                            PinError::Database
+                        },
+                    );
+                    if ok {
+                        mgr_rows.request_album_rows(&songs);
+                    }
+                });
+            }));
         });
     }
 

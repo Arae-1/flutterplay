@@ -1318,3 +1318,61 @@ async fn the_pins_list_and_the_signals_follow_the_pins() {
     assert_eq!(pins[1].kind, PinKind::Playlist);
     assert_eq!(pins[1].song_count, 2);
 }
+
+/// The songs of the fake server say that they have 30 MB each. An album of four songs says 120 MB.
+const SONG_BYTES: i64 = 30_000_000;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pin_that_goes_over_the_download_limit_is_refused_and_leaves_nothing() {
+    let s = Setup::new(true, 4, 2).await;
+    s.manager.set_limit_bytes(3 * SONG_BYTES);
+    assert_eq!(
+        s.pin(PinKind::Album, "al0-0").await.unwrap_err(),
+        PinError::OverLimit
+    );
+    assert!(s.f.offline(|store| store.pins().unwrap()).is_empty());
+    assert!(
+        s.f.offline(|store| store.needed_song_ids().unwrap())
+            .is_empty()
+    );
+    assert_eq!(s.f.server.stream_calls().len(), 0);
+
+    // A limit that holds the album lets the pin through. A limit of 0 means no limit.
+    s.manager.set_limit_bytes(4 * SONG_BYTES);
+    s.pin(PinKind::Album, "al0-0").await.unwrap();
+    assert!(s.wait_idle().await);
+    s.manager.set_limit_bytes(0);
+    s.pin(PinKind::Album, "al0-1").await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_download_limit_counts_a_song_that_two_pins_share_only_once() {
+    let s = Setup::new(true, 4, 2).await;
+    s.manager.set_limit_bytes(4 * SONG_BYTES + SONG_BYTES / 2);
+    s.pin(PinKind::Album, "al0-0").await.unwrap();
+    // The playlist p1 holds songs of the album only. They are needed already, so they add nothing.
+    s.pin(PinKind::Playlist, "p1").await.unwrap();
+    assert_eq!(s.f.offline(|store| store.pins().unwrap()).len(), 2);
+    // A second album adds four songs that no pin needs, and goes over the limit.
+    assert_eq!(
+        s.pin(PinKind::Album, "al0-1").await.unwrap_err(),
+        PinError::OverLimit
+    );
+    assert_eq!(s.f.offline(|store| store.pins().unwrap()).len(), 2);
+    assert!(s.wait_idle().await);
+    assert_eq!(s.playable(), Fixture::song_ids(4));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_download_limit_never_removes_files_that_exist() {
+    let s = Setup::new(true, 4, 2).await;
+    s.pin(PinKind::Album, "al0-0").await.unwrap();
+    assert!(s.wait_idle().await);
+    s.manager.set_limit_bytes(1);
+    assert_eq!(s.playable(), Fixture::song_ids(4));
+    assert_eq!(media_files_under(&s.f.root()).len(), 4);
+    assert_eq!(
+        s.pin(PinKind::Album, "al0-1").await.unwrap_err(),
+        PinError::OverLimit
+    );
+}

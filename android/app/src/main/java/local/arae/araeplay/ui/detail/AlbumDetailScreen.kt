@@ -43,6 +43,7 @@ import local.arae.araeplay.ui.common.ListTag
 import local.arae.araeplay.core.AlbumRow
 import local.arae.araeplay.core.ListFilter
 import local.arae.araeplay.core.MarkKind
+import local.arae.araeplay.core.PinKindView
 import local.arae.araeplay.ui.player.LocalPlaybackActions
 import local.arae.araeplay.ui.player.LocalPlaybackFacts
 import local.arae.araeplay.core.SongRow
@@ -167,6 +168,7 @@ fun AlbumDetailScreen(
                         icon = if (album.starred) R.drawable.ic_favorite else R.drawable.ic_favorite_outline,
                         description = R.string.action_favourite,
                     )
+                    PinToggle(PinKindView.ALBUM, album.id)
                 }
             }
         } else if (model.missing) {

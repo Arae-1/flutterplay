@@ -352,7 +352,7 @@ Reasons (**verified (docs)**: developer.android.com `uidt`, `data-transfer-optio
 - WorkManager has no API for `setUserInitiated` (the `data-transfer-options` page). A WorkManager worker for more than 10 minutes needs a foreground service.
 - The minimum SDK is 36, so UIDT (API 34) needs no fallback.
 - The job holds the constraint "unmetered network" for the Wi-Fi rule (`setRequiredNetwork` with `NET_CAPABILITY_NOT_METERED`, the same capability as `NetworkMeter`).
-- The job can be persisted (`setPersisted`) and the system retries it after a stop that is not caused by low memory.
+- The system retries the job after a stop that is not caused by low memory. **Plan correction (O4):** the job is not persisted. `setPersisted` needs the permission `RECEIVE_BOOT_COMPLETED`, and a job that starts after a restart of the phone, with no visible app, is not what the user asked for. After a restart the app schedules the job again when the user opens it.
 - The `dataSync` limit of hours for apps that target Android 15 or newer: **not verified**. The pages that the author read did not state it. Do not rely on a number.
 
 Facts about stops (**verified (docs)**, `uidt` page):
@@ -367,14 +367,14 @@ Flow:
 
 1. A `DownloadsState` update says that files wait (`overview.queued + overview.downloading > 0`) and the stop reason is `None` or `Metered` (section 9.3).
 2. If the activity is STARTED and no job exists, `OfflineJobScheduler` schedules the job: `JobInfo.Builder(JOB_ID, ComponentName(...))`, `setUserInitiated(true)`,
-   `setRequiredNetwork(...)` (`INTERNET`, and `NOT_METERED` when "Download only on Wi-Fi" is on), `setEstimatedNetworkBytes(pendingBytes, 0)`, `setPersisted(true)`.
+   `setRequiredNetwork(...)` (`INTERNET`, and `NOT_METERED` when "Download only on Wi-Fi" is on), `setEstimatedNetworkBytes(pendingBytes, 0)`.
    `RUN_USER_INITIATED_JOBS` is in the manifest. The service `OfflineJobService` has the permission `BIND_JOB_SERVICE`.
-3. `onStartJob` calls `setNotification(params, ID, notification, JOB_END_NOTIFICATION_POLICY_DETACH)`. It collects the updates of the core and updates the notification at most once each second.
+3. `onStartJob` calls `setNotification(params, ID, notification, JOB_END_NOTIFICATION_POLICY_REMOVE)`. **Plan correction (O4):** the policy is `REMOVE`, so the notification goes with the job (section 4.8: no notification at the end). A problem calls `setNotification` once more with the text of the problem and the policy `DETACH`, and then ends the job. It collects the updates of the core and updates the notification at most once each second.
    It returns `true` (work runs on a coroutine).
-4. The job calls `jobFinished(params, false)` when no file waits, or when the stop reason is `DiskFull`, `WriteError`, `NoStorage`, `UserPaused`, or `NotAllowed` (offline).
+4. The job calls `jobFinished(params, false)` when no file waits, or when the stop reason is `DiskFull`, `WriteError`, `NoStorage` (with the problem notification), `NotAllowed` (offline), `NoServer`, or `Moving`. **Plan correction (O4):** `UserPaused` does not end the job. The notification then shows "Paused: 3 songs wait" with the action "Resume", so one notification has both actions. The stop reason `Metered` keeps the job too: the constraint of the job holds it. The rules are the pure function `jobStep` (`OfflineRules.kt`, JVM test).
    A user action ("Try again", "Resume", "Go online") that makes files wait again schedules a new job from the visible app.
-5. `onStopJob` does nothing except log the stop reason. It returns `true` so that the system retries.
-6. A pin that the core makes from a sync at the start of the app also schedules the job (step 1, the activity is STARTED).
+5. `onStopJob` logs the stop reason and ends the collection. It returns `true` (the system retries) only while files wait and the user did not pause.
+6. A pin that the core makes from a sync at the start of the app also schedules the job (step 1, the activity is STARTED). The scheduling runs on a change of the three values "job wanted", "app visible", and "Wi-Fi only" (`OfflineJobScheduler`). Scheduling again while the job runs would stop it, so the app does not schedule on each count. The app is visible while one activity is started (`ActivityLifecycleCallbacks` in `AraeplayApplication`).
 
 The media playback service keeps the process alive while music plays. The job and the playback service are independent.
 
@@ -391,7 +391,7 @@ The existing gate cannot carry this rule. `set_allowed(!offline)` is the offline
 Change in the core (milestone O4):
 
 - New command `SetDownloadNetworkAllowed(bool)`. The core keeps the value in the downloader.
-- New stop reason `StopReason::Metered`. The effective gate is `allowed AND network_allowed`. When both fail, `NotAllowed` (offline) wins in the display.
+- New stop reason `StopReason::Metered`. The effective gate is `allowed AND network_allowed`. The order of the reasons in `stop_reason` is: `NoServer`, `NoStorage`, `Moving`, `NotAllowed` (offline), `UserPaused`, `Metered`, then a problem. **Decision (O4):** a pause of the user wins over `Metered`, so a user who paused sees "Paused" and, after "Resume", "Waits for Wi-Fi". The desktop app never sends the command, so its texts have no case for `Metered` (a comment says so).
 - `OfflineDownloader::set_network_allowed`, with a test for each of the four combinations.
 
 Change in Android:
@@ -400,7 +400,7 @@ Change in Android:
 - The job constraint (section 9.2) matches the same rule, so the system also stops the job on a metered network.
 - The status row shows "Waits for Wi-Fi" with the action "Download now". The action sends `SetDownloadNetworkAllowed(true)` for the run, until the network changes (a one-time permission for this metered network). The setting stays on.
   This is the only way to download on mobile data without turning the setting off. **Guess**: the user wants it (decision D4).
-- A file that is in transfer when the network becomes metered finishes. The next file waits (**guess**, same as the stream rule: "the song that plays goes on"). The test in O4 shall check what the core does.
+- A file that is in transfer when the network becomes metered finishes. The next file waits (**guess**, same as the stream rule: "the song that plays goes on"). **Verified (test, O4): the guess was wrong.** The core stops a file in transfer when the gate closes, as it does for a pause or the offline mode (`abort_all`: the transfer ends, the `.part` file stays, the file is queued again, none fails). The next files wait. The transfer goes on with a range request when the gate opens (`a_file_in_transfer_when_the_network_gate_closes_stops_and_the_next_files_wait`; the range of a `.part` file is tested by `a_part_file_of_a_stop_goes_on_at_the_next_start`). No special case was added.
 
 ### 9.4 Storage location
 
@@ -591,7 +591,7 @@ Each milestone ends with a commit. All builds and tests run on the remote builde
 | O1 | Redirect policy | Section 10 | `araeplay-offline/tests/redirects.rs` (five cases, http), `araeplay-api/tests/redirects.rs` (two new cases with TLS, and the old cases still pass) |
 | O2 | Local playback | Section 13.1 | Instrumented test `LocalPlaybackTest` (7 cases): a WAV file plays by path; a name with `#`, `?`, `%`, a space, and a non-ASCII letter plays; a seek inside a file; local to local; stream to local; local to stream; a missing file gives the error `IO_FILE_NOT_FOUND` and the next load plays. JVM test `MediaAddressTest` (3 cases) of the path to address rule |
 | O3 | UniFFI surface | Section 12 without O4 items. Update FEATURE_PARITY.md (F2). Free space call | Rust tests in `offline.rs`, `notices.rs`, and `offline_tests.rs` (each command reaches the core; `pins()` rows; `playable_only` in lists and in the song ids of `play_list`; the update cases; `FolderChoiceNeeded` has no message; sign out deletes the files); instrumented `OfflineCoreTest` (2 cases, the bindings and `statvfs` on Android). No Kotlin JVM test: the Kotlin side of O3 only forwards the values |
-| O4 | Core gates and limit | `SetDownloadNetworkAllowed`, `StopReason::Metered`, `SetDownloadLimit`, `PinError::OverLimit` | Rust tests: four gate combinations; a file in transfer when the gate closes; the limit refuses a pin that is too big; the limit counts songs that other pins already hold only once |
+| O4 | Core gates and limit, and the first download in the app | **Re-scoped (plan correction):** the first plan had the core part only. The user asked that O4 ends with a download that works in the app (pin, progress, notification, play with no server). So O4 has the core part (`SetDownloadNetworkAllowed`, `StopReason::Metered`, `SetDownloadLimit`, `PinError::OverLimit`) and a thin vertical slice: the start sequence of section 14 (folder, network rule, limit), the toggle "Available offline" in the album and the playlist screens (with the state and the progress ring), the download job and its notification with "Pause" and "Resume" (the main part of O7), and the settings `downloadWifiOnly` and `downloadLimitGib` without a screen. O5 keeps: menu items, the player row, state icons on rows and tiles, badges, the remove dialog. O6 keeps: the screens and the rows of the settings, "Download now". O7 keeps: the tests of stops and restarts of the job, and the denied permission | Rust tests: four gate combinations (and the pause order); a file in transfer when the gate closes; the limit refuses a pin that is too big; the limit counts songs that other pins already hold only once; the limit deletes nothing; the handle (`Metered`, `OverLimit`). JVM `OfflineRulesTest` (6 cases). Instrumented `DownloadFlowTest` in two phases (`tools/mobile/check-offline-download.sh`): pin on a metered network (the downloads wait), turn the rule off, see the notification, all files come, stop the fake server, play the downloaded song |
 | O5 | Pin UI | Section 4.1 and 4.2: menu items, toggle button, player row, state icons, badges, remove dialog, messages for pin errors | Instrumented UI tests with the fake server: pin an album, the check mark follows at once, the badge shows, a failed pin (error 70) resets the check mark and shows the message; contrast test of the new colour pairs for all schemes (extend `ColorSchemesContrastTest`) |
 | O6 | Downloads screen, settings, offline bar | Sections 4.3 to 4.7, 11 (manual mode, DataStore, auto switch call), offline lists | UI tests: the screen lists pins and removes one; "Download all again" dialog; the settings write the quality and send it to the core; manual offline persists over a restart; the bar shows and "Go online" works; lists in offline mode show ready songs only and "Play" queues only those; disabled controls show the message. Layout test at 412 by 915 dp (the toggle button row, guess of section 4.1) |
 | O7 | Job and notification | Sections 9.2, 9.3, 4.8, 14 | Instrumented tests on the emulator: the job starts by `adb shell cmd jobscheduler run -f`; the notification shows progress and "Pause" works; `cmd jobscheduler timeout` stops and the downloads resume; a kill of the process resumes the `.part` file at the next start; a metered network (`NetworkMeter.forceMetered`) holds the downloads and the job constraint is set; the notification with the permission denied |
@@ -608,7 +608,8 @@ Status of the milestones:
 | O1 | Done. `retry_failed` has no rule for a blocked redirect (section 10, item 4) |
 | O2 | Done. A missing file does not make the queue go on (section 13.1). The 7 cases of `LocalPlaybackTest` fail with the old factory (checked) |
 | O3 | Done. Exports 8 commands, 4 queries, `playable_only`, 2 updates, and 4 notices (section 12). Plan corrections: `ConfirmFolder` and the `OfflineSettings` update are not exported; one path for a failed pin; `pending_writes` is a field of `SessionView`; `ForgetServer` did not delete the files and now does (section 14). A test with a poll without tokio found that `offline_free_bytes` needed `Core::on_runtime` |
-| O4 to O9 | Open |
+| O4 | Done. The first download works from end to end in the app (section 15, row O4). The emulator has a mobile network that the system calls metered, so the test also shows the Wi-Fi rule and the job constraint at work |
+| O5 to O9 | Open |
 
 ## 16. Verified and guess (summary)
 
@@ -628,8 +629,8 @@ Status of the milestones:
 | `DefaultDataSource` file routing, `MediaItem.Builder.setUri(String)`, `ERROR_CODE_IO_FILE_NOT_FOUND` | Verified (docs, sources of Media3 1.11.1) and tested in O2 |
 | `LeastRecentlyUsedCacheEvictor`, `setCustomCacheKey`, `cacheSpace` | Guess. Check in the Media3 1.11.1 sources in O8 |
 | `NetworkMeter` rule for metered networks | Verified (code and docs) |
-| UIDT notification and `POST_NOTIFICATIONS` | Guess (O7) |
-| System retries a UIDT job after a constraint stop | Guess (O7) |
+| UIDT job and its notification with `POST_NOTIFICATIONS` granted | Verified (test O4, emulator). With the permission denied: guess (O7) |
+| The job constraint `NOT_METERED` holds the job on a metered network | Verified (O4, `dumpsys jobscheduler`: the constraint CONNECTIVITY was not satisfied). The retry after a stop: guess (O7) |
 | `statvfs` free space on Android | Verified (test O3, emulator) |
 | Search with `playable_only` | Guess (O6) |
 | Layout of the action row with five buttons | Guess (O5) |
