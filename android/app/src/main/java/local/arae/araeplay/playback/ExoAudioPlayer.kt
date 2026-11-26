@@ -41,6 +41,7 @@ import okhttp3.Call
 class ExoAudioPlayer(
     private val context: Context,
     private val callFactory: () -> Call.Factory,
+    private val audioCache: AudioCache,
     private val onEngineChoice: (playing: Boolean) -> Unit,
 ) : ForeignAudioPlayer {
     private val handler = Handler(Looper.getMainLooper())
@@ -81,7 +82,10 @@ class ExoAudioPlayer(
         lastStream = null
         sink?.streamInfo(codec = "", bitRate = 0, sampleRate = 0, channels = 0)
         sink?.state(EngineStateView.Loading)
-        val items = listOfNotNull(item(request.token, request.url), request.next?.let { item(it.token, it.url) })
+        val items = listOfNotNull(
+            item(request.token, request.url, request.cacheKey),
+            request.next?.let { item(it.token, it.url, it.cacheKey) },
+        )
         player.setMediaItems(items, 0, request.startPositionMs.toLong())
         player.playWhenReady = !request.startPaused
         player.prepare()
@@ -121,8 +125,8 @@ class ExoAudioPlayer(
         when {
             next == null && player.mediaItemCount > index -> player.removeMediaItems(index, player.mediaItemCount)
             next == null -> Unit
-            player.mediaItemCount > index -> player.replaceMediaItem(index, item(next.token, next.url))
-            else -> player.addMediaItem(item(next.token, next.url))
+            player.mediaItemCount > index -> player.replaceMediaItem(index, item(next.token, next.url, next.cacheKey))
+            else -> player.addMediaItem(item(next.token, next.url, next.cacheKey))
         }
     }
 
@@ -132,7 +136,12 @@ class ExoAudioPlayer(
         handler.post(work)
     }
 
-    private fun item(token: ULong, url: String): MediaItem = MediaItem.Builder().setUri(mediaAddress(url)).setMediaId(token.toString()).build()
+    /** [cacheKey] is empty for a stream that the cache shall not hold. The player then sets no custom key (see [AudioCache.wrap]). */
+    private fun item(token: ULong, url: String, cacheKey: String): MediaItem = MediaItem.Builder()
+        .setUri(mediaAddress(url))
+        .setMediaId(token.toString())
+        .setCustomCacheKey(cacheKey.ifEmpty { null })
+        .build()
 
     private fun applySpeed() {
         exo?.playbackParameters = PlaybackParameters(speed, if (pitchCorrection) 1f else speed)
@@ -150,9 +159,11 @@ class ExoAudioPlayer(
     }
 
     private fun createPlayer(): ExoPlayer {
-        // A file from the downloads has no `http` scheme: `DefaultDataSource` reads it from the disk. The streams go to the OkHttp client.
+        // A file from the downloads has no `http` scheme: `DefaultDataSource` reads it from the disk and never asks the cache.
+        // The streams go to the audio cache and then to the OkHttp client. Only a stream with a key from the core is cached.
+        val upstream = audioCache.wrap(OkHttpDataSource.Factory(callFactory()))
         val sources = DefaultMediaSourceFactory(context)
-            .setDataSourceFactory(DefaultDataSource.Factory(context, OkHttpDataSource.Factory(callFactory())))
+            .setDataSourceFactory(DefaultDataSource.Factory(context, upstream))
         val audio = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)

@@ -16,6 +16,8 @@ pub struct NextTrackSpec {
     pub token: u64,
     pub url: String,
     pub replaygain_db: Option<f64>,
+    /// The key of the audio cache for this stream. It is empty when the stream shall not be cached.
+    pub cache_key: String,
 }
 
 /// What the player loads. An empty address stops the player.
@@ -27,6 +29,8 @@ pub struct LoadSpec {
     pub start_position_ms: u64,
     pub replaygain_db: Option<f64>,
     pub next: Option<NextTrackSpec>,
+    /// The key of the audio cache for this stream. It is empty when the stream shall not be cached (a local file, a stream that starts at an offset).
+    pub cache_key: String,
 }
 
 /// The state of the audio engine that Kotlin reports.
@@ -60,6 +64,7 @@ impl From<NextTrack> for NextTrackSpec {
             token: next.token,
             url: next.url,
             replaygain_db: next.replaygain_db,
+            cache_key: next.cache_key,
         }
     }
 }
@@ -73,6 +78,7 @@ impl From<LoadRequest> for LoadSpec {
             start_position_ms: request.start_position_ms,
             replaygain_db: request.replaygain_db,
             next: request.next.map(NextTrackSpec::from),
+            cache_key: request.cache_key,
         }
     }
 }
@@ -212,11 +218,12 @@ mod tests {
         }
         fn load(&self, request: LoadSpec) {
             self.note(format!(
-                "load {} {} {} next={:?}",
+                "load {} {} {} next={:?} key={}",
                 request.token,
                 request.url,
                 request.start_paused,
-                request.next.map(|next| next.token)
+                request.next.map(|next| next.token),
+                request.cache_key
             ));
         }
         fn set_paused(&self, paused: bool) {
@@ -235,7 +242,10 @@ mod tests {
             self.note(format!("volume {volume}"));
         }
         fn set_next(&self, next: Option<NextTrackSpec>) {
-            self.note(format!("next {:?}", next.map(|next| next.token)));
+            self.note(format!(
+                "next {:?}",
+                next.map(|next| (next.token, next.cache_key))
+            ));
         }
         fn can_seek_to(&self, position_ms: u64) -> bool {
             position_ms < 1000
@@ -288,25 +298,34 @@ mod tests {
             token: 7,
             url: "http://example/a".to_owned(),
             start_paused: true,
+            cache_key: "p/a/0-".to_owned(),
             next: Some(NextTrack {
                 token: 8,
                 url: "http://example/b".to_owned(),
                 replaygain_db: None,
+                cache_key: "p/b/0-".to_owned(),
             }),
             ..LoadRequest::default()
         });
         player.set_paused(false);
         player.seek(1500);
+        player.set_next(Some(NextTrack {
+            token: 9,
+            url: "http://example/c".to_owned(),
+            replaygain_db: None,
+            cache_key: "p/c/0-".to_owned(),
+        }));
         player.set_next(None);
         player.stop();
         assert_eq!(
             *fake.calls.lock().expect("lock"),
             vec![
-                "load 7 http://example/a true next=Some(8)",
+                "load 7 http://example/a true next=Some(8) key=p/a/0-",
                 "paused false",
                 "seek 1500",
+                "next Some((9, \"p/c/0-\"))",
                 "next None",
-                "load 0  true next=None",
+                "load 0  true next=None key=",
             ]
         );
         assert!(player.can_seek_to(10));

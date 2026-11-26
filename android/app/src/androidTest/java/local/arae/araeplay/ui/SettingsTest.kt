@@ -25,6 +25,7 @@ import kotlinx.coroutines.withTimeout
 import local.arae.araeplay.AraeplayApplication
 import local.arae.araeplay.MainActivity
 import local.arae.araeplay.core.PhaseView
+import local.arae.araeplay.data.AppSettings
 import local.arae.araeplay.data.ColorSourceKind
 import local.arae.araeplay.data.FakeServerSession
 import local.arae.araeplay.data.StreamQuality
@@ -286,8 +287,24 @@ class SettingsTest {
     fun theCacheShowsItsSizeAndClears() {
         waitUntil { app.coverCache.size > 0L }
         openSettingsPage("Data and storage")
-        click("Clear cache")
+        click("Clear cover cache")
         waitUntil { app.coverCache.size == 0L }
+    }
+
+    @Test
+    fun theAudioCacheRowsChangeTheLimitAndClearTheCache() {
+        // A song that plays stores its bytes in the audio cache.
+        app.audioCache.clear()
+        core.library.playSongs(listOf("s0-0-0"), 0u)
+        waitUntil { app.audioCache.usedBytes > 0L }
+        core.library.queueClear()
+        openSettingsPage("Data and storage")
+        waitUntil { compose.onAllNodes(hasTestTag("audio-cache-used")).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(AppSettings.DEFAULT_AUDIO_CACHE_MIB, settings.audioCacheLimitMib)
+        compose.onNodeWithText("Off").performScrollTo().performClick()
+        waitUntil { settings.audioCacheLimitMib == 0 }
+        clickTag("clear-audio-cache")
+        waitUntil { app.audioCache.usedBytes == 0L && app.audioCache.keys.isEmpty() }
     }
 
     @Test
@@ -305,11 +322,15 @@ class SettingsTest {
     }
 
     @Test
-    fun signOutEndsTheSession() {
+    fun signOutEndsTheSessionAndEmptiesTheAudioCache() {
+        core.library.playSongs(listOf("s0-0-0"), 0u)
+        waitUntil { app.audioCache.usedBytes > 0L }
+        core.library.queueClear()
         openSettingsPage("Server")
         clickTag("sign-out")
         clickDialogTag("sign-out-confirm")
         awaitPhase(PhaseView.NO_SERVER)
+        waitUntil { app.audioCache.usedBytes == 0L && app.audioCache.keys.isEmpty() }
     }
 
     private fun awaitPhase(phase: PhaseView) = runBlocking {

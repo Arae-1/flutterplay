@@ -328,11 +328,14 @@ private fun LabelValueRow(label: String, value: String, tag: String) {
     }
 }
 
-/** Data and storage: the size limit of the cover cache, the size that it uses now, and the button that clears it. */
+/** Data and storage: for the cover cache and for the audio cache, the size limit, the size in use, and the button that clears it. */
 @Composable
 fun DataPage(settings: AppSettings, model: SettingsModel, onBack: () -> Unit) {
     val context = LocalContext.current
-    LaunchedEffect(model) { model.refreshCacheSize() }
+    LaunchedEffect(model) {
+        model.refreshCacheSize()
+        model.refreshAudioCacheSize()
+    }
     SettingsPage(title = stringResource(R.string.settings_data), onBack = onBack) {
         SectionLabel(stringResource(R.string.settings_cache_limit))
         RadioChoices(
@@ -351,6 +354,31 @@ fun DataPage(settings: AppSettings, model: SettingsModel, onBack: () -> Unit) {
         Spacer(Modifier.height(16.dp))
         OutlinedButton(onClick = model::clearCache, shapes = ButtonDefaults.shapes(), modifier = Modifier.padding(horizontal = ScreenMargin).testTag("clear-cache")) {
             Text(stringResource(R.string.settings_clear_cache))
+        }
+        Spacer(Modifier.height(16.dp))
+        SectionLabel(stringResource(R.string.settings_audio_cache_limit))
+        RadioChoices(
+            choices = AppSettings.AUDIO_CACHE_CHOICES_MIB,
+            selected = settings.audioCacheLimitMib,
+            label = { mib ->
+                if (mib == 0) stringResource(R.string.settings_audio_cache_off) else Formatter.formatShortFileSize(context, mib * BYTES_PER_MIB)
+            },
+            onSelect = { mib -> model.change { it.copy(audioCacheLimitMib = mib) } },
+        )
+        SectionLabel(stringResource(R.string.settings_audio_cache_used))
+        Text(
+            text = model.audioCacheBytes?.let { Formatter.formatShortFileSize(context, it) }.orEmpty(),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(horizontal = ScreenMargin).testTag("audio-cache-used"),
+        )
+        Spacer(Modifier.height(16.dp))
+        OutlinedButton(
+            onClick = model::clearAudioCache,
+            shapes = ButtonDefaults.shapes(),
+            modifier = Modifier.padding(horizontal = ScreenMargin).testTag("clear-audio-cache"),
+        ) {
+            Text(stringResource(R.string.settings_clear_audio_cache))
         }
     }
 }

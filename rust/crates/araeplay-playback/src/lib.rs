@@ -33,8 +33,8 @@ pub use play_tracker::{
     CHECK_INTERVAL_MS, PlayTracker, PlayTrackerEvent, SystemTrackerClock, TrackerClock,
 };
 pub use playback_controller::{
-    AudioPlayerDeck, ControllerEvent, ControllerTimerCommand, DeckId, DeckPlayer, EndReason,
-    EngineEvent, LocalFileProvider, MonotonicClock, PlaybackController, SeekUrlProvider,
+    AudioPlayerDeck, CacheKeyProvider, ControllerEvent, ControllerTimerCommand, DeckId, DeckPlayer,
+    EndReason, EngineEvent, LocalFileProvider, MonotonicClock, PlaybackController, SeekUrlProvider,
     StreamUrlProvider, TransportDelegate,
 };
 pub use playback_state::{PlaybackState, derive_playback_state};

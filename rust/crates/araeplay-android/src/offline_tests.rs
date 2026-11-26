@@ -455,3 +455,51 @@ fn the_network_rule_holds_the_downloads_and_the_limit_refuses_a_pin() {
         Some(StopReasonView::None)
     );
 }
+
+/// The load of a stream carries the key of the audio cache: the profile, the song, the limit, and the format. The address holds a new
+/// login salt on each request, so it cannot be the key. A song with a file on the device has no key (OFFLINE_DESIGN.md section 13.2, offline O8).
+#[test]
+fn the_load_of_a_stream_has_the_key_of_the_audio_cache_and_a_local_file_has_none() {
+    let fixture = Fixture::start(FakeServerOptions {
+        stream_seconds: 2,
+        ..FakeServerOptions::default()
+    });
+    let album = fixture.albums(1).remove(0);
+    let song_ids = fixture.song_ids(&album.id);
+    let (first, second) = (song_ids[0].clone(), song_ids[1].clone());
+
+    fixture.handle.play_songs(vec![first.clone()], 0);
+    wait_for("the load of the stream", || {
+        !fixture.player.loads().is_empty()
+    });
+    let load = fixture.player.loads().remove(0);
+    assert!(load.url.starts_with("http"), "a stream");
+    assert!(
+        load.cache_key.ends_with(&format!("/{first}/0-")),
+        "the key {:?}",
+        load.cache_key
+    );
+    assert!(!load.cache_key.starts_with('/'), "a profile id comes first");
+    assert!(!load.cache_key.contains("t="), "no login token in the key");
+
+    // The key follows the quality that the next stream request uses.
+    fixture
+        .handle
+        .set_stream_quality(128, crate::playback::StreamFormatView::Mp3);
+    fixture.handle.play_songs(vec![second.clone()], 0);
+    wait_for("the second load", || fixture.player.loads().len() == 2);
+    let key = fixture.player.loads().remove(1).cache_key;
+    assert!(
+        key.ends_with(&format!("/{second}/128-mp3")),
+        "the key {key:?}"
+    );
+
+    // A song with a file on the device plays from the file with no key.
+    fixture.handle.pin(PinKindView::Album, album.id.clone());
+    fixture.wait_for_album(&album.id, song_ids.len());
+    fixture.handle.play_songs(vec![first], 0);
+    wait_for("the third load", || fixture.player.loads().len() == 3);
+    let load = fixture.player.loads().remove(2);
+    assert!(Path::new(&load.url).is_file(), "a file");
+    assert_eq!(load.cache_key, "");
+}

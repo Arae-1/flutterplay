@@ -50,6 +50,8 @@ data class AppSettings(
     /** The quality of the streams on a metered network (mobile data). */
     val mobile: StreamQuality = StreamQuality(),
     val cacheLimitMib: Int = DEFAULT_CACHE_MIB,
+    /** The limit of the cache for streamed audio in MiB. 0 means no cache. A new limit applies at the next start of the app. */
+    val audioCacheLimitMib: Int = DEFAULT_AUDIO_CACHE_MIB,
     /** The app asked for the permission to show notifications. */
     val notificationAsked: Boolean = false,
     /** The downloads wait while the network is metered (OFFLINE_DESIGN.md, section 9.3). */
@@ -103,6 +105,10 @@ data class AppSettings(
         val CACHE_CHOICES_MIB = listOf(64, 128, 256, 512, 1024)
         const val DEFAULT_CACHE_MIB = 128
 
+        /** The limits of the audio cache in MiB that the user can choose. 0 is no cache. */
+        val AUDIO_CACHE_CHOICES_MIB = listOf(0, 256, 512, 1024, 2048, 5120)
+        const val DEFAULT_AUDIO_CACHE_MIB = 512
+
         /** The maximum bit rates that the user can choose, in kilobits per second. 0 is the original file. */
         val BIT_RATE_CHOICES = listOf(0, 320, 256, 192, 128, 96)
 
@@ -143,6 +149,7 @@ internal object SettingsKeys {
     private val legacyMaxBitRate = intPreferencesKey("max_bit_rate")
     private val legacyFormat = stringPreferencesKey("transcode_format")
     private val cacheLimit = intPreferencesKey("cache_limit_mib")
+    private val audioCacheLimit = intPreferencesKey("audio_cache_limit_mib")
     private val notificationAsked = booleanPreferencesKey("notification_asked")
     private val downloadWifiOnly = booleanPreferencesKey("download_wifi_only")
     private val downloadLimit = intPreferencesKey("download_limit_gib")
@@ -171,6 +178,7 @@ internal object SettingsKeys {
             wifi = readQuality(preferences, wifiMaxBitRate, wifiFormat),
             mobile = readQuality(preferences, mobileMaxBitRate, mobileFormat),
             cacheLimitMib = preferences[cacheLimit]?.takeIf { it in AppSettings.CACHE_CHOICES_MIB } ?: defaults.cacheLimitMib,
+            audioCacheLimitMib = preferences[audioCacheLimit]?.takeIf { it in AppSettings.AUDIO_CACHE_CHOICES_MIB } ?: defaults.audioCacheLimitMib,
             notificationAsked = preferences[notificationAsked] ?: defaults.notificationAsked,
             downloadWifiOnly = preferences[downloadWifiOnly] ?: defaults.downloadWifiOnly,
             downloadLimitGib = preferences[downloadLimit]?.takeIf { it >= 0 } ?: defaults.downloadLimitGib,
@@ -201,6 +209,7 @@ internal object SettingsKeys {
         preferences.remove(legacyMaxBitRate)
         preferences.remove(legacyFormat)
         preferences[cacheLimit] = settings.cacheLimitMib
+        preferences[audioCacheLimit] = settings.audioCacheLimitMib
         preferences[notificationAsked] = settings.notificationAsked
         preferences[downloadWifiOnly] = settings.downloadWifiOnly
         preferences[downloadLimit] = settings.downloadLimitGib

@@ -170,6 +170,47 @@ fn a_song_without_a_local_file_uses_the_address_and_the_next_song_can_be_local()
 }
 
 #[test]
+fn the_cache_key_goes_with_a_plain_stream_and_with_its_next_file_only() {
+    let mut rig = FakeControllerRig::new(false);
+    rig.controller
+        .set_stream_url_provider(Some(Box::new(|song| format!("mem:///{}.wav", song.id))));
+    rig.controller
+        .set_cache_key_provider(Some(Box::new(|song| format!("p/{}/0-", song.id))));
+    rig.controller
+        .set_local_file_provider(Some(Box::new(|song| {
+            if song.id == "b" {
+                "/tmp/b.wav".to_owned()
+            } else {
+                String::new()
+            }
+        })));
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    set_offset_streams(&mut rig, asked, true);
+    rig.controller
+        .mutate_queue(|q| q.append(make_songs(&["long", "a", "b"], 30_000)));
+
+    rig.play_and_load();
+    assert_eq!(rig.primary.loaded_cache_keys(), vec!["p/long/0-"]);
+    assert_eq!(rig.primary.next_track().expect("next").cache_key, "p/a/0-");
+
+    // A stream that starts at an offset holds other bytes. It has no key.
+    rig.controller.seek(20_500);
+    rig.pump();
+    rig.finish_active_load();
+    assert_eq!(rig.primary.loaded_cache_keys(), vec!["p/long/0-", ""]);
+
+    // A local file has no key, whether it is the next file or the file that plays.
+    rig.controller.play_index(1);
+    rig.pump();
+    rig.finish_active_load();
+    assert_eq!(rig.primary.next_track().expect("next").cache_key, "");
+    rig.controller.play_index(2);
+    rig.pump();
+    rig.finish_active_load();
+    assert_eq!(rig.primary.loaded_cache_keys().last().expect("a load"), "");
+}
+
+#[test]
 fn a_seek_in_a_local_file_seeks_in_the_file_and_asks_no_offset_stream() {
     let mut rig = FakeControllerRig::new(false);
     let asked = Arc::new(Mutex::new(Vec::new()));

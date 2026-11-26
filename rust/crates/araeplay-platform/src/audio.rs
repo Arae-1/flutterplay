@@ -20,6 +20,8 @@ pub struct NextTrack {
     pub token: u64,
     pub url: String,
     pub replaygain_db: Option<f64>,
+    /// The key of the audio cache for this stream. See `LoadRequest::cache_key`.
+    pub cache_key: String,
 }
 
 /// Parameters for loading a track into the audio player.
@@ -31,6 +33,11 @@ pub struct LoadRequest {
     pub start_position_ms: u64,
     pub replaygain_db: Option<f64>,
     pub next: Option<NextTrack>,
+    /// The key under which a player that has an audio cache stores the bytes of this stream.
+    /// The address of a stream holds a new login salt on each request, so it cannot be the key.
+    /// The key is empty when the player shall not cache the stream: a local file, a stream that
+    /// starts at an offset, a radio station, or a stream of a group.
+    pub cache_key: String,
 }
 
 /// A media position paired with the platform clock reading at the same instant.

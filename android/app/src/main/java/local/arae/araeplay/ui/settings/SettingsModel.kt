@@ -19,6 +19,10 @@ class SettingsModel(private val app: AraeplayApplication) : ViewModel() {
     var cacheBytes: Long? by mutableStateOf(null)
         private set
 
+    /** The size of the audio cache in bytes. `null` until it is read. */
+    var audioCacheBytes: Long? by mutableStateOf(null)
+        private set
+
     /** Change the settings. The new values show in every screen as soon as DataStore has saved them. */
     fun change(transform: (AppSettings) -> AppSettings) {
         app.settings.update(transform)
@@ -29,6 +33,18 @@ class SettingsModel(private val app: AraeplayApplication) : ViewModel() {
 
     fun refreshCacheSize() {
         viewModelScope.launch { cacheBytes = withContext(Dispatchers.IO) { app.coverCache.size } }
+    }
+
+    fun refreshAudioCacheSize() {
+        viewModelScope.launch { audioCacheBytes = withContext(Dispatchers.IO) { app.audioCache.usedBytes } }
+    }
+
+    /** Delete the songs of the audio cache. A song that plays from the cache goes on: the player has its bytes or reads them again from the server. */
+    fun clearAudioCache() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { app.audioCache.clear() }
+            refreshAudioCacheSize()
+        }
     }
 
     /** Delete the covers of the disk cache and of the memory cache. The core has no call for its own cache. */
@@ -45,6 +61,6 @@ class SettingsModel(private val app: AraeplayApplication) : ViewModel() {
     /** Remove the confirmation of the plain HTTP address. The core ends the session, and the sign-in screen asks again. */
     fun revokePlainHttp() = app.core.library.revokePlainHttp()
 
-    /** Delete the saved server, the password, and the cache of the core. The sign-in screen shows next. */
-    fun signOut() = app.core.forgetServer()
+    /** Delete the saved server, the password, the cache of the core, and the audio cache. The sign-in screen shows next. */
+    fun signOut() = app.signOut()
 }

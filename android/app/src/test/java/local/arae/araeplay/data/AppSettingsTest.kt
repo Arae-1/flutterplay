@@ -29,6 +29,7 @@ class AppSettingsTest {
         assertEquals(DownloadFormat.Original, settings.downloadFormat)
         assertEquals(192, settings.downloadBitRate)
         assertEquals(false, settings.manualOffline)
+        assertEquals(512, settings.audioCacheLimitMib)
     }
 
     @Test
@@ -47,6 +48,7 @@ class AppSettingsTest {
             wifi = StreamQuality(320, TranscodeFormat.Mp3),
             mobile = StreamQuality(96, TranscodeFormat.Opus),
             cacheLimitMib = 512,
+            audioCacheLimitMib = 0,
             notificationAsked = true,
             downloadWifiOnly = false,
             downloadLimitGib = 5,
@@ -68,6 +70,7 @@ class AppSettingsTest {
             intPreferencesKey("mobile_max_bit_rate") to 100,
             stringPreferencesKey("download_format") to "Flac",
             intPreferencesKey("download_bit_rate") to 100,
+            intPreferencesKey("audio_cache_limit_mib") to 300,
         )
         val settings = SettingsKeys.read(preferences)
         assertEquals(StreamQuality(), settings.wifi)
@@ -75,6 +78,7 @@ class AppSettingsTest {
         assertEquals(ThemeMode.System, settings.themeMode)
         assertEquals(DownloadFormat.Original, settings.downloadFormat)
         assertEquals(192, settings.downloadBitRate)
+        assertEquals(512, settings.audioCacheLimitMib)
         // The unknown name goes. Home is off. The tabs that the text does not name follow in the default order.
         assertEquals(Tab.Home, settings.tabs.first().item)
         assertEquals(false, settings.tabs.first().on)

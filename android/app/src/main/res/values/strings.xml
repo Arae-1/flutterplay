@@ -233,7 +233,7 @@
     <string name="settings_playback">Playback</string>
     <string name="settings_playback_summary">Streaming quality</string>
     <string name="settings_data">Data and storage</string>
-    <string name="settings_data_summary">Cache</string>
+    <string name="settings_data_summary">Covers, audio</string>
     <string name="settings_server">Server</string>
     <string name="settings_server_summary">Address, user</string>
     <string name="settings_about">About</string>
@@ -275,9 +275,13 @@
     <string name="settings_format_mp3">MP3</string>
     <string name="settings_format_opus">Opus</string>
     <string name="settings_format_aac">AAC</string>
-    <string name="settings_cache_limit">Cache size limit</string>
-    <string name="settings_cache_used">In use</string>
-    <string name="settings_clear_cache">Clear cache</string>
+    <string name="settings_cache_limit">Cover cache size limit</string>
+    <string name="settings_cache_used">Cover cache in use</string>
+    <string name="settings_clear_cache">Clear cover cache</string>
+    <string name="settings_audio_cache_limit">Audio cache size limit</string>
+    <string name="settings_audio_cache_off">Off</string>
+    <string name="settings_audio_cache_used">Audio cache in use</string>
+    <string name="settings_clear_audio_cache">Clear audio cache</string>
     <string name="settings_plain_http">Plain HTTP</string>
     <string name="settings_plain_http_confirmed">Confirmed for this address</string>
     <string name="settings_plain_http_remove">Remove confirmation</string>

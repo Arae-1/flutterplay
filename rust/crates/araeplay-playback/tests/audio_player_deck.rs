@@ -113,6 +113,7 @@ fn the_deck_gives_stop_the_next_file_and_the_analysis_to_the_player() {
         token: 2,
         url: "b.flac".to_owned(),
         replaygain_db: None,
+        cache_key: String::new(),
     }));
     assert!(DeckPlayer::has_next(&deck));
     deck.set_next(None);

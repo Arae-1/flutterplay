@@ -200,7 +200,7 @@ download and offline UI, scrobble UI, radio, and bookmarks. A row with such a fe
 | Play a downloaded file (path from the core) | `araeplay-core/stream_urls.rs` (`local_file`), `playback/ExoAudioPlayer.kt` | Done | No UI. Tested with generated files (offline O2). A file exists after a pin (UniFFI calls of O3, screens of O4 and O5). |
 | Redirect rule of downloads (http origins that the user confirmed) | `araeplay-api/reqwest_transport.rs` (`redirect_policy`), `araeplay-offline/reqwest_downloader.rs` | Done | The downloads and the API share one rule (offline O1). No UI. |
 | Download only on Wi-Fi | not on the desktop | Done | Core gate `SetDownloadNetworkAllowed` and `StopReason::Metered`, the setting `downloadWifiOnly` (default on), and the job constraint work (offline O4). The page "Downloads" of Settings has the switch, and the status row has "Download now" (O6). |
-| Cache for streamed audio (not a pin) | not on the desktop | Missing | The Data page limits the cover cache only. ExoPlayer has no audio cache in the app code. |
+| Cache for streamed audio (not a pin) | not on the desktop | Done | `AudioCache` (Media3 `SimpleCache`) in `filesDir/audio-cache`, key `profile/song/limit-format` from the core (`LoadRequest.cache_key`), limit Off to 5 GiB (default 512 MiB), rows on the page "Data and storage", cleared at the sign out (offline O8). |
 
 ## 11. Settings
 

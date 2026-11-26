@@ -206,6 +206,7 @@ impl ControllerInner {
             token: self.upcoming_token,
             url,
             replaygain_db: None,
+            cache_key: String::new(),
         })
     }
 
@@ -247,6 +248,7 @@ impl ControllerInner {
             start_position_ms,
             replaygain_db: None,
             next,
+            cache_key: String::new(),
         };
         Some((Arc::clone(&self.player), req))
     }

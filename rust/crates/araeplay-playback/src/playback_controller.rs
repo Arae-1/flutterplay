@@ -347,6 +347,8 @@ pub type StreamUrlProvider = Box<dyn Fn(&Song) -> String + Send + Sync>;
 pub type LocalFileProvider = Box<dyn Fn(&Song) -> String + Send + Sync>;
 /// Return the offset stream URL that starts at `offset_seconds`. Return an empty string when no URL is available.
 pub type SeekUrlProvider = Box<dyn Fn(&Song, i32) -> String + Send + Sync>;
+/// Return the key of the audio cache for the plain stream of a song. Return an empty string when the player shall not cache the stream.
+pub type CacheKeyProvider = Box<dyn Fn(&Song) -> String + Send + Sync>;
 /// Monotonic clock. It returns milliseconds from a fixed origin.
 pub type MonotonicClock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
@@ -355,6 +357,8 @@ struct StreamStart {
     url: String,
     offset_ms: i64,
     local: bool,
+    /// The key of the audio cache. It is empty for a local file and for a stream that starts at an offset.
+    cache_key: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -403,6 +407,7 @@ pub struct PlaybackController {
     stream_url: Option<StreamUrlProvider>,
     local_file: Option<LocalFileProvider>,
     seek_url: Option<SeekUrlProvider>,
+    cache_key: Option<CacheKeyProvider>,
 
     active: bool,
     want_playing: bool,
@@ -507,6 +512,7 @@ impl PlaybackController {
             stream_url: None,
             local_file: None,
             seek_url: None,
+            cache_key: None,
             active: false,
             want_playing: false,
             position_ms: 0,
@@ -694,6 +700,10 @@ impl PlaybackController {
 
     pub fn set_seek_url_provider(&mut self, provider: Option<SeekUrlProvider>) {
         self.seek_url = provider;
+    }
+
+    pub fn set_cache_key_provider(&mut self, provider: Option<CacheKeyProvider>) {
+        self.cache_key = provider;
     }
 
     /// Ask the providers for the next track address again.
@@ -1530,6 +1540,13 @@ impl PlaybackController {
             .map_or_else(String::new, |provider| provider(song))
     }
 
+    /// The key of the audio cache for the plain stream of a song. The key is empty when no provider is set.
+    fn cache_key_for(&self, song: &Song) -> String {
+        self.cache_key
+            .as_ref()
+            .map_or_else(String::new, |provider| provider(song))
+    }
+
     fn plays_album_in_order(&self, row: usize) -> bool {
         let Some(song) = self.queue.song_at(row) else {
             return false;
@@ -1609,6 +1626,7 @@ impl PlaybackController {
                 url: file,
                 offset_ms: 0,
                 local: true,
+                cache_key: String::new(),
             };
         }
         let Some(stream_provider) = self.stream_url.as_ref() else {
@@ -1624,6 +1642,7 @@ impl PlaybackController {
                     url,
                     offset_ms: i64::from(seconds) * 1000,
                     local: false,
+                    cache_key: String::new(),
                 };
             }
         }
@@ -1631,6 +1650,7 @@ impl PlaybackController {
             url: stream_provider(song),
             offset_ms: 0,
             local: false,
+            cache_key: self.cache_key_for(song),
         }
     }
 
@@ -1656,6 +1676,7 @@ impl PlaybackController {
             start_position_ms: 0,
             replaygain_db: Some(gain_db),
             next: None,
+            cache_key: start.cache_key.clone(),
         });
         self.apply_volumes();
         self.update_loading();
@@ -1888,6 +1909,11 @@ impl PlaybackController {
         } else {
             String::new()
         };
+        let cache_key = if file.is_empty() && !url.is_empty() {
+            self.cache_key_for(&target.song)
+        } else {
+            String::new()
+        };
         let song_id = if url.is_empty() {
             String::new()
         } else {
@@ -1908,6 +1934,7 @@ impl PlaybackController {
                     token,
                     url,
                     replaygain_db: Some(gain_db),
+                    cache_key,
                 }));
             }
         }
@@ -2267,6 +2294,7 @@ impl PlaybackController {
                 start_position_ms: 0,
                 replaygain_db: Some(gain_db),
                 next: None,
+                cache_key: next_start.cache_key,
             });
         }
 

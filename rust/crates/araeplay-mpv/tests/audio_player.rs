@@ -140,6 +140,7 @@ fn a_next_track_gives_track_changed() {
             token: 7,
             url: url.to_owned(),
             replaygain_db: None,
+            cache_key: String::new(),
         }),
         ..request(1, url)
     });
@@ -247,6 +248,7 @@ fn a_next_track_set_after_the_load_gives_track_changed() {
         token: 7,
         url: second.to_str().unwrap().to_owned(),
         replaygain_db: None,
+        cache_key: String::new(),
     }));
     assert!(recorder.wait(|seen| seen.contains(&Seen::Track(7))));
     assert!(recorder.wait(|seen| {
@@ -275,6 +277,7 @@ fn a_next_track_removed_after_the_load_ends_the_playback() {
             token: 7,
             url: second.to_str().unwrap().to_owned(),
             replaygain_db: None,
+            cache_key: String::new(),
         }),
         ..request(1, first.to_str().unwrap())
     });
@@ -466,6 +469,7 @@ fn gapless_next_track_plays_after_prior_pause() {
             token: 7,
             url: second.to_str().unwrap().to_owned(),
             replaygain_db: None,
+            cache_key: String::new(),
         }),
         ..request(1, first.to_str().unwrap())
     });

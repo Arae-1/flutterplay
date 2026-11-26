@@ -156,6 +156,8 @@ impl UpdateStream {
 
 /// What the queries need from the active server.
 pub(crate) struct ServerHandles {
+    /// The id of the server profile. The key of the audio cache holds it.
+    pub profile_id: String,
     pub subsonic: Arc<SubsonicClient>,
     pub library: Arc<LibraryDb>,
     pub offline: Option<Arc<OfflineMode>>,
@@ -269,6 +271,8 @@ impl Core {
         controller.set_seek_url_provider(Some(Box::new(move |song, offset_seconds| {
             provider.seek_url(song, offset_seconds)
         })));
+        let provider = Arc::clone(&shared);
+        controller.set_cache_key_provider(Some(Box::new(move |song| provider.cache_key(song))));
         // The queue keeps all songs. It skips the songs that cannot play now.
         let provider = Arc::clone(&shared);
         controller.mutate_queue(|queue| {
@@ -3638,6 +3642,7 @@ impl Actor {
         self.queue_filler.reset();
         self.bind_writes(&mut server, &library);
         self.shared.set(Some(Arc::new(ServerHandles {
+            profile_id: server.profile.id.clone(),
             subsonic: Arc::clone(&server.subsonic),
             library: Arc::clone(&library),
             offline: self.offline.clone(),

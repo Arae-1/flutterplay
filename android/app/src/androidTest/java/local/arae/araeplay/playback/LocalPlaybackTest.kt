@@ -37,7 +37,7 @@ class LocalPlaybackTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context: Context = instrumentation.targetContext
     private val folder = File(context.filesDir, "local-playback-test")
-    private val audio = ExoAudioPlayer(context, { OkHttpClient() }, onEngineChoice = {})
+    private val audio = ExoAudioPlayer(context, { OkHttpClient() }, AudioCache(context) { 0 }, onEngineChoice = {})
     private val events = Recorder()
 
     private class Recorder : Player.Listener {
@@ -105,7 +105,7 @@ class LocalPlaybackTest {
     fun aFileFollowsAFileWithoutANewLoad() {
         val first = writeWave("one.wav", seconds = 2)
         val second = writeWave("two.wav", seconds = 3)
-        audio.load(spec(1u, first.path, next = NextTrackSpec(2u, second.path, null)))
+        audio.load(spec(1u, first.path, next = NextTrackSpec(2u, second.path, null, "")))
         waitUntil { events.automaticTransitionTo("2") }
         waitUntil { onMain { audio.player().isPlaying && audio.player().currentMediaItem?.mediaId == "2" && audio.player().currentPosition > POSITION_MS } }
         assertEquals(emptyList<Int>(), events.errorCodes())
@@ -115,7 +115,7 @@ class LocalPlaybackTest {
     fun aFileFollowsAStream() {
         assumeNotNull(FakeServerSession.serverUrl)
         val stream = streamAddress("s0-0-0")
-        audio.load(spec(1u, stream, next = NextTrackSpec(2u, writeWave("two.wav", seconds = 3).path, null)))
+        audio.load(spec(1u, stream, next = NextTrackSpec(2u, writeWave("two.wav", seconds = 3).path, null, "")))
         waitUntil { onMain { audio.player().isPlaying && audio.player().duration > 0 } }
         // Move to the end of the stream, so that the file starts after about a second.
         onMain { audio.player().seekTo(audio.player().duration - END_GAP_MS) }
@@ -128,7 +128,7 @@ class LocalPlaybackTest {
     fun aStreamFollowsAFile() {
         assumeNotNull(FakeServerSession.serverUrl)
         val file = writeWave("one.wav", seconds = 2)
-        audio.load(spec(1u, file.path, next = NextTrackSpec(2u, streamAddress("s0-0-0"), null)))
+        audio.load(spec(1u, file.path, next = NextTrackSpec(2u, streamAddress("s0-0-0"), null, "")))
         waitUntil { events.automaticTransitionTo("2") }
         waitUntil { onMain { audio.player().isPlaying && audio.player().currentMediaItem?.mediaId == "2" && audio.player().currentPosition > POSITION_MS } }
         assertEquals(emptyList<Int>(), events.errorCodes())
@@ -150,6 +150,7 @@ class LocalPlaybackTest {
         startPositionMs = 0u,
         replaygainDb = null,
         next = next,
+        cacheKey = "",
     )
 
     /** A stream of the fake server, with the login of its default account. The token is the same kind as the token of the core. */

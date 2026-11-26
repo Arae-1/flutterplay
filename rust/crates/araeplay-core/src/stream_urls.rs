@@ -205,6 +205,27 @@ impl Shared {
             .unwrap_or_default()
     }
 
+    /// Return the key of the audio cache for the plain stream of a song: `profile/song/limit-format`.
+    /// The address of a stream holds a new login salt on each request, so it cannot be the key.
+    /// The limit and the format are part of the key, because the server sends other bytes for each pair.
+    /// Return an empty text when the player shall not cache the stream: a radio station, or a core without a server.
+    pub(crate) fn cache_key(&self, song: &Song) -> String {
+        let Some(server) = self.get().filter(|_| !song.is_radio()) else {
+            return String::new();
+        };
+        let StreamQuality {
+            max_bit_rate,
+            format,
+        } = self.stream_quality();
+        format!(
+            "{}/{}/{}-{}",
+            server.profile_id,
+            song.id,
+            max_bit_rate,
+            format.parameter()
+        )
+    }
+
     /// Return the address of a stream that starts `offset_seconds` into the song. Return an empty text when the song needs no such stream.
     /// A stream that the server sends as it is can seek by bytes. The server transcodes a song when its bit rate is above the limit
     /// or when its file has another format than the chosen format.

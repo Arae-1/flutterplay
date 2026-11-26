@@ -103,6 +103,8 @@ struct FakePlayerInner {
     stream_info: StreamInfo,
     seekable_until_ms: Option<i64>,
     loaded_urls: Vec<String>,
+    /// The cache key of each load, in the order of `loaded_urls` (a gapless next file has no entry).
+    loaded_cache_keys: Vec<String>,
     seek_calls: Vec<u64>,
     failing_urls: HashSet<String>,
     track_durations_ms: HashMap<String, i64>,
@@ -146,6 +148,7 @@ impl FakePlayer {
                 stream_info: StreamInfo::default(),
                 seekable_until_ms: None,
                 loaded_urls: Vec::new(),
+                loaded_cache_keys: Vec::new(),
                 seek_calls: Vec::new(),
                 failing_urls: HashSet::new(),
                 track_durations_ms: HashMap::new(),
@@ -211,6 +214,10 @@ impl FakePlayer {
 
     pub fn loaded_urls(&self) -> Vec<String> {
         self.inner.lock().expect("lock").loaded_urls.clone()
+    }
+
+    pub fn loaded_cache_keys(&self) -> Vec<String> {
+        self.inner.lock().expect("lock").loaded_cache_keys.clone()
     }
 
     pub fn seek_calls(&self) -> Vec<u64> {
@@ -400,6 +407,7 @@ impl AudioPlayer for FakePlayer {
             inner.state = PlaybackState::Loading;
             inner.state_history.push(PlaybackState::Loading);
             inner.stream_info = StreamInfo::default();
+            inner.loaded_cache_keys.push(req.cache_key);
             inner.loaded_urls.push(req.url);
         }
         self.events.state(EngineState::Loading);

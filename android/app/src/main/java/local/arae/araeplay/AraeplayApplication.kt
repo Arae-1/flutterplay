@@ -40,6 +40,7 @@ import local.arae.araeplay.offline.OfflineJobScheduler
 import local.arae.araeplay.data.toCore
 import local.arae.araeplay.network.NetworkMeter
 import local.arae.araeplay.network.createHttpClient
+import local.arae.araeplay.playback.AudioCache
 import local.arae.araeplay.playback.CoreSessionPlayer
 import local.arae.araeplay.playback.ExoAudioPlayer
 import local.arae.araeplay.platform.TlsVerifier
@@ -105,6 +106,18 @@ class AraeplayApplication : Application(), SingletonImageLoader.Factory {
             .build()
     }
 
+    /**
+     * The cache for streamed audio. The limit comes from the settings when the cache is built, at the first stream, so a new limit
+     * applies at the next start of the app (OFFLINE_DESIGN.md, section 13.2).
+     */
+    val audioCache: AudioCache = AudioCache(this) {
+        // The settings file is small. The wait is short, and the cache is built once, on the loader thread of the player.
+        runBlocking { settings.settings.filterNotNull().first().audioCacheLimitMib }
+    }
+
+    /** The scope of the work that belongs to the application and not to a screen. */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     /** The OkHttp client of the app, with the rule for plain HTTP. */
     val httpClient by lazy { createHttpClient(core.requestPolicy) }
 
@@ -121,11 +134,11 @@ class AraeplayApplication : Application(), SingletonImageLoader.Factory {
         audio = ExoAudioPlayer(
             context = this,
             callFactory = { httpClient },
+            audioCache = audioCache,
             onEngineChoice = { playing -> if (playing) core.library.resume() else core.library.pause() },
         )
         core = CoreSession(paths, KeystoreSecretStore(noBackupFilesDir.resolve("secrets")), audio)
         settings = SettingsRepository(this)
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         networkMeter = NetworkMeter(this, scope)
         // The core keeps one limit and one format, and takes both in one call. The app sends the set for the network that is active now, at the start
         // and at each change of the settings or the network. The core applies it to the next stream request, so the song that plays goes on.
@@ -176,6 +189,12 @@ class AraeplayApplication : Application(), SingletonImageLoader.Factory {
             override fun onActivityDestroyed(activity: Activity) = Unit
         })
         offlineJobs = OfflineJobScheduler(this, scope, core.downloads, visibleState, combine(settingsFlow.map { it.downloadWifiOnly }, downloadNow) { wifiOnly, now -> wifiOnly && !now })
+    }
+
+    /** Sign out: the core forgets the server and its downloads, and the audio cache loses its songs (OFFLINE_DESIGN.md, section 14). */
+    fun signOut() {
+        core.forgetServer()
+        scope.launch(Dispatchers.IO) { audioCache.clear() }
     }
 
     /** Let the downloads use the metered network once, with the setting "Download only on Wi-Fi" unchanged (OFFLINE_DESIGN.md, section 9.3). */
