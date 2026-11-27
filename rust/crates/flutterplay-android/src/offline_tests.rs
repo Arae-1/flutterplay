@@ -404,3 +404,42 @@ fn the_load_of_a_stream_has_the_key_of_the_audio_cache_and_a_local_file_has_none
     assert!(Path::new(&load.url).is_file(), "a file");
     assert_eq!(load.cache_key, "");
 }
+
+/// Reporting network loss switches immediately to automatic offline mode, and `set_offline_mode(false)` probes back online.
+#[test]
+fn network_loss_switches_immediately_to_automatic_offline_mode() {
+    let fixture = Fixture::start(FakeServerOptions::default());
+    fixture.handle.set_offline_probe_interval(5_000);
+
+    fixture.handle.report_network_lost();
+    wait_for("automatic offline mode", || {
+        fixture.collector.last_offline().map(|view| view.kind) == Some(OfflineKindView::Automatic)
+    });
+
+    fixture.handle.set_offline_mode(false);
+    wait_for("back online", || {
+        fixture.collector.last_offline().map(|view| view.kind) == Some(OfflineKindView::Online)
+    });
+}
+
+/// Changing the storage directory moves offline files to the new folder.
+#[test]
+fn changing_storage_directory_moves_downloaded_files() {
+    let fixture = Fixture::start(FakeServerOptions {
+        stream_seconds: 2,
+        ..FakeServerOptions::default()
+    });
+    let album = fixture.albums(1).remove(0);
+    let song_ids = fixture.song_ids(&album.id);
+    fixture.handle.pin(PinKindView::Album, album.id.clone());
+    fixture.wait_for_album(&album.id, song_ids.len());
+
+    let new_dir = fixture.offline_folder().parent().unwrap().join("offline_moved");
+    std::fs::create_dir_all(&new_dir).expect("create target dir");
+    fixture
+        .handle
+        .change_storage_directory(new_dir.to_string_lossy().into_owned());
+    wait_for("files moved to new directory", || {
+        song_files(&new_dir) >= song_ids.len()
+    });
+}

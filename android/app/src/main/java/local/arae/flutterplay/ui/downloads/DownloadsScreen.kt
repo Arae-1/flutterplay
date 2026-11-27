@@ -184,7 +184,7 @@ fun DownloadsScreen(
 fun rememberFreeBytes(downloads: DownloadsView?): Long? {
     val core = LocalCore.current
     var free by remember { mutableStateOf<Long?>(null) }
-    LaunchedEffect(downloads?.revision, downloads?.ready) {
+    LaunchedEffect(downloads?.revision, downloads?.ready, downloads?.moving) {
         free = runCatching { core.library.offlineFreeBytes() }.getOrNull()?.takeIf { it >= 0 }
     }
     return free

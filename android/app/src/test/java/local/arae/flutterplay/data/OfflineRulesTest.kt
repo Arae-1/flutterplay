@@ -3,6 +3,7 @@ package local.arae.flutterplay.data
 
 import local.arae.flutterplay.core.ActiveFileView
 import local.arae.flutterplay.core.DownloadsView
+import local.arae.flutterplay.core.MoveProgressView
 import local.arae.flutterplay.core.OfflineKindView
 import local.arae.flutterplay.core.SongOfflineState
 import local.arae.flutterplay.core.PinKindView
@@ -22,7 +23,8 @@ class OfflineRulesTest {
         stop: StopReasonView = StopReasonView.NONE,
     ) = DownloadsView(
         queued = queued, downloading = downloading, ready = ready, failed = failed, waitingForRetry = 0,
-        readyBytes = 0, pendingBytes = 0, activeBytesDone = 0, active = emptyList(), stopReason = stop, paused = false, revision = 0,
+        readyBytes = 0, pendingBytes = 0, activeBytesDone = 0, active = emptyList(), stopReason = stop, paused = false,
+        moving = false, moveProgress = MoveProgressView(0, 0, 0, 0), storageChosen = true, revision = 0,
     )
 
     private fun pin(songs: Int = 4, playable: Int = 0, pending: Int = 0, failed: Int = 0) = PinRow(

@@ -4,8 +4,11 @@
 
 use flutterplay_core::{
     DownloadsState, FileProgress, OfflineKind, OfflineState, PinError, PinKind, StopReason,
+    StoredOfflineSettings,
 };
-use flutterplay_offline::{FileState, NeededSong, OfflinePin};
+use flutterplay_offline::{
+    FileState, MoveProgress, NeededSong, OfflinePin, RootProblem, StorageMoveError,
+};
 
 /// What a pin holds. The names are the same as the ones of the core.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -117,6 +120,100 @@ impl From<&FileProgress> for ActiveFileView {
     }
 }
 
+/// Progress of moving offline files to another storage folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, uniffi::Record)]
+pub struct MoveProgressView {
+    pub files_done: i32,
+    pub files_total: i32,
+    pub bytes_done: i64,
+    pub bytes_total: i64,
+}
+
+impl From<MoveProgress> for MoveProgressView {
+    fn from(p: MoveProgress) -> Self {
+        Self {
+            files_done: p.files_done,
+            files_total: p.files_total,
+            bytes_done: p.bytes_done,
+            bytes_total: p.bytes_total,
+        }
+    }
+}
+
+/// Stored offline settings returned by the core after a folder choice or storage move.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct OfflineSettingsView {
+    pub storage_directory: String,
+    pub quality_key: String,
+    pub storage_chosen: bool,
+}
+
+impl From<&StoredOfflineSettings> for OfflineSettingsView {
+    fn from(s: &StoredOfflineSettings) -> Self {
+        Self {
+            storage_directory: s.storage_directory.clone(),
+            quality_key: s.quality_key.clone(),
+            storage_chosen: s.storage_chosen,
+        }
+    }
+}
+
+/// Problem found when validating a chosen offline storage folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum RootProblemView {
+    None,
+    NotAbsolute,
+    NotADirectory,
+    CannotCreate,
+    NotWritable,
+}
+
+impl From<RootProblem> for RootProblemView {
+    fn from(p: RootProblem) -> Self {
+        match p {
+            RootProblem::None => Self::None,
+            RootProblem::NotAbsolute => Self::NotAbsolute,
+            RootProblem::NotADirectory => Self::NotADirectory,
+            RootProblem::CannotCreate => Self::CannotCreate,
+            RootProblem::NotWritable => Self::NotWritable,
+        }
+    }
+}
+
+/// Reason why moving the offline storage folder failed or did not start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum StorageMoveErrorView {
+    None,
+    NotAbsolute,
+    SameFolder,
+    Nested,
+    NotUsable,
+    CopyFailed,
+    OldNotRemoved,
+}
+
+impl From<StorageMoveError> for StorageMoveErrorView {
+    fn from(e: StorageMoveError) -> Self {
+        match e {
+            StorageMoveError::None => Self::None,
+            StorageMoveError::NotAbsolute => Self::NotAbsolute,
+            StorageMoveError::SameFolder => Self::SameFolder,
+            StorageMoveError::Nested => Self::Nested,
+            StorageMoveError::NotUsable => Self::NotUsable,
+            StorageMoveError::CopyFailed => Self::CopyFailed,
+            StorageMoveError::OldNotRemoved => Self::OldNotRemoved,
+        }
+    }
+}
+
+/// Outcome of a storage folder move.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct StorageMoveFinishedView {
+    pub ok: bool,
+    pub cancelled: bool,
+    pub error: StorageMoveErrorView,
+}
+
 /// The state of the downloads.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct DownloadsView {
@@ -135,6 +232,9 @@ pub struct DownloadsView {
     pub active: Vec<ActiveFileView>,
     pub stop_reason: StopReasonView,
     pub paused: bool,
+    pub moving: bool,
+    pub move_progress: MoveProgressView,
+    pub storage_chosen: bool,
     /// Grows when the pins or the sync change. The pin list reads its rows again.
     pub revision: i64,
 }
@@ -154,6 +254,9 @@ impl From<&DownloadsState> for DownloadsView {
             active: state.active.iter().map(ActiveFileView::from).collect(),
             stop_reason: state.stop_reason.into(),
             paused: state.paused,
+            moving: state.moving,
+            move_progress: state.move_progress.into(),
+            storage_chosen: state.storage_chosen,
             revision: i64::try_from(state.revision).unwrap_or(i64::MAX),
         }
     }
@@ -395,6 +498,33 @@ mod tests {
         assert_eq!(
             PinFailReason::of(PinError::OverLimit),
             Some(PinFailReason::OverLimit)
+        );
+    }
+
+    #[test]
+    fn move_progress_and_error_views_map_cleanly() {
+        let progress = MoveProgressView::from(MoveProgress {
+            files_done: 2,
+            files_total: 5,
+            bytes_done: 1024,
+            bytes_total: 4096,
+        });
+        assert_eq!(progress.files_done, 2);
+        assert_eq!(progress.files_total, 5);
+        assert_eq!(progress.bytes_done, 1024);
+        assert_eq!(progress.bytes_total, 4096);
+
+        assert_eq!(
+            RootProblemView::from(RootProblem::NotWritable),
+            RootProblemView::NotWritable
+        );
+        assert_eq!(
+            StorageMoveErrorView::from(StorageMoveError::SameFolder),
+            StorageMoveErrorView::SameFolder
+        );
+        assert_eq!(
+            StorageMoveErrorView::from(StorageMoveError::Nested),
+            StorageMoveErrorView::Nested
         );
     }
 }

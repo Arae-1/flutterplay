@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
@@ -25,8 +26,10 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import local.arae.flutterplay.core.AppPaths
+import local.arae.flutterplay.core.OfflineKindView
 import local.arae.flutterplay.data.CoreSession
 import local.arae.flutterplay.data.KeystoreSecretStore
 import local.arae.flutterplay.data.SettingsRepository
@@ -113,17 +116,34 @@ class FlutterplayApplication : Application(), SingletonImageLoader.Factory {
     lateinit var settings: SettingsRepository
         private set
 
+    private val coverCacheLock = Any()
+
+    @Volatile
+    private var coverCacheInstance: DiskCache? = null
+
     /**
-     * The disk cache of the covers. The size limit comes from the settings when the cache is built, so a new limit applies at the next
-     * start of the app: the limit of a built cache cannot change (`DiskCache.maxSize` is read only).
+     * The disk cache of the covers. Rebuilt immediately when [AppSettings.cacheLimitMib] changes.
      */
-    val coverCache: DiskCache by lazy {
-        // The settings file is small. The wait is short, and the cache is built once.
-        val limitMib = runBlocking { settings.settings.filterNotNull().first().cacheLimitMib }
+    val coverCache: DiskCache
+        get() = coverCacheInstance ?: synchronized(coverCacheLock) {
+            coverCacheInstance ?: buildCoverCache(
+                runBlocking { settings.settings.filterNotNull().first().cacheLimitMib },
+            ).also { coverCacheInstance = it }
+        }
+
+    private fun buildCoverCache(limitMib: Int): DiskCache =
         DiskCache.Builder()
             .directory(cacheDir.resolve("covers"))
             .maxSizeBytes(limitMib * BYTES_PER_MIB)
             .build()
+
+    @OptIn(coil3.annotation.DelicateCoilApi::class)
+    private fun updateCoverCacheLimit(limitMib: Int) {
+        synchronized(coverCacheLock) {
+            coverCacheInstance?.shutdown()
+            coverCacheInstance = buildCoverCache(limitMib)
+        }
+        SingletonImageLoader.setUnsafe(newImageLoader(this))
     }
 
     /**
@@ -242,11 +262,42 @@ class FlutterplayApplication : Application(), SingletonImageLoader.Factory {
         DownloadsNotification.createChannel(this)
         val settingsFlow = settings.settings.filterNotNull()
         scope.launch {
-            settingsFlow.map { downloadQualityKey(it.downloadFormat, it.downloadBitRate) }.distinctUntilChanged()
-                .collect { core.library.setOfflineSettings("", it, true) }
+            combine(
+                settingsFlow.map { it.offlineStorageDir },
+                settingsFlow.map { downloadQualityKey(it.downloadFormat, it.downloadBitRate) },
+            ) { dir, quality -> dir to quality }
+                .distinctUntilChanged()
+                .collect { (dir, quality) -> core.library.setOfflineSettings(dir, quality, true) }
+        }
+        scope.launch {
+            core.offlineSettings.filterNotNull().collect { updated ->
+                settings.update {
+                    if (it.offlineStorageDir == updated.storageDirectory) it else it.copy(offlineStorageDir = updated.storageDirectory)
+                }
+            }
+        }
+        scope.launch {
+            settingsFlow.map { it.offlineProbeIntervalSeconds }.distinctUntilChanged()
+                .collect { core.library.setOfflineProbeInterval((it.toLong().coerceAtLeast(1L) * 1000L).toULong()) }
+        }
+        scope.launch {
+            settingsFlow.map { it.cacheLimitMib }.distinctUntilChanged().drop(1)
+                .collect { withContext(Dispatchers.IO) { updateCoverCacheLimit(it) } }
+        }
+        scope.launch {
+            settingsFlow.map { it.audioCacheLimitMib }.distinctUntilChanged().drop(1)
+                .collect { withContext(Dispatchers.IO) { audioCache.updateLimit(it) } }
         }
         // The core does not store the manual mode. The value of the start is the saved choice.
         scope.launch { if (settingsFlow.first().manualOffline) core.library.setOfflineMode(true) }
+        // A network loss switches immediately to automatic offline mode (unless already offline or in a group).
+        scope.launch {
+            networkMeter.lost.collect {
+                if (core.offline.value.kind == OfflineKindView.ONLINE && core.group.value?.inGroup != true) {
+                    core.library.reportNetworkLost()
+                }
+            }
+        }
         // A network that returns ends the automatic offline mode at once. A manual choice stays (OFFLINE_DESIGN.md, section 11).
         scope.launch { networkMeter.returned.collect { if (networkEndsOffline(core.offline.value.kind)) core.library.setOfflineMode(false) } }
         scope.launch {

@@ -46,6 +46,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -74,14 +75,21 @@ import androidx.compose.ui.zIndex
 import kotlin.math.roundToInt
 import local.arae.flutterplay.R
 import local.arae.flutterplay.data.Choice
+import local.arae.flutterplay.ui.common.ConfirmDialog
 import local.arae.flutterplay.ui.common.ScreenMargin
 
 /** The test tag of the scrolling column of a settings page. */
 const val SETTINGS_PAGE_TAG = "settings-page"
 
-/** The frame of a settings page: the round back button and the title in one row, and under it the content. */
+/** The frame of a settings page: the round back button, the title, optional reset button, and under it the content. */
 @Composable
-fun SettingsPage(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+fun SettingsPage(
+    title: String,
+    onBack: () -> Unit,
+    onReset: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    var confirmReset by remember { mutableStateOf(false) }
     Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Row(
             modifier = Modifier.fillMaxWidth().height(80.dp).padding(horizontal = 12.dp),
@@ -95,7 +103,16 @@ fun SettingsPage(title: String, onBack: () -> Unit, content: @Composable ColumnS
                 text = title,
                 style = MaterialTheme.typography.headlineMedium,
                 color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
             )
+            if (onReset != null) {
+                TextButton(
+                    onClick = { confirmReset = true },
+                    modifier = Modifier.testTag("settings-reset"),
+                ) {
+                    Text(stringResource(R.string.settings_reset))
+                }
+            }
         }
         Column(
             modifier = Modifier
@@ -107,6 +124,19 @@ fun SettingsPage(title: String, onBack: () -> Unit, content: @Composable ColumnS
                 content()
                 Spacer(Modifier.height(24.dp))
             },
+        )
+    }
+    if (confirmReset && onReset != null) {
+        ConfirmDialog(
+            title = stringResource(R.string.settings_reset_title),
+            text = stringResource(R.string.settings_reset_text),
+            confirmLabel = stringResource(R.string.settings_reset),
+            onConfirm = {
+                confirmReset = false
+                onReset()
+            },
+            onDismiss = { confirmReset = false },
+            confirmModifier = Modifier.testTag("settings-reset-confirm"),
         )
     }
 }

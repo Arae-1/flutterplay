@@ -27,7 +27,10 @@ use crate::library::{
 };
 use crate::lyrics::{LyricsView, request_of};
 use crate::notices::notice_of_update;
-use crate::offline::{DownloadsView, OfflineView, PinKindView, PinRow, SongStateRow};
+use crate::offline::{
+    DownloadsView, OfflineSettingsView, OfflineView, PinKindView, PinRow,
+    SongStateRow, StorageMoveFinishedView,
+};
 use crate::playback::{
     MarkKind, PlayerView, QueueChange, RepeatView, ShuffleStyleView, SleepModeView, SleepView,
     StreamFormatView, StreamView,
@@ -201,6 +204,29 @@ impl CoreHandle {
                         Update::GroupsFound(groups) => {
                             listener.on_update(CoreUpdate::GroupsFound {
                                 groups: groups.iter().map(FoundGroupView::from).collect(),
+                            });
+                        }
+                        Update::OfflineSettings(settings) => {
+                            listener.on_update(CoreUpdate::OfflineSettings {
+                                settings: OfflineSettingsView::from(&settings),
+                            });
+                        }
+                        Update::FolderRejected(problem) => {
+                            listener.on_update(CoreUpdate::FolderRejected {
+                                problem: problem.into(),
+                            });
+                        }
+                        Update::StorageMoveFinished {
+                            ok,
+                            cancelled,
+                            error,
+                        } => {
+                            listener.on_update(CoreUpdate::StorageMoveFinished {
+                                result: StorageMoveFinishedView {
+                                    ok,
+                                    cancelled,
+                                    error: error.into(),
+                                },
                             });
                         }
                         other => {
@@ -721,6 +747,37 @@ impl CoreHandle {
     /// the app stores it and sends it at each start. Leaving probes the server at once, and it also ends the automatic offline mode.
     pub fn set_offline_mode(&self, manual: bool) {
         self.core.send(Command::SetOfflineMode(manual));
+    }
+
+    /// Set the interval between automatic server probes in offline mode, in milliseconds.
+    pub fn set_offline_probe_interval(&self, ms: u64) {
+        self.core.send(Command::SetOfflineProbeInterval(ms));
+    }
+
+    /// Report that the system lost network connectivity so the core switches immediately to automatic offline mode.
+    pub fn report_network_lost(&self) {
+        self.core.send(Command::ReportNetworkLost);
+    }
+
+    /// Confirm the offline storage folder when the core requested a folder choice.
+    pub fn confirm_folder(&self, directory: String) {
+        self.core.send(Command::ConfirmFolder { directory });
+    }
+
+    /// Cancel a pending folder choice.
+    pub fn cancel_folder_choice(&self) {
+        self.core.send(Command::CancelFolderChoice);
+    }
+
+    /// Move the offline files to another storage folder.
+    pub fn change_storage_directory(&self, directory: String) {
+        self.core
+            .send(Command::ChangeStorageDirectory { directory });
+    }
+
+    /// Cancel an in-progress offline storage move.
+    pub fn cancel_storage_move(&self) {
+        self.core.send(Command::CancelStorageMove);
     }
 
     pub fn pause_downloads(&self) {

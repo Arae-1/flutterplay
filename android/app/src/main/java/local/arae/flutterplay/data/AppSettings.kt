@@ -53,10 +53,14 @@ data class AppSettings(
     /** The quality of the streams on a metered network (mobile data). */
     val mobile: StreamQuality = StreamQuality(),
     val cacheLimitMib: Int = DEFAULT_CACHE_MIB,
-    /** The limit of the cache for streamed audio in MiB. 0 means no cache. A new limit applies at the next start of the app. */
+    /** The limit of the cache for streamed audio in MiB. 0 means no cache. */
     val audioCacheLimitMib: Int = DEFAULT_AUDIO_CACHE_MIB,
     /** The app asked for the permission to show notifications. */
     val notificationAsked: Boolean = false,
+    /** The offline storage folder path, or empty for the default internal folder (`filesDir/core/offline`). */
+    val offlineStorageDir: String = "",
+    /** Interval in seconds between automatic server probes in offline mode. */
+    val offlineProbeIntervalSeconds: Int = DEFAULT_OFFLINE_PROBE_INTERVAL_SECONDS,
     /** The downloads wait while the network is metered (OFFLINE_DESIGN.md, section 9.3). */
     val downloadWifiOnly: Boolean = true,
     /** The limit of the downloaded files in GiB. 0 means no limit. */
@@ -114,6 +118,60 @@ data class AppSettings(
         return copy(tabs = tabs.map { if (it.item == tab) it.copy(on = on) else it })
     }
 
+    fun resetAppearance(): AppSettings = AppSettings().let { d ->
+        copy(
+            themeMode = d.themeMode,
+            pureBlack = d.pureBlack,
+            colorSource = d.colorSource,
+            seedArgb = d.seedArgb,
+            showArtistInfo = d.showArtistInfo,
+            showArtistImages = d.showArtistImages,
+        )
+    }
+
+    fun resetBottomBar(): AppSettings = AppSettings().let { d ->
+        copy(tabs = d.tabs, progressFill = d.progressFill)
+    }
+
+    fun resetHomeGrid(): AppSettings = AppSettings().let { d ->
+        copy(homeColumns = d.homeColumns, homeTiles = d.homeTiles, homeSections = d.homeSections)
+    }
+
+    fun resetNowPlaying(): AppSettings = AppSettings().let { d ->
+        copy(chips = d.chips, visualiser = d.visualiser)
+    }
+
+    fun resetPlayback(): AppSettings = AppSettings().let { d ->
+        copy(
+            wifi = d.wifi,
+            mobile = d.mobile,
+            crossfadeSeconds = d.crossfadeSeconds,
+            equalizer = d.equalizer,
+            replayGain = d.replayGain,
+            lookupOnLrclib = d.lookupOnLrclib,
+            scrobbleEnabled = d.scrobbleEnabled,
+            privateMode = d.privateMode,
+            playModes = d.playModes,
+            restoreQueue = d.restoreQueue,
+            queueWriteIntervalSeconds = d.queueWriteIntervalSeconds,
+        )
+    }
+
+    fun resetDownloads(): AppSettings = AppSettings().let { d ->
+        copy(
+            manualOffline = d.manualOffline,
+            offlineProbeIntervalSeconds = d.offlineProbeIntervalSeconds,
+            downloadWifiOnly = d.downloadWifiOnly,
+            downloadFormat = d.downloadFormat,
+            downloadBitRate = d.downloadBitRate,
+            downloadLimitGib = d.downloadLimitGib,
+        )
+    }
+
+    fun resetData(): AppSettings = AppSettings().let { d ->
+        copy(cacheLimitMib = d.cacheLimitMib, audioCacheLimitMib = d.audioCacheLimitMib)
+    }
+
     companion object {
         const val MIN_BAR_TABS = 2
         const val MAX_BAR_TABS = 4
@@ -137,6 +195,10 @@ data class AppSettings(
         /** The intervals in seconds for saving the queue to the server (core: QUEUE_WRITE_INTERVALS). */
         val QUEUE_WRITE_INTERVAL_CHOICES = listOf(5, 10, 15, 30, 60)
         const val DEFAULT_QUEUE_WRITE_INTERVAL_SECONDS = 15
+
+        /** The intervals in seconds between automatic server probes in offline mode. */
+        val OFFLINE_PROBE_INTERVAL_CHOICES = listOf(10, 15, 30, 60, 120, 300)
+        const val DEFAULT_OFFLINE_PROBE_INTERVAL_SECONDS = 30
 
         private val DEFAULT_BAR = listOf(Tab.Home, Tab.Library, Tab.Search, Tab.Queue)
 
@@ -174,6 +236,8 @@ internal object SettingsKeys {
     private val cacheLimit = intPreferencesKey("cache_limit_mib")
     private val audioCacheLimit = intPreferencesKey("audio_cache_limit_mib")
     private val notificationAsked = booleanPreferencesKey("notification_asked")
+    private val offlineStorageDir = stringPreferencesKey("offline_storage_dir")
+    private val offlineProbeIntervalSeconds = intPreferencesKey("offline_probe_interval_seconds")
     private val downloadWifiOnly = booleanPreferencesKey("download_wifi_only")
     private val downloadLimit = intPreferencesKey("download_limit_gib")
     private val downloadFormat = stringPreferencesKey("download_format")
@@ -230,6 +294,10 @@ internal object SettingsKeys {
             cacheLimitMib = preferences[cacheLimit]?.takeIf { it in AppSettings.CACHE_CHOICES_MIB } ?: defaults.cacheLimitMib,
             audioCacheLimitMib = preferences[audioCacheLimit]?.takeIf { it in AppSettings.AUDIO_CACHE_CHOICES_MIB } ?: defaults.audioCacheLimitMib,
             notificationAsked = preferences[notificationAsked] ?: defaults.notificationAsked,
+            offlineStorageDir = preferences[offlineStorageDir] ?: defaults.offlineStorageDir,
+            offlineProbeIntervalSeconds = preferences[offlineProbeIntervalSeconds]
+                ?.takeIf { it in AppSettings.OFFLINE_PROBE_INTERVAL_CHOICES }
+                ?: defaults.offlineProbeIntervalSeconds,
             downloadWifiOnly = preferences[downloadWifiOnly] ?: defaults.downloadWifiOnly,
             downloadLimitGib = preferences[downloadLimit]?.takeIf { it >= 0 } ?: defaults.downloadLimitGib,
             downloadFormat = preferences[downloadFormat].toEnum(defaults.downloadFormat),
@@ -300,6 +368,8 @@ internal object SettingsKeys {
         preferences[cacheLimit] = settings.cacheLimitMib
         preferences[audioCacheLimit] = settings.audioCacheLimitMib
         preferences[notificationAsked] = settings.notificationAsked
+        preferences[offlineStorageDir] = settings.offlineStorageDir
+        preferences[offlineProbeIntervalSeconds] = settings.offlineProbeIntervalSeconds
         preferences[downloadWifiOnly] = settings.downloadWifiOnly
         preferences[downloadLimit] = settings.downloadLimitGib
         preferences[downloadFormat] = settings.downloadFormat.name

@@ -174,7 +174,7 @@ The offline UI, lyrics, and ReplayGain are built since then (the rows say so).
 | Lyrics of pinned songs on the device | `core/lyrics.rs` (local source), `flutterplay-offline` | Done | The downloader stores the lyrics with each pinned song. The core reads them first, also in offline mode (`audio_tests.rs`). |
 | Lookup of lyrics on lrclib.net | `Command::SetLookupOnLrclib`, `core/lrclib.rs` | Done | Settings, Playback, "Look up on lrclib.net" (off by default). `CoreHandle.set_lookup_on_lrclib`. |
 | Cover art | `qml/CoverArt`, `core::Core::cover_art` | Done | `CoreHandle.cover_url`, `ui/common/CoverLoader.kt`. |
-| Cover cache with a size limit and "Clear cache" | `core::Core::cover_art`, cover cache in `AppPaths.cache_dir` | Partial | Settings, Data and storage (`SettingsModel.clearCache`). The limit and the button cover the cover disk cache (`coverCache`) only. The new limit applies at the next start. |
+| Cover cache with a size limit and "Clear cache" | `core::Core::cover_art`, cover cache in `AppPaths.cache_dir` | Done | Settings, Data and storage (`SettingsModel.clearCache`). The limit and the button cover the cover disk cache (`coverCache`) only. A new limit applies immediately. |
 | Colours from the cover art | `qml/Main`, `desktop/dynamic_theme.rs`, `flutterplay-theme` | Done | Colour source "Album art" (`ui/theme/`, `material_palette_from_image`). |
 
 ## 9. Scrobbling and history
@@ -194,20 +194,19 @@ The offline UI, lyrics, and ReplayGain are built since then (the rows say so).
 |---|---|---|---|
 | Pin songs, albums, playlists for offline play | `qml/OfflineMenuItem`, `qml/OfflineAction`, `Command::Pin`, `Unpin`, `flutterplay-offline` | Done | The core makes its own downloader (test O0). UniFFI: `pin`, `unpin`, `pins`, `song_states` (offline O3). The toggle in the album and playlist screens works (O4). The song menu, the player sheet, and the state icons work (O5). The screen "Downloads" lists the pins and removes them (O6). |
 | Downloads popup, progress, retry, pause | `qml/OfflinePopup`, `Command::PauseDownloads`, `ResumeDownloads`, `RetryFailedDownloads` | Done | UniFFI: `pause_downloads`, `resume_downloads`, `retry_failed_downloads`, and the `Downloads` update (offline O3). The notification of the job has the progress, "Pause", and "Resume" (O4). The screen "Downloads" has the status rows, the pause button, "Try again", and "Download now" (O6). |
-| Offline mode (manual and automatic) | `qml/OfflineBar`, `Command::SetOfflineMode`, `SetOfflineProbeInterval` | Done | UniFFI: `set_offline_mode` and the `Offline` update (offline O3). The switch "Work offline" saves the choice in DataStore and the app sends it at each start. The offline bar has "Go online". A network that returns ends the automatic mode only (O6). |
+| Offline mode (manual and automatic) | `qml/OfflineBar`, `Command::SetOfflineMode`, `SetOfflineProbeInterval` | Done | UniFFI: `set_offline_mode`, `set_offline_probe_interval`, `report_network_lost`, and the `Offline` update. The switch "Work offline" saves the choice in DataStore and the app sends it at each start. The reconnect check interval is in Settings, Downloads. Network loss switches to automatic offline mode immediately. A network that returns ends automatic offline mode only. |
 | Queue of writes while offline (stars, ratings, playlists) | `flutterplay-offline/write_queue.rs` | Done | In the core. The count of waiting writes is `SessionView.pending_writes` (offline O3). The offline bar shows it (O6). |
-| Storage folder and move | `qml/OfflineSettingsPage`, `Command::ChangeStorageDirectory`, `ConfirmFolder` | Done (fixed folder) | The app sets the folder `filesDir/core/offline` with `set_offline_settings` at each start. `ConfirmFolder` and the move are not exported (offline O3). A sign out deletes the downloaded files of the profile. |
+| Storage folder and move | `qml/OfflineSettingsPage`, `Command::ChangeStorageDirectory`, `ConfirmFolder` | Done | UniFFI exposes `confirm_folder`, `cancel_folder_choice`, `change_storage_directory`, `cancel_storage_move`, `OfflineSettings`, `FolderRejected`, and `StorageMoveFinished`. Settings, Downloads shows the current folder and lets the user select internal storage, external app storage, or a custom writable folder. A move dialog shows progress and lets the user cancel the move. A sign out deletes the downloaded files of the profile. |
 | Download quality, "download all again" | `Command::SetOfflineSettings`, `RedownloadAll` | Done | UniFFI: `set_offline_settings` and `redownload_all` (offline O3). The page "Downloads" of Settings has the format, the bit rate, and the dialog (O6). |
 | Offline state icons and badges | `qml/OfflineStateIcon`, `qml/OfflineBadge` | Done | Offline O5. |
 | Play a downloaded file (path from the core) | `flutterplay-core/stream_urls.rs` (`local_file`), `playback/ExoAudioPlayer.kt` | Done | No UI. Tested with generated files (offline O2). A file exists after a pin (UniFFI calls of O3, screens of O4 and O5). |
 | Redirect rule of downloads (http origins that the user confirmed) | `flutterplay-api/reqwest_transport.rs` (`redirect_policy`), `flutterplay-offline/reqwest_downloader.rs` | Done | The downloads and the API share one rule (offline O1). No UI. |
 | Download only on Wi-Fi | not on the desktop | Done | Core gate `SetDownloadNetworkAllowed` and `StopReason::Metered`, the setting `downloadWifiOnly` (default on), and the job constraint work (offline O4). The page "Downloads" of Settings has the switch, and the status row has "Download now" (O6). |
-| Cache for streamed audio (not a pin) | not on the desktop | Done | `AudioCache` (Media3 `SimpleCache`) in `filesDir/audio-cache`, key `profile/song/limit-format` from the core (`LoadRequest.cache_key`), limit Off to 5 GiB (default 512 MiB), rows on the page "Data and storage", cleared at the sign out (offline O8). |
+| Cache for streamed audio (not a pin) | not on the desktop | Done | `AudioCache` (Media3 `SimpleCache`) in `filesDir/audio-cache`, key `profile/song/limit-format` from the core (`LoadRequest.cache_key`), limit Off to 5 GiB (default 512 MiB), rows on the page "Data and storage", cleared at the sign out (offline O8). Size limit changes apply immediately (`AudioCache.updateLimit`). |
 
 Offline downloads are complete (offline O9). Still missing or not tested in this area:
 
-- A pin for an artist or a genre (the core has no such pin). The choice of the storage folder (a fixed folder; the core cannot use SAF URIs).
-- A faster switch to offline mode when the system reports the loss of the network. Now the core needs 3 failed requests (OFFLINE_DESIGN.md, section 11).
+- A pin for an artist or a genre (the core has no such pin).
 - Not tested: the button "Stop" of the Task Manager, a kill by low memory other than SIGKILL, a transcoded stream (no length) in the audio cache against a real Navidrome, and the look of the 512 px cover scaled up in the player while offline.
 - Not tested on a phone: everything above ran on the emulator with the fake server. The real server, TalkBack on the new screens, and the pixel check of the colour pairs on the Pixel are for the user.
 - A job for the writes that wait when the process is dead (decision D7: none; the writes go out at the next start).
@@ -229,7 +228,7 @@ Offline downloads are complete (offline O9). Still missing or not tested in this
 | Notify on song change | `qml/PlaybackSettingsPage`, `desktop/notifier.rs` | N/A | The media notification shows the song. |
 | Notify about group events | `qml/PlaybackSettingsPage` | Missing (excluded from version 1) | Group playing is excluded. |
 | Keyboard shortcuts, global shortcuts | `qml/ShortcutsSettingsPage`, `logic/app_shortcuts.rs`, `global_shortcuts.rs` | N/A | A phone has no keyboard shortcuts. Headset keys work through the media session. |
-| Reset settings per page | `reset_general`, `reset_playback`, `reset_audio` | Missing | Low value. |
+| Reset settings per page | `reset_general`, `reset_playback`, `reset_audio` | Done | Per-page reset functions on `AppSettings` and a Reset button with a confirmation dialog on Appearance, Bottom bar, Home grid, Now playing, Playback, Downloads, and Data and storage. |
 | Language | desktop English only | N/A | English only on both. |
 | About: version and licences | `qml/` (about dialog, KAboutData) | Done | Settings, About. |
 | Setting for the core logs or a bug report | `flutterplay-playback/log_redaction.rs` | Missing | The core redacts logs. No UI to share them. |
@@ -284,7 +283,6 @@ Commands (`types.rs` `Command`):
 - Bookmarks: `CreateBookmark`, `BookmarkCurrent`, `DeleteBookmark`, `PlayBookmark`.
 - Radio: `PlayRadio`, `CreateRadioStation`, `UpdateRadioStation`, `DeleteRadioStation`.
 - Playlists: `PlaylistExport`. (The other playlist commands have a UniFFI call. `PlaylistCreate` always sends `public` false.)
-- Offline: `SetOfflineProbeInterval`, `ConfirmFolder`, `CancelFolderChoice`, `ChangeStorageDirectory`, `CancelStorageMove`. (The other offline commands have a UniFFI call since offline O3.)
 - Group: all `Group*` commands.
 
 Queries (`Core` methods in `queries.rs`):
@@ -294,7 +292,7 @@ Queries (`Core` methods in `queries.rs`):
 
 Updates (`Update` in `types.rs`) that `CoreHandle.start` drops (the `_` arm of `notice_of_update`): `Levels`, `Scrobble`, `ReplayGain` (the update that confirms the options; the app sets them itself), `Equalizer`,
 `SleepTimerFinished`, `BookmarksChanged`, `BookmarkFailed`, `RadioStationsChanged`, `RadioStationFailed`, `PlaylistExport`, `GoOnlineFailed`,
-`OfflineSettings`, `FolderRejected`, `StorageMoveFinished`, `PlayOrder`, `Group`, `GroupEvent`, `GroupsFound`, and the other `PlaylistDone` events.
+`PlayOrder`, `Group`, `GroupEvent`, `GroupsFound`, and the other `PlaylistDone` events.
 `PlaylistFailed`, `MarkFailed`, `SimilarSongsFailed`, and `Notice` reach the UI as `CoreUpdate::Notice` and show as a message (`notices.rs`). `PlaylistDone(SongsAdded)` shows "Added ...". The `Notice` codes of missing features give no message.
 
 Platform hooks that Android leaves empty in `Platform` (`CoreHandle.start`): `secondary_player` (crossfade), `group`, `transport`.
@@ -315,6 +313,6 @@ The user set this order for the work after milestone 9:
 4. (Done) Group listening ("Listen together").
 5. (Done) Word-level lyrics.
 6. (Done) Visualiser.
-7. Offline and settings work (selectable storage folder, immediate offline switch on network loss, probe interval setting, per-page reset, immediate cache size limit).
+7. (Done) Offline and settings work (selectable storage folder, immediate offline switch on network loss, probe interval setting, per-page reset, immediate cache size limit).
 8. Internet radio.
 9. Android-specific work (Quick Settings tile, settings backup and restore, core log export, scroll position across process death, `PagedList` page eviction, real-device and real-server checks).

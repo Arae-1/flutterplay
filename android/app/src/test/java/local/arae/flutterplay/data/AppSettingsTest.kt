@@ -203,4 +203,71 @@ class AppSettingsTest {
         assertEquals(30, read.queueWriteIntervalSeconds)
         assertEquals(input.sortOrders, read.sortOrders)
     }
+
+    @Test
+    fun offlineStorageAndProbeIntervalRoundTrip() {
+        val preferences = mutablePreferencesOf()
+        val input = AppSettings(
+            offlineStorageDir = "/storage/emulated/0/Android/data/local.arae.flutterplay/files/offline",
+            offlineProbeIntervalSeconds = 60,
+        )
+        SettingsKeys.write(preferences, input)
+        val read = SettingsKeys.read(preferences)
+        assertEquals(input.offlineStorageDir, read.offlineStorageDir)
+        assertEquals(60, read.offlineProbeIntervalSeconds)
+
+        // Invalid probe interval falls back to default.
+        preferences[intPreferencesKey("offline_probe_interval_seconds")] = 999
+        assertEquals(AppSettings.DEFAULT_OFFLINE_PROBE_INTERVAL_SECONDS, SettingsKeys.read(preferences).offlineProbeIntervalSeconds)
+    }
+
+    @Test
+    fun perPageResetsOnlyResetTheirOwnFields() {
+        val customized = AppSettings(
+            themeMode = ThemeMode.Dark,
+            pureBlack = true,
+            progressFill = false,
+            homeColumns = 4,
+            chips = ChipSettings(format = false),
+            crossfadeSeconds = 5,
+            downloadLimitGib = 20,
+            offlineStorageDir = "/custom/offline",
+            offlineProbeIntervalSeconds = 120,
+            cacheLimitMib = 512,
+            audioCacheLimitMib = 2048,
+        )
+        val defaults = AppSettings()
+
+        val afterAppearance = customized.resetAppearance()
+        assertEquals(defaults.themeMode, afterAppearance.themeMode)
+        assertEquals(defaults.pureBlack, afterAppearance.pureBlack)
+        assertEquals(false, afterAppearance.progressFill)
+
+        val afterBottomBar = customized.resetBottomBar()
+        assertEquals(defaults.progressFill, afterBottomBar.progressFill)
+        assertEquals(ThemeMode.Dark, afterBottomBar.themeMode)
+
+        val afterHomeGrid = customized.resetHomeGrid()
+        assertEquals(defaults.homeColumns, afterHomeGrid.homeColumns)
+        assertEquals(ThemeMode.Dark, afterHomeGrid.themeMode)
+
+        val afterNowPlaying = customized.resetNowPlaying()
+        assertEquals(defaults.chips, afterNowPlaying.chips)
+        assertEquals(5, afterNowPlaying.crossfadeSeconds)
+
+        val afterPlayback = customized.resetPlayback()
+        assertEquals(defaults.crossfadeSeconds, afterPlayback.crossfadeSeconds)
+        assertEquals(20, afterPlayback.downloadLimitGib)
+
+        val afterDownloads = customized.resetDownloads()
+        assertEquals(defaults.downloadLimitGib, afterDownloads.downloadLimitGib)
+        assertEquals(defaults.offlineProbeIntervalSeconds, afterDownloads.offlineProbeIntervalSeconds)
+        assertEquals("/custom/offline", afterDownloads.offlineStorageDir)
+        assertEquals(512, afterDownloads.cacheLimitMib)
+
+        val afterData = customized.resetData()
+        assertEquals(defaults.cacheLimitMib, afterData.cacheLimitMib)
+        assertEquals(defaults.audioCacheLimitMib, afterData.audioCacheLimitMib)
+        assertEquals(20, afterData.downloadLimitGib)
+    }
 }

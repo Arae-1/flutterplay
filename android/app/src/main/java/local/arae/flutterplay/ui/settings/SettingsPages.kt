@@ -3,6 +3,7 @@ package local.arae.flutterplay.ui.settings
 
 import androidx.compose.material3.ButtonDefaults
 import android.text.format.Formatter
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,8 +15,11 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,6 +48,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.requiredHeight
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -61,6 +66,8 @@ import local.arae.flutterplay.data.DOWNLOAD_BIT_RATES
 import local.arae.flutterplay.data.DownloadFormat
 import local.arae.flutterplay.data.StreamQuality
 import local.arae.flutterplay.core.OfflineKindView
+import local.arae.flutterplay.core.RootProblemView
+import local.arae.flutterplay.core.StorageMoveErrorView
 import local.arae.flutterplay.ui.common.DIMMED_ALPHA
 import local.arae.flutterplay.ui.common.LocalCore
 import local.arae.flutterplay.ui.common.rememberOfflineGate
@@ -80,7 +87,7 @@ import local.arae.flutterplay.ui.player.labelRes
 /** Bottom bar: the order of the tabs, the tabs that show in the bar (2 to 4), and the progress fill of the pill. */
 @Composable
 fun BottomBarPage(settings: AppSettings, model: SettingsModel, onBack: () -> Unit) {
-    SettingsPage(title = stringResource(R.string.settings_bottom_bar), onBack = onBack) {
+    SettingsPage(title = stringResource(R.string.settings_bottom_bar), onBack = onBack, onReset = model::resetBottomBar) {
         SectionLabel(stringResource(R.string.settings_tabs))
         OrderedChoices(
             choices = settings.tabs,
@@ -105,7 +112,7 @@ fun BottomBarPage(settings: AppSettings, model: SettingsModel, onBack: () -> Uni
 /** Home grid: the number of columns, the tiles, and the sections. Every change shows on Home at once. */
 @Composable
 fun HomeGridPage(settings: AppSettings, model: SettingsModel, onBack: () -> Unit) {
-    SettingsPage(title = stringResource(R.string.settings_home_grid), onBack = onBack) {
+    SettingsPage(title = stringResource(R.string.settings_home_grid), onBack = onBack, onReset = model::resetHomeGrid) {
         SectionLabel(stringResource(R.string.settings_columns))
         ColumnButtons(selected = settings.homeColumns, onSelect = { count -> model.change { it.copy(homeColumns = count) } })
         SectionLabel(stringResource(R.string.settings_tiles))
@@ -170,7 +177,7 @@ private fun ColumnButtons(selected: Int, onSelect: (Int) -> Unit) {
 fun NowPlayingPage(settings: AppSettings, model: SettingsModel, onBack: () -> Unit) {
     val chips = settings.chips
     val visualiser = settings.visualiser
-    SettingsPage(title = stringResource(R.string.settings_now_playing), onBack = onBack) {
+    SettingsPage(title = stringResource(R.string.settings_now_playing), onBack = onBack, onReset = model::resetNowPlaying) {
         SectionLabel(stringResource(R.string.settings_chips))
         SwitchRow(stringResource(R.string.settings_chip_format), chips.format, { v -> model.change { it.copy(chips = it.chips.copy(format = v)) } })
         SwitchRow(stringResource(R.string.settings_chip_output), chips.output, { v -> model.change { it.copy(chips = it.chips.copy(output = v)) } })
@@ -238,7 +245,7 @@ private fun VisualiserSensitivityRow(sensitivityDb: Float, onChange: (Float) -> 
  */
 @Composable
 fun PlaybackPage(settings: AppSettings, model: SettingsModel, onBack: () -> Unit, onOpenEqualizer: () -> Unit = {}) {
-    SettingsPage(title = stringResource(R.string.settings_playback), onBack = onBack) {
+    SettingsPage(title = stringResource(R.string.settings_playback), onBack = onBack, onReset = model::resetPlayback) {
         SectionLabel(stringResource(R.string.settings_wifi))
         QualityRows(settings.wifi, tag = "wifi") { change -> model.change { it.copy(wifi = change(it.wifi)) } }
         SectionLabel(stringResource(R.string.settings_mobile_data))
@@ -412,10 +419,12 @@ private fun QualityRows(quality: StreamQuality, tag: String, update: ((StreamQua
 /** The test tags of the controls of the page "Downloads". */
 object DownloadSettingsTags {
     const val WorkOffline = "dl-work-offline"
+    const val ProbeInterval = "dl-probe-interval"
     const val WifiOnly = "dl-wifi-only"
     const val Format = "dl-format"
     const val BitRate = "dl-bit-rate"
     const val Again = "dl-again"
+    const val Folder = "dl-folder"
     const val Limit = "dl-limit"
     const val Used = "dl-used"
     const val Free = "dl-free"
@@ -437,7 +446,43 @@ fun DownloadsPage(settings: AppSettings, model: SettingsModel, onBack: () -> Uni
     val gate = rememberOfflineGate()
     val freeBytes = rememberFreeBytes(downloads)
     var askAgain by remember { mutableStateOf(false) }
-    SettingsPage(title = stringResource(R.string.settings_downloads), onBack = onBack) {
+    var chooseFolder by remember { mutableStateOf(false) }
+    val locations = remember(model) { model.storageLocations() }
+    val currentPath = settings.offlineStorageDir.ifEmpty { locations.firstOrNull()?.path.orEmpty() }
+    val currentLabel = locations.firstOrNull { it.path == currentPath }?.label ?: currentPath
+    LaunchedEffect(core) {
+        launch {
+            core.storageMoveFinished.collect { result ->
+                val messageId = when {
+                    result.ok -> R.string.settings_dl_folder_move_ok
+                    result.cancelled -> R.string.settings_dl_folder_move_cancelled
+                    else -> when (result.error) {
+                        StorageMoveErrorView.NONE -> R.string.settings_dl_folder_move_ok
+                        StorageMoveErrorView.NOT_ABSOLUTE -> R.string.settings_dl_folder_error_not_absolute
+                        StorageMoveErrorView.SAME_FOLDER -> R.string.settings_dl_folder_error_same
+                        StorageMoveErrorView.NESTED -> R.string.settings_dl_folder_error_nested
+                        StorageMoveErrorView.NOT_USABLE -> R.string.settings_dl_folder_error_not_usable
+                        StorageMoveErrorView.COPY_FAILED -> R.string.settings_dl_folder_error_copy
+                        StorageMoveErrorView.OLD_NOT_REMOVED -> R.string.settings_dl_folder_error_old
+                    }
+                }
+                core.postMessage(context.getString(messageId))
+            }
+        }
+        launch {
+            core.folderRejected.collect { problem ->
+                val messageId = when (problem) {
+                    RootProblemView.NOT_ABSOLUTE -> R.string.settings_dl_folder_error_not_absolute
+                    RootProblemView.NOT_A_DIRECTORY,
+                    RootProblemView.CANNOT_CREATE,
+                    RootProblemView.NOT_WRITABLE,
+                    RootProblemView.NONE -> R.string.settings_dl_folder_error_not_usable
+                }
+                core.postMessage(context.getString(messageId))
+            }
+        }
+    }
+    SettingsPage(title = stringResource(R.string.settings_downloads), onBack = onBack, onReset = model::resetDownloads) {
         SectionLabel(stringResource(R.string.settings_downloads_mode))
         SwitchRow(
             label = stringResource(R.string.settings_work_offline),
@@ -446,6 +491,20 @@ fun DownloadsPage(settings: AppSettings, model: SettingsModel, onBack: () -> Uni
             onChange = model::setWorkOffline,
             summary = if (inGroup) stringResource(R.string.group_offline_switch_disabled) else null,
             modifier = Modifier.testTag(DownloadSettingsTags.WorkOffline),
+        )
+        ChoiceRow(
+            label = stringResource(R.string.settings_probe_interval),
+            choices = AppSettings.OFFLINE_PROBE_INTERVAL_CHOICES,
+            selected = settings.offlineProbeIntervalSeconds,
+            text = { seconds ->
+                if (seconds < 60) {
+                    stringResource(R.string.settings_probe_interval_seconds, seconds)
+                } else {
+                    stringResource(R.string.settings_probe_interval_minutes, seconds / 60)
+                }
+            },
+            onSelect = { seconds -> model.change { it.copy(offlineProbeIntervalSeconds = seconds) } },
+            tag = DownloadSettingsTags.ProbeInterval,
         )
         SectionLabel(stringResource(R.string.settings_downloads_network))
         SwitchRow(
@@ -500,6 +559,10 @@ fun DownloadsPage(settings: AppSettings, model: SettingsModel, onBack: () -> Uni
                 .testTag(DownloadSettingsTags.Again),
         ) { Text(stringResource(R.string.downloads_all_again)) }
         SectionLabel(stringResource(R.string.settings_downloads_storage))
+        StorageFolderRow(
+            value = currentLabel,
+            onClick = { chooseFolder = true },
+        )
         ChoiceRow(
             label = stringResource(R.string.settings_dl_limit),
             choices = AppSettings.DOWNLOAD_LIMIT_CHOICES_GIB,
@@ -526,6 +589,154 @@ fun DownloadsPage(settings: AppSettings, model: SettingsModel, onBack: () -> Uni
         )
     }
     if (askAgain) RedownloadDialog(onDismiss = { askAgain = false })
+    if (chooseFolder) {
+        StorageFolderDialog(
+            locations = locations,
+            currentPath = currentPath,
+            onSelect = { path ->
+                chooseFolder = false
+                model.changeStorageDirectory(path)
+            },
+            onDismiss = { chooseFolder = false },
+        )
+    }
+    val activeDownloads = downloads
+    if (activeDownloads?.moving == true) {
+        val progress = activeDownloads.moveProgress
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text(stringResource(R.string.settings_dl_folder_moving)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val fraction = if (progress.filesTotal > 0) {
+                        (progress.filesDone.toFloat() / progress.filesTotal).coerceIn(0f, 1f)
+                    } else {
+                        null
+                    }
+                    if (fraction != null) {
+                        LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+                        Text(
+                            text = stringResource(R.string.settings_dl_folder_moving_progress, progress.filesDone, progress.filesTotal),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = model::cancelStorageMove) {
+                    Text(stringResource(R.string.settings_dl_folder_move_cancel))
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun StorageFolderRow(value: String, onClick: () -> Unit) {
+    PressSurface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().height(56.dp).testTag(DownloadSettingsTags.Folder),
+        shapes = PressShapes(RowRadius, RowPressedRadius),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = ScreenMargin),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.settings_dl_folder),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun StorageFolderDialog(
+    locations: List<StorageLocationOption>,
+    currentPath: String,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var customMode by remember { mutableStateOf(false) }
+    var customPath by remember(currentPath) { mutableStateOf(currentPath) }
+    if (customMode) {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text(stringResource(R.string.settings_dl_folder_custom_title)) },
+            text = {
+                OutlinedTextField(
+                    value = customPath,
+                    onValueChange = { customPath = it },
+                    label = { Text(stringResource(R.string.settings_dl_folder_custom_hint)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { onSelect(customPath.trim()) }, enabled = customPath.isNotBlank()) {
+                    Text(stringResource(android.R.string.ok))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+            },
+        )
+    } else {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text(stringResource(R.string.settings_dl_folder)) },
+            text = {
+                Column {
+                    locations.forEach { option ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSelect(option.path) }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(
+                                selected = option.path == currentPath,
+                                onClick = { onSelect(option.path) },
+                            )
+                            Column(modifier = Modifier.weight(1f).padding(start = 8.dp)) {
+                                Text(option.label, style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    option.path,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                    TextButton(
+                        onClick = { customMode = true },
+                        modifier = Modifier.padding(top = 8.dp),
+                    ) {
+                        Text(stringResource(R.string.settings_dl_folder_custom))
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+            },
+        )
+    }
 }
 
 /** A row with a label and a value that the user cannot change. */
@@ -548,7 +759,7 @@ fun DataPage(settings: AppSettings, model: SettingsModel, onBack: () -> Unit) {
         model.refreshCacheSize()
         model.refreshAudioCacheSize()
     }
-    SettingsPage(title = stringResource(R.string.settings_data), onBack = onBack) {
+    SettingsPage(title = stringResource(R.string.settings_data), onBack = onBack, onReset = model::resetData) {
         SectionLabel(stringResource(R.string.settings_cache_limit))
         RadioChoices(
             choices = AppSettings.CACHE_CHOICES_MIB,

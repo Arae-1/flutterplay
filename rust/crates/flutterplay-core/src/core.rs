@@ -2897,6 +2897,11 @@ impl Actor {
                     offline.set_probe_interval_ms(ms);
                 }
             }
+            Command::ReportNetworkLost => {
+                if let Some(offline) = &self.offline {
+                    offline.on_network_lost();
+                }
+            }
             Command::NotifyLibraryChanged => self.touch_library(async {}),
             Command::Play { .. }
             | Command::PlayShuffled { .. }

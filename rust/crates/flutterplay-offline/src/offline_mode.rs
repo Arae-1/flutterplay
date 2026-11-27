@@ -251,6 +251,27 @@ impl OfflineMode {
         inner.failures = 0;
     }
 
+    /// Immediately switch to automatic offline mode when the system reports loss of network connectivity.
+    /// Does nothing when no client is configured, already offline (manual or automatic), or in a group.
+    pub fn on_network_lost(self: &Arc<Self>) {
+        let should_switch = {
+            let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            if inner.client.is_none()
+                || inner.state != OfflineModeState::Online
+                || inner.group_active
+            {
+                false
+            } else {
+                inner.failures = 0;
+                true
+            }
+        };
+        if should_switch {
+            self.set_state(OfflineModeState::OfflineAutomatic);
+            self.emit(OfflineModeEvent::WentOffline);
+        }
+    }
+
     /// Enable or disable manual offline mode. Return `false` when the change is refused, which happens while in a group.
     pub fn set_manual_offline(self: &Arc<Self>, manual: bool) -> bool {
         if !manual {

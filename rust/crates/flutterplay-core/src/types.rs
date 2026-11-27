@@ -875,8 +875,11 @@ pub enum Command {
     ClearPlays,
     /// Raise `Update::LibraryChanged` without a write. For a library file that changed outside the core (a test writes it directly).
     NotifyLibraryChanged,
-    /// Test hook: set the time between two probes of the server in offline mode, in milliseconds. The product never sends it.
+    /// Test hook or settings: set the time between two probes of the server in offline mode, in milliseconds.
     SetOfflineProbeInterval(u64),
+    /// Report that the system lost network connectivity. Switches immediately to automatic offline mode
+    /// when online and not in a group.
+    ReportNetworkLost,
     /// Replace the queue with the songs (ids of the library cache) and play the song at `start`.
     Play {
         song_ids: Vec<String>,

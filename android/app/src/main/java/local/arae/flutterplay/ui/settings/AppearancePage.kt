@@ -72,7 +72,7 @@ const val CUSTOM_SWATCH = -1
 /** Appearance: the mode, the colour source, the preview, and the pure black background (ANDROID_DESIGN.md, section 7.11). */
 @Composable
 fun AppearancePage(settings: AppSettings, model: SettingsModel, onBack: () -> Unit) {
-    SettingsPage(title = stringResource(R.string.settings_appearance), onBack = onBack) {
+    SettingsPage(title = stringResource(R.string.settings_appearance), onBack = onBack, onReset = model::resetAppearance) {
         SectionLabel(stringResource(R.string.settings_mode))
         ModeButtons(selected = settings.themeMode, onSelect = { mode -> model.change { it.copy(themeMode = mode) } })
         SectionLabel(stringResource(R.string.settings_colour_source))

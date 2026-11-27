@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -29,28 +30,42 @@ import kotlinx.coroutines.flow.stateIn
 class NetworkMeter(context: Context, scope: CoroutineScope) {
     private val system = MutableStateFlow(true)
     private val forced = MutableStateFlow<Boolean?>(null)
+    private val connectedState = MutableStateFlow(false)
 
     private val returnEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private val lostEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     /** One event each time the system has a default network (after a time with none, or a new one). The app asks the core to probe the server then. */
     val returned: SharedFlow<Unit> = returnEvents.asSharedFlow()
+
+    /** One event each time the system loses its default network. The app switches to automatic offline mode immediately. */
+    val lost: SharedFlow<Unit> = lostEvents.asSharedFlow()
+
+    /** True while the system reports an active default network. */
+    val connected: StateFlow<Boolean> = connectedState.asStateFlow()
 
     /** True while the default network is metered. It changes when the default network or its capabilities change. */
     val metered: StateFlow<Boolean>
 
     init {
         val manager = context.applicationContext.getSystemService(ConnectivityManager::class.java)
+        connectedState.value = manager.activeNetwork != null
         // The first value, before the callback runs. The callback of the system sends the same state right after its registration.
         manager.getNetworkCapabilities(manager.activeNetwork)?.let { system.value = it.isMetered() }
         manager.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
+                connectedState.value = true
                 returnEvents.tryEmit(Unit)
             }
 
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
                 system.value = capabilities.isMetered()
             }
-            // No default network (onLost): the last state stays. Nothing streams without a network, and the next network sends its state.
+
+            override fun onLost(network: Network) {
+                connectedState.value = false
+                lostEvents.tryEmit(Unit)
+            }
         })
         metered = combine(system, forced) { network, test -> test ?: network }.stateIn(scope, SharingStarted.Eagerly, system.value)
     }
@@ -58,7 +73,15 @@ class NetworkMeter(context: Context, scope: CoroutineScope) {
     /** The test seam: the same event as a default network that becomes available. */
     @VisibleForTesting
     fun emitReturned() {
+        connectedState.value = true
         returnEvents.tryEmit(Unit)
+    }
+
+    /** The test seam: the same event as losing the default network. */
+    @VisibleForTesting
+    fun emitLost() {
+        connectedState.value = false
+        lostEvents.tryEmit(Unit)
     }
 
     /** The test seam: a value here replaces the state of the system, and null gives the state of the system back. */

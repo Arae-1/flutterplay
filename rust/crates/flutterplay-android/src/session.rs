@@ -8,7 +8,9 @@ use flutterplay_types::ErrorKind;
 use crate::equalizer::EqualizerStateView;
 use crate::group::{FoundGroupView, GroupEventView, GroupStateView};
 use crate::notices::NoticeView;
-use crate::offline::{DownloadsView, OfflineView};
+use crate::offline::{
+    DownloadsView, OfflineSettingsView, OfflineView, RootProblemView, StorageMoveFinishedView,
+};
 use crate::playback::{PlayerView, QueueChange, SleepView, StreamView};
 use crate::sharing::PlaylistExportView;
 
@@ -140,6 +142,18 @@ pub enum CoreUpdate {
     /// Discovered groups on the local network changed.
     GroupsFound {
         groups: Vec<FoundGroupView>,
+    },
+    /// The settings of the offline files changed in the core (folder chosen or move ended).
+    OfflineSettings {
+        settings: OfflineSettingsView,
+    },
+    /// The chosen offline storage folder is not usable.
+    FolderRejected {
+        problem: RootProblemView,
+    },
+    /// A storage folder move finished or was cancelled.
+    StorageMoveFinished {
+        result: StorageMoveFinishedView,
     },
 }
 

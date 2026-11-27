@@ -11,7 +11,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import local.arae.flutterplay.FlutterplayApplication
+import local.arae.flutterplay.R
 import local.arae.flutterplay.data.AppSettings
+
+/** A selectable offline storage location on the device. */
+data class StorageLocationOption(val label: String, val path: String)
 
 /** The actions of the Settings screens: the changes of the settings, the cover cache, the plain HTTP confirmation, and the sign out. */
 class SettingsModel(private val app: FlutterplayApplication) : ViewModel() {
@@ -27,6 +31,34 @@ class SettingsModel(private val app: FlutterplayApplication) : ViewModel() {
     fun change(transform: (AppSettings) -> AppSettings) {
         app.settings.update(transform)
     }
+
+    fun resetAppearance() = change { it.resetAppearance() }
+    fun resetBottomBar() = change { it.resetBottomBar() }
+    fun resetHomeGrid() = change { it.resetHomeGrid() }
+    fun resetNowPlaying() = change { it.resetNowPlaying() }
+    fun resetPlayback() = change { it.resetPlayback() }
+    fun resetDownloads() = change { it.resetDownloads() }
+    fun resetData() = change { it.resetData() }
+
+    /** Returns internal and external app storage locations available for offline downloads. */
+    fun storageLocations(): List<StorageLocationOption> = buildList {
+        val internalPath = app.filesDir.resolve("core/offline").path
+        add(StorageLocationOption(app.getString(R.string.settings_dl_folder_internal), internalPath))
+        val externals = app.getExternalFilesDirs(null).filterNotNull()
+        externals.forEachIndexed { index, dir ->
+            val path = dir.resolve("offline").path
+            val label = if (externals.size == 1) {
+                app.getString(R.string.settings_dl_folder_external)
+            } else {
+                app.getString(R.string.settings_dl_folder_external_n, index + 1)
+            }
+            add(StorageLocationOption(label, path))
+        }
+    }
+
+    fun changeStorageDirectory(directory: String) = app.core.library.changeStorageDirectory(directory)
+
+    fun cancelStorageMove() = app.core.library.cancelStorageMove()
 
     /** Choose or leave the manual offline mode. The choice is saved, and the core gets it at once. */
     fun setWorkOffline(on: Boolean) = app.setWorkOffline(on)

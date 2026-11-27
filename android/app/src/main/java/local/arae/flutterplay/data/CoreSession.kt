@@ -36,15 +36,18 @@ import local.arae.flutterplay.core.GroupStateView
 import local.arae.flutterplay.core.ListFilter
 import local.arae.flutterplay.core.NoticeView
 import local.arae.flutterplay.core.OfflineKindView
+import local.arae.flutterplay.core.OfflineSettingsView
 import local.arae.flutterplay.core.OfflineView
 import local.arae.flutterplay.core.PlayerView
 import local.arae.flutterplay.core.PlaylistExportView
 import local.arae.flutterplay.core.QueueChange
 import local.arae.flutterplay.core.QueueRow
+import local.arae.flutterplay.core.RootProblemView
 import local.arae.flutterplay.core.ScrobbleView
 import local.arae.flutterplay.core.SessionView
 import local.arae.flutterplay.core.SongOfflineState
 import local.arae.flutterplay.core.SleepView
+import local.arae.flutterplay.core.StorageMoveFinishedView
 import local.arae.flutterplay.core.StreamFormatView
 import local.arae.flutterplay.core.StreamView
 import local.arae.flutterplay.core.UpdateListener
@@ -126,6 +129,15 @@ class CoreSession(
         extraBufferCapacity = NOTICE_BUFFER,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
+    private val offlineSettingsState = MutableStateFlow<OfflineSettingsView?>(null)
+    private val folderRejectedEvents = MutableSharedFlow<RootProblemView>(
+        extraBufferCapacity = EVENT_BUFFER,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    private val storageMoveFinishedEvents = MutableSharedFlow<StorageMoveFinishedView>(
+        extraBufferCapacity = EVENT_BUFFER,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
 
     /** The state of the player. `null` until the core sent the first state. The player has flows of its own: it updates often. */
     val player: StateFlow<PlayerView?> = playerState.asStateFlow()
@@ -176,6 +188,15 @@ class CoreSession(
 
     /** Short UI messages posted locally (e.g. disabled group control, copied join key). */
     val messages: SharedFlow<String> = localMessagesFlow.asSharedFlow()
+
+    /** Offline settings reported by the core after a folder choice or storage move. */
+    val offlineSettings: StateFlow<OfflineSettingsView?> = offlineSettingsState.asStateFlow()
+
+    /** Emitted when a chosen offline storage folder is rejected by the core. */
+    val folderRejected: SharedFlow<RootProblemView> = folderRejectedEvents.asSharedFlow()
+
+    /** Emitted when an offline storage move finishes or is cancelled. */
+    val storageMoveFinished: SharedFlow<StorageMoveFinishedView> = storageMoveFinishedEvents.asSharedFlow()
 
     /** Last manual or discovered join parameters kept in memory for "Join again". */
     var lastJoinAttempt: LastJoinAttempt? = null
@@ -269,6 +290,9 @@ class CoreSession(
             is CoreUpdate.Group -> groupState.value = update.group
             is CoreUpdate.GroupEvent -> groupEventsFlow.tryEmit(update.event)
             is CoreUpdate.GroupsFound -> foundGroupsState.value = update.groups
+            is CoreUpdate.OfflineSettings -> offlineSettingsState.value = update.settings
+            is CoreUpdate.FolderRejected -> folderRejectedEvents.tryEmit(update.problem)
+            is CoreUpdate.StorageMoveFinished -> storageMoveFinishedEvents.tryEmit(update.result)
         }
         // The player updates come often. They stay out of the event flow, which drops the oldest events.
         if (update is CoreUpdate.Session || update is CoreUpdate.LibraryChanged || update is CoreUpdate.BookmarksChanged) {
