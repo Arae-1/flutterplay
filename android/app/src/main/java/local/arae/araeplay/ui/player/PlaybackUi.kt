@@ -12,8 +12,11 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import local.arae.araeplay.core.ListFilter
 import local.arae.araeplay.core.MarkKind
@@ -70,6 +73,20 @@ class PlaybackActions(
 }
 
 val LocalPlaybackActions = staticCompositionLocalOf<PlaybackActions> { error("The shell of the app sets the playback actions.") }
+
+/**
+ * The state of the player without [PlayerView.positionMs] and [PlayerView.positionClockNs], so screens that do not show
+ * the position do not recompose four times each second.
+ */
+@Composable
+fun rememberStablePlayer(core: CoreSession): State<PlayerView?> {
+    val flow = remember(core) {
+        core.player.map { it?.withoutPosition() }.distinctUntilChanged()
+    }
+    return flow.collectAsStateWithLifecycle(initialValue = core.player.value?.withoutPosition())
+}
+
+private fun PlayerView.withoutPosition(): PlayerView = copy(positionMs = 0L, positionClockNs = 0L)
 
 /**
  * The position of the song in milliseconds. The state changes four times each second while the song plays.

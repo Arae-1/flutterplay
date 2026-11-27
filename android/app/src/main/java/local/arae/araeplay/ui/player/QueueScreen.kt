@@ -72,7 +72,7 @@ private val UpNextRowHeight = 72.dp
 @Composable
 fun QueueScreen(core: CoreSession) {
     val queue by core.queue.collectAsStateWithLifecycle()
-    val player by core.player.collectAsStateWithLifecycle()
+    val player by rememberStablePlayer(core)
     val upNextIds by core.upNext.collectAsStateWithLifecycle()
     val modes = player
     val currentId = player?.currentEntryId ?: 0uL

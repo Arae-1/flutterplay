@@ -28,6 +28,9 @@ import coil3.compose.useExistingImageAsPlaceholder
 import coil3.annotation.ExperimentalCoilApi
 import android.provider.Settings
 import android.content.Context
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
 import local.arae.araeplay.R
 import local.arae.araeplay.core.SessionView
 
@@ -105,9 +108,36 @@ fun CoverImage(
 
 private const val CROSSFADE_MS = 300
 
+@Volatile
+private var cachedAnimatorScale: Float? = null
+
+@Volatile
+private var animatorScaleObserved = false
+
 /** The animation scale of the system (Settings, Developer options). Compose animations follow it, so the code that Coil runs follows it too. */
-private fun animatorScale(context: Context): Float =
-    Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+private fun animatorScale(context: Context): Float {
+    cachedAnimatorScale?.let { return it }
+    val appContext = context.applicationContext ?: context
+    val resolver = appContext.contentResolver
+    val scale = Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+    cachedAnimatorScale = scale
+    if (!animatorScaleObserved) {
+        animatorScaleObserved = true
+        runCatching {
+            val uri = Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE)
+            resolver.registerContentObserver(
+                uri,
+                false,
+                object : ContentObserver(Handler(Looper.getMainLooper())) {
+                    override fun onChange(selfChange: Boolean) {
+                        cachedAnimatorScale = Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+                    }
+                },
+            )
+        }
+    }
+    return scale
+}
 
 /** The corner of a cover in a row (ANDROID_DESIGN.md, section 7.4). */
 val CoverShape = RoundedCornerShape(12.dp)

@@ -89,9 +89,9 @@ fun rememberSongMark(songId: String): OfflineMark? {
 @Composable
 fun rememberPinMark(kind: PinKindView, id: String): OfflineMark? {
     val core = LocalCore.current
-    val pins = core.pins.collectAsState()
+    val pins = core.pinMap.collectAsState()
     val downloads = core.downloads.collectAsState()
-    return remember(kind, id) { derivedStateOf { pinMark(pins.value.firstOrNull { it.kind == kind && it.id == id }, downloads.value) } }.value
+    return remember(kind, id) { derivedStateOf { pinMark(pins.value[kind to id], downloads.value) } }.value
 }
 
 /** The badge in the corner of an album cover: a circle with the state icon. */
@@ -112,8 +112,8 @@ private const val BADGE_ALPHA = 0.9f
 /** True while the pin of the song exists. A menu reads it when it draws its check mark. */
 @Composable
 fun rememberSongPinned(songId: String): Boolean {
-    val pins = LocalCore.current.pins.collectAsState()
-    return remember(songId) { derivedStateOf { pins.value.any { it.kind == PinKindView.SONG && it.id == songId } } }.value
+    val pins = LocalCore.current.pinMap.collectAsState()
+    return remember(songId) { derivedStateOf { (PinKindView.SONG to songId) in pins.value } }.value
 }
 
 /** The colour of a badge circle, for the contrast test. */

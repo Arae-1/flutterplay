@@ -187,7 +187,7 @@ fun PlayerScreen(
     onPickPlaylist: (List<String>) -> Unit,
     onEqualizer: () -> Unit = {},
 ) {
-    val player by core.player.collectAsStateWithLifecycle()
+    val player by rememberStablePlayer(core)
     val queue by core.queue.collectAsStateWithLifecycle()
     val upNextIds by core.upNext.collectAsStateWithLifecycle()
     val stream by core.stream.collectAsStateWithLifecycle()

@@ -60,7 +60,7 @@ class CoreSessionPlayer(exo: Player, private val core: CoreSession) : Forwarding
         scope.launch {
             combine(current, core.queue) { (entryId, hasNext, player), rows ->
                 Facts(rows.firstOrNull { it.entryId == entryId }?.song, hasNext, player)
-            }.collect {
+            }.distinctUntilChanged().collect {
                 facts = it
                 invalidateState()
             }

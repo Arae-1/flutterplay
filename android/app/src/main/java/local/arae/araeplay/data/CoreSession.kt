@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import local.arae.araeplay.core.PinKindView
 import local.arae.araeplay.core.PinRow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -136,6 +137,11 @@ class CoreSession(
      */
     val pins: StateFlow<List<PinRow>> = pinRows.asStateFlow()
 
+    private val pinByKeyMap = MutableStateFlow<Map<Pair<PinKindView, String>, PinRow>>(emptyMap())
+
+    /** The pins indexed by kind and id, for O(1) lookup per visible row. */
+    val pinMap: StateFlow<Map<Pair<PinKindView, String>, PinRow>> = pinByKeyMap.asStateFlow()
+
     private val songStateMap = MutableStateFlow<Map<String, SongOfflineState>>(emptyMap())
 
     /** The state of every song that a pin needs, by song id. It reads again at the same changes as [pins]. */
@@ -152,7 +158,9 @@ class CoreSession(
             ) { counts, phase -> counts to phase }
                 .distinctUntilChanged()
                 .collect {
-                    pinRows.value = runCatching { handle.pins() }.getOrDefault(emptyList())
+                    val rows = runCatching { handle.pins() }.getOrDefault(emptyList())
+                    pinRows.value = rows
+                    pinByKeyMap.value = rows.associateBy { it.kind to it.id }
                     songStateMap.value = runCatching { handle.allSongStates().associate { it.songId to it.state } }.getOrDefault(emptyMap())
                 }
         }

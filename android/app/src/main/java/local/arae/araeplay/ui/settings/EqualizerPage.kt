@@ -68,6 +68,19 @@ private data class PresetChoice(
 fun EqualizerPage(settings: AppSettings, model: SettingsModel, onBack: () -> Unit) {
     val core = LocalCore.current
     val eq = settings.equalizer
+    var draftEq by remember(eq) { mutableStateOf(eq) }
+    val applyDraft: (EqualizerSettings) -> Unit = { next ->
+        if (next != draftEq) {
+            draftEq = next
+            core.library.setEqualizer(next.toCore())
+        }
+    }
+    val commitDraft: () -> Unit = {
+        if (draftEq != eq) {
+            val committed = draftEq
+            model.change { it.copy(equalizer = committed) }
+        }
+    }
     val eqState by core.equalizer.collectAsStateWithLifecycle()
     val builtIn = remember(core) { core.library.builtInEqualizerPresets() }
     val choices = remember(builtIn, settings.equalizerUserPresets) {
@@ -170,21 +183,23 @@ fun EqualizerPage(settings: AppSettings, model: SettingsModel, onBack: () -> Uni
         }
         EqDbSliderRow(
             label = stringResource(R.string.settings_replay_gain_preamp),
-            valueDb = eq.preampDb,
+            valueDb = draftEq.preampDb,
             enabled = eq.enabled,
-            onChange = { db -> model.change { it.copy(equalizer = it.equalizer.copy(preampDb = db)) } },
+            onChange = { db -> applyDraft(draftEq.copy(preampDb = db)) },
+            onChangeFinished = commitDraft,
             tag = EqualizerTags.Preamp,
         )
 
         SectionLabel(stringResource(R.string.eq_bands))
         for (band in 0 until EqualizerSettings.BANDS) {
             val freqLabel = bandFrequencyLabel(EqualizerSettings.FREQUENCIES_HZ[band])
-            val gainDb = eq.gainsDb.getOrElse(band) { 0f }
+            val gainDb = draftEq.gainsDb.getOrElse(band) { 0f }
             EqDbSliderRow(
                 label = freqLabel,
                 valueDb = gainDb,
                 enabled = eq.enabled,
-                onChange = { db -> model.change { it.copy(equalizer = it.equalizer.withBand(band, db)) } },
+                onChange = { db -> applyDraft(draftEq.withBand(band, db)) },
+                onChangeFinished = commitDraft,
                 tag = EqualizerTags.band(band),
             )
         }
@@ -198,8 +213,8 @@ fun EqualizerPage(settings: AppSettings, model: SettingsModel, onBack: () -> Uni
                 val preset = EqualizerUserPreset(
                     id = "user:${System.currentTimeMillis()}",
                     name = name.trim(),
-                    preampDb = eq.preampDb,
-                    gainsDb = eq.gainsDb,
+                    preampDb = draftEq.preampDb,
+                    gainsDb = draftEq.gainsDb,
                 )
                 model.change { it.copy(equalizerUserPresets = it.equalizerUserPresets + preset) }
             },
@@ -213,6 +228,7 @@ private fun EqDbSliderRow(
     valueDb: Float,
     enabled: Boolean,
     onChange: (Float) -> Unit,
+    onChangeFinished: () -> Unit,
     tag: String,
 ) {
     val steps = ((EqualizerSettings.MAX_DB - EqualizerSettings.MIN_DB) / EqualizerSettings.STEP_DB).toInt() - 1
@@ -240,6 +256,7 @@ private fun EqDbSliderRow(
         Slider(
             value = valueDb,
             onValueChange = { onChange(EqualizerSettings.limited(it)) },
+            onValueChangeFinished = onChangeFinished,
             valueRange = range,
             steps = steps,
             enabled = enabled,
@@ -250,6 +267,7 @@ private fun EqDbSliderRow(
                 if (!enabled) disabled()
                 setProgress { target ->
                     onChange(EqualizerSettings.limited(target))
+                    onChangeFinished()
                     true
                 }
             },

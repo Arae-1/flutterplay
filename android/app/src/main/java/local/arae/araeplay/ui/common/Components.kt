@@ -362,10 +362,6 @@ private val HandleRowStart = 8.dp
 @Composable
 fun SongMenu(song: SongRow, onGoToArtist: () -> Unit, modifier: Modifier = Modifier, extraEntries: List<MenuEntry> = emptyList()) {
     var expanded by remember { mutableStateOf(false) }
-    val actions = LocalPlaybackActions.current
-    val core = LocalCore.current
-    val pinned = rememberSongPinned(song.id)
-    val offline by core.offline.collectAsState()
     Box(modifier = modifier) {
         IconButton(onClick = { expanded = true }, shapes = IconButtonDefaults.shapes()) {
             Icon(
@@ -374,28 +370,34 @@ fun SongMenu(song: SongRow, onGoToArtist: () -> Unit, modifier: Modifier = Modif
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        AppMenu(
-            expanded = expanded,
-            onDismiss = { expanded = false },
-            entries = listOf(
-                MenuEntry(stringResource(R.string.song_play_next), onClick = { actions.playNext(listOf(song.id)) }),
-                MenuEntry(stringResource(R.string.song_add_to_queue), onClick = { actions.addToQueue(listOf(song.id)) }),
-                MenuEntry(stringResource(R.string.song_add_to_playlist), onClick = { actions.pickPlaylist(listOf(song.id)) }),
-                MenuEntry(
-                    stringResource(if (song.starred) R.string.song_unfavourite else R.string.song_favourite),
-                    onClick = { actions.setFavourite(MarkKind.SONG, song.id, !song.starred) },
-                ),
-                MenuEntry(stringResource(R.string.mode_play_similar), onClick = { actions.playSimilar(song.id) }),
-                MenuEntry(stringResource(R.string.song_go_to_artist), onClick = onGoToArtist, enabled = song.artistId.isNotEmpty()),
-                MenuEntry(
-                    stringResource(R.string.pin_action),
-                    onClick = { if (pinned) core.library.unpin(PinKindView.SONG, song.id) else core.library.pin(PinKindView.SONG, song.id) },
-                    selected = pinned,
-                    dimmed = pinDimmed(offline.kind, pinned),
-                    icon = { Icon(painterResource(R.drawable.ic_check), contentDescription = null) },
-                ),
-            ) + extraEntries,
-        )
+        if (expanded) {
+            val actions = LocalPlaybackActions.current
+            val core = LocalCore.current
+            val pinned = rememberSongPinned(song.id)
+            val offline by core.offline.collectAsState()
+            AppMenu(
+                expanded = true,
+                onDismiss = { expanded = false },
+                entries = listOf(
+                    MenuEntry(stringResource(R.string.song_play_next), onClick = { actions.playNext(listOf(song.id)) }),
+                    MenuEntry(stringResource(R.string.song_add_to_queue), onClick = { actions.addToQueue(listOf(song.id)) }),
+                    MenuEntry(stringResource(R.string.song_add_to_playlist), onClick = { actions.pickPlaylist(listOf(song.id)) }),
+                    MenuEntry(
+                        stringResource(if (song.starred) R.string.song_unfavourite else R.string.song_favourite),
+                        onClick = { actions.setFavourite(MarkKind.SONG, song.id, !song.starred) },
+                    ),
+                    MenuEntry(stringResource(R.string.mode_play_similar), onClick = { actions.playSimilar(song.id) }),
+                    MenuEntry(stringResource(R.string.song_go_to_artist), onClick = onGoToArtist, enabled = song.artistId.isNotEmpty()),
+                    MenuEntry(
+                        stringResource(R.string.pin_action),
+                        onClick = { if (pinned) core.library.unpin(PinKindView.SONG, song.id) else core.library.pin(PinKindView.SONG, song.id) },
+                        selected = pinned,
+                        dimmed = pinDimmed(offline.kind, pinned),
+                        icon = { Icon(painterResource(R.drawable.ic_check), contentDescription = null) },
+                    ),
+                ) + extraEntries,
+            )
+        }
     }
 }
 
