@@ -6,32 +6,52 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.lifecycle.lifecycleScope
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSession.ConnectionResult
-import androidx.media3.session.MediaSessionService
+import androidx.media3.session.MediaSession.MediaItemsWithStartPosition
 import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
+import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.guava.future
 import local.arae.araeplay.AraeplayApplication
 import local.arae.araeplay.MainActivity
 import local.arae.araeplay.R
 
 /**
- * The foreground service of the playback (ANDROID_ARCHITECTURE.md, section 6.2). It owns the `MediaSession`, and the session gives
- * the media notification, the media buttons, and the system media controls. The service does not own the player: the
- * `Application` does, and the core drives it. The activity starts the service when the playback starts.
+ * The foreground service of the playback (ANDROID_ARCHITECTURE.md, section 6.2). It owns the `MediaLibrarySession`, which
+ * provides the media notification, the media buttons, the system media controls, and the Android Auto browse tree.
+ * The service does not own the player: the `Application` does, and the core drives it.
  *
  * `onTaskRemoved` keeps its default. The default keeps the service when the app is swiped away from the recent apps
  * while a session plays, and it stops the service otherwise.
  */
 @OptIn(UnstableApi::class)
-class PlaybackService : MediaSessionService() {
+class PlaybackService : MediaLibraryService() {
     private val app get() = application as AraeplayApplication
-    private var session: MediaSession? = null
+    private var session: MediaLibrarySession? = null
+    private val libraryTree by lazy {
+        MediaLibraryTree(
+            core = app.core,
+            labels = TabLabels(
+                root = getString(R.string.app_name),
+                home = getString(R.string.tab_home),
+                albums = getString(R.string.title_albums),
+                artists = getString(R.string.title_artists),
+                playlists = getString(R.string.tab_playlists),
+                favourites = getString(R.string.tab_favourites),
+            ),
+        )
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -39,8 +59,7 @@ class PlaybackService : MediaSessionService() {
             .setSessionCommand(STOP_COMMAND)
             .setDisplayName(getString(R.string.notification_stop))
             .build()
-        val newSession = MediaSession.Builder(this, app.sessionPlayer)
-            .setCallback(SessionCallback())
+        val newSession = MediaLibrarySession.Builder(this, app.sessionPlayer, SessionCallback())
             .setSessionActivity(openAppIntent())
             .setBitmapLoader(CoverBitmapLoader(this, app.core, lifecycleScope))
             .setMediaButtonPreferences(listOf(stop))
@@ -58,7 +77,7 @@ class PlaybackService : MediaSessionService() {
         setListener(StartListener())
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
 
     override fun onDestroy() {
         clearListener()
@@ -89,19 +108,21 @@ class PlaybackService : MediaSessionService() {
      * playback needed it. Without the foreground state the service has no notification and the system can end the process, so the
      * playback stops. The user starts it again from the app, which starts the service from the foreground.
      */
-    private inner class StartListener : MediaSessionService.Listener {
+    private inner class StartListener : Listener {
         override fun onForegroundServiceStartNotAllowedException() {
             pauseAllPlayersAndStopSelf()
         }
     }
 
-    private inner class SessionCallback : MediaSession.Callback {
+    private inner class SessionCallback : MediaLibrarySession.Callback {
         override fun onConnectAsync(session: MediaSession, controller: MediaSession.ControllerInfo): ListenableFuture<ConnectionResult> {
             val result = ConnectionResult.AcceptedResultBuilder(session, controller)
             // The default commands have no custom command, so the button would be disabled. Trusted controllers get it:
             // the media notification, the system, and this app. Other apps get the untrusted defaults.
             if (controller.isTrusted) {
-                result.setAvailableSessionCommands(ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon().add(STOP_COMMAND).build())
+                result.setAvailableSessionCommands(
+                    ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(STOP_COMMAND).build(),
+                )
             }
             return Futures.immediateFuture(result.build())
         }
@@ -117,6 +138,80 @@ class PlaybackService : MediaSessionService() {
             }
             stopPlayback()
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+        }
+
+        override fun onGetLibraryRoot(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<MediaItem>> =
+            Futures.immediateFuture(LibraryResult.ofItem(libraryTree.getLibraryRoot(), params))
+
+        override fun onGetChildren(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            parentId: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = lifecycleScope.future {
+            val items = libraryTree.getChildren(parentId, page, pageSize)
+                ?: return@future LibraryResult.ofError(SessionError.ERROR_BAD_VALUE, params)
+            LibraryResult.ofItemList(ImmutableList.copyOf(items), params)
+        }
+
+        override fun onGetItem(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            mediaId: String,
+        ): ListenableFuture<LibraryResult<MediaItem>> = lifecycleScope.future {
+            val item = libraryTree.getItem(mediaId)
+                ?: return@future LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
+            LibraryResult.ofItem(item, null)
+        }
+
+        override fun onSearch(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<Void>> = lifecycleScope.future {
+            val count = libraryTree.search(query)
+            session.notifySearchResultChanged(browser, query, count, params)
+            LibraryResult.ofVoid(params)
+        }
+
+        override fun onGetSearchResult(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = lifecycleScope.future {
+            val items = libraryTree.getSearchResult(query, page, pageSize)
+            LibraryResult.ofItemList(ImmutableList.copyOf(items), params)
+        }
+
+        override fun onSetMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: List<MediaItem>,
+            startIndex: Int,
+            startPositionMs: Long,
+        ): ListenableFuture<MediaItemsWithStartPosition> = lifecycleScope.future {
+            val first = mediaItems.firstOrNull()
+                ?: throw IllegalArgumentException("No media items provided.")
+            val played = when {
+                first.mediaId.isNotEmpty() -> libraryTree.playMediaItem(first.mediaId)
+                !first.requestMetadata.searchQuery.isNullOrEmpty() ->
+                    libraryTree.playSearch(first.requestMetadata.searchQuery!!)
+                else -> false
+            }
+            if (!played) {
+                throw UnsupportedOperationException("Unsupported media item: ${first.mediaId}")
+            }
+            MediaItemsWithStartPosition(mediaItems, C.INDEX_UNSET, C.TIME_UNSET)
         }
     }
 

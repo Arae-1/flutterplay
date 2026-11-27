@@ -4,6 +4,7 @@ package local.arae.araeplay.playback
 import android.net.Uri
 import android.os.SystemClock
 import androidx.annotation.OptIn
+import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.SimpleBasePlayer.MediaItemData
@@ -107,6 +108,12 @@ class CoreSessionPlayer(exo: Player, private val core: CoreSession) : Forwarding
         return builder.build()
     }
 
+    override fun handleSetMediaItems(
+        mediaItems: List<MediaItem>,
+        startIndex: Int,
+        startPositionMs: Long,
+    ): ListenableFuture<*> = Futures.immediateVoidFuture()
+
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
         if (playWhenReady) core.library.resume() else core.library.pause()
         return Futures.immediateVoidFuture()
@@ -128,6 +135,7 @@ class CoreSessionPlayer(exo: Player, private val core: CoreSession) : Forwarding
         /** The commands that a controller can use. The others would change ExoPlayer behind the back of the core. */
         val OFFERED_COMMANDS = intArrayOf(
             Player.COMMAND_PLAY_PAUSE,
+            Player.COMMAND_SET_MEDIA_ITEM,
             Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
             Player.COMMAND_SEEK_TO_PREVIOUS,
             Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,

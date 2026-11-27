@@ -263,7 +263,7 @@ The order is by value for a phone player. Items that version 1 excludes are mark
 6. (Done) Shuffle options and play modes: shuffle style, repeat count, stop after current song, auto-continue with similar songs, play similar, and pitch correction. The sleep timer menu has "End of album".
 7. Play history and statistics. The core stores the data. It needs two UniFFI calls and two screens.
 8. Bookmarks* (resume of long tracks and podcasts-like files). The core has the commands.
-9. Android Auto and a media browse tree. A car is a common use of a phone player. It needs a `MediaLibraryService` on top of the library calls.
+9. (Done) Android Auto and a media browse tree. A car is a common use of a phone player. It uses a `MediaLibraryService` on top of the library calls.
 10. Queue share as a code or as a file, and load of a code. A share sheet is a good fit.
 11. Crossfade* and equalizer*. Both need an Android audio path (Media3 effects). The core settings exist.
 12. Setting to turn scrobbling and private mode on and off*. The core scrobbles now with no choice for the user.
@@ -304,3 +304,17 @@ Other facts for later work:
 - `ListFilter` does not carry `playlist_owner` or `shared_playlists_only`, but `LibraryQuery` has them. `playable_only` is in `ListFilter` since offline O3.
 - `CoreConfig::default()` is the only configuration. `CoreConfig.lrclib_address` is `None`.
 - `CoreHandle.search` has no sort argument. `Core::search` takes one.
+
+## 15. Planned order after milestone 9
+
+The user set this order for the work after milestone 9:
+
+1. Home screen widget.
+2. Playlists and lists work (add whole album or playlist, shared playlists tab, song details, ratings and play counts on rows, saved sort order, fast scroller on remaining lists).
+3. Queue work ("Playing from" source line, clock start times toggle, custom sleep timer dialog, "Play similar" for albums, queue restore and write interval settings, skip notices, gapless ReplayGain sync).
+4. Group listening ("Listen together").
+5. Word-level lyrics.
+6. Visualiser.
+7. Offline and settings work (selectable storage folder, immediate offline switch on network loss, probe interval setting, per-page reset, immediate cache size limit).
+8. Internet radio.
+9. Android-specific work (Quick Settings tile, settings backup and restore, core log export, scroll position across process death, `PagedList` page eviction, real-device and real-server checks).
