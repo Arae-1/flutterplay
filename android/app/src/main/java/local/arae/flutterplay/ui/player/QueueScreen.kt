@@ -57,6 +57,7 @@ import local.arae.flutterplay.core.ShareCodeException
 import local.arae.flutterplay.core.encodeQueueCode
 import local.arae.flutterplay.data.CoreSession
 import local.arae.flutterplay.ui.common.AppMenu
+import local.arae.flutterplay.ui.common.DIMMED_ALPHA
 import local.arae.flutterplay.ui.common.DragHandle
 import local.arae.flutterplay.ui.common.ListMessage
 import local.arae.flutterplay.ui.common.LocalSettings
@@ -75,6 +76,11 @@ import local.arae.flutterplay.ui.common.formatDuration
 import local.arae.flutterplay.ui.common.moveActions
 import local.arae.flutterplay.ui.common.rememberRowDrag
 import local.arae.flutterplay.ui.common.targetRow
+import local.arae.flutterplay.ui.group.GroupReconnectBanner
+import local.arae.flutterplay.ui.group.label
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalResources
 
 object QueueTags {
     const val List = "queue-list"
@@ -86,11 +92,16 @@ private val UpNextRowHeight = 72.dp
 
 /** The Queue screen (ANDROID_DESIGN.md, section 7.7): the song that plays now, and the songs that follow. */
 @Composable
-fun QueueScreen(core: CoreSession) {
+fun QueueScreen(core: CoreSession, onOpenGroup: () -> Unit = {}) {
     val queue by core.queue.collectAsStateWithLifecycle()
     val player by rememberStablePlayer(core)
     val upNextIds by core.upNext.collectAsStateWithLifecycle()
     val playingFrom by core.playingFrom.collectAsStateWithLifecycle()
+    val groupState by core.group.collectAsStateWithLifecycle()
+    val inGroup = groupState?.inGroup == true
+    val canControl = !inGroup || (groupState?.canControl == true)
+    val hostControlsText = stringResource(R.string.group_refused_not_allowed)
+    val resources = LocalResources.current
     val showClockTimes = LocalSettings.current.queueClockTimes
     val app = LocalContext.current.applicationContext as FlutterplayApplication
     val modes = player
@@ -134,7 +145,19 @@ fun QueueScreen(core: CoreSession) {
                     color = colors.onSurface,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = { core.library.queueClear() }, shapes = ButtonDefaults.shapes(), modifier = Modifier.testTag(QueueTags.Clear)) {
+                TextButton(
+                    onClick = {
+                        if (!canControl) {
+                            core.postMessage(hostControlsText)
+                        } else if (inGroup) {
+                            core.groupClear()
+                        } else {
+                            core.library.queueClear()
+                        }
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                    modifier = Modifier.testTag(QueueTags.Clear).alpha(if (canControl) 1f else DIMMED_ALPHA),
+                ) {
                     Text(stringResource(R.string.queue_clear))
                 }
                 Box {
@@ -170,20 +193,44 @@ fun QueueScreen(core: CoreSession) {
                 }
             }
         }
+        if (inGroup && groupState?.reconnecting == true) {
+            item(key = "group-reconnect") {
+                GroupReconnectBanner(visible = true)
+            }
+        }
         if (current == null && queue.isEmpty()) {
             item(key = "empty") { ListMessage(stringResource(R.string.queue_empty)) }
             return@LazyColumn
         }
         item(key = "subtitle") {
             Column(modifier = Modifier.padding(horizontal = ScreenMargin, vertical = 8.dp)) {
-                playingFrom?.let { source ->
+                val activeGroup = groupState
+                if (inGroup && activeGroup != null) {
                     Text(
-                        text = stringResource(R.string.queue_playing_from, source),
+                        text = stringResource(
+                            R.string.group_queue_banner,
+                            activeGroup.groupName,
+                            activeGroup.mode.label(resources),
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.primary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onOpenGroup)
+                            .padding(vertical = 4.dp),
                     )
+                } else {
+                    playingFrom?.let { source ->
+                        Text(
+                            text = stringResource(R.string.queue_playing_from, source),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
                 Text(
                     text = stringResource(R.string.queue_songs_left, countText(R.plurals.count_songs, upNext.size)),
@@ -273,6 +320,11 @@ fun QueueScreen(core: CoreSession) {
         if (upNext.isNotEmpty()) {
             item(key = "next-title") { SectionTitle(stringResource(R.string.queue_up_next)) }
             itemsIndexed(upNext, key = { _, row -> row.entryId.toLong() }) { index, row ->
+                val addedBy = if (inGroup) {
+                    groupState?.queue?.firstOrNull { it.itemId == row.entryId }?.addedBy?.takeIf { it.isNotBlank() }
+                } else {
+                    null
+                }
                 UpNextRow(
                     modifier = Modifier.animateItem(
                         fadeInSpec = motion.defaultEffectsSpec(),
@@ -283,15 +335,46 @@ fun QueueScreen(core: CoreSession) {
                     index = index,
                     count = upNext.size,
                     clockTime = startTimes.getOrNull(index)?.let { formatClockTime(it) },
+                    addedBy = addedBy,
+                    canControl = canControl,
                     onPlay = {
-                        val at = queue.indexOfFirst { it.entryId == row.entryId }
-                        if (at >= 0) core.library.playIndex(at.toUInt())
+                        if (!canControl) {
+                            core.postMessage(hostControlsText)
+                        } else if (inGroup) {
+                            core.groupPlayItem(row.entryId)
+                        } else {
+                            val at = queue.indexOfFirst { it.entryId == row.entryId }
+                            if (at >= 0) core.library.playIndex(at.toUInt())
+                        }
                     },
-                    onRemove = { core.library.queueRemove(listOf(row.entryId)) },
+                    onRemove = {
+                        if (!canControl) {
+                            core.postMessage(hostControlsText)
+                        } else if (inGroup) {
+                            core.groupRemove(row.entryId)
+                        } else {
+                            core.library.queueRemove(listOf(row.entryId))
+                        }
+                    },
                     onDropped = { rows ->
-                        val target = upNext.getOrNull(targetRow(index, rows, upNext.size)) ?: return@UpNextRow
-                        val to = queue.indexOfFirst { it.entryId == target.entryId }
-                        if (to >= 0 && target.entryId != row.entryId) core.library.queueMove(row.entryId, to.toUInt())
+                        if (!canControl) {
+                            core.postMessage(hostControlsText)
+                            return@UpNextRow
+                        }
+                        val targetIdx = targetRow(index, rows, upNext.size)
+                        val target = upNext.getOrNull(targetIdx) ?: return@UpNextRow
+                        if (target.entryId == row.entryId) return@UpNextRow
+                        if (inGroup) {
+                            val afterItemId = if (rows < 0) {
+                                upNext.getOrNull(targetIdx - 1)?.entryId ?: currentId
+                            } else {
+                                target.entryId
+                            }
+                            core.groupMove(row.entryId, afterItemId)
+                        } else {
+                            val to = queue.indexOfFirst { it.entryId == target.entryId }
+                            if (to >= 0) core.library.queueMove(row.entryId, to.toUInt())
+                        }
                     },
                 )
             }
@@ -383,6 +466,8 @@ private fun UpNextRow(
     index: Int,
     count: Int,
     clockTime: String?,
+    addedBy: String?,
+    canControl: Boolean,
     onPlay: () -> Unit,
     onRemove: () -> Unit,
     onDropped: (Int) -> Unit,
@@ -396,8 +481,7 @@ private fun UpNextRow(
         modifier = modifier
             .fillMaxWidth()
             .height(UpNextRowHeight)
-            .draggedRow(drag)
-            .moveActions(index, count, onDropped),
+            .then(if (canControl) Modifier.draggedRow(drag).moveActions(index, count, onDropped) else Modifier),
         shapes = PressShapes(RowRadius, RowPressedRadius),
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -405,7 +489,9 @@ private fun UpNextRow(
             modifier = Modifier.fillMaxSize().padding(start = 8.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            DragHandle(drag, key = row.entryId)
+            Box(modifier = Modifier.alpha(if (canControl) 1f else DIMMED_ALPHA)) {
+                DragHandle(drag, key = row.entryId)
+            }
             RowCover(row.song.coverArtId)
             Spacer(Modifier.width(16.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -416,8 +502,9 @@ private fun UpNextRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                val addedByText = addedBy?.let { stringResource(R.string.group_queue_added_by, it) }
                 Text(
-                    text = listOfNotNull(clockTime, row.song.artistName.ifEmpty { null }).joinToString(" · "),
+                    text = listOfNotNull(clockTime, row.song.artistName.ifEmpty { null }, addedByText).joinToString(" · "),
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.onSurfaceVariant,
                     maxLines = 1,
@@ -430,7 +517,11 @@ private fun UpNextRow(
                 color = colors.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 8.dp),
             )
-            IconButton(onClick = onRemove, shapes = IconButtonDefaults.shapes()) {
+            IconButton(
+                onClick = onRemove,
+                shapes = IconButtonDefaults.shapes(),
+                modifier = Modifier.alpha(if (canControl) 1f else DIMMED_ALPHA),
+            ) {
                 Icon(
                     painterResource(R.drawable.ic_close),
                     contentDescription = stringResource(R.string.queue_remove),

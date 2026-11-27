@@ -12,6 +12,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import local.arae.flutterplay.R
 import local.arae.flutterplay.core.FailureReason
 import local.arae.flutterplay.core.NoticeView
@@ -59,6 +60,8 @@ fun NoticeView.text(resources: Resources, itemName: String = ""): String = when 
     NoticeView.BookmarkDeleted -> resources.getString(R.string.notice_bookmark_deleted)
     is NoticeView.BookmarkFailed ->
         resources.getString(if (reason.unreachable) R.string.notice_bookmark_unreachable else R.string.notice_bookmark_refused)
+    NoticeView.NotAvailableInGroup -> resources.getString(R.string.notice_not_available_in_group)
+    NoticeView.HostControlsGroup -> resources.getString(R.string.group_refused_not_allowed)
 }
 
 /** The name of the item of a failed pin, from the library cache. Empty when the cache has no name. */
@@ -81,9 +84,18 @@ fun NoticeHost(core: CoreSession, modifier: Modifier = Modifier) {
     val state = remember { SnackbarHostState() }
     val resources by rememberUpdatedState(LocalResources.current)
     LaunchedEffect(core) {
-        core.notices.collectLatest { notice ->
-            val name = (notice as? NoticeView.PinFailed)?.let { core.pinName(it.kind, it.id) }.orEmpty()
-            state.showSnackbar(notice.text(resources, name))
+        launch {
+            core.notices.collectLatest { notice ->
+                val name = (notice as? NoticeView.PinFailed)?.let { core.pinName(it.kind, it.id) }.orEmpty()
+                state.currentSnackbarData?.dismiss()
+                state.showSnackbar(notice.text(resources, name))
+            }
+        }
+        launch {
+            core.messages.collectLatest { message ->
+                state.currentSnackbarData?.dismiss()
+                state.showSnackbar(message)
+            }
         }
     }
     SnackbarHost(hostState = state, modifier = modifier)

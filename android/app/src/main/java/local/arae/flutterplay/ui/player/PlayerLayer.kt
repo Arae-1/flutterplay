@@ -63,6 +63,7 @@ fun PlayerLayer(
     onArtist: (String) -> Unit,
     onPickPlaylist: (List<String>) -> Unit,
     onEqualizer: () -> Unit = {},
+    onGroup: () -> Unit = {},
 ) {
     val motion = MaterialTheme.motionScheme
     val scope = rememberCoroutineScope()
@@ -151,6 +152,7 @@ fun PlayerLayer(
                 onArtist = onArtist,
                 onPickPlaylist = onPickPlaylist,
                 onEqualizer = onEqualizer,
+                onGroup = onGroup,
             )
         }
     }

@@ -63,7 +63,7 @@ The offline UI, lyrics, and ReplayGain are built since then (the rows say so).
 | Statistics page | `qml/StatsPage`, `core::Core::listening_stats` | Missing | In the core. Not in UniFFI. |
 | Bookmarks page | `qml/BookmarksPage`, `qml/BookmarkDialog`, `Command::CreateBookmark`, `DeleteBookmark`, `PlayBookmark` | Partly | The toggle "Available offline" in the album and playlist screens (offline O4). The song menu, the player sheet, and the state icons (offline O5). |
 | Internet radio page | `qml/RadioPage`, `qml/RadioStationDialog`, `Command::PlayRadio`, `CreateRadioStation`, `UpdateRadioStation`, `DeleteRadioStation` | Missing (excluded from version 1) | In the core. Not in UniFFI. |
-| Listen together (group playing) | `qml/GroupPage`, `qml/HostGroupDialog`, `qml/JoinGroupDialog`, `flutterplay-group*` crates | Missing (excluded from version 1) | In the core (`Command::Group*`). `Platform.group` is `None` on Android. |
+| Listen together (group playing) | `qml/GroupPage`, `qml/HostGroupDialog`, `qml/JoinGroupDialog`, `flutterplay-group*` crates | Done | `ui/group/GroupScreen.kt`, `ui/group/GroupSheets.kt`, `group/NsdGroupDiscovery.kt`, `CoreHandle.group_*`. Uses `NsdManager` for `_flutterplay._tcp` and `CLOCK_MONOTONIC_RAW`. |
 | Resizable columns, side panel, sidebar | `qml/ResizableSidebar`, `qml/SidePanel`, `qml/PageColumnHandle` | N/A | Desktop layout. |
 | Remember scroll position of a list | `qml/ScrollMemory`, `qml/ScrollPositions` | Partial | Compose keeps the list state while the screen stays in the back stack. It is not saved across process death. |
 
@@ -312,7 +312,7 @@ The user set this order for the work after milestone 9:
 1. (Done) Home screen widget.
 2. (Done) Playlists and lists work (add whole album or playlist, shared playlists tab, song details, ratings and play counts on rows, saved sort order, fast scroller on remaining lists).
 3. (Done) Queue work ("Playing from" source line, clock start times toggle, custom sleep timer dialog, "Play similar" for albums, queue restore and write interval settings, skip notices, gapless ReplayGain sync).
-4. Group listening ("Listen together").
+4. (Done) Group listening ("Listen together").
 5. Word-level lyrics.
 6. Visualiser.
 7. Offline and settings work (selectable storage folder, immediate offline switch on network loss, probe interval setting, per-page reset, immediate cache size limit).

@@ -803,6 +803,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "flutterplay_core",
+ "flutterplay_group_sync",
  "flutterplay_offline",
  "flutterplay_platform",
  "flutterplay_queue",
@@ -811,6 +812,7 @@ dependencies = [
  "flutterplay_theme",
  "flutterplay_types",
  "jni",
+ "libc",
  "rustls-platform-verifier",
  "tempfile",
  "thiserror 2.0.21",

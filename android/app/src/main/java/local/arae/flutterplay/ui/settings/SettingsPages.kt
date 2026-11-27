@@ -375,6 +375,8 @@ fun DownloadsPage(settings: AppSettings, model: SettingsModel, onBack: () -> Uni
     val downloads by core.downloads.collectAsStateWithLifecycle()
     val pins by core.pins.collectAsStateWithLifecycle()
     val offline by core.offline.collectAsStateWithLifecycle()
+    val group by core.group.collectAsStateWithLifecycle()
+    val inGroup = group?.inGroup == true
     val gate = rememberOfflineGate()
     val freeBytes = rememberFreeBytes(downloads)
     var askAgain by remember { mutableStateOf(false) }
@@ -383,7 +385,9 @@ fun DownloadsPage(settings: AppSettings, model: SettingsModel, onBack: () -> Uni
         SwitchRow(
             label = stringResource(R.string.settings_work_offline),
             checked = settings.manualOffline,
+            enabled = !inGroup,
             onChange = model::setWorkOffline,
+            summary = if (inGroup) stringResource(R.string.group_offline_switch_disabled) else null,
             modifier = Modifier.testTag(DownloadSettingsTags.WorkOffline),
         )
         SectionLabel(stringResource(R.string.settings_downloads_network))

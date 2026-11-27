@@ -4,8 +4,8 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use flutterplay_core::{
-    Command, Core, CoreConfig, EqualizerPreset, Platform, SessionPhase, SessionState,
-    StreamQuality, Update, system_tracker_clock,
+    Command, Core, CoreConfig, EqualizerPreset, GroupPlatform, Platform, SessionPhase,
+    SessionState, StreamQuality, Update, system_tracker_clock,
 };
 use flutterplay_platform::Paths;
 use flutterplay_queue::RepeatMode;
@@ -13,6 +13,11 @@ use flutterplay_store::{SortContext, SortSpec, effective_sort};
 use url::Url;
 
 use crate::equalizer::{EqSettingsView, EqualizerPresetView, EqualizerStateView};
+use crate::group::{
+    BrowserBridge, ForeignDiscoveryBrowser, ForeignDiscoveryPublisher, FoundGroupView,
+    GroupEventView, GroupModeView, GroupSongView, GroupStateView, MonotonicRawClock,
+    PublisherBridge,
+};
 
 use crate::library::{
     AlbumListKind, AlbumPage, AlbumRow, ArtistInfoResult, ArtistPage, ArtistRow, BookmarkView,
@@ -83,6 +88,8 @@ impl CoreHandle {
         player: Arc<dyn ForeignAudioPlayer>,
         secondary_player: Arc<dyn ForeignAudioPlayer>,
         listener: Arc<dyn UpdateListener>,
+        discovery_publisher: Option<Arc<dyn ForeignDiscoveryPublisher>>,
+        discovery_browser: Option<Arc<dyn ForeignDiscoveryBrowser>>,
     ) -> Arc<Self> {
         let platform = Platform {
             paths: Arc::new(paths),
@@ -92,7 +99,11 @@ impl CoreHandle {
                 AudioBridge::attach(secondary_player, events)
             })),
             transport: None,
-            group: None,
+            group: Some(GroupPlatform {
+                clock: Arc::new(MonotonicRawClock),
+                publisher: discovery_publisher.map(PublisherBridge::attach),
+                browser: discovery_browser.map(BrowserBridge::attach),
+            }),
             tracker_clock: system_tracker_clock(),
             sleep_clock: system_tracker_clock(),
         };
@@ -107,6 +118,7 @@ impl CoreHandle {
                 let mut sent_downloads: Option<DownloadsView> = None;
                 let mut sent_equalizer: Option<EqualizerStateView> = None;
                 let mut sent_scrobble: Option<ScrobbleView> = None;
+                let mut sent_group: Option<GroupStateView> = None;
                 while let Some(update) = stream.blocking_recv() {
                     match update {
                         Update::Session(state) => {
@@ -173,6 +185,23 @@ impl CoreHandle {
                         }
                         Update::BookmarksChanged => {
                             listener.on_update(CoreUpdate::BookmarksChanged);
+                        }
+                        Update::Group(state) => {
+                            let view = GroupStateView::from(&state);
+                            if sent_group.as_ref() != Some(&view) {
+                                sent_group = Some(view.clone());
+                                listener.on_update(CoreUpdate::Group { group: view });
+                            }
+                        }
+                        Update::GroupEvent(event) => {
+                            listener.on_update(CoreUpdate::GroupEvent {
+                                event: GroupEventView::from(&event),
+                            });
+                        }
+                        Update::GroupsFound(groups) => {
+                            listener.on_update(CoreUpdate::GroupsFound {
+                                groups: groups.iter().map(FoundGroupView::from).collect(),
+                            });
                         }
                         other => {
                             if let Some(notice) = notice_of_update(&other) {
@@ -1016,6 +1045,102 @@ impl CoreHandle {
         let report = self.core.listening_stats(since_ms, until_ms, limit).await?;
         Ok(ListeningStatsView::from(&report))
     }
+
+    pub fn group_host(
+        &self,
+        group_name: String,
+        display_name: String,
+        mode: GroupModeView,
+        port: u16,
+    ) {
+        self.core.send(Command::GroupHost {
+            group_name,
+            display_name,
+            mode: mode.into(),
+            port,
+        });
+    }
+
+    pub fn group_join(&self, address: String, port: u16, key: String, name: String) {
+        self.core.send(Command::GroupJoin {
+            address,
+            port,
+            key,
+            name,
+        });
+    }
+
+    pub fn group_leave(&self) {
+        self.core.send(Command::GroupLeave);
+    }
+
+    pub fn group_set_mode(&self, mode: GroupModeView) {
+        self.core.send(Command::GroupSetMode(mode.into()));
+    }
+
+    pub fn group_kick(&self, member_id: u32) {
+        self.core.send(Command::GroupKick { member_id });
+    }
+
+    pub fn group_set_mute(&self, muted: bool) {
+        self.core.send(Command::GroupSetMute(muted));
+    }
+
+    pub fn group_set_latency_offset(&self, offset_ms: i32) {
+        self.core.send(Command::GroupSetLatencyOffset(offset_ms));
+    }
+
+    pub fn group_resend(&self) {
+        self.core.send(Command::GroupResend);
+    }
+
+    pub fn group_suggest(&self, song: GroupSongView) {
+        self.core.send(Command::GroupSuggest {
+            song: Box::new(song.into()),
+        });
+    }
+
+    pub fn group_accept(&self, suggestion_id: u64, at_end: bool) {
+        self.core.send(Command::GroupAccept {
+            suggestion_id,
+            at_end,
+        });
+    }
+
+    pub fn group_reject(&self, suggestion_id: u64) {
+        self.core.send(Command::GroupReject { suggestion_id });
+    }
+
+    pub fn group_withdraw(&self, suggestion_id: u64) {
+        self.core.send(Command::GroupWithdraw { suggestion_id });
+    }
+
+    pub fn group_remove(&self, item_id: u64) {
+        self.core.send(Command::GroupRemove { item_id });
+    }
+
+    pub fn group_move(&self, item_id: u64, after_item_id: u64) {
+        self.core.send(Command::GroupMove {
+            item_id,
+            after_item_id,
+        });
+    }
+
+    pub fn group_play_item(&self, item_id: u64) {
+        self.core.send(Command::GroupPlayItem { item_id });
+    }
+
+    pub fn group_clear(&self) {
+        self.core.send(Command::GroupClear);
+    }
+
+    pub fn group_start_browsing(&self) {
+        self.core.send(Command::GroupStartBrowsing);
+    }
+
+    pub fn group_stop_browsing(&self) {
+        self.core.send(Command::GroupStopBrowsing);
+    }
 }
 
 impl CoreHandle {
@@ -1216,6 +1341,8 @@ mod tests {
             Arc::new(SilentPlayer),
             Arc::new(SilentPlayer),
             collector.clone(),
+            None,
+            None,
         );
         let songs: Vec<flutterplay_types::Song> = (0..20)
             .map(|number| flutterplay_types::Song {
@@ -1287,6 +1414,8 @@ mod tests {
             Arc::new(SilentPlayer),
             Arc::new(SilentPlayer),
             collector.clone(),
+            None,
+            None,
         );
         handle.sign_in(
             server.base_url().to_owned(),
@@ -1450,6 +1579,8 @@ mod tests {
             Arc::new(SilentPlayer),
             Arc::new(SilentPlayer),
             collector.clone(),
+            None,
+            None,
         );
         handle.sign_in(
             server.base_url().to_owned(),

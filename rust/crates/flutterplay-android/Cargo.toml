@@ -12,6 +12,7 @@ crate-type = ["cdylib"]
 [dependencies]
 # The `bundled` feature compiles SQLite from source. Android has no SQLite library for native code.
 flutterplay_core = { path = "../flutterplay-core", features = ["bundled"] }
+flutterplay_group_sync = { path = "../flutterplay-group-sync" }
 flutterplay_offline = { path = "../flutterplay-offline" }
 flutterplay_platform = { path = "../flutterplay-platform" }
 flutterplay_queue = { path = "../flutterplay-queue" }
@@ -20,6 +21,7 @@ flutterplay_types = { path = "../flutterplay-types" }
 # No cxx bridge: Android has no Qt.
 flutterplay_theme = { path = "../flutterplay-theme", default-features = false }
 async-trait.workspace = true
+libc.workspace = true
 thiserror.workspace = true
 uniffi.workspace = true
 url.workspace = true

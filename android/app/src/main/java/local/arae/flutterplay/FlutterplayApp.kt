@@ -64,9 +64,18 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
+import local.arae.flutterplay.core.GroupErrorKind
+import local.arae.flutterplay.core.GroupEventView
 import local.arae.flutterplay.core.ListFilter
 import local.arae.flutterplay.core.ListKind
 import local.arae.flutterplay.core.SortScope
+import local.arae.flutterplay.ui.group.GroupEntrySheet
+import local.arae.flutterplay.ui.group.GroupScreen
+import local.arae.flutterplay.ui.group.GroupSessionEndedDialog
+import local.arae.flutterplay.ui.group.JoinGroupSheet
+import local.arae.flutterplay.ui.group.StartGroupSheet
+import local.arae.flutterplay.ui.group.snackbarMessage
+import androidx.compose.ui.platform.LocalResources
 import local.arae.flutterplay.data.CoreSession
 import local.arae.flutterplay.navigation.BottomBar
 import local.arae.flutterplay.navigation.BottomBarHeight
@@ -137,11 +146,12 @@ private inline fun <reified VM : ViewModel> coreViewModel(crossinline create: (C
 fun FlutterplayApp() {
     val backStack = rememberNavBackStack(Destination.Home)
     val current = Tab.ofStack(backStack)
+    val showsChrome = current.showsBar && backStack.lastOrNull() != Destination.Group
     val settings = LocalSettings.current
     val barTabs = settings.barTabs
     val hiddenTabs = settings.hiddenTabs
     val navigationBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val bottomInset = if (current.showsBar) BottomBarHeight + navigationBottom + PillClearance else navigationBottom
+    val bottomInset = if (showsChrome) BottomBarHeight + navigationBottom + PillClearance else navigationBottom
 
     val core = LocalCore.current
     val app = LocalContext.current.applicationContext as FlutterplayApplication
@@ -202,6 +212,23 @@ fun FlutterplayApp() {
     val back: () -> Unit = { backStack.removeLastOrNull() }
     val openAlbum: (String) -> Unit = { open(Destination.AlbumDetail(it)) }
     val openArtist: (String) -> Unit = { open(Destination.ArtistDetail(it)) }
+
+    val resources = LocalResources.current
+    val groupState by core.group.collectAsStateWithLifecycle()
+    var groupEntryOpen by rememberSaveable { mutableStateOf(false) }
+    var startGroupOpen by rememberSaveable { mutableStateOf(false) }
+    var joinGroupOpen by rememberSaveable { mutableStateOf(false) }
+    var joinPrefill by remember { mutableStateOf<local.arae.flutterplay.data.LastJoinAttempt?>(null) }
+    var sessionEndedError by remember { mutableStateOf<GroupErrorKind?>(null) }
+
+    LaunchedEffect(core) {
+        core.groupEvents.collect { event ->
+            when (event) {
+                is GroupEventView.SessionEnded -> sessionEndedError = event.error
+                else -> event.snackbarMessage(resources)?.let { core.postMessage(it) }
+            }
+        }
+    }
 
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface) {
       Box(modifier = Modifier.fillMaxSize()) {
@@ -264,7 +291,12 @@ fun FlutterplayApp() {
                             onSong = { song -> actions.playSongs(listOf(song.id), 0) },
                         )
                     }
-                    entry<Destination.Queue>(metadata = TabMetadata) { QueueScreen(core) }
+                    entry<Destination.Queue>(metadata = TabMetadata) {
+                        QueueScreen(core, onOpenGroup = { open(Destination.Group) })
+                    }
+                    entry<Destination.Group> {
+                        GroupScreen(core = core, onBack = back)
+                    }
                     entry<Destination.Settings>(metadata = TabMetadata) {
                         SettingsRoot(onBack = back, onOpen = { page -> open(Destination.SettingsDetail(page)) })
                     }
@@ -444,7 +476,7 @@ fun FlutterplayApp() {
             }
         }
         AnimatedVisibility(
-            visible = current.showsBar,
+            visible = showsChrome,
             modifier = Modifier.align(Alignment.BottomCenter),
             enter = slideInVertically(motion.defaultSpatialSpec()) { it },
             exit = slideOutVertically(motion.defaultSpatialSpec()) { it },
@@ -456,6 +488,8 @@ fun FlutterplayApp() {
                     exit = slideOutVertically(motion.defaultSpatialSpec()) { it } + scaleOut(motion.defaultSpatialSpec(), targetScale = PillEnterScale),
                 ) {
                     (currentRow ?: lastRow)?.let { row ->
+                        val canControl = groupState?.inGroup != true || groupState?.canControl == true
+                        val hostControlsText = stringResource(R.string.group_refused_not_allowed)
                         Column {
                             NowPlayingPill(
                                 song = PillSong(row.song.title, row.song.artistName, row.song.coverArtId, row.song.starred),
@@ -465,9 +499,9 @@ fun FlutterplayApp() {
                                     if (duration > 0) position.value.toFloat() / duration else 0f
                                 },
                                 onOpen = { playerOpen = true },
-                                onPrevious = { core.library.previous() },
-                                onPlayPause = { core.library.togglePlayPause() },
-                                onNext = { core.library.next() },
+                                onPrevious = { if (canControl) core.library.previous() else core.postMessage(hostControlsText) },
+                                onPlayPause = { if (canControl) core.library.togglePlayPause() else core.postMessage(hostControlsText) },
+                                onNext = { if (canControl) core.library.next() else core.postMessage(hostControlsText) },
                                 onFavourite = { actions.setFavourite(MarkKind.SONG, row.song.id, !row.song.starred) },
                                 modifier = Modifier.padding(horizontal = 8.dp).onGloballyPositioned { pillBounds = it.boundsInRoot() },
                                 showProgressFill = settings.progressFill,
@@ -488,13 +522,66 @@ fun FlutterplayApp() {
         PlayerLayer(
             open = playerOpen && currentRow != null,
             core = core,
-            pillBounds = { if (current.showsBar) pillBounds else null },
+            pillBounds = { if (showsChrome) pillBounds else null },
             onClose = { playerOpen = false },
             onAlbum = openAlbum,
             onArtist = openArtist,
             onPickPlaylist = { picking = it },
             onEqualizer = { open(Destination.Equalizer) },
+            onGroup = {
+                if (groupState?.inGroup == true) {
+                    open(Destination.Group)
+                } else {
+                    groupEntryOpen = true
+                }
+            },
         )
+        if (groupEntryOpen) {
+            GroupEntrySheet(
+                available = groupState?.available ?: (offline.kind == local.arae.flutterplay.core.OfflineKindView.ONLINE),
+                onDismiss = { groupEntryOpen = false },
+                onStartGroup = { startGroupOpen = true },
+                onJoinGroup = {
+                    joinPrefill = null
+                    joinGroupOpen = true
+                },
+            )
+        }
+        if (startGroupOpen) {
+            StartGroupSheet(
+                core = core,
+                defaultUserName = session?.userName.orEmpty(),
+                available = groupState?.available ?: (offline.kind == local.arae.flutterplay.core.OfflineKindView.ONLINE),
+                onDismiss = { startGroupOpen = false },
+                onStarted = { open(Destination.Group) },
+            )
+        }
+        if (joinGroupOpen) {
+            JoinGroupSheet(
+                core = core,
+                defaultUserName = joinPrefill?.name ?: session?.userName.orEmpty(),
+                initialManualAddress = joinPrefill?.address.orEmpty(),
+                initialManualPort = joinPrefill?.port?.toString().orEmpty(),
+                initialManualKey = joinPrefill?.key.orEmpty(),
+                onDismiss = {
+                    joinGroupOpen = false
+                    joinPrefill = null
+                },
+                onJoined = { open(Destination.Group) },
+            )
+        }
+        sessionEndedError?.let { error ->
+            GroupSessionEndedDialog(
+                error = error,
+                canJoinAgain = core.lastJoinAttempt != null,
+                onDismiss = { sessionEndedError = null },
+                onJoinAgain = {
+                    sessionEndedError = null
+                    joinPrefill = core.lastJoinAttempt
+                    joinGroupOpen = true
+                },
+            )
+        }
         picking?.let { songIds -> PlaylistPicker(core, songIds) { picking = null } }
         incomingShareText?.let { text ->
             ShareImportDialog(

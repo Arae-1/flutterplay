@@ -26,8 +26,11 @@ import local.arae.flutterplay.data.toCore
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import local.arae.flutterplay.ui.common.AnimatedHeart
+import local.arae.flutterplay.ui.common.DIMMED_ALPHA
 import local.arae.flutterplay.ui.common.PlayPauseIcon
 import local.arae.flutterplay.ui.common.SwappedIcon
+import local.arae.flutterplay.ui.group.GroupReconnectBanner
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -192,12 +195,17 @@ fun PlayerScreen(
     onArtist: (String) -> Unit,
     onPickPlaylist: (List<String>) -> Unit,
     onEqualizer: () -> Unit = {},
+    onGroup: () -> Unit = {},
 ) {
     val player by rememberStablePlayer(core)
     val queue by core.queue.collectAsStateWithLifecycle()
     val upNextIds by core.upNext.collectAsStateWithLifecycle()
     val stream by core.stream.collectAsStateWithLifecycle()
     val sleep by core.sleepTimer.collectAsStateWithLifecycle()
+    val groupState by core.group.collectAsStateWithLifecycle()
+    val inGroup = groupState?.inGroup == true
+    val canControl = !inGroup || (groupState?.canControl == true)
+    val hostControlsText = stringResource(R.string.group_refused_not_allowed)
     val entryId = player?.currentEntryId ?: 0uL
     val row = remember(queue, entryId) { queue.firstOrNull { it.entryId == entryId } }
     var overflowOpen by rememberSaveable { mutableStateOf(false) }
@@ -239,6 +247,7 @@ fun PlayerScreen(
                     },
                     onMore = { overflowOpen = true },
                 )
+                GroupReconnectBanner(visible = inGroup && groupState?.reconnecting == true)
                 if (isExpanded) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = SideMargin).padding(top = 8.dp, bottom = 16.dp),
@@ -309,7 +318,8 @@ fun PlayerScreen(
                             durationMs = state.durationMs,
                             playing = state.playing,
                             hold = core.seekHold,
-                            onSeek = { core.seek(it) },
+                            enabled = canControl,
+                            onSeek = { if (canControl) core.seek(it) else core.postMessage(hostControlsText) },
                         )
                         Spacer(Modifier.height(9.dp))
                         Cluster(
@@ -317,11 +327,12 @@ fun PlayerScreen(
                             shuffle = state.shuffle,
                             repeat = state.repeat,
                             repeatCount = state.repeatCount,
-                            onShuffle = { core.library.setShuffle(!state.shuffle) },
-                            onPrevious = { core.library.previous() },
-                            onPlayPause = { core.library.togglePlayPause() },
-                            onNext = { core.library.next() },
-                            onRepeat = { core.library.setRepeat(state.repeat.next()) },
+                            enabled = canControl,
+                            onShuffle = { if (canControl) core.library.setShuffle(!state.shuffle) else core.postMessage(hostControlsText) },
+                            onPrevious = { if (canControl) core.library.previous() else core.postMessage(hostControlsText) },
+                            onPlayPause = { if (canControl) core.library.togglePlayPause() else core.postMessage(hostControlsText) },
+                            onNext = { if (canControl) core.library.next() else core.postMessage(hostControlsText) },
+                            onRepeat = { if (canControl) core.library.setRepeat(state.repeat.next()) else core.postMessage(hostControlsText) },
                         )
                         Spacer(Modifier.height(18.dp))
                         Chips(
@@ -332,7 +343,10 @@ fun PlayerScreen(
                             index = state.queueIndex?.toInt() ?: 0,
                             player = state,
                             sleep = sleep,
+                            inGroup = inGroup,
+                            groupName = groupState?.groupName.orEmpty(),
                             onQueue = { onExpandedChange(!isExpanded) },
+                            onGroup = { onGroup(); onClose() },
                         )
                     }
                     if (isExpanded) {
@@ -364,6 +378,7 @@ fun PlayerScreen(
             onArtist = { overflowOpen = false; onArtist(current.song.artistId); onClose() },
             onEqualizer = { overflowOpen = false; onEqualizer(); onClose() },
             onBookmark = { overflowOpen = false; bookmarkDialogOpen = true },
+            onGroup = { overflowOpen = false; onGroup(); onClose() },
         )
     }
     if (bookmarkDialogOpen) {
@@ -550,6 +565,7 @@ private fun SeekBar(
     playing: Boolean,
     /** The target of the last seek until the player reports it. The line shows the target and not the old position (see [SeekHold]). */
     hold: SeekHold,
+    enabled: Boolean = true,
     onSeek: (Long) -> Unit,
 ) {
     var dragShare by remember { mutableStateOf<Float?>(null) }
@@ -597,12 +613,17 @@ private fun SeekBar(
                         cornerRadius = CornerRadius(width / 2),
                     )
                 }
-                .pointerInput(durationMs) {
+                .pointerInput(durationMs, enabled) {
                     detectTapGestures { offset ->
-                        if (durationMs > 0) seek((offset.x / size.width).coerceIn(0f, 1f).times(durationMs).toLong())
+                        if (!enabled) {
+                            seek(0L)
+                        } else if (durationMs > 0) {
+                            seek((offset.x / size.width).coerceIn(0f, 1f).times(durationMs).toLong())
+                        }
                     }
                 }
-                .pointerInput(durationMs) {
+                .pointerInput(durationMs, enabled) {
+                    if (!enabled) return@pointerInput
                     detectHorizontalDragGestures(
                         onDragStart = { offset -> dragShare = (offset.x / size.width).coerceIn(0f, 1f) },
                         onDragEnd = {
@@ -666,6 +687,7 @@ private fun Cluster(
     shuffle: Boolean,
     repeat: RepeatView,
     repeatCount: Int,
+    enabled: Boolean = true,
     onShuffle: () -> Unit,
     onPrevious: () -> Unit,
     onPlayPause: () -> Unit,
@@ -674,7 +696,7 @@ private fun Cluster(
 ) {
     val colors = MaterialTheme.colorScheme
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().alpha(if (enabled) 1f else DIMMED_ALPHA),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -784,7 +806,10 @@ private fun Chips(
     index: Int,
     player: PlayerView,
     sleep: SleepView?,
+    inGroup: Boolean,
+    groupName: String,
     onQueue: () -> Unit,
+    onGroup: () -> Unit,
 ) {
     val speed = player.speed.toFloat()
     val settings = LocalSettings.current
@@ -830,11 +855,29 @@ private fun Chips(
         outputName.value?.takeIf { settings.chips.output }?.let { name ->
             PlayerChip(icon = R.drawable.ic_headphones, text = name, onClick = { showSwitcher() })
         }
+        if (inGroup) {
+            val colors = MaterialTheme.colorScheme
+            PlayerChip(
+                icon = R.drawable.ic_person,
+                text = if (groupName.isNotBlank()) "${stringResource(R.string.group_title)} · $groupName" else stringResource(R.string.group_title),
+                onClick = onGroup,
+                container = colors.secondaryContainer,
+                content = colors.onSecondaryContainer,
+            )
+        }
         if (settings.chips.speed) Box {
+            val groupSpeedText = stringResource(R.string.group_speed_disabled)
             PlayerChip(
                 icon = R.drawable.ic_speed,
                 text = stringResource(R.string.player_speed, "%.1f".format(speed)),
-                onClick = { speedOpen = true },
+                onClick = {
+                    if (inGroup) {
+                        core.postMessage(groupSpeedText)
+                    } else {
+                        speedOpen = true
+                    }
+                },
+                modifier = Modifier.alpha(if (inGroup) DIMMED_ALPHA else 1f),
             )
             AppMenu(
                 expanded = speedOpen,

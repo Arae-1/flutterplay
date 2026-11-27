@@ -89,6 +89,19 @@ impl Collector {
             })
     }
 
+    /// The last update of the group state.
+    pub(crate) fn last_group(&self) -> Option<crate::group::GroupStateView> {
+        self.0
+            .lock()
+            .expect("lock")
+            .iter()
+            .rev()
+            .find_map(|update| match update {
+                CoreUpdate::Group { group } => Some(group.clone()),
+                _ => None,
+            })
+    }
+
     /// The last update of the offline mode.
     pub(crate) fn last_session(&self) -> Option<crate::session::SessionView> {
         self.0
@@ -390,6 +403,8 @@ impl Fixture {
             player.clone(),
             Arc::new(SilentPlayer),
             collector.clone(),
+            None,
+            None,
         );
         let fixture = Self {
             runtime,

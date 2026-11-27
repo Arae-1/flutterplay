@@ -38,6 +38,8 @@ import local.arae.flutterplay.data.networkEndsOffline
 import local.arae.flutterplay.offline.DownloadsNotification
 import local.arae.flutterplay.offline.OfflineJobScheduler
 import local.arae.flutterplay.data.toCore
+import local.arae.flutterplay.group.NsdGroupBrowser
+import local.arae.flutterplay.group.NsdGroupPublisher
 import local.arae.flutterplay.network.NetworkMeter
 import local.arae.flutterplay.network.createHttpClient
 import local.arae.flutterplay.playback.AudioCache
@@ -156,7 +158,14 @@ class FlutterplayApplication : Application(), SingletonImageLoader.Factory {
             audioCache = audioCache,
             onEngineChoice = { playing -> if (playing) core.library.resume() else core.library.pause() },
         )
-        core = CoreSession(paths, KeystoreSecretStore(noBackupFilesDir.resolve("secrets")), audio, secondaryAudio)
+        core = CoreSession(
+            paths = paths,
+            secrets = KeystoreSecretStore(noBackupFilesDir.resolve("secrets")),
+            audio = audio,
+            secondaryAudio = secondaryAudio,
+            discoveryPublisher = NsdGroupPublisher(this),
+            discoveryBrowser = NsdGroupBrowser(this),
+        )
         settings = SettingsRepository(this)
         networkMeter = NetworkMeter(this, scope)
         // The core keeps one limit and one format, and takes both in one call. The app sends the set for the network that is active now, at the start

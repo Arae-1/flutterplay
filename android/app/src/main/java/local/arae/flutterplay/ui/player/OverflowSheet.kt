@@ -82,6 +82,7 @@ fun OverflowSheet(
     onArtist: () -> Unit,
     onEqualizer: () -> Unit = {},
     onBookmark: () -> Unit = {},
+    onGroup: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     var detailsOpen by remember { mutableStateOf(false) }
@@ -187,6 +188,11 @@ fun OverflowSheet(
                 icon = R.drawable.ic_equalizer,
                 label = stringResource(R.string.settings_equalizer),
                 onClick = { onDismiss(); onEqualizer() },
+            )
+            SheetRow(
+                icon = R.drawable.ic_person,
+                label = stringResource(R.string.group_title),
+                onClick = { onDismiss(); onGroup() },
             )
             SheetRow(
                 icon = R.drawable.ic_info,

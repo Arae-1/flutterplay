@@ -24,8 +24,15 @@ import local.arae.flutterplay.core.CoreHandle
 import local.arae.flutterplay.core.CoreUpdate
 import local.arae.flutterplay.core.EqualizerStateView
 import local.arae.flutterplay.core.ForeignAudioPlayer
+import local.arae.flutterplay.core.ForeignDiscoveryBrowser
+import local.arae.flutterplay.core.ForeignDiscoveryPublisher
 import local.arae.flutterplay.core.ForeignSecretStore
+import local.arae.flutterplay.core.FoundGroupView
 import local.arae.flutterplay.core.DownloadsView
+import local.arae.flutterplay.core.GroupEventView
+import local.arae.flutterplay.core.GroupModeView
+import local.arae.flutterplay.core.GroupSongView
+import local.arae.flutterplay.core.GroupStateView
 import local.arae.flutterplay.core.ListFilter
 import local.arae.flutterplay.core.NoticeView
 import local.arae.flutterplay.core.OfflineKindView
@@ -48,11 +55,20 @@ import local.arae.flutterplay.network.RequestPolicy
  * The core calls [onUpdate] from a thread of its own. The state goes to [session] (a `StateFlow`: the screens read the latest value).
  * Every update also goes to [updates] (a `SharedFlow`: an event reaches the collectors that are active at that time).
  */
+data class LastJoinAttempt(
+    val address: String,
+    val port: UShort,
+    val key: String,
+    val name: String,
+)
+
 class CoreSession(
     paths: AppPaths,
     secrets: ForeignSecretStore,
     audio: ForeignAudioPlayer,
     secondaryAudio: ForeignAudioPlayer,
+    discoveryPublisher: ForeignDiscoveryPublisher? = null,
+    discoveryBrowser: ForeignDiscoveryBrowser? = null,
 ) : UpdateListener {
     private val sessionState = MutableStateFlow<SessionView?>(null)
     private val updateEvents = MutableSharedFlow<CoreUpdate>(
@@ -100,6 +116,16 @@ class CoreSession(
     private val equalizerState = MutableStateFlow<EqualizerStateView?>(null)
     private val scrobbleState = MutableStateFlow(ScrobbleView(enabled = true, privateMode = false))
     private val playingFromState = MutableStateFlow<String?>(null)
+    private val groupState = MutableStateFlow<GroupStateView?>(null)
+    private val foundGroupsState = MutableStateFlow<List<FoundGroupView>>(emptyList())
+    private val groupEventsFlow = MutableSharedFlow<GroupEventView>(
+        extraBufferCapacity = EVENT_BUFFER,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    private val localMessagesFlow = MutableSharedFlow<String>(
+        extraBufferCapacity = NOTICE_BUFFER,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
 
     /** The state of the player. `null` until the core sent the first state. The player has flows of its own: it updates often. */
     val player: StateFlow<PlayerView?> = playerState.asStateFlow()
@@ -139,13 +165,29 @@ class CoreSession(
     /** The label of the playback source (e.g. album, playlist, artist) for the Queue screen. */
     val playingFrom: StateFlow<String?> = playingFromState.asStateFlow()
 
+    /** The state of group listening, or null until the first update. */
+    val group: StateFlow<GroupStateView?> = groupState.asStateFlow()
+
+    /** Discovered groups on the local network. */
+    val foundGroups: StateFlow<List<FoundGroupView>> = foundGroupsState.asStateFlow()
+
+    /** Events emitted by group listening. */
+    val groupEvents: SharedFlow<GroupEventView> = groupEventsFlow.asSharedFlow()
+
+    /** Short UI messages posted locally (e.g. disabled group control, copied join key). */
+    val messages: SharedFlow<String> = localMessagesFlow.asSharedFlow()
+
+    /** Last manual or discovered join parameters kept in memory for "Join again". */
+    var lastJoinAttempt: LastJoinAttempt? = null
+        private set
+
     /** Record the label of the playback source, or null to clear it. */
     fun setPlayingFrom(label: String?) {
         playingFromState.value = label?.takeIf { it.isNotBlank() }
     }
 
     // The flows come first: the core can call onUpdate while `start` runs.
-    private val handle = CoreHandle.start(paths, secrets, audio, secondaryAudio, this)
+    private val handle = CoreHandle.start(paths, secrets, audio, secondaryAudio, this, discoveryPublisher, discoveryBrowser)
 
     private val pinRows = MutableStateFlow<List<PinRow>>(emptyList())
 
@@ -224,6 +266,9 @@ class CoreSession(
             is CoreUpdate.Scrobble -> scrobbleState.value = update.scrobble
             is CoreUpdate.PlaylistExport -> playlistExportEvents.tryEmit(update.export)
             is CoreUpdate.BookmarksChanged -> Unit
+            is CoreUpdate.Group -> groupState.value = update.group
+            is CoreUpdate.GroupEvent -> groupEventsFlow.tryEmit(update.event)
+            is CoreUpdate.GroupsFound -> foundGroupsState.value = update.groups
         }
         // The player updates come often. They stay out of the event flow, which drops the oldest events.
         if (update is CoreUpdate.Session || update is CoreUpdate.LibraryChanged || update is CoreUpdate.BookmarksChanged) {
@@ -253,6 +298,36 @@ class CoreSession(
     fun postNotice(notice: NoticeView) {
         noticeEvents.tryEmit(notice)
     }
+
+    /** Show a short snackbar message that replaces any previous snackbar. */
+    fun postMessage(message: String) {
+        localMessagesFlow.tryEmit(message)
+    }
+
+    fun groupJoin(address: String, port: UShort, key: String, name: String) {
+        lastJoinAttempt = LastJoinAttempt(address, port, key, name)
+        handle.groupJoin(address, port, key, name)
+    }
+
+    fun groupHost(groupName: String, displayName: String, mode: GroupModeView, port: UShort = 0u) =
+        handle.groupHost(groupName, displayName, mode, port)
+
+    fun groupLeave() = handle.groupLeave()
+    fun groupSetMode(mode: GroupModeView) = handle.groupSetMode(mode)
+    fun groupKick(memberId: UInt) = handle.groupKick(memberId)
+    fun groupSetMute(muted: Boolean) = handle.groupSetMute(muted)
+    fun groupSetLatencyOffset(offsetMs: Int) = handle.groupSetLatencyOffset(offsetMs)
+    fun groupResend() = handle.groupResend()
+    fun groupSuggest(song: GroupSongView) = handle.groupSuggest(song)
+    fun groupAccept(suggestionId: ULong, atEnd: Boolean) = handle.groupAccept(suggestionId, atEnd)
+    fun groupReject(suggestionId: ULong) = handle.groupReject(suggestionId)
+    fun groupWithdraw(suggestionId: ULong) = handle.groupWithdraw(suggestionId)
+    fun groupRemove(itemId: ULong) = handle.groupRemove(itemId)
+    fun groupMove(itemId: ULong, afterItemId: ULong) = handle.groupMove(itemId, afterItemId)
+    fun groupPlayItem(itemId: ULong) = handle.groupPlayItem(itemId)
+    fun groupClear() = handle.groupClear()
+    fun groupStartBrowsing() = handle.groupStartBrowsing()
+    fun groupStopBrowsing() = handle.groupStopBrowsing()
 
     fun forgetServer() = handle.forgetServer()
 

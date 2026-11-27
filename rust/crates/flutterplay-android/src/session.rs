@@ -6,6 +6,7 @@ use flutterplay_core::{CoreError, ErrorCode, ScrobbleState, SessionPhase, Sessio
 use flutterplay_types::ErrorKind;
 
 use crate::equalizer::EqualizerStateView;
+use crate::group::{FoundGroupView, GroupEventView, GroupStateView};
 use crate::notices::NoticeView;
 use crate::offline::{DownloadsView, OfflineView};
 use crate::playback::{PlayerView, QueueChange, SleepView, StreamView};
@@ -128,6 +129,18 @@ pub enum CoreUpdate {
     },
     /// The bookmarks changed on the server.
     BookmarksChanged,
+    /// The state of the group changed.
+    Group {
+        group: GroupStateView,
+    },
+    /// A group event occurred (join failed, member joined/left, command refused, session ended, etc.).
+    GroupEvent {
+        event: GroupEventView,
+    },
+    /// Discovered groups on the local network changed.
+    GroupsFound {
+        groups: Vec<FoundGroupView>,
+    },
 }
 
 /// The state of scrobbling for the UI.

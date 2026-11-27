@@ -7,6 +7,9 @@ mod audio_tests;
 #[cfg(test)]
 mod bookmarks_tests;
 mod equalizer;
+mod group;
+#[cfg(test)]
+mod group_tests;
 mod handle;
 #[cfg(test)]
 mod history_tests;

@@ -47,6 +47,9 @@ sealed interface Destination : NavKey {
     /** The graphic equalizer screen, opened from Playback settings or the player overflow sheet. */
     @Serializable data object Equalizer : Destination
 
+    /** The group listening screen, opened from the player overflow sheet, group chip, or queue banner. */
+    @Serializable data object Group : Destination
+
     @Serializable data class AlbumDetail(val id: String) : Destination
     @Serializable data class ArtistDetail(val id: String) : Destination
     @Serializable data class PlaylistDetail(val id: String) : Destination

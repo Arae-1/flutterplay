@@ -71,6 +71,10 @@ pub enum NoticeView {
     BookmarkDeleted,
     /// Creating or deleting a bookmark failed.
     BookmarkFailed { reason: FailureReason },
+    /// Action is not available while in a group.
+    NotAvailableInGroup,
+    /// Only the host controls this group.
+    HostControlsGroup,
 }
 
 /// The message for an update of the core, or `None` when the update is no message.
@@ -141,9 +145,9 @@ fn notice_of_code(notice: &Notice) -> Option<NoticeView> {
         | NoticeCode::RadioHomePageInvalid
         | NoticeCode::RadioStationCreated
         | NoticeCode::RadioStationUpdated
-        | NoticeCode::RadioStationDeleted
-        | NoticeCode::NotAvailableInGroup
-        | NoticeCode::HostControlsGroup => None,
+        | NoticeCode::RadioStationDeleted => None,
+        NoticeCode::NotAvailableInGroup => Some(NoticeView::NotAvailableInGroup),
+        NoticeCode::HostControlsGroup => Some(NoticeView::HostControlsGroup),
     }
 }
 
