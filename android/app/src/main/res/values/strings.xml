@@ -703,4 +703,17 @@
     <string name="notice_radio_address_invalid">The radio stream address is not valid.</string>
     <string name="notice_radio_input_invalid">Enter a station name and a valid http:// or https:// stream address.</string>
     <string name="notice_radio_homepage_invalid">The homepage address must start with http:// or https://.</string>
+    <string name="tile_playback_label">Flutterplay</string>
+    <string name="tile_playback_idle">Not playing</string>
+    <string name="settings_backup_restore">Backup and restore</string>
+    <string name="settings_export_settings">Export settings</string>
+    <string name="settings_import_settings">Import settings</string>
+    <string name="settings_backup_exported">Settings exported</string>
+    <string name="settings_backup_export_failed">Could not export settings</string>
+    <string name="settings_backup_imported">Settings restored</string>
+    <string name="settings_backup_import_invalid">The selected file is not a valid settings backup</string>
+    <string name="settings_logs">Diagnostics</string>
+    <string name="settings_export_logs">Export redacted logs</string>
+    <string name="settings_logs_exported">Logs exported</string>
+    <string name="settings_logs_export_failed">Could not export logs</string>
 </resources>

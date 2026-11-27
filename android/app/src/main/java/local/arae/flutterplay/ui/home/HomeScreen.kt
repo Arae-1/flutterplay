@@ -14,8 +14,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -160,7 +162,9 @@ fun LazyListScope.albumSection(
         }
     }
     item(key = "$key-row") {
+        val rowState = rememberSaveable(key, saver = LazyListState.Saver) { LazyListState() }
         LazyRow(
+            state = rowState,
             contentPadding = PaddingValues(horizontal = ScreenMargin),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -183,10 +187,11 @@ fun HomeScreen(
 ) {
     val settings = LocalSettings.current
     val titles = HomeSection.entries.associateWith { stringResource(it.title) }
+    val listState = rememberSaveable("home", saver = LazyListState.Saver) { LazyListState() }
     Column(modifier = Modifier.fillMaxSize()) {
         HomeTopRow(onSearch = onSearch, onSettings = onSettings, onGroup = { onOpen(Destination.Group) })
         PullToRefreshBox(isRefreshing = model.refreshing, onRefresh = model::refresh, modifier = Modifier.weight(1f)) {
-            LazyColumn(contentPadding = bottomListPadding(), modifier = Modifier.fillMaxSize().testTag(ListTag)) {
+            LazyColumn(state = listState, contentPadding = bottomListPadding(), modifier = Modifier.fillMaxSize().testTag(ListTag)) {
                 item(key = "title") {
                     Column {
                         ScreenTitle(title = stringResource(R.string.tab_home))

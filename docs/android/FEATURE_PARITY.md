@@ -247,7 +247,7 @@ Offline downloads are complete (offline O9). Still missing or not tested in this
 | Quick settings tile, lock screen controls | not on the desktop | Partial | The lock screen shows the media notification. No tile. |
 | Share target (open a link or a queue code) | not on the desktop | Missing | See "Share the queue". |
 | Mobile data and Wi-Fi quality switch | not on the desktop | Done | |
-| Backup and restore of settings | not on the desktop | Missing | DataStore settings are in the app data. No export. |
+| Backup and restore of settings | not on the desktop | Done | `SettingsBackup` exports and imports `AppSettings` as JSON via Storage Access Framework in Data and storage settings. |
 | Wireless debug and test tools | not applicable | N/A | See `WIRELESS_ADB_SETUP.md`. |
 
 ## 13. Biggest gaps for a phone player
@@ -314,4 +314,4 @@ The user set this order for the work after milestone 9:
 6. (Done) Visualiser.
 7. (Done) Offline and settings work (selectable storage folder, immediate offline switch on network loss, probe interval setting, per-page reset, immediate cache size limit).
 8. (Done) Internet radio. `CoreHandle` exposes `radio_stations`, `play_radio`, `create_radio_station`, `update_radio_station`, and `delete_radio_station`, with `RadioStationView`, `CoreUpdate.RadioStationsChanged`, and `NoticeView` radio notices. `ui/radio/RadioScreen.kt` lists, plays, creates, edits, and deletes stations, opens station homepages, and respects offline mode.
-9. Android-specific work (Quick Settings tile, settings backup and restore, core log export, scroll position across process death, `PagedList` page eviction, real-device and real-server checks).
+9. (Partial) Android-specific work. Quick Settings tile (`PlaybackTileService`), settings backup and restore (`SettingsBackup`), core log export (`LogExporter` and `LogRedactor`), scroll position save and restore across process death, and `PagedList` page eviction are Done. Real-device and real-server checks remain pending hardware and server verification.

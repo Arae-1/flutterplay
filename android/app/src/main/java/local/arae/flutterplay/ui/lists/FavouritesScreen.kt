@@ -8,10 +8,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -77,7 +78,7 @@ fun FavouritesScreen(
         val lists = listOf(model.artists, model.albums, model.songs)
         val empty = lists.all { it.count == 0 }
         val totalRows = model.artists.count + model.albums.count + model.songs.count
-        val listState = rememberLazyListState()
+        val listState = rememberSaveable("favourites", saver = LazyListState.Saver) { LazyListState() }
         Box(modifier = Modifier.weight(1f).fillMaxSize()) {
         LazyColumn(state = listState, contentPadding = bottomListPadding(), modifier = Modifier.fillMaxSize().testTag(ListTag)) {
             item(key = "title") { ScreenTitle(title = stringResource(R.string.tab_favourites)) }

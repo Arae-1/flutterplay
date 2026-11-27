@@ -16,8 +16,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -88,7 +89,7 @@ private fun <T : Any> ColumnList(
 ) {
     val list = model.list
     val layout = list.layout
-    val state = rememberLazyListState()
+    val state = rememberSaveable(title, saver = LazyListState.Saver) { LazyListState() }
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(state = state, contentPadding = bottomListPadding(), modifier = Modifier.fillMaxSize().testTag(ListTag)) {
             item(key = "title") { ScreenTitle(title = title, subtitle = list.total?.let { count(it) }) }
@@ -339,7 +340,7 @@ fun AlbumGridList(
     status: @Composable () -> Unit = {},
 ) {
     val width = gridCardWidth()
-    val state = rememberLazyGridState()
+    val state = rememberSaveable(title, saver = LazyGridState.Saver) { LazyGridState() }
     Box(modifier = modifier.fillMaxSize()) {
         LazyVerticalGrid(
             state = state,

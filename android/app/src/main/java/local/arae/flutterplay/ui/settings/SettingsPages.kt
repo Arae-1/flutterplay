@@ -755,6 +755,16 @@ private fun LabelValueRow(label: String, value: String, tag: String) {
 @Composable
 fun DataPage(settings: AppSettings, model: SettingsModel, onBack: () -> Unit) {
     val context = LocalContext.current
+    val exportSettingsLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri -> if (uri != null) model.exportSettings(uri) }
+    val importSettingsLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri -> if (uri != null) model.importSettings(uri) }
+    val exportLogsLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/plain"),
+    ) { uri -> if (uri != null) model.exportLogs(uri) }
+
     LaunchedEffect(model) {
         model.refreshCacheSize()
         model.refreshAudioCacheSize()
@@ -802,6 +812,36 @@ fun DataPage(settings: AppSettings, model: SettingsModel, onBack: () -> Unit) {
             modifier = Modifier.padding(horizontal = ScreenMargin).testTag("clear-audio-cache"),
         ) {
             Text(stringResource(R.string.settings_clear_audio_cache))
+        }
+        Spacer(Modifier.height(16.dp))
+        SectionLabel(stringResource(R.string.settings_backup_restore))
+        Row(
+            modifier = Modifier.padding(horizontal = ScreenMargin),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            OutlinedButton(
+                onClick = { exportSettingsLauncher.launch("flutterplay-settings.json") },
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier.testTag("export-settings"),
+            ) {
+                Text(stringResource(R.string.settings_export_settings))
+            }
+            OutlinedButton(
+                onClick = { importSettingsLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier.testTag("import-settings"),
+            ) {
+                Text(stringResource(R.string.settings_import_settings))
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        SectionLabel(stringResource(R.string.settings_logs))
+        OutlinedButton(
+            onClick = { exportLogsLauncher.launch("flutterplay-logs.txt") },
+            shapes = ButtonDefaults.shapes(),
+            modifier = Modifier.padding(horizontal = ScreenMargin).testTag("export-logs"),
+        ) {
+            Text(stringResource(R.string.settings_export_logs))
         }
     }
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.flutterplay.ui.settings
 
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -13,6 +14,10 @@ import kotlinx.coroutines.withContext
 import local.arae.flutterplay.FlutterplayApplication
 import local.arae.flutterplay.R
 import local.arae.flutterplay.data.AppSettings
+import local.arae.flutterplay.data.LogExporter
+import local.arae.flutterplay.data.SettingsRestoreResult
+import local.arae.flutterplay.data.parseSettingsBackup
+import local.arae.flutterplay.data.toBackupJson
 
 /** A selectable offline storage location on the device. */
 data class StorageLocationOption(val label: String, val path: String)
@@ -101,4 +106,56 @@ class SettingsModel(private val app: FlutterplayApplication) : ViewModel() {
 
     /** Delete the saved server, the password, the cache of the core, and the audio cache. The sign-in screen shows next. */
     fun signOut() = app.signOut()
+
+    /** Writes the current [AppSettings] as JSON to [uri] and posts snackbar feedback. */
+    fun exportSettings(uri: Uri) {
+        viewModelScope.launch {
+            val current = app.settings.settings.value ?: AppSettings()
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    app.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(current.toBackupJson().toByteArray(Charsets.UTF_8))
+                        out.flush()
+                    } ?: error("Cannot open output stream")
+                }.isSuccess
+            }
+            app.core.postMessage(
+                app.getString(if (ok) R.string.settings_backup_exported else R.string.settings_backup_export_failed),
+            )
+        }
+    }
+
+    /** Reads and validates a settings backup JSON from [uri], applying it if valid. */
+    fun importSettings(uri: Uri) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    app.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                        ?: error("Cannot open input stream")
+                }.fold(
+                    onSuccess = { parseSettingsBackup(it) },
+                    onFailure = { null },
+                )
+            }
+            when (result) {
+                is SettingsRestoreResult.Success -> {
+                    app.settings.update { result.settings }.join()
+                    app.core.postMessage(app.getString(R.string.settings_backup_imported))
+                }
+                else -> app.core.postMessage(app.getString(R.string.settings_backup_import_invalid))
+            }
+        }
+    }
+
+    /** Collects redacted diagnostic logs and writes them to [uri]. */
+    fun exportLogs(uri: Uri) {
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                LogExporter.exportLogsToUri(app, uri)
+            }
+            app.core.postMessage(
+                app.getString(if (ok) R.string.settings_logs_exported else R.string.settings_logs_export_failed),
+            )
+        }
+    }
 }

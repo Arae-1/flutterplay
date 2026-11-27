@@ -42,6 +42,7 @@ class PagedList<T>(
     private val pageSize: Int = PAGE_SIZE,
     private val loadSections: (suspend () -> List<Section>)? = null,
     private val loadDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val maxCachedPages: Int = MAX_CACHED_PAGES,
     private val load: suspend (offset: Int, limit: Int) -> ListPage<T>,
 ) {
     private var pages by mutableStateOf<Map<Int, List<T>>>(emptyMap())
@@ -223,7 +224,7 @@ class PagedList<T>(
             }
             if (current != generation) return@launch
             result.onSuccess { read ->
-                pages = pages + (page to read.rows)
+                pages = evictDistantPages(pages + (page to read.rows))
                 if (read.total != total) apply(read.total, layout.sections)
             }.onFailure { error ->
                 if (error is CancellationException) throw error
@@ -237,6 +238,16 @@ class PagedList<T>(
     private fun missing(page: Int): Boolean {
         val rows = total ?: return false
         return page >= 0 && page * pageSize < rows && !pages.containsKey(page)
+    }
+
+    private fun evictDistantPages(current: Map<Int, List<T>>): Map<Int, List<T>> {
+        val limit = maxCachedPages.coerceAtLeast(1)
+        if (current.size <= limit) return current
+        val keep = current.keys
+            .sortedWith(compareBy<Int> { abs(it - focus) }.thenBy { it })
+            .take(limit)
+            .toSet()
+        return current.filterKeys { it in keep }
     }
 
     private fun apply(rows: Int, sections: List<Section>) {
@@ -253,6 +264,9 @@ class PagedList<T>(
 
     private companion object {
         const val PAGE_SIZE = 100
+
+        /** Maximum number of pages kept in memory before distant pages are evicted. */
+        const val MAX_CACHED_PAGES = 12
 
         /** The list reads the next page or the page before when the screen shows a row that is this near the edge of its page. */
         const val PREFETCH_DISTANCE = 20

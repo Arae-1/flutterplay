@@ -36,13 +36,18 @@ class PagedListTest {
         }
     }
 
-    private fun TestScope.list(source: Source, pageSize: Int = 10, withSections: Boolean = false) =
-        PagedList(
-            this,
-            pageSize,
-            if (withSections) source::sections else null,
-            StandardTestDispatcher(testScheduler),
-        ) { offset, limit -> source.load(offset, limit) }
+    private fun TestScope.list(
+        source: Source,
+        pageSize: Int = 10,
+        withSections: Boolean = false,
+        maxCachedPages: Int = 12,
+    ) = PagedList(
+        this,
+        pageSize,
+        if (withSections) source::sections else null,
+        StandardTestDispatcher(testScheduler),
+        maxCachedPages = maxCachedPages,
+    ) { offset, limit -> source.load(offset, limit) }
 
     @Test
     fun theFirstPageLoadsAtOnceAndTheListKnowsAllRows() = runTest(StandardTestDispatcher()) {
@@ -101,11 +106,23 @@ class PagedListTest {
 
     @Test
     fun aReadThatTheScreenDoesNotNeedAnyMoreStops() = runTest(StandardTestDispatcher()) {
-        val source = Source(3000)
-        val list = list(source, pageSize = 100)
+        val gate = CompletableDeferred<Unit>()
+        var blockFirstMidLoad = true
+        val list = PagedList(
+            this,
+            pageSize = 100,
+            loadDispatcher = StandardTestDispatcher(testScheduler),
+        ) { offset, limit ->
+            if (offset == 1000 && blockFirstMidLoad) {
+                blockFirstMidLoad = false
+                gate.await()
+            }
+            ListPage((offset until minOf(offset + limit, 3000)).toList(), 3000)
+        }
         advanceUntilIdle()
         list.request(1050)
         list.request(2550)
+        gate.complete(Unit)
         advanceUntilIdle()
         assertNull(list[1050])
         assertEquals(2550, list[2550])
@@ -248,5 +265,54 @@ class PagedListTest {
         advanceUntilIdle()
         assertEquals(120, list.count)
         assertTrue(list.layout.itemCount == 120)
+    }
+
+    @Test
+    fun distantPagesAreEvictedWhenCacheLimitIsExceeded() = runTest(StandardTestDispatcher()) {
+        val source = Source(1000)
+        val list = list(source, pageSize = 100, maxCachedPages = 3)
+        advanceUntilIdle()
+        assertEquals(0, list[0])
+
+        list.request(450)
+        advanceUntilIdle()
+        assertEquals(450, list[450])
+
+        list.request(850)
+        advanceUntilIdle()
+        assertEquals(850, list[850])
+
+        list.request(650)
+        advanceUntilIdle()
+        assertEquals(650, list[650])
+
+        // Total count is preserved while distant page 0 was evicted.
+        assertEquals(1000, list.count)
+        assertNull(list[0])
+        assertTrue(list.needs(0))
+    }
+
+    @Test
+    fun evictedPagesAreTransparentlyRefetchedWhenRequestedAgain() = runTest(StandardTestDispatcher()) {
+        val source = Source(1000)
+        val list = list(source, pageSize = 100, maxCachedPages = 3)
+        advanceUntilIdle()
+        assertEquals(0, list[0])
+
+        // Load pages far away to evict page 0.
+        list.request(350)
+        advanceUntilIdle()
+        list.request(650)
+        advanceUntilIdle()
+        list.request(950)
+        advanceUntilIdle()
+        assertNull(list[0])
+
+        val callsBeforeRefetch = source.calls.size
+        list.request(50)
+        advanceUntilIdle()
+        assertEquals(50, list[50])
+        assertTrue(source.calls.size > callsBeforeRefetch)
+        assertTrue(source.calls.contains(0 to 100))
     }
 }

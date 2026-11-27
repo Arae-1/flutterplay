@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -41,9 +43,10 @@ fun LibraryScreen(
     onAlbum: (String) -> Unit,
 ) {
     val newestTitle = stringResource(R.string.section_recently_added)
+    val listState = rememberSaveable("library", saver = LazyListState.Saver) { LazyListState() }
     Column(modifier = Modifier.fillMaxSize()) {
         HomeTopRow(onSearch = onSearch, onSettings = onSettings, onGroup = { onOpen(Destination.Group) })
-        LazyColumn(contentPadding = bottomListPadding(), modifier = Modifier.weight(1f).testTag(ListTag)) {
+        LazyColumn(state = listState, contentPadding = bottomListPadding(), modifier = Modifier.weight(1f).testTag(ListTag)) {
             item(key = "title") {
                 Column {
                     ScreenTitle(title = stringResource(R.string.tab_library))
