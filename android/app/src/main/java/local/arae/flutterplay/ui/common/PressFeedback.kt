@@ -4,7 +4,11 @@ package local.arae.flutterplay.ui.common
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
@@ -234,18 +238,37 @@ fun Modifier.pressScale(interactionSource: InteractionSource, scale: Float = Pre
 fun PressSurface(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
     shapes: PressShapes = PressSurfaceDefaults.shapes,
     color: Color = Color.Unspecified,
     scale: Float = 1f,
     role: Role = Role.Button,
     onClickLabel: String? = null,
+    onLongClickLabel: String? = null,
     enabled: Boolean = true,
     contentAlignment: Alignment = Alignment.TopStart,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val source = rememberPressSource()
+    val haptics = LocalHapticFeedback.current
+    val hit = if (onLongClick != null) {
+        modifier.pressCombinedClickable(
+            interactionSource = source,
+            role = role,
+            onClickLabel = onClickLabel,
+            onLongClickLabel = onLongClickLabel,
+            enabled = enabled,
+            onLongClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                onLongClick()
+            },
+            onClick = onClick,
+        )
+    } else {
+        modifier.pressClickable(source, role, onClickLabel, enabled, onClick)
+    }
     PressSurfaceBox(
-        source, modifier.pressClickable(source, role, onClickLabel, enabled, onClick),
+        source, hit,
         shapes, color, scale, contentAlignment, content,
     )
 }
@@ -371,6 +394,27 @@ fun Modifier.pressClickable(
     enabled = enabled,
     onClickLabel = onClickLabel,
     role = role,
+    onClick = onClick,
+)
+
+/** A click and long-click on the element. The element shows its feedback with [PressFeedback] and not with an indication. */
+@OptIn(ExperimentalFoundationApi::class)
+fun Modifier.pressCombinedClickable(
+    interactionSource: MutableInteractionSource,
+    role: Role = Role.Button,
+    onClickLabel: String? = null,
+    onLongClickLabel: String? = null,
+    enabled: Boolean = true,
+    onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit,
+): Modifier = combinedClickable(
+    interactionSource = interactionSource,
+    indication = null,
+    enabled = enabled,
+    onClickLabel = onClickLabel,
+    onLongClickLabel = onLongClickLabel,
+    role = role,
+    onLongClick = onLongClick,
     onClick = onClick,
 )
 

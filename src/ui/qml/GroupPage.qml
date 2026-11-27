@@ -154,6 +154,42 @@ Kirigami.ScrollablePage {
             }
 
             QQC2.Label {
+                text: i18nc("@label", "Address:")
+                opacity: 0.7
+                visible: page.group.inGroup && page.group.displayAddress !== ""
+            }
+            RowLayout {
+                objectName: "addressRow"
+                visible: page.group.inGroup && page.group.displayAddress !== ""
+
+                TextEdit {
+                    objectName: "addressLabel"
+                    text: page.group.displayAddress
+                    font.family: "monospace"
+                    font.pointSize: Kirigami.Theme.defaultFont.pointSize
+                    color: Kirigami.Theme.textColor
+                    readOnly: true
+                    selectByMouse: true
+                    wrapMode: Text.NoWrap
+                }
+                QQC2.ToolButton {
+                    objectName: "copyAddressButton"
+                    icon.name: "edit-copy"
+                    display: QQC2.AbstractButton.IconOnly
+                    text: i18nc("@action:button", "Copy address")
+                    QQC2.ToolTip.text: text
+                    QQC2.ToolTip.visible: hovered
+                    QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                    onClicked: {
+                        clipboardHelper.text = page.group.displayAddress;
+                        clipboardHelper.selectAll();
+                        clipboardHelper.copy();
+                        applicationWindow().showPassiveNotification(i18nc("@info:status", "Address copied"));
+                    }
+                }
+            }
+
+            QQC2.Label {
                 text: i18nc("@label", "Join key:")
                 opacity: 0.7
                 visible: page.hosting

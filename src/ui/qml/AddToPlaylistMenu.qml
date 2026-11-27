@@ -8,7 +8,10 @@ QQC2.Menu {
     id: root
 
     property var song
+    property var songIds: []
     property var list
+    property string listKind: ""
+    property var listIds: []
     readonly property bool isRadio: root.song !== undefined && root.song !== null && root.song.radio === true
 
     objectName: "addToPlaylistMenu"
@@ -38,8 +41,12 @@ QQC2.Menu {
             objectName: "addToPlaylist_" + modelData.id
             text: modelData.name
             onTriggered: {
-                if (root.song !== undefined) {
+                if (root.song !== undefined && root.song !== null) {
                     Playlists.addSong(modelData.id, root.song);
+                } else if (root.songIds.length > 0) {
+                    Playlists.addSongs(modelData.id, root.songIds);
+                } else if (root.listKind.length > 0 && root.listIds.length > 0) {
+                    Playlists.addLists(modelData.id, root.listKind, root.listIds);
                 } else {
                     Playlists.addList(modelData.id, root.list);
                 }

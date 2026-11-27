@@ -31,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -38,9 +39,19 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
 import local.arae.flutterplay.R
+import local.arae.flutterplay.core.PinKindView
+import local.arae.flutterplay.ui.common.LocalCore
+import local.arae.flutterplay.ui.common.SelectionBackHandler
+import local.arae.flutterplay.ui.common.SelectionBar
+import local.arae.flutterplay.ui.common.allIdsPinned
+import local.arae.flutterplay.ui.common.allItemsStarred
+import local.arae.flutterplay.ui.common.batchFavourite
+import local.arae.flutterplay.ui.common.batchPin
+import local.arae.flutterplay.ui.common.rememberSelectionState
 import local.arae.flutterplay.core.AlbumRow
 import local.arae.flutterplay.core.ArtistInfoResult
 import local.arae.flutterplay.core.ArtistRow
@@ -146,8 +157,18 @@ fun ArtistDetailScreen(
 ) {
     val artist = model.artist
     val albums = model.albums
+    val core = LocalCore.current
     val settings = LocalSettings.current
     val actions = LocalPlaybackActions.current
+    val pinMap by core.pinMap.collectAsStateWithLifecycle()
+    val selection = rememberSelectionState<String>()
+    SelectionBackHandler(selection)
+    val selectedAlbums = remember(albums.count, selection.selected) {
+        (0 until albums.count).mapNotNull { albums[it] }.filter { it.id in selection.selected }
+    }
+    val selectedAlbumIds = remember(selectedAlbums) { selectedAlbums.map { it.id } }
+    val selectedFilters = remember(selectedAlbumIds) { selectedAlbumIds.map { ListFilter(albumId = it) } }
+    val pinnedAlbumIds = remember(pinMap) { pinMap.keys.filter { it.first == PinKindView.ALBUM }.map { it.second }.toSet() }
     val pairs = (albums.count + 1) / 2
     val width = gridCardWidth()
     val state = rememberLazyListState()
@@ -207,7 +228,13 @@ fun ArtistDetailScreen(
                         if (album == null) {
                             AlbumCardPlaceholder(width)
                         } else {
-                            AlbumCard(album = album, width = width, onClick = { onAlbum(album.id) })
+                            AlbumCard(
+                                album = album,
+                                width = width,
+                                selected = selection.isSelected(album.id),
+                                onClick = selection.onClick(album.id) { onAlbum(album.id) },
+                                onLongClick = selection.onLongClick(album.id),
+                            )
                         }
                     }
                     if (index * 2 + 1 >= albums.count) Spacer(Modifier.width(width))
@@ -216,6 +243,43 @@ fun ArtistDetailScreen(
             item(key = "status") { PagedListStatus(albums, rememberSyncing(), emptyText(R.string.empty_albums, R.string.empty_albums_offline)) }
         }
         if (albums.count > FastScrollMinRows) FastScrollbar(state = state, contentPadding = detailScrollPadding())
+        if (selection.active) {
+            SelectionBar(
+                count = selection.count,
+                onClear = selection::clear,
+                onSelectAll = {
+                    selection.selectAll((0 until albums.count).mapNotNull { albums[it]?.id })
+                },
+                onPlay = {
+                    actions.playFilters(selectedFilters, sourceLabel = artist?.name)
+                    selection.clear()
+                },
+                onPlayNext = {
+                    actions.playNextFilters(selectedFilters)
+                    selection.clear()
+                },
+                onAddToQueue = {
+                    actions.addToQueueFilters(selectedFilters)
+                    selection.clear()
+                },
+                onAddToPlaylist = {
+                    actions.pickPlaylistFilters(selectedFilters)
+                    selection.clear()
+                },
+                favouriteState = allItemsStarred(selectedAlbums) { it.starred },
+                onToggleFavourite = {
+                    val target = !allItemsStarred(selectedAlbums) { it.starred }
+                    batchFavourite(actions, MarkKind.ALBUM, selectedAlbumIds, target)
+                    selection.clear()
+                },
+                pinState = allIdsPinned(selectedAlbumIds, pinnedAlbumIds),
+                onTogglePin = {
+                    batchPin(core, selectedAlbumIds.map { PinKindView.ALBUM to it }, pinMap)
+                    selection.clear()
+                },
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
+        }
     }
 }
 

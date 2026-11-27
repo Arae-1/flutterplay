@@ -11,6 +11,7 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.PluralsRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -214,37 +215,50 @@ fun SectionHeader(title: String, onSeeAll: () -> Unit, modifier: Modifier = Modi
 
 /** An album in a row or in a grid: the cover with the name and the artist under it. */
 @Composable
-fun AlbumCard(album: AlbumRow, width: Dp, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun AlbumCard(
+    album: AlbumRow,
+    width: Dp,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
+) {
+    val colors = MaterialTheme.colorScheme
     PressSurface(
         onClick = onClick,
+        onLongClick = onLongClick,
         modifier = modifier.width(width),
         shapes = PressShapes(20.dp, 14.dp),
+        color = if (selected) colors.secondaryContainer else Color.Unspecified,
         scale = TilePressedScale,
     ) {
-        Column {
+        Column(modifier = if (selected) Modifier.padding(4.dp) else Modifier) {
             Box {
                 CoverImage(
                     coverArtId = album.coverArtId,
                     width = width,
-                    modifier = Modifier.size(width),
-                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier.size(if (selected) width - 8.dp else width),
+                    shape = RoundedCornerShape(if (selected) 16.dp else 20.dp),
                 )
                 rememberPinMark(PinKindView.ALBUM, album.id)?.let {
                     OfflineBadge(it, modifier = Modifier.align(Alignment.BottomEnd).padding(OfflineBadgeInset))
+                }
+                if (selected) {
+                    SelectionCheckBadge(modifier = Modifier.align(Alignment.TopEnd).padding(8.dp))
                 }
             }
             Spacer(Modifier.height(8.dp))
             Text(
                 text = album.name,
                 style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = if (selected) colors.onSecondaryContainer else colors.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = album.artistName,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -262,6 +276,8 @@ fun ListRow(
     subtitle: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
     container: Color = Color.Unspecified,
     onContainer: Color = MaterialTheme.colorScheme.onSurface,
     onContainerVariant: Color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -269,11 +285,16 @@ fun ListRow(
     leading: @Composable () -> Unit,
     trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
+    val colors = MaterialTheme.colorScheme
+    val effectiveContainer = if (selected) colors.secondaryContainer else container
+    val effectiveOnContainer = if (selected) colors.onSecondaryContainer else onContainer
+    val effectiveOnContainerVariant = if (selected) colors.onSecondaryContainer else onContainerVariant
     PressSurface(
         onClick = onClick,
+        onLongClick = onLongClick,
         modifier = modifier.fillMaxWidth(),
         shapes = PressShapes(RowRadius, RowPressedRadius),
-        color = container,
+        color = effectiveContainer,
     ) {
         Row(
             modifier = Modifier
@@ -281,20 +302,25 @@ fun ListRow(
                 .padding(start = startPadding, end = if (trailing == null) ScreenMargin else 8.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            leading()
+            Box {
+                leading()
+                if (selected) {
+                    SelectionCheckBadge(modifier = Modifier.align(Alignment.BottomEnd))
+                }
+            }
             Spacer(Modifier.width(16.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.bodyLarge,
-                    color = onContainer,
+                    color = effectiveOnContainer,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = onContainerVariant,
+                    color = effectiveOnContainerVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -328,6 +354,8 @@ fun SongListRow(
     onClick: () -> Unit,
     onGoToArtist: () -> Unit,
     modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
     handle: (@Composable () -> Unit)? = null,
     menuEntries: List<MenuEntry> = emptyList(),
 ) {
@@ -338,6 +366,8 @@ fun SongListRow(
         title = song.title,
         subtitle = subtitle,
         onClick = onClick,
+        selected = selected,
+        onLongClick = onLongClick,
         modifier = modifier.nowPlayingState(nowPlaying.takeIf { current }),
         container = if (current) colors.primaryContainer else Color.Unspecified,
         onContainer = if (current) colors.onPrimaryContainer else colors.onSurface,

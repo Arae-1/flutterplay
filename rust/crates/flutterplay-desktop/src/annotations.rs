@@ -37,6 +37,8 @@ mod ffi {
         type QString = cxx_qt_lib::QString;
         include!("cxx-qt-lib/qvariant.h");
         type QVariant = cxx_qt_lib::QVariant;
+        include!("cxx-qt-lib/core/qlist/qlist_QVariant.h");
+        type QList_QVariant = cxx_qt_lib::QList<cxx_qt_lib::QVariant>;
     }
 
     // The item values of a QVariant (src/ui/shim/annotations.h).
@@ -70,6 +72,9 @@ mod ffi {
         /// Star an item or take its star away. The item can be a Song, an Album, or an Artist.
         #[qinvokable]
         fn set_starred(self: Pin<&mut Annotations>, item: &QVariant, starred: bool);
+        /// Star or unstar multiple items at once.
+        #[qinvokable]
+        fn set_starred_many(self: Pin<&mut Annotations>, items: &QList_QVariant, starred: bool);
         /// Set the rating of a song from 1 to 5. A rating of 0 takes the rating away.
         #[qinvokable]
         fn set_rating(self: Pin<&mut Annotations>, song: &QVariant, rating: i32);
@@ -199,6 +204,12 @@ impl Annotations {
             Command::Unstar { kind, id }
         };
         send(command);
+    }
+
+    fn set_starred_many(mut self: Pin<&mut Self>, items: &ffi::QList_QVariant, starred: bool) {
+        for item in items.iter() {
+            self.as_mut().set_starred(item, starred);
+        }
     }
 
     fn set_rating(mut self: Pin<&mut Self>, song: &QVariant, rating: i32) {

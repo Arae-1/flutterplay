@@ -32,7 +32,9 @@ import java.util.Locale
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import local.arae.flutterplay.R
+import local.arae.flutterplay.core.MarkKind
 import local.arae.flutterplay.core.NoticeView
+import local.arae.flutterplay.core.PinKindView
 import local.arae.flutterplay.core.PlayHistoryEntryView
 import local.arae.flutterplay.core.SongOfflineState
 import local.arae.flutterplay.core.SortOrder
@@ -46,10 +48,17 @@ import local.arae.flutterplay.ui.common.ListTag
 import local.arae.flutterplay.ui.common.LocalCore
 import local.arae.flutterplay.ui.common.ScreenMargin
 import local.arae.flutterplay.ui.common.ScreenTitle
+import local.arae.flutterplay.ui.common.SelectionBackHandler
+import local.arae.flutterplay.ui.common.SelectionBar
 import local.arae.flutterplay.ui.common.SongListRow
 import local.arae.flutterplay.ui.common.TopRow
+import local.arae.flutterplay.ui.common.allIdsPinned
+import local.arae.flutterplay.ui.common.allItemsStarred
+import local.arae.flutterplay.ui.common.batchFavourite
+import local.arae.flutterplay.ui.common.batchPin
 import local.arae.flutterplay.ui.common.bottomListPadding
 import local.arae.flutterplay.ui.common.itemMotion
+import local.arae.flutterplay.ui.common.rememberSelectionState
 import local.arae.flutterplay.ui.player.LocalPlaybackActions
 
 enum class HistoryDayBucket { TODAY, YESTERDAY, OTHER }
@@ -134,24 +143,68 @@ fun HistoryScreen(
     val actions = LocalPlaybackActions.current
     val offline by core.playableOnly.collectAsStateWithLifecycle()
     val songStates by core.songStates.collectAsStateWithLifecycle()
+    val pinMap by core.pinMap.collectAsStateWithLifecycle()
     var confirmClear by remember { mutableStateOf(false) }
 
     val showDayHeadings = model.sort.field == "time"
     val songIds = remember(model.entries) { model.entries.map { it.song.id } }
+    val selection = rememberSelectionState<Int>()
+    SelectionBackHandler(selection)
+    val selectedSongs = remember(model.entries, selection.selected) {
+        model.entries.filterIndexed { index, _ -> index in selection.selected }.map { it.song }
+    }
+    val selectedSongIds = remember(selectedSongs) { selectedSongs.map { it.id } }
+    val pinnedSongIds = remember(pinMap) { pinMap.keys.filter { it.first == PinKindView.SONG }.map { it.second }.toSet() }
+    val title = stringResource(R.string.title_history)
 
     Column(modifier = Modifier.fillMaxSize()) {
-        TopRow(onBack = onBack) {
-            TextButton(
-                onClick = { confirmClear = true },
-                enabled = model.entries.isNotEmpty(),
-            ) {
-                Text(stringResource(R.string.history_clear))
-            }
-            SortButton(
-                scope = SortScope.HISTORY,
-                sort = model.sort,
-                onChoose = model::chooseSort,
+        if (selection.active) {
+            SelectionBar(
+                count = selection.count,
+                onClear = selection::clear,
+                onSelectAll = { selection.selectAll(model.entries.indices) },
+                onPlay = {
+                    actions.playSongs(selectedSongIds, 0, sourceLabel = title)
+                    selection.clear()
+                },
+                onPlayNext = {
+                    actions.playNext(selectedSongIds)
+                    selection.clear()
+                },
+                onAddToQueue = {
+                    actions.addToQueue(selectedSongIds)
+                    selection.clear()
+                },
+                onAddToPlaylist = {
+                    actions.pickPlaylist(selectedSongIds)
+                    selection.clear()
+                },
+                favouriteState = allItemsStarred(selectedSongs) { it.starred },
+                onToggleFavourite = {
+                    val target = !allItemsStarred(selectedSongs) { it.starred }
+                    batchFavourite(actions, MarkKind.SONG, selectedSongIds, target)
+                    selection.clear()
+                },
+                pinState = allIdsPinned(selectedSongIds, pinnedSongIds),
+                onTogglePin = {
+                    batchPin(core, selectedSongIds.map { PinKindView.SONG to it }, pinMap)
+                    selection.clear()
+                },
             )
+        } else {
+            TopRow(onBack = onBack) {
+                TextButton(
+                    onClick = { confirmClear = true },
+                    enabled = model.entries.isNotEmpty(),
+                ) {
+                    Text(stringResource(R.string.history_clear))
+                }
+                SortButton(
+                    scope = SortScope.HISTORY,
+                    sort = model.sort,
+                    onChoose = model::chooseSort,
+                )
+            }
         }
 
         LazyColumn(
@@ -212,13 +265,15 @@ fun HistoryScreen(
                         SongListRow(
                             song = entry.song,
                             subtitle = subtitle,
-                            onClick = {
+                            selected = selection.isSelected(index),
+                            onClick = selection.onClick(index) {
                                 if (dimmed) {
                                     core.postNotice(NoticeView.OfflineNotPossible)
                                 } else {
                                     actions.playSongs(songIds, index)
                                 }
                             },
+                            onLongClick = selection.onLongClick(index),
                             onGoToArtist = { onArtist(entry.song.artistId) },
                             modifier = itemMotion().alpha(if (dimmed) DIMMED_ALPHA else 1f),
                         )

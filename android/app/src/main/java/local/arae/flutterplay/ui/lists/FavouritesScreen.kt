@@ -12,7 +12,22 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
+import local.arae.flutterplay.core.MarkKind
+import local.arae.flutterplay.core.PinKindView
+import local.arae.flutterplay.ui.common.LocalCore
+import local.arae.flutterplay.ui.common.SelectionBackHandler
+import local.arae.flutterplay.ui.common.SelectionBar
+import local.arae.flutterplay.ui.common.allItemsStarred
+import local.arae.flutterplay.ui.common.batchFavourite
+import local.arae.flutterplay.ui.common.batchPin
+import local.arae.flutterplay.ui.common.rememberSelectionState
+import local.arae.flutterplay.ui.player.LocalPlaybackActions
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -65,6 +80,12 @@ class FavouritesViewModel(core: CoreSession) : ViewModel() {
     }
 }
 
+private sealed interface FavKey {
+    data class Artist(val id: String) : FavKey
+    data class Album(val id: String) : FavKey
+    data class Song(val id: String) : FavKey
+}
+
 @Composable
 fun FavouritesScreen(
     model: FavouritesViewModel,
@@ -73,25 +94,126 @@ fun FavouritesScreen(
     onAlbum: (String) -> Unit,
     onSong: (local.arae.flutterplay.core.SongRow) -> Unit,
 ) {
+    val core = LocalCore.current
+    val actions = LocalPlaybackActions.current
+    val scope = rememberCoroutineScope()
+    val pinMap by core.pinMap.collectAsStateWithLifecycle()
+    val selection = rememberSelectionState<FavKey>()
+    SelectionBackHandler(selection)
+
+    val selectedArtists = remember(model.artists.count, selection.selected) {
+        (0 until model.artists.count).mapNotNull { model.artists[it] }.filter { FavKey.Artist(it.id) in selection.selected }
+    }
+    val selectedAlbums = remember(model.albums.count, selection.selected) {
+        (0 until model.albums.count).mapNotNull { model.albums[it] }.filter { FavKey.Album(it.id) in selection.selected }
+    }
+    val selectedSongs = remember(model.songs.count, selection.selected) {
+        (0 until model.songs.count).mapNotNull { model.songs[it] }.filter { FavKey.Song(it.id) in selection.selected }
+    }
+
+    suspend fun resolveSongIds(): List<String> {
+        val artistIds = selectedArtists.flatMap {
+            runCatching { core.library.songIds(core.visible(ListFilter(artistId = it.id))) }.getOrDefault(emptyList())
+        }
+        val albumIds = selectedAlbums.flatMap {
+            runCatching { core.library.songIds(core.visible(ListFilter(albumId = it.id))) }.getOrDefault(emptyList())
+        }
+        return artistIds + albumIds + selectedSongs.map { it.id }
+    }
+
+    val pinnableItems = remember(selectedAlbums, selectedSongs) {
+        selectedAlbums.map { PinKindView.ALBUM to it.id } + selectedSongs.map { PinKindView.SONG to it.id }
+    }
+    val allFavStarred = remember(selectedArtists, selectedAlbums, selectedSongs) {
+        (selectedArtists.isNotEmpty() || selectedAlbums.isNotEmpty() || selectedSongs.isNotEmpty()) &&
+            selectedArtists.all { it.starred } &&
+            selectedAlbums.all { it.starred } &&
+            selectedSongs.all { it.starred }
+    }
+    val favTitle = stringResource(R.string.tab_favourites)
+
     Column(modifier = Modifier.fillMaxSize()) {
-        TopRow(onBack = onBack)
+        if (selection.active) {
+            SelectionBar(
+                count = selection.count,
+                onClear = selection::clear,
+                onSelectAll = {
+                    val keys = buildList {
+                        for (i in 0 until model.artists.count) model.artists[i]?.let { add(FavKey.Artist(it.id)) }
+                        for (i in 0 until model.albums.count) model.albums[i]?.let { add(FavKey.Album(it.id)) }
+                        for (i in 0 until model.songs.count) model.songs[i]?.let { add(FavKey.Song(it.id)) }
+                    }
+                    selection.selectAll(keys)
+                },
+                onPlay = {
+                    scope.launch {
+                        val ids = resolveSongIds()
+                        if (ids.isNotEmpty()) actions.playSongs(ids, 0, sourceLabel = favTitle)
+                    }
+                    selection.clear()
+                },
+                onPlayNext = {
+                    scope.launch {
+                        val ids = resolveSongIds()
+                        if (ids.isNotEmpty()) actions.playNext(ids)
+                    }
+                    selection.clear()
+                },
+                onAddToQueue = {
+                    scope.launch {
+                        val ids = resolveSongIds()
+                        if (ids.isNotEmpty()) actions.addToQueue(ids)
+                    }
+                    selection.clear()
+                },
+                onAddToPlaylist = {
+                    scope.launch {
+                        val ids = resolveSongIds()
+                        if (ids.isNotEmpty()) actions.pickPlaylist(ids)
+                    }
+                    selection.clear()
+                },
+                favouriteState = allFavStarred,
+                onToggleFavourite = {
+                    val target = !allFavStarred
+                    batchFavourite(actions, MarkKind.ARTIST, selectedArtists.map { it.id }, target)
+                    batchFavourite(actions, MarkKind.ALBUM, selectedAlbums.map { it.id }, target)
+                    batchFavourite(actions, MarkKind.SONG, selectedSongs.map { it.id }, target)
+                    selection.clear()
+                },
+                pinState = if (pinnableItems.isNotEmpty()) pinnableItems.all { it in pinMap } else null,
+                onTogglePin = if (pinnableItems.isNotEmpty()) {
+                    {
+                        batchPin(core, pinnableItems, pinMap)
+                        selection.clear()
+                    }
+                } else {
+                    null
+                },
+            )
+        } else {
+            TopRow(onBack = onBack)
+        }
         val lists = listOf(model.artists, model.albums, model.songs)
         val empty = lists.all { it.count == 0 }
         val totalRows = model.artists.count + model.albums.count + model.songs.count
         val listState = rememberSaveable("favourites", saver = LazyListState.Saver) { LazyListState() }
         Box(modifier = Modifier.weight(1f).fillMaxSize()) {
         LazyColumn(state = listState, contentPadding = bottomListPadding(), modifier = Modifier.fillMaxSize().testTag(ListTag)) {
-            item(key = "title") { ScreenTitle(title = stringResource(R.string.tab_favourites)) }
+            item(key = "title") { ScreenTitle(title = favTitle) }
             if (model.artists.count > 0) {
                 item(key = "artists-header") { SectionTitle(stringResource(R.string.title_artists)) }
                 items(model.artists.count, key = { "artist-$it" }) { index ->
                     PageEffect(model.artists, index)
                     val artist = model.artists[index] ?: return@items ListRowPlaceholder(itemMotion())
                     val showArtistImages = LocalSettings.current.showArtistImages
+                    val key = FavKey.Artist(artist.id)
                     ListRow(
                         title = artist.name,
                         subtitle = countText(R.plurals.count_albums, artist.albumCount),
-                        onClick = { onArtist(artist.id) },
+                        selected = selection.isSelected(key),
+                        onClick = selection.onClick(key) { onArtist(artist.id) },
+                        onLongClick = selection.onLongClick(key),
                         leading = { RowCover(if (showArtistImages) artist.coverArtId else "") },
                         modifier = itemMotion(),
                     )
@@ -102,10 +224,13 @@ fun FavouritesScreen(
                 items(model.albums.count, key = { "album-$it" }) { index ->
                     PageEffect(model.albums, index)
                     val album = model.albums[index] ?: return@items ListRowPlaceholder(itemMotion())
+                    val key = FavKey.Album(album.id)
                     ListRow(
                         title = album.name,
                         subtitle = albumSubtitle(album),
-                        onClick = { onAlbum(album.id) },
+                        selected = selection.isSelected(key),
+                        onClick = selection.onClick(key) { onAlbum(album.id) },
+                        onLongClick = selection.onLongClick(key),
                         leading = { RowCover(album.coverArtId) },
                         modifier = itemMotion(),
                     )
@@ -116,10 +241,13 @@ fun FavouritesScreen(
                 items(model.songs.count, key = { "song-$it" }) { index ->
                     PageEffect(model.songs, index)
                     val song = model.songs[index] ?: return@items ListRowPlaceholder(itemMotion())
+                    val key = FavKey.Song(song.id)
                     SongListRow(
                         song = song,
                         subtitle = song.artistName,
-                        onClick = { onSong(song) },
+                        selected = selection.isSelected(key),
+                        onClick = selection.onClick(key) { onSong(song) },
+                        onLongClick = selection.onLongClick(key),
                         onGoToArtist = { onArtist(song.artistId) },
                         modifier = itemMotion(),
                     )

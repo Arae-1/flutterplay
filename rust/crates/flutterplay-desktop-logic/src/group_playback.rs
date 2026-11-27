@@ -5,7 +5,7 @@
 //! state, with the rules of the C++ class: the signal of the members and of the suggestions follow the count, and the signal of the playback
 //! state follows the switch of the shuffle and the repeat mode.
 
-use flutterplay_core::GroupState;
+use flutterplay_core::{GroupRole, GroupState};
 
 /// The lowest offset of the audio device of a member, in milliseconds.
 pub const MIN_LATENCY_OFFSET_MS: i32 = -500;
@@ -39,6 +39,8 @@ pub enum Change {
     CanControl,
     GroupName,
     JoinKey,
+    Port,
+    HostAddress,
     PlaybackState,
     Mute,
     Members,
@@ -64,6 +66,8 @@ pub fn changes(old: &GroupState, new: &GroupState) -> Vec<Change> {
     check(old.can_control != new.can_control, Change::CanControl);
     check(old.group_name != new.group_name, Change::GroupName);
     check(old.join_key != new.join_key, Change::JoinKey);
+    check(old.port != new.port, Change::Port);
+    check(old.host_address != new.host_address, Change::HostAddress);
     check(
         old.shuffle != new.shuffle || old.repeat != new.repeat,
         Change::PlaybackState,
@@ -88,6 +92,24 @@ pub fn changes(old: &GroupState, new: &GroupState) -> Vec<Change> {
 /// The command for a mute of this device goes out only when the value changed, as the C++ setter does.
 pub fn mute_changed(current: bool, wanted: bool) -> bool {
     current != wanted
+}
+
+/// Format the group address shown in the UI: `<local_ip>:<port>` when hosting, `<host_address>:<port>` when a member.
+pub fn display_address(state: &GroupState, local_ip: Option<&str>) -> String {
+    if !state.in_group || state.port == 0 {
+        return String::new();
+    }
+    match state.role {
+        GroupRole::Host => {
+            let ip = local_ip.filter(|s| !s.is_empty()).unwrap_or("127.0.0.1");
+            format!("{ip}:{}", state.port)
+        }
+        GroupRole::Member => match state.host_address.as_deref().filter(|s| !s.is_empty()) {
+            Some(addr) => format!("{addr}:{}", state.port),
+            None => String::new(),
+        },
+        GroupRole::None => String::new(),
+    }
 }
 
 #[cfg(test)]
@@ -231,5 +253,24 @@ mod tests {
         );
         assert!(mute_changed(false, true));
         assert!(!mute_changed(true, true));
+    }
+
+    #[test]
+    fn display_address_formats_host_and_member_addresses() {
+        let mut state = GroupState::default();
+        assert_eq!(display_address(&state, Some("192.168.1.42")), "");
+
+        state.in_group = true;
+        state.role = GroupRole::Host;
+        state.port = 4567;
+        assert_eq!(display_address(&state, Some("192.168.1.42")), "192.168.1.42:4567");
+        assert_eq!(display_address(&state, None), "127.0.0.1:4567");
+
+        state.role = GroupRole::Member;
+        state.host_address = Some("10.0.0.5".into());
+        assert_eq!(display_address(&state, Some("192.168.1.42")), "10.0.0.5:4567");
+
+        state.host_address = None;
+        assert_eq!(display_address(&state, Some("192.168.1.42")), "");
     }
 }

@@ -14,6 +14,159 @@ Kirigami.ScrollablePage {
     title: Search.query.length > 0 ? i18nc("@title %1 is the text of the search", "Search: %1", Search.query) : i18nc("@title", "Search")
     padding: 0
 
+    function selectedSongs(): var {
+        const indices = songSelection.selectedIndices();
+        const result = [];
+        for (let i = 0; i < indices.length; ++i) {
+            const s = Search.songs[indices[i]];
+            if (s) {
+                result.push(s);
+            }
+        }
+        return result;
+    }
+
+    function selectedSongIds(): var {
+        const list = selectedSongs();
+        const result = [];
+        for (let i = 0; i < list.length; ++i) {
+            if (list[i].id) {
+                result.push(list[i].id);
+            }
+        }
+        return result;
+    }
+
+    function selectedSongNames(): var {
+        const list = selectedSongs();
+        const result = [];
+        for (let i = 0; i < list.length; ++i) {
+            result.push(list[i].title ?? "");
+        }
+        return result;
+    }
+
+    function allSelectedStarred(): bool {
+        const list = selectedSongs();
+        if (list.length === 0) {
+            return false;
+        }
+        for (let i = 0; i < list.length; ++i) {
+            if (!list[i].starred) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    function allSelectedPinned(): bool {
+        const ids = selectedSongIds();
+        if (ids.length === 0) {
+            return false;
+        }
+        for (let i = 0; i < ids.length; ++i) {
+            if (!Offline.isPinned(Offline.Song, ids[i])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    SelectionModel {
+        id: songSelection
+
+        itemCount: Search.songs.length
+    }
+
+    Keys.onPressed: event => {
+        if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_A && Search.songs.length > 0) {
+            songSelection.selectAll();
+            event.accepted = true;
+        }
+    }
+    Keys.onEscapePressed: event => {
+        if (songSelection.hasSelection) {
+            songSelection.clear();
+            event.accepted = true;
+        } else {
+            event.accepted = false;
+        }
+    }
+
+    NewPlaylistDialog {
+        id: batchNewPlaylistDialog
+    }
+
+    AddToPlaylistMenu {
+        id: batchPlaylistMenu
+
+        songIds: songSelection.revision >= 0 ? root.selectedSongIds() : []
+        onNewPlaylistRequested: batchNewPlaylistDialog.openForIds(root.selectedSongIds(), "")
+    }
+
+    footer: SelectionBar {
+        id: selectionBar
+
+        selection: songSelection
+
+        QQC2.ToolButton {
+            icon.name: Offline.revision >= 0 && songSelection.revision >= 0 && root.allSelectedPinned() ? "edit-delete" : "download"
+            text: Offline.revision >= 0 && songSelection.revision >= 0 && root.allSelectedPinned() ? i18nc("@action:button", "Unpin") : i18nc("@action:button", "Pin offline")
+            display: selectionBar.width > Kirigami.Units.gridUnit * 38 ? QQC2.AbstractButton.TextBesideIcon : QQC2.AbstractButton.IconOnly
+            QQC2.ToolTip.text: text
+            QQC2.ToolTip.visible: hovered
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+            onClicked: Offline.setPinnedMany(Offline.Song, root.selectedSongIds(), root.selectedSongNames(), !root.allSelectedPinned())
+        }
+        QQC2.ToolButton {
+            icon.name: songSelection.revision >= 0 && root.allSelectedStarred() ? "favorite" : "non-starred"
+            text: songSelection.revision >= 0 && root.allSelectedStarred() ? i18nc("@action:button", "Unfavorite") : i18nc("@action:button", "Favorite")
+            display: selectionBar.width > Kirigami.Units.gridUnit * 38 ? QQC2.AbstractButton.TextBesideIcon : QQC2.AbstractButton.IconOnly
+            enabled: !Backend.offlineMode.offline
+            QQC2.ToolTip.text: text
+            QQC2.ToolTip.visible: hovered
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+            onClicked: Annotations.setStarredMany(root.selectedSongs(), !root.allSelectedStarred())
+        }
+        QQC2.ToolButton {
+            icon.name: "list-add"
+            text: i18nc("@action:button", "Add to playlist")
+            display: selectionBar.width > Kirigami.Units.gridUnit * 38 ? QQC2.AbstractButton.TextBesideIcon : QQC2.AbstractButton.IconOnly
+            enabled: !Backend.offlineMode.offline
+            QQC2.ToolTip.text: text
+            QQC2.ToolTip.visible: hovered
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+            onClicked: batchPlaylistMenu.popup(this, 0, -batchPlaylistMenu.implicitHeight)
+        }
+        QQC2.ToolButton {
+            icon.name: "media-playlist-append"
+            text: i18nc("@action:button", "Add to queue")
+            display: selectionBar.width > Kirigami.Units.gridUnit * 38 ? QQC2.AbstractButton.TextBesideIcon : QQC2.AbstractButton.IconOnly
+            QQC2.ToolTip.text: text
+            QQC2.ToolTip.visible: hovered
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+            onClicked: Player.addSongsToQueue(root.selectedSongs())
+        }
+        QQC2.ToolButton {
+            icon.name: "media-skip-forward"
+            text: i18nc("@action:button", "Play next")
+            display: selectionBar.width > Kirigami.Units.gridUnit * 38 ? QQC2.AbstractButton.TextBesideIcon : QQC2.AbstractButton.IconOnly
+            QQC2.ToolTip.text: text
+            QQC2.ToolTip.visible: hovered
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+            onClicked: Player.playSongsNext(root.selectedSongs())
+        }
+        QQC2.ToolButton {
+            icon.name: "media-playback-start"
+            text: i18nc("@action:button", "Play")
+            display: selectionBar.width > Kirigami.Units.gridUnit * 38 ? QQC2.AbstractButton.TextBesideIcon : QQC2.AbstractButton.IconOnly
+            QQC2.ToolTip.text: text
+            QQC2.ToolTip.visible: hovered
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+            onClicked: Player.playSongList(root.selectedSongs())
+        }
+    }
+
     ScrollMemory {
         view: root.flickable
         key: `search|${Search.query}`
@@ -174,8 +327,15 @@ Kirigami.ScrollablePage {
                 required property var modelData
 
                 Layout.fillWidth: true
+                highlighted: songSelection.revision >= 0 && songSelection.isSelected(index)
+                onClicked: songSelection.handleClick(index, Qt.application.keyboardModifiers)
                 onActivated: Player.playSong(modelData)
-                onMenuRequested: menu.openFor(modelData, index)
+                onMenuRequested: {
+                    if (!songSelection.isSelected(index)) {
+                        songSelection.clear();
+                    }
+                    menu.openFor(modelData, index);
+                }
 
                 contentItem: RowLayout {
                     spacing: Kirigami.Units.largeSpacing

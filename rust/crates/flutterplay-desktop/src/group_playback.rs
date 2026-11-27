@@ -23,7 +23,7 @@ use flutterplay_core::{Command, CommandId, GroupEvent, GroupMode, GroupRole, Gro
 use flutterplay_desktop_logic::dispatcher::{Delta, Registration};
 use flutterplay_desktop_logic::group_playback::{
     Change, MAX_LATENCY_OFFSET_MS, MIN_LATENCY_OFFSET_MS, changes, clamp_latency_offset,
-    is_valid_join_key, mute_changed, suggests_other_server,
+    display_address, is_valid_join_key, mute_changed, suggests_other_server,
 };
 use flutterplay_desktop_logic::sent::{SentCommand, ack_sent, apply_core_value};
 use flutterplay_queue::RepeatMode;
@@ -166,6 +166,9 @@ pub(crate) mod ffi {
         #[qproperty(bool, can_control, READ = can_control_value, NOTIFY = can_control_changed)]
         #[qproperty(QString, group_name, READ = group_name_value, NOTIFY = group_name_changed)]
         #[qproperty(QString, join_key, READ = join_key_value, NOTIFY = join_key_changed)]
+        #[qproperty(u16, port, READ = port, NOTIFY = port_changed)]
+        #[qproperty(QString, host_address, READ = host_address_value, NOTIFY = host_address_changed)]
+        #[qproperty(QString, display_address, READ = display_address_value, NOTIFY = display_address_changed)]
         #[qproperty(bool, shuffle, READ = shuffle_value, NOTIFY = playback_state_changed)]
         #[qproperty(GroupPlaybackRepeatMode, repeat, READ = repeat_value, NOTIFY = playback_state_changed)]
         #[qproperty(bool, mute, READ = mute_value, WRITE = set_mute, NOTIFY = mute_changed)]
@@ -201,6 +204,12 @@ pub(crate) mod ffi {
         fn group_name_changed(self: Pin<&mut GroupPlayback>);
         #[qsignal]
         fn join_key_changed(self: Pin<&mut GroupPlayback>);
+        #[qsignal]
+        fn port_changed(self: Pin<&mut GroupPlayback>);
+        #[qsignal]
+        fn host_address_changed(self: Pin<&mut GroupPlayback>);
+        #[qsignal]
+        fn display_address_changed(self: Pin<&mut GroupPlayback>);
         #[qsignal]
         fn playback_state_changed(self: Pin<&mut GroupPlayback>);
         #[qsignal]
@@ -263,6 +272,8 @@ pub(crate) mod ffi {
         fn mode_value(self: &GroupPlayback) -> GroupPlaybackGroupMode;
         fn group_name_value(self: &GroupPlayback) -> QString;
         fn join_key_value(self: &GroupPlayback) -> QString;
+        fn host_address_value(self: &GroupPlayback) -> QString;
+        fn display_address_value(self: &GroupPlayback) -> QString;
         fn shuffle_value(self: &GroupPlayback) -> bool;
         fn repeat_value(self: &GroupPlayback) -> GroupPlaybackRepeatMode;
         fn mute_value(self: &GroupPlayback) -> bool;
@@ -539,17 +550,32 @@ impl GroupPlayback {
         let changed = changes(&self.rust().state, &new);
         self.as_mut().rust_mut().get_mut().state = new;
         self.show_at_once();
+        let mut address_changed = false;
         for change in changed {
             match change {
-                Change::InGroup => self.as_mut().in_group_changed(),
+                Change::InGroup => {
+                    address_changed = true;
+                    self.as_mut().in_group_changed();
+                }
                 Change::Joining => self.as_mut().joining_changed(),
                 Change::Available => self.as_mut().available_changed(),
                 Change::Reconnecting => self.as_mut().reconnecting_changed(),
-                Change::Role => self.as_mut().role_changed(),
+                Change::Role => {
+                    address_changed = true;
+                    self.as_mut().role_changed();
+                }
                 Change::Mode => self.as_mut().mode_changed(),
                 Change::CanControl => self.as_mut().can_control_changed(),
                 Change::GroupName => self.as_mut().group_name_changed(),
                 Change::JoinKey => self.as_mut().join_key_changed(),
+                Change::Port => {
+                    address_changed = true;
+                    self.as_mut().port_changed();
+                }
+                Change::HostAddress => {
+                    address_changed = true;
+                    self.as_mut().host_address_changed();
+                }
                 Change::PlaybackState => self.as_mut().playback_state_changed(),
                 Change::Mute => self.as_mut().mute_changed(),
                 Change::Members => self.as_mut().members_changed(),
@@ -557,6 +583,9 @@ impl GroupPlayback {
                 Change::LatencyOffset => self.as_mut().latency_offset_ms_changed(),
                 Change::OtherServerSuspected => self.as_mut().other_server_suspected_changed(),
             }
+        }
+        if address_changed {
+            self.as_mut().display_address_changed();
         }
     }
 
@@ -721,6 +750,20 @@ impl GroupPlayback {
 
     fn join_key_value(&self) -> QString {
         QString::from(self.rust().state.join_key.as_str())
+    }
+
+    fn host_address_value(&self) -> QString {
+        QString::from(self.rust().state.host_address.as_deref().unwrap_or(""))
+    }
+
+    fn display_address_value(&self) -> QString {
+        let state = &self.rust().state;
+        let local_ip = if state.in_group && state.role == GroupRole::Host && state.port > 0 {
+            local_ipv4_address()
+        } else {
+            None
+        };
+        QString::from(display_address(state, local_ip.as_deref()).as_str())
     }
 
     fn shuffle_value(&self) -> bool {
@@ -1019,4 +1062,16 @@ fn suggestion_value(
 /// The number of a reason of the group, as the C++ enum `GroupGuestTransport::Error` has it.
 fn error_number(reason: flutterplay_core::GroupError) -> i32 {
     flutterplay_desktop_logic::group_notifier::error_number(reason)
+}
+
+/// Resolve the local LAN IPv4 address via a non-loopback UDP route lookup.
+fn local_ipv4_address() -> Option<String> {
+    use std::net::{IpAddr, UdpSocket};
+    let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
+    socket.connect("192.0.2.1:9").ok()?;
+    let ip = socket.local_addr().ok()?.ip();
+    match ip {
+        IpAddr::V4(v4) if !v4.is_loopback() && !v4.is_unspecified() => Some(v4.to_string()),
+        _ => None,
+    }
 }

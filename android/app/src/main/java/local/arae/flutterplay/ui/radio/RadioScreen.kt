@@ -49,6 +49,7 @@ import local.arae.flutterplay.core.CoreUpdate
 import local.arae.flutterplay.core.RadioStationView
 import local.arae.flutterplay.data.CoreSession
 import local.arae.flutterplay.ui.common.AppMenu
+import local.arae.flutterplay.ui.common.ConfirmDialog
 import local.arae.flutterplay.ui.common.DIMMED_ALPHA
 import local.arae.flutterplay.ui.common.ListLoading
 import local.arae.flutterplay.ui.common.ListMessage
@@ -59,11 +60,14 @@ import local.arae.flutterplay.ui.common.MenuEntry
 import local.arae.flutterplay.ui.common.RowCover
 import local.arae.flutterplay.ui.common.RowCoverSize
 import local.arae.flutterplay.ui.common.ScreenTitle
+import local.arae.flutterplay.ui.common.SelectionBackHandler
+import local.arae.flutterplay.ui.common.SelectionBar
 import local.arae.flutterplay.ui.common.TopRow
 import local.arae.flutterplay.ui.common.bottomListPadding
 import local.arae.flutterplay.ui.common.itemMotion
 import local.arae.flutterplay.ui.common.nowPlayingState
 import local.arae.flutterplay.ui.common.rememberOfflineGate
+import local.arae.flutterplay.ui.common.rememberSelectionState
 import local.arae.flutterplay.ui.player.LocalPlaybackFacts
 
 /** Validation helpers for radio station inputs. */
@@ -160,23 +164,45 @@ fun RadioScreen(
     val nowPlayingLabel = stringResource(R.string.queue_now_playing)
     var dialogState by remember { mutableStateOf<RadioDialogState?>(null) }
     var pendingDelete by remember { mutableStateOf<RadioStationView?>(null) }
+    var confirmBatchDelete by remember { mutableStateOf(false) }
+    val selection = rememberSelectionState<String>()
+    SelectionBackHandler(selection)
+    val selectedStations = remember(model.stations, selection.selected) {
+        model.stations.filter { it.id in selection.selected }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        TopRow(
-            onBack = onBack,
-            actions = {
-                IconButton(
-                    onClick = { offlineGate { dialogState = RadioDialogState.Add } },
-                    shapes = IconButtonDefaults.shapes(),
-                    modifier = Modifier.alpha(if (offline) DIMMED_ALPHA else 1f),
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_add),
-                        contentDescription = stringResource(R.string.radio_add_station),
-                    )
-                }
-            },
-        )
+        if (selection.active) {
+            SelectionBar(
+                count = selection.count,
+                onClear = selection::clear,
+                onSelectAll = { selection.selectAll(model.stations.map { it.id }) },
+                onPlay = {
+                    selectedStations.firstOrNull()?.let { first ->
+                        offlineGate { model.play(first) }
+                    }
+                    selection.clear()
+                },
+                removeLabel = stringResource(R.string.action_delete),
+                onRemove = { offlineGate { confirmBatchDelete = true } },
+            )
+        } else {
+            TopRow(
+                onBack = onBack,
+                actions = {
+                    IconButton(
+                        onClick = { offlineGate { dialogState = RadioDialogState.Add } },
+                        shapes = IconButtonDefaults.shapes(),
+                        modifier = Modifier.alpha(if (offline) DIMMED_ALPHA else 1f),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_add),
+                            contentDescription = stringResource(R.string.radio_add_station),
+                        )
+                    }
+                },
+            )
+        }
         PullToRefreshBox(
             isRefreshing = model.refreshing,
             onRefresh = model::refresh,
@@ -211,7 +237,9 @@ fun RadioScreen(
                             isPlaying = isPlaying,
                             nowPlayingLabel = nowPlayingLabel,
                             offline = offline,
-                            onPlay = { offlineGate { model.play(station) } },
+                            selected = selection.isSelected(station.id),
+                            onPlay = selection.onClick(station.id) { offlineGate { model.play(station) } },
+                            onLongClick = selection.onLongClick(station.id),
                             onEdit = { offlineGate { dialogState = RadioDialogState.Edit(station) } },
                             onDelete = { offlineGate { pendingDelete = station } },
                             modifier = itemMotion(),
@@ -259,6 +287,18 @@ fun RadioScreen(
             },
         )
     }
+    if (confirmBatchDelete) {
+        ConfirmDialog(
+            title = stringResource(R.string.selection_delete_radio_title),
+            text = stringResource(R.string.selection_delete_radio_text, selectedStations.size),
+            confirmLabel = stringResource(R.string.action_delete),
+            onConfirm = {
+                selectedStations.forEach { model.delete(it) }
+                selection.clear()
+            },
+            onDismiss = { confirmBatchDelete = false },
+        )
+    }
 }
 
 @Composable
@@ -267,7 +307,9 @@ private fun RadioStationRow(
     isPlaying: Boolean,
     nowPlayingLabel: String,
     offline: Boolean,
+    selected: Boolean,
     onPlay: () -> Unit,
+    onLongClick: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
@@ -280,7 +322,9 @@ private fun RadioStationRow(
     ListRow(
         title = station.name,
         subtitle = station.homePageUrl.ifEmpty { station.streamUrl },
+        selected = selected,
         onClick = onPlay,
+        onLongClick = onLongClick,
         modifier = modifier
             .nowPlayingState(nowPlayingLabel.takeIf { isPlaying })
             .alpha(if (offline) DIMMED_ALPHA else 1f),

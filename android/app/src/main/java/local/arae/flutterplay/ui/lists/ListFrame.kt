@@ -47,21 +47,26 @@ fun <T> ListFrame(
     model: LibraryListViewModel<T>,
     onBack: () -> Unit,
     actions: @Composable RowScope.() -> Unit = {},
+    selectionBar: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
-        TopRow(onBack = onBack) {
-            actions()
-            val scope = model.sortScope
-            val sort = model.sort
-            if (scope != null && sort != null) {
-                SortButton(scope = scope, sort = sort, onChoose = model::chooseSort)
-            }
-            IconButton(onClick = model::toggleFilter, shapes = IconButtonDefaults.shapes()) {
-                Icon(
-                    painterResource(if (model.filterOpen) R.drawable.ic_close else R.drawable.ic_search),
-                    contentDescription = stringResource(if (model.filterOpen) R.string.action_close_filter else R.string.action_filter),
-                )
+        if (selectionBar != null) {
+            selectionBar()
+        } else {
+            TopRow(onBack = onBack) {
+                actions()
+                val scope = model.sortScope
+                val sort = model.sort
+                if (scope != null && sort != null) {
+                    SortButton(scope = scope, sort = sort, onChoose = model::chooseSort)
+                }
+                IconButton(onClick = model::toggleFilter, shapes = IconButtonDefaults.shapes()) {
+                    Icon(
+                        painterResource(if (model.filterOpen) R.drawable.ic_close else R.drawable.ic_search),
+                        contentDescription = stringResource(if (model.filterOpen) R.string.action_close_filter else R.string.action_filter),
+                    )
+                }
             }
         }
         if (model.filterOpen) {

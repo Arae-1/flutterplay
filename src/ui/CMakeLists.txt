@@ -57,6 +57,8 @@ ecm_target_qml_sources(flutterplay_appqml SOURCES
     ${dir}/qml/PageColumnHandle.qml
     ${dir}/qml/ResizableSidebar.qml
     ${dir}/qml/SongDelegate.qml
+    ${dir}/qml/SelectionModel.qml
+    ${dir}/qml/SelectionBar.qml
     ${dir}/qml/SongMenu.qml
     ${dir}/qml/AddToPlaylistMenu.qml
     ${dir}/qml/NewPlaylistDialog.qml

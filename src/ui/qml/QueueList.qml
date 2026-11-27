@@ -51,6 +51,53 @@ ListView {
             Player.queue.removeAt(row);
         }
     }
+    function removeSelectedRows(): void {
+        const indices = selection.selectedIndices();
+        if (indices.length === 0) {
+            return;
+        }
+        if (grouped) {
+            for (let i = indices.length - 1; i >= 0; --i) {
+                Player.group.remove(itemIdAt(indices[i]));
+            }
+        } else {
+            Player.queue.removeIndices(indices);
+        }
+        selection.clear();
+    }
+    function selectedSongs(): var {
+        const indices = selection.selectedIndices();
+        const result = [];
+        for (let i = 0; i < indices.length; ++i) {
+            const s = Player.queue.item(indices[i]);
+            if (s) {
+                result.push(s);
+            }
+        }
+        return result;
+    }
+    function selectedSongIds(): var {
+        const list = selectedSongs();
+        const result = [];
+        for (let i = 0; i < list.length; ++i) {
+            if (list[i].id && list[i].radio !== true) {
+                result.push(list[i].id);
+            }
+        }
+        return result;
+    }
+    function allSelectedStarred(): bool {
+        const list = selectedSongs();
+        if (list.length === 0) {
+            return false;
+        }
+        for (let i = 0; i < list.length; ++i) {
+            if (!list[i].starred) {
+                return false;
+            }
+        }
+        return true;
+    }
     /// Move a row one place up or down. Return true when the move was sent or done.
     function moveRow(row: int, offset: int): bool {
         const target = row + offset;
@@ -70,7 +117,35 @@ ListView {
     keyNavigationEnabled: true
     activeFocusOnTab: true
     reuseItems: true
+    bottomMargin: selectionBar.visible ? selectionBar.height : 0
     model: grouped ? Player.group.queue : Player.queue
+
+    SelectionModel {
+        id: selection
+
+        itemCount: root.count
+    }
+
+    Keys.onPressed: event => {
+        if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_A) {
+            selection.selectAll();
+            event.accepted = true;
+        }
+    }
+    Keys.onEscapePressed: event => {
+        if (selection.hasSelection) {
+            selection.clear();
+            event.accepted = true;
+        } else {
+            event.accepted = false;
+        }
+    }
+    Keys.onDeletePressed: event => {
+        if (root.canEdit && selection.hasSelection) {
+            root.removeSelectedRows();
+            event.accepted = true;
+        }
+    }
 
     Component.onCompleted: {
         positionViewAtIndex(Math.max(0, Player.queue.currentIndex), ListView.Center);
@@ -181,16 +256,26 @@ ListView {
         }
 
         width: root.contentAreaWidth
-        highlighted: ListView.isCurrentItem && root.activeFocus
-        onClicked: root.currentIndex = index
+        highlighted: (ListView.isCurrentItem && root.activeFocus) || (selection.revision >= 0 && selection.isSelected(index))
+        onClicked: {
+            root.currentIndex = index;
+            selection.handleClick(index, Qt.application.keyboardModifiers);
+        }
         onActivated: Player.controller.playIndex(index)
         onMenuRequested: {
             root.currentIndex = index;
+            if (!selection.isSelected(index)) {
+                selection.clear();
+            }
             menu.openFor(Player.queue.item(index), index);
         }
-        Keys.onDeletePressed: {
-            if (root.canEdit) {
+        Keys.onDeletePressed: event => {
+            if (root.canEdit && selection.hasSelection) {
+                root.removeSelectedRows();
+                event.accepted = true;
+            } else if (root.canEdit) {
                 root.removeRow(index);
+                event.accepted = true;
             }
         }
         Keys.onPressed: event => {
@@ -320,4 +405,69 @@ ListView {
     }
 
     QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
+
+    NewPlaylistDialog {
+        id: batchNewPlaylistDialog
+    }
+
+    AddToPlaylistMenu {
+        id: batchPlaylistMenu
+
+        songIds: selection.revision >= 0 ? root.selectedSongIds() : []
+        onNewPlaylistRequested: batchNewPlaylistDialog.openForIds(root.selectedSongIds(), "")
+    }
+
+    SelectionBar {
+        id: selectionBar
+
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        selection: selection
+
+        QQC2.ToolButton {
+            visible: root.canEdit
+            icon.name: "list-remove"
+            text: i18nc("@action:button", "Remove")
+            display: QQC2.AbstractButton.IconOnly
+            QQC2.ToolTip.text: i18nc("@info:tooltip", "Remove selected songs from queue")
+            QQC2.ToolTip.visible: hovered
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+            onClicked: root.removeSelectedRows()
+        }
+        QQC2.ToolButton {
+            icon.name: selection.revision >= 0 && root.allSelectedStarred() ? "favorite" : "non-starred"
+            text: selection.revision >= 0 && root.allSelectedStarred() ? i18nc("@action:button", "Unfavorite") : i18nc("@action:button", "Favorite")
+            display: QQC2.AbstractButton.IconOnly
+            enabled: !Backend.offlineMode.offline
+            QQC2.ToolTip.text: text
+            QQC2.ToolTip.visible: hovered
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+            onClicked: Annotations.setStarredMany(root.selectedSongs(), !root.allSelectedStarred())
+        }
+        QQC2.ToolButton {
+            icon.name: "list-add"
+            text: i18nc("@action:button", "Add to playlist")
+            display: QQC2.AbstractButton.IconOnly
+            enabled: !Backend.offlineMode.offline && (selection.revision >= 0 && root.selectedSongIds().length > 0)
+            QQC2.ToolTip.text: text
+            QQC2.ToolTip.visible: hovered
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+            onClicked: batchPlaylistMenu.popup(this, 0, -batchPlaylistMenu.implicitHeight)
+        }
+        QQC2.ToolButton {
+            icon.name: "media-playback-start"
+            text: i18nc("@action:button", "Play")
+            display: QQC2.AbstractButton.IconOnly
+            QQC2.ToolTip.text: text
+            QQC2.ToolTip.visible: hovered
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+            onClicked: {
+                const indices = selection.selectedIndices();
+                if (indices.length > 0) {
+                    Player.controller.playIndex(indices[0]);
+                }
+            }
+        }
+    }
 }

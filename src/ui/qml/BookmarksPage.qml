@@ -41,7 +41,57 @@ Kirigami.Page {
         keyNavigationEnabled: true
         activeFocusOnTab: true
         reuseItems: true
+        bottomMargin: selectionBar.visible ? selectionBar.height : 0
         model: Bookmarks
+
+        function selectedSongs(): var {
+            const indices = selection.selectedIndices();
+            const result = [];
+            for (let i = 0; i < indices.length; ++i) {
+                const s = Bookmarks.item(indices[i]);
+                if (s) {
+                    result.push(s);
+                }
+            }
+            return result;
+        }
+
+        function deleteSelected(): void {
+            const listSongs = selectedSongs();
+            for (let i = 0; i < listSongs.length; ++i) {
+                if (listSongs[i].id) {
+                    Bookmarks.deleteBookmark(listSongs[i].id);
+                }
+            }
+            selection.clear();
+        }
+
+        SelectionModel {
+            id: selection
+
+            itemCount: list.count
+        }
+
+        Keys.onPressed: event => {
+            if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_A) {
+                selection.selectAll();
+                event.accepted = true;
+            }
+        }
+        Keys.onEscapePressed: event => {
+            if (selection.hasSelection) {
+                selection.clear();
+                event.accepted = true;
+            } else {
+                event.accepted = false;
+            }
+        }
+        Keys.onDeletePressed: event => {
+            if (!Backend.offlineMode.offline && selection.hasSelection) {
+                list.deleteSelected();
+                event.accepted = true;
+            }
+        }
 
         delegate: QQC2.ItemDelegate {
             id: delegate
@@ -65,11 +115,11 @@ Kirigami.Page {
                 : Backend.formatDuration(positionMs)
 
             width: list.contentAreaWidth
-            highlighted: ListView.isCurrentItem && list.activeFocus
+            highlighted: (ListView.isCurrentItem && list.activeFocus) || (selection.revision >= 0 && selection.isSelected(index))
             opacity: Backend.offlineMode.offline && Offline.revision >= 0 && Offline.songState(id) !== Offline.Ready ? 0.5 : 1
             onClicked: {
                 list.currentIndex = index;
-                if (canPlayRow) {
+                if (!selection.handleClick(index, Qt.application.keyboardModifiers) && canPlayRow) {
                     Bookmarks.playBookmark(index);
                 }
             }
@@ -189,5 +239,52 @@ Kirigami.Page {
         }
 
         QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
+
+        SelectionBar {
+            id: selectionBar
+
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            selection: selection
+
+            QQC2.ToolButton {
+                icon.name: "edit-delete"
+                text: i18nc("@action:button", "Delete")
+                display: selectionBar.width > Kirigami.Units.gridUnit * 32 ? QQC2.AbstractButton.TextBesideIcon : QQC2.AbstractButton.IconOnly
+                enabled: !Backend.offlineMode.offline
+                QQC2.ToolTip.text: text
+                QQC2.ToolTip.visible: hovered
+                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                onClicked: list.deleteSelected()
+            }
+            QQC2.ToolButton {
+                icon.name: "media-playlist-append"
+                text: i18nc("@action:button", "Add to queue")
+                display: selectionBar.width > Kirigami.Units.gridUnit * 32 ? QQC2.AbstractButton.TextBesideIcon : QQC2.AbstractButton.IconOnly
+                QQC2.ToolTip.text: text
+                QQC2.ToolTip.visible: hovered
+                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                onClicked: Player.addSongsToQueue(list.selectedSongs())
+            }
+            QQC2.ToolButton {
+                icon.name: "media-skip-forward"
+                text: i18nc("@action:button", "Play next")
+                display: selectionBar.width > Kirigami.Units.gridUnit * 32 ? QQC2.AbstractButton.TextBesideIcon : QQC2.AbstractButton.IconOnly
+                QQC2.ToolTip.text: text
+                QQC2.ToolTip.visible: hovered
+                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                onClicked: Player.playSongsNext(list.selectedSongs())
+            }
+            QQC2.ToolButton {
+                icon.name: "media-playback-start"
+                text: i18nc("@action:button", "Play")
+                display: selectionBar.width > Kirigami.Units.gridUnit * 32 ? QQC2.AbstractButton.TextBesideIcon : QQC2.AbstractButton.IconOnly
+                QQC2.ToolTip.text: text
+                QQC2.ToolTip.visible: hovered
+                QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+                onClicked: Player.playSongList(list.selectedSongs())
+            }
+        }
     }
 }

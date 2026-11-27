@@ -79,7 +79,18 @@ import local.arae.flutterplay.ui.group.GroupReconnectBanner
 import local.arae.flutterplay.ui.group.label
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalResources
+import local.arae.flutterplay.core.MarkKind
+import local.arae.flutterplay.core.PinKindView
+import local.arae.flutterplay.ui.common.SelectionBackHandler
+import local.arae.flutterplay.ui.common.SelectionBar
+import local.arae.flutterplay.ui.common.SelectionCheckBadge
+import local.arae.flutterplay.ui.common.allIdsPinned
+import local.arae.flutterplay.ui.common.allItemsStarred
+import local.arae.flutterplay.ui.common.batchFavourite
+import local.arae.flutterplay.ui.common.batchPin
+import local.arae.flutterplay.ui.common.rememberSelectionState
 
 object QueueTags {
     const val List = "queue-list"
@@ -122,13 +133,23 @@ fun QueueScreen(core: CoreSession, onOpenGroup: () -> Unit = {}) {
         }
     }
     var saving by remember { mutableStateOf(false) }
+    var savingSelection by remember { mutableStateOf(false) }
     var modesOpen by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var sharingCode by remember { mutableStateOf<String?>(null) }
     var importing by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
+    val actions = LocalPlaybackActions.current
+    val pinMap by core.pinMap.collectAsStateWithLifecycle()
+    val selection = rememberSelectionState<ULong>()
+    SelectionBackHandler(selection)
+    val selectedRows = remember(upNext, selection.selected) { upNext.filter { it.entryId in selection.selected } }
+    val selectedSongs = remember(selectedRows) { selectedRows.map { it.song } }
+    val selectedSongIds = remember(selectedSongs) { selectedSongs.map { it.id } }
+    val pinnedSongIds = remember(pinMap) { pinMap.keys.filter { it.first == PinKindView.SONG }.map { it.second }.toSet() }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
         contentPadding = bottomListPadding(),
         modifier = Modifier.fillMaxSize().testTag(QueueTags.List),
@@ -388,7 +409,8 @@ fun QueueScreen(core: CoreSession, onOpenGroup: () -> Unit = {}) {
                     clockTime = startTimes.getOrNull(index)?.let { formatClockTime(it) },
                     addedBy = addedBy,
                     canControl = canControl,
-                    onPlay = {
+                    selected = selection.isSelected(row.entryId),
+                    onPlay = selection.onClick(row.entryId) {
                         if (!canControl) {
                             core.postMessage(hostControlsText)
                         } else if (inGroup) {
@@ -398,6 +420,7 @@ fun QueueScreen(core: CoreSession, onOpenGroup: () -> Unit = {}) {
                             if (at >= 0) core.library.playIndex(at.toUInt())
                         }
                     },
+                    onLongClick = selection.onLongClick(row.entryId),
                     onRemove = {
                         if (!canControl) {
                             core.postMessage(hostControlsText)
@@ -431,7 +454,62 @@ fun QueueScreen(core: CoreSession, onOpenGroup: () -> Unit = {}) {
             }
         }
     }
+    if (selection.active) {
+        SelectionBar(
+            count = selection.count,
+            onClear = selection::clear,
+            onSelectAll = { selection.selectAll(upNext.map { it.entryId }) },
+            onPlayNext = {
+                actions.playNext(selectedSongIds)
+                selection.clear()
+            },
+            onAddToPlaylist = {
+                actions.pickPlaylist(selectedSongIds)
+                selection.clear()
+            },
+            onSaveAsPlaylist = { savingSelection = true },
+            favouriteState = allItemsStarred(selectedSongs) { it.starred },
+            onToggleFavourite = {
+                val target = !allItemsStarred(selectedSongs) { it.starred }
+                batchFavourite(actions, MarkKind.SONG, selectedSongIds, target)
+                selection.clear()
+            },
+            pinState = allIdsPinned(selectedSongIds, pinnedSongIds),
+            onTogglePin = {
+                batchPin(core, selectedSongIds.map { PinKindView.SONG to it }, pinMap)
+                selection.clear()
+            },
+            removeLabel = stringResource(R.string.queue_remove),
+            removeEnabled = canControl,
+            onRemove = {
+                if (!canControl) {
+                    core.postMessage(hostControlsText)
+                } else {
+                    if (inGroup) {
+                        selectedRows.forEach { core.groupRemove(it.entryId) }
+                    } else {
+                        core.library.queueRemove(selectedRows.map { it.entryId })
+                    }
+                    selection.clear()
+                }
+            },
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
+    }
+    }
     if (modesOpen && modes != null) PlayModesSheet(core, modes, onDismiss = { modesOpen = false })
+    if (savingSelection) {
+        NameDialog(
+            title = stringResource(R.string.picker_new),
+            confirmLabel = stringResource(R.string.action_create),
+            onCancel = { savingSelection = false },
+            onConfirm = { name ->
+                core.library.playlistCreate(name, selectedSongIds)
+                savingSelection = false
+                selection.clear()
+            },
+        )
+    }
     if (saving) {
         NameDialog(
             title = stringResource(R.string.picker_new),
@@ -519,7 +597,9 @@ private fun UpNextRow(
     clockTime: String?,
     addedBy: String?,
     canControl: Boolean,
+    selected: Boolean,
     onPlay: () -> Unit,
+    onLongClick: () -> Unit,
     onRemove: () -> Unit,
     onDropped: (Int) -> Unit,
     modifier: Modifier = Modifier,
@@ -529,6 +609,8 @@ private fun UpNextRow(
     val drag = rememberRowDrag(UpNextRowHeight, settles = true, onDropped = onDropped)
     PressSurface(
         onClick = onPlay,
+        onLongClick = onLongClick,
+        color = if (selected) colors.secondaryContainer else Color.Unspecified,
         modifier = modifier
             .fillMaxWidth()
             .height(UpNextRowHeight)
@@ -543,13 +625,18 @@ private fun UpNextRow(
             Box(modifier = Modifier.alpha(if (canControl) 1f else DIMMED_ALPHA)) {
                 DragHandle(drag, key = row.entryId)
             }
-            RowCover(row.song.coverArtId)
+            Box {
+                RowCover(row.song.coverArtId)
+                if (selected) {
+                    SelectionCheckBadge(modifier = Modifier.align(Alignment.BottomEnd))
+                }
+            }
             Spacer(Modifier.width(16.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = row.song.title,
                     style = MaterialTheme.typography.bodyLarge,
-                    color = colors.onSurface,
+                    color = if (selected) colors.onSecondaryContainer else colors.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -557,7 +644,7 @@ private fun UpNextRow(
                 Text(
                     text = listOfNotNull(clockTime, row.song.artistName.ifEmpty { null }, addedByText).joinToString(" · "),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onSurfaceVariant,
+                    color = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

@@ -30,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,8 +44,10 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import local.arae.flutterplay.R
 import local.arae.flutterplay.core.DownloadsView
+import local.arae.flutterplay.core.ListFilter
 import local.arae.flutterplay.core.OfflineKindView
 import local.arae.flutterplay.core.PinKindView
 import local.arae.flutterplay.core.PinRow
@@ -57,6 +60,7 @@ import local.arae.flutterplay.data.pinMark
 import local.arae.flutterplay.data.work
 import local.arae.flutterplay.FlutterplayApplication
 import local.arae.flutterplay.ui.common.AppMenu
+import local.arae.flutterplay.ui.common.ConfirmDialog
 import local.arae.flutterplay.ui.common.CoverImage
 import local.arae.flutterplay.ui.common.ListMessage
 import local.arae.flutterplay.ui.common.ListRow
@@ -67,9 +71,13 @@ import local.arae.flutterplay.ui.common.OfflineStateIcon
 import local.arae.flutterplay.ui.common.RemoveOfflineDialog
 import local.arae.flutterplay.ui.common.ScreenMargin
 import local.arae.flutterplay.ui.common.ScreenTitle
+import local.arae.flutterplay.ui.common.SelectionBackHandler
+import local.arae.flutterplay.ui.common.SelectionBar
 import local.arae.flutterplay.ui.common.TopRow
 import local.arae.flutterplay.ui.common.bottomListPadding
 import local.arae.flutterplay.ui.common.rememberOfflineGate
+import local.arae.flutterplay.ui.common.rememberSelectionState
+import local.arae.flutterplay.ui.player.LocalPlaybackActions
 
 /** The tags of the controls of the screen "Downloads". */
 object DownloadsTags {
@@ -85,6 +93,8 @@ object DownloadsTags {
     fun remove(kind: PinKindView, id: String) = "downloads-remove-${kind.name}-$id"
 }
 
+private data class PinKey(val kind: PinKindView, val id: String)
+
 /**
  * The screen "Downloads" (OFFLINE_DESIGN.md, section 4.3): the status of the downloads, the list of the pins, and the used space.
  * [onOpenAlbum] and [onOpenPlaylist] open the detail screen of a pin. [onSettings] opens the settings page of the downloads.
@@ -98,41 +108,103 @@ fun DownloadsScreen(
 ) {
     val app = LocalContext.current.applicationContext as FlutterplayApplication
     val core = LocalCore.current
+    val actions = LocalPlaybackActions.current
+    val scope = rememberCoroutineScope()
     val pins by core.pins.collectAsStateWithLifecycle()
     val downloads by core.downloads.collectAsStateWithLifecycle()
     val rows = remember(pins) { pins.inScreenOrder() }
     val statuses = downloadStatuses(downloads)
     var removing by remember { mutableStateOf<PinRow?>(null) }
+    var confirmBatchRemove by remember { mutableStateOf(false) }
     var askAgain by remember { mutableStateOf(false) }
     val gate = rememberOfflineGate()
     val freeBytes = rememberFreeBytes(downloads)
+    val selection = rememberSelectionState<PinKey>()
+    SelectionBackHandler(selection)
+    val selectedRows = remember(rows, selection.selected) {
+        rows.filter { PinKey(it.kind, it.id) in selection.selected }
+    }
+    val title = stringResource(R.string.tab_downloads)
+
+    suspend fun resolveSongIds(): List<String> = selectedRows.flatMap { row ->
+        when (row.kind) {
+            PinKindView.ALBUM -> runCatching { core.library.songIds(core.visible(ListFilter(albumId = row.id))) }.getOrDefault(emptyList())
+            PinKindView.PLAYLIST -> runCatching { core.library.songIds(core.visible(ListFilter(playlistId = row.id))) }.getOrDefault(emptyList())
+            PinKindView.SONG -> listOf(row.id)
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize().testTag(DownloadsTags.Screen)) {
-        TopRow(onBack = onBack) {
-            val d = downloads
-            val paused = d?.stopReason == StopReasonView.USER_PAUSED
-            if (d != null && (d.work > 0 || paused)) {
-                IconButton(
-                    onClick = { if (paused) core.library.resumeDownloads() else core.library.pauseDownloads() },
-                    shapes = IconButtonDefaults.shapes(),
-                    modifier = Modifier.testTag(DownloadsTags.Pause),
-                ) {
-                    Icon(
-                        painterResource(if (paused) R.drawable.ic_play_arrow else R.drawable.ic_pause),
-                        contentDescription = stringResource(if (paused) R.string.downloads_resume else R.string.downloads_pause),
-                    )
-                }
-            }
-            DownloadsMenu(
-                hasFailures = (downloads?.failed ?: 0) > 0,
-                canRedownload = rows.isNotEmpty(),
-                onRetry = { gate { core.library.retryFailedDownloads() } },
-                onAgain = { gate { askAgain = true } },
-                onSettings = onSettings,
+        if (selection.active) {
+            SelectionBar(
+                count = selection.count,
+                onClear = selection::clear,
+                onSelectAll = { selection.selectAll(rows.map { PinKey(it.kind, it.id) }) },
+                onPlay = {
+                    scope.launch {
+                        val ids = resolveSongIds()
+                        if (ids.isNotEmpty()) actions.playSongs(ids, 0, sourceLabel = title)
+                    }
+                    selection.clear()
+                },
+                onPlayNext = {
+                    scope.launch {
+                        val ids = resolveSongIds()
+                        if (ids.isNotEmpty()) actions.playNext(ids)
+                    }
+                    selection.clear()
+                },
+                onAddToQueue = {
+                    scope.launch {
+                        val ids = resolveSongIds()
+                        if (ids.isNotEmpty()) actions.addToQueue(ids)
+                    }
+                    selection.clear()
+                },
+                onAddToPlaylist = {
+                    scope.launch {
+                        val ids = resolveSongIds()
+                        if (ids.isNotEmpty()) actions.pickPlaylist(ids)
+                    }
+                    selection.clear()
+                },
+                removeLabel = stringResource(R.string.selection_unpin),
+                onRemove = {
+                    if (selectedRows.any { it.kind != PinKindView.SONG }) {
+                        confirmBatchRemove = true
+                    } else {
+                        selectedRows.forEach { core.library.unpin(it.kind, it.id) }
+                        selection.clear()
+                    }
+                },
             )
+        } else {
+            TopRow(onBack = onBack) {
+                val d = downloads
+                val paused = d?.stopReason == StopReasonView.USER_PAUSED
+                if (d != null && (d.work > 0 || paused)) {
+                    IconButton(
+                        onClick = { if (paused) core.library.resumeDownloads() else core.library.pauseDownloads() },
+                        shapes = IconButtonDefaults.shapes(),
+                        modifier = Modifier.testTag(DownloadsTags.Pause),
+                    ) {
+                        Icon(
+                            painterResource(if (paused) R.drawable.ic_play_arrow else R.drawable.ic_pause),
+                            contentDescription = stringResource(if (paused) R.string.downloads_resume else R.string.downloads_pause),
+                        )
+                    }
+                }
+                DownloadsMenu(
+                    hasFailures = (downloads?.failed ?: 0) > 0,
+                    canRedownload = rows.isNotEmpty(),
+                    onRetry = { gate { core.library.retryFailedDownloads() } },
+                    onAgain = { gate { askAgain = true } },
+                    onSettings = onSettings,
+                )
+            }
         }
         LazyColumn(contentPadding = bottomListPadding(), modifier = Modifier.weight(1f).testTag(ListTag)) {
-            item(key = "title") { ScreenTitle(title = stringResource(R.string.tab_downloads)) }
+            item(key = "title") { ScreenTitle(title = title) }
             if (statuses.isNotEmpty()) {
                 item(key = "status") {
                     Column(
@@ -153,16 +225,19 @@ fun DownloadsScreen(
                 item(key = "empty") { ListMessage(stringResource(R.string.downloads_empty), Modifier.testTag(DownloadsTags.Empty)) }
             } else {
                 items(rows, key = { "${it.kind}-${it.id}" }) { row ->
+                    val key = PinKey(row.kind, row.id)
                     PinListRow(
                         row = row,
                         downloads = downloads,
-                        onOpen = {
+                        selected = selection.isSelected(key),
+                        onOpen = selection.onClick(key) {
                             when (row.kind) {
                                 PinKindView.ALBUM -> onOpenAlbum(row.id)
                                 PinKindView.PLAYLIST -> onOpenPlaylist(row.id)
                                 PinKindView.SONG -> Unit
                             }
                         },
+                        onLongClick = selection.onLongClick(key),
                         onRemove = {
                             // A song goes at once. An album or a playlist asks first (OFFLINE_DESIGN.md, section 4.1).
                             if (row.kind == PinKindView.SONG) core.library.unpin(row.kind, row.id) else removing = row
@@ -175,6 +250,18 @@ fun DownloadsScreen(
     }
     removing?.let { row ->
         RemoveOfflineDialog(name = row.name, onConfirm = { core.library.unpin(row.kind, row.id) }, onDismiss = { removing = null })
+    }
+    if (confirmBatchRemove) {
+        ConfirmDialog(
+            title = stringResource(R.string.remove_offline_title),
+            text = stringResource(R.string.selection_remove_offline_text, selectedRows.size),
+            confirmLabel = stringResource(R.string.remove_offline_confirm),
+            onConfirm = {
+                selectedRows.forEach { core.library.unpin(it.kind, it.id) }
+                selection.clear()
+            },
+            onDismiss = { confirmBatchRemove = false },
+        )
     }
     if (askAgain) RedownloadDialog(onDismiss = { askAgain = false })
 }
@@ -281,7 +368,14 @@ private fun StatusRow(status: DownloadStatus, onRetry: () -> Unit, onDownloadNow
 
 /** A pin: cover, name, the facts, the state icon, and the remove button. A pin with files that wait shows a progress bar. */
 @Composable
-private fun PinListRow(row: PinRow, downloads: DownloadsView?, onOpen: () -> Unit, onRemove: () -> Unit) {
+private fun PinListRow(
+    row: PinRow,
+    downloads: DownloadsView?,
+    selected: Boolean,
+    onOpen: () -> Unit,
+    onLongClick: () -> Unit,
+    onRemove: () -> Unit,
+) {
     val mark = pinMark(row, downloads)
     val removeLabel = stringResource(R.string.downloads_remove)
     Column(
@@ -290,7 +384,9 @@ private fun PinListRow(row: PinRow, downloads: DownloadsView?, onOpen: () -> Uni
         ListRow(
             title = row.name,
             subtitle = pinFacts(row),
+            selected = selected,
             onClick = onOpen,
+            onLongClick = onLongClick,
             modifier = Modifier.heightIn(min = 72.dp).testTag(DownloadsTags.row(row.kind, row.id)),
             leading = { CoverImage(coverArtId = row.coverArtId, width = 48.dp, modifier = Modifier.size(48.dp)) },
             trailing = {

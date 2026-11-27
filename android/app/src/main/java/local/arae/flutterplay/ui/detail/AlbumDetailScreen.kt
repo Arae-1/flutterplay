@@ -36,9 +36,18 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
 import local.arae.flutterplay.R
+import local.arae.flutterplay.ui.common.LocalCore
+import local.arae.flutterplay.ui.common.SelectionBackHandler
+import local.arae.flutterplay.ui.common.SelectionBar
+import local.arae.flutterplay.ui.common.allIdsPinned
+import local.arae.flutterplay.ui.common.allItemsStarred
+import local.arae.flutterplay.ui.common.batchFavourite
+import local.arae.flutterplay.ui.common.batchPin
+import local.arae.flutterplay.ui.common.rememberSelectionState
 import local.arae.flutterplay.ui.common.emptyText
 import local.arae.flutterplay.ui.common.ListTag
 import local.arae.flutterplay.core.AlbumRow
@@ -130,10 +139,17 @@ fun AlbumDetailScreen(
     onArtist: (String) -> Unit,
 ) {
     val album = model.album
+    val core = LocalCore.current
     val actions = LocalPlaybackActions.current
     val songs = model.songs
     val entries = remember(songs.rows) { albumEntries(songs.rows) }
     val state = rememberLazyListState()
+    val pinMap by core.pinMap.collectAsStateWithLifecycle()
+    val selection = rememberSelectionState<String>()
+    SelectionBackHandler(selection)
+    val selectedSongs = remember(songs.rows, selection.selected) { songs.rows.filter { it.id in selection.selected } }
+    val selectedSongIds = remember(selectedSongs) { selectedSongs.map { it.id } }
+    val pinnedSongIds = remember(pinMap) { pinMap.keys.filter { it.first == PinKindView.SONG }.map { it.second }.toSet() }
     Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(state = state, contentPadding = bottomListPadding(), modifier = Modifier.fillMaxSize().testTag(ListTag)) {
         item(key = "hero") {
@@ -206,49 +222,121 @@ fun AlbumDetailScreen(
                     modifier = Modifier.padding(start = ScreenMargin, top = 16.dp, bottom = 4.dp),
                 )
                 is AlbumEntry.Song -> {
-                    TrackRow(song = entry.row, onClick = { actions.playList(ListFilter(albumId = model.id), entry.index, sourceLabel = album?.name) }, onGoToArtist = { onArtist(entry.row.artistId) })
+                    TrackRow(
+                        song = entry.row,
+                        selected = selection.isSelected(entry.row.id),
+                        onClick = selection.onClick(entry.row.id) {
+                            actions.playList(ListFilter(albumId = model.id), entry.index, sourceLabel = album?.name)
+                        },
+                        onLongClick = selection.onLongClick(entry.row.id),
+                        onGoToArtist = { onArtist(entry.row.artistId) },
+                    )
                 }
             }
         }
         item(key = "status") { PagedListStatus(songs, rememberSyncing(), emptyText(R.string.empty_songs, R.string.empty_songs_offline)) }
     }
     if (songs.count > FastScrollMinRows) FastScrollbar(state = state, contentPadding = detailScrollPadding())
+    if (selection.active) {
+        SelectionBar(
+            count = selection.count,
+            onClear = selection::clear,
+            onSelectAll = { selection.selectAll(songs.rows.map { it.id }) },
+            onPlay = {
+                actions.playSongs(selectedSongIds, 0, sourceLabel = album?.name)
+                selection.clear()
+            },
+            onPlayNext = {
+                actions.playNext(selectedSongIds)
+                selection.clear()
+            },
+            onAddToQueue = {
+                actions.addToQueue(selectedSongIds)
+                selection.clear()
+            },
+            onAddToPlaylist = {
+                actions.pickPlaylist(selectedSongIds)
+                selection.clear()
+            },
+            favouriteState = allItemsStarred(selectedSongs) { it.starred },
+            onToggleFavourite = {
+                val target = !allItemsStarred(selectedSongs) { it.starred }
+                batchFavourite(actions, MarkKind.SONG, selectedSongIds, target)
+                selection.clear()
+            },
+            pinState = allIdsPinned(selectedSongIds, pinnedSongIds),
+            onTogglePin = {
+                batchPin(core, selectedSongIds.map { PinKindView.SONG to it }, pinMap)
+                selection.clear()
+            },
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
+    }
     }
 }
 
 /** A song of an album: the number, the title, the length, and the menu. */
 @Composable
-private fun TrackRow(song: SongRow, onClick: () -> Unit, onGoToArtist: () -> Unit) {
+private fun TrackRow(
+    song: SongRow,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onGoToArtist: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     val current = LocalPlaybackFacts.current.currentSongId == song.id
     val nowPlaying = stringResource(R.string.queue_now_playing)
+    val container = when {
+        selected -> colors.secondaryContainer
+        current -> colors.primaryContainer
+        else -> Color.Unspecified
+    }
+    val onContainer = when {
+        selected -> colors.onSecondaryContainer
+        current -> colors.onPrimaryContainer
+        else -> colors.onSurface
+    }
+    val onContainerVariant = when {
+        selected -> colors.onSecondaryContainer
+        current -> colors.onPrimaryContainer
+        else -> colors.onSurfaceVariant
+    }
     PressSurface(
         onClick = onClick,
+        onLongClick = onLongClick,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
             .heightIn(min = 56.dp)
             .nowPlayingState(nowPlaying.takeIf { current }),
         shapes = PressShapes(RowRadius, RowPressedRadius),
-        color = if (current) colors.primaryContainer else Color.Unspecified,
+        color = container,
         contentAlignment = Alignment.CenterStart,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (current) {
+            if (selected) {
+                Icon(
+                    painterResource(R.drawable.ic_check_circle),
+                    contentDescription = null,
+                    tint = colors.primary,
+                    modifier = Modifier.width(36.dp).padding(end = 12.dp),
+                )
+            } else if (current) {
                 Icon(
                     painterResource(R.drawable.ic_equalizer),
                     contentDescription = null,
-                    tint = colors.onPrimaryContainer,
+                    tint = onContainer,
                     modifier = Modifier.width(36.dp).padding(end = 12.dp),
                 )
             } else {
                 Text(
                     text = if (song.trackNumber > 0) song.trackNumber.toString() else "",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onSurfaceVariant,
+                    color = onContainerVariant,
                     textAlign = TextAlign.Start,
                     modifier = Modifier.width(36.dp),
                 )
@@ -256,7 +344,7 @@ private fun TrackRow(song: SongRow, onClick: () -> Unit, onGoToArtist: () -> Uni
             Text(
                 text = song.title,
                 style = MaterialTheme.typography.bodyLarge,
-                color = if (current) colors.onPrimaryContainer else colors.onSurface,
+                color = onContainer,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -266,7 +354,7 @@ private fun TrackRow(song: SongRow, onClick: () -> Unit, onGoToArtist: () -> Uni
                 Text(
                     text = "★ ${song.rating}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (current) colors.onPrimaryContainer else colors.primary,
+                    color = if (selected || current) onContainer else colors.primary,
                     modifier = Modifier.padding(start = 8.dp),
                 )
             }
@@ -274,14 +362,14 @@ private fun TrackRow(song: SongRow, onClick: () -> Unit, onGoToArtist: () -> Uni
                 Text(
                     text = "${song.playCount}×",
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (current) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                    color = onContainerVariant,
                     modifier = Modifier.padding(start = 6.dp),
                 )
             }
             Text(
                 text = formatDuration(song.durationMs),
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (current) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                color = onContainerVariant,
                 modifier = Modifier.padding(horizontal = 8.dp),
             )
             SongMenu(song = song, onGoToArtist = onGoToArtist)

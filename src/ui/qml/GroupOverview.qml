@@ -46,6 +46,15 @@ Item {
             opacity: 0.7
         }
         QQC2.Label {
+            objectName: "overviewAddressLabel"
+            Layout.fillWidth: true
+            visible: root.group.displayAddress !== ""
+            text: root.group.displayAddress
+            font.family: "monospace"
+            elide: Text.ElideRight
+            opacity: 0.7
+        }
+        QQC2.Label {
             Layout.fillWidth: true
             text: i18ncp("@info", "%1 member", "%1 members", root.group.memberCount)
             font.bold: true

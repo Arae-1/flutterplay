@@ -45,8 +45,19 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import local.arae.flutterplay.R
+import local.arae.flutterplay.core.ListFilter
+import local.arae.flutterplay.core.MarkKind
+import local.arae.flutterplay.ui.common.ConfirmDialog
+import local.arae.flutterplay.ui.common.SelectionBackHandler
+import local.arae.flutterplay.ui.common.SelectionBar
+import local.arae.flutterplay.ui.common.allIdsPinned
+import local.arae.flutterplay.ui.common.allItemsStarred
+import local.arae.flutterplay.ui.common.batchFavourite
+import local.arae.flutterplay.ui.common.batchPin
 import local.arae.flutterplay.ui.common.emptyText
+import local.arae.flutterplay.ui.common.rememberSelectionState
 import local.arae.flutterplay.ui.player.LocalPlaybackActions
 import local.arae.flutterplay.ui.player.NameDialog
 import local.arae.flutterplay.ui.common.ListTag
@@ -132,17 +143,65 @@ private fun gridPadding(): PaddingValues {
 @Composable
 fun ArtistsScreen(model: LibraryListViewModel<ArtistRow>, onBack: () -> Unit, onArtist: (String) -> Unit) {
     val showArtistImages = LocalSettings.current.showArtistImages
-    ListFrame(model, onBack) {
+    val actions = LocalPlaybackActions.current
+    val selection = rememberSelectionState<String>()
+    SelectionBackHandler(selection)
+    val list = model.list
+    val selectedArtists = remember(list.count, selection.selected) {
+        (0 until list.count).mapNotNull { list[it] }.filter { it.id in selection.selected }
+    }
+    val selectedIds = remember(selectedArtists) { selectedArtists.map { it.id } }
+    val selectedFilters = remember(selectedIds) { selectedIds.map { ListFilter(artistId = it) } }
+    val title = stringResource(R.string.title_artists)
+    ListFrame(
+        model = model,
+        onBack = onBack,
+        selectionBar = if (selection.active) {
+            {
+                SelectionBar(
+                    count = selection.count,
+                    onClear = selection::clear,
+                    onSelectAll = { selection.selectAll((0 until list.count).mapNotNull { list[it]?.id }) },
+                    onPlay = {
+                        actions.playFilters(selectedFilters, sourceLabel = title)
+                        selection.clear()
+                    },
+                    onPlayNext = {
+                        actions.playNextFilters(selectedFilters)
+                        selection.clear()
+                    },
+                    onAddToQueue = {
+                        actions.addToQueueFilters(selectedFilters)
+                        selection.clear()
+                    },
+                    onAddToPlaylist = {
+                        actions.pickPlaylistFilters(selectedFilters)
+                        selection.clear()
+                    },
+                    favouriteState = allItemsStarred(selectedArtists) { it.starred },
+                    onToggleFavourite = {
+                        val target = !allItemsStarred(selectedArtists) { it.starred }
+                        batchFavourite(actions, MarkKind.ARTIST, selectedIds, target)
+                        selection.clear()
+                    },
+                )
+            }
+        } else {
+            null
+        },
+    ) {
         ColumnList(
             model = model,
-            title = stringResource(R.string.title_artists),
+            title = title,
             count = { countText(R.plurals.count_artists, it) },
             emptyText = emptyText(R.string.empty_artists, R.string.empty_artists_offline),
         ) { artist, _ ->
             ListRow(
                 title = artist.name,
                 subtitle = countText(R.plurals.count_albums, artist.albumCount),
-                onClick = { onArtist(artist.id) },
+                selected = selection.isSelected(artist.id),
+                onClick = selection.onClick(artist.id) { onArtist(artist.id) },
+                onLongClick = selection.onLongClick(artist.id),
                 leading = { RowCover(if (showArtistImages) artist.coverArtId else "") },
             )
         }
@@ -155,9 +214,60 @@ fun SongsScreen(
     onBack: () -> Unit,
     onArtist: (String) -> Unit,
 ) {
+    val core = LocalCore.current
     val actions = LocalPlaybackActions.current
     val title = stringResource(R.string.title_songs)
-    ListFrame(model, onBack) {
+    val pinMap by core.pinMap.collectAsStateWithLifecycle()
+    val selection = rememberSelectionState<String>()
+    SelectionBackHandler(selection)
+    val list = model.list
+    val selectedSongs = remember(list.count, selection.selected) {
+        (0 until list.count).mapNotNull { list[it] }.filter { it.id in selection.selected }
+    }
+    val selectedIds = remember(selectedSongs) { selectedSongs.map { it.id } }
+    val pinnedSongIds = remember(pinMap) { pinMap.keys.filter { it.first == PinKindView.SONG }.map { it.second }.toSet() }
+    ListFrame(
+        model = model,
+        onBack = onBack,
+        selectionBar = if (selection.active) {
+            {
+                SelectionBar(
+                    count = selection.count,
+                    onClear = selection::clear,
+                    onSelectAll = { selection.selectAll((0 until list.count).mapNotNull { list[it]?.id }) },
+                    onPlay = {
+                        actions.playSongs(selectedIds, 0, sourceLabel = title)
+                        selection.clear()
+                    },
+                    onPlayNext = {
+                        actions.playNext(selectedIds)
+                        selection.clear()
+                    },
+                    onAddToQueue = {
+                        actions.addToQueue(selectedIds)
+                        selection.clear()
+                    },
+                    onAddToPlaylist = {
+                        actions.pickPlaylist(selectedIds)
+                        selection.clear()
+                    },
+                    favouriteState = allItemsStarred(selectedSongs) { it.starred },
+                    onToggleFavourite = {
+                        val target = !allItemsStarred(selectedSongs) { it.starred }
+                        batchFavourite(actions, MarkKind.SONG, selectedIds, target)
+                        selection.clear()
+                    },
+                    pinState = allIdsPinned(selectedIds, pinnedSongIds),
+                    onTogglePin = {
+                        batchPin(core, selectedIds.map { PinKindView.SONG to it }, pinMap)
+                        selection.clear()
+                    },
+                )
+            }
+        } else {
+            null
+        },
+    ) {
         ColumnList(
             model = model,
             title = title,
@@ -167,8 +277,10 @@ fun SongsScreen(
             SongListRow(
                 song = song,
                 subtitle = song.artistName,
+                selected = selection.isSelected(song.id),
                 // The queue gets the songs of the list in its order, and the song that the user tapped plays.
-                onClick = { actions.playList(model.currentFilter(), index, sourceLabel = title) },
+                onClick = selection.onClick(song.id) { actions.playList(model.currentFilter(), index, sourceLabel = title) },
+                onLongClick = selection.onLongClick(song.id),
                 onGoToArtist = { onArtist(song.artistId) },
             )
         }
@@ -177,10 +289,49 @@ fun SongsScreen(
 
 @Composable
 fun GenresScreen(model: LibraryListViewModel<GenreRow>, onBack: () -> Unit, onGenre: (String) -> Unit) {
-    ListFrame(model, onBack) {
+    val actions = LocalPlaybackActions.current
+    val selection = rememberSelectionState<String>()
+    SelectionBackHandler(selection)
+    val list = model.list
+    val selectedNames = remember(list.count, selection.selected) {
+        (0 until list.count).mapNotNull { list[it]?.name }.filter { it in selection.selected }
+    }
+    val selectedFilters = remember(selectedNames) { selectedNames.map { ListFilter(genre = it) } }
+    val title = stringResource(R.string.title_genres)
+    ListFrame(
+        model = model,
+        onBack = onBack,
+        selectionBar = if (selection.active) {
+            {
+                SelectionBar(
+                    count = selection.count,
+                    onClear = selection::clear,
+                    onSelectAll = { selection.selectAll((0 until list.count).mapNotNull { list[it]?.name }) },
+                    onPlay = {
+                        actions.playFilters(selectedFilters, sourceLabel = title)
+                        selection.clear()
+                    },
+                    onPlayNext = {
+                        actions.playNextFilters(selectedFilters)
+                        selection.clear()
+                    },
+                    onAddToQueue = {
+                        actions.addToQueueFilters(selectedFilters)
+                        selection.clear()
+                    },
+                    onAddToPlaylist = {
+                        actions.pickPlaylistFilters(selectedFilters)
+                        selection.clear()
+                    },
+                )
+            }
+        } else {
+            null
+        },
+    ) {
         ColumnList(
             model = model,
-            title = stringResource(R.string.title_genres),
+            title = title,
             count = { countText(R.plurals.count_genres, it) },
             emptyText = emptyText(R.string.empty_genres, R.string.empty_genres_offline),
         ) { genre, _ ->
@@ -190,7 +341,9 @@ fun GenresScreen(model: LibraryListViewModel<GenreRow>, onBack: () -> Unit, onGe
                     countText(R.plurals.count_albums, genre.albumCount),
                     countText(R.plurals.count_songs, genre.songCount),
                 ).joinToString(SEPARATOR),
-                onClick = { onGenre(genre.name) },
+                selected = selection.isSelected(genre.name),
+                onClick = selection.onClick(genre.name) { onGenre(genre.name) },
+                onLongClick = selection.onLongClick(genre.name),
                 leading = {
                     Box(
                         modifier = Modifier
@@ -213,11 +366,25 @@ fun GenresScreen(model: LibraryListViewModel<GenreRow>, onBack: () -> Unit, onGe
 @Composable
 fun PlaylistsScreen(model: LibraryListViewModel<PlaylistRow>, onBack: () -> Unit, onPlaylist: (String) -> Unit) {
     val core = LocalCore.current
+    val actions = LocalPlaybackActions.current
     var creating by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
     var sharedTab by rememberSaveable { mutableStateOf(false) }
     val offlineGate = rememberOfflineGate()
+    val pinMap by core.pinMap.collectAsStateWithLifecycle()
+    val selection = rememberSelectionState<String>()
+    SelectionBackHandler(selection)
+    val list = model.list
+    val selectedPlaylists = remember(list.count, selection.selected) {
+        (0 until list.count).mapNotNull { list[it] }.filter { it.id in selection.selected }
+    }
+    val selectedIds = remember(selectedPlaylists) { selectedPlaylists.map { it.id } }
+    val selectedFilters = remember(selectedIds) { selectedIds.map { ListFilter(playlistId = it) } }
+    val pinnedPlaylistIds = remember(pinMap) { pinMap.keys.filter { it.first == PinKindView.PLAYLIST }.map { it.second }.toSet() }
+    val allOwned = selectedPlaylists.isNotEmpty() && selectedPlaylists.all { it.owned }
+    val title = stringResource(R.string.tab_playlists)
     ListFrame(
         model = model,
         onBack = onBack,
@@ -238,6 +405,40 @@ fun PlaylistsScreen(model: LibraryListViewModel<PlaylistRow>, onBack: () -> Unit
                 )
             }
         },
+        selectionBar = if (selection.active) {
+            {
+                SelectionBar(
+                    count = selection.count,
+                    onClear = selection::clear,
+                    onSelectAll = { selection.selectAll((0 until list.count).mapNotNull { list[it]?.id }) },
+                    onPlay = {
+                        actions.playFilters(selectedFilters, sourceLabel = title)
+                        selection.clear()
+                    },
+                    onPlayNext = {
+                        actions.playNextFilters(selectedFilters)
+                        selection.clear()
+                    },
+                    onAddToQueue = {
+                        actions.addToQueueFilters(selectedFilters)
+                        selection.clear()
+                    },
+                    onAddToPlaylist = {
+                        actions.pickPlaylistFilters(selectedFilters)
+                        selection.clear()
+                    },
+                    pinState = allIdsPinned(selectedIds, pinnedPlaylistIds),
+                    onTogglePin = {
+                        batchPin(core, selectedIds.map { PinKindView.PLAYLIST to it }, pinMap)
+                        selection.clear()
+                    },
+                    removeLabel = if (allOwned) stringResource(R.string.playlist_delete) else null,
+                    onRemove = if (allOwned) { { confirmDelete = true } } else null,
+                )
+            }
+        } else {
+            null
+        },
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             PrimaryTabRow(selectedTabIndex = if (sharedTab) 1 else 0) {
@@ -245,6 +446,7 @@ fun PlaylistsScreen(model: LibraryListViewModel<PlaylistRow>, onBack: () -> Unit
                     selected = !sharedTab,
                     onClick = {
                         sharedTab = false
+                        selection.clear()
                         model.updateBaseFilter(local.arae.flutterplay.core.ListFilter(ownPlaylistsOnly = true))
                     },
                     text = { Text(stringResource(R.string.playlists_own)) },
@@ -253,6 +455,7 @@ fun PlaylistsScreen(model: LibraryListViewModel<PlaylistRow>, onBack: () -> Unit
                     selected = sharedTab,
                     onClick = {
                         sharedTab = true
+                        selection.clear()
                         model.updateBaseFilter(local.arae.flutterplay.core.ListFilter(sharedPlaylistsOnly = true))
                     },
                     text = { Text(stringResource(R.string.playlists_shared)) },
@@ -260,7 +463,7 @@ fun PlaylistsScreen(model: LibraryListViewModel<PlaylistRow>, onBack: () -> Unit
             }
             ColumnList(
                 model = model,
-                title = stringResource(R.string.tab_playlists),
+                title = title,
                 count = { countText(R.plurals.count_playlists, it) },
                 emptyText = emptyText(R.string.empty_playlists, R.string.empty_playlists_offline),
             ) { playlist, _ ->
@@ -271,7 +474,9 @@ fun PlaylistsScreen(model: LibraryListViewModel<PlaylistRow>, onBack: () -> Unit
                         countText(R.plurals.count_songs, playlist.songCount),
                         playlist.owner.takeIf { !playlist.owned },
                     ).joinToString(SEPARATOR),
-                    onClick = { onPlaylist(playlist.id) },
+                    selected = selection.isSelected(playlist.id),
+                    onClick = selection.onClick(playlist.id) { onPlaylist(playlist.id) },
+                    onLongClick = selection.onLongClick(playlist.id),
                     leading = { RowCover(playlist.coverArtId) },
                     trailing = rememberPinMark(PinKindView.PLAYLIST, playlist.id)?.let { mark ->
                         { OfflineStateIcon(mark, modifier = Modifier.padding(end = 16.dp)) }
@@ -279,6 +484,18 @@ fun PlaylistsScreen(model: LibraryListViewModel<PlaylistRow>, onBack: () -> Unit
                 )
             }
         }
+    }
+    if (confirmDelete) {
+        ConfirmDialog(
+            title = stringResource(R.string.selection_delete_playlists_title),
+            text = stringResource(R.string.selection_delete_playlists_text, selectedIds.size),
+            confirmLabel = stringResource(R.string.playlist_delete),
+            onConfirm = {
+                selectedIds.forEach { core.library.playlistDelete(it) }
+                selection.clear()
+            },
+            onDismiss = { confirmDelete = false },
+        )
     }
     if (creating) {
         NameDialog(
@@ -309,14 +526,69 @@ object PlaylistsTags {
 /** The albums of the library or of a genre, as a grid of covers. */
 @Composable
 fun AlbumsScreen(model: LibraryListViewModel<AlbumRow>, title: String, onBack: () -> Unit, onAlbum: (String) -> Unit) {
-    ListFrame(model, onBack) {
-        val list = model.list
+    val core = LocalCore.current
+    val actions = LocalPlaybackActions.current
+    val pinMap by core.pinMap.collectAsStateWithLifecycle()
+    val selection = rememberSelectionState<String>()
+    SelectionBackHandler(selection)
+    val list = model.list
+    val selectedAlbums = remember(list.count, selection.selected) {
+        (0 until list.count).mapNotNull { list[it] }.filter { it.id in selection.selected }
+    }
+    val selectedIds = remember(selectedAlbums) { selectedAlbums.map { it.id } }
+    val selectedFilters = remember(selectedIds) { selectedIds.map { ListFilter(albumId = it) } }
+    val pinnedAlbumIds = remember(pinMap) { pinMap.keys.filter { it.first == PinKindView.ALBUM }.map { it.second }.toSet() }
+    ListFrame(
+        model = model,
+        onBack = onBack,
+        selectionBar = if (selection.active) {
+            {
+                SelectionBar(
+                    count = selection.count,
+                    onClear = selection::clear,
+                    onSelectAll = { selection.selectAll((0 until list.count).mapNotNull { list[it]?.id }) },
+                    onPlay = {
+                        actions.playFilters(selectedFilters, sourceLabel = title)
+                        selection.clear()
+                    },
+                    onPlayNext = {
+                        actions.playNextFilters(selectedFilters)
+                        selection.clear()
+                    },
+                    onAddToQueue = {
+                        actions.addToQueueFilters(selectedFilters)
+                        selection.clear()
+                    },
+                    onAddToPlaylist = {
+                        actions.pickPlaylistFilters(selectedFilters)
+                        selection.clear()
+                    },
+                    favouriteState = allItemsStarred(selectedAlbums) { it.starred },
+                    onToggleFavourite = {
+                        val target = !allItemsStarred(selectedAlbums) { it.starred }
+                        batchFavourite(actions, MarkKind.ALBUM, selectedIds, target)
+                        selection.clear()
+                    },
+                    pinState = allIdsPinned(selectedIds, pinnedAlbumIds),
+                    onTogglePin = {
+                        batchPin(core, selectedIds.map { PinKindView.ALBUM to it }, pinMap)
+                        selection.clear()
+                    },
+                )
+            }
+        } else {
+            null
+        },
+    ) {
         AlbumGridList(
             title = title,
             subtitle = list.total?.let { countText(R.plurals.count_albums, it) },
             layout = list.layout,
             albumAt = list::get,
             onAlbum = onAlbum,
+            isSelected = { selection.isSelected(it.id) },
+            onAlbumClick = { album -> selection.onClick(album.id) { onAlbum(album.id) }.invoke() },
+            onAlbumLongClick = { album -> selection.onLongClick(album.id).invoke() },
             pages = list,
             status = { PagedListStatus(list, rememberSyncing(), emptyText(R.string.empty_albums, R.string.empty_albums_offline)) },
         )
@@ -336,6 +608,9 @@ fun AlbumGridList(
     albumAt: (Int) -> AlbumRow?,
     onAlbum: (String) -> Unit,
     modifier: Modifier = Modifier,
+    isSelected: (AlbumRow) -> Boolean = { false },
+    onAlbumClick: (AlbumRow) -> Unit = { onAlbum(it.id) },
+    onAlbumLongClick: ((AlbumRow) -> Unit)? = null,
     pages: PagedList<*>? = null,
     status: @Composable () -> Unit = {},
 ) {
@@ -366,7 +641,13 @@ fun AlbumGridList(
                     if (album == null) {
                         AlbumCardPlaceholder(width)
                     } else {
-                        AlbumCard(album = album, width = width, onClick = { onAlbum(album.id) })
+                        AlbumCard(
+                            album = album,
+                            width = width,
+                            selected = isSelected(album),
+                            onClick = { onAlbumClick(album) },
+                            onLongClick = onAlbumLongClick?.let { handler -> { handler(album) } },
+                        )
                     }
                 }
             }

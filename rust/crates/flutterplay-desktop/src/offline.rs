@@ -71,6 +71,8 @@ pub(crate) mod ffi {
         type QHash_i32_QByteArray = cxx_qt_lib::QHash<cxx_qt_lib::QHashPair_i32_QByteArray>;
         include!("cxx-qt-lib/core/qlist/qlist_i32.h");
         type QList_i32 = cxx_qt_lib::QList<i32>;
+        include!("cxx-qt-lib/core/qlist/qlist_QString.h");
+        type QList_QString = cxx_qt_lib::QList<cxx_qt_lib::QString>;
         include!("cxx-qt-lib/qmodelindex.h");
         type QModelIndex = cxx_qt_lib::QModelIndex;
         include!("cxx-qt-lib/qstring.h");
@@ -367,6 +369,14 @@ pub(crate) mod ffi {
             kind: OfflineControllerKind,
             item_id: &QString,
             name: &QString,
+            pinned: bool,
+        );
+        #[qinvokable]
+        fn set_pinned_many(
+            self: Pin<&mut OfflineController>,
+            kind: OfflineControllerKind,
+            item_ids: &QList_QString,
+            names: &QList_QString,
             pinned: bool,
         );
         /// The first choice of the folder. A pin that waits for the choice starts after the user sets the folder.
@@ -1245,6 +1255,20 @@ impl OfflineController {
             }
         }
         self.emit(changes);
+    }
+
+    fn set_pinned_many(
+        mut self: Pin<&mut Self>,
+        kind: OfflineControllerKind,
+        item_ids: &QList<QString>,
+        names: &QList<QString>,
+        pinned: bool,
+    ) {
+        let names_vec: Vec<QString> = names.iter().cloned().collect();
+        for (idx, item_id) in item_ids.iter().enumerate() {
+            let name = names_vec.get(idx).cloned().unwrap_or_default();
+            self.as_mut().set_pinned(kind, item_id, &name, pinned);
+        }
     }
 
     fn apply_pin_failed(mut self: Pin<&mut Self>, failure: PinFailure) {

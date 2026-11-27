@@ -63,6 +63,8 @@ pub(crate) mod ffi {
         type QMap_QString_QVariant = cxx_qt_lib::QMap<cxx_qt_lib::QMapPair_QString_QVariant>;
         include!("cxx-qt-lib/core/qlist/qlist_i32.h");
         type QList_i32 = cxx_qt_lib::QList<i32>;
+        include!("cxx-qt-lib/core/qlist/qlist_QString.h");
+        type QList_QString = cxx_qt_lib::QList<cxx_qt_lib::QString>;
         include!("cxx-qt-lib/core/qlist/qlist_QVariant.h");
         type QList_QVariant = cxx_qt_lib::QList<cxx_qt_lib::QVariant>;
     }
@@ -257,6 +259,16 @@ pub(crate) mod ffi {
         fn play_song_next(self: Pin<&mut Playback>, song: &QVariant);
         #[qinvokable]
         fn add_song_to_queue(self: Pin<&mut Playback>, song: &QVariant);
+        #[qinvokable]
+        fn play_songs_next(self: Pin<&mut Playback>, songs: &QList_QVariant);
+        #[qinvokable]
+        fn add_songs_to_queue(self: Pin<&mut Playback>, songs: &QList_QVariant);
+        #[qinvokable]
+        fn play_ids(self: Pin<&mut Playback>, kind: &QString, ids: &QList_QString);
+        #[qinvokable]
+        fn play_ids_next(self: Pin<&mut Playback>, kind: &QString, ids: &QList_QString);
+        #[qinvokable]
+        fn add_ids_to_queue(self: Pin<&mut Playback>, kind: &QString, ids: &QList_QString);
         #[qinvokable]
         fn dismiss_error(self: Pin<&mut Playback>);
         #[qinvokable]
@@ -856,6 +868,97 @@ impl Playback {
                 songs: vec![song_of(song)],
             });
         }
+    }
+
+    fn play_songs_next(self: Pin<&mut Self>, songs: &QList<QVariant>) {
+        let records: Vec<Song> = songs
+            .iter()
+            .filter(|value| ffi::is_song(value))
+            .map(song_of)
+            .collect();
+        if !records.is_empty() {
+            send(Command::QueuePlayNextSongs { songs: records });
+        }
+    }
+
+    fn add_songs_to_queue(self: Pin<&mut Self>, songs: &QList<QVariant>) {
+        let records: Vec<Song> = songs
+            .iter()
+            .filter(|value| ffi::is_song(value))
+            .map(song_of)
+            .collect();
+        if !records.is_empty() {
+            send(Command::QueueAppendSongs { songs: records });
+        }
+    }
+
+    fn start_ids(&self, kind: &QString, ids: &QList<QString>, mode: ListMode) {
+        let state = self.rust();
+        let Some(lists) = state.lists.clone() else {
+            return;
+        };
+        let kind = String::from(kind);
+        let id_list: Vec<String> = ids.iter().map(String::from).filter(|s| !s.is_empty()).collect();
+        if id_list.is_empty() {
+            return;
+        }
+        let offline = self.is_offline();
+        let (queue_shuffles, style) = (
+            !self.in_group() && state.player.shuffle(),
+            state.player.shuffle_style(),
+        );
+        let job: ListJob = Box::new(move || {
+            let Some(core) = runtime::core() else {
+                return;
+            };
+            let mut all_songs = Vec::new();
+            for id in id_list {
+                let keys = match kind.as_str() {
+                    "album" => ListKeys {
+                        album_id: id,
+                        artist_id: String::new(),
+                        genre: String::new(),
+                        playlist_id: String::new(),
+                        starred_only: false,
+                        sort: None,
+                    },
+                    "artist" => ListKeys {
+                        album_id: String::new(),
+                        artist_id: id,
+                        genre: String::new(),
+                        playlist_id: String::new(),
+                        starred_only: false,
+                        sort: Some(SortValue::Text("album".to_owned())),
+                    },
+                    "playlist" => ListKeys {
+                        album_id: String::new(),
+                        artist_id: String::new(),
+                        genre: String::new(),
+                        playlist_id: id,
+                        starred_only: false,
+                        sort: None,
+                    },
+                    _ => return,
+                };
+                if let Some((songs, _)) = read_list(&core, &keys, offline, 0) {
+                    all_songs.extend(songs);
+                }
+            }
+            deliver(&all_songs, 0, mode, queue_shuffles, style);
+        });
+        let _ = lists.send(job);
+    }
+
+    fn play_ids(self: Pin<&mut Self>, kind: &QString, ids: &QList<QString>) {
+        self.start_ids(kind, ids, ListMode::Play);
+    }
+
+    fn play_ids_next(self: Pin<&mut Self>, kind: &QString, ids: &QList<QString>) {
+        self.start_ids(kind, ids, ListMode::PlayNext);
+    }
+
+    fn add_ids_to_queue(self: Pin<&mut Self>, kind: &QString, ids: &QList<QString>) {
+        self.start_ids(kind, ids, ListMode::Append);
     }
 
     /// Play the songs that are like the song of `id`. A seed song comes first. The core decides: without a server it does nothing,

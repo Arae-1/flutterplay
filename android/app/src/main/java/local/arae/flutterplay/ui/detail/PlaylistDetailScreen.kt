@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -26,9 +27,19 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
 import local.arae.flutterplay.R
+import local.arae.flutterplay.core.MarkKind
+import local.arae.flutterplay.ui.common.SelectionBackHandler
+import local.arae.flutterplay.ui.common.SelectionBar
+import local.arae.flutterplay.ui.common.allIdsPinned
+import local.arae.flutterplay.ui.common.allItemsStarred
+import local.arae.flutterplay.ui.common.batchFavourite
+import local.arae.flutterplay.ui.common.batchPin
+import local.arae.flutterplay.ui.common.indicesToRemoveDescending
+import local.arae.flutterplay.ui.common.rememberSelectionState
 import local.arae.flutterplay.ui.common.emptyText
 import local.arae.flutterplay.ui.player.LocalPlaybackActions
 import local.arae.flutterplay.ui.common.ListTag
@@ -137,6 +148,15 @@ fun PlaylistDetailScreen(
     var awaitingExport by remember { mutableStateOf(false) }
     var exportedShare by remember { mutableStateOf<Pair<String, String>?>(null) }
     val exportFailedText = stringResource(R.string.share_export_failed)
+    val pinMap by core.pinMap.collectAsStateWithLifecycle()
+    val selection = rememberSelectionState<Int>()
+    SelectionBackHandler(selection)
+    val selectedEntries = remember(songs.count, selection.selected) {
+        (0 until songs.count).mapNotNull { i -> if (i in selection.selected) songs[i]?.let { i to it } else null }
+    }
+    val selectedSongs = remember(selectedEntries) { selectedEntries.map { it.second } }
+    val selectedSongIds = remember(selectedSongs) { selectedSongs.map { it.id } }
+    val pinnedSongIds = remember(pinMap) { pinMap.keys.filter { it.first == PinKindView.SONG }.map { it.second }.toSet() }
 
     LaunchedEffect(awaitingExport) {
         if (!awaitingExport) return@LaunchedEffect
@@ -194,12 +214,27 @@ fun PlaylistDetailScreen(
             if (song == null) {
                 ListRowPlaceholder()
             } else if (owned) {
-                OwnedSongRow(model, song, index, playlist?.name, onArtist)
+                OwnedSongRow(
+                    model = model,
+                    song = song,
+                    index = index,
+                    playlistName = playlist?.name,
+                    selected = selection.isSelected(index),
+                    onClick = selection.onClick(index) {
+                        actions.playList(ListFilter(playlistId = model.id), index, sourceLabel = playlist?.name)
+                    },
+                    onLongClick = selection.onLongClick(index),
+                    onArtist = onArtist,
+                )
             } else {
                 SongListRow(
                     song = song,
                     subtitle = song.artistName,
-                    onClick = { actions.playList(ListFilter(playlistId = model.id), index, sourceLabel = playlist?.name) },
+                    selected = selection.isSelected(index),
+                    onClick = selection.onClick(index) {
+                        actions.playList(ListFilter(playlistId = model.id), index, sourceLabel = playlist?.name)
+                    },
+                    onLongClick = selection.onLongClick(index),
                     onGoToArtist = { onArtist(song.artistId) },
                 )
             }
@@ -207,6 +242,50 @@ fun PlaylistDetailScreen(
         item(key = "status") { PagedListStatus(songs, rememberSyncing(), emptyText(R.string.empty_songs, R.string.empty_songs_offline)) }
     }
     if (songs.count > FastScrollMinRows) FastScrollbar(state = state, contentPadding = detailScrollPadding())
+    if (selection.active) {
+        SelectionBar(
+            count = selection.count,
+            onClear = selection::clear,
+            onSelectAll = { selection.selectAll((0 until songs.count).filter { songs[it] != null }) },
+            onPlay = {
+                actions.playSongs(selectedSongIds, 0, sourceLabel = playlist?.name)
+                selection.clear()
+            },
+            onPlayNext = {
+                actions.playNext(selectedSongIds)
+                selection.clear()
+            },
+            onAddToQueue = {
+                actions.addToQueue(selectedSongIds)
+                selection.clear()
+            },
+            onAddToPlaylist = {
+                actions.pickPlaylist(selectedSongIds)
+                selection.clear()
+            },
+            favouriteState = allItemsStarred(selectedSongs) { it.starred },
+            onToggleFavourite = {
+                val target = !allItemsStarred(selectedSongs) { it.starred }
+                batchFavourite(actions, MarkKind.SONG, selectedSongIds, target)
+                selection.clear()
+            },
+            pinState = allIdsPinned(selectedSongIds, pinnedSongIds),
+            onTogglePin = {
+                batchPin(core, selectedSongIds.map { PinKindView.SONG to it }, pinMap)
+                selection.clear()
+            },
+            removeLabel = if (owned) stringResource(R.string.playlist_remove_song) else null,
+            onRemove = if (owned) {
+                {
+                    indicesToRemoveDescending(selection.selected).forEach { model.removeAt(it) }
+                    selection.clear()
+                }
+            } else {
+                null
+            },
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
+    }
     }
     when (dialog) {
         PlaylistDialog.Rename -> NameDialog(
@@ -244,8 +323,16 @@ fun PlaylistDetailScreen(
 
 /** A song of a playlist of the user: a drag handle to reorder, and "Remove from playlist" in the menu of the song. */
 @Composable
-private fun OwnedSongRow(model: PlaylistDetailViewModel, song: SongRow, index: Int, playlistName: String?, onArtist: (String) -> Unit) {
-    val actions = LocalPlaybackActions.current
+private fun OwnedSongRow(
+    model: PlaylistDetailViewModel,
+    song: SongRow,
+    index: Int,
+    playlistName: String?,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onArtist: (String) -> Unit,
+) {
     val songs = model.songs
     // The list has one row for each index, so a moved row does not travel to its new place: it jumps (no settle).
     val moved: (Int) -> Unit = { rows -> model.move(index, targetRow(index, rows, songs.count)) }
@@ -253,7 +340,9 @@ private fun OwnedSongRow(model: PlaylistDetailViewModel, song: SongRow, index: I
     SongListRow(
         song = song,
         subtitle = song.artistName,
-        onClick = { actions.playList(ListFilter(playlistId = model.id), index, sourceLabel = playlistName) },
+        selected = selected,
+        onClick = onClick,
+        onLongClick = onLongClick,
         onGoToArtist = { onArtist(song.artistId) },
         modifier = Modifier.draggedRow(drag).moveActions(index, songs.count, moved),
         handle = { DragHandle(drag, key = index) },

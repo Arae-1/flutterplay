@@ -83,6 +83,50 @@ class PlaybackActions(
         }
     }
 
+    /** Replace the queue with songs from [filters] and start playing from the beginning. */
+    fun playFilters(filters: List<ListFilter>, sourceLabel: String? = null) {
+        if (filters.isEmpty()) return
+        scope.launch {
+            val ids = runCatching {
+                filters.flatMap { core.library.songIds(core.visible(it)) }
+            }.getOrDefault(emptyList())
+            if (ids.isNotEmpty()) playSongs(ids, 0, sourceLabel = sourceLabel)
+        }
+    }
+
+    /** Insert songs from [filters] next in the queue. */
+    fun playNextFilters(filters: List<ListFilter>) {
+        if (filters.isEmpty()) return
+        scope.launch {
+            val ids = runCatching {
+                filters.flatMap { core.library.songIds(core.visible(it)) }
+            }.getOrDefault(emptyList())
+            if (ids.isNotEmpty()) playNext(ids)
+        }
+    }
+
+    /** Append songs from [filters] to the queue. */
+    fun addToQueueFilters(filters: List<ListFilter>) {
+        if (filters.isEmpty()) return
+        scope.launch {
+            val ids = runCatching {
+                filters.flatMap { core.library.songIds(core.visible(it)) }
+            }.getOrDefault(emptyList())
+            if (ids.isNotEmpty()) addToQueue(ids)
+        }
+    }
+
+    /** Fetch all song IDs for [filters] and open the playlist picker. */
+    fun pickPlaylistFilters(filters: List<ListFilter>) {
+        if (filters.isEmpty()) return
+        scope.launch {
+            val ids = runCatching {
+                filters.flatMap { core.library.songIds(core.visible(it)) }
+            }.getOrDefault(emptyList())
+            if (ids.isNotEmpty()) pickPlaylist(ids)
+        }
+    }
+
     fun playNext(songIds: List<String>) = core.library.queuePlayNext(songIds)
 
     fun addToQueue(songIds: List<String>) = core.library.queueAppend(songIds)

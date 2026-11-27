@@ -118,6 +118,9 @@ pub(crate) mod ffi {
         /// Ask the core to remove the entry of a row. Returns false for a row outside the queue.
         #[qinvokable]
         fn remove_at(self: Pin<&mut PlayQueueModel>, row: i32) -> bool;
+        /// Ask the core to remove the entries of multiple rows. Returns false when no row is in the queue.
+        #[qinvokable]
+        fn remove_indices(self: Pin<&mut PlayQueueModel>, indices: &QList_i32) -> bool;
         /// Ask the core to move the entry of a row to another row. Returns false when a row is outside the queue.
         #[qinvokable]
         #[cxx_name = "move"]
@@ -492,6 +495,23 @@ impl PlayQueueModel {
         self.send_command(Command::QueueRemove {
             entry_ids: vec![entry_id],
         });
+        true
+    }
+
+    fn remove_indices(self: Pin<&mut Self>, indices: &cxx_qt_lib::QList<i32>) -> bool {
+        let mut seen = std::collections::HashSet::new();
+        let mut entry_ids = Vec::new();
+        for &row in indices.iter() {
+            if seen.insert(row)
+                && let Some(entry) = self.rust().rows.get_signed(row)
+            {
+                entry_ids.push(entry.id);
+            }
+        }
+        if entry_ids.is_empty() {
+            return false;
+        }
+        self.send_command(Command::QueueRemove { entry_ids });
         true
     }
 

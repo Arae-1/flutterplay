@@ -21,6 +21,64 @@ ListView {
     keyNavigationEnabled: true
     activeFocusOnTab: true
     reuseItems: true
+    bottomMargin: selectionBar.visible ? selectionBar.height : 0
+
+    function selectedArtists(): var {
+        const indices = selection.selectedIndices();
+        const result = [];
+        for (let i = 0; i < indices.length; ++i) {
+            const a = artists.item(indices[i]);
+            if (a) {
+                result.push(a);
+            }
+        }
+        return result;
+    }
+
+    function selectedArtistIds(): var {
+        const list = selectedArtists();
+        const result = [];
+        for (let i = 0; i < list.length; ++i) {
+            if (list[i].id) {
+                result.push(list[i].id);
+            }
+        }
+        return result;
+    }
+
+    function allSelectedStarred(): bool {
+        const list = selectedArtists();
+        if (list.length === 0) {
+            return false;
+        }
+        for (let i = 0; i < list.length; ++i) {
+            if (!list[i].starred) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    SelectionModel {
+        id: selection
+
+        itemCount: root.count
+    }
+
+    Keys.onPressed: event => {
+        if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_A) {
+            selection.selectAll();
+            event.accepted = true;
+        }
+    }
+    Keys.onEscapePressed: event => {
+        if (selection.hasSelection) {
+            selection.clear();
+            event.accepted = true;
+        } else {
+            event.accepted = false;
+        }
+    }
 
     model: LibraryModel {
         id: artists
@@ -79,12 +137,17 @@ ListView {
         required property string coverArtId
 
         width: root.contentAreaWidth
-        highlighted: ListView.isCurrentItem && root.activeFocus
+        highlighted: (ListView.isCurrentItem && root.activeFocus) || (selection.revision >= 0 && selection.isSelected(index))
         onClicked: {
             root.currentIndex = index;
-            root.artistActivated(id, name);
+            if (!selection.handleClick(index, Qt.application.keyboardModifiers)) {
+                root.artistActivated(id, name);
+            }
         }
         Keys.onMenuPressed: {
+            if (!selection.isSelected(index)) {
+                selection.clear();
+            }
             menu.artistId = id;
             menu.artist = artists.item(index);
             menu.popup();
@@ -94,6 +157,9 @@ ListView {
             acceptedButtons: Qt.RightButton
             onTapped: {
                 root.currentIndex = delegate.index;
+                if (!selection.isSelected(delegate.index)) {
+                    selection.clear();
+                }
                 menu.artistId = delegate.id;
                 menu.artist = artists.item(delegate.index);
                 menu.popup();
@@ -128,4 +194,69 @@ ListView {
     }
 
     QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
+
+    AddToPlaylistMenu {
+        id: batchPlaylistMenu
+
+        listKind: "artist"
+        listIds: selection.revision >= 0 ? root.selectedArtistIds() : []
+        onNewPlaylistRequested: newPlaylistDialog.openEmpty()
+    }
+
+    SelectionBar {
+        id: selectionBar
+
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        selection: selection
+
+        QQC2.ToolButton {
+            icon.name: selection.revision >= 0 && root.allSelectedStarred() ? "favorite" : "non-starred"
+            text: selection.revision >= 0 && root.allSelectedStarred() ? i18nc("@action:button", "Unfavorite") : i18nc("@action:button", "Favorite")
+            display: selectionBar.width > Kirigami.Units.gridUnit * 38 ? QQC2.AbstractButton.TextBesideIcon : QQC2.AbstractButton.IconOnly
+            enabled: !Backend.offlineMode.offline
+            QQC2.ToolTip.text: text
+            QQC2.ToolTip.visible: hovered
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+            onClicked: Annotations.setStarredMany(root.selectedArtists(), !root.allSelectedStarred())
+        }
+        QQC2.ToolButton {
+            icon.name: "list-add"
+            text: i18nc("@action:button", "Add to playlist")
+            display: selectionBar.width > Kirigami.Units.gridUnit * 38 ? QQC2.AbstractButton.TextBesideIcon : QQC2.AbstractButton.IconOnly
+            enabled: !Backend.offlineMode.offline
+            QQC2.ToolTip.text: text
+            QQC2.ToolTip.visible: hovered
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+            onClicked: batchPlaylistMenu.popup(this, 0, -batchPlaylistMenu.implicitHeight)
+        }
+        QQC2.ToolButton {
+            icon.name: "media-playlist-append"
+            text: i18nc("@action:button", "Add to queue")
+            display: selectionBar.width > Kirigami.Units.gridUnit * 38 ? QQC2.AbstractButton.TextBesideIcon : QQC2.AbstractButton.IconOnly
+            QQC2.ToolTip.text: text
+            QQC2.ToolTip.visible: hovered
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+            onClicked: Player.addIdsToQueue("artist", root.selectedArtistIds())
+        }
+        QQC2.ToolButton {
+            icon.name: "media-skip-forward"
+            text: i18nc("@action:button", "Play next")
+            display: selectionBar.width > Kirigami.Units.gridUnit * 38 ? QQC2.AbstractButton.TextBesideIcon : QQC2.AbstractButton.IconOnly
+            QQC2.ToolTip.text: text
+            QQC2.ToolTip.visible: hovered
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+            onClicked: Player.playIdsNext("artist", root.selectedArtistIds())
+        }
+        QQC2.ToolButton {
+            icon.name: "media-playback-start"
+            text: i18nc("@action:button", "Play")
+            display: selectionBar.width > Kirigami.Units.gridUnit * 38 ? QQC2.AbstractButton.TextBesideIcon : QQC2.AbstractButton.IconOnly
+            QQC2.ToolTip.text: text
+            QQC2.ToolTip.visible: hovered
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+            onClicked: Player.playIds("artist", root.selectedArtistIds())
+        }
+    }
 }

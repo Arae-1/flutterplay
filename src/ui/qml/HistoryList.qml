@@ -22,10 +22,90 @@ ListView {
         Player.playSongList(plays.songs(), row);
     }
 
+    function selectedSongs(): var {
+        const indices = selection.selectedIndices();
+        const result = [];
+        for (let i = 0; i < indices.length; ++i) {
+            const s = plays.item(indices[i]);
+            if (s) {
+                result.push(s);
+            }
+        }
+        return result;
+    }
+
+    function selectedSongIds(): var {
+        const list = selectedSongs();
+        const result = [];
+        for (let i = 0; i < list.length; ++i) {
+            if (list[i].id) {
+                result.push(list[i].id);
+            }
+        }
+        return result;
+    }
+
+    function selectedSongNames(): var {
+        const list = selectedSongs();
+        const result = [];
+        for (let i = 0; i < list.length; ++i) {
+            result.push(list[i].title ?? "");
+        }
+        return result;
+    }
+
+    function allSelectedStarred(): bool {
+        const list = selectedSongs();
+        if (list.length === 0) {
+            return false;
+        }
+        for (let i = 0; i < list.length; ++i) {
+            if (!list[i].starred) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    function allSelectedPinned(): bool {
+        const ids = selectedSongIds();
+        if (ids.length === 0) {
+            return false;
+        }
+        for (let i = 0; i < ids.length; ++i) {
+            if (!Offline.isPinned(Offline.Song, ids[i])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     clip: true
     keyNavigationEnabled: true
     activeFocusOnTab: true
     reuseItems: true
+    bottomMargin: selectionBar.visible ? selectionBar.height : 0
+
+    SelectionModel {
+        id: selection
+
+        itemCount: root.count
+    }
+
+    Keys.onPressed: event => {
+        if ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_A) {
+            selection.selectAll();
+            event.accepted = true;
+        }
+    }
+    Keys.onEscapePressed: event => {
+        if (selection.hasSelection) {
+            selection.clear();
+            event.accepted = true;
+        } else {
+            event.accepted = false;
+        }
+    }
 
     model: PlayHistoryModel {
         id: plays
@@ -68,13 +148,19 @@ ListView {
         readonly property bool isCurrentSong: Player.controller.hasSong && Player.controller.currentSong.id === id
 
         width: root.contentAreaWidth
-        highlighted: ListView.isCurrentItem && root.activeFocus
+        highlighted: (ListView.isCurrentItem && root.activeFocus) || (selection.revision >= 0 && selection.isSelected(index))
         // In offline mode a song that is not ready cannot play. The row stays, because the history is the record of the plays.
         opacity: Backend.offlineMode.offline && Offline.revision >= 0 && Offline.songState(id) !== Offline.Ready ? 0.5 : 1
-        onClicked: root.currentIndex = index
+        onClicked: {
+            root.currentIndex = index;
+            selection.handleClick(index, Qt.application.keyboardModifiers);
+        }
         onActivated: root.playRow(index)
         onMenuRequested: {
             root.currentIndex = index;
+            if (!selection.isSelected(index)) {
+                selection.clear();
+            }
             menu.openFor(plays.item(index), index);
         }
 
@@ -140,4 +226,81 @@ ListView {
     }
 
     QQC2.ScrollBar.vertical: QQC2.ScrollBar {}
+
+    NewPlaylistDialog {
+        id: batchNewPlaylistDialog
+    }
+
+    AddToPlaylistMenu {
+        id: batchPlaylistMenu
+
+        songIds: selection.revision >= 0 ? root.selectedSongIds() : []
+        onNewPlaylistRequested: batchNewPlaylistDialog.openForIds(root.selectedSongIds(), "")
+    }
+
+    SelectionBar {
+        id: selectionBar
+
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        selection: selection
+
+        QQC2.ToolButton {
+            icon.name: Offline.revision >= 0 && selection.revision >= 0 && root.allSelectedPinned() ? "edit-delete" : "download"
+            text: Offline.revision >= 0 && selection.revision >= 0 && root.allSelectedPinned() ? i18nc("@action:button", "Unpin") : i18nc("@action:button", "Pin offline")
+            display: selectionBar.width > Kirigami.Units.gridUnit * 38 ? QQC2.AbstractButton.TextBesideIcon : QQC2.AbstractButton.IconOnly
+            QQC2.ToolTip.text: text
+            QQC2.ToolTip.visible: hovered
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+            onClicked: Offline.setPinnedMany(Offline.Song, root.selectedSongIds(), root.selectedSongNames(), !root.allSelectedPinned())
+        }
+        QQC2.ToolButton {
+            icon.name: selection.revision >= 0 && root.allSelectedStarred() ? "favorite" : "non-starred"
+            text: selection.revision >= 0 && root.allSelectedStarred() ? i18nc("@action:button", "Unfavorite") : i18nc("@action:button", "Favorite")
+            display: selectionBar.width > Kirigami.Units.gridUnit * 38 ? QQC2.AbstractButton.TextBesideIcon : QQC2.AbstractButton.IconOnly
+            enabled: !Backend.offlineMode.offline
+            QQC2.ToolTip.text: text
+            QQC2.ToolTip.visible: hovered
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+            onClicked: Annotations.setStarredMany(root.selectedSongs(), !root.allSelectedStarred())
+        }
+        QQC2.ToolButton {
+            icon.name: "list-add"
+            text: i18nc("@action:button", "Add to playlist")
+            display: selectionBar.width > Kirigami.Units.gridUnit * 38 ? QQC2.AbstractButton.TextBesideIcon : QQC2.AbstractButton.IconOnly
+            enabled: !Backend.offlineMode.offline
+            QQC2.ToolTip.text: text
+            QQC2.ToolTip.visible: hovered
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+            onClicked: batchPlaylistMenu.popup(this, 0, -batchPlaylistMenu.implicitHeight)
+        }
+        QQC2.ToolButton {
+            icon.name: "media-playlist-append"
+            text: i18nc("@action:button", "Add to queue")
+            display: selectionBar.width > Kirigami.Units.gridUnit * 38 ? QQC2.AbstractButton.TextBesideIcon : QQC2.AbstractButton.IconOnly
+            QQC2.ToolTip.text: text
+            QQC2.ToolTip.visible: hovered
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+            onClicked: Player.addSongsToQueue(root.selectedSongs())
+        }
+        QQC2.ToolButton {
+            icon.name: "media-skip-forward"
+            text: i18nc("@action:button", "Play next")
+            display: selectionBar.width > Kirigami.Units.gridUnit * 38 ? QQC2.AbstractButton.TextBesideIcon : QQC2.AbstractButton.IconOnly
+            QQC2.ToolTip.text: text
+            QQC2.ToolTip.visible: hovered
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+            onClicked: Player.playSongsNext(root.selectedSongs())
+        }
+        QQC2.ToolButton {
+            icon.name: "media-playback-start"
+            text: i18nc("@action:button", "Play")
+            display: selectionBar.width > Kirigami.Units.gridUnit * 38 ? QQC2.AbstractButton.TextBesideIcon : QQC2.AbstractButton.IconOnly
+            QQC2.ToolTip.text: text
+            QQC2.ToolTip.visible: hovered
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+            onClicked: Player.playSongList(root.selectedSongs())
+        }
+    }
 }

@@ -54,6 +54,8 @@ mod ffi {
         type QVariant = cxx_qt_lib::QVariant;
         include!("cxx-qt-lib/qurl.h");
         type QUrl = cxx_qt_lib::QUrl;
+        include!("cxx-qt-lib/core/qlist/qlist_i32.h");
+        type QList_i32 = cxx_qt_lib::QList<i32>;
         include!("cxx-qt-lib/core/qlist/qlist_QVariant.h");
         type QList_QVariant = cxx_qt_lib::QList<cxx_qt_lib::QVariant>;
         include!("cxx-qt-lib/core/qlist/qlist_QString.h");
@@ -175,9 +177,18 @@ mod ffi {
         fn add_songs(self: Pin<&mut Playlists>, playlist_id: &QString, song_ids: &QList_QString);
         #[qinvokable]
         fn add_list(self: Pin<&mut Playlists>, playlist_id: &QString, list: &QMap_QString_QVariant);
+        #[qinvokable]
+        fn add_lists(
+            self: Pin<&mut Playlists>,
+            playlist_id: &QString,
+            kind: &QString,
+            ids: &QList_QString,
+        );
 
         #[qinvokable]
         fn remove_song_at(self: Pin<&mut Playlists>, playlist_id: &QString, row: i32);
+        #[qinvokable]
+        fn remove_songs_at(self: Pin<&mut Playlists>, playlist_id: &QString, rows: &QList_i32);
         #[qinvokable]
         fn move_song(self: Pin<&mut Playlists>, playlist_id: &QString, from_row: i32, to_row: i32);
         #[qinvokable]
@@ -186,6 +197,8 @@ mod ffi {
         fn set_public(self: Pin<&mut Playlists>, playlist_id: &QString, is_public: bool);
         #[qinvokable]
         fn remove(self: Pin<&mut Playlists>, playlist_id: &QString);
+        #[qinvokable]
+        fn remove_many(self: Pin<&mut Playlists>, playlist_ids: &QList_QString);
 
         /// Copy the code of a playlist to the clipboard.
         #[qinvokable]
@@ -569,6 +582,62 @@ impl Playlists {
         });
     }
 
+    fn add_lists(
+        self: Pin<&mut Self>,
+        playlist_id: &QString,
+        kind: &QString,
+        ids: &QList<QString>,
+    ) {
+        let target_id = playlist_id.to_string();
+        let kind = kind.to_string();
+        let source_ids = strings_of(ids);
+        if target_id.is_empty() || source_ids.is_empty() {
+            return;
+        }
+        let offline = self.rust().offline;
+        std::thread::spawn(move || {
+            let mut song_ids = Vec::new();
+            for source_id in source_ids {
+                let keys = match kind.as_str() {
+                    "album" => flutterplay_desktop_logic::song_query::ListKeys {
+                        album_id: source_id,
+                        artist_id: String::new(),
+                        genre: String::new(),
+                        playlist_id: String::new(),
+                        starred_only: false,
+                        sort: None,
+                    },
+                    "artist" => flutterplay_desktop_logic::song_query::ListKeys {
+                        album_id: String::new(),
+                        artist_id: source_id,
+                        genre: String::new(),
+                        playlist_id: String::new(),
+                        starred_only: false,
+                        sort: Some(flutterplay_desktop_logic::song_query::SortValue::Text(
+                            "album".to_owned(),
+                        )),
+                    },
+                    "playlist" => flutterplay_desktop_logic::song_query::ListKeys {
+                        album_id: String::new(),
+                        artist_id: String::new(),
+                        genre: String::new(),
+                        playlist_id: source_id,
+                        starred_only: false,
+                        sort: None,
+                    },
+                    _ => return,
+                };
+                song_ids.extend(read_list_ids(&keys, offline));
+            }
+            if !song_ids.is_empty() {
+                send_command(Command::PlaylistAddSongs {
+                    id: target_id,
+                    song_ids,
+                });
+            }
+        });
+    }
+
     fn add_ids(&self, playlist_id: &QString, song_ids: Vec<String>) {
         let id = playlist_id.to_string();
         if id.is_empty() || song_ids.is_empty() {
@@ -586,6 +655,25 @@ impl Playlists {
             return;
         }
         self.send(Command::PlaylistRemoveAt { id, row });
+    }
+
+    fn remove_songs_at(self: Pin<&mut Self>, playlist_id: &QString, rows: &QList<i32>) {
+        let id = playlist_id.to_string();
+        if id.is_empty() {
+            return;
+        }
+        let mut parsed: Vec<usize> = rows
+            .iter()
+            .filter_map(|&r| usize::try_from(r).ok())
+            .collect();
+        parsed.sort_unstable_by(|a, b| b.cmp(a));
+        parsed.dedup();
+        for row in parsed {
+            self.send(Command::PlaylistRemoveAt {
+                id: id.clone(),
+                row,
+            });
+        }
     }
 
     fn move_song(self: Pin<&mut Self>, playlist_id: &QString, from_row: i32, to_row: i32) {
@@ -627,6 +715,15 @@ impl Playlists {
             return;
         }
         self.send(Command::PlaylistDelete { id });
+    }
+
+    fn remove_many(self: Pin<&mut Self>, playlist_ids: &QList<QString>) {
+        for playlist_id in playlist_ids.iter() {
+            let id = playlist_id.to_string();
+            if !id.is_empty() {
+                self.send(Command::PlaylistDelete { id });
+            }
+        }
     }
 
     fn copy_code(self: Pin<&mut Self>, playlist_id: &QString) {

@@ -718,4 +718,16 @@
     <string name="settings_export_logs">Export redacted logs</string>
     <string name="settings_logs_exported">Logs exported</string>
     <string name="settings_logs_export_failed">Could not export logs</string>
+    <string name="selection_count">%1$d selected</string>
+    <string name="selection_close">Close selection</string>
+    <string name="selection_select_all">Select all</string>
+    <string name="selection_save_as_playlist">Save as playlist</string>
+    <string name="selection_unpin">Remove from offline</string>
+    <string name="selection_delete_playlists_title">Delete playlists</string>
+    <string name="selection_delete_playlists_text">Delete %1$d selected playlists?</string>
+    <string name="selection_delete_bookmarks_title">Delete bookmarks</string>
+    <string name="selection_delete_bookmarks_text">Delete %1$d selected bookmarks?</string>
+    <string name="selection_delete_radio_title">Delete radio stations</string>
+    <string name="selection_delete_radio_text">Delete %1$d selected radio stations?</string>
+    <string name="selection_remove_offline_text">Remove %1$d selected items from offline? The downloaded files are deleted.</string>
 </resources>

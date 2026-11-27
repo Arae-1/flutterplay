@@ -29,7 +29,11 @@ object PerfTimings {
     fun logCallIfSlow(name: String, startNs: Long) {
         val elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0
         if (elapsedMs > CALL_THRESHOLD_MS) {
-            Log.i(TAG, String.format(Locale.US, "call=%s durationMs=%.2f", name, elapsedMs))
+            try {
+                Log.i(TAG, String.format(Locale.US, "call=%s durationMs=%.2f", name, elapsedMs))
+            } catch (_: RuntimeException) {
+                // android.util.Log is unmocked in plain JVM unit tests.
+            }
         }
     }
 
