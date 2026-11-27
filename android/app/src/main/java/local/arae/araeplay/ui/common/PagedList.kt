@@ -9,7 +9,9 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -17,6 +19,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import local.arae.araeplay.data.CoreSession
 import local.arae.araeplay.perf.PerfTimings
 import kotlin.math.abs
@@ -38,6 +41,7 @@ class PagedList<T>(
     private val scope: CoroutineScope,
     private val pageSize: Int = PAGE_SIZE,
     private val loadSections: (suspend () -> List<Section>)? = null,
+    private val loadDispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val load: suspend (offset: Int, limit: Int) -> ListPage<T>,
 ) {
     private var pages by mutableStateOf<Map<Int, List<T>>>(emptyMap())
@@ -148,10 +152,16 @@ class PagedList<T>(
             val result = runCatching {
                 coroutineScope {
                     val sections = async {
-                        loadSections?.let { fn -> PerfTimings.traceCall("PagedList.loadSections") { fn() } }.orEmpty()
+                        loadSections?.let { fn ->
+                            PerfTimings.traceCall("PagedList.loadSections") { withContext(loadDispatcher) { fn() } }
+                        }.orEmpty()
                     }
                     val read = wanted.map { page ->
-                        async { page to PerfTimings.traceCall("PagedList.load") { load(page * pageSize, pageSize) } }
+                        async {
+                            page to PerfTimings.traceCall("PagedList.load") {
+                                withContext(loadDispatcher) { load(page * pageSize, pageSize) }
+                            }
+                        }
                     }.awaitAll()
                     Triple(sections.await(), read.associate { it }, read.first().second.total)
                 }
@@ -176,9 +186,13 @@ class PagedList<T>(
             val result = runCatching {
                 coroutineScope {
                     val sections = async {
-                        loadSections?.let { fn -> PerfTimings.traceCall("PagedList.loadSections") { fn() } }.orEmpty()
+                        loadSections?.let { fn ->
+                            PerfTimings.traceCall("PagedList.loadSections") { withContext(loadDispatcher) { fn() } }
+                        }.orEmpty()
                     }
-                    val page = PerfTimings.traceCall("PagedList.load") { load(0, pageSize) }
+                    val page = PerfTimings.traceCall("PagedList.load") {
+                        withContext(loadDispatcher) { load(0, pageSize) }
+                    }
                     page to sections.await()
                 }
             }
@@ -202,7 +216,11 @@ class PagedList<T>(
         val current = generation
         loading = true
         jobs[page] = scope.launch {
-            val result = runCatching { PerfTimings.traceCall("PagedList.load") { load(page * pageSize, pageSize) } }
+            val result = runCatching {
+                PerfTimings.traceCall("PagedList.load") {
+                    withContext(loadDispatcher) { load(page * pageSize, pageSize) }
+                }
+            }
             if (current != generation) return@launch
             result.onSuccess { read ->
                 pages = pages + (page to read.rows)

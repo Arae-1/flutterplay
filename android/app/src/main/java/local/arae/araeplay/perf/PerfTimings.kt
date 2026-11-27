@@ -46,6 +46,8 @@ object PerfTimings {
         private val listener = Window.OnFrameMetricsAvailableListener { _, metrics, dropCount ->
             if (metrics.getMetric(FrameMetrics.FIRST_DRAW_FRAME) == 1L) return@OnFrameMetricsAvailableListener
             val totalMs = nsToMs(metrics.getMetric(FrameMetrics.TOTAL_DURATION))
+            val inputMs = nsToMs(metrics.getMetric(FrameMetrics.INPUT_HANDLING_DURATION))
+            val animMs = nsToMs(metrics.getMetric(FrameMetrics.ANIMATION_DURATION))
             val layoutMeasureMs = nsToMs(metrics.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION))
             val drawMs = nsToMs(metrics.getMetric(FrameMetrics.DRAW_DURATION))
             val syncMs = nsToMs(metrics.getMetric(FrameMetrics.SYNC_DURATION))
@@ -66,8 +68,10 @@ object PerfTimings {
                     TAG,
                     String.format(
                         Locale.US,
-                        "jank totalMs=%.2f layoutMeasureMs=%.2f drawMs=%.2f syncMs=%.2f gpuMs=%.2f vsyncDelayMs=%.2f drop=%d",
+                        "jank totalMs=%.2f inputMs=%.2f animMs=%.2f layoutMeasureMs=%.2f drawMs=%.2f syncMs=%.2f gpuMs=%.2f vsyncDelayMs=%.2f drop=%d",
                         totalMs,
+                        inputMs,
+                        animMs,
                         layoutMeasureMs,
                         drawMs,
                         syncMs,

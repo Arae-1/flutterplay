@@ -37,7 +37,12 @@ class PagedListTest {
     }
 
     private fun TestScope.list(source: Source, pageSize: Int = 10, withSections: Boolean = false) =
-        PagedList(this, pageSize, if (withSections) source::sections else null) { offset, limit -> source.load(offset, limit) }
+        PagedList(
+            this,
+            pageSize,
+            if (withSections) source::sections else null,
+            StandardTestDispatcher(testScheduler),
+        ) { offset, limit -> source.load(offset, limit) }
 
     @Test
     fun theFirstPageLoadsAtOnceAndTheListKnowsAllRows() = runTest(StandardTestDispatcher()) {
@@ -185,7 +190,7 @@ class PagedListTest {
     fun aResetDropsTheRowsAndTheLateAnswerOfTheOldRead() = runTest(StandardTestDispatcher()) {
         val gate = CompletableDeferred<Unit>()
         var calls = 0
-        val list = PagedList(this, 10) { offset, limit ->
+        val list = PagedList(this, 10, loadDispatcher = StandardTestDispatcher(testScheduler)) { offset, limit ->
             if (calls++ == 0) gate.await()
             ListPage((offset until offset + limit).map { "call$calls-$it" }, 100)
         }

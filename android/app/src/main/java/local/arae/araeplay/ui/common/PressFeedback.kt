@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -131,21 +132,31 @@ fun PressFeedback(
     val pressScale = animateFloatAsState(if (pressed) scale else 1f, motion.fastSpatialSpec(), label = "pressScale")
     val container = animateColorAsState(if (pressed) pressedColor else color, motion.fastEffectsSpec(), label = "pressColor")
     val ring = MaterialTheme.colorScheme.primary
+    val atRest = !pressed && !focused && morph.value == 0f && pressScale.value == 1f && shadowElevation == 0.dp
+    val layerModifier = if (atRest) {
+        if (clipContent) Modifier.clip(shapes.rest) else Modifier
+    } else {
+        Modifier.graphicsLayer {
+            scaleX = pressScale.value
+            scaleY = pressScale.value
+            this.shadowElevation = shadowElevation.toPx()
+            shape = if (morph.value == 0f) shapes.rest else MorphShape(shapes, morph.value)
+            clip = clipContent
+        }
+    }
     Box(
         modifier = modifier
-            .graphicsLayer {
-                scaleX = pressScale.value
-                scaleY = pressScale.value
-                this.shadowElevation = shadowElevation.toPx()
-                shape = MorphShape(shapes, morph.value)
-                clip = clipContent
-            }
+            .then(layerModifier)
             .drawBehind {
-                if (clipContent) {
-                    drawRect(container.value)
-                } else {
-                    // The layer does not clip, so the content can reach the corners. Only the container follows the shape.
-                    drawOutline(MorphShape(shapes, morph.value).createOutline(size, layoutDirection, this), container.value)
+                val bg = container.value
+                if (bg != Color.Unspecified && bg.alpha != 0f) {
+                    if (clipContent) {
+                        drawRect(bg)
+                    } else {
+                        // The layer does not clip, so the content can reach the corners. Only the container follows the shape.
+                        val shape = if (morph.value == 0f) shapes.rest else MorphShape(shapes, morph.value)
+                        drawOutline(shape.createOutline(size, layoutDirection, this), bg)
+                    }
                 }
             }
             .then(
@@ -153,7 +164,8 @@ fun PressFeedback(
                     Modifier.drawWithContent {
                         drawContent()
                         // The stroke is centred on the edge. The clip keeps the inner half: a ring of the line width inside the shape.
-                        val outline = MorphShape(shapes, morph.value).createOutline(size, layoutDirection, this)
+                        val shape = if (morph.value == 0f) shapes.rest else MorphShape(shapes, morph.value)
+                        val outline = shape.createOutline(size, layoutDirection, this)
                         clipPath(outline.toPath()) {
                             drawOutline(outline, ring, style = Stroke(FocusRingWidth.toPx() * 2))
                         }

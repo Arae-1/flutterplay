@@ -6,7 +6,6 @@ import local.arae.araeplay.ui.common.LocalSettings
 import local.arae.araeplay.ui.common.MenuEntry
 import local.arae.araeplay.ui.common.ShareImportDialog
 import local.arae.araeplay.ui.common.rememberOfflineGate
-import local.arae.araeplay.ui.common.itemMotion
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -91,16 +90,14 @@ private fun <T : Any> ColumnList(
         LazyColumn(state = state, contentPadding = bottomListPadding(), modifier = Modifier.fillMaxSize().testTag(ListTag)) {
             item(key = "title") { ScreenTitle(title = title, subtitle = list.total?.let { count(it) }) }
             items(count = layout.itemCount, key = { item -> layout.key(item) }) { item ->
-                Box(modifier = itemMotion()) {
-                    val header = layout.headerAt(item)
-                    if (header >= 0) {
-                        SectionLetter(layout.sections[header].letter)
-                    } else {
-                        val index = layout.rowAt(item)
-                        PageEffect(list, index)
-                        val loaded = list[index]
-                        if (loaded == null) ListRowPlaceholder() else row(loaded, index)
-                    }
+                val header = layout.headerAt(item)
+                if (header >= 0) {
+                    SectionLetter(layout.sections[header].letter)
+                } else {
+                    val index = layout.rowAt(item)
+                    PageEffect(list, index)
+                    val loaded = list[index]
+                    if (loaded == null) ListRowPlaceholder() else row(loaded, index)
                 }
             }
             item(key = "status") { PagedListStatus(list, rememberSyncing(), emptyText) }
@@ -343,7 +340,7 @@ fun AlbumGridList(
                     if (album == null) {
                         AlbumCardPlaceholder(width)
                     } else {
-                        AlbumCard(album = album, width = width, onClick = { onAlbum(album.id) }, modifier = itemMotion())
+                        AlbumCard(album = album, width = width, onClick = { onAlbum(album.id) })
                     }
                 }
             }
