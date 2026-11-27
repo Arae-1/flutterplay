@@ -422,4 +422,9 @@
     <string name="eq_auto_headroom">Auto headroom</string>
     <string name="eq_headroom_reduction">Headroom reduction: %1$s dB</string>
     <string name="eq_bands">Bands</string>
+    <string name="settings_scrobbling">Scrobbling</string>
+    <string name="settings_scrobble_plays">Scrobble plays</string>
+    <string name="settings_private_mode">Private mode</string>
+    <string name="settings_private_mode_summary">Plays are not scrobbled while on</string>
+    <string name="mode_private">Private mode</string>
 </resources>

@@ -174,6 +174,12 @@ class AraeplayApplication : Application(), SingletonImageLoader.Factory {
         scope.launch {
             settingsFlow.map { it.lookupOnLrclib }.distinctUntilChanged().collect { core.library.setLookupOnLrclib(it) }
         }
+        scope.launch {
+            settingsFlow.map { it.scrobbleEnabled }.distinctUntilChanged().collect { core.library.setScrobbleEnabled(it) }
+        }
+        scope.launch {
+            settingsFlow.map { it.privateMode }.distinctUntilChanged().collect { core.library.setPrivateMode(it) }
+        }
         // The play modes (ANDROID_ARCHITECTURE.md, section 6.5). Each field has its own collector, so a change of one mode sends one command.
         val modes = settingsFlow.map { it.playModes }
         scope.launch { modes.map { it.shuffleStyle }.distinctUntilChanged().collect { core.library.setShuffleStyle(it.toCore()) } }

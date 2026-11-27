@@ -32,6 +32,7 @@ import local.arae.araeplay.core.OfflineView
 import local.arae.araeplay.core.PlayerView
 import local.arae.araeplay.core.QueueChange
 import local.arae.araeplay.core.QueueRow
+import local.arae.araeplay.core.ScrobbleView
 import local.arae.araeplay.core.SessionView
 import local.arae.araeplay.core.SongOfflineState
 import local.arae.araeplay.core.SleepView
@@ -87,6 +88,7 @@ class CoreSession(
     private val downloadsState = MutableStateFlow<DownloadsView?>(null)
     private val playableOnlyState = MutableStateFlow(false)
     private val equalizerState = MutableStateFlow<EqualizerStateView?>(null)
+    private val scrobbleState = MutableStateFlow(ScrobbleView(enabled = true, privateMode = false))
 
     /** The state of the player. `null` until the core sent the first state. The player has flows of its own: it updates often. */
     val player: StateFlow<PlayerView?> = playerState.asStateFlow()
@@ -119,6 +121,9 @@ class CoreSession(
 
     /** The state of the equalizer, or `null` until the core sends it. */
     val equalizer: StateFlow<EqualizerStateView?> = equalizerState.asStateFlow()
+
+    /** The state of scrobbling. */
+    val scrobble: StateFlow<ScrobbleView> = scrobbleState.asStateFlow()
 
     // The flows come first: the core can call onUpdate while `start` runs.
     private val handle = CoreHandle.start(paths, secrets, audio, secondaryAudio, this)
@@ -183,6 +188,7 @@ class CoreSession(
             }
             is CoreUpdate.Downloads -> downloadsState.value = update.downloads
             is CoreUpdate.Equalizer -> equalizerState.value = update.state
+            is CoreUpdate.Scrobble -> scrobbleState.value = update.scrobble
         }
         // The player updates come often. They stay out of the event flow, which drops the oldest events.
         if (update is CoreUpdate.Session || update is CoreUpdate.LibraryChanged) updateEvents.tryEmit(update)

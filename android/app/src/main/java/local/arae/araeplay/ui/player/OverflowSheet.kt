@@ -36,15 +36,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import local.arae.araeplay.AraeplayApplication
 import local.arae.araeplay.R
 import local.arae.araeplay.core.MarkKind
 import local.arae.araeplay.core.PinKindView
+import local.arae.araeplay.ui.common.LocalSettings
 import local.arae.araeplay.ui.common.rememberPinControl
 import local.arae.araeplay.ui.common.DIMMED_ALPHA
 import local.arae.araeplay.core.QueueRow
@@ -53,6 +56,7 @@ import local.arae.araeplay.data.CoreSession
 
 object OverflowTags {
     const val Sheet = "overflow-sheet"
+    const val PrivateMode = "overflow-private-mode"
 }
 
 /** The overflow sheet of the player (ANDROID_DESIGN.md, section 7.10). */
@@ -129,6 +133,17 @@ fun OverflowSheet(
                 }
             }
             PlayModeRows(core, player)
+            val app = LocalContext.current.applicationContext as AraeplayApplication
+            val privateMode = LocalSettings.current.privateMode
+            SheetRow(
+                icon = if (privateMode) R.drawable.ic_visibility_off else R.drawable.ic_visibility,
+                label = stringResource(R.string.mode_private),
+                onClick = { app.settings.update { it.copy(privateMode = !privateMode) } },
+                toggle = Toggle(privateMode, Role.Switch),
+                modifier = Modifier.testTag(OverflowTags.PrivateMode),
+            ) {
+                Switch(checked = privateMode, onCheckedChange = null)
+            }
             SheetRow(
                 icon = R.drawable.ic_queue_play_next,
                 label = stringResource(R.string.mode_play_similar),

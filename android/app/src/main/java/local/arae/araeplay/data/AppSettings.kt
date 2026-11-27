@@ -70,6 +70,8 @@ data class AppSettings(
     val replayGain: ReplayGainSettings = ReplayGainSettings(),
     /** The core may ask lrclib.net for lyrics that the server does not have. It is a request to a third party, so it is off by default. */
     val lookupOnLrclib: Boolean = false,
+    val scrobbleEnabled: Boolean = true,
+    val privateMode: Boolean = false,
     val playModes: PlayModeSettings = PlayModeSettings(),
     val crossfadeSeconds: Int = 0,
     val equalizer: EqualizerSettings = EqualizerSettings(),
@@ -169,6 +171,8 @@ internal object SettingsKeys {
     private val replayGainFallback = floatPreferencesKey("replay_gain_fallback_db")
     private val replayGainClipping = booleanPreferencesKey("replay_gain_prevent_clipping")
     private val lookupOnLrclib = booleanPreferencesKey("lookup_on_lrclib")
+    private val scrobbleEnabled = booleanPreferencesKey("scrobble_enabled")
+    private val privateMode = booleanPreferencesKey("private_mode")
     private val shuffleStyle = stringPreferencesKey("shuffle_style")
     private val repeatCount = intPreferencesKey("repeat_count")
     private val autoContinue = booleanPreferencesKey("auto_continue")
@@ -215,6 +219,8 @@ internal object SettingsKeys {
                 preventClipping = preferences[replayGainClipping] ?: defaults.replayGain.preventClipping,
             ),
             lookupOnLrclib = preferences[lookupOnLrclib] ?: defaults.lookupOnLrclib,
+            scrobbleEnabled = preferences[scrobbleEnabled] ?: defaults.scrobbleEnabled,
+            privateMode = preferences[privateMode] ?: defaults.privateMode,
             playModes = PlayModeSettings(
                 shuffleStyle = preferences[shuffleStyle].toEnum(defaults.playModes.shuffleStyle),
                 repeatCount = preferences[repeatCount]?.takeIf { it in PlayModeSettings.REPEAT_COUNTS } ?: defaults.playModes.repeatCount,
@@ -266,6 +272,8 @@ internal object SettingsKeys {
         preferences[replayGainFallback] = settings.replayGain.fallbackDb
         preferences[replayGainClipping] = settings.replayGain.preventClipping
         preferences[lookupOnLrclib] = settings.lookupOnLrclib
+        preferences[scrobbleEnabled] = settings.scrobbleEnabled
+        preferences[privateMode] = settings.privateMode
         preferences[shuffleStyle] = settings.playModes.shuffleStyle.name
         preferences[repeatCount] = settings.playModes.repeatCount
         preferences[autoContinue] = settings.playModes.autoContinue

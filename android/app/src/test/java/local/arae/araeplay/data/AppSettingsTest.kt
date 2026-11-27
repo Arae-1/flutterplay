@@ -32,6 +32,8 @@ class AppSettingsTest {
         assertEquals(512, settings.audioCacheLimitMib)
         assertEquals(ReplayGainSettings(ReplayGainMode.Off, 0f, 0f, true), settings.replayGain)
         assertEquals(false, settings.lookupOnLrclib)
+        assertEquals(true, settings.scrobbleEnabled)
+        assertEquals(false, settings.privateMode)
         assertEquals(PlayModeSettings(ShuffleStyle.Random, 1, autoContinue = false, pitchCorrection = true), settings.playModes)
     }
 
@@ -75,6 +77,8 @@ class AppSettingsTest {
             manualOffline = true,
             replayGain = ReplayGainSettings(ReplayGainMode.Album, preampDb = 3.5f, fallbackDb = -2f, preventClipping = false),
             lookupOnLrclib = true,
+            scrobbleEnabled = false,
+            privateMode = true,
             playModes = PlayModeSettings(ShuffleStyle.Weighted, repeatCount = 5, autoContinue = true, pitchCorrection = false),
         )
         val preferences = mutablePreferencesOf()

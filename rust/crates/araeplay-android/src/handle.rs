@@ -29,7 +29,7 @@ use crate::playback::{
 use crate::player::{AudioBridge, ForeignAudioPlayer};
 use crate::replaygain::{ReplayGainModeView, settings_of};
 use crate::secrets::{ForeignSecretStore, SecretBridge};
-use crate::session::{CoreUpdate, SessionView};
+use crate::session::{CoreUpdate, ScrobbleView, SessionView};
 
 /// The folders of the app. The core creates the folders that it needs below them.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -104,6 +104,7 @@ impl CoreHandle {
                 let mut sent_player: Option<PlayerView> = None;
                 let mut sent_downloads: Option<DownloadsView> = None;
                 let mut sent_equalizer: Option<EqualizerStateView> = None;
+                let mut sent_scrobble: Option<ScrobbleView> = None;
                 while let Some(update) = stream.blocking_recv() {
                     match update {
                         Update::Session(state) => {
@@ -154,6 +155,13 @@ impl CoreHandle {
                             if sent_equalizer.as_ref() != Some(&view) {
                                 sent_equalizer = Some(view.clone());
                                 listener.on_update(CoreUpdate::Equalizer { state: view });
+                            }
+                        }
+                        Update::Scrobble(state) => {
+                            let view = ScrobbleView::from(&state);
+                            if sent_scrobble.as_ref() != Some(&view) {
+                                sent_scrobble = Some(view);
+                                listener.on_update(CoreUpdate::Scrobble { scrobble: view });
                             }
                         }
                         other => {
@@ -246,6 +254,16 @@ impl CoreHandle {
     /// Allow the core to ask lrclib.net for lyrics that the server does not have. The core keeps no choice: the app sets it at each start.
     pub fn set_lookup_on_lrclib(&self, enabled: bool) {
         self.core.send(Command::SetLookupOnLrclib(enabled));
+    }
+
+    /// Allow the core to scrobble plays to the server. The core does not keep the choice: the app sets it at each start.
+    pub fn set_scrobble_enabled(&self, enabled: bool) {
+        self.core.send(Command::SetScrobbleEnabled(enabled));
+    }
+
+    /// Turn private mode on or off. While private mode is on, plays are not scrobbled. The core does not keep the choice: the app sets it at each start.
+    pub fn set_private_mode(&self, enabled: bool) {
+        self.core.send(Command::SetPrivateMode(enabled));
     }
 
     /// The lyrics of a song. The core asks the files of the downloads first, then the server, then lrclib.net when the app allows it.

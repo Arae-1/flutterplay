@@ -222,3 +222,27 @@ fn equalizer_commands_update_state_and_presets() {
         })
     });
 }
+
+#[test]
+fn scrobble_enabled_and_private_mode_update_the_scrobble_state() {
+    let fixture = Fixture::start(FakeServerOptions::default());
+    let handle = &fixture.handle;
+
+    handle.set_scrobble_enabled(false);
+    handle.set_private_mode(true);
+    wait_for("scrobble disabled and private mode on", || {
+        fixture
+            .collector
+            .last_scrobble()
+            .is_some_and(|state| !state.enabled && state.private_mode)
+    });
+
+    handle.set_scrobble_enabled(true);
+    handle.set_private_mode(false);
+    wait_for("scrobble enabled and private mode off", || {
+        fixture
+            .collector
+            .last_scrobble()
+            .is_some_and(|state| state.enabled && !state.private_mode)
+    });
+}

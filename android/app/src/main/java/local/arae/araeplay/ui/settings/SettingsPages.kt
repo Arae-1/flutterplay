@@ -204,6 +204,20 @@ fun PlaybackPage(settings: AppSettings, model: SettingsModel, onBack: () -> Unit
             onChange = { checked -> model.change { it.copy(lookupOnLrclib = checked) } },
             modifier = Modifier.testTag(LyricsSettingsTags.Lrclib),
         )
+        SectionLabel(stringResource(R.string.settings_scrobbling))
+        SwitchRow(
+            label = stringResource(R.string.settings_scrobble_plays),
+            checked = settings.scrobbleEnabled,
+            onChange = { checked -> model.change { it.copy(scrobbleEnabled = checked) } },
+            modifier = Modifier.testTag(ScrobbleSettingsTags.ScrobblePlays),
+        )
+        SwitchRow(
+            label = stringResource(R.string.settings_private_mode),
+            summary = stringResource(R.string.settings_private_mode_summary),
+            checked = settings.privateMode,
+            onChange = { checked -> model.change { it.copy(privateMode = checked) } },
+            modifier = Modifier.testTag(ScrobbleSettingsTags.PrivateMode),
+        )
     }
 }
 
@@ -279,6 +293,11 @@ private fun EqualizerEntryRow(enabled: Boolean, onClick: () -> Unit) {
 /** The test tags of the lyrics rows. */
 object LyricsSettingsTags {
     const val Lrclib = "lyrics-lrclib"
+}
+
+object ScrobbleSettingsTags {
+    const val ScrobblePlays = "scrobble-plays"
+    const val PrivateMode = "scrobble-private-mode"
 }
 
 /** The two rows of one set: the maximum bit rate and the format. [update] changes the set in the settings. */

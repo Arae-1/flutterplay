@@ -63,6 +63,19 @@ impl Collector {
             })
     }
 
+    /// The last update of scrobbling.
+    pub(crate) fn last_scrobble(&self) -> Option<crate::session::ScrobbleView> {
+        self.0
+            .lock()
+            .expect("lock")
+            .iter()
+            .rev()
+            .find_map(|update| match update {
+                CoreUpdate::Scrobble { scrobble } => Some(*scrobble),
+                _ => None,
+            })
+    }
+
     /// The last update of the downloads.
     pub(crate) fn last_downloads(&self) -> Option<DownloadsView> {
         self.0

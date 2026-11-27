@@ -2,7 +2,7 @@
 //! The view of the session that the Android UI reads: the phase, the server, and the reason of a failed sign in.
 //! The core sends more than the UI needs (sync progress, the offline state). This module keeps what the screens use.
 
-use araeplay_core::{CoreError, ErrorCode, SessionPhase, SessionState};
+use araeplay_core::{CoreError, ErrorCode, ScrobbleState, SessionPhase, SessionState};
 use araeplay_types::ErrorKind;
 
 use crate::equalizer::EqualizerStateView;
@@ -117,6 +117,26 @@ pub enum CoreUpdate {
     Equalizer {
         state: EqualizerStateView,
     },
+    /// The scrobble settings changed.
+    Scrobble {
+        scrobble: ScrobbleView,
+    },
+}
+
+/// The state of scrobbling for the UI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct ScrobbleView {
+    pub enabled: bool,
+    pub private_mode: bool,
+}
+
+impl From<&ScrobbleState> for ScrobbleView {
+    fn from(state: &ScrobbleState) -> Self {
+        Self {
+            enabled: state.enabled,
+            private_mode: state.private_mode,
+        }
+    }
 }
 
 impl From<SessionPhase> for PhaseView {
