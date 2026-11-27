@@ -25,6 +25,7 @@ fn host_join_mode_mute_offset_and_leave_work_end_to_end() {
     assert_eq!(host_state.role, GroupRoleView::Host);
     assert_eq!(host_state.group_name, "Test group");
     assert_eq!(host_state.members.len(), 1);
+    assert_eq!(host_state.host_address, None);
 
     member.handle.group_join(
         "127.0.0.1".to_owned(),
@@ -42,6 +43,8 @@ fn host_join_mode_mute_offset_and_leave_work_end_to_end() {
     let member_state = member.collector.last_group().expect("member group state");
     assert_eq!(member_state.role, GroupRoleView::Member);
     assert!(member_state.can_control);
+    assert_eq!(member_state.port, host_state.port);
+    assert_eq!(member_state.host_address.as_deref(), Some("127.0.0.1"));
 
     host.handle.group_set_mode(GroupModeView::HostControl);
     wait_for("member sees host control mode", || {
@@ -65,7 +68,7 @@ fn host_join_mode_mute_offset_and_leave_work_end_to_end() {
         member
             .collector
             .last_group()
-            .is_some_and(|g| !g.in_group && g.role == GroupRoleView::None)
+            .is_some_and(|g| !g.in_group && g.role == GroupRoleView::None && g.port == 0 && g.host_address.is_none())
     });
 
     host.handle.group_leave();

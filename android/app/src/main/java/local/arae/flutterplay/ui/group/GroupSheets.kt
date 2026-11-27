@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -56,6 +57,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -251,6 +253,7 @@ fun StartGroupSheet(
                 label = { Text(stringResource(R.string.group_name_label)) },
                 singleLine = true,
                 enabled = !starting,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(12.dp))
@@ -260,6 +263,20 @@ fun StartGroupSheet(
                 label = { Text(stringResource(R.string.group_your_name_label)) },
                 singleLine = true,
                 enabled = !starting,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        if (available && groupName.isNotBlank() && !starting) {
+                            errorText = null
+                            starting = true
+                            core.groupHost(
+                                groupName = groupName.trim(),
+                                displayName = yourName.trim().ifEmpty { hostFallback },
+                                mode = mode,
+                            )
+                        }
+                    },
+                ),
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(16.dp))
@@ -524,6 +541,20 @@ fun JoinGroupSheet(
             }
 
             if (manualMode) {
+                val port = portText.toIntOrNull()?.takeIf { it in 1..65535 }
+                val portInvalid = portText.isNotEmpty() && port == null
+                val canJoinManual = !joining && address.isNotBlank() && port != null && joinKey.length == JOIN_KEY_LENGTH
+                val submitManual = {
+                    if (canJoinManual) {
+                        errorText = null
+                        core.groupJoin(
+                            address = address.trim(),
+                            port = port!!.toUShort(),
+                            key = joinKey,
+                            name = yourName.trim(),
+                        )
+                    }
+                }
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
                     value = address,
@@ -532,7 +563,7 @@ fun JoinGroupSheet(
                     placeholder = { Text("192.168.1.20") },
                     singleLine = true,
                     enabled = !joining,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(12.dp))
@@ -542,7 +573,13 @@ fun JoinGroupSheet(
                     label = { Text(stringResource(R.string.group_port_label)) },
                     singleLine = true,
                     enabled = !joining,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    isError = portInvalid,
+                    supportingText = if (portInvalid) {
+                        { Text(stringResource(R.string.group_invalid_port)) }
+                    } else {
+                        null
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(12.dp))
@@ -554,6 +591,7 @@ fun JoinGroupSheet(
                     },
                     enabled = !joining,
                     errorText = errorText,
+                    imeAction = ImeAction.Next,
                 )
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
@@ -562,26 +600,14 @@ fun JoinGroupSheet(
                     label = { Text(stringResource(R.string.group_your_name_label)) },
                     singleLine = true,
                     enabled = !joining,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { submitManual() }),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(20.dp))
-                val port = portText.toIntOrNull()?.takeIf { it in 1..65535 }
                 Button(
-                    onClick = {
-                        errorText = null
-                        if (port != null) {
-                            core.groupJoin(
-                                address = address.trim(),
-                                port = port.toUShort(),
-                                key = joinKey,
-                                name = yourName.trim(),
-                            )
-                        }
-                    },
-                    enabled = !joining &&
-                        address.isNotBlank() &&
-                        port != null &&
-                        joinKey.length == JOIN_KEY_LENGTH,
+                    onClick = submitManual,
+                    enabled = canJoinManual,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(56.dp),
@@ -692,6 +718,7 @@ private fun JoinKeyDialog(
                     onValueChange = { joinKey = it.take(JOIN_KEY_LENGTH) },
                     enabled = !joining,
                     errorText = errorText,
+                    imeAction = ImeAction.Next,
                 )
                 OutlinedTextField(
                     value = yourName,
@@ -699,6 +726,14 @@ private fun JoinKeyDialog(
                     label = { Text(stringResource(R.string.group_your_name_label)) },
                     singleLine = true,
                     enabled = !joining,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (!joining && joinKey.length == JOIN_KEY_LENGTH) {
+                                onJoin(joinKey, yourName)
+                            }
+                        },
+                    ),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -729,6 +764,7 @@ private fun JoinKeyField(
     onValueChange: (String) -> Unit,
     enabled: Boolean,
     errorText: String?,
+    imeAction: ImeAction = ImeAction.Done,
 ) {
     val description = stringResource(R.string.group_join_key_desc)
     OutlinedTextField(
@@ -743,6 +779,7 @@ private fun JoinKeyField(
             capitalization = KeyboardCapitalization.None,
             autoCorrectEnabled = false,
             keyboardType = KeyboardType.Password,
+            imeAction = imeAction,
         ),
         modifier = Modifier
             .fillMaxWidth()

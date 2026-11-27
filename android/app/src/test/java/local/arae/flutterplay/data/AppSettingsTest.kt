@@ -18,7 +18,7 @@ class AppSettingsTest {
     fun theDefaultsAreTheDesignDefaults() {
         val settings = AppSettings()
         assertEquals(listOf(Tab.Home, Tab.Library, Tab.Search, Tab.Queue), settings.barTabs)
-        assertEquals(listOf(Tab.Playlists, Tab.Favourites, Tab.Downloads, Tab.Settings), settings.hiddenTabs)
+        assertEquals(listOf(Tab.Playlists, Tab.Favourites, Tab.Downloads, Tab.Settings, Tab.Group), settings.hiddenTabs)
         assertEquals(listOf(Tile.Albums, Tile.Artists, Tile.Songs, Tile.Playlists, Tile.Favourites, Tile.Random), settings.shownTiles)
         assertEquals(HomeSection.entries, settings.shownSections)
         assertEquals(3, settings.homeColumns)

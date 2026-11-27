@@ -4,7 +4,10 @@ package local.arae.flutterplay.ui.group
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.net.ConnectivityManager
 import android.provider.Settings
+import java.net.Inet4Address
+import java.net.NetworkInterface
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -284,6 +287,28 @@ fun GroupScreen(
                             clipboard?.setPrimaryClip(ClipData.newPlainText("Join key", state.joinKey))
                             core.postMessage(resources.getString(R.string.group_join_key_copied))
                         },
+                    )
+                }
+            }
+
+            if (isHost && state.port > 0u) {
+                item {
+                    val localIp = remember(state.port) { resolveLocalIpv4Address(context) }
+                    val displayAddress = if (localIp != null) "$localIp:${state.port}" else ":${state.port}"
+                    AddressRow(
+                        address = displayAddress,
+                        onCopy = {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            clipboard?.setPrimaryClip(ClipData.newPlainText("Group address", displayAddress))
+                            core.postMessage(resources.getString(R.string.group_host_address_copied))
+                        },
+                    )
+                }
+            } else if (!isHost && !state.hostAddress.isNullOrBlank() && state.port > 0u) {
+                item {
+                    AddressRow(
+                        address = "${state.hostAddress}:${state.port}",
+                        onCopy = null,
                     )
                 }
             }
@@ -578,6 +603,62 @@ private fun JoinKeyRow(joinKey: String, onCopy: () -> Unit) {
             Text(stringResource(R.string.group_copy))
         }
     }
+}
+
+@Composable
+private fun AddressRow(address: String, onCopy: (() -> Unit)?) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.group_address_label),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+            )
+            Text(
+                text = address,
+                style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace),
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (onCopy != null) {
+            TextButton(onClick = onCopy) {
+                Text(stringResource(R.string.group_copy))
+            }
+        }
+    }
+}
+
+private fun resolveLocalIpv4Address(context: Context): String? {
+    val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+    val linkProps = cm?.activeNetwork?.let(cm::getLinkProperties)
+    val linkIpv4 = linkProps?.linkAddresses
+        ?.map { it.address }
+        ?.firstOrNull { it is Inet4Address && !it.isLoopbackAddress && it.isSiteLocalAddress }
+        ?: linkProps?.linkAddresses
+            ?.map { it.address }
+            ?.firstOrNull { it is Inet4Address && !it.isLoopbackAddress }
+    if (linkIpv4 != null) return linkIpv4.hostAddress
+
+    return runCatching {
+        val addrs = NetworkInterface.getNetworkInterfaces()
+            ?.toList()
+            .orEmpty()
+            .filter { it.isUp && !it.isLoopback }
+            .flatMap { it.inetAddresses.toList() }
+            .filterIsInstance<Inet4Address>()
+            .filter { !it.isLoopbackAddress }
+        (addrs.firstOrNull { it.isSiteLocalAddress } ?: addrs.firstOrNull())?.hostAddress
+    }.getOrNull()
 }
 
 @Composable

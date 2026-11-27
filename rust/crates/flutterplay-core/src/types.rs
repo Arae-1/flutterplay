@@ -643,8 +643,10 @@ pub struct GroupState {
     pub group_name: String,
     /// The join key of the host. Empty for a member.
     pub join_key: String,
-    /// The port of the host. 0 for a device that does not host.
+    /// The listening port of the host, or the connected host port for a member. 0 when not in a group.
     pub port: u16,
+    /// The connected host address for a member, or `None` when hosting or not in a group.
+    pub host_address: Option<String>,
     /// The id of this device in the group. 0 for the host.
     pub self_id: u32,
     pub shuffle: bool,
@@ -676,6 +678,7 @@ impl Default for GroupState {
             group_name: String::new(),
             join_key: String::new(),
             port: 0,
+            host_address: None,
             self_id: 0,
             shuffle: false,
             repeat: RepeatMode::default(),

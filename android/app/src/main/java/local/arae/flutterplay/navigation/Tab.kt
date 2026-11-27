@@ -22,6 +22,7 @@ enum class Tab(
     Favourites(Destination.Favourites, R.string.tab_favourites, R.drawable.ic_favorite),
     Downloads(Destination.Downloads, R.string.tab_downloads, R.drawable.ic_download),
     Settings(Destination.Settings, R.string.tab_settings, R.drawable.ic_settings, showsBar = false),
+    Group(Destination.Group, R.string.group_title, R.drawable.ic_group, showsBar = false),
     ;
 
     companion object {

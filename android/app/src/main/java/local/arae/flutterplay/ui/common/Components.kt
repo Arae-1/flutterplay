@@ -50,6 +50,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import local.arae.flutterplay.R
+import local.arae.flutterplay.core.GroupModeView
+import local.arae.flutterplay.core.GroupRoleView
 import local.arae.flutterplay.data.AppSettings
 import local.arae.flutterplay.data.CoreSession
 import local.arae.flutterplay.data.StreamQuality
@@ -395,12 +397,24 @@ fun SongMenu(song: SongRow, onGoToArtist: () -> Unit, modifier: Modifier = Modif
             val actions = LocalPlaybackActions.current
             val pinned = rememberSongPinned(song.id)
             val offline by core.offline.collectAsState()
+            val groupState by core.group.collectAsStateWithLifecycle()
+            val suggestOnly = groupState?.inGroup == true &&
+                groupState?.mode == GroupModeView.HOST_CONTROL &&
+                groupState?.role == GroupRoleView.MEMBER
+            val queueEntries = if (suggestOnly) {
+                listOf(
+                    MenuEntry(stringResource(R.string.group_suggest_song), onClick = { actions.addToQueue(listOf(song.id)) }),
+                )
+            } else {
+                listOf(
+                    MenuEntry(stringResource(R.string.song_play_next), onClick = { actions.playNext(listOf(song.id)) }),
+                    MenuEntry(stringResource(R.string.song_add_to_queue), onClick = { actions.addToQueue(listOf(song.id)) }),
+                )
+            }
             AppMenu(
                 expanded = true,
                 onDismiss = { expanded = false },
-                entries = listOf(
-                    MenuEntry(stringResource(R.string.song_play_next), onClick = { actions.playNext(listOf(song.id)) }),
-                    MenuEntry(stringResource(R.string.song_add_to_queue), onClick = { actions.addToQueue(listOf(song.id)) }),
+                entries = queueEntries + listOf(
                     MenuEntry(stringResource(R.string.song_add_to_playlist), onClick = { actions.pickPlaylist(listOf(song.id)) }),
                     MenuEntry(
                         stringResource(if (song.starred) R.string.song_unfavourite else R.string.song_favourite),

@@ -1583,12 +1583,26 @@ impl<C: Clock + Clone + Send + Sync + 'static> GroupPlayback<C> {
     }
 
     pub fn port(&self) -> u16 {
-        self.inner
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .host_rig
-            .as_ref()
-            .map_or(0, |rig| rig.transport.port())
+        let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(rig) = &guard.host_rig {
+            rig.transport.port()
+        } else if guard.in_group {
+            guard.rejoin.port
+        } else {
+            0
+        }
+    }
+
+    pub fn host_address(&self) -> Option<String> {
+        let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.in_group
+            && guard.role == GroupPlaybackRole::Member
+            && !guard.rejoin.address.is_empty()
+        {
+            Some(guard.rejoin.address.clone())
+        } else {
+            None
+        }
     }
 
     pub fn self_id(&self) -> u32 {

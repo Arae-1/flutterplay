@@ -621,6 +621,8 @@
     <string name="group_section_this_device">This device</string>
     <string name="group_copy">Copy</string>
     <string name="group_join_key_copied">Join key copied</string>
+    <string name="group_host_address_copied">Address copied</string>
+    <string name="group_invalid_port">Enter a port from 1 to 65535.</string>
     <string name="group_mute">Mute</string>
     <string name="group_audio_offset">Audio offset</string>
     <string name="group_audio_offset_ms">%1$+d ms</string>

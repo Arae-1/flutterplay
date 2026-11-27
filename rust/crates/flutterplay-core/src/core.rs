@@ -1482,6 +1482,7 @@ impl Actor {
             group_name: session.group_name.to_string_lossy(),
             join_key: group.join_key(),
             port: group.port(),
+            host_address: group.host_address(),
             self_id: group.self_id(),
             shuffle: session.shuffle,
             repeat: match session.repeat {

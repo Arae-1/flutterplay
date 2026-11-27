@@ -69,6 +69,7 @@ import local.arae.flutterplay.core.GroupEventView
 import local.arae.flutterplay.core.ListFilter
 import local.arae.flutterplay.core.ListKind
 import local.arae.flutterplay.core.SortScope
+import local.arae.flutterplay.ui.group.GroupBar
 import local.arae.flutterplay.ui.group.GroupEntrySheet
 import local.arae.flutterplay.ui.group.GroupScreen
 import local.arae.flutterplay.ui.group.GroupSessionEndedDialog
@@ -237,6 +238,8 @@ fun FlutterplayApp() {
             LocalPlaybackFacts provides facts,
             LocalPlaybackActions provides actions,
         ) {
+            val groupBarShown = groupState?.inGroup == true && backStack.lastOrNull() != Destination.Group
+            val topBarShown = barShown || groupBarShown
             Column(modifier = Modifier.fillMaxSize()) {
             AnimatedVisibility(
                 visible = barShown,
@@ -251,7 +254,20 @@ fun FlutterplayApp() {
                     modifier = Modifier.statusBarsPadding(),
                 )
             }
-            Box(modifier = Modifier.weight(1f).fillMaxWidth().then(if (barShown) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)) {
+            AnimatedVisibility(
+                visible = groupBarShown,
+                enter = slideInVertically(motion.defaultSpatialSpec()) { -it },
+                exit = slideOutVertically(motion.defaultSpatialSpec()) { -it },
+            ) {
+                groupState?.let { state ->
+                    GroupBar(
+                        state = state,
+                        onOpen = { open(Destination.Group) },
+                        modifier = if (barShown) Modifier else Modifier.statusBarsPadding(),
+                    )
+                }
+            }
+            Box(modifier = Modifier.weight(1f).fillMaxWidth().then(if (topBarShown) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier)) {
             NavDisplay(
                 backStack = backStack,
                 onBack = back,
