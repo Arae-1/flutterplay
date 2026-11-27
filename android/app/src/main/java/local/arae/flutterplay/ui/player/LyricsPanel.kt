@@ -4,6 +4,11 @@ package local.arae.flutterplay.ui.player
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
@@ -37,6 +42,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -47,6 +55,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -115,8 +124,7 @@ fun LyricsPanel(core: CoreSession, song: SongRow, position: State<Long>, modifie
                 )
             }
             is LyricsState.Found -> {
-                val hasWordTiming = remember(shown) { shown.synced && shown.lines.any { it.words.isNotEmpty() } }
-                val livePosition = rememberWordPositionMs(core, position, active = hasWordTiming)
+                val livePosition = rememberSyncedPositionMs(core, position, active = shown.synced)
                 LyricsList(shown, livePosition, onSeek = core::seek)
             }
         }
@@ -193,22 +201,33 @@ private fun SyncedLine(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val reducedMotion = LocalReducedMotion.current
+    val highlightColor by animateColorAsState(
+        targetValue = if (current) MaterialTheme.colorScheme.primaryContainer.copy(alpha = ACTIVE_HIGHLIGHT_ALPHA) else Color.Transparent,
+        animationSpec = if (reducedMotion) snap() else tween(durationMillis = LINE_COLOR_MS),
+        label = "lyricHighlight",
+    )
     PressSurface(
         onClick = onClick,
         onClickLabel = stringResource(R.string.lyrics_seek),
-        shapes = PressShapes(LineRadius, LinePressedRadius),
+        shapes = PressShapes(HighlightRadius, LinePressedRadius),
+        color = highlightColor,
         contentAlignment = Alignment.CenterStart,
-        modifier = modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { selected = current },
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp)
+            .heightIn(min = 48.dp)
+            .semantics { selected = current },
     ) {
         if (current && words.isNotEmpty()) {
             WordSyncedLineText(
                 words = words,
                 lineEndMs = lineEndMs,
                 positionMs = position.value,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
             )
         } else {
-            LineText(text, current, Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
+            LineText(text, current, Modifier.padding(horizontal = 12.dp, vertical = 12.dp))
         }
     }
 }
@@ -221,7 +240,7 @@ private fun WordSyncedLineText(
     modifier: Modifier = Modifier,
 ) {
     val activeColor = MaterialTheme.colorScheme.primary
-    val inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val inactiveColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
     val reducedMotion = LocalReducedMotion.current
     val annotated = buildAnnotatedString {
         words.forEachIndexed { index, word ->
@@ -238,21 +257,51 @@ private fun WordSyncedLineText(
             }
         }
     }
-    Text(text = annotated, style = MaterialTheme.typography.titleLarge, modifier = modifier)
+    Text(
+        text = annotated,
+        style = MaterialTheme.typography.titleLarge,
+        fontWeight = FontWeight.Bold,
+        modifier = modifier.graphicsLayer {
+            scaleX = ACTIVE_LINE_SCALE
+            scaleY = ACTIVE_LINE_SCALE
+            transformOrigin = TransformOrigin(0f, 0.5f)
+        },
+    )
 }
 
 @Composable
 private fun LineText(text: String, current: Boolean, modifier: Modifier = Modifier) {
+    val reducedMotion = LocalReducedMotion.current
     val color by animateColorAsState(
-        if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-        MaterialTheme.motionScheme.defaultEffectsSpec(),
-        label = "lyricLine",
+        targetValue = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = if (reducedMotion) snap() else tween(durationMillis = LINE_COLOR_MS),
+        label = "lyricLineColor",
     )
-    Text(text = text, style = MaterialTheme.typography.titleLarge, color = color, modifier = modifier)
+    val alpha by animateFloatAsState(
+        targetValue = if (current) 1f else INACTIVE_LINE_ALPHA,
+        animationSpec = if (reducedMotion) snap() else tween(durationMillis = LINE_COLOR_MS),
+        label = "lyricLineAlpha",
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (current) ACTIVE_LINE_SCALE else INACTIVE_LINE_SCALE,
+        animationSpec = if (reducedMotion) snap() else spring(stiffness = Spring.StiffnessMediumLow),
+        label = "lyricLineScale",
+    )
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleLarge,
+        fontWeight = if (current) FontWeight.Bold else FontWeight.Normal,
+        color = color.copy(alpha = color.alpha * alpha),
+        modifier = modifier.graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+            transformOrigin = TransformOrigin(0f, 0.5f)
+        },
+    )
 }
 
 @Composable
-private fun rememberWordPositionMs(
+private fun rememberSyncedPositionMs(
     core: CoreSession,
     fallback: State<Long>,
     active: Boolean,
@@ -263,10 +312,16 @@ private fun rememberWordPositionMs(
         while (true) {
             val sample = core.player.value?.positionNow() ?: fallback.value
             fastPosition.longValue = core.seekHold.shown(sample, SystemClock.elapsedRealtimeNanos())
-            delay(WORD_TICK_MS)
+            delay(LYRICS_TICK_MS)
         }
     }
     return fastPosition
 }
 
-private const val WORD_TICK_MS = 50L
+private const val LYRICS_TICK_MS = 50L
+private const val LINE_COLOR_MS = 320
+private const val ACTIVE_HIGHLIGHT_ALPHA = 0.28f
+private const val INACTIVE_LINE_ALPHA = 0.42f
+private const val ACTIVE_LINE_SCALE = 1.03f
+private const val INACTIVE_LINE_SCALE = 0.94f
+private val HighlightRadius = 14.dp

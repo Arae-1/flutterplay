@@ -774,7 +774,7 @@ fun DataPage(settings: AppSettings, model: SettingsModel, onBack: () -> Unit) {
         RadioChoices(
             choices = AppSettings.CACHE_CHOICES_MIB,
             selected = settings.cacheLimitMib,
-            label = { mib -> Formatter.formatShortFileSize(context, mib * BYTES_PER_MIB) },
+            label = { mib -> cacheLimitLabel(mib) },
             onSelect = { mib -> model.change { it.copy(cacheLimitMib = mib) } },
         )
         SectionLabel(stringResource(R.string.settings_cache_used))
@@ -793,9 +793,7 @@ fun DataPage(settings: AppSettings, model: SettingsModel, onBack: () -> Unit) {
         RadioChoices(
             choices = AppSettings.AUDIO_CACHE_CHOICES_MIB,
             selected = settings.audioCacheLimitMib,
-            label = { mib ->
-                if (mib == 0) stringResource(R.string.settings_audio_cache_off) else Formatter.formatShortFileSize(context, mib * BYTES_PER_MIB)
-            },
+            label = { mib -> cacheLimitLabel(mib) },
             onSelect = { mib -> model.change { it.copy(audioCacheLimitMib = mib) } },
         )
         SectionLabel(stringResource(R.string.settings_audio_cache_used))
@@ -846,7 +844,29 @@ fun DataPage(settings: AppSettings, model: SettingsModel, onBack: () -> Unit) {
     }
 }
 
-private const val BYTES_PER_MIB = 1024L * 1024L
+@Composable
+private fun cacheLimitLabel(mib: Int): String {
+    val context = LocalContext.current
+    return formatCacheLimitMib(
+        mib = mib,
+        offLabel = context.getString(R.string.settings_audio_cache_off),
+        mibLabel = { context.getString(R.string.settings_cache_size_mib, it) },
+        gibLabel = { context.getString(R.string.settings_cache_size_gib, it) },
+    )
+}
+
+internal fun formatCacheLimitMib(
+    mib: Int,
+    offLabel: String,
+    mibLabel: (Int) -> String,
+    gibLabel: (Int) -> String,
+): String = when {
+    mib <= 0 -> offLabel
+    mib % MIB_PER_GIB == 0 -> gibLabel(mib / MIB_PER_GIB)
+    else -> mibLabel(mib)
+}
+
+private const val MIB_PER_GIB = 1024
 
 /** Server: the address, the user, the last sync, the confirmation of plain HTTP, "Sync now", "Sign in again", and "Sign out". */
 @Composable

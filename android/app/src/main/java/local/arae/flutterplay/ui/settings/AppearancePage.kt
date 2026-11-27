@@ -36,9 +36,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.ToggleButtonDefaults
-import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -290,7 +290,7 @@ private const val PICKER_VALUE = 0.72f
 @Composable
 private fun ColourDialog(initial: Int, onDismiss: () -> Unit, onConfirm: (Int) -> Unit) {
     val hsv = FloatArray(3).also { android.graphics.Color.colorToHSV(initial, it) }
-    val slider = rememberSliderState(value = hsv[0], trackRange = 0f..HUE_MAX)
+    var hue by remember { mutableFloatStateOf(hsv[0]) }
     var text by remember { mutableStateOf(hexOf(initial)) }
     val parsed = parseHex(text)
     val hueLabel = stringResource(R.string.settings_seed_hue)
@@ -303,14 +303,14 @@ private fun ColourDialog(initial: Int, onDismiss: () -> Unit, onConfirm: (Int) -
                 Box(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(12.dp)).background(Color(parsed ?: initial)))
                 Spacer(Modifier.height(16.dp))
                 Slider(
-                    state = slider,
-                    onValueChange = { hue ->
-                        text = hexOf(android.graphics.Color.HSVToColor(floatArrayOf(hue, PICKER_SATURATION, PICKER_VALUE)))
+                    value = hue,
+                    onValueChange = { newHue ->
+                        hue = newHue
+                        text = hexOf(android.graphics.Color.HSVToColor(floatArrayOf(newHue, PICKER_SATURATION, PICKER_VALUE)))
                     },
+                    valueRange = 0f..HUE_MAX,
                     modifier = Modifier.testTag("hue").semantics { contentDescription = hueLabel },
                     interactionSource = hueInteraction,
-                    // The default thumb is 44 dp high. The touch height of the slider follows the thumb.
-                    thumb = { SliderDefaults.Thumb(interactionSource = hueInteraction, thumbSize = DpSize(4.dp, 48.dp)) },
                 )
                 OutlinedTextField(
                     value = text,
@@ -318,7 +318,7 @@ private fun ColourDialog(initial: Int, onDismiss: () -> Unit, onConfirm: (Int) -
                         text = value.take(HEX_LENGTH)
                         parseHex(text)?.let { argb ->
                             val parts = FloatArray(3).also { android.graphics.Color.colorToHSV(argb, it) }
-                            slider.value = parts[0]
+                            hue = parts[0]
                         }
                     },
                     label = { Text(stringResource(R.string.settings_seed_hex)) },

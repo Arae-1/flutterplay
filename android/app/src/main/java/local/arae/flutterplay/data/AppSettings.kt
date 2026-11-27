@@ -28,7 +28,7 @@ data class Choice<T>(val item: T, val on: Boolean)
 data class ChipSettings(
     val format: Boolean = true,
     val output: Boolean = true,
-    val speed: Boolean = true,
+    val speed: Boolean = false,
     val sleep: Boolean = true,
 )
 
@@ -284,10 +284,10 @@ internal object SettingsKeys {
             homeSections = decodeChoices(preferences[sections], defaults.homeSections),
             progressFill = preferences[progressFill] ?: defaults.progressFill,
             chips = ChipSettings(
-                format = preferences[chipFormat] ?: true,
-                output = preferences[chipOutput] ?: true,
-                speed = preferences[chipSpeed] ?: true,
-                sleep = preferences[chipSleep] ?: true,
+                format = preferences[chipFormat] ?: defaults.chips.format,
+                output = preferences[chipOutput] ?: defaults.chips.output,
+                speed = preferences[chipSpeed] ?: defaults.chips.speed,
+                sleep = preferences[chipSleep] ?: defaults.chips.sleep,
             ),
             wifi = readQuality(preferences, wifiMaxBitRate, wifiFormat),
             mobile = readQuality(preferences, mobileMaxBitRate, mobileFormat),

@@ -5,7 +5,6 @@ import local.arae.flutterplay.ui.common.PressShapes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -287,11 +286,8 @@ fun QueueScreen(core: CoreSession, onOpenGroup: () -> Unit = {}) {
             val saveLabel = stringResource(R.string.queue_save)
             val modesLabel = stringResource(R.string.mode_queue_button)
             val groupLabel = stringResource(R.string.group_title)
-            val shuffleSource = remember { MutableInteractionSource() }
-            val modesSource = remember { MutableInteractionSource() }
-            val saveSource = remember { MutableInteractionSource() }
-            val groupSource = remember { MutableInteractionSource() }
             ButtonGroup(
+                expandedRatio = 0f,
                 overflowIndicator = {},
                 modifier = Modifier.padding(horizontal = ScreenMargin, vertical = 8.dp),
             ) {
@@ -306,8 +302,6 @@ fun QueueScreen(core: CoreSession, onOpenGroup: () -> Unit = {}) {
                             } else {
                                 ButtonDefaults.filledTonalButtonColors()
                             },
-                            modifier = Modifier.animateWidth(shuffleSource),
-                            interactionSource = shuffleSource,
                         ) {
                             Icon(painterResource(R.drawable.ic_shuffle), contentDescription = null)
                             Spacer(Modifier.width(8.dp))
@@ -321,8 +315,7 @@ fun QueueScreen(core: CoreSession, onOpenGroup: () -> Unit = {}) {
                         FilledTonalButton(
                             onClick = { modesOpen = true },
                             shapes = ButtonDefaults.shapes(),
-                            modifier = Modifier.animateWidth(modesSource).testTag(PlayModeTags.QueueButton),
-                            interactionSource = modesSource,
+                            modifier = Modifier.testTag(PlayModeTags.QueueButton),
                         ) {
                             Icon(painterResource(R.drawable.ic_tune), contentDescription = null)
                             Spacer(Modifier.width(8.dp))
@@ -336,8 +329,6 @@ fun QueueScreen(core: CoreSession, onOpenGroup: () -> Unit = {}) {
                         FilledTonalButton(
                             onClick = { saving = true },
                             shapes = ButtonDefaults.shapes(),
-                            modifier = Modifier.animateWidth(saveSource),
-                            interactionSource = saveSource,
                         ) {
                             Icon(painterResource(R.drawable.ic_playlist_play), contentDescription = null)
                             Spacer(Modifier.width(8.dp))
@@ -352,8 +343,6 @@ fun QueueScreen(core: CoreSession, onOpenGroup: () -> Unit = {}) {
                             FilledTonalButton(
                                 onClick = onOpenGroup,
                                 shapes = ButtonDefaults.shapes(),
-                                modifier = Modifier.animateWidth(groupSource),
-                                interactionSource = groupSource,
                             ) {
                                 Icon(painterResource(R.drawable.ic_group), contentDescription = null)
                                 Spacer(Modifier.width(8.dp))

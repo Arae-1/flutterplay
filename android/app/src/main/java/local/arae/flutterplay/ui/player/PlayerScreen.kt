@@ -449,11 +449,19 @@ private fun TopBar(row: QueueRow, lyricsOpen: Boolean, onClose: () -> Unit, onLy
                 )
             }
         }
-        IconButton(onClick = onLyrics, shapes = IconButtonDefaults.shapes(), modifier = Modifier.testTag(PlayerTags.Lyrics)) {
+        IconToggleButton(
+            checked = lyricsOpen,
+            onCheckedChange = { onLyrics() },
+            shapes = IconButtonDefaults.toggleableShapes(),
+            colors = IconButtonDefaults.iconToggleButtonColors(
+                checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            ),
+            modifier = Modifier.testTag(PlayerTags.Lyrics),
+        ) {
             Icon(
                 painterResource(R.drawable.ic_lyrics),
                 contentDescription = stringResource(if (lyricsOpen) R.string.player_show_cover else R.string.player_show_lyrics),
-                tint = if (lyricsOpen) MaterialTheme.colorScheme.primary else LocalContentColor.current,
             )
         }
         IconButton(onClick = onMore, shapes = IconButtonDefaults.shapes()) {

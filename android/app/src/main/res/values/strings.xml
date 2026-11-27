@@ -294,6 +294,8 @@
     <string name="settings_clear_cache">Clear cover cache</string>
     <string name="settings_audio_cache_limit">Audio cache size limit</string>
     <string name="settings_audio_cache_off">Off</string>
+    <string name="settings_cache_size_mib">%d MiB</string>
+    <string name="settings_cache_size_gib">%d GiB</string>
     <string name="settings_audio_cache_used">Audio cache in use</string>
     <string name="settings_clear_audio_cache">Clear audio cache</string>
     <string name="settings_plain_http">Plain HTTP</string>

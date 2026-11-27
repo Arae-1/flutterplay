@@ -48,6 +48,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +63,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -328,7 +330,30 @@ fun <T> OrderedChoices(
     onSwitch: (T, Boolean) -> Unit,
     canSwitch: (Choice<T>) -> Boolean = { true },
 ) {
+    val rowPx = with(LocalDensity.current) { (OrderRowHeight + 8.dp).toPx() }
+    var draggingItem by remember { mutableStateOf<T?>(null) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    val currentChoices by rememberUpdatedState(choices)
+    val currentOnMove by rememberUpdatedState(onMove)
+
+    val startIndex = draggingItem?.let { item -> choices.indexOfFirst { it.item == item } }?.takeIf { it >= 0 }
+    val targetIndex = if (startIndex != null) {
+        (startIndex + (dragOffsetY / rowPx).roundToInt()).coerceIn(0, choices.lastIndex)
+    } else {
+        null
+    }
+
     choices.forEachIndexed { index, choice ->
+        val isDragging = draggingItem == choice.item
+        val targetShift = if (!isDragging && startIndex != null && targetIndex != null) {
+            when {
+                startIndex < targetIndex && index in (startIndex + 1)..targetIndex -> -rowPx
+                startIndex > targetIndex && index in targetIndex until startIndex -> rowPx
+                else -> 0f
+            }
+        } else {
+            0f
+        }
         key(choice.item.toString()) {
             OrderRow(
                 choice = choice,
@@ -337,7 +362,47 @@ fun <T> OrderedChoices(
                 enabled = canSwitch(choice),
                 first = index == 0,
                 last = index == choices.lastIndex,
-                onDropped = { rows -> onMove(index, (index + rows).coerceIn(0, choices.lastIndex)) },
+                dragging = isDragging,
+                dragOffsetY = if (isDragging) dragOffsetY else 0f,
+                targetShift = targetShift,
+                orderSnapshot = choices.map { it.item },
+                onDragStart = {
+                    draggingItem = choice.item
+                    dragOffsetY = 0f
+                },
+                onDragDelta = { delta ->
+                    val list = currentChoices
+                    val from = list.indexOfFirst { it.item == choice.item }
+                    if (from >= 0) {
+                        val minOffset = -from * rowPx
+                        val maxOffset = (list.lastIndex - from) * rowPx
+                        dragOffsetY = (dragOffsetY + delta).coerceIn(minOffset, maxOffset)
+                    }
+                },
+                onDragEnd = {
+                    val list = currentChoices
+                    val from = list.indexOfFirst { it.item == choice.item }
+                    val to = if (from >= 0) (from + (dragOffsetY / rowPx).roundToInt()).coerceIn(0, list.lastIndex) else from
+                    val rest = if (from >= 0 && to >= 0) dragOffsetY - (to - from) * rowPx else 0f
+                    draggingItem = null
+                    dragOffsetY = 0f
+                    if (from >= 0 && to >= 0 && from != to) currentOnMove(from, to)
+                    rest
+                },
+                onDragCancel = {
+                    val rest = dragOffsetY
+                    draggingItem = null
+                    dragOffsetY = 0f
+                    rest
+                },
+                onAccessibleMove = { rows ->
+                    val list = currentChoices
+                    val from = list.indexOfFirst { it.item == choice.item }
+                    if (from >= 0) {
+                        val to = (from + rows).coerceIn(0, list.lastIndex)
+                        if (from != to) currentOnMove(from, to)
+                    }
+                },
                 onSwitch = { onSwitch(choice.item, it) },
             )
         }
@@ -352,28 +417,54 @@ private fun <T> OrderRow(
     enabled: Boolean,
     first: Boolean,
     last: Boolean,
-    onDropped: (Int) -> Unit,
+    dragging: Boolean,
+    dragOffsetY: Float,
+    targetShift: Float,
+    orderSnapshot: List<T>,
+    onDragStart: () -> Unit,
+    onDragDelta: (Float) -> Unit,
+    onDragEnd: () -> Float,
+    onDragCancel: () -> Float,
+    onAccessibleMove: (Int) -> Unit,
     onSwitch: (Boolean) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val moveUp = stringResource(R.string.action_move_up)
     val moveDown = stringResource(R.string.action_move_down)
-    // The finger moves the row ([drag]). The list has no placement animation, so the row jumps to its new place at the drop and
-    // [settle] starts at the distance that is left between the finger and the new place, then returns to 0 with a spring.
-    var drag by remember { mutableFloatStateOf(0f) }
     val settle = remember { Animatable(0f) }
+    val shift = remember { Animatable(0f) }
+    var lastOrder by remember { mutableStateOf(orderSnapshot) }
     val scope = rememberCoroutineScope()
     val settleSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
-    val dropped by rememberUpdatedState(onDropped)
-    var dragging by remember { mutableStateOf(false) }
+    val accessibleMove by rememberUpdatedState(onAccessibleMove)
+    val dragStart by rememberUpdatedState(onDragStart)
+    val dragDelta by rememberUpdatedState(onDragDelta)
+    val dragEnd by rememberUpdatedState(onDragEnd)
+    val dragCancel by rememberUpdatedState(onDragCancel)
     val handleSource = rememberPressSource()
     val handlePress = rememberDragPress(handleSource)
+
+    LaunchedEffect(orderSnapshot, targetShift, dragging) {
+        if (dragging) {
+            shift.snapTo(0f)
+            return@LaunchedEffect
+        }
+        if (orderSnapshot != lastOrder) {
+            lastOrder = orderSnapshot
+            shift.snapTo(0f)
+        } else if (shift.targetValue != targetShift) {
+            shift.animateTo(targetShift, settleSpec)
+        }
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(OrderRowHeight + 8.dp)
             .zIndex(if (dragging) 1f else 0f)
-            .graphicsLayer { translationY = drag + settle.value }
+            .graphicsLayer {
+                translationY = if (dragging) dragOffsetY else shift.value + settle.value
+            }
             .background(if (dragging) colors.surfaceContainerHigh else Color.Transparent)
             .padding(start = 16.dp, end = ScreenMargin),
         verticalAlignment = Alignment.CenterVertically,
@@ -386,41 +477,35 @@ private fun <T> OrderRow(
                 .semantics {
                     // The drag needs a touch gesture. A screen reader moves the row with these actions.
                     customActions = buildList {
-                        if (!first) add(CustomAccessibilityAction(moveUp) { dropped(-1); true })
-                        if (!last) add(CustomAccessibilityAction(moveDown) { dropped(1); true })
+                        if (!first) add(CustomAccessibilityAction(moveUp) { accessibleMove(-1); true })
+                        if (!last) add(CustomAccessibilityAction(moveDown) { accessibleMove(1); true })
                     }
                 }
-                .pointerInput(Unit) {
+                .pointerInput(choice.item) {
                     detectDragGestures(
                         onDragStart = {
-                            dragging = true
+                            dragStart()
                             handlePress.start(it)
                         },
                         onDragEnd = {
                             handlePress.end()
-                            val step = (OrderRowHeight + 8.dp).toPx()
-                            val rows = (drag / step).roundToInt()
-                            val rest = drag - rows * step
+                            val rest = dragEnd()
                             scope.launch {
                                 settle.snapTo(rest)
-                                drag = 0f
                                 settle.animateTo(0f, settleSpec)
                             }
-                            dragging = false
-                            if (rows != 0) dropped(rows)
                         },
                         onDragCancel = {
                             handlePress.cancel()
+                            val rest = dragCancel()
                             scope.launch {
-                                settle.snapTo(drag)
-                                drag = 0f
+                                settle.snapTo(rest)
                                 settle.animateTo(0f, settleSpec)
                             }
-                            dragging = false
                         },
                         onDrag = { change, amount ->
                             change.consume()
-                            drag += amount.y
+                            dragDelta(amount.y)
                         },
                     )
                 },
