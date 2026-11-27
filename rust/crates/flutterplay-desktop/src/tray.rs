@@ -305,7 +305,7 @@ fn tray_config() -> TrayConfig {
     };
     TrayConfig {
         app_id: "flutterplay".to_owned(),
-        title: "flutterplay".to_owned(),
+        title: "Flutterplay".to_owned(),
         icon_name,
         icon_pixmaps,
     }

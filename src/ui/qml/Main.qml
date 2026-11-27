@@ -28,7 +28,7 @@ Kirigami.ApplicationWindow {
     /// "Back" has a page to show: a page above the first page of the stack, or a state in the history.
     readonly property bool canGoBack: history.length > 0 || pageStack.depth > 1
 
-    title: i18nc("@title:window", "flutterplay")
+    title: i18nc("@title:window", "Flutterplay")
     minimumWidth: Kirigami.Units.gridUnit * 20
     minimumHeight: Kirigami.Units.gridUnit * 20
     width: Kirigami.Units.gridUnit * 60

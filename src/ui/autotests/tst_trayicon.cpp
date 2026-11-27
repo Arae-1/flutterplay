@@ -212,7 +212,7 @@ private Q_SLOTS:
     void toolTipWithoutASongShowsTheName()
     {
         Fixture f;
-        QCOMPARE(f.tray->fakeTooltipTitle(), QStringLiteral("flutterplay"));
+        QCOMPARE(f.tray->fakeTooltipTitle(), QStringLiteral("Flutterplay"));
         QVERIFY(f.tray->fakeTooltipSubtitle().isEmpty());
     }
 
@@ -252,7 +252,7 @@ private Q_SLOTS:
         f.playback->playSongList(songVariants({song(0)}));
         QTRY_COMPARE_WITH_TIMEOUT(f.tray->fakeTooltipTitle(), QStringLiteral("Song 0000-0-00"), waitMs);
         queueOf(f).clear();
-        QTRY_COMPARE_WITH_TIMEOUT(f.tray->fakeTooltipTitle(), QStringLiteral("flutterplay"), waitMs);
+        QTRY_COMPARE_WITH_TIMEOUT(f.tray->fakeTooltipTitle(), QStringLiteral("Flutterplay"), waitMs);
         QVERIFY(f.tray->fakeTooltipSubtitle().isEmpty());
     }
 
@@ -393,13 +393,13 @@ private Q_SLOTS:
 
         f.tray->setWindow(&f.window);
         QVERIFY(f.tray->fakeMenuEnabled(QStringLiteral("toggleWindow")));
-        QCOMPARE(f.tray->fakeMenuLabel(QStringLiteral("toggleWindow")), QStringLiteral("Show flutterplay"));
+        QCOMPARE(f.tray->fakeMenuLabel(QStringLiteral("toggleWindow")), QStringLiteral("Show Flutterplay"));
         f.tray->fakeActivate();
         QVERIFY(f.window.isVisible());
-        QTRY_COMPARE(f.tray->fakeMenuLabel(QStringLiteral("toggleWindow")), QStringLiteral("Hide flutterplay"));
+        QTRY_COMPARE(f.tray->fakeMenuLabel(QStringLiteral("toggleWindow")), QStringLiteral("Hide Flutterplay"));
         f.tray->fakeActivate();
         QVERIFY(!f.window.isVisible());
-        QTRY_COMPARE(f.tray->fakeMenuLabel(QStringLiteral("toggleWindow")), QStringLiteral("Show flutterplay"));
+        QTRY_COMPARE(f.tray->fakeMenuLabel(QStringLiteral("toggleWindow")), QStringLiteral("Show Flutterplay"));
 
         f.tray->fakeTriggerMenu(QStringLiteral("toggleWindow"));
         QVERIFY(f.window.isVisible());

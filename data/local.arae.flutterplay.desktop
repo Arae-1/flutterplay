@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 [Desktop Entry]
 Type=Application
-Name=flutterplay
+Name=Flutterplay
 GenericName=Music Player
 Comment=Music player for Navidrome
 Exec=flutterplay %U

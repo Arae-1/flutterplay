@@ -126,12 +126,12 @@ QString trayPreviousText()
 
 QString trayShowWindowText()
 {
-    return i18nc("@action:inmenu", "Show flutterplay");
+    return i18nc("@action:inmenu", "Show Flutterplay");
 }
 
 QString trayHideWindowText()
 {
-    return i18nc("@action:inmenu", "Hide flutterplay");
+    return i18nc("@action:inmenu", "Hide Flutterplay");
 }
 
 QString trayMiniPlayerText()
@@ -191,7 +191,7 @@ QString globalShortcutLabel(const QString &id)
         return i18nc("@action", "Speed Down");
     }
     if (id == QLatin1String("showWindow")) {
-        return i18nc("@action", "Show flutterplay");
+        return i18nc("@action", "Show Flutterplay");
     }
     if (id == QLatin1String("showMiniPlayer")) {
         return i18nc("@action", "Show Mini Player");

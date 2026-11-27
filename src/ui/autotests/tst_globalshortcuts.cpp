@@ -239,7 +239,7 @@ private Q_SLOTS:
                                          u"Volume Down"_s,
                                          u"Speed Up"_s,
                                          u"Speed Down"_s,
-                                         u"Show flutterplay"_s,
+                                         u"Show Flutterplay"_s,
                                          u"Show Mini Player"_s,
                                          u"Sleep Timer"_s};
         QCOMPARE(ids, expectedIds);

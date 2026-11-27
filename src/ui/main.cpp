@@ -45,12 +45,12 @@ int main(int argc, char *argv[])
     KLocalizedString::setApplicationDomain("flutterplay");
 
     KAboutData aboutData(QStringLiteral("flutterplay"),
-                         i18nc("@title", "flutterplay"),
+                         i18nc("@title", "Flutterplay"),
                          QStringLiteral(FLUTTERPLAY_VERSION),
                          i18nc("@info", "Music player for Navidrome"),
                          KAboutLicense::GPL_V3,
-                         i18nc("@info:credit", "© flutterplay contributors"));
-    aboutData.addAuthor(i18nc("@info:credit", "flutterplay contributors"),
+                         i18nc("@info:credit", "© Flutterplay contributors"));
+    aboutData.addAuthor(i18nc("@info:credit", "Flutterplay contributors"),
                         i18nc("@info:credit", "Developer"),
                         QStringLiteral("arae@local"));
     aboutData.setDesktopFileName(QStringLiteral("local.arae.flutterplay"));

@@ -8,7 +8,7 @@ use flutterplay_core::{Command, PlayerState};
 use flutterplay_platform::{TrayEvent, TrayMenuEntry, TrayMenuItem};
 
 /// The name of the application for the empty tooltip.
-pub const APPLICATION_NAME: &str = "flutterplay";
+pub const APPLICATION_NAME: &str = "Flutterplay";
 
 /// Menu identifier for the play and pause action.
 pub const MENU_PLAY_PAUSE: &str = "playPause";
@@ -443,7 +443,7 @@ mod tests {
         assert_eq!(
             tray.tooltip(&EnglishTrayTexts),
             TrayTooltip {
-                title: "flutterplay".to_owned(),
+                title: "Flutterplay".to_owned(),
                 subtitle: String::new(),
             }
         );
@@ -509,7 +509,7 @@ mod tests {
         assert_eq!(
             tray.tooltip(&EnglishTrayTexts),
             TrayTooltip {
-                title: "flutterplay".to_owned(),
+                title: "Flutterplay".to_owned(),
                 subtitle: String::new(),
             }
         );

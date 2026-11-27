@@ -224,7 +224,7 @@ impl SharedSender {
     pub(crate) fn start(&self, address: Option<&str>, image_dir: PathBuf) -> Result<(), String> {
         let handle = notifier_runtime_handle();
         let config = NotifierConfig {
-            app_name: "flutterplay".to_owned(),
+            app_name: "Flutterplay".to_owned(),
             desktop_entry: "local.arae.flutterplay".to_owned(),
             image_dir,
         };

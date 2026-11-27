@@ -117,7 +117,7 @@ private Q_SLOTS:
         QVERIFY(fixture.connectToServer());
         QWindow *window = fixture.window;
         QTRY_COMPARE(sectionOf(fixture.window), QStringLiteral("HomePage"));
-        QCOMPARE(window->property("title").toString(), QStringLiteral("flutterplay"));
+        QCOMPARE(window->property("title").toString(), QStringLiteral("Flutterplay"));
         QTRY_VERIFY(shows(row(fixture.window, QStringLiteral("newest"))));
         QTRY_VERIFY(shows(row(fixture.window, QStringLiteral("random"))));
         QTRY_VERIFY(!shows(row(fixture.window, QStringLiteral("recent"))));

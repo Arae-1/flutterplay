@@ -57,7 +57,7 @@ pub use ffi::MprisLink;
 fn mpris_config() -> MprisConfig {
     MprisConfig {
         app_name: "flutterplay".to_owned(),
-        identity: "flutterplay".to_owned(),
+        identity: "Flutterplay".to_owned(),
         desktop_entry: "local.arae.flutterplay".to_owned(),
         track_path_prefix: "/local/arae/flutterplay/track".to_owned(),
     }

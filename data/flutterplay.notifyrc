@@ -1,6 +1,6 @@
 [Global]
 IconName=local.arae.flutterplay
-Name=flutterplay
+Name=Flutterplay
 Comment=Music player for Navidrome
 DesktopEntry=local.arae.flutterplay
 

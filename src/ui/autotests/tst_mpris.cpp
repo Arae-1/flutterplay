@@ -242,7 +242,7 @@ private Q_SLOTS:
     {
         auto f = makeFixture();
         Client client(f->bus);
-        QCOMPARE(client.get(kRoot, QStringLiteral("Identity")).toString(), QStringLiteral("flutterplay"));
+        QCOMPARE(client.get(kRoot, QStringLiteral("Identity")).toString(), QStringLiteral("Flutterplay"));
         QCOMPARE(client.get(kRoot, QStringLiteral("DesktopEntry")).toString(), QStringLiteral("local.arae.flutterplay"));
         QCOMPARE(client.get(kRoot, QStringLiteral("HasTrackList")).toBool(), false);
         QCOMPARE(client.get(kRoot, QStringLiteral("CanQuit")).toBool(), true);
@@ -608,7 +608,7 @@ private Q_SLOTS:
             QVERIFY(third.registeredName().isEmpty());
         }
         Client client(f->bus);
-        QCOMPARE(client.get(kRoot, QStringLiteral("Identity")).toString(), QStringLiteral("flutterplay"));
+        QCOMPARE(client.get(kRoot, QStringLiteral("Identity")).toString(), QStringLiteral("Flutterplay"));
     }
 
     void aBusThatIsNotConnectedGivesAnErrorNotACrash()

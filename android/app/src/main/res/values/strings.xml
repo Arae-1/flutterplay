@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <resources>
-    <string name="app_name">flutterplay</string>
+    <string name="app_name">Flutterplay</string>
     <string name="notification_channel_playback">Playback</string>
     <string name="notification_stop">Stop</string>
     <string name="tab_home">Home</string>
@@ -462,8 +462,8 @@
     <string name="share_play_next">Play next</string>
     <string name="share_add_to_queue">Add to queue</string>
     <string name="share_save_as_playlist">Save as playlist…</string>
-    <string name="share_error_not_a_code">This is not a valid flutterplay queue or playlist code.</string>
-    <string name="share_error_newer_version">This code was created by a newer version of flutterplay.</string>
+    <string name="share_error_not_a_code">This is not a valid Flutterplay queue or playlist code.</string>
+    <string name="share_error_newer_version">This code was created by a newer version of Flutterplay.</string>
     <string name="share_error_damaged">This code is damaged or has an invalid checksum.</string>
     <string name="share_error_too_large">This code or file is too large.</string>
     <string name="share_error_no_songs">This code does not contain any songs.</string>
